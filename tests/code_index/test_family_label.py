@@ -41,6 +41,31 @@ def _iati_expenditure_identity() -> dict:
     return identity
 
 
+def _commitments_identity(*, transaction_type: str | None = None) -> dict:
+    """The CRS commitments identity, with IATI's transaction type bound to
+    `transaction_type` when given, as a measure sibling of a disbursement answer carries it
+    (`mint_sibling_identity`)."""
+    identity = education_aid_identity()
+    identity["shape"]["population_type"] = "FinancialObligation"
+    identity["slots"] = [
+        slot
+        for slot in identity["slots"]
+        if slot["property"] not in ("financialFlowType", "nettingBasis")
+    ]
+    identity["slots"].append(
+        {"property": "financialObligationType", "binding": {"state": "value", "ref": "Commitment"}}
+    )
+    if transaction_type is not None:
+        identity["slots"].append(
+            {
+                "property": "iatiTransactionType",
+                "binding": {"state": "value", "ref": transaction_type},
+            }
+        )
+    identity["slots"].sort(key=lambda slot: slot["property"])
+    return identity
+
+
 @pytest.mark.parametrize(
     ("identity", "expected"),
     [
@@ -52,8 +77,14 @@ def _iati_expenditure_identity() -> dict:
         # IATI's transaction types share the gross disbursement partition, and the bound type
         # names the measure (`bound_code_label`).
         (_iati_expenditure_identity(), "expenditure, education, official development assistance"),
+        # No commitments StatVar holds type 3, so the type a disbursement answer binds names
+        # no commitments sibling.
+        (
+            _commitments_identity(transaction_type="IATITransactionType3"),
+            "commitments, education, official development assistance",
+        ),
     ],
-    ids=["crs", "imputed", "iati-expenditure"],
+    ids=["crs", "imputed", "iati-expenditure", "commitments-beside-type-3"],
 )
 def test_a_family_label_leads_with_the_measure_partition_label(index, identity, expected):
     assert family_label(identity, index=index, measure_index=get_measure_index()) == expected

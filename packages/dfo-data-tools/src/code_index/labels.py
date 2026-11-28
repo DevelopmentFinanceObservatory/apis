@@ -9,7 +9,13 @@ from types import MappingProxyType
 from typing import Literal, cast
 
 from code_index.composites import composite_ref, without_composite
-from code_index.members import elected_pins, identity_family_query
+from code_index.members import (
+    FamilyQuery,
+    elected_pins,
+    family_for_five_tuple,
+    identity_family_query,
+    publishers,
+)
 from code_index.query import CodeIndex, IndexFamily
 from code_index.types import MeasureIndex, MeasureValueRow, PartitionLabelMatch, label_for_pairs
 from dfo_platform.roles import RoleAxis, RoleWording
@@ -240,9 +246,10 @@ def family_label(
     codes = held_codes(
         index, {prop: refs for prop, refs in bound.items() if prop not in measure_axes and refs}
     )
+    query = identity_family_query(index, without_composite(identity))
     match = label_for_pairs(pairs, measure_index.partition_labels, held_codes=codes)
     if match is not None:
-        match = bound_code_label(match, bound, index=index)
+        match = bound_code_label(match, bound, index=index, members=_family_members(index, query))
     parts = [compose_measure_label(match, measure_index.values)] if match is not None else []
     ref = composite_ref(identity)
     composite = index.composite(ref) if ref is not None else None
@@ -255,7 +262,7 @@ def family_label(
             lead = parts or [composite.label]
             parts = [f"{label} {composite.measure_noun}" for label in lead]
 
-    pinned = elected_pins(index, identity_family_query(index, without_composite(identity)))
+    pinned = elected_pins(index, query)
     named = frozenset(match.named_values) if match is not None else frozenset()
     for prop, refs in bound.items():
         if prop in measure_axes or prop in pinned or {(prop, ref) for ref in refs} <= named:
@@ -422,6 +429,15 @@ def bound_code_label(
             definition=row.definition or match.definition,
         )
     return match
+
+
+def _family_members(index: CodeIndex, query: FamilyQuery) -> tuple[str, ...]:
+    """The StatVar dcids of the family `query` elects (`family_for_five_tuple`), so
+    `bound_code_label` names a measure by a code only where the family holds it. A named
+    dataset that does not publish the five-tuple elects none (`elected_pins`)."""
+    if query.source is not None and query.source not in publishers(index, query):
+        return ()
+    return tuple(row.dcid for row in family_for_five_tuple(index, query).rows)
 
 
 def identity_bound_refs(identity: Mapping[str, object]) -> dict[str, tuple[str, ...]]:
