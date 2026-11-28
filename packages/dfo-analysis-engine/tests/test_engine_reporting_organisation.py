@@ -251,3 +251,146 @@ def test_a_series_two_members_report_in_turn_is_one_series_to_the_rolling_anchor
 
     assert anchor.period == "2022"
     assert anchor.left_out == ()
+
+
+# `reporters_summed`: the most overlapping reporters one output value adds together. Donor A's
+# 2022 row is North's 100 and donor B's South's 80, so a total over both donors adds two
+# members' accounts.
+_OVERLAPPING = frozenset({_NORTH, _SOUTH})
+
+
+def _overlap_root(member_of: dict[str, str] = _MEMBER_OF, *, over_years: bool = False) -> Frame:
+    """The overlap root, or, `over_years`, its two rows as donor A's 2021 and 2022 rows, each
+    reported by the member reporting it on the overlap root."""
+    table = pa.table(
+        {
+            "stat_var": ["dcid:X"] * 2,
+            "donor": ["dcid:A"] * 2 if over_years else ["dcid:A", "dcid:B"],
+            "time_period": ["2021", "2022"] if over_years else ["2022"] * 2,
+            "value": [100.0, 80.0],
+            "unit": ["dcid:USDollar"] * 2,
+            "provenance": [_LEDGER] * 2,
+            REPORTING_ORGANISATION_COLUMN: [member_of["dcid:A"], member_of["dcid:B"]],
+        }
+    )
+    return build_frame_from_arrow(table, role_keys=["donor"])
+
+
+def test_a_sum_over_two_overlapping_members_counts_both() -> None:
+    result = run_aggregate(
+        _overlap_root(), group_by=(), aggregation="sum", overlapping_reporters=_OVERLAPPING
+    )
+
+    assert result.frame.table.column("value").to_pylist() == [180.0]
+    assert result.reporters_summed == 2
+
+
+@pytest.mark.parametrize(
+    ("overlapping", "member_of", "aggregation"),
+    [
+        (frozenset(), _MEMBER_OF, "sum"),
+        (frozenset({"provenance/Elsewhere"}), _MEMBER_OF, "sum"),
+        (frozenset({_NORTH}), _MEMBER_OF, "sum"),
+        (_OVERLAPPING, {"dcid:A": _NORTH, "dcid:B": _NORTH}, "sum"),
+        (_OVERLAPPING, _MEMBER_OF, "mean"),
+    ],
+    ids=["no set", "members outside the set", "one member in the set", "one member", "mean"],
+)
+def test_a_total_adding_fewer_than_two_overlapping_members_counts_none(
+    overlapping: frozenset[str], member_of: dict[str, str], aggregation: str
+) -> None:
+    result = run_aggregate(
+        _overlap_root(member_of),
+        group_by=(),
+        aggregation=aggregation,
+        overlapping_reporters=overlapping,
+    )
+
+    assert result.reporters_summed == 0
+
+
+def test_a_sum_kept_within_each_member_counts_none() -> None:
+    result = run_aggregate(
+        _overlap_root(), group_by=("donor",), aggregation="sum", overlapping_reporters=_OVERLAPPING
+    )
+
+    assert result.reporters_summed == 0
+
+
+def test_sum_of_across_two_roots_of_different_members_counts_both() -> None:
+    north, south = _overlap_root(), _overlap_root({"dcid:A": _SOUTH, "dcid:B": _SOUTH})
+
+    result = run_sum_of(
+        north,
+        south,
+        stat_var="dcid:X",
+        left_entity=_A,
+        right_entity=_A,
+        overlapping_reporters=_OVERLAPPING,
+    )
+
+    assert [entry.value for entry in result.period_sums] == [200.0]
+    assert result.reporters_summed == 2
+    same = run_sum_of(
+        north,
+        north,
+        stat_var="dcid:X",
+        left_entity=_A,
+        right_entity=_A,
+        overlapping_reporters=_OVERLAPPING,
+    )
+    assert same.reporters_summed == 0
+
+
+# Each other adding verb over the overlap root, adding both donors' rows into one value.
+_ADDING: dict[str, Callable[[Frame, frozenset[str]], int]] = {
+    "rank under sum": lambda f, o: (
+        run_rank(
+            _overlap_root(over_years=True),
+            rank_by=["donor"],
+            aggregation="sum",
+            window_start=None,
+            window_end=None,
+            ascending=False,
+            overlapping_reporters=o,
+        ).reporters_summed
+    ),
+    "paired sum_of": lambda f, o: (
+        run_paired_sum_of(
+            f,
+            _overlap_root({"dcid:A": _SOUTH, "dcid:B": _NORTH}),
+            stat_var="dcid:X",
+            on={"donor": "donor"},
+            left_entity={},
+            right_entity={},
+            overlapping_reporters=o,
+        ).reporters_summed
+    ),
+    "share_of over every member": lambda f, o: (
+        run_share_of(
+            f,
+            f,
+            stat_var="dcid:X",
+            numerator_entity=_A,
+            denominator_entity={},
+            overlapping_reporters=o,
+        ).reporters_summed
+    ),
+    "quotient_of over every member": lambda f, o: (
+        run_quotient_of(
+            f,
+            f,
+            stat_var="dcid:X",
+            numerator_entity={},
+            denominator_entity={},
+            overlapping_reporters=o,
+        ).reporters_summed
+    ),
+}
+
+
+@pytest.mark.parametrize("verb", list(_ADDING))
+def test_every_adding_verb_counts_the_overlapping_members_it_adds(verb: str) -> None:
+    run = _ADDING[verb]
+
+    assert (run(_overlap_root(), _OVERLAPPING), run(_overlap_root(), frozenset())) == (2, 0)

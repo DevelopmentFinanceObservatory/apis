@@ -66,15 +66,18 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.engine.columnar import (
     attribute_column,
+    cells_of,
     distinct,
     entity_counts,
+    group_cells,
     group_members,
     group_rows,
     repeated,
-    shared_cells,
+    reporters_of,
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
+    FACT_WHEN_SET,
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
@@ -273,6 +276,11 @@ class AggregateResult:
     `pooled_parties` holds, under `sum`, for each flow party role the call pooled,
     how many parties it summed and how many of them are of the private class,
     with their value. It is empty under any other aggregation.
+
+    `reporters_summed` is, under `sum`, the most overlapping reporters
+    (`run_aggregate`'s `overlapping_reporters`) whose rows one total adds
+    together (`columnar.reporters_summed`), and 0 under any other aggregation:
+    a mean, maximum or minimum of two accounts of one flow counts it once.
     """
 
     frame: Frame
@@ -291,6 +299,7 @@ class AggregateResult:
     exclusions: Exclusions = field(default_factory=Exclusions)
     pooled_parties: tuple[PooledParties, ...] = ()
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
+    reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
@@ -305,10 +314,12 @@ def run_aggregate(
     aggregation: str,
     pinned_unit: UnitCell | None = None,
     allow_sparse_breakdowns: bool = False,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> AggregateResult:
     """Group `frame`'s rows by `group_by` and reduce each group's `value` with
     `aggregation`. See the module docstring for the coverage and unit/facet
-    resolution rules. See each raised exception's own docstring for its
+    resolution rules. `overlapping_reporters` names the member provenances whose
+    accounts overlap, which `AggregateResult.reporters_summed` counts. See each raised exception's own docstring for its
     refusal condition. Never raises a bare exception type. Every refusal
     condition below has its own named class.
     """
@@ -408,13 +419,16 @@ def run_aggregate(
         )
 
     role_in_group_by = [column for column in group_by if column in role_columns(frame)]
+    cells = group_cells(
+        table, groups, overlapping=overlapping_reporters if aggregation == "sum" else frozenset()
+    )
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
         STAT_VAR_COLUMN: repeated(distinct_stat_vars[0], groups.count),
         TIME_PERIOD_COLUMN: pa.array(output_periods, type=pa.string()),
         VALUE_COLUMN: pa.array(output_values, type=pa.float64()),
         UNIT_COLUMN: unit_column(table, count=groups.count),
         **facet_columns(resolved.facet_selections, count=groups.count),
-        **attribute_column(shared_cells(table, groups)),
+        **attribute_column(cells_of(cells)),
     }
     # A grouped stat_var, time_period or role is the group's own key.
     for column in key_columns:
@@ -477,4 +491,5 @@ def run_aggregate(
         exclusions=exclusions,
         pooled_parties=summed_parties,
         floor_grid=relaxed,
+        reporters_summed=reporters_of(cells),
     )

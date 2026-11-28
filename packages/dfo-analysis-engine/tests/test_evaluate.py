@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pyarrow as pa
 import pytest
-from dfo_frame_grammar import Frame, frame_sha256
+from dfo_frame_grammar import Frame, build_frame_from_arrow, frame_sha256
+from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 from frame_fixtures import (
     join_compatible_frame_pair,
     multi_unit_frame,
@@ -208,6 +210,78 @@ def test_each_step_of_a_chain_names_the_series_it_dropped_for_a_data_gap() -> No
         ({"reporter": "dcid:GBR"}, "period_unmatched", "denominator", 1),
     ]
     assert "series" not in json.dumps(evaluation.summary)
+
+
+_NORTH, _SOUTH = "provenance/LedgerNorth", "provenance/LedgerSouth"
+
+
+def _overlap_frame() -> Frame:
+    """USA's rows, reported by North, and GBR's, by South, in 2020 and 2021."""
+    table = _reporter_years(
+        [
+            (reporter, year, value)
+            for reporter, value in (("dcid:USA", 100.0), ("dcid:GBR", 80.0))
+            for year in ("2020", "2021")
+        ]
+    ).table
+    members = [
+        _NORTH if reporter == "dcid:USA" else _SOUTH for reporter in table["reporter"].to_pylist()
+    ]
+    return build_frame_from_arrow(
+        table.drop_columns(["status"]).append_column(
+            REPORTING_ORGANISATION_COLUMN, pa.array(members, type=pa.string())
+        ),
+        role_keys=["reporter"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("overlapping", "summed"),
+    [(frozenset({_NORTH, _SOUTH}), 2), (frozenset(), 0)],
+    ids=["overlapping members", "no overlap policy"],
+)
+def test_an_inner_sum_over_overlapping_members_keeps_its_count_on_its_step(
+    overlapping: frozenset[str], summed: int
+) -> None:
+    """The inner `aggregate` adds USA's rows, North's, to GBR's, South's, in each year; the
+    top `growth` adds nothing. Each step keeps its own count."""
+    frame = _overlap_frame()
+    tree = _node(
+        "growth",
+        {
+            "frame_ref": _node(
+                "aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["time_period"]
+            )
+        },
+        window_start="2020",
+        window_end="2021",
+        entity_by=[],
+        change="absolute",
+    )
+
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=frame)},
+        policy=Policy(overlapping_reporters=overlapping),
+    )
+
+    assert [(step.verb, step.reporters_summed) for step in evaluation.steps] == [
+        ("growth", 0),
+        ("aggregate", summed),
+    ]
+    assert "reporters_summed" not in evaluation.summary["result"]
+
+
+def test_a_top_sum_over_overlapping_members_states_its_count_in_the_summary() -> None:
+    tree = _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["time_period"])
+
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=_overlap_frame())},
+        policy=Policy(overlapping_reporters=frozenset({_NORTH, _SOUTH})),
+    )
+
+    assert evaluation.summary["result"]["reporters_summed"] == 2
 
 
 def _flows(role: str, cells: list[tuple[str, str, str, float]]) -> Frame:
