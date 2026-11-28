@@ -590,6 +590,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         # Each member is an organisation reporting its own transactions, so one flow can
         # appear as a donor's disbursement and again as the implementer's expenditure.
         members_report_overlapping_accounts=True,
+        default_after_others=True,
     ),
 )
 
