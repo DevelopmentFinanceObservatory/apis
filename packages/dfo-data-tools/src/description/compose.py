@@ -151,8 +151,9 @@ def describe_card(
     """The description of a card revision drawn from `record`'s version.
 
     Its `lead` states the latest reported figure of the series it draws on the frame it is
-    composed for (`description.lead_text.lead_sentence`). It is `null` when the card has none,
-    or no measure a label names.
+    composed for (`description.lead_text.lead_sentence`). It is `null` when the card has none
+    or no measure a label names, and `null` with a gap at `lead` when the rules cannot word
+    the figure it holds.
 
     A card drawn from a computed version credits the sources of the inputs the series it
     draws were computed from (`blocks.drawn_credits`), each traced from its variable back

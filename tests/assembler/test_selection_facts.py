@@ -11,7 +11,11 @@ from assembler.fakes import FakeFrameStore
 from assembler.mint.selection import selection_facts
 from assembler.pipeline.candidate import _build_candidate
 from assembler.ports import FrameRef
-from assembler.testing import malaria_ethiopia_frame_ref, malaria_ethiopia_resolved_frame
+from assembler.testing import (
+    build_resolved_frame,
+    malaria_ethiopia_frame_ref,
+    malaria_ethiopia_resolved_frame,
+)
 from description.facts import Coordinate, ReportedValue, SelectionFacts, Span
 from description.steps import ComposedUnit, SimpleUnit, VariableSide
 
@@ -160,21 +164,79 @@ def test_status_counts_are_unknown_not_zero(release):
 _GDP = "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 
 
+def _weo_rows(*, estimated_from: int) -> list[dict[str, object]]:
+    return [
+        _row(stat_var=_GDP, period=str(year), value=float(year))
+        | {
+            "measurementMethod": None if year < estimated_from else "Estimated",
+            "provenance": "provenance/IMFWorldEconomicOutlook",
+        }
+        for year in range(2016, 2031)
+    ]
+
+
 def _weo_frame(*, estimated_from: int):
     """IMF WEO GDP for Ethiopia from 2016 to 2030: reported with no method before
     `estimated_from`, estimated from it on."""
     return _stored_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
-        rows=[
-            _row(stat_var=_GDP, period=str(year), value=float(year))
-            | {
-                "measurementMethod": None if year < estimated_from else "Estimated",
-                "provenance": "provenance/IMFWorldEconomicOutlook",
-            }
-            for year in range(2016, 2031)
-        ],
+        rows=_weo_rows(estimated_from=estimated_from),
     )
+
+
+def _continued_weo_frame(*, estimated_from: int):
+    """`_weo_frame`, its estimates continuing the reported series (`trace.continuations`), so
+    one series holds both."""
+    return build_resolved_frame(
+        frame_ref=_FRAME_REF,
+        role_keys=("recipient",),
+        rows=_weo_rows(estimated_from=estimated_from),
+        manifest={
+            "schema_version": 1,
+            "trace": {
+                "continuations": [
+                    {
+                        "axis": "measurementMethod",
+                        "method": "Estimated",
+                        "periods": [str(year) for year in range(estimated_from, 2031)],
+                    }
+                ]
+            },
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("estimated_from", "latest"),
+    [
+        pytest.param(
+            2025,
+            ReportedValue(period="2024", value=2024.0, partial=False),
+            id="projected-years-after-the-reported-ones-never-lead",
+        ),
+        pytest.param(
+            2031,
+            ReportedValue(period="2030", value=2030.0, partial=False),
+            id="control-reported-to-the-end",
+        ),
+    ],
+)
+def test_a_series_ending_in_projected_years_reports_its_last_reported_one(
+    release, estimated_from, latest
+):
+    facts = _facts(
+        release=release,
+        frame=_continued_weo_frame(estimated_from=estimated_from),
+        intent={
+            "type": "line_chart",
+            "select": {"stat_var": _GDP, "recipient": "country/ETH"},
+            "window": {"start": "2016", "end": "2030"},
+        },
+    )
+
+    (drawn,) = facts.series
+    assert (drawn.last_period, drawn.latest) == ("2030", latest)
 
 
 @pytest.mark.parametrize(
