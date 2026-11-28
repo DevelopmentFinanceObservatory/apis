@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from code_index.query import CodeIndex
 from code_index.tokens import tokenize, word_tokens
@@ -265,15 +265,56 @@ def declared_default_words_named(text: str, *, index: CodeIndex) -> tuple[tuple[
     )
 
 
+def _beside_default_unnamed(
+    binding: SlotBindingDraft,
+    shape_draft: ShapeDraft,
+    code_system: str,
+    default: DeclaredDefault,
+    *,
+    index: CodeIndex,
+    named_codes: frozenset[str],
+    texts: Sequence[str | None],
+) -> tuple[str, ...]:
+    """The values of the reply's `binding` beside the declared `default` that the question
+    does not name, in binding order, where one of `texts` states a `when_named` word of the
+    default (`word_stated`); empty when there are none.
+
+    A `when_named` word names the default's code: "disbursements" on IATI's shape names
+    transaction type 3, and "aid" on a CRS shape names ODA. A reply binding a code beside
+    it, neither at, under nor above it, answers another question: expenditure (type 4) for
+    "IATI disbursements", or other official flows for "German aid". Such a value is the
+    question's only when it is one of `named_codes` or lies under one of them. A
+    ``requested_all`` slot keeps its full requested scope.
+    """
+    if binding.kind not in ("value", "set") or binding.evidence == "requested_all":
+        return ()
+    if not _taxonomy_reads(shape_draft, code_system, default.code, index=index):
+        return ()
+    stated = [text for text in texts if text is not None]
+    if not any(word_stated(word, stated) for word in default.when_named):
+        return ()
+    under_default = index.descendants(default.code)
+    return tuple(
+        value
+        for value in binding.value_dcids
+        if value not in under_default
+        and default.code not in index.descendants(value)
+        and not any(value in index.descendants(code) for code in named_codes)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class FiredDefault:
     """A slot a declared default fired on (`apply_declared_defaults`): the slot's entry
-    before the default, the default that fired, and the reply's values the default replaced
-    (`_above_default_unnamed`), empty where the slot was open."""
+    before the default, the default that fired, the reply's values above the default that
+    it replaced (`_above_default_unnamed`), and the reply's values beside the default that
+    a `when_named` word it fired on replaced (`_beside_default_unnamed`). Both are empty
+    where the slot was open."""
 
     entry: SlotBindingDraft
     default: DeclaredDefault
     replaced: tuple[str, ...] = ()
+    replaced_beside: tuple[str, ...] = ()
 
 
 def apply_declared_defaults(
@@ -303,8 +344,11 @@ def apply_declared_defaults(
     dataset. A slot the reply bound to values above the default that the question does not
     name (`_above_default_unnamed`, read against `named_codes`, the codes the question
     names) takes the default as an open one does: the default replaces exactly those values
-    and the slot keeps the reply's others, so a set beside them stays bound. Wherever the
-    default does not fire the slot keeps the reply's values. ``pinned_properties`` names the
+    and the slot keeps the reply's others, so a set beside them stays bound. A default that
+    fires on a `when_named` word stated as a modifier of the measure also replaces the
+    reply's values beside it that the question does not name (`_beside_default_unnamed`):
+    "IATI disbursements" with the reply on expenditure binds type 3. Wherever the default
+    does not fire the slot keeps the reply's values. ``pinned_properties`` names the
     pins, and every row of that dataset holds the pinned value, so the slot takes no
     default. Any raw qualifier match or tie for that code system blocks the default,
     including unresolved ambiguity, save one: a ``when_named`` word a union connective
@@ -332,7 +376,7 @@ def apply_declared_defaults(
     """
     bindings = list(bindings)
 
-    fire: dict[int, tuple[DeclaredDefault, tuple[str, ...]]] = {}
+    fire: dict[int, tuple[DeclaredDefault, tuple[str, ...], tuple[str, ...]]] = {}
     join: dict[int, DeclaredDefault] = {}
     for code_system, declaration in index.declarations.items():
         if not declaration.defaults:
@@ -359,7 +403,16 @@ def apply_declared_defaults(
                 join[target_index] = joined
             continue
         for default in declaration.defaults:
-            replaces = _above_default_unnamed(
+            trigger = _default_triggered(
+                default,
+                bindings,
+                index=index,
+                texts=(variable, query_text),
+                engine_authored_properties=engine_authored_properties,
+            )
+            if trigger is None:
+                continue
+            above = _above_default_unnamed(
                 binding,
                 shape_draft,
                 code_system,
@@ -367,19 +420,28 @@ def apply_declared_defaults(
                 index=index,
                 named_codes=named_codes,
             )
-            if not replaces and not (
-                _slot_open(binding)
-                and _taxonomy_reads(shape_draft, code_system, default.code, index=index)
+            beside = (
+                _beside_default_unnamed(
+                    binding,
+                    shape_draft,
+                    code_system,
+                    default,
+                    index=index,
+                    named_codes=named_codes,
+                    texts=(variable, query_text),
+                )
+                if trigger == "named"
+                else ()
+            )
+            if (
+                above
+                or beside
+                or (
+                    _slot_open(binding)
+                    and _taxonomy_reads(shape_draft, code_system, default.code, index=index)
+                )
             ):
-                continue
-            if _default_triggered(
-                default,
-                bindings,
-                index=index,
-                texts=(variable, query_text),
-                engine_authored_properties=engine_authored_properties,
-            ):
-                fire[target_index] = default, replaces
+                fire[target_index] = default, above, beside
                 break
 
     if not fire and not join:
@@ -392,10 +454,13 @@ def apply_declared_defaults(
         result[i] = binding.model_copy(
             update={"kind": "set", "value_dcids": [*binding.value_dcids, default.code]}
         )
-    for i, (default, replaces) in fire.items():
+    for i, (default, above, beside) in fire.items():
         binding = result[i]
         code = default.code
-        defaulted.append(FiredDefault(entry=binding, default=default, replaced=replaces))
+        defaulted.append(
+            FiredDefault(entry=binding, default=default, replaced=above, replaced_beside=beside)
+        )
+        replaces = (*above, *beside)
         if not replaces:
             result[i] = binding.model_copy(update={"kind": "value", "value_dcids": [code]})
             continue
@@ -478,6 +543,9 @@ def _named_beside_match(word: str, matched: Sequence[str], text: str) -> bool:
     return False
 
 
+DefaultTrigger = Literal["named", "bound_under", "open"]
+
+
 def _default_triggered(
     default: DeclaredDefault,
     bindings: Sequence[SlotBindingDraft],
@@ -485,18 +553,21 @@ def _default_triggered(
     index: CodeIndex,
     texts: Sequence[str | None],
     engine_authored_properties: frozenset[str],
-) -> bool:
-    """Whether `default` fires on its open slot: it fires on every open slot (`when_open`),
-    a query-derived binding enters its `when_bound_under` scope, or one of `texts` names a
-    `when_named` word (`apply_declared_defaults`)."""
+) -> DefaultTrigger | None:
+    """Which trigger fires `default` (`apply_declared_defaults`), or `None` where none
+    does: ``"named"`` where one of `texts` names a `when_named` word, else
+    ``"bound_under"`` where a query-derived binding enters its `when_bound_under` scope,
+    else ``"open"`` where it fires on every open slot (`when_open`). A named word comes
+    first, since only it replaces a reply's value beside the default
+    (`_beside_default_unnamed`)."""
+    if any(_names_trigger_word(default.when_named, text) for text in texts if text is not None):
+        return "named"
     scoping_dcids = frozenset(
         dcid for scope in default.when_bound_under for dcid in index.descendants(scope)
     )
-    return (
-        default.when_open
-        or _some_binding_triggers_default(bindings, scoping_dcids, engine_authored_properties)
-        or any(_names_trigger_word(default.when_named, text) for text in texts if text is not None)
-    )
+    if _some_binding_triggers_default(bindings, scoping_dcids, engine_authored_properties):
+        return "bound_under"
+    return "open" if default.when_open else None
 
 
 def apply_named_exclusions(
@@ -679,15 +750,15 @@ def defaulted_slots_named(
     "top 5 aid flows" names the flow slot. A default fires only on a slot no operation and
     no ``requested_all`` claim opened, so each pair is a slot the query asked about and
     the answer fixed to one value. A default with a declared note, or one that replaced a
-    reply's value (``FiredDefault.replaced``), speaks through ``defaulted_slot_notes`` and is
-    left out here.
+    reply's value (``FiredDefault.replaced``, ``FiredDefault.replaced_beside``), speaks
+    through ``defaulted_slot_notes`` and is left out here.
     """
     named: list[tuple[str, str]] = []
     for fired in defaulted:
         declaration = index.declarations.get(fired.entry.property_dcid or "")
         if declaration is None or fired.default.note:
             continue
-        if fired.replaced:
+        if fired.replaced or fired.replaced_beside:
             continue
         if not any(names_plain_name(text, declaration.plain_name) for text in texts):
             continue
@@ -696,24 +767,34 @@ def defaulted_slots_named(
 
 
 def defaulted_slot_notes(defaulted: Sequence[FiredDefault], *, index: CodeIndex) -> list[str]:
-    """Return a note for each fired default, in the order of ``defaulted``, the fired
+    """Return the notes of each fired default, in the order of ``defaulted``, the fired
     defaults ``apply_declared_defaults`` returns, whatever the query's words: for a default
     that replaced a reply's broader value (``FiredDefault.replaced``), a sentence naming the
-    default and the value it replaced, so an override the question meant to avoid shows; for
-    any other, its declared note (``DeclaredDefault.note``) where it carries one."""
+    default and the value it replaced, so an override the question meant to avoid shows;
+    for one whose named word replaced a reply's value beside it
+    (``FiredDefault.replaced_beside``), a sentence naming the default as the question's and
+    the value it replaced; for any other, its declared note (``DeclaredDefault.note``) where
+    it carries one."""
     notes: list[str] = []
     for fired in defaulted:
         declaration = index.declarations.get(fired.entry.property_dcid or "")
         if declaration is None:
             continue
+        label = _code_label(fired.default.code, index=index)
+        plain_name = declaration.plain_name
         if fired.replaced:
             replaced = join_labels([_code_label(dcid, index=index) for dcid in fired.replaced])
             notes.append(
-                f"The answer covers {_code_label(fired.default.code, index=index)}, the "
-                f"default {declaration.plain_name}, in place of {replaced}, a broader "
-                f"{declaration.plain_name} no word of the question names."
+                f"The answer covers {label}, the default {plain_name}, in place of "
+                f"{replaced}, a broader {plain_name} no word of the question names."
             )
-        elif fired.default.note:
+        if fired.replaced_beside:
+            beside = join_labels([_code_label(dcid, index=index) for dcid in fired.replaced_beside])
+            notes.append(
+                f"The answer covers {label}, the {plain_name} the question's words name, "
+                f"in place of {beside}."
+            )
+        if not fired.replaced and not fired.replaced_beside and fired.default.note:
             notes.append(fired.default.note)
     return notes
 

@@ -168,6 +168,28 @@ def test_a_question_naming_iati_answers_from_the_dataset_across_its_publishers(
     assert "slot_defaulted" not in {warning.code for warning in part.warnings}
 
 
+def test_disbursements_bind_type_3_over_the_binders_expenditure(monkeypatch: pytest.MonkeyPatch):
+    """ "disbursements" names transaction type 3, so a bind reply choosing expenditure (type
+    4), which the question does not name, gives way to type 3 and the answer says so."""
+    _name_dataset(monkeypatch, _IATI)
+    llm = _ScriptedLLM("disbursements", entities=(_TO_KENYA,), drafted=_binds(_EXPENDITURE))
+
+    response = _resolve(
+        "IATI disbursements to Kenya in 2024",
+        llm,
+        _graph("disbursements", _IATI_DISBURSEMENTS, _IATI_EXPENDITURE),
+    )
+
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENT
+    index = get_index()
+    assert [w.message for w in part.warnings if w.code == "slot_defaulted"] == [
+        f"The answer covers {index.code_by_dcid(_DISBURSEMENT).label}, the transaction type"
+        f" the question's words name, in place of {index.code_by_dcid(_EXPENDITURE).label}."
+    ]
+
+
 def _row(provenance: str, name: str, *, dataset: DatasetRef | None = None) -> ProvenanceRow:
     return ProvenanceRow(
         id=provenance,

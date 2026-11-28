@@ -99,9 +99,10 @@ class DeclaredDefault:
     `code` names a code in this system. `when_bound_under` lists dcids in
     other systems whose subtrees trigger the default. `when_named` lists
     lowercase whole words that trigger it case-insensitively. `when_open` fires it on every
-    open slot, with no other trigger. A default fires only for an open slot, and the
-    scoping code must belong to a different system than `code`. All other
-    `apply_declared_defaults` conditions apply. Both trigger lists default to empty
+    open slot, with no other trigger. A default fires on an open slot or on a reply value
+    above it the question does not name, and one a `when_named` word fires also replaces
+    a reply value beside it the question does not name. The scoping code must belong to a
+    different system than `code`. All other `apply_declared_defaults` conditions apply. Both trigger lists default to empty
     tuples where unspecified.
 
     `note` is the sentence an answer states whenever the default fires. A default that
