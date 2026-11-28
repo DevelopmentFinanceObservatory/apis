@@ -46,7 +46,7 @@ property, such a reading reads ``holds``. A verdict reads partition labels, whic
 no code of a system whose bound code names the measure
 (`CodeSystemDeclaration.bound_code_names_measure`), so "IATI disbursements" holds on a
 reading of expenditure (IATI's type 4) as on one of disbursements (type 3). Bind decides
-that code from the question's words (`bind_repair._beside_default_unnamed`); a reading of
+that code from the question's words (`bind_repair._beside_default_unnamed`). A reading of
 another type reaches the answer only as a menu or resubmit choice, which is the user's.
 """
 

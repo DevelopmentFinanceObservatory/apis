@@ -142,12 +142,14 @@ class Vocabulary:
             constraints: the values the definition fixes, by property.
 
         The measure is the partition label over the measure axes and the codes `constraints`
-        holds (`code_index.labels.held_codes`), named by a code that names the measure
-        (`code_index.labels.bound_code_label`, "expenditure" for IATI's type 4), each axis read from `shape` or `constraints` by its kind as Search keys a partition (`measure_label_for_partition`)
-        and worded by `code_index.labels.compose_measure_label` ("gross disbursements"), else
-        the measure noun (`MeasureIndex.nouns`) over the shape and constraints ("external
-        debt service"), as the Graph service names a variable's measure. Its definition is
-        the matched label's or noun's.
+        holds (`code_index.labels.held_codes`), each axis read from `shape` or `constraints`
+        by its kind as Search keys a partition (`measure_label_for_partition`) and worded by
+        `code_index.labels.compose_measure_label` ("gross disbursements"). A bound code that
+        names the measure renames the partition (`code_index.labels.bound_code_label`,
+        "expenditure" for IATI's type 4). Without a partition label the measure is the
+        measure noun (`MeasureIndex.nouns`) over the shape and constraints ("external debt
+        service"), as the Graph service names a variable's measure. Its definition is the
+        matched label's or noun's.
         """
         pairs = [
             (axis.axis, (shape if axis.kind == "shape" else constraints).get(axis.axis))

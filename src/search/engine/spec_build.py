@@ -853,9 +853,9 @@ def _measure_alternatives(
     ``_menu_siblings``). The main label is `measure_label_for_partition`'s. Each
     alternative carries its own identity definition so resubmission can recover that
     measure family. Each label reads the code its identity binds alone on a system whose
-    bound code names the measure (`partition_bound_code_label`). A unit option's definition binds no unit request
-    (`_without_unit_request`), so it serves the basis its qualifier names. ``served_rows``
-    counts the rows a resubmit of a sibling's identity would serve
+    bound code names the measure (`partition_bound_code_label`). A unit option's definition
+    binds no unit request (`_without_unit_request`), so it serves the basis its qualifier
+    names. ``served_rows`` counts the rows a resubmit of a sibling's identity would serve
     (`option_coverage.measure_served_counter`), and omits a sibling it counts none for.
     """
     from search.models import (
@@ -939,8 +939,8 @@ def measure_label_for_partition(
     asks for, and the byline's unit token states it. The axes list every partition axis
     with a value, the price-basis axis included, so no how clause repeats the native
     value. The named values are the matched label's `MeasurePartitionLabel.named_values`.
-    Where `identity` binds a code that names the measure (`partition_bound_code_label`), the label
-    is that code's short name and names the code alone.
+    Where `identity` binds a code that names the measure (`partition_bound_code_label`),
+    the label is that code's short name and names the code alone.
     """
     if partition is None:
         return NO_MEASURE_LABEL

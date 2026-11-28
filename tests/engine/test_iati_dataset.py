@@ -209,8 +209,8 @@ def test_a_parsed_part_naming_iati_answers_when_recall_returns_only_the_crs_fami
 ):
     """Recall returns the CRS row alone. The request's source scope holds IATI's publisher
     provenances, and a family lists the datasets that publish it, so the IATI family joins
-    recall only where the two compare as datasets: the answer reads IATI's series in place
-    of refusing `qualifier_not_bound`."""
+    recall only where the two compare as datasets. The answer then reads IATI's series in
+    place of refusing `qualifier_not_bound`."""
     iati = DatasetRef(ref=_IATI, label="IATI")
     rows = (
         _row(_CRS, "CRS"),

@@ -79,7 +79,7 @@ def _commitments_identity(*, transaction_type: str | None = None) -> dict:
         # IATI's transaction types share the gross disbursement partition, and the bound type
         # names the measure (`bound_code_label`).
         (_iati_expenditure_identity(), "expenditure, education, official development assistance"),
-        # A posted identity that leaves out a slot its rows declare elects no index row; the
+        # A posted identity that leaves out a slot its rows declare elects no index row. The
         # measure partition still holds type 4, as Search reads it.
         (
             _iati_expenditure_identity(omit="crsTypeOfFinance"),

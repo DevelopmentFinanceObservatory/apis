@@ -281,9 +281,9 @@ def with_rival_families(
     (`CodeIndex.dataset_of`). Under a scope of some members of a dataset, every family that
     dataset publishes counts as in scope, whichever members file its series. A family whose
     series only unselected members file therefore joins as an in-scope rival, and the scoped
-    read finds no series for it and refuses; it serves no other member's rows."""
+    read finds no series for it and refuses. It serves no other member's rows."""
     scope = catalogue.scope
-    # `scope` holds publisher provenance ids; a family lists the datasets that publish it.
+    # `scope` holds publisher provenance ids, and a family lists the datasets that publish it.
     scope_datasets = None if scope is None else frozenset(map(index.dataset_of, scope))
     best: dict[FiveTuple, float] = {}
     present: dict[FiveTuple, set[frozenset[str]]] = {}

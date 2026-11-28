@@ -280,14 +280,14 @@ def _beside_default_unnamed(
     (`CodeSystemDeclaration.bound_code_names_measure`), where one of `texts` states a
     `when_named` word of the default (`word_stated`); empty otherwise.
 
-    On such a system the bound code is the measure, so the measure word decides it:
+    On such a system the bound code is the measure, so the measure word decides it.
     "disbursements" on IATI's shape names transaction type 3, and a reply binding
     expenditure (type 4) for "IATI disbursements" answers another question. The value is
     the question's when it is one of `named_codes` or lies under one of them. A ``set``
     reply is the binder's reading of a union ("disbursements and commitments"), so its
-    legs stay. A system whose codes qualify the measure keeps the reply's value: "aid" is a
-    noun private flows take too ("private aid"), so it decides no CRS flow over the reply.
-    A ``requested_all`` slot keeps its full requested scope.
+    legs stay. On a system whose codes qualify the measure the reply's value stays, since
+    "aid" is a noun private flows take too ("private aid") and so decides no CRS flow over
+    the reply. A ``requested_all`` slot keeps its full requested scope.
     """
     declaration = index.declarations.get(code_system)
     if declaration is None or not declaration.bound_code_names_measure:
@@ -352,15 +352,14 @@ def apply_declared_defaults(
     names) takes the default as an open one does: the default replaces exactly those values
     and the slot keeps the reply's others, so a set beside them stays bound. A default that
     fires on a `when_named` word stated as a modifier of the measure also replaces the
-    reply's one value beside it that the question does not name on a system whose bound
-    code names the measure (`_beside_default_unnamed`): "IATI disbursements" with the reply
-    on expenditure binds type 3. Wherever the default
-    does not fire the slot keeps the reply's values. ``pinned_properties`` names the
-    pins, and every row of that dataset holds the pinned value, so the slot takes no
-    default. Any raw qualifier match or tie for that code system blocks the default,
-    including unresolved ambiguity, save one: a ``when_named`` word a union connective
-    joins to a match of the system (`_named_beside_match`) adds its code to the codes the
-    slot holds, so "disbursements and expenditure" binds IATI's types 3 and 4. The question
+    reply's one value beside it that the question does not name, on a system whose bound
+    code names the measure (`_beside_default_unnamed`). "IATI disbursements" with the reply
+    on expenditure binds type 3. Wherever the default does not fire the slot keeps the
+    reply's values. ``pinned_properties`` names the pins, and every row of that dataset
+    holds the pinned value, so the slot takes no default. Any raw qualifier match or tie for
+    that code system blocks the default, including unresolved ambiguity, save one: a
+    ``when_named`` word a union connective joins to a match of the system
+    (`_named_beside_match`) adds its code to the codes the slot holds, so "disbursements and expenditure" binds IATI's types 3 and 4. The question
     names both, so the slot stays a named one and no fired default reports it. Otherwise
     either another query-derived ``value``/
     ``mentioned`` binding enters the declared scope on a non-engine-authored property, or

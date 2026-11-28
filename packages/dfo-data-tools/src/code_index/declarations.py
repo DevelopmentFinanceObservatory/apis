@@ -369,8 +369,8 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
                 ),
             ),
         ),
-        # The graph holds no spending node yet, so the export writes this one. A graph node of
-        # the same dcid over types 3 and 4 takes its place; one over other children is
+        # The export writes this parent while the graph holds no spending node. A graph node of
+        # the same dcid over types 3 and 4 takes its place, and one over other children is
         # refused (`export.DECLARED_PARENT_IN_GRAPH`). IATI gives spending no code, so a
         # graph node of it carries none (`uncoded`).
         uncoded=frozenset({IATI_SPENDING}),
@@ -1471,7 +1471,7 @@ CODE_SHORT_NAMES: Mapping[str, str] = {
     "CrossCuttingClimateChangePolicyObjective": "adaptation and mitigation",
     "UnspecifiedClimateChangePolicyObjective": "an unspecified objective",
     # An IATI transaction type bound alone is the answer's measure label
-    # (`CodeSystemConfig.bound_code_names_measure`), so each short name is a plural noun.
+    # (`CodeSystemConfig.bound_code_names_measure`), so each short name is a noun naming a measure.
     "IATITransactionType2": "outgoing commitments",
     "IATITransactionType3": "disbursements",
     "IATITransactionType4": "expenditure",

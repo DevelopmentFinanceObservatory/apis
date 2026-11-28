@@ -100,11 +100,12 @@ class DeclaredDefault:
     other systems whose subtrees trigger the default. `when_named` lists
     lowercase whole words that trigger it case-insensitively. `when_open` fires it on every
     open slot, with no other trigger. A default fires on an open slot or on a reply value
-    above it the question does not name. On a system whose bound code names the measure
-    (`CodeSystemDeclaration.bound_code_names_measure`), one a `when_named` word fires also
-    replaces a reply's one value beside it the question does not name. The scoping code must belong to a
-    different system than `code`. All other `apply_declared_defaults` conditions apply. Both trigger lists default to empty
-    tuples where unspecified.
+    above it that the question does not name. On a system whose bound code names the measure
+    (`CodeSystemDeclaration.bound_code_names_measure`), a default that a `when_named` word
+    fires also replaces the reply's one value beside it that the question does not name. The
+    scoping code must belong to a different system than `code`. All other
+    `apply_declared_defaults` conditions apply. Both trigger lists default to empty tuples
+    where unspecified.
 
     `note` is the sentence an answer states whenever the default fires. A default that
     fires on an open slot carries one, since the query holds no word that names the slot;
@@ -173,7 +174,7 @@ class CodeSystemDeclaration:
     `None` for a system whose codes say nothing of the kind.
 
     `bound_code_names_measure` says a code of the system bound alone names the measure
-    better than the measure partition's label: IATI's transaction types share one gross
+    better than the measure partition's label does. IATI's transaction types share one gross
     disbursement partition, and an answer binding expenditure (type 4) is expenditure. The
     answer's measure label is then the code's short name (`CodeRow.short_name`).
     """

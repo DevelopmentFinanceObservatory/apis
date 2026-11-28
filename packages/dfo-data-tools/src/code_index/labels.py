@@ -211,8 +211,8 @@ def family_label(
     """Name an identity's family: its measure partition label, then its bound slots' labels.
 
     The measure partition is read from the identity's shape and its value-bound measure-axis
-    slots, and labelled with `compose_measure_label`, named by a bound code that names the
-    measure (`bound_code_label`). The other slots follow in slot order.
+    slots, and labelled with `compose_measure_label`. A bound code that names the measure
+    renames the partition first (`bound_code_label`). The other slots follow in slot order.
     `value` and `exact` bindings contribute their one ref, and a `set` binding joins its
     refs' labels with `/`. Measure-axis slots, slots whose refs the partition label names
     (`MeasurePartitionLabel.named_values`), slots pinned by the dataset the identity
@@ -394,10 +394,10 @@ def bound_code_label(
     index: CodeIndex,
     members: Collection[str] | None = None,
 ) -> PartitionLabelMatch:
-    """`match` named by the code `bound` holds alone on a system whose bound code names the
-    measure (`CodeSystemDeclaration.bound_code_names_measure`): its label the code's short
-    name (`CodeRow.short_name`), its named values that code alone, and its definition the
-    code's. `bound` maps each property to the refs its binding or row holds.
+    """`match` renamed by the code `bound` holds alone on a system whose bound code names the
+    measure (`CodeSystemDeclaration.bound_code_names_measure`). The label becomes the code's
+    short name (`CodeRow.short_name`), the named values that code alone, and the definition
+    the code's. `bound` maps each property to the refs its binding or row holds.
 
     IATI's transaction types share one gross disbursement partition, so a series of
     expenditure (type 4) reads "expenditure", and one of spending reads "spending". Search's
@@ -435,8 +435,8 @@ def bound_code_label(
 def _partition_members(
     index: CodeIndex, query: FamilyQuery, pairs: Sequence[tuple[str, str | None]]
 ) -> tuple[str, ...]:
-    """The StatVar dcids of the identity's measure partition: the rows on its five-tuple
-    (`five_tuple_rows`) holding each measure-axis value `pairs` gives a slot axis, whatever
+    """The StatVar dcids of the identity's measure partition, being the rows on its five-tuple
+    (`five_tuple_rows`) that hold each measure-axis value `pairs` gives a slot axis, whatever
     their other slots. Search passes the same partition's members
     (`spec_build.partition_bound_code_label`), so `bound_code_label` names a measure by a
     code only where the partition holds it, as Search does."""

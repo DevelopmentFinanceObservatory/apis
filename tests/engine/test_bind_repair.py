@@ -704,7 +704,7 @@ class TestApplyDeclaredDefaultsWhenNamed:
         self, variable: str, flow: SlotBindingDraft
     ):
         """ "aid" is a noun private and non-ODA flows take too, so a flow the reply bound
-        stays whatever "aid" names: CRS flows qualify the measure, and only a system whose
+        stays whatever "aid" names. CRS flows qualify the measure, and only a system whose
         bound code names the measure lets its word replace the reply's value."""
         bindings = [_finance(kind="unbound", evidence="mentioned"), flow]
 
