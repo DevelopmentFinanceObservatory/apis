@@ -12,9 +12,8 @@ from code_index.composites import composite_ref, without_composite
 from code_index.members import (
     FamilyQuery,
     elected_pins,
-    family_for_five_tuple,
+    five_tuple_rows,
     identity_family_query,
-    publishers,
 )
 from code_index.query import CodeIndex, IndexFamily
 from code_index.types import MeasureIndex, MeasureValueRow, PartitionLabelMatch, label_for_pairs
@@ -249,7 +248,9 @@ def family_label(
     query = identity_family_query(index, without_composite(identity))
     match = label_for_pairs(pairs, measure_index.partition_labels, held_codes=codes)
     if match is not None:
-        match = bound_code_label(match, bound, index=index, members=_family_members(index, query))
+        match = bound_code_label(
+            match, bound, index=index, members=_partition_members(index, query, pairs)
+        )
     parts = [compose_measure_label(match, measure_index.values)] if match is not None else []
     ref = composite_ref(identity)
     composite = index.composite(ref) if ref is not None else None
@@ -431,13 +432,23 @@ def bound_code_label(
     return match
 
 
-def _family_members(index: CodeIndex, query: FamilyQuery) -> tuple[str, ...]:
-    """The StatVar dcids of the family `query` elects (`family_for_five_tuple`), so
-    `bound_code_label` names a measure by a code only where the family holds it. A named
-    dataset that does not publish the five-tuple elects none (`elected_pins`)."""
-    if query.source is not None and query.source not in publishers(index, query):
-        return ()
-    return tuple(row.dcid for row in family_for_five_tuple(index, query).rows)
+def _partition_members(
+    index: CodeIndex, query: FamilyQuery, pairs: Sequence[tuple[str, str | None]]
+) -> tuple[str, ...]:
+    """The StatVar dcids of the identity's measure partition: the rows on its five-tuple
+    (`five_tuple_rows`) holding each measure-axis value `pairs` gives a slot axis, whatever
+    their other slots. Search passes the same partition's members
+    (`spec_build.partition_bound_code_label`), so `bound_code_label` names a measure by a
+    code only where the partition holds it, as Search does."""
+    shape_fields = frozenset(_SHAPE_AXIS_FIELDS)
+    axis_values = {
+        axis: value for axis, value in pairs if value is not None and axis not in shape_fields
+    }
+    return tuple(
+        row.dcid
+        for row in five_tuple_rows(index, query.five_tuple)
+        if all(row.constraint_properties.get(axis) == value for axis, value in axis_values.items())
+    )
 
 
 def identity_bound_refs(identity: Mapping[str, object]) -> dict[str, tuple[str, ...]]:

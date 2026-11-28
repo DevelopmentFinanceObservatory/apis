@@ -28,9 +28,11 @@ def index():
     return load_index(INDEX_FIXTURE)
 
 
-def _iati_expenditure_identity() -> dict:
-    """The CRS identity with IATI's transaction type bound to expenditure (type 4)."""
+def _iati_expenditure_identity(*, omit: str | None = None) -> dict:
+    """The CRS identity with IATI's transaction type bound to expenditure (type 4), less the
+    slot `omit` when given."""
     identity = education_aid_identity()
+    identity["slots"] = [slot for slot in identity["slots"] if slot["property"] != omit]
     identity["slots"].append(
         {
             "property": "iatiTransactionType",
@@ -77,6 +79,12 @@ def _commitments_identity(*, transaction_type: str | None = None) -> dict:
         # IATI's transaction types share the gross disbursement partition, and the bound type
         # names the measure (`bound_code_label`).
         (_iati_expenditure_identity(), "expenditure, education, official development assistance"),
+        # A posted identity that leaves out a slot its rows declare elects no index row; the
+        # measure partition still holds type 4, as Search reads it.
+        (
+            _iati_expenditure_identity(omit="crsTypeOfFinance"),
+            "expenditure, education, official development assistance",
+        ),
         # No commitments StatVar holds type 3, so the type a disbursement answer binds names
         # no commitments sibling.
         (
@@ -84,7 +92,13 @@ def _commitments_identity(*, transaction_type: str | None = None) -> dict:
             "commitments, education, official development assistance",
         ),
     ],
-    ids=["crs", "imputed", "iati-expenditure", "commitments-beside-type-3"],
+    ids=[
+        "crs",
+        "imputed",
+        "iati-expenditure",
+        "iati-expenditure-slot-omitted",
+        "commitments-beside-type-3",
+    ],
 )
 def test_a_family_label_leads_with_the_measure_partition_label(index, identity, expected):
     assert family_label(identity, index=index, measure_index=get_measure_index()) == expected
