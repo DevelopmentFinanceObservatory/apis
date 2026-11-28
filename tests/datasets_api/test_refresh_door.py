@@ -1270,8 +1270,12 @@ def test_a_derived_version_recorded_under_two_renderings_refreshes_until_they_di
     version = reader.read_version(spec_id, moved_to)
     assert version is not None
     assert version.base_content_version == minting.head_store.head_for(spec_id).content_version
-    assert recorded_mintings(
-        location.rendering for location in reader.read_artifact_locations(spec_id, moved_to)
+    # Locations come in rendering-key order, which `versions.RENDER_FORMAT` salts.
+    assert sorted(
+        recorded_mintings(
+            location.rendering for location in reader.read_artifact_locations(spec_id, moved_to)
+        ),
+        key=lambda minting: minting.without_party_totals,
     ) == [
         MintingOptions(groupby=GroupbyOptions.model_validate(_KEEPS_TEST_AXIS)),
         MintingOptions(
