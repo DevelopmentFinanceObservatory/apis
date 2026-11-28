@@ -96,7 +96,11 @@ case it writes the recipe alone, which the store keeps once. A rerun of one tree
 roots therefore stores nothing new and answers the same ref. The ref's `artifact.digest` names
 the frame file (`render.FRAME_FILE_OPTIONS`), as a dataset ref names the file it was read as. The
 recipe carries `left_out`, every series a step of the tree dropped for a data gap (`left_out_of`), which the derived reads serve
-(`datasets_api.derived`). `compute_analysis` computes a tree as a run does and stores nothing.
+(`datasets_api.derived`). The 200 body and the recipe carry `warnings`, `reporters_summed` when a
+value adds the rows of two or more reporting organisations of a dataset declaring
+`members_report_overlapping_accounts`, in a step or in a root version's own sum
+(`analysis_warnings`), whatever the request's `include` names.
+`compute_analysis` computes a tree as a run does and stores nothing.
 `verify_analysis` computes a `verify` request's tree at the versions its roots name, past any
 stored answer, compares its frame with the frame stored under the tree's pair by `cv_` and by
 output digest, and stores nothing. It names every root it cannot read at its version in its
@@ -160,6 +164,7 @@ from pydantic import (
 
 from artifact_store import ArtifactStore
 from code_index import CodeIndex, CodeRow
+from code_index.members import reports_overlapping_accounts
 from code_index.query import fold_text
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
@@ -175,6 +180,7 @@ from datasets_api.doors.publish import (
     publish_built_frame,
     write_frame_recipe,
 )
+from datasets_api.manifest_models import WarningModel
 from datasets_api.mint_models import (
     PARTY_TOTALS,
     GroupbyOptions,
@@ -198,6 +204,11 @@ from datasets_api.recipe_store import AnswerRecord, RecipeStore
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
+from datasets_api.warnings import (
+    DATASETS_WARNING_CATALOGUE,
+    REPORTERS_SUMMED,
+    reporters_summed_message,
+)
 from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
@@ -720,7 +731,9 @@ class ResolvedRoot:
     version records it, `None` where the reader has none. `source` is the reader's own handle.
     `summed_count` is how many StatVars a groupby summed into the frame, 0 where it sums none,
     and `stat_vars_summed` names them as bare dcids as far as its version's trace does. `sum_refused` is the `{axis, precondition}` of the `rollup_not_summable`
-    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`)."""
+    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
+    `reporters_summed` is whether the version's own sum warns `reporters_summed`, adding the
+    rows of two or more reporting organisations (`analysis_roots.root_reporters_summed`)."""
 
     frame: FrameRef
     dataset: FrameRef
@@ -730,6 +743,7 @@ class ResolvedRoot:
     source: object = field(default=None, compare=False)
     stat_vars_summed: tuple[str, ...] = ()
     summed_count: int = 0
+    reporters_summed: bool = False
     base_content_version: str | None = None
     # Whether the steps over the root named `stat_var`, which left it unsummed (`_resolve`).
     stat_var_named: bool = False
@@ -928,6 +942,10 @@ class AnalysisResult:
                 for root in self.roots
                 if root.summed_count
             ),
+            "warnings": [
+                warning.model_dump(mode="json")
+                for warning in analysis_warnings(self.evaluation, self.roots)
+            ],
         }
 
 
@@ -942,6 +960,39 @@ def _unique(items: Iterator[dict[str, Any]]) -> list[dict[str, Any]]:
 def _sentence(evaluation: Evaluation) -> str:
     verbs = [str(node["op_spec"]["verb"]) for node in derived_nodes(evaluation.tree)]
     return f"Computed by DFO: {', then '.join(reversed(verbs))}."
+
+
+def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
+    """The member provenances of every dataset `codes` declares
+    `members_report_overlapping_accounts` for (`reports_overlapping_accounts`, the predicate a
+    Datasets groupby sum reads), the `reporting_organisation` cells whose rows the engine counts
+    when one value adds them (`dfo_analysis_engine.evaluate.Policy.overlapping_reporters`).
+    Empty with no code index."""
+    if codes is None:
+        return frozenset()
+    return frozenset(
+        provenance
+        for dataset in codes.datasets
+        if reports_overlapping_accounts(codes, dataset)
+        for provenance in codes.provenances_of(dataset)
+    )
+
+
+def analysis_warnings(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> list[WarningModel]:
+    """The warnings of an evaluated tree: `reporters_summed` when a value of the frame adds the
+    rows of two or more reporting organisations of an overlapping-accounts dataset, in any
+    step (`EvaluatedStep.reporters_summed`, 2 or more) or in a root version's own sum
+    (`ResolvedRoot.reporters_summed`). A derived root's steps run again in the tree
+    (`_expand`), so its own sums are among the steps'."""
+    summed = any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
+        root.reporters_summed for root in roots
+    )
+    if not summed:
+        return []
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
+    return [
+        WarningModel(code=REPORTERS_SUMMED, severity=severity, message=reporters_summed_message())
+    ]
 
 
 # --- The plan ------------------------------------------------------------------------------------
@@ -1959,6 +2010,7 @@ def _recipe(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> Recipe:
         "anchor": None
         if evaluation.resolved_periods is None
         else RecipeAnchor.model_validate(evaluation.resolved_periods.as_json()),
+        "warnings": analysis_warnings(evaluation, roots),
     }
     # `complete: false` is the longer flag, so the bare size is never under the stored one.
     bare = Recipe.model_construct(**fields, left_out=RecipeLeftOut(series=[], complete=False))
@@ -2569,7 +2621,13 @@ def _evaluated_tree(
         _fill_literals(tree, anchor.period)
     try:
         evaluation = evaluate(
-            tree, inputs, policy=Policy(latest=latest, max_frame_rows=bounds.max_join_rows)
+            tree,
+            inputs,
+            policy=Policy(
+                latest=latest,
+                max_frame_rows=bounds.max_join_rows,
+                overlapping_reporters=overlapping_reporters(codes),
+            ),
         )
     except AnalysisRefused as refused:
         reads = (
@@ -2686,8 +2744,8 @@ def compute_analysis(
 # code dcids in `stat_var_<axis>` cells (`datasets_api.decode`). Format 5 reads a party's kind
 # on a declared composite's root rows over the composite's component tables
 # (`code_index.types.PartyRow.kinds_over`), so a verb leaves out a party those tables declare a
-# total, as it leaves out any total.
-ANSWER_FORMAT = "analysis_answer/5"
+# total, as it leaves out any total. Format 6 carries `warnings` (`analysis_warnings`).
+ANSWER_FORMAT = "analysis_answer/6"
 
 
 def _keyed_tree(node: object) -> object:

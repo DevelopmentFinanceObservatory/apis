@@ -202,7 +202,9 @@ def test_a_spec_root_is_one_serve_of_the_default_enrichment_of_its_version(
 
     def serve(*, options: object, **_: object) -> object:
         served.append(options.model_dump(exclude_defaults=True))  # ty: ignore[unresolved-attribute]
-        return SimpleNamespace(content_version=_CV, coverage=_coverage(*roles), artifacts=[])
+        return SimpleNamespace(
+            content_version=_CV, coverage=_coverage(*roles), artifacts=[], warnings=[]
+        )
 
     monkeypatch.setattr(
         analysis_roots,
@@ -234,7 +236,7 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
         analysis_roots,
         "serve_spec",
         lambda **_: SimpleNamespace(
-            content_version=_CV, coverage=_coverage("recipient"), artifacts=[]
+            content_version=_CV, coverage=_coverage("recipient"), artifacts=[], warnings=[]
         ),
     )
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
@@ -257,7 +259,9 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
 
     def stored(*, content_version: str, **_: object) -> object:
         coverage = CoverageModel(rows=rows[content_version], dimensions=[])
-        return SimpleNamespace(content_version=content_version, coverage=coverage, artifacts=[])
+        return SimpleNamespace(
+            content_version=content_version, coverage=coverage, artifacts=[], warnings=[]
+        )
 
     def render(*, content_version: str, **_: object) -> None:
         renders.append(content_version)
@@ -357,7 +361,7 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
         analysis_roots,
         "render_unstored",
         lambda **_: SimpleNamespace(
-            content_version=derived_cv, artifact=None, data=b"", rows=1, frame=None
+            content_version=derived_cv, artifact=None, data=b"", rows=1, frame=None, warnings=()
         ),
     )
     deps = SimpleNamespace(

@@ -145,7 +145,7 @@ def reshape_warning_models(warnings: Sequence[Mapping[str, object]]) -> tuple[Wa
     """Formats reshape warnings from this surface's catalogue.
 
     `enrichment_unavailable` adds its column and empty-cell count to the message, and
-    `reporters_summed` keeps its own, which counts the reporting organisations.
+    `reporters_summed` keeps its own (`warnings.reporters_summed_message`).
     """
     models: list[WarningModel] = []
     for warning in warnings:

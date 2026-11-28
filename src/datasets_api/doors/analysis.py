@@ -173,6 +173,7 @@ from datasets_api.doors.derived import DerivedManifest, derived_manifest_model
 from datasets_api.doors.mint_errors import MintBackgroundDeclined
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.headers import NO_STORE_HEADERS
+from datasets_api.manifest_models import WarningModel
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
@@ -299,6 +300,13 @@ class AnalysisReady(BaseModel):
         description="each root read summed over its StatVars, with how many it summed; a root "
         "that states no groupby, holds several StatVars and is read under steps that name no "
         "stat_var is summed by the service itself, keeping the summable axes the steps name",
+    )
+    warnings: list[WarningModel] = Field(
+        default_factory=list,
+        description="the Datasets warnings of the frame, whatever `include` names: "
+        "`reporters_summed` when a value of a step, or of a root version's own sum, adds the "
+        "rows of two or more reporting organisations whose accounts overlap; empty when there "
+        "are none",
     )
     resolved_roots: list[ResolvedRootBody] | None = Field(
         default=None,

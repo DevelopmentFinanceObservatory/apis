@@ -374,7 +374,7 @@ def test_a_total_of_two_reporting_organisations_rows_warns_reporters_summed(
     reporters: bool, malaria_by: str, warned: bool
 ):
     """A total adding North's and South's rows of a dataset declaring its members reporting
-    organisations warns, counting both; a total of North's rows alone does not, nor does the
+    organisations warns; a total of North's rows alone does not, nor does the
     same total under a dataset that declares nothing of its members."""
     table = _reported(("SV_health", "2022", 10.0, _NORTH), ("SV_malaria", "2022", 4.0, malaria_by))
 
@@ -382,7 +382,7 @@ def test_a_total_of_two_reporting_organisations_rows_warns_reporters_summed(
 
     assert [row[reshaped.table.columns.index("value")] for row in reshaped.table.rows] == [14.0]
     summed = [w["message"] for w in reshaped.warnings if w["code"] == "reporters_summed"]
-    assert summed == ([reporters_summed_message(2)] if warned else [])
+    assert summed == ([reporters_summed_message()] if warned else [])
 
 
 # North files health to Kenya in 2021 and 2023 and health to Uganda in 2022, so it holds 2021

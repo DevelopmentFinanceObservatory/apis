@@ -96,7 +96,12 @@ from datasets_api.doors.files import (
 )
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
-from datasets_api.manifest_models import CitationModel, PartyTotalsLeftOutModel, RetentionModel
+from datasets_api.manifest_models import (
+    CitationModel,
+    PartyTotalsLeftOutModel,
+    RetentionModel,
+    WarningModel,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
 from datasets_api.query_options import QueryOptionsInvalid
@@ -182,6 +187,13 @@ class DerivedManifest(BaseModel):
     )
     left_out_complete: bool | None = Field(
         description="false when the steps dropped more series than `left_out` lists"
+    )
+    warnings: list[WarningModel] = Field(
+        default_factory=list,
+        description=(
+            "the warnings the recipe's run raised (`reporters_summed`), as the recipe stores "
+            "them; empty for a recipe that raised none or a frame stored without a recipe"
+        ),
     )
 
 

@@ -1,0 +1,188 @@
+"""An analysis run warns `reporters_summed` when a value it computes adds the rows of two or
+more reporting organisations of a dataset declaring `members_report_overlapping_accounts`, the
+policy a Datasets groupby sum reads: on its 200 body whatever `include` names, on its stored
+recipe, on the derived manifest of its frame, and on a run reading that frame as a root.
+
+The roots are rows of `dataset/Ledger`, whose series `provenance/LedgerNorth` and
+`provenance/LedgerSouth` file (`tests.materialise._ledger`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+
+import pyarrow as pa
+from dfo_frame_grammar import Frame, build_frame_from_arrow
+from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
+
+from datasets_api.analysis import AnalysisRequest, ResolvedRoot, run_analysis
+from datasets_api.analysis_roots import root_reporters_summed
+from datasets_api.derived import DerivedReads, manifest_body, read_derived_manifest
+from datasets_api.doors.analysis import AnalysisReady
+from datasets_api.manifest_models import WarningModel
+from datasets_api.warnings import reporters_summed_message
+from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
+
+from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, source, step
+
+_LEDGER_SPEC = "spec_" + "c" * 32
+_LEDGER_V1 = "cv_" + "4" * 32
+
+
+_WARNED = [{"code": "reporters_summed", "severity": "warn", "message": reporters_summed_message()}]
+
+
+def _ledger_frame() -> Frame:
+    """Kenya's 2022 receipts as North reports 100 from the USA and South reports 80 from the
+    UK, one flow two publishers can each account for."""
+    rows = [("country/USA", NORTH, 100.0), ("country/GBR", SOUTH, 80.0)]
+    table = pa.table(
+        {
+            "stat_var": ["dcid:Amount_Disbursed"] * len(rows),
+            "financingRecipient": ["country/KEN"] * len(rows),
+            "origin": [origin for origin, _, _ in rows],
+            "time_period": ["2022"] * len(rows),
+            "value": [value for _, _, value in rows],
+            "unit": ["dcid:USDollar"] * len(rows),
+            "provenance": [LEDGER] * len(rows),
+            REPORTING_ORGANISATION_COLUMN: [member for _, member, _ in rows],
+        }
+    )
+    return build_frame_from_arrow(table, role_keys=["financingRecipient", "origin"])
+
+
+def _ledger_source(stores: Stores, *, reporters: bool = True) -> FakeRootSource:
+    return source(
+        stores,
+        frames={(_LEDGER_SPEC, _LEDGER_V1): _ledger_frame()},
+        newest={_LEDGER_SPEC: _LEDGER_V1},
+        code_index=ledger_index(reporters=reporters),
+    )
+
+
+_SUMMED = step(
+    "aggregate", dataset(_LEDGER_SPEC, _LEDGER_V1), aggregation="sum", group_by=["destination"]
+)
+
+
+def _run(stores: Stores, tree: dict, root_source: Any) -> Any:
+    request = AnalysisRequest.model_validate({"tree": tree})
+    return run_analysis(request, source=root_source, stores=stores.analysis())
+
+
+def _values(result: Any) -> list[float]:
+    return result.evaluation.frame.table.column("value").to_pylist()
+
+
+def _recipe_body(stores: Stores, result: Any) -> dict[str, Any]:
+    ref = result.evaluation.ref
+    record = stores.recipe_store.read_recipe(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+    assert record is not None
+    return dict(record.body)
+
+
+def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_recipe() -> None:
+    """North's 100 and South's 80 sum to 180 and warn; a request whose
+    `include` leaves out `summary` keeps the warning."""
+    stores = Stores()
+
+    result = _run(stores, _SUMMED, _ledger_source(stores))
+
+    body = result.body()
+    assert _values(result) == [180.0]
+    assert body["warnings"] == _WARNED
+    assert _recipe_body(stores, result)["warnings"] == _WARNED
+    lean = AnalysisReady.model_validate({**body, "summary": None}).model_dump(mode="json")
+    assert "summary" not in lean
+    assert lean["warnings"] == _WARNED
+
+
+def test_an_inner_sum_warns_under_a_top_step_that_adds_nothing() -> None:
+    """A filter over the sum adds no value, and the sum beneath it still warns."""
+    stores = Stores()
+    tree = step(
+        "filter",
+        _SUMMED,
+        predicates=[
+            {"kind": "category_match", "column": "financingRecipient", "values": ["country/KEN"]}
+        ],
+    )
+
+    result = _run(stores, tree, _ledger_source(stores))
+
+    assert _values(result) == [180.0]
+    assert result.body()["warnings"] == _WARNED
+
+
+def test_a_sum_over_a_dataset_declaring_no_overlap_does_not_warn() -> None:
+    stores = Stores()
+
+    result = _run(stores, _SUMMED, _ledger_source(stores, reporters=False))
+
+    assert _values(result) == [180.0]
+    assert result.body()["warnings"] == []
+    assert "warnings" not in _recipe_body(stores, result)
+
+
+def test_a_derived_root_of_a_warned_run_carries_the_warning_on_its_manifest_and_onward() -> None:
+    stores = Stores()
+    roots = _ledger_source(stores)
+    stored = _run(stores, _SUMMED, roots).evaluation.ref
+    reads = DerivedReads(
+        snapshot_reader=stores.snapshot_reader,
+        version_writer=stores.version_writer,
+        artifact_store=stores.artifact_store,
+        recipe_reader=stores.recipe_store,
+        enrichment=stores.analysis().enrichment,
+        now=lambda: stores.now,
+        fold_max_rows=1_000_000,
+    )
+
+    manifest = manifest_body(
+        read_derived_manifest(
+            spec_id=stored.spec_id, content_version=stored.content_version, reads=reads
+        )
+    )
+    onward = _run(stores, step("rank", stored.model_dump(), rank_by=["destination"]), roots)
+
+    assert manifest["warnings"] == _WARNED
+    assert onward.body()["warnings"] == _WARNED
+
+
+class _SummedRootSource(FakeRootSource):
+    """A source whose every root's version warns `reporters_summed`, as a groupby sum over
+    the Ledger records it."""
+
+    def resolve(self, root: Any, **kwargs: Any) -> ResolvedRoot:
+        return replace(super().resolve(root, **kwargs), reporters_summed=True)
+
+
+def test_a_root_whose_version_summed_several_publishers_warns() -> None:
+    """The root's own sum folded several publishers' rows, so its `reporting_organisation`
+    cells are gone and the run warns from the root's own warning."""
+    stores = Stores()
+    plain = source(stores)
+    roots = _SummedRootSource(frames=plain.frames, newest=plain.newest, recipes=stores.recipe_store)
+    tree = step(
+        "filter",
+        dataset(AID, AID_V1),
+        predicates=[
+            {"kind": "category_match", "column": "financingRecipient", "values": ["country/KEN"]}
+        ],
+    )
+
+    result = _run(stores, tree, roots)
+
+    assert result.body()["warnings"] == _WARNED
+
+
+def test_a_root_version_warns_by_the_code_whatever_its_message() -> None:
+    def warning(message: str, code: str = "reporters_summed") -> WarningModel:
+        return WarningModel(code=code, severity="warn", message=message)
+
+    assert root_reporters_summed([warning("An earlier wording counting 4 publishers.")])
+    assert not root_reporters_summed([warning("Some detail.", code="stat_vars_summed")])
+    assert not root_reporters_summed([])

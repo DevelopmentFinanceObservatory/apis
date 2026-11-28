@@ -143,7 +143,12 @@ from datasets_api.doors.definition import serve_spec, served_spec
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.groupby import adds_stat_vars, selected_contributors
-from datasets_api.manifest_models import ArtifactEntryModel, CoverageModel, Manifest
+from datasets_api.manifest_models import (
+    ArtifactEntryModel,
+    CoverageModel,
+    Manifest,
+    WarningModel,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
@@ -165,6 +170,7 @@ from datasets_api.store_errors import (
 )
 from datasets_api.timings import phase
 from datasets_api.versions import RENDER_FORMAT, HeadVersion, enrichment_stamp, rendering_stamp
+from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.place_type import (
     UNTYPED,
@@ -438,6 +444,16 @@ def _rendered_count(manifest: Manifest) -> int | None:
 
 
 _SUMMED_WARNING = "stat_vars_summed"
+
+
+def root_reporters_summed(warnings: Sequence[WarningModel]) -> bool:
+    """Whether a root version's `warnings` hold `reporters_summed`: its groupby sum added the
+    rows of two or more reporting organisations of a dataset declaring
+    `members_report_overlapping_accounts` (`groupby.ReporterCheck`). The code decides, so a
+    warning stored under any wording of its message reads alike."""
+    return any(warning.code == REPORTERS_SUMMED for warning in warnings)
+
+
 _DCID = "dcid:"
 
 
@@ -599,11 +615,13 @@ def _root(
     source: object,
     base_content_version: str | None = None,
     stamp: str | None = None,
+    reporters_summed: bool = False,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
     (`LiveRootSource._deferred`), read through `source`, rendered from the dataset version
-    `base_content_version`."""
+    `base_content_version`, `reporters_summed` when its version warns that its sum added
+    the rows of several reporting organisations (`root_reporters_summed`)."""
     columns = tuple(options.get("columns") or ())
     if artifact is not None:
         stamp = artifact.enrichment_stamp
@@ -633,6 +651,7 @@ def _root(
         rows=rows,
         source=source,
         base_content_version=base_content_version,
+        reporters_summed=reporters_summed,
     )
 
 
@@ -1552,6 +1571,7 @@ class LiveRootSource:
             rows=manifest.coverage.rows,
             source=None if artifact is None else _FrameLayoutFile(artifact),
             stamp=stamp,
+            reporters_summed=root_reporters_summed(manifest.warnings),
         )
         if "groupby" not in options:
             return root
@@ -1642,6 +1662,7 @@ class LiveRootSource:
             rows=unstored.rows,
             source=source,
             base_content_version=_listed_base(options, content_version),
+            reporters_summed=root_reporters_summed(unstored.warnings),
         )
         if "groupby" not in options or unstored.content_version == content_version:
             return root

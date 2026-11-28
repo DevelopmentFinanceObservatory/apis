@@ -27,11 +27,13 @@ organisations of a dataset declaring `members_report_overlapping_accounts` filed
 (`datasets_api.groupby.ReporterCheck`)."""
 
 
-def reporters_summed_message(count: int) -> str:
-    """The `REPORTERS_SUMMED` message for a total summing the rows of `count` reporting
-    organisations, which a reader of the message alone can act on."""
+def reporters_summed_message() -> str:
+    """The `REPORTERS_SUMMED` message, which a reader of the message alone can act on. It
+    names no count: the warning states that a figure adds the rows of several reporting
+    organisations, the fact a reader acts on, and an Analysis run reads only its presence
+    on a root version (`analysis_roots.root_reporters_summed`)."""
     return (
-        f"This figure adds up transactions that {count} reporting organisations each report "
+        "This figure adds up transactions that several reporting organisations each report "
         "in their own accounts. Money one of them passes to another can be counted twice: "
         "once when the first reports disbursing it and again when the second reports "
         "spending it."

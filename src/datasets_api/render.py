@@ -1043,12 +1043,12 @@ def _reshape_groupby_collapse(
             }
         if not grammar_frame:
             current = cast(Table, rows_table(collapsed))
-    if reporters is not None and (summed := reporters.summed_reporters()):
+    if reporters is not None and reporters.summed_reporters():
         warnings.append(
             {
                 "code": REPORTERS_SUMMED,
                 "severity": "warn",
-                "message": reporters_summed_message(summed),
+                "message": reporters_summed_message(),
             }
         )
 

@@ -454,7 +454,11 @@ def test_recipe_routes_refuse_everyone_when_no_principal_is_configured(
         ),
         {key: value for key, value in _recipe().items() if key != "tree"},
         # Warnings are the computing run's output, so a posted one is a forgery.
-        _recipe(warnings=[_WARNING]),
+        _recipe(
+            warnings=[
+                {"code": "reporters_summed", "severity": "warn", "message": "Several added up."}
+            ]
+        ),
     ],
     ids=[
         "extra-top-level-field",

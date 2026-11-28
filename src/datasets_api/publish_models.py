@@ -479,7 +479,8 @@ class Recipe(BaseModel):
         default_factory=list,
         description=(
             "the Datasets warnings of the frame the recipe computes, as the run that stored it "
-            "raised them; empty when it raised none"
+            "raised them: `reporters_summed` when a value adds the rows of two or more "
+            "reporting organisations whose accounts overlap; empty when it raised none"
         ),
     )
 
@@ -511,10 +512,10 @@ class Recipe(BaseModel):
 
 class PostedRecipe(Recipe):
     """A recipe a client posts, with its frame (`PublishFrameRequest.recipe`) or alone (`PUT
-    /api/datasets/frames/{spec_id}/{content_version}/recipe`). Its `warnings` are the output of
-    the run that computes the frame, and the seams that take a posted recipe hold the frame,
-    not that run, so they cannot derive them: a posted recipe states none, and one that states
-    any is refused at `warnings`."""
+    /api/datasets/frames/{spec_id}/{content_version}/recipe`). `warnings` are the output of the
+    run that computes the frame (`analysis.analysis_warnings`), and the seams that take a posted
+    recipe hold the frame, never the run over its roots, so they cannot derive them: a posted
+    recipe states none, and one that states any is refused at `warnings`."""
 
     warnings: list[WarningModel] = Field(
         default_factory=list,

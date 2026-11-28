@@ -436,8 +436,8 @@ class ReporterCheck:
     is not, so the check holds a few short columns per distinct row.
 
     `summed_reporters` counts the reporting organisations whose rows the collapse sums, and
-    reads zero unless some total folds rows of two or more of them, the figure the
-    `reporters_summed` warning describes.
+    reads zero unless some total folds rows of two or more of them, when the collapse raises
+    the `reporters_summed` warning, whose message states no count.
 
     `refuse_unknown_absence`, run with `reads_zero` after the `stat_var` fold's own
     preconditions, refuses a total missing a member whose absence the dataset reads as

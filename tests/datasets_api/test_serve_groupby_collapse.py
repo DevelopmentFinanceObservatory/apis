@@ -899,7 +899,7 @@ def test_a_sum_over_two_reporting_organisations_warns_reporters_summed(
     declared: _Declared, warned: bool
 ):
     """Both datasets declare their members reporting organisations. The sum over the
-    recipient of North's and South's rows warns `reporters_summed`, counting both, and the
+    recipient of North's and South's rows warns `reporters_summed`, and the
     unsummed version does not; Solo's one member files both rows, so its sum does not."""
     spec_id, sidecar = _ledger_spec()
     client = _ledger_client(declared=declared)
@@ -914,7 +914,7 @@ def test_a_sum_over_two_reporting_organisations_warns_reporters_summed(
 
     assert "reporters_summed" not in {warning["code"] for warning in raw["warnings"]}
     assert [w["message"] for w in summed["warnings"] if w["code"] == "reporters_summed"] == (
-        [reporters_summed_message(2)] if warned else []
+        [reporters_summed_message()] if warned else []
     )
 
 

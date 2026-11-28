@@ -304,6 +304,7 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
         "anchor": None,
         "left_out": None,
         "left_out_complete": None,
+        "warnings": [],
     }
     recipe = facts.recipe
     if recipe is None:
@@ -326,6 +327,7 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
         if left_out is None
         else [series.model_dump(mode="json") for series in left_out.series],
         "left_out_complete": None if left_out is None else left_out.complete,
+        "warnings": [warning.model_dump(mode="json") for warning in recipe.warnings],
     }
 
 
