@@ -9,10 +9,12 @@ The roots are rows of `dataset/Ledger`, whose series `provenance/LedgerNorth` an
 
 from __future__ import annotations
 
+import io
 from dataclasses import replace
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
@@ -29,7 +31,14 @@ from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
 from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, source, step
 from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_serve_groupby_collapse import _ledger_client, _ledger_spec, _mint
+from .test_serve_groupby_collapse import (
+    _RECIPIENT,
+    _SECOND_RECIPIENT,
+    _SPLIT,
+    _ledger_client,
+    _ledger_spec,
+    _mint,
+)
 
 _LEDGER_SPEC = "spec_" + "c" * 32
 _LEDGER_V1 = "cv_" + "4" * 32
@@ -241,3 +250,41 @@ def test_a_served_root_that_selects_columns_reads_its_reporters_and_records_the_
     ).json()
     (record,) = derived["recipe"]["roots"]
     assert record["options"]["columns"] == columns
+
+
+@pytest.mark.parametrize(
+    "overlapping", [pytest.param(True, id="overlap"), pytest.param(False, id="no-overlap")]
+)
+def test_a_served_sum_of_one_stat_var_two_members_file_warns_on_the_body_and_the_manifest(
+    overlapping: bool,
+) -> None:
+    """North files member A's 1,000 at Kenya and South its 400 at Uganda, one StatVar at two
+    series keys. A sum by `stat_var` implies no root groupby, so the warning comes from the
+    engine matching the served file's `reporting_organisation` cells against the release's
+    policy set. A dataset declaring no overlap sums the same rows and does not warn."""
+    store = FakeVersionRecordDatasetStore()
+    client = _ledger_client(
+        declared=replace(_SPLIT, overlapping=overlapping),
+        version_store=store,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": {"spec_id": spec_id, "content_version": raw["content_version"]}},
+    }
+
+    response = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert response.status_code == 200, response.text
+    (member,) = response.json()["ref"]["members"]
+    path = f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
+    served = client.get(f"{path}/file?format=parquet&bundle=false&layout=frame")
+    assert served.status_code == 200, served.text
+    assert pq.read_table(io.BytesIO(served.content)).column("value").to_pylist() == [1400.0]
+    warned = _WARNED if overlapping else []
+    assert response.json()["warnings"] == warned
+    assert client.get(path).json()["warnings"] == warned

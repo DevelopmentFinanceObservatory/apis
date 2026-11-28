@@ -656,7 +656,8 @@ def test_a_summed_version_stores_the_raw_judgement_of_its_rows(
 
 # A dataset of several member provenances: `dataset/Ledger` files member A's series under one
 # provenance and member B's under another, as a register filed by publisher does.
-# `dataset/Solo` is a declared Dataset whose one member provenance files both.
+# `dataset/Solo` is a declared Dataset whose one member provenance files both. `_SPLIT` files
+# member A under North at Kenya and under South at Uganda, one StatVar at two series keys.
 _LEDGER = "dataset/Ledger"
 _NORTH = "provenance/LedgerNorth"
 _SOUTH = "provenance/LedgerSouth"
@@ -665,28 +666,42 @@ _SOLO_MEMBER = "provenance/SoloMember"
 _MEMBERS = (_NORTH, _SOUTH, _SOLO_MEMBER)
 _FACETS_BY_MEMBER = {_NORTH: "facetNorth", _SOUTH: "facetSouth", _SOLO_MEMBER: "facetSolo"}
 _LEDGER_PUBLISHER = "dc/s/LedgerPublisher"
+_SECOND_RECIPIENT = "country/UGA"
+_RECIPIENT_LABELS = {_RECIPIENT: "Kenya", _SECOND_RECIPIENT: "Uganda"}
 
 
 @dataclass(frozen=True)
 class _Declared:
-    """A declared dataset and the member provenance filing each of `_MEMBER_A` (1000) and
-    `_MEMBER_B` (500)."""
+    """A declared dataset and its 2020 rows, each a StatVar, the member provenance filing it,
+    the recipient it is filed at, and its value. `overlapping` is the dataset's
+    `members_report_overlapping_accounts`."""
 
     dataset: str
-    filed_a: str
-    filed_b: str
-
-    @property
-    def rows(self) -> tuple[tuple[str, str, int], ...]:
-        return ((_MEMBER_A, self.filed_a, 1000), (_MEMBER_B, self.filed_b, 500))
+    rows: tuple[tuple[str, str, str, int], ...]
+    overlapping: bool = True
 
     @property
     def members(self) -> tuple[str, ...]:
-        return tuple(dict.fromkeys((self.filed_a, self.filed_b)))
+        return tuple(dict.fromkeys(provenance for _, provenance, _, _ in self.rows))
+
+    @property
+    def recipients(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(recipient for _, _, recipient, _ in self.rows))
 
 
-_TWO_MEMBERS = _Declared(_LEDGER, _NORTH, _SOUTH)
-_ONE_MEMBER = _Declared(_SOLO, _SOLO_MEMBER, _SOLO_MEMBER)
+def _filed(dataset: str, filed_a: str, filed_b: str) -> _Declared:
+    """`dataset` whose `filed_a` files `_MEMBER_A` (1000) and `filed_b` `_MEMBER_B` (500), both
+    at `_RECIPIENT`."""
+    return _Declared(
+        dataset, ((_MEMBER_A, filed_a, _RECIPIENT, 1000), (_MEMBER_B, filed_b, _RECIPIENT, 500))
+    )
+
+
+_TWO_MEMBERS = _filed(_LEDGER, _NORTH, _SOUTH)
+_ONE_MEMBER = _filed(_SOLO, _SOLO_MEMBER, _SOLO_MEMBER)
+_SPLIT = _Declared(
+    _LEDGER, ((_MEMBER_A, _NORTH, _RECIPIENT, 1000), (_MEMBER_A, _SOUTH, _SECOND_RECIPIENT, 400))
+)
 
 
 def _ledger_code_index(
@@ -707,7 +722,7 @@ def _ledger_code_index(
                 absent_observation="zero" if absent_zero else "unknown",
                 account="provider",
                 rank=0,
-                members_report_overlapping_accounts=True,
+                members_report_overlapping_accounts=declared.overlapping,
             ),
         ),
         dataset_members={declared.dataset: declared.members},
@@ -740,15 +755,15 @@ def _ledger_graph(
                 )
             },
         },
-        labels={declared.dataset: label, _RECIPIENT: "Kenya"},
+        labels={declared.dataset: label, **_RECIPIENT_LABELS},
     )
 
 
 def _ledger_sdmx_transport(declared: _Declared = _TWO_MEMBERS) -> httpx.MockTransport:
     body = _CSV_HEADER + "".join(
-        f"dataflow,DC:DF_OBS(1.0.0),I,{member},{_RECIPIENT},USD,GrantEquivalent,"
+        f"dataflow,DC:DF_OBS(1.0.0),I,{member},{recipient},USD,GrantEquivalent,"
         f"NotApplicable,{provenance},2020,{value},,{_FACETS_BY_MEMBER[provenance]}\r\n"
-        for member, provenance, value in declared.rows
+        for member, provenance, recipient, value in declared.rows
     )
     return httpx.MockTransport(
         lambda request: httpx.Response(
@@ -768,10 +783,10 @@ def _ledger_coverage_service(
                 member,
                 _FACETS_BY_MEMBER[provenance],
                 ABSENT_ENTITY,
-                _RECIPIENT,
+                recipient,
                 (years or {}).get(member, [2020]),
             )
-            for member, provenance, _value in declared.rows
+            for member, provenance, recipient, _value in declared.rows
         ],
         role_names={
             member: RoleNames(donor=None, recipient="recipient")
@@ -817,8 +832,13 @@ def _ledger_client(
     )
 
 
-def _ledger_spec(pin: dict | None = None) -> tuple[str, dict]:
-    identity = _IDENTITY if pin is None else {**_IDENTITY, "facets": {"provenance": pin}}
+def _ledger_spec(
+    pin: dict | None = None, *, recipients: Sequence[str] = (_RECIPIENT,)
+) -> tuple[str, dict]:
+    """The Ledger identity binding `recipients`, its provenance pinned to `pin` when given."""
+    identity = {**_IDENTITY, "entities": {"recipient": list(recipients)}}
+    if pin is not None:
+        identity["facets"] = {"provenance": pin}
     recomputed = recompute_identity(identity)
     return recomputed.spec_id, {
         "schema_version": 1,
@@ -1038,5 +1058,6 @@ def test_a_mint_of_a_declared_dataset_names_its_members_only_as_reporters(
         for table in frames
         if "time_period" in table.column_names
     }
-    shared = declared.filed_a if declared.filed_a == declared.filed_b else None
-    assert reported == {tuple(sorted((declared.filed_a, declared.filed_b))), (shared,)}
+    filers = tuple(sorted(provenance for _, provenance, _, _ in declared.rows))
+    shared = declared.members[0] if len(declared.members) == 1 else None
+    assert reported == {filers, (shared,)}
