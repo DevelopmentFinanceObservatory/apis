@@ -165,6 +165,7 @@ def test_a_question_naming_iati_answers_from_the_dataset_across_its_publishers(
     assert _sources(part.spec) == [_IATI]
     assert _bound(part.spec)["source"] == _IATI
     assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENT
+    assert part.spec.resolved.measure_label == "disbursements"
     assert "slot_defaulted" not in {warning.code for warning in part.warnings}
 
 
@@ -257,8 +258,8 @@ def test_a_part_naming_iati_and_no_transaction_type_counts_spending(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A part naming no transaction type binds spending, the parent of disbursements and
-    expenditure, through the system's open-slot default, and states the note naming both
-    types."""
+    expenditure, through the system's open-slot default, names its measure spending, and
+    states the note naming both types."""
     _name_dataset(monkeypatch, _IATI)
     llm = _ScriptedLLM("funding", entities=(_TO_KENYA,))
 
@@ -271,6 +272,7 @@ def test_a_part_naming_iati_and_no_transaction_type_counts_spending(
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     assert _bound(part.spec)[_TRANSACTION_TYPE] == _SPENDING
+    assert part.spec.resolved.measure_label == "spending"
     note = get_index().declarations[_TRANSACTION_TYPE].defaults[-1].note
     assert [w.message for w in part.warnings if w.code == "slot_defaulted"] == [note]
 
@@ -316,7 +318,8 @@ def test_a_question_naming_no_dataset_leaves_the_opt_in_iati_out(variable: str):
     """IATI's shape, recalled first beside the CRS shape, is not offered to a part naming no
     dataset, and "disbursements" names the measure both tables publish. "spending", "spend"
     and "expenditure" read IATI's spending parent and type 4 on its shape, but as amount
-    words they name no breakdown only IATI offers. The CRS answers."""
+    words they name no breakdown only IATI offers. The CRS answers under its own partition
+    label."""
     llm = _ScriptedLLM(variable, entities=(_TO_KENYA,))
 
     response = _resolve(
@@ -330,11 +333,13 @@ def test_a_question_naming_no_dataset_leaves_the_opt_in_iati_out(variable: str):
     (spec,) = _specs(response)
     assert _sources(spec) == [_CRS]
     assert _TRANSACTION_TYPE not in _bound(spec)
+    assert spec.resolved.measure_label == "gross disbursements"
 
 
 def test_iatis_expenditure_answers_under_its_transaction_type(monkeypatch: pytest.MonkeyPatch):
     """A part naming IATI reads "expenditure" as IATI's transaction type 4, so UNFPA's
-    expenditure answers from IATI under type 4 alone."""
+    expenditure answers from IATI under type 4 alone, and its measure is expenditure, though
+    types 3 and 4 share the gross disbursement partition."""
     _name_dataset(monkeypatch, _IATI)
     llm = _ScriptedLLM(
         "expenditure",
@@ -350,6 +355,8 @@ def test_iatis_expenditure_answers_under_its_transaction_type(monkeypatch: pytes
     assert isinstance(part, DefinitePart), part
     assert _sources(part.spec) == [_IATI]
     assert _bound(part.spec)[_TRANSACTION_TYPE] == _EXPENDITURE
+    assert part.spec.resolved.measure_label == "expenditure"
+    assert part.spec.resolved.measure_label_named_values == ((_TRANSACTION_TYPE, _EXPENDITURE),)
 
 
 def test_disbursements_and_expenditure_bind_both_transaction_types(

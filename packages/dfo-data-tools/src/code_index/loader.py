@@ -685,7 +685,20 @@ def _parse_declaration(payload: Mapping) -> CodeSystemDeclaration:
         enum_dcid=payload["enum_dcid"],
         no_vocabulary_terms=_parse_no_vocabulary_terms(payload.get("no_vocabulary_terms", ())),
         house_case=_parse_house_case(payload["code_system"], payload.get("house_case")),
+        bound_code_names_measure=_parse_bound_code_names_measure(
+            payload["code_system"], payload.get("bound_code_names_measure", False)
+        ),
     )
+
+
+def _parse_bound_code_names_measure(code_system: str, flag: object) -> bool:
+    """A declaration's `bound_code_names_measure`, refusing a value that is not a bool. The
+    export writes it only where true, so absent reads as false."""
+    if not isinstance(flag, bool):
+        raise IndexFormatError(
+            f"declaration for {code_system!r} carries bound_code_names_measure={flag!r}, not a bool"
+        )
+    return flag
 
 
 def _parse_house_case(code_system: str, case: object) -> HouseDefaultCase | None:

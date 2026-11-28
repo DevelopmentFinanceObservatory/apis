@@ -81,6 +81,8 @@ class CodeSystemConfig:
     the lowercase words naming a distinction of this axis no code expresses
     (`CodeSystemDeclaration.no_vocabulary_terms`). `house_case` is the kind of question an
     admitted code makes a part (`CodeSystemDeclaration.house_case`).
+    `bound_code_names_measure` makes a code bound alone the answer's measure label, by its
+    short name (`CodeSystemDeclaration.bound_code_names_measure`).
 
     `classification_codes` says whether the enum's values carry a `classificationCode` arc,
     the publisher's code. The export refuses a value that breaks the declaration either way,
@@ -103,6 +105,7 @@ class CodeSystemConfig:
     defaults: tuple[DeclaredDefault, ...] = ()
     no_vocabulary_terms: tuple[str, ...] = ()
     house_case: HouseDefaultCase | None = None
+    bound_code_names_measure: bool = False
     classification_codes: bool = True
     uncoded: frozenset[str] = frozenset()
     declared_parents: tuple[DeclaredParent, ...] = ()
@@ -342,6 +345,9 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_IATI,),
         plain_name="transaction type",
+        # The types share the CRS measure partitions, so the partition label would call
+        # expenditure "gross disbursements". A bound type names the measure by its short name.
+        bound_code_names_measure=True,
         # "disbursements" names the CRS measure, so it is no synonym of type 3, and a part
         # saying it binds type 3 through this default. A part naming no transaction type
         # counts spending.
@@ -1459,6 +1465,15 @@ CODE_SHORT_NAMES: Mapping[str, str] = {
     "MitigationOnlyClimateChangePolicyObjective": "mitigation only",
     "CrossCuttingClimateChangePolicyObjective": "adaptation and mitigation",
     "UnspecifiedClimateChangePolicyObjective": "an unspecified objective",
+    # An IATI transaction type bound alone is the answer's measure label
+    # (`CodeSystemConfig.bound_code_names_measure`), so each short name is a plural noun.
+    "IATITransactionType2": "outgoing commitments",
+    "IATITransactionType3": "disbursements",
+    "IATITransactionType4": "expenditure",
+    "IATITransactionType7": "reimbursements",
+    "IATITransactionType8": "purchases of equity",
+    "IATITransactionType10": "credit guarantees",
+    IATI_SPENDING: "spending",
     # Finance types read after "as" in a heading ("to Nigeria as grants").
     "CRSTypeOfFinance0": "non-flow items",
     "CRSTypeOfFinance1": "gross national income",

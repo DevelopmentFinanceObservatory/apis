@@ -1141,6 +1141,7 @@ def export_code_system(
         "enum_dcid": config.enum_dcid,
         "no_vocabulary_terms": list(config.no_vocabulary_terms),
         **({"house_case": config.house_case} if config.house_case is not None else {}),
+        **({"bound_code_names_measure": True} if config.bound_code_names_measure else {}),
     }
     return declaration, rows
 

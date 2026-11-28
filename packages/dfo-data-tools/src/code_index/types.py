@@ -170,6 +170,11 @@ class CodeSystemDeclaration:
     `house_case` is the kind of question (`HouseDefaultCase`) a part is when one of the
     system's codes is admitted on a shape of its pool: `sector` for the CRS purpose codes.
     `None` for a system whose codes say nothing of the kind.
+
+    `bound_code_names_measure` says a code of the system bound alone names the measure
+    better than the measure partition's label: IATI's transaction types share one gross
+    disbursement partition, and an answer binding expenditure (type 4) is expenditure. The
+    answer's measure label is then the code's short name (`CodeRow.short_name`).
     """
 
     code_system: str
@@ -182,6 +187,7 @@ class CodeSystemDeclaration:
     enum_dcid: str | None = None
     no_vocabulary_terms: tuple[str, ...] = ()
     house_case: HouseDefaultCase | None = None
+    bound_code_names_measure: bool = False
 
 
 @dataclass(frozen=True, slots=True)
