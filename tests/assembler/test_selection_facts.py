@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 
 import pytest
@@ -11,7 +12,7 @@ from assembler.mint.selection import selection_facts
 from assembler.pipeline.candidate import _build_candidate
 from assembler.ports import FrameRef
 from assembler.testing import malaria_ethiopia_frame_ref, malaria_ethiopia_resolved_frame
-from description.facts import Coordinate, SelectionFacts, Span
+from description.facts import Coordinate, ReportedValue, SelectionFacts, Span
 from description.steps import ComposedUnit, SimpleUnit, VariableSide
 
 from ._pipeline_support import _multi_recipient_frame, _stored_resolved_frame
@@ -104,6 +105,7 @@ def test_same_dimension_totals_paired_apart_give_different_facts_for_a_health_ca
         "measurementMethod",
     ]
     assert facts[0].series[0].source == "src_oecd_crs"
+    assert facts[0].entity_columns == ["recipient"]
 
 
 @pytest.mark.parametrize(
@@ -165,7 +167,7 @@ def _weo_frame(*, estimated_from: int):
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
         rows=[
-            _row(stat_var=_GDP, period=str(year))
+            _row(stat_var=_GDP, period=str(year), value=float(year))
             | {
                 "measurementMethod": None if year < estimated_from else "Estimated",
                 "provenance": "provenance/IMFWorldEconomicOutlook",
@@ -199,6 +201,75 @@ def test_status_counts_are_the_drawn_points_counts(
 
     (drawn,) = facts.series
     assert drawn.status.model_dump() == {"estimated": estimated, "provisional": 0}
+
+
+_WEO = "provenance/IMFWorldEconomicOutlook"
+
+
+@pytest.mark.parametrize(
+    ("estimated_from", "method", "partial_from", "latest"),
+    [
+        pytest.param(2016, "Estimated", None, None, id="a-projected-series-reports-nothing"),
+        pytest.param(
+            2031,
+            None,
+            None,
+            ReportedValue(period="2030", value=2030.0, partial=False),
+            id="control-reported-to-the-end",
+        ),
+        pytest.param(
+            2031,
+            None,
+            "2030",
+            ReportedValue(period="2030", value=2030.0, partial=True),
+            id="a-partial-latest-year",
+        ),
+        pytest.param(
+            2031,
+            None,
+            "2031",
+            ReportedValue(period="2030", value=2030.0, partial=False),
+            id="a-partial-mark-after-it",
+        ),
+    ],
+)
+def test_latest_reported_value_skips_projections_and_reads_partial_marks(
+    release, estimated_from, method, partial_from, latest
+):
+    """WEO marks its projected years `Estimated`, so a series of them reports no value. A
+    reported series' latest value is partial when a mark the version recorded for its row
+    reaches it."""
+    frame = _weo_frame(estimated_from=estimated_from)
+    if partial_from is not None:
+        frame = dataclasses.replace(
+            frame,
+            manifest={
+                "schema_version": 1,
+                "incomplete_after": [
+                    {
+                        "provenance": _WEO,
+                        "stat_vars": [_GDP],
+                        "source": _WEO,
+                        "status": "partial",
+                        "partial_period": partial_from,
+                    }
+                ],
+            },
+        )
+    select = {"stat_var": _GDP, "recipient": "country/ETH"}
+
+    facts = _facts(
+        release=release,
+        frame=frame,
+        intent={
+            "type": "line_chart",
+            "select": select | ({"measurementMethod": method} if method else {}),
+            "window": {"start": "2016", "end": "2030"},
+        },
+    )
+
+    (drawn,) = facts.series
+    assert drawn.latest == latest
 
 
 @pytest.mark.parametrize(

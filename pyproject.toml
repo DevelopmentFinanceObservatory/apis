@@ -263,7 +263,7 @@ dfo-analysis-engine = { workspace = true }
 # The registry refuses a part's `source_code` on search.resolve with
 # `source_code_not_held`, `source_code_ambiguous`, and
 # `source_code_shares_variable`.
-# The pin is spec-kit c0d106b, which lists the `params.why` reasons of
+# The pin is spec-kit be9cae9, which lists the `params.why` reasons of
 # `bilateral_reading_unavailable` (`WARNING_REASONS`), registers that warning on
 # search.resolve and the organisation reading codes,
 # defining the tie between them by the role the query's reading states,
@@ -296,7 +296,8 @@ dfo-analysis-engine = { workspace = true }
 # and its steps schema's `simple_unit` and components catalogue's `structured_unit`
 # carry `deflation_basis` too, under components catalogue release 2026.11.0. It also adds the
 # `order` member, under catalogue release 2026.11.1. Its description schema adds
-# `freshness.partial_periods`, under catalogue release 2026.11.2. Its identity core
+# `freshness.partial_periods`, under catalogue release 2026.11.2, and the optional
+# `lead` sentence, under catalogue release 2026.11.3. Its identity core
 # accepts an optional `include` (`partial`, `projected`) on every `requested_window` kind.
 # It maps the share routes' refusals on presentation.shares at the statuses the
 # presentation write and components routes use, adds `payload_too_large` (413)
@@ -343,8 +344,8 @@ dfo-analysis-engine = { workspace = true }
 # adds their action rows.
 # Follow-up: move all nine to a real spec-kit tag once one is cut, so a future
 # force-push or GC on spec-kit's dev can't silently break this lock.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "c0d106b663b72f6602907228f6d812ed651722e2", subdirectory = "python/spec-kit" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "c0d106b663b72f6602907228f6d812ed651722e2", subdirectory = "python/client-contract" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "be9cae9a44775dc895d144a90ed45e9b47204bce", subdirectory = "python/spec-kit" }
+dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "be9cae9a44775dc895d144a90ed45e9b47204bce", subdirectory = "python/client-contract" }
 # Pinned to an evals dev commit until v0.1.0 is tagged after the first nightly
 # run record; then the pin moves to the tag.
 dfo-evals = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git", rev = "732a431e186ca4ee549273fea19f9ec3ea698e07" }

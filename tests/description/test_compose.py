@@ -1,5 +1,5 @@
-"""The composer's title wording, its caveat sentences, its source pipeline steps and its
-install footprint."""
+"""The composer's title wording, its caveat sentences, its source pipeline steps, its lead
+sentence and its install footprint."""
 
 from __future__ import annotations
 
@@ -23,11 +23,21 @@ from description.facts import (
     Evidence,
     FixedValue,
     PipelineStep,
+    ReportedValue,
     RoleCount,
     SourceEvidence,
     SourceUnitCount,
 )
-from description.steps import SimpleUnit, Step, StepRef, Summed, VersionRef
+from description.steps import (
+    ComposedUnit,
+    SimpleUnit,
+    Step,
+    StepRef,
+    Summed,
+    Unit,
+    VariableSide,
+    VersionRef,
+)
 from description.stored import TEXT_MAX_LENGTH
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
 from tests.description.test_accept_compose import (
@@ -1004,3 +1014,258 @@ def test_a_coverage_gap_naming_more_than_fifty_places_serves_fifty_and_counts_al
 
     assert [entity["ref"] for entity in served["entities"]] == named
     assert served.get("count") == count
+
+
+# Lead
+
+
+_NGA, _SSD, _SOM = "country/NGA", "country/SSD", "country/SOM"
+
+
+def _reporting(
+    recipient: str, period: str, value: float, *, partial: bool = False, unit: Unit | None = None
+):
+    """A drawn series to `recipient` whose latest reported value is `value` at `period`."""
+    drawn = _drawn(
+        f"s_{recipient}",
+        {"stat_var": _BASIC_HEALTH[0], "recipient": recipient},
+        latest=ReportedValue(period=period, value=value, partial=partial),
+    )
+    return drawn if unit is None else drawn.model_copy(update={"unit": unit})
+
+
+def _unreported(recipient: str):
+    return _drawn(f"s_{recipient}", {"stat_var": _BASIC_HEALTH[0], "recipient": recipient})
+
+
+@pytest.mark.parametrize(
+    ("series", "lead"),
+    [
+        pytest.param(
+            [_reporting(_NGA, "2020", 126_800_000)],
+            "Gross disbursements for Nigeria was US$127 million (current prices) in 2020.",
+            id="one-series",
+        ),
+        pytest.param(
+            [
+                _reporting(_NGA, "2020", 126_800_000),
+                _reporting(_SSD, "2020", 45_000_000),
+                _reporting(_SOM, "2019", 99_000_000),
+            ],
+            "In 2020, gross disbursements was highest for Nigeria at US$127 million (current"
+            " prices) and lowest for South Sudan at US$45 million (current prices); 2 of 3 series"
+            " report 2020.",
+            id="several-some-report-the-latest-period",
+        ),
+        pytest.param(
+            [_reporting(_SSD, "2020", 45_000_000), _reporting(_NGA, "2020", 126_800_000)],
+            "In 2020, gross disbursements was highest for Nigeria at US$127 million (current"
+            " prices) and lowest for South Sudan at US$45 million (current prices).",
+            id="several-all-report-the-latest-period",
+        ),
+        pytest.param(
+            [_reporting(_NGA, "2019", 126_800_000), _unreported(_SSD)],
+            "Gross disbursements for Nigeria was US$127 million (current prices) in 2019; 1 of 2"
+            " series reports 2019.",
+            id="one-of-several-reports",
+        ),
+        pytest.param(
+            [_reporting(_NGA, "2020", 126_800_000, partial=True)],
+            "Gross disbursements for Nigeria was US$127 million (current prices) in 2020 (partial"
+            " year).",
+            id="a-partial-year",
+        ),
+        pytest.param(
+            [_reporting(_NGA, "2024-01/2024-03", 126_800_000, partial=True)],
+            "Gross disbursements for Nigeria was US$127 million (current prices) in 2024-01 to"
+            " 2024-03 (partial).",
+            id="a-partial-quarter",
+        ),
+        pytest.param(
+            [_reporting(_NGA, "2018/2020", 126_800_000)],
+            "Gross disbursements for Nigeria was US$127 million (current prices) in 2018 to 2020.",
+            id="an-interval",
+        ),
+        pytest.param(
+            [
+                _reporting(
+                    _NGA,
+                    "2020",
+                    126_800_000,
+                    unit=SimpleUnit(currency="USD", prices="constant", base_year=2023),
+                )
+            ],
+            "Gross disbursements for Nigeria was US$127 million (constant 2023 prices) in 2020.",
+            id="currency-in-constant-prices",
+        ),
+        pytest.param(
+            [_reporting(_NGA, "2020", 4.2, unit=SimpleUnit(ref="Percent"))],
+            "Gross disbursements for Nigeria was 4.2% in 2020.",
+            id="a-percentage",
+        ),
+        pytest.param(
+            [
+                _reporting(
+                    _NGA,
+                    "2020",
+                    5_000_000,
+                    unit=SimpleUnit(
+                        currency="NGN", prices="constant", base_year=2024, deflation_basis="donor"
+                    ),
+                )
+            ],
+            "Gross disbursements for Nigeria was 5 million Nigerian naira (constant 2024 donor"
+            " prices) in 2020.",
+            id="a-structured-unit",
+        ),
+        pytest.param([_unreported(_NGA), _unreported(_SSD)], None, id="no-series-reports-a-value"),
+        pytest.param(
+            [
+                _reporting(_NGA, "2020", 126_800_000),
+                _reporting(_SSD, "2020", 45_000_000, unit=SimpleUnit(ref="CurrencyEUR")),
+            ],
+            None,
+            id="units-that-do-not-compare",
+        ),
+    ],
+)
+def test_a_card_leads_with_its_latest_reported_figure(series: list[Any], lead: str | None) -> None:
+    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS))
+
+    card = _describe_card(record, _selection(*series, entity_columns=["recipient"]))
+
+    assert card["lead"] == lead
+
+
+def test_a_series_is_named_by_what_tells_it_apart() -> None:
+    """Two series to one place, of two variables, are named by their variables; one place
+    no label names reads as its dcid, with a gap."""
+    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS))
+    health, education = (
+        _drawn(
+            f"s_{variable}",
+            {"stat_var": variable, "recipient": _NGA},
+            latest=ReportedValue(period="2020", value=value, partial=False),
+        )
+        for variable, value in ((_BASIC_HEALTH[0], 2e6), (_EDUCATION, 1e6))
+    )
+    unlabelled = _reporting("country/XYZ", "2020", 1e6)
+
+    named = _describe_card(record, _selection(health, education, entity_columns=["recipient"]))
+    dcid = _describe_card(record, _selection(unlabelled, entity_columns=["recipient"]))
+
+    assert named["lead"] == (
+        "In 2020, gross disbursements was highest for basic health care at US$2 million"
+        " (current prices) and lowest for education at US$1 million (current prices)."
+    )
+    assert "lead" not in named["gaps"]
+    assert dcid["lead"] == (
+        "Gross disbursements for country/XYZ was US$1 million (current prices) in 2020."
+    )
+    assert "lead" in dcid["gaps"]
+
+
+def test_a_card_with_no_measure_has_no_lead() -> None:
+    """A card drawn from a computed version carries no measure, so nothing names its figure."""
+    card = _describe_card(
+        _quotient_record(), _selection(_reporting(_NGA, "2020", 1e6), entity_columns=["recipient"])
+    )
+
+    assert "measure" not in card["about"]
+    assert card["lead"] is None
+
+
+def test_a_lead_past_the_schemas_bound_is_left_out() -> None:
+    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS))
+    long_name = "x" * 300
+    words = _words_labelling({_NGA: long_name})
+
+    card = _describe_card(
+        record, _selection(_reporting(_NGA, "2020", 1e6), entity_columns=["recipient"]), words
+    )
+
+    assert card["lead"] is None
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "words"),
+    [
+        pytest.param(126_800_000, SimpleUnit(ref="CurrencyUSD"), "US$127 million", id="usd"),
+        pytest.param(999_960, SimpleUnit(ref="CurrencyUSD"), "US$999,960", id="in-full"),
+        pytest.param(
+            999_999.7, SimpleUnit(ref="CurrencyUSD"), "US$1 million", id="rounds-up-to-a-million"
+        ),
+        pytest.param(1.2e12, SimpleUnit(ref="CurrencyUSD"), "US$1.2 trillion", id="trillion"),
+        pytest.param(2_345_678_901, SimpleUnit(ref="CurrencyEUR"), "€2.35 billion", id="eur"),
+        pytest.param(1_523, SimpleUnit(ref="INR"), "1,523 Indian rupees", id="currency-noun"),
+        pytest.param(
+            -5_250_000_000_000,
+            SimpleUnit(ref="SDG_CU_USD"),
+            "-US$5.25 trillion (current prices)",
+            id="registry-priced-and-negative",
+        ),
+        pytest.param(4.2, SimpleUnit(ref="SDG_PERCENT"), "4.2%", id="percent"),
+        pytest.param(1_234.56, SimpleUnit(ref="Percent"), "1,235%", id="percent-in-full"),
+        pytest.param(1_523.7, None, "1,524", id="decimals-round-to-the-units"),
+        pytest.param(-45_600, None, "-45,600", id="negative-in-full"),
+        pytest.param(32.14, SimpleUnit(ref="Per1000Persons"), "32.1 per 1,000 people", id="rate"),
+        pytest.param(
+            12_340,
+            SimpleUnit(ref="KilowattHour", label="Kilowatt hours"),
+            "12,340 kilowatt hours",
+            id="labelled-unit",
+        ),
+        pytest.param(
+            2_100,
+            ComposedUnit(
+                numerator=SimpleUnit(ref="CurrencyUSD"),
+                denominator=VariableSide(stat_var="Count_Person", label="Population"),
+            ),
+            "US$2,100 per population",
+            id="composed-over-a-variable-the-index-does-not-list",
+        ),
+        pytest.param(0.00012345, None, "0.000123", id="no-unit-small"),
+        pytest.param(0, None, "0", id="zero"),
+    ],
+)
+def test_a_value_reads_in_words(value: float, unit: Unit, words: str) -> None:
+    from description.lead_text import value_words
+
+    assert value_words(value, unit, _words()) == words
+
+
+def test_a_value_per_person_reads_per_person() -> None:
+    """A composed unit over a variable the code index lists as a count of people reads "per
+    person"; one over a constrained count keeps its label."""
+    from code_index.types import StatVarRow
+    from description.lead_text import value_words
+
+    def count(dcid: str, constraints: dict[str, str]) -> StatVarRow:
+        return StatVarRow(
+            dcid=dcid,
+            population_type="Person",
+            measured_property="count",
+            stat_type="measuredValue",
+            measurement_qualifier=None,
+            measurement_denominator=None,
+            observation_properties=(),
+            constraint_properties=constraints,
+        )
+
+    index = CodeIndex(
+        stamp=_INDEX.stamp,
+        declarations=[],
+        codes=[],
+        statvars=[count("Count_Person", {}), count("Count_Person_Female", {"gender": "Female"})],
+    )
+    words = replace(_words(), index=index)
+
+    def per(stat_var: str, label: str) -> str:
+        unit = ComposedUnit(
+            numerator=SimpleUnit(ref="CurrencyUSD"),
+            denominator=VariableSide(stat_var=stat_var, label=label),
+        )
+        return value_words(2_100, unit, words)
+
+    assert per("Count_Person", "Population") == "US$2,100 per person"
+    assert per("Count_Person_Female", "Female population") == "US$2,100 per female population"

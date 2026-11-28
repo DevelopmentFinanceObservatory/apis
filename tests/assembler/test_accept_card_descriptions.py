@@ -188,8 +188,14 @@ def _record(
 
 
 @cache
-def _vocabulary(ethiopia: str = "Ethiopia", crs: str = _CRS_NAME) -> Vocabulary:
-    """Today's words, as the vocabulary source gives them."""
+def _vocabulary(
+    ethiopia: str = "Ethiopia",
+    crs: str = _CRS_NAME,
+    ghana: str = "Ghana",
+    measure: str | None = None,
+) -> Vocabulary:
+    """Today's words, as the vocabulary source gives them. `measure` labels the malaria
+    variable the frame holds, which the measure is named by."""
     return build_vocabulary(
         index=get_index(),
         measure_index=get_measure_index(),
@@ -197,9 +203,10 @@ def _vocabulary(ethiopia: str = "Ethiopia", crs: str = _CRS_NAME) -> Vocabulary:
             _CRS: crs,
             "src_oecd_dac": "OECD DAC",
             "country/ETH": ethiopia,
-            "country/GHA": "Ghana",
+            "country/GHA": ghana,
             "country/KEN": "Kenya",
-        },
+        }
+        | ({"MalariaGrantDisbursements": measure} if measure is not None else {}),
         sources={
             _CRS: SourceDocumentFacts(
                 publisher=None, last_downloaded=_DOWNLOADED, next_release=_NEXT_RELEASE
@@ -323,9 +330,7 @@ def _source_refs(component: object) -> Iterator[str]:
 @pytest.mark.parametrize(
     ("words", "revision"),
     [
-        pytest.param(
-            {"ethiopia": "Federal Democratic Republic of Ethiopia"}, 1, id="no-served-word-moves"
-        ),
+        pytest.param({"ghana": "Republic of Ghana"}, 1, id="no-served-word-moves"),
         pytest.param({"crs": "OECD CRS"}, 2, id="the-source-is-reworded"),
     ],
 )
@@ -2422,3 +2427,43 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
             for entry in partial_periods
         ] == stated
     assert "freshness" not in described.provenance
+
+
+@pytest.mark.parametrize(
+    ("recipients", "lead"),
+    [
+        pytest.param(
+            "country/ETH",
+            "Malaria grant disbursements for Ethiopia was US$120 in 2022.",
+            id="one-series",
+        ),
+        pytest.param(
+            ["country/ETH", "country/KEN"],
+            "In 2022, malaria grant disbursements was highest for Kenya at US$320 and lowest for"
+            " Ethiopia at US$120.",
+            id="several-series",
+        ),
+        pytest.param("country/ETH", None, id="a-measure-no-label-names"),
+    ],
+)
+def test_a_minted_card_leads_with_its_latest_reported_figure(
+    frame_store, revision_store, release_registry, recipients, lead
+):
+    """The lead names the frame's latest values through the mint, and is `null` while the
+    measure is known by its dcid alone."""
+    frame = _described(_frame())
+    frame_store.put(resolved_frame=frame)
+
+    created = _write(
+        _intent(
+            frame,
+            "line_chart",
+            select={"stat_var": "dcid:MalariaGrantDisbursements", "recipient": recipients},
+        ),
+        vocabulary=_vocabulary(measure="Malaria grant disbursements" if lead else None),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+    assert _description(created.resolved_payload)["lead"] == lead
