@@ -733,7 +733,9 @@ class ReporterCheck:
                     _CODES_COLUMN: codes_by_group.take(counts.column("group")),
                 }
             )
-            series = _row_codes(pa.concat_tables([totals.select(key), count_keys]), key)
+            series = _row_codes(
+                pa.concat_tables([totals.select(key), count_keys], promote_options="default"), key
+            )
             at_totals = pa.table(
                 {
                     _SERIES_COLUMN: series.slice(totals.num_rows),

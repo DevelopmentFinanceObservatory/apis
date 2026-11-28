@@ -3788,7 +3788,9 @@ FRAME_LAYOUT = "frame"
 """The `options.layout` value that asks for a bare parquet file in the frame layout: the
 frame's grammar columns as reshaped (`stat_var`, the roles, decoded `stat_var_<code_system>` axes
 holding code dcids, `time_period`, `value`, `unit` with a converted unit as its JCS request text,
-`measurementMethod`, `provenance`, `status`), the file machine readers parse. Its rendering carries
+`measurementMethod`, `provenance`, `reporting_organisation` where the frame names a reporter,
+`status`), the file machine readers parse. A selecting `columns` list keeps a present
+`reporting_organisation`, the grammar's optional attribute column, as a frame read needs it. Its rendering carries
 `LAYOUT_KEY = FRAME_LAYOUT` from the request and no `DATA_LAYOUT_VERSION` stamp. A change to its
 columns ships under a new value. A change to its cells for unchanged data and options changes
 `versions.RENDER_FORMAT`, which salts the file's link key, so its rendering stays the one a caller
