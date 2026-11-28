@@ -1153,9 +1153,9 @@ async def _repair_bindings(state: ResolveState) -> RegionResult | None:
     # measure vote, so a default code published at one basis elects that basis. A reply's
     # value above the default that neither an admitted qualifier nor a menu choice names
     # gives way to the default where it fires ("total aid" read as official and private
-    # flows binds total ODA). Where a `when_named` word fires it, an unnamed reply value
-    # beside the default gives way too ("IATI disbursements" read as expenditure binds
-    # type 3).
+    # flows binds total ODA). Where a `when_named` word fires it on a system whose bound code
+    # names the measure, an unnamed reply value beside the default gives way too ("IATI
+    # disbursements" read as expenditure binds type 3).
     bindings, fired_defaults = apply_declared_defaults(
         bindings,
         state.shape_draft,

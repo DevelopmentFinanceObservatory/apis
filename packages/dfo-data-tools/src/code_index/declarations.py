@@ -44,10 +44,12 @@ class DeclaredParent:
 
     The export writes it as a code row of the system with no `classificationCode`, named
     `name`, and gives each of `children` it as their parent, as a graph `specializationOf`
-    arc would. `definition` is the sentence that says what the code means. The export
-    refuses the declaration once the graph holds a parent of any of `children` or a node of
-    `dcid` (`code_index.export.DECLARED_PARENT_IN_GRAPH`). Remove the declaration then, since
-    the graph's parent replaces it.
+    arc would. `definition` is the sentence that says what the code means. While the graph
+    holds no node of `dcid`, the export writes this row. Once the graph enumerates a node of
+    `dcid` whose children are exactly `children`, the graph's row is the parent, with the
+    graph's name and definition, and the declaration may stay or go. A node of `dcid` with
+    other children, or a graph parent of one of `children`, is refused
+    (`code_index.export.DECLARED_PARENT_IN_GRAPH`).
     """
 
     dcid: str
@@ -367,8 +369,11 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
                 ),
             ),
         ),
-        # The graph holds no spending node yet. Remove this declaration once it does: the
-        # export then refuses it (`export.DECLARED_PARENT_IN_GRAPH`).
+        # The graph holds no spending node yet, so the export writes this one. A graph node of
+        # the same dcid over types 3 and 4 takes its place; one over other children is
+        # refused (`export.DECLARED_PARENT_IN_GRAPH`). IATI gives spending no code, so a
+        # graph node of it carries none (`uncoded`).
+        uncoded=frozenset({IATI_SPENDING}),
         declared_parents=(
             DeclaredParent(
                 dcid=IATI_SPENDING,

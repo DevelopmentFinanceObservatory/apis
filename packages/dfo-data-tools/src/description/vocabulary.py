@@ -27,6 +27,7 @@ from typing import Final
 from code_index.labels import (
     HOW_CONNECTIVES,
     ROLE_CLASS_PROPERTIES,
+    bound_code_label,
     compose_measure_label,
     held_codes,
 )
@@ -141,7 +142,8 @@ class Vocabulary:
             constraints: the values the definition fixes, by property.
 
         The measure is the partition label over the measure axes and the codes `constraints`
-        holds (`code_index.labels.held_codes`), each axis read from `shape` or `constraints` by its kind as Search keys a partition (`measure_label_for_partition`)
+        holds (`code_index.labels.held_codes`), named by a code that names the measure
+        (`code_index.labels.bound_code_label`, "expenditure" for IATI's type 4), each axis read from `shape` or `constraints` by its kind as Search keys a partition (`measure_label_for_partition`)
         and worded by `code_index.labels.compose_measure_label` ("gross disbursements"), else
         the measure noun (`MeasureIndex.nouns`) over the shape and constraints ("external
         debt service"), as the Graph service names a variable's measure. Its definition is
@@ -155,6 +157,9 @@ class Vocabulary:
         if (
             match := label_for_pairs(pairs, self.measure_index.partition_labels, held_codes=codes)
         ) is not None:
+            match = bound_code_label(
+                match, {prop: (value,) for prop, value in constraints.items()}, index=self.index
+            )
             return MeasureWords(
                 label=compose_measure_label(match, self.measure_index.values),
                 definition=_definition(match.definition),

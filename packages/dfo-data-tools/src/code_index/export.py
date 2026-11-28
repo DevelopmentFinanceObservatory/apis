@@ -1009,7 +1009,9 @@ def _declared_parent_row(
 
     Returns `None` where the graph enumerates a node of `parent.dcid` whose children are
     exactly the declared ones, since the graph then holds the same parent and the row is its
-    own. Raises `ExportRefused` with code `DECLARED_PARENT_IN_GRAPH` where the graph
+    own: the graph's name and definition replace `parent.name` and `parent.definition`, and
+    the row adds the authored synonyms and keeps the authored short name unless the graph
+    gives a `shortName` (`_build_code_row`). Raises `ExportRefused` with code `DECLARED_PARENT_IN_GRAPH` where the graph
     enumerates a node of `parent.dcid` with other children, or already gives one of the
     children a parent. A child the system does not enumerate raises `ExportRefused`."""
     if parent.dcid in rows_by_dcid:

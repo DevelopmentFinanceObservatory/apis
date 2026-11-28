@@ -275,18 +275,24 @@ def _beside_default_unnamed(
     named_codes: frozenset[str],
     texts: Sequence[str | None],
 ) -> tuple[str, ...]:
-    """The values of the reply's `binding` beside the declared `default` that the question
-    does not name, in binding order, where one of `texts` states a `when_named` word of the
-    default (`word_stated`); empty when there are none.
+    """The reply's one value beside the declared `default`, neither at, under nor above it,
+    that the question does not name, on a system whose bound code names the measure
+    (`CodeSystemDeclaration.bound_code_names_measure`), where one of `texts` states a
+    `when_named` word of the default (`word_stated`); empty otherwise.
 
-    A `when_named` word names the default's code: "disbursements" on IATI's shape names
-    transaction type 3, and "aid" on a CRS shape names ODA. A reply binding a code beside
-    it, neither at, under nor above it, answers another question: expenditure (type 4) for
-    "IATI disbursements", or other official flows for "German aid". Such a value is the
-    question's only when it is one of `named_codes` or lies under one of them. A
-    ``requested_all`` slot keeps its full requested scope.
+    On such a system the bound code is the measure, so the measure word decides it:
+    "disbursements" on IATI's shape names transaction type 3, and a reply binding
+    expenditure (type 4) for "IATI disbursements" answers another question. The value is
+    the question's when it is one of `named_codes` or lies under one of them. A ``set``
+    reply is the binder's reading of a union ("disbursements and commitments"), so its
+    legs stay. A system whose codes qualify the measure keeps the reply's value: "aid" is a
+    noun private flows take too ("private aid"), so it decides no CRS flow over the reply.
+    A ``requested_all`` slot keeps its full requested scope.
     """
-    if binding.kind not in ("value", "set") or binding.evidence == "requested_all":
+    declaration = index.declarations.get(code_system)
+    if declaration is None or not declaration.bound_code_names_measure:
+        return ()
+    if binding.kind != "value" or binding.evidence == "requested_all":
         return ()
     if not _taxonomy_reads(shape_draft, code_system, default.code, index=index):
         return ()
@@ -346,8 +352,9 @@ def apply_declared_defaults(
     names) takes the default as an open one does: the default replaces exactly those values
     and the slot keeps the reply's others, so a set beside them stays bound. A default that
     fires on a `when_named` word stated as a modifier of the measure also replaces the
-    reply's values beside it that the question does not name (`_beside_default_unnamed`):
-    "IATI disbursements" with the reply on expenditure binds type 3. Wherever the default
+    reply's one value beside it that the question does not name on a system whose bound
+    code names the measure (`_beside_default_unnamed`): "IATI disbursements" with the reply
+    on expenditure binds type 3. Wherever the default
     does not fire the slot keeps the reply's values. ``pinned_properties`` names the
     pins, and every row of that dataset holds the pinned value, so the slot takes no
     default. Any raw qualifier match or tie for that code system blocks the default,

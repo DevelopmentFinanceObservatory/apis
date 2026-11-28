@@ -7,13 +7,15 @@ Pure assembly: no LLM, no graph calls.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from code_index.labels import (
     PRICE_BASIS_AXIS,
     PRICES_BY_QUALIFIER,
+    bound_code_label,
     compose_measure_label,
+    identity_bound_refs,
 )
 from code_index.shared import get_index, get_measure_index
 from code_index.types import PartitionLabelMatch, PartyRow
@@ -95,9 +97,6 @@ from search.models import (
     GraphRef,
     Headline,
     HeldBack,
-    IdentityBindingExact,
-    IdentityBindingSet,
-    IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityWindowRange,
@@ -854,7 +853,7 @@ def _measure_alternatives(
     ``_menu_siblings``). The main label is `measure_label_for_partition`'s. Each
     alternative carries its own identity definition so resubmission can recover that
     measure family. Each label reads the code its identity binds alone on a system whose
-    bound code names the measure (`bound_code_label`). A unit option's definition binds no unit request
+    bound code names the measure (`partition_bound_code_label`). A unit option's definition binds no unit request
     (`_without_unit_request`), so it serves the basis its qualifier names. ``served_rows``
     counts the rows a resubmit of a sibling's identity would serve
     (`option_coverage.measure_served_counter`), and omits a sibling it counts none for.
@@ -883,7 +882,9 @@ def _measure_alternatives(
         )
         if sibling.label is None:
             continue
-        sibling_label = bound_code_label(sibling.label, sibling_partition, sibling.identity)
+        sibling_label = partition_bound_code_label(
+            sibling.label, sibling_partition, sibling.identity
+        )
         counted = served_rows(sibling.identity) if served_rows is not None else None
         if counted is not None and counted.rows == 0:
             continue
@@ -938,7 +939,7 @@ def measure_label_for_partition(
     asks for, and the byline's unit token states it. The axes list every partition axis
     with a value, the price-basis axis included, so no how clause repeats the native
     value. The named values are the matched label's `MeasurePartitionLabel.named_values`.
-    Where `identity` binds a code that names the measure (`bound_code_label`), the label
+    Where `identity` binds a code that names the measure (`partition_bound_code_label`), the label
     is that code's short name and names the code alone.
     """
     if partition is None:
@@ -948,7 +949,7 @@ def measure_label_for_partition(
     if partition_match is None:
         return NO_MEASURE_LABEL
     if identity is not None:
-        partition_match = bound_code_label(partition_match, partition, identity)
+        partition_match = partition_bound_code_label(partition_match, partition, identity)
     return MeasureLabel(
         compose_measure_label(partition_match, measure_index.values),
         [axis for axis, value in partition.values if value is not None],
@@ -956,47 +957,19 @@ def measure_label_for_partition(
     )
 
 
-def bound_code_label(
+def partition_bound_code_label(
     match: PartitionLabelMatch, partition: MeasurePartition, identity: BaseIdentity
 ) -> PartitionLabelMatch:
-    """`match` with the short name (`CodeRow.short_name`) of the code `identity` binds
-    alone, as a value, an exact code or a set of one, on a system whose bound code names
-    the measure (`CodeSystemDeclaration.bound_code_names_measure`), as its label, its
-    named values that code alone, and its definition the code's. IATI's transaction types
-    share one gross disbursement partition, so an answer binding expenditure (type 4) reads
-    "expenditure", and one binding spending reads "spending". The code must be one some
-    member of `partition` holds, at the code or under it, so a sibling partition holding
-    none of it keeps its own label. `match` is returned unchanged where no such code is
-    bound or the code has no short name."""
-    index = get_index()
-    for slot in identity.slots or ():
-        declaration = index.declarations.get(slot.property)
-        if declaration is None or not declaration.bound_code_names_measure:
-            continue
-        binding = slot.binding
-        if isinstance(binding, IdentityBindingValue | IdentityBindingExact):
-            code = binding.ref
-        elif isinstance(binding, IdentityBindingSet) and len(binding.refs) == 1:
-            (code,) = binding.refs
-        else:
-            continue
-        row = index.code_by_dcid(code)
-        if row is None or not row.short_name:
-            continue
-        under = frozenset(index.descendants(code))
-        if not any(
-            (member := index.statvar_by_dcid(dcid)) is not None
-            and member.constraint_properties.get(slot.property) in under
-            for dcid in partition.members
-        ):
-            continue
-        return replace(
-            match,
-            label=row.short_name,
-            named_values=((slot.property, code),),
-            definition=row.definition or match.definition,
-        )
-    return match
+    """`match` named by the code `identity` binds alone on a system whose bound code names
+    the measure, where a member of `partition` holds it (`code_index.labels.bound_code_label`).
+    The measure-alternative fold (`region.candidate_measure_fold`) names its siblings by it
+    too."""
+    return bound_code_label(
+        match,
+        identity_bound_refs(identity.model_dump(mode="json", exclude_none=True)),
+        index=get_index(),
+        members=partition.members,
+    )
 
 
 def measure_axis_values(partition: MeasurePartition) -> list[MeasureAxisValue]:

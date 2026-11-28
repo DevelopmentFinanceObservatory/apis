@@ -100,8 +100,9 @@ class DeclaredDefault:
     other systems whose subtrees trigger the default. `when_named` lists
     lowercase whole words that trigger it case-insensitively. `when_open` fires it on every
     open slot, with no other trigger. A default fires on an open slot or on a reply value
-    above it the question does not name, and one a `when_named` word fires also replaces
-    a reply value beside it the question does not name. The scoping code must belong to a
+    above it the question does not name. On a system whose bound code names the measure
+    (`CodeSystemDeclaration.bound_code_names_measure`), one a `when_named` word fires also
+    replaces a reply's one value beside it the question does not name. The scoping code must belong to a
     different system than `code`. All other `apply_declared_defaults` conditions apply. Both trigger lists default to empty
     tuples where unspecified.
 

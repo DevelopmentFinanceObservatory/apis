@@ -531,6 +531,8 @@ _FLAT_WITH_PARENT = dataclasses.replace(
             definition="Alpha and beta together.",
         ),
     ),
+    # A declared parent has no publisher code, so a graph node of it carries none.
+    uncoded=frozenset({"SysFlatBoth"}),
 )
 
 
@@ -589,7 +591,7 @@ def test_a_declared_parent_exports_uncoded_and_its_children_read_under_it():
         ),
         pytest.param(
             "SysFlatBoth",
-            {"typeOf": ("SysFlatEnum",), "classificationCode": ("1",), "name": ("both flats",)},
+            {"typeOf": ("SysFlatEnum",), "name": ("both flats",)},
             (("SysFlatBoth",),),
             id="graph-node-of-the-parent",
         ),
@@ -612,11 +614,7 @@ def _graph_holding_declared_parent(*children: str) -> _FakeGraph:
     """The two-system graph with a `SysFlatBoth` node, the declared parent's dcid, that the
     named `children` specialise."""
     graph = _two_system_graph()
-    graph.forward_arcs["SysFlatBoth"] = {
-        "typeOf": ("SysFlatEnum",),
-        "classificationCode": ("1",),
-        "name": ("both flats",),
-    }
+    graph.forward_arcs["SysFlatBoth"] = {"typeOf": ("SysFlatEnum",), "name": ("both flats",)}
     for child in children:
         graph.forward_arcs[child]["specializationOf"] = ("SysFlatBoth",)
     return graph
@@ -3315,6 +3313,7 @@ def test_the_fixture_configuration_lists_each_system_under_the_datasets_that_alw
         "crsTypeOfFinance": {"CRSTypeOfFinanceUndefined"},
         "crsCooperationModality": {"CRSCooperationModalityUndefined"},
         "crsTypeOfFlow": {"CRSTypeOfFlowUndefined"},
+        "iatiTransactionType": {"IATITransactionTypeSpending"},
     }
 
 

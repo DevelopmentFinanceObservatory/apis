@@ -659,41 +659,60 @@ class TestApplyDeclaredDefaultsWhenNamed:
         assert defaulted == [], variable
 
     @pytest.mark.parametrize(
-        ("variable", "named", "binds"),
+        ("variable", "flow"),
         [
-            pytest.param("German aid to Kenya", (), _ODA, id="unnamed-oof"),
-            pytest.param("aid and other official flows", (_OOF,), _OOF, id="named-oof"),
-            pytest.param("funding for aid to Kenya", (), _OOF, id="aid-modifies-no-measure"),
+            pytest.param(
+                "private aid to Kenya",
+                SlotBindingDraft(
+                    axis="how",
+                    property_dcid="crsTypeOfFlow",
+                    kind="value",
+                    value_dcids=["CRSTypeOfFlow30"],
+                ),
+                id="private-aid",
+            ),
+            pytest.param(
+                "German aid to Kenya",
+                SlotBindingDraft(
+                    axis="how", property_dcid="crsTypeOfFlow", kind="value", value_dcids=[_OOF]
+                ),
+                id="unnamed-oof",
+            ),
+            pytest.param(
+                "non-ODA aid to Kenya",
+                SlotBindingDraft(
+                    axis="how",
+                    property_dcid="crsTypeOfFlow",
+                    kind="value",
+                    value_dcids=["CRSTypeOfFlow50"],
+                ),
+                id="non-oda-aid",
+            ),
+            pytest.param(
+                "aid and private flows to Kenya",
+                SlotBindingDraft(
+                    axis="how",
+                    property_dcid="crsTypeOfFlow",
+                    kind="set",
+                    value_dcids=[_ODA, "CRSTypeOfFlow37"],
+                ),
+                id="aid-and-private-flows",
+            ),
         ],
     )
-    def test_aid_replaces_a_flow_beside_oda_the_question_does_not_name(
-        self, variable: str, named: tuple[str, ...], binds: str
+    def test_a_bound_flow_slot_blocks_the_named_trigger(
+        self, variable: str, flow: SlotBindingDraft
     ):
-        """ "aid" stated as a modifier of the measure names ODA, so a reply's other official
-        flows the question does not name give way to ODA, and the note names both. A flow
-        the question names stays, and so does one where "aid" modifies no measure."""
-        index = get_index()
-        flow = SlotBindingDraft(
-            axis="how", property_dcid="crsTypeOfFlow", kind="value", value_dcids=[_OOF]
-        )
+        """ "aid" is a noun private and non-ODA flows take too, so a flow the reply bound
+        stays whatever "aid" names: CRS flows qualify the measure, and only a system whose
+        bound code names the measure lets its word replace the reply's value."""
+        bindings = [_finance(kind="unbound", evidence="mentioned"), flow]
 
         repaired, defaulted = apply_declared_defaults(
-            [_finance(kind="unbound", evidence="mentioned"), flow],
-            _grants_shape(),
-            index=index,
-            variable=variable,
-            named_codes=frozenset(named),
+            bindings, _grants_shape(), index=get_index(), variable=variable
         )
 
-        assert [b.value_dcids for b in repaired if b.property_dcid == "crsTypeOfFlow"] == [[binds]]
-        replaced = [(_OOF,)] if binds == _ODA else []
-        assert [fired.replaced_beside for fired in defaulted] == replaced
-        labels = {code: index.code_by_dcid(code).label for code in (_ODA, _OOF)}
-        assert defaulted_slot_notes(defaulted, index=index) == [
-            f"The answer covers {labels[_ODA]}, the flow the question's words name, in place "
-            f"of {labels[_OOF]}."
-            for _ in replaced
-        ]
+        assert (repaired, defaulted) == (bindings, [])
 
     @pytest.mark.parametrize(
         "variable",
@@ -996,24 +1015,56 @@ class TestIatiTransactionTypeDefaults:
         assert ([b.value_dcids for b in repaired], defaulted) == ([bound], [])
 
     @pytest.mark.parametrize(
-        ("variable", "named", "bound"),
+        ("variable", "reply", "named", "bound"),
         [
-            pytest.param("disbursements", (), _IATI_DISBURSEMENT, id="unnamed-expenditure"),
             pytest.param(
-                "disbursements", (_IATI_EXPENDITURE,), _IATI_EXPENDITURE, id="named-expenditure"
+                "disbursements",
+                [_IATI_EXPENDITURE],
+                (),
+                [_IATI_DISBURSEMENT],
+                id="unnamed-expenditure",
+            ),
+            pytest.param(
+                "disbursements",
+                [_IATI_EXPENDITURE],
+                (_IATI_EXPENDITURE,),
+                [_IATI_EXPENDITURE],
+                id="named-expenditure",
+            ),
+            pytest.param(
+                "disbursements and commitments",
+                [_IATI_DISBURSEMENT, _IATI_COMMITMENT],
+                (),
+                [_IATI_DISBURSEMENT, _IATI_COMMITMENT],
+                id="union-default-word-first",
+            ),
+            pytest.param(
+                "commitments and disbursements",
+                [_IATI_COMMITMENT, _IATI_DISBURSEMENT],
+                (),
+                [_IATI_COMMITMENT, _IATI_DISBURSEMENT],
+                id="union-default-word-last",
             ),
         ],
     )
     def test_disbursements_replace_a_type_beside_type_3_the_question_does_not_name(
-        self, variable: str, named: tuple[str, ...], bound: str
+        self, variable: str, reply: list[str], named: tuple[str, ...], bound: list[str]
     ):
         """ "disbursements" names type 3, so a reply's expenditure (type 4), beside it under
-        spending, gives way to type 3 unless the question names expenditure."""
+        spending, gives way to type 3 unless the question names expenditure. A reply's set
+        is its reading of a union, so both legs stay in either order."""
         index = get_index()
-        shape = _iati_shape(_IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
+        shape = _iati_shape(_IATI_COMMITMENT, _IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
+        reply_binding = SlotBindingDraft(
+            axis="how",
+            property_dcid=_TRANSACTION_TYPE,
+            kind="value" if len(reply) == 1 else "set",
+            value_dcids=reply,
+            evidence="mentioned",
+        )
 
         repaired, defaulted = apply_declared_defaults(
-            [_transaction_type(_IATI_EXPENDITURE)],
+            [reply_binding],
             shape,
             index=index,
             variable=variable,
@@ -1021,9 +1072,9 @@ class TestIatiTransactionTypeDefaults:
             named_codes=frozenset(named),
         )
 
-        assert [b.value_dcids for b in repaired] == [[bound]]
+        assert [b.value_dcids for b in repaired] == [bound]
         assert [(f.default.code, f.replaced, f.replaced_beside) for f in defaulted] == (
-            [(_IATI_DISBURSEMENT, (), (_IATI_EXPENDITURE,))] if bound == _IATI_DISBURSEMENT else []
+            [(_IATI_DISBURSEMENT, (), (_IATI_EXPENDITURE,))] if bound != reply else []
         )
 
     @pytest.mark.parametrize(

@@ -32,6 +32,8 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, with_rival_families
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
 from search.models import DefinitePart, NoDataPart, ParsedInput, ParsedPart, ResolveRequest
+from search.render.heading import heading_for
+from search.render.tokens import plan_words
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -357,6 +359,9 @@ def test_iatis_expenditure_answers_under_its_transaction_type(monkeypatch: pytes
     assert _bound(part.spec)[_TRANSACTION_TYPE] == _EXPENDITURE
     assert part.spec.resolved.measure_label == "expenditure"
     assert part.spec.resolved.measure_label_named_values == ((_TRANSACTION_TYPE, _EXPENDITURE),)
+    words = plan_words(heading_for(part.spec))
+    assert "expenditure" in words
+    assert "disbursements" not in words
 
 
 def test_disbursements_and_expenditure_bind_both_transaction_types(
