@@ -508,8 +508,14 @@ def test_a_read_carries_the_stored_record_and_never_the_token(door: _Door):
         ("canvas", [], False, {"widgets": [{"id": "w1", "value": 3}]}),
         ("search", [], True, {"query": "aid to Kenya", "parts": []}),
         ("conversation", [], False, [{"role": "user", "text": "aid"}]),
+        (
+            "conversation",
+            ["cmp_a", "cmp_b"],
+            False,
+            {"messages": [{"role": "user", "text": "aid"}], "widgets": [{"id": "w1", "slot": 0}]},
+        ),
     ],
-    ids=["canvas-live", "canvas-without-slots", "search", "conversation"],
+    ids=["canvas-live", "canvas-without-slots", "search", "conversation", "conversation-slotted"],
 )
 def test_a_create_stores_its_kind_and_payload_and_reads_them_back(
     door: _Door, kind: str, names: list[str], latest: bool, payload: object
@@ -528,6 +534,20 @@ def test_a_create_stores_its_kind_and_payload_and_reads_them_back(
     assert resp.status_code == 201, resp.json()
     body = door.read(resp.json()["id"]).json()
     assert (body["kind"], body["payload"], len(body["slots"])) == (kind, payload, len(names))
+
+
+def test_a_conversation_snapshot_with_cards_pins_each_frame_and_serves_each_slot(
+    door: _Door, frame_ref: FrameRef
+):
+    created = _create_of_kind(door, "conversation", ["cmp_a", "cmp_b"], latest=False)
+
+    assert set(door.frame_store.pins) == {
+        (frame_ref, door.cards["cmp_a"]),
+        (frame_ref, door.cards["cmp_b"]),
+    }
+    for slot in (1, 2):
+        resp = door.client.get(f"/api/presentation/shares/{created['id']}/slots/{slot}/data")
+        assert resp.status_code == 200, resp.json()
 
 
 @pytest.mark.parametrize("latest", [True, False], ids=["live", "snapshot"])
@@ -846,6 +866,21 @@ def test_a_card_write_under_the_publish_principal_spends_nothing(
         {"cards": [{"component_id": "cmp_x", "revision": 1}], "latest": True, "kind": "search"},
         {"latest": True, "kind": "deck"},
         {"latest": True, "kind": "conversation"},
+        {
+            "cards": [{"component_id": "cmp_x", "revision": 1}],
+            "latest": True,
+            "kind": "conversation",
+        },
+        {
+            "cards": [{"component_id": "cmp_x", "revision": 1}] * 25,
+            "latest": False,
+            "kind": "canvas",
+        },
+        {
+            "cards": [{"component_id": "cmp_x", "revision": 1}] * 25,
+            "latest": False,
+            "kind": "conversation",
+        },
     ],
     ids=[
         "latest-missing",
@@ -856,6 +891,9 @@ def test_a_card_write_under_the_publish_principal_spends_nothing(
         "search-with-cards",
         "unknown-kind",
         "live-conversation",
+        "live-conversation-with-cards",
+        "canvas-over-24-cards",
+        "conversation-over-24-cards",
     ],
 )
 def test_a_malformed_create_refuses_request_invalid_and_spends_nothing(door: _Door, body: dict):

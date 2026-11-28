@@ -4,8 +4,8 @@ snapshots, deletes and reads shares.
 `POST /api/presentation/shares` takes `{cards: [{component_id, revision}], latest, title?, kind?,
 payload?, write_token?}`. `latest` has no default. True makes a live share, which follows new
 data, and false a snapshot, which keeps the versions its cards drew. `kind` defaults to `card`.
-A `card` share takes 1 to 24 cards, a `canvas` 0 to 24, and a `search` or `conversation` share
-none, and a `conversation` share is a snapshot. A live share holds at most
+A `card` share takes 1 to 24 cards, a `canvas` or `conversation` share 0 to 24, and a `search`
+share none, and a `conversation` share is a snapshot. A live share holds at most
 `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on create and on replace
 (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
 `payload` is website-owned JSON of at most `presentation_store.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
@@ -399,7 +399,7 @@ _KIND_CARDS: Mapping[str, tuple[int, int]] = {
     "card": (1, MAX_SHARE_CARDS),
     "canvas": (0, MAX_SHARE_CARDS),
     "search": (0, 0),
-    "conversation": (0, 0),
+    "conversation": (0, MAX_SHARE_CARDS),
 }
 
 
@@ -442,7 +442,7 @@ class ShareCardsBody(BaseModel):
     cards: list[ShareCardBody] = Field(
         max_length=MAX_SHARE_CARDS,
         description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes at least one, a canvas any number, a search or conversation share none",
+        "share takes at least one, a canvas or conversation share any number, a search share none",
     )
 
 
@@ -456,7 +456,7 @@ class CreateShareBody(BaseModel):
         default_factory=list,
         max_length=MAX_SHARE_CARDS,
         description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes at least one, a canvas any number, a search or conversation share none",
+        "share takes at least one, a canvas or conversation share any number, a search share none",
     )
     latest: StrictBool = Field(
         description="true for a live share that follows new data and takes replacements, "
@@ -468,7 +468,8 @@ class CreateShareBody(BaseModel):
     kind: Literal["card", "canvas", "search", "conversation"] = Field(
         default="card",
         description="what the share publishes. The website renders a canvas, search or "
-        "conversation share from its payload. A conversation share is a snapshot",
+        "conversation share from its payload, drawing a slotted card from its slot. A "
+        "conversation share is a snapshot",
     )
     payload: JsonValue = Field(
         default=None,
