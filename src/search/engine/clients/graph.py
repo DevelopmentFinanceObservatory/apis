@@ -274,7 +274,14 @@ def with_rival_families(
     opt-in table only when it names a breakdown no such family offers
     (`phase_rank_bind._without_unasked_opt_in`), so recall that returns IATI's rows alone
     puts the CRS's beside them. Under a source scope only the families a provenance in the
-    scope publishes join, so a part naming IATI gains none."""
+    scope publishes join, so a part naming IATI gains none.
+
+    `Catalogue.scope` holds publisher provenances and a family lists the datasets that
+    publish it, so the scope compares as the datasets its provenances belong to
+    (`CodeIndex.dataset_of`). Under a scope of some members of a dataset, every family that
+    dataset publishes counts as in scope, whichever members file its series. A family whose
+    series only unselected members file therefore joins as an in-scope rival, and the scoped
+    read finds no series for it and refuses; it serves no other member's rows."""
     scope = catalogue.scope
     # `scope` holds publisher provenance ids; a family lists the datasets that publish it.
     scope_datasets = None if scope is None else frozenset(map(index.dataset_of, scope))
