@@ -197,9 +197,9 @@ def group_cells(
     table: pa.Table, groups: Groups, *, overlapping: frozenset[str] = frozenset()
 ) -> GroupCells | None:
     """Each group's shared `reporting_organisation` cell (`shared_cells`) and, read in the same
-    Arrow group-by, how many distinct cells of `overlapping` its rows hold: the reporters
-    whose accounts a sum over the group adds together. The count is 0 on every group when
-    `overlapping` is empty. None when `table` carries no such column."""
+    Arrow group-by, how many distinct cells of `overlapping` its rows hold, which are the
+    reporters whose accounts a sum over the group adds together. The count is 0 on every
+    group when `overlapping` is empty. None when `table` carries no such column."""
     if REPORTING_ORGANISATION_COLUMN not in table.column_names:
         return None
     if not groups.count:
@@ -255,7 +255,7 @@ def shared_cells(table: pa.Table, groups: Groups) -> pa.Array | None:
 def reporters_summed(counts: pa.Array | None) -> int:
     """The most reporters `counts`, a per-value count of the overlapping reporters a sum
     folds (`GroupCells.reporters`, `paired_reporters`), names on one value when it is two or
-    more, else 0: a value one reporter supplies adds no accounts together."""
+    more, else 0, since a value one reporter supplies adds no accounts together."""
     if counts is None or not len(counts):
         return 0
     most = cast("int | None", scalar_kernel("max", counts).as_py()) or 0

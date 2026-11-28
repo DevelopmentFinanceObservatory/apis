@@ -319,9 +319,9 @@ def run_aggregate(
     """Group `frame`'s rows by `group_by` and reduce each group's `value` with
     `aggregation`. See the module docstring for the coverage and unit/facet
     resolution rules. `overlapping_reporters` names the member provenances whose
-    accounts overlap, which `AggregateResult.reporters_summed` counts. See each raised exception's own docstring for its
-    refusal condition. Never raises a bare exception type. Every refusal
-    condition below has its own named class.
+    accounts overlap, which `AggregateResult.reporters_summed` counts. See each
+    raised exception's own docstring for its refusal condition. Never raises a
+    bare exception type. Every refusal condition below has its own named class.
     """
     if aggregation not in AGGREGATIONS:
         raise UnsupportedAggregationError(aggregation)

@@ -1576,9 +1576,9 @@ def _reshape(
     A supplied `code_index` enables decode-plan construction even when no decode option is set.
     `None` skips decoding, as does `decoded`, set for a frame a collapse already decoded.
     `resolved_stat_var_refs` supplies zero-row members to groupby population checks, and
-    `provenance_refs` govern its source-wide missing-as-zero rule, which `member_coverage` dates for a
-    dataset of reporting organisations (`_reshape_groupby_collapse`). `subject_id` is used only for
-    the collapse frame's `stat_var`. `frame_chunks` streams the first
+    `provenance_refs` govern its source-wide missing-as-zero rule, which `member_coverage` dates
+    for a dataset of reporting organisations (`_reshape_groupby_collapse`). `subject_id` is used
+    only for the collapse frame's `stat_var`. `frame_chunks` streams the first
     collapse axis. `None` processes `table` in memory.
 
     Raises `ColumnUnknownError` for unknown columns, `CapabilityUnavailable` for disabled
@@ -3790,8 +3790,8 @@ frame's grammar columns as reshaped (`stat_var`, the roles, decoded `stat_var_<c
 holding code dcids, `time_period`, `value`, `unit` with a converted unit as its JCS request text,
 `measurementMethod`, `provenance`, `reporting_organisation` where the frame names a reporter,
 `status`), the file machine readers parse. A selecting `columns` list keeps a present
-`reporting_organisation`, the grammar's optional attribute column, as a frame read needs it. Its rendering carries
-`LAYOUT_KEY = FRAME_LAYOUT` from the request and no `DATA_LAYOUT_VERSION` stamp. A change to its
+`reporting_organisation`, the grammar's optional attribute column, which a frame read needs. Its
+rendering carries `LAYOUT_KEY = FRAME_LAYOUT` from the request and no `DATA_LAYOUT_VERSION` stamp. A change to its
 columns ships under a new value. A change to its cells for unchanged data and options changes
 `versions.RENDER_FORMAT`, which salts the file's link key, so its rendering stays the one a caller
 selects it by."""

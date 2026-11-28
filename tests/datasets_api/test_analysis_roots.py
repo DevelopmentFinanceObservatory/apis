@@ -631,7 +631,7 @@ def test_a_spec_root_that_selects_columns_is_one_serve_of_the_posted_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The root reads the code index for nothing, so a list that leaves out
-    `reporting_organisation` is served as posted and recorded as posted."""
+    `reporting_organisation` is served once and recorded as the posted list, sorted."""
     served: list[list[str] | None] = []
 
     def serve(*, options: Any, **_: object) -> SimpleNamespace:

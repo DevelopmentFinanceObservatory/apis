@@ -77,8 +77,8 @@ cell holds its code's dcid (`datasets_api.decode`), a party's kind and class cel
 composite's rows read the composite's component tables (`code_index.types.PartyRow.kinds_over`),
 as a party-totals cut does, and a sum over a dataset declaring
 `members_report_overlapping_accounts` reads an absent member by the member provenance the
-release's coverage records filing its series (`groupby.ReporterCheck`). It salts the link key of a frame-layout file
-(`version_store.rendering_key`) and joins the stamp a derived version's links record
+release's coverage records filing its series (`groupby.ReporterCheck`). It salts the link key of
+a frame-layout file (`version_store.rendering_key`) and joins the stamp a derived version's links record
 (`rendering_stamp`), so a file or version rendered under another format matches no request and
 the next request renders it again. It also names an analysis root read from a frame-layout file
 (`analysis_roots.frame_ref_for`), so an analysis over such a root after a change is a new output

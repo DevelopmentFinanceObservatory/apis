@@ -730,7 +730,7 @@ def _filer_counts(
     each below its width in `widths`, and matches each query, a key and variable (a negative
     key matching none), to the filers of its series (`_FilerCounts`).
 
-    The rows pack into one int64 each and sort once; the per-filer counts sort once more, and
+    The rows pack into one int64 each and sort once. The per-filer counts sort once more, and
     each query is a binary search into the sorted rows. The working set is a few int64 arrays
     of the rows, and the matches hold at most one row per query and filer."""
     width_key, width_variable, width_filer = (max(width, 1) for width in widths)
@@ -2097,8 +2097,8 @@ class CoverageIndex:
         )
         rows = positions.size
         del positions
-        # Each column is dropped once its keyed copy holds it: a million coverage rows cost
-        # 8 MB a column.
+        # Each column is dropped once its keyed copy holds it, since a million coverage rows
+        # cost 8 MB a column.
         keyed: list[np.ndarray] = []
         while columns:
             keyed.append(np.concatenate([columns.pop(0), query_columns.pop(0)[valid]]))

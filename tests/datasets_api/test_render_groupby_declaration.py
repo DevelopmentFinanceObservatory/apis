@@ -374,7 +374,7 @@ def test_a_total_of_two_reporting_organisations_rows_warns_reporters_summed(
     reporters: bool, malaria_by: str, warned: bool
 ):
     """A total adding North's and South's rows of a dataset declaring its members reporting
-    organisations warns; a total of North's rows alone does not, nor does the
+    organisations warns. A total of North's rows alone does not, nor does the
     same total under a dataset that declares nothing of its members."""
     table = _reported(("SV_health", "2022", 10.0, _NORTH), ("SV_malaria", "2022", 4.0, malaria_by))
 
@@ -450,8 +450,8 @@ _SPLIT_COVERAGE = _ledger_coverage(
 )
 def test_a_missing_series_is_judged_by_the_member_filing_it_whatever_the_window(rows):
     """South files the malaria series and holds nothing in 2022, so Kenya's 2022 total, which
-    lacks it, is unknown whether or not the window reaches South's 2021 row; North's rows
-    alone hold 2022, and the absent series is not North's."""
+    lacks it, is unknown whether or not the window reaches South's 2021 row. North's rows
+    alone hold 2022, and the absent series is South's."""
     with pytest.raises(RollupNotSummableError) as refused:
         _sum_ledger(
             _reported(*rows), index=_ledger_index(absent_zero=True), coverage=_SPLIT_COVERAGE

@@ -90,7 +90,7 @@ def _recipe_body(stores: Stores, result: Any) -> dict[str, Any]:
 
 
 def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_recipe() -> None:
-    """North's 100 and South's 80 sum to 180 and warn; a request whose
+    """North's 100 and South's 80 sum to 180 and warn. A request whose
     `include` leaves out `summary` keeps the warning."""
     stores = Stores()
 
@@ -106,7 +106,7 @@ def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_recipe() -> None
 
 
 def test_an_inner_sum_warns_under_a_top_step_that_adds_nothing() -> None:
-    """A filter over the sum adds no value, and the sum beneath it still warns."""
+    """A filter over the sum adds no value, and the sum beneath it warns."""
     stores = Stores()
     tree = step(
         "filter",
@@ -199,7 +199,8 @@ def test_a_served_root_that_selects_columns_reads_its_reporters_and_records_the_
     """North files member A's series and South member B's. The root's frame-layout file keeps
     `reporting_organisation` though its `columns` leave it out, so the engine reads each row's
     reporter, and the root records the list the caller posted. The engine sums no two StatVars,
-    so the rows a sum of two reporters adds share one, and this register files none such."""
+    so a sum adding two reporters' rows needs both on one StatVar, which this register does
+    not file."""
     read: list[Frame] = []
 
     def reading(self: LiveRootSource, root: Any) -> Frame:

@@ -593,7 +593,7 @@ class ReporterCheck:
         """Raise `RollupNotSummableError` (`missing_members`) for a total missing a member
         whose absence reads unknown in its cell's year. A no-op without `reads_zero`.
 
-        The check counts: per short total and filer, the distinct expected StatVars the
+        The check counts, per short total and filer, the distinct expected StatVars the
         filer files at the total's key against those of them the total holds
         (`_filed_absences`), and per short total the StatVars no filer files. The index
         counts the filers per key and names the filers of the observed StatVars alone
@@ -788,9 +788,9 @@ class ReporterCheck:
     ) -> tuple[tuple[str, ...], dict[Role, frozenset[str]], tuple[Role, ...]]:
         """How a part of StatVars with coverage role names `names` keys a total: the cell
         columns that hold its roles, the values its series can hold in each role, and its open
-        roles. A role the StatVars lack holds `ABSENT_ENTITY`; one held in a cell column holds
-        that column's values in `rows`; one whose column the cells lack is open, so every
-        value of it matches. A cell column the part records no role in matches any value."""
+        roles. A role the StatVars lack holds `ABSENT_ENTITY`. A role held in a cell column
+        holds that column's values in `rows`. A role whose column the cells lack is open, so
+        every value of it matches. A cell column the part records no role in matches any value."""
         role_columns = self.cell_columns[:-1]
         key_columns: list[str] = []
         bound: dict[Role, frozenset[str]] = {}
@@ -837,7 +837,7 @@ class ReporterCheck:
         )
 
     def _read_zero(self, table: pa.Table, column: str) -> pa.BooleanArray:
-        """Whether an absent row reads zero for each row of `table`: `reads_zero` of the
+        """Whether an absent row reads zero, for each row of `table`, by `reads_zero` of the
         provenance in `column` and the row's `_YEAR_COLUMN`, each distinct pair judged once."""
         assert self._reads_zero is not None
         keys = [column, _YEAR_COLUMN]
@@ -988,7 +988,7 @@ class ReporterCheck:
 
     def _first_absent(self, absent: set[str], row: Mapping[str, object]) -> str:
         """The first of `absent`, the members the short total `row` lacks that its counts
-        found; the counts and this read of the total agree by construction."""
+        found. The counts and this read of the total agree by construction."""
         cell = {column: row[column] for column in self.cell_columns}
         assert absent, (
             f"the short total {cell!r} with codes {row[_CODES_COLUMN]!r} counted a missing "

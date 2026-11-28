@@ -29,9 +29,9 @@ organisations of a dataset declaring `members_report_overlapping_accounts` filed
 
 def reporters_summed_message() -> str:
     """The `REPORTERS_SUMMED` message, which a reader of the message alone can act on. It
-    names no count: the warning states that a figure adds the rows of several reporting
-    organisations, the fact a reader acts on, and an Analysis run reads only its presence
-    on a root version (`analysis_roots.root_reporters_summed`)."""
+    states that a figure adds the rows of several reporting organisations, the fact a reader
+    acts on, and gives no count, since an Analysis run reads only the warning's presence on
+    a root version (`analysis_roots.root_reporters_summed`)."""
     return (
         "This figure adds up transactions that several reporting organisations each report "
         "in their own accounts. Money one of them passes to another can be counted twice: "

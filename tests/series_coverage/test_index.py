@@ -2092,7 +2092,7 @@ def test_series_provenances_names_each_series_filer_whatever_the_scope(
     bound: dict[str, frozenset[str]], scoped: bool
 ) -> None:
     """Each series of the variables under `bound` names its facet's provenance, one row per
-    series and provenance, a facet with no metadata naming none; a source scope leaving
+    series and provenance, a facet with no metadata naming none. A source scope leaving
     `provenance/Other` out hides none of its series, since who files a series is a release
     fact."""
     table, horizon = coverage_table(_YEARS_HELD_ROWS)

@@ -598,7 +598,7 @@ class TestReporterCheckOverCoverage:
     )
     def test_a_role_column_coverage_records_none_for_matches_any_value(self, cells):
         """South files malaria to Kenya in 2021 alone, so Kenya's 2022 total, which holds
-        North's health row, is unknown; a cell column coverage records no role in matches
+        North's health row, is unknown. A cell column coverage records no role in matches
         any value, so the extra column leaves South the series' filer."""
         index = _member_coverage(
             [
@@ -734,7 +734,7 @@ class TestReporterCheckOverCoverage:
     ):
         """North holds 2022, so a malaria series no member files would read zero. A facet
         naming no provenance files malaria at Kenya, so its publisher is unknown and the
-        total refuses; a facet naming a provenance outside the members is ignored."""
+        total refuses. A facet naming a provenance outside the members is ignored."""
         index = _release_coverage(
             [
                 ("SV_health", "country/USA", "country/KEN", "north", [2022]),
@@ -754,7 +754,7 @@ class TestReporterCheckOverCoverage:
         assert "'dcid:SV_malaria'" in str(refused.value)
 
     def test_a_statvar_lacking_a_role_column_matches_any_value_in_it(self):
-        """Malaria records no recipient, so the cell's recipient column matches any value:
+        """Malaria records no recipient, so the cell's recipient column matches any value.
         South files malaria from the USA in 2021 alone, so Kenya's 2022 total, which holds
         North's health row, is unknown."""
         index = _release_coverage(
@@ -780,7 +780,7 @@ class TestReporterCheckOverCoverage:
     def test_a_statvar_filed_at_two_values_of_an_uncelled_role_counts_once(self):
         """The cells hold no donor column, so North's health series from the USA and from
         France are one series at Kenya. Kenya's 2022 total holds it, from South, so North
-        files no absent member there, though North holds 2021 alone; the never-published
+        files no absent member there, though North holds 2021 alone. The never-published
         malaria reads zero because South holds 2022."""
         index = _release_coverage(
             [

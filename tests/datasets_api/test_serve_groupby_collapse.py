@@ -953,7 +953,7 @@ def test_a_pin_on_a_member_provenance_serves_that_member_alone(pin):
 def test_a_sum_pinned_to_a_member_leaves_out_the_series_other_members_file(pin):
     """The pin scopes the sum to North's accounts. South files member B's series and holds
     nothing in 2020, so B's absence from the pinned 2020 total would read unknown were South
-    in scope; outside it, the series adds nothing and the total is North's row."""
+    in scope. Outside it, the series adds nothing and the total is North's row."""
     spec_id, sidecar = _ledger_spec(pin)
     client = _ledger_client(absent_zero=True, years={_MEMBER_B: [2019]})
 
