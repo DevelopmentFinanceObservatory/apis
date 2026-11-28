@@ -967,7 +967,10 @@ def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
     `members_report_overlapping_accounts` for (`reports_overlapping_accounts`, the predicate a
     Datasets groupby sum reads), the `reporting_organisation` cells whose rows the engine counts
     when one value adds them (`dfo_analysis_engine.evaluate.Policy.overlapping_reporters`).
-    Empty with no code index."""
+    Empty with no code index. One set spans every such dataset, so a value adding a member of
+    one dataset to a member of another counts both, where a Datasets groupby judges one
+    dataset at a time. The declared datasets (`code_index.declarations`) hold at most one that
+    reports overlapping accounts, so the two readings agree."""
     if codes is None:
         return frozenset()
     return frozenset(

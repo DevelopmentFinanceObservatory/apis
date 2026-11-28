@@ -88,6 +88,7 @@ from dfo_frame_grammar import (
     unit_cell_array,
 )
 from dfo_frame_grammar.grammar import (
+    REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -98,6 +99,7 @@ from dfo_frame_grammar.grammar import (
 
 from artifact_store import Tier
 from artifact_store.errors import ArtifactNotFoundError
+from code_index.members import reports_overlapping_accounts
 from code_index.query import CodeIndex
 from code_index.types import CompositeDeclaration, summable_axes
 from dataset_store.snapshot import (
@@ -143,6 +145,7 @@ from datasets_api.doors.definition import serve_spec, served_spec
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.groupby import adds_stat_vars, selected_contributors
+from datasets_api.manifest import provenance_refs_of
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CoverageModel,
@@ -177,7 +180,12 @@ from dfo_analysis_engine.place_type import (
     enrichment_role,
 )
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise.reshape import RollupNotSummableError
+from materialise.reshape import (
+    SUPPORTED_ENRICHMENTS,
+    ColumnUnknownError,
+    RollupNotSummableError,
+    parse_column_tokens,
+)
 from series_coverage.shared import CoverageSnapshot
 from spec_registry.reader import StoredDefinition
 
@@ -395,6 +403,44 @@ def summed_count(
         return 0
     count = rendered if rendered is not None else contributors
     return count if count > 1 else 0
+
+
+def _selects_columns(columns: Sequence[str], *, roles: Sequence[str]) -> bool:
+    """Whether a `columns` list selects the frame's columns: it names a token other than an
+    enrichment of `roles` (`materialise.reshape.parse_column_tokens`). A list of enrichments
+    alone keeps every column of the frame."""
+    for token in columns:
+        try:
+            parse_column_tokens(
+                [token],
+                table_columns=(),
+                entity_columns=roles,
+                supported_fields=SUPPORTED_ENRICHMENTS,
+            )
+        except ColumnUnknownError:
+            return True
+    return False
+
+
+def kept_reporters(
+    options: Mapping[str, Any], *, manifest: Manifest, code_index: CodeIndex
+) -> dict[str, Any]:
+    """`options` with `reporting_organisation` among the `columns` they select, when the version
+    `manifest` reads is a dataset declaring `members_report_overlapping_accounts`
+    (`reports_overlapping_accounts` over its trace's provenance) and the options sum nothing.
+    The engine counts the reporting organisations a step adds from that column
+    (`dfo_analysis_engine.evaluate.Policy.overlapping_reporters`), so a root the caller reads
+    with chosen columns keeps it. A list of enrichments alone already keeps it, and a groupby
+    states its own sum's warning on its version."""
+    columns = options.get("columns")
+    if not columns or "groupby" in options or REPORTING_ORGANISATION_COLUMN in columns:
+        return dict(options)
+    facets = cast("list[dict[str, object]]", manifest.trace.get("facets") or [])
+    if not any(reports_overlapping_accounts(code_index, ref) for ref in provenance_refs_of(facets)):
+        return dict(options)
+    if not _selects_columns(columns, roles=coverage_roles(manifest.coverage)):
+        return dict(options)
+    return {**options, "columns": sorted({*columns, REPORTING_ORGANISATION_COLUMN})}
 
 
 def _trace_composite(index: CodeIndex, trace: Mapping[str, Any]) -> CompositeDeclaration | None:
@@ -858,7 +904,8 @@ class LiveRootSource:
             include_artifacts=False,
             revoked_under=revoked_under,
         )
-        options = record_options(mint_options(root.rendering), coverage=stored.coverage)
+        plain = record_options(mint_options(root.rendering), coverage=stored.coverage)
+        options = kept_reporters(plain, manifest=stored, code_index=self._deps.code_index)
         groupby = (
             None
             if path_words is None
@@ -889,7 +936,7 @@ class LiveRootSource:
         if groupby is None:
             return read(options=options)
         try:
-            return read(options={**options, "groupby": groupby})
+            return read(options={**plain, "groupby": groupby})
         except RollupNotSummableError as refused:
             sum_refused = _sum_refused(refused)
             _log_sum_refused(
@@ -1087,6 +1134,18 @@ class LiveRootSource:
                 trace_id=trace_id,
             )
         manifest, base = served_manifest
+        if "groupby" not in requested and requested.get("columns"):
+            kept = kept_reporters(requested, manifest=manifest, code_index=self._deps.code_index)
+            if kept != requested:
+                # The version is known once served, so a root over an overlapping-accounts
+                # dataset is served again keeping `reporting_organisation`.
+                requested = kept
+                manifest, base = self._serve(
+                    served,
+                    MintOptions.model_validate(requested),
+                    posted=root.spec_id,
+                    trace_id=trace_id,
+                )
         if read is None:
             self._newest_versions[served.spec_id] = (manifest.content_version, base)
         elif (base or self._base_version(served.spec_id, manifest.content_version)) != read:

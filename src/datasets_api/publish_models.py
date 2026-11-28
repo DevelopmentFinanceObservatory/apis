@@ -513,9 +513,9 @@ class Recipe(BaseModel):
 class PostedRecipe(Recipe):
     """A recipe a client posts, with its frame (`PublishFrameRequest.recipe`) or alone (`PUT
     /api/datasets/frames/{spec_id}/{content_version}/recipe`). `warnings` are the output of the
-    run that computes the frame (`analysis.analysis_warnings`), and the seams that take a posted
-    recipe hold the frame, never the run over its roots, so they cannot derive them: a posted
-    recipe states none, and one that states any is refused at `warnings`."""
+    run that computes the frame (`analysis.analysis_warnings`). The seams that take a posted
+    recipe hold the frame and its recipe, which is all they can judge, so a posted recipe states
+    no warnings, and one that states any is refused at `warnings`."""
 
     warnings: list[WarningModel] = Field(
         default_factory=list,

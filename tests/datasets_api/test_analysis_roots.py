@@ -50,6 +50,7 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.versions import RENDER_FORMAT
 from dfo_analysis_engine.frame_ref import FrameRef
+from tests.materialise._ledger import LEDGER, PLAIN, ledger_index
 
 from ._deps_doubles import Unwired, closable_permits
 from ._frame_doubles import link_frame1_only
@@ -123,6 +124,111 @@ def test_a_version_s_roles_are_its_coverage_dimensions_less_the_years() -> None:
 def _coverage(*roles: str) -> CoverageModel:
     dimensions = [{"label": role, "count": 1} for role in (*roles, "years")]
     return CoverageModel(rows=1, dimensions=dimensions)
+
+
+_LEDGER_ROLES = ("financingProvider", "financingRecipient")
+
+
+def _ledger_version(provenance: str = LEDGER) -> SimpleNamespace:
+    """A stored version read from `provenance`, its trace selecting it as the mint records."""
+    return SimpleNamespace(
+        content_version=_CV,
+        coverage=_coverage(*_LEDGER_ROLES),
+        artifacts=[],
+        warnings=[],
+        trace={"facets": [{"axis": "provenance", "ref": provenance}]},
+    )
+
+
+# A root over an overlapping-accounts dataset keeps `reporting_organisation` when its columns
+# select, so the engine can count the reporting organisations a step adds.
+_KEPT_ROWS = [
+    pytest.param(
+        ("financingRecipient",),
+        LEDGER,
+        True,
+        ["financingRecipient", "reporting_organisation"],
+        id="selecting-columns-over-the-ledger",
+    ),
+    pytest.param(
+        ("financingRecipient_party_kind",),
+        LEDGER,
+        True,
+        ["financingRecipient_party_kind"],
+        id="enrichments-alone-keep-every-column",
+    ),
+    pytest.param(
+        ("financingRecipient",),
+        LEDGER,
+        False,
+        ["financingRecipient"],
+        id="a-ledger-declaring-no-overlap",
+    ),
+    pytest.param(("financingRecipient",), PLAIN, True, ["financingRecipient"], id="a-plain-table"),
+]
+
+
+@pytest.mark.parametrize(("columns", "provenance", "reporters", "read"), _KEPT_ROWS)
+def test_a_dataset_root_over_overlapping_accounts_keeps_its_reporting_organisation(
+    monkeypatch: pytest.MonkeyPatch,
+    columns: tuple[str, ...],
+    provenance: str,
+    reporters: bool,
+    read: list[str],
+) -> None:
+    reads: list[Mapping[str, Any]] = []
+    monkeypatch.setattr(analysis_roots, "load_stored", lambda **_: _ledger_version(provenance))
+    monkeypatch.setattr(
+        LiveRootSource, "_stored", lambda self, root, stored, *, options, **_: reads.append(options)
+    )
+    deps = SimpleNamespace(
+        snapshot_reader=SimpleNamespace(read_version=lambda *_: object()),
+        code_index=ledger_index(reporters=reporters),
+    )
+    roots = LiveRootSource(deps=deps, recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
+
+    roots.resolve(
+        DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=RootRendering(columns=columns)),
+        latest=False,
+        trace_id=None,
+    )
+
+    assert [options["columns"] for options in reads] == [read]
+
+
+@pytest.mark.parametrize(("columns", "provenance", "reporters", "read"), _KEPT_ROWS)
+def test_a_spec_root_over_overlapping_accounts_keeps_its_reporting_organisation(
+    monkeypatch: pytest.MonkeyPatch,
+    columns: tuple[str, ...],
+    provenance: str,
+    reporters: bool,
+    read: list[str],
+) -> None:
+    """The version is known once served, so the root is served again keeping the column."""
+    served: list[list[str]] = []
+
+    def serve(*, options: Any, **_: object) -> SimpleNamespace:
+        served.append(options.columns)
+        return _ledger_version(provenance)
+
+    monkeypatch.setattr(
+        analysis_roots,
+        "served_spec",
+        lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
+    )
+    monkeypatch.setattr(analysis_roots, "serve_spec", serve)
+    deps = SimpleNamespace(code_index=ledger_index(reporters=reporters))
+    roots = LiveRootSource(deps=deps, recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
+
+    resolved = roots.resolve(
+        SpecRoot(spec_id=_SPEC, rendering=RootRendering(columns=columns)),
+        latest=False,
+        trace_id=None,
+    )
+
+    assert served[-1] == read
+    assert len(served) == (1 if read == sorted(columns) else 2)
+    assert resolved.record["options"]["columns"] == read
 
 
 def test_mint_options_name_the_root_s_columns_cut_and_sorted_groupby() -> None:
