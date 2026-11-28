@@ -514,8 +514,9 @@ class ShareSlotCardResponse(ComponentReadResponse):
     )
     frame: ShareFrameModel | None = Field(
         description="the frame the card is drawn on, the frame the slot's data route serves and "
-        "the share's history lists. Send its spec_id and content_version to either slot route "
-        "to read the slot on this frame while DFO holds it. Null for a card that draws no frame"
+        "the share's history lists. Send its spec_id and content_version, with this read's "
+        "component_id and revision, to either slot route to read this card on this frame while "
+        "the slot holds the card and DFO holds the frame. Null for a card that draws no frame"
     )
     freshness: Literal["current", "stale", "pending"] = Field(
         description="as the slot's data route states it: current, the newest data DFO found "

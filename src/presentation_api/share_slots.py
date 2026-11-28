@@ -23,13 +23,15 @@ the two serve one frame. It draws the read on the frame the check chose, and whe
 a newer frame it serves an earlier one `stale`: the last good frame until the failure's wait
 when a later read may pass, and the card's own frame until the next check otherwise.
 
-A read may name a frame instead (`named_frame`). It serves the slot's card on that frame when
-the slot's history holds an entry of that card on it and the frame's retention holds, with no
-newer-data check and no history record. It states `current` while that entry is the slot's
-newest and `stale` once the slot has shown something since. A frame the slot's current card,
-its component id and revision, never recorded raises `FrameNotServed`, one past the share
-route's retention `FrameExpired`, and a door that cannot read retention
-`RetentionUnavailable`.
+A read may name a frame instead (`named_frame`), and with it the card it was given the frame
+for, its component id and revision. It serves the slot's card on that frame when the slot's
+history holds an entry of that card on it, the card is the one the read names, and the frame's
+retention holds, with no newer-data check and no history record. It states `current` while that
+entry is the slot's newest and `stale` once the slot has shown something since. A frame the
+slot's current card, its component id and revision, never recorded raises `FrameNotServed`, and
+so does a named card the slot no longer holds, even when a replacement card was served on the
+same frame. A frame past the share route's retention raises `FrameExpired`, and a door that
+cannot read retention `RetentionUnavailable`.
 
 The rows are the card's data export (`assembler.pipeline.export_component.export_component_data`,
 the one the components door's data route serves), on the served frame as a target when it is
@@ -165,7 +167,8 @@ class ShareSlotEmpty(Exception):
 class FrameNotServed(Exception):
     """The slot's history holds no entry of the card the slot holds now, its component id and
     revision, on the frame a read names, which includes a frame recorded for a card a replace
-    took out of the slot. Maps to 404 `frame_not_served`."""
+    took out of the slot, or the read names a card the slot does not hold now. Maps to 404
+    `frame_not_served`."""
 
     def __init__(self, *, share_id: str, slot: int, frame: FrameRef) -> None:
         self.share_id = share_id
@@ -365,14 +368,22 @@ def serve_on_slot_frame[T](
 
 
 def named_frame(
-    *, share: ShareRecord, slot: int, card: ShareCard, frame: FrameRef, deps: SharesDeps
+    *,
+    share: ShareRecord,
+    slot: int,
+    card: ShareCard,
+    frame: FrameRef,
+    named_card: tuple[str, int] | None = None,
+    deps: SharesDeps,
 ) -> NamedFrame:
-    """The frame a read of slot `slot` of `share` names, where `card` is the card the slot shows.
-    Returns it with its freshness from the slot's history and its retention, read once.
+    """The frame a read of slot `slot` of `share` names, where `card` is the card the slot shows
+    and `named_card`, when the read names one, the component id and revision it was given the
+    frame for. Returns it with its freshness from the slot's history and its retention, read
+    once.
 
     Raises:
         FrameNotServed: The slot's history holds no entry of `card` on `frame`, which includes
-            every frame for a note's card.
+            every frame for a note's card, or `named_card` is not `card`.
         FrameExpired: `frame` is past the share route's retention: `frame_retention` finds no servable
             version or stored frame (`RetentionUnreadable`), or its `held_until` has passed.
         RetentionUnavailable: The door has no snapshot reader.
@@ -381,6 +392,7 @@ def named_frame(
     standing = (
         deps.share_store.slot_served(share_id=share.id, slot=slot, card=card, frame=frame)
         if card.frame is not None
+        and (named_card is None or named_card == (card.component_id, card.revision))
         else None
     )
     if standing is None:

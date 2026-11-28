@@ -836,6 +836,9 @@ def test_a_replacement_puts_a_new_card_in_the_slot_with_no_check(door: _Door):
     assert door.newest.asked == [_STORED, _STORED]
 
 
+_FRAME_QUERY = f"spec_id={_STORED.spec_id}&content_version={_STORED.content_version}"
+
+
 @pytest.mark.parametrize(
     ("path", "status", "code"),
     [
@@ -850,6 +853,10 @@ def test_a_replacement_puts_a_new_card_in_the_slot_with_no_check(door: _Door):
             400,
             "request_invalid",
         ),
+        (f"slots/1/data?{_FRAME_QUERY}&component_id=c-x", 400, "request_invalid"),
+        (f"slots/1?{_FRAME_QUERY}&revision=1", 400, "request_invalid"),
+        ("slots/1/data?component_id=c-x&revision=1", 400, "request_invalid"),
+        (f"slots/1?{_FRAME_QUERY}&component_id=c-x&revision=0", 400, "request_invalid"),
     ],
     ids=[
         "no-such-slot",
@@ -859,6 +866,10 @@ def test_a_replacement_puts_a_new_card_in_the_slot_with_no_check(door: _Door):
         "spec-id-alone",
         "content-version-alone",
         "malformed-spec-id",
+        "component-id-without-revision",
+        "revision-without-component-id",
+        "card-without-frame",
+        "revision-zero",
     ],
 )
 def test_a_slot_the_share_does_not_have_refuses(door: _Door, path: str, status: int, code: str):
@@ -1360,6 +1371,45 @@ def test_a_read_naming_a_frame_the_slot_served_serves_it_with_no_check(
     assert door.newest.asked == [_STORED]
     assert door.client.get(f"/api/presentation/shares/{share['id']}/history").json() == history
     assert door.data(share["id"]).json()["frame"] == _wire(_MOVED)
+
+
+@pytest.mark.parametrize("route", ["data", "card"])
+def test_a_read_naming_a_card_refuses_once_a_replacement_is_served_on_the_same_frame(
+    door: _Door, monkeypatch: pytest.MonkeyPatch, route: str
+):
+    _hold(monkeypatch, {_STORED: {"pinned": True}})
+    share = door.share(door.card(), latest=True)
+    old = door.slot_card(share["id"]).json()
+    replaced = door.client.put(
+        f"/api/presentation/shares/{share['id']}",
+        json={"cards": [{"component_id": door.card(), "revision": 1}]},
+        headers={_TOKEN: share["write_token"]},
+    )
+    assert replaced.status_code == 200, replaced.json()
+    new = door.slot_card(share["id"]).json()
+    # Both cards were served on _STORED, so the frame alone names either.
+    assert old["frame"] == new["frame"] == _wire(_STORED)
+    assert old["component_id"] != new["component_id"]
+
+    def read(card: dict | None):
+        named = _wire(_STORED)
+        if card is not None:
+            named |= {"component_id": card["component_id"], "revision": str(card["revision"])}
+        path = f"/api/presentation/shares/{share['id']}/slots/1{'/data' if route == 'data' else ''}"
+        return door.client.get(path, params=named)
+
+    pinned_old, pinned_new, frame_only = read(old), read(new), read(None)
+
+    assert (pinned_old.status_code, pinned_old.json()["code"]) == (404, "frame_not_served")
+    assert pinned_new.status_code == 200, pinned_new.json()
+    assert (pinned_new.json()["component_id"], pinned_new.json()["revision"]) == (
+        new["component_id"],
+        new["revision"],
+    )
+    assert frame_only.status_code == 200, frame_only.json()
+    assert frame_only.json()["component_id"] == new["component_id"]
+    if route == "data":
+        assert _values(pinned_new.json()) == [row["value"] for row in malaria_ethiopia_rows()]
 
 
 _GONE = RetentionUnreadable(
