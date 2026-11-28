@@ -997,24 +997,31 @@ def _stat_type_word_to_dict(declaration: StatTypeWordDeclaration) -> dict:
 
 DECLARED_PARENT_IN_GRAPH = "declared_parent_in_graph"
 """`ExportRefused.code` for a parent code DFO declares (`CodeSystemConfig.declared_parents`)
-once the graph holds a node of its dcid or a parent of one of its children."""
+once the graph holds a node of its dcid with other children or a parent of one of its
+children."""
 
 
 def _declared_parent_row(
     config: CodeSystemConfig, parent: DeclaredParent, rows_by_dcid: Mapping[str, dict]
-) -> dict:
+) -> dict | None:
     """The code row of `parent`, a parent code DFO declares in `config`'s system, which sets
     itself as the parent of each of its children in `rows_by_dcid`, the system's graph rows.
 
-    Raises `ExportRefused` with code `DECLARED_PARENT_IN_GRAPH` where the graph enumerates a
-    node of `parent.dcid` or already gives one of the children a parent, since the graph
-    then holds the parent and the declaration is to be removed. A child the system does not
-    enumerate raises `ExportRefused`."""
+    Returns `None` where the graph enumerates a node of `parent.dcid` whose children are
+    exactly the declared ones, since the graph then holds the same parent and the row is its
+    own. Raises `ExportRefused` with code `DECLARED_PARENT_IN_GRAPH` where the graph
+    enumerates a node of `parent.dcid` with other children, or already gives one of the
+    children a parent. A child the system does not enumerate raises `ExportRefused`."""
     if parent.dcid in rows_by_dcid:
+        graph_children = {
+            dcid for dcid, row in rows_by_dcid.items() if row["parent"] == parent.dcid
+        }
+        if graph_children == set(parent.children):
+            return None
         raise ExportRefused(
-            f"{config.code_system} declares the parent {parent.dcid!r}, which "
-            f"{config.enum_dcid} now enumerates -- drop it from "
-            "CodeSystemConfig.declared_parents",
+            f"{config.code_system} declares the parent {parent.dcid!r} of "
+            f"{sorted(parent.children)}, but {config.enum_dcid} enumerates it with the "
+            f"children {sorted(graph_children)} -- make the two agree",
             code=DECLARED_PARENT_IN_GRAPH,
             rows=[(parent.dcid,)],
         )
@@ -1110,9 +1117,10 @@ def export_code_system(
     _reject_cross_system_parents(config, set(dcids), rows)
     _reject_shared_declared_children(config)
     rows_by_dcid = {row["dcid"]: row for row in rows}
-    rows.extend(
+    declared = (
         _declared_parent_row(config, parent, rows_by_dcid) for parent in config.declared_parents
     )
+    rows.extend(row for row in declared if row is not None)
     rows.sort(key=lambda row: row["dcid"])
 
     derived_hierarchical = any(row["parent"] is not None for row in rows)

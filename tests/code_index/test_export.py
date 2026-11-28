@@ -608,6 +608,49 @@ def test_the_export_refuses_a_declared_parent_once_the_graph_holds_one(node, arc
     assert (refused.value.code, refused.value.rows) == (DECLARED_PARENT_IN_GRAPH, rows)
 
 
+def _graph_holding_declared_parent(*children: str) -> _FakeGraph:
+    """The two-system graph with a `SysFlatBoth` node, the declared parent's dcid, that the
+    named `children` specialise."""
+    graph = _two_system_graph()
+    graph.forward_arcs["SysFlatBoth"] = {
+        "typeOf": ("SysFlatEnum",),
+        "classificationCode": ("1",),
+        "name": ("both flats",),
+    }
+    for child in children:
+        graph.forward_arcs[child]["specializationOf"] = ("SysFlatBoth",)
+    return graph
+
+
+def test_the_export_takes_a_graph_parent_with_the_declared_id_and_children():
+    """Once the graph holds the declared parent with the declared children, its node is the
+    parent: the export lists it once and the declaration stays valid beside it."""
+    graph = _graph_holding_declared_parent("SysFlatA", "SysFlatB")
+
+    _, rows = export_code_system(graph, _FLAT_WITH_PARENT)
+
+    assert [row["dcid"] for row in rows].count("SysFlatBoth") == 1
+    assert {row["dcid"]: row["parent"] for row in rows} == {
+        "SysFlatA": "SysFlatBoth",
+        "SysFlatB": "SysFlatBoth",
+        "SysFlatBoth": None,
+    }
+
+
+def test_the_export_refuses_a_graph_parent_with_the_declared_id_and_other_children():
+    """A graph node of the declared dcid that covers only one of the declared children
+    contradicts the declaration, so the export refuses."""
+    graph = _graph_holding_declared_parent("SysFlatA")
+
+    with pytest.raises(ExportRefused) as refused:
+        export_code_system(graph, _FLAT_WITH_PARENT)
+
+    assert (refused.value.code, refused.value.rows) == (
+        DECLARED_PARENT_IN_GRAPH,
+        (("SysFlatBoth",),),
+    )
+
+
 def test_the_export_refuses_two_declared_parents_of_one_child_as_a_declaration_error():
     """Two declared parents naming one child contradict each other, which the graph cannot
     settle, so the refusal names the declaration and no graph parent."""
