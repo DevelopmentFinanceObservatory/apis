@@ -294,7 +294,9 @@ ROOT_MINT_OPTIONS = frozenset(
 class RootRendering(BaseModel):
     """How a dataset root's frame is read. `columns` left out takes the enrichment its
     dataset's roles need (`default_enrichment`); `[]` reads the stored frame
-    alone. `groupby` reads the frame summed as a mint with that `options.groupby` sums it."""
+    alone. A frame-layout file holds the frame's `reporting_organisation` column when the
+    frame has one, whatever `columns` names, so a step can count the reporting organisations
+    it adds. `groupby` reads the frame summed as a mint with that `options.groupby` sums it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -969,8 +971,8 @@ def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
     when one value adds them (`dfo_analysis_engine.evaluate.Policy.overlapping_reporters`).
     Empty with no code index. One set spans every such dataset, so a value adding a member of
     one dataset to a member of another counts both, where a Datasets groupby judges one
-    dataset at a time. The declared datasets (`code_index.declarations`) hold at most one that
-    reports overlapping accounts, so the two readings agree."""
+    dataset at a time. The export refuses a code index that declares two such datasets
+    (`code_index.export.verify_one_overlapping_dataset`), so the two readings agree."""
     if codes is None:
         return frozenset()
     return frozenset(

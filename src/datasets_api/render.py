@@ -1433,7 +1433,9 @@ def _reshape_select_pivot_enrich(
     tokens are accepted and ignored there, as are the party field tokens and `<role>_kind`,
     which its `<role>_kind` column answers, and a selection naming `<role>_label` keeps `<role>`.
     A frame-layout request (`FRAME_LAYOUT`) is not long output: its selection is the list as
-    parsed, as for pivot output.
+    parsed, as for pivot output, plus each attribute column the frame holds
+    (`classify_columns(...).attribute_columns`, its `reporting_organisation`), so an analysis
+    step over the file can count the reporting organisations it adds.
 
     `warning_order` preserves decode-request then enrichment-request order for merging chunk
     warnings. Raises `ColumnUnknownError` for unknown columns and `CapabilityUnavailable` for
@@ -1501,6 +1503,9 @@ def _reshape_select_pivot_enrich(
         select = long_output_selection(
             select, axis_columns=_axis_columns(post_decode_columns, code_index=code_index)
         )
+    elif select is not None and options.layout == FRAME_LAYOUT:
+        attributes = classify_columns(current.columns).attribute_columns
+        select = (*select, *sorted(attributes - set(select)))
     enrichment_plan: EnrichmentPlan | None = None
     if parsed is not None and parsed.enrichments:
         refs = _enrichment_refs(current, enrichments=parsed.enrichments)

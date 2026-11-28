@@ -2219,6 +2219,20 @@ def verify_complete_systems(
                 )
 
 
+def verify_one_overlapping_dataset(datasets: Sequence[DatasetDeclaration]) -> None:
+    """Require at most one of `datasets` to declare `members_report_overlapping_accounts`. A second
+    raises `ExportRefused` naming both, since the Analysis engine counts the reporting organisations
+    of every declaring dataset as one set (`datasets_api.analysis.overlapping_reporters`), so a
+    value adding one member of each would count two reporters where a groupby counts one."""
+    declaring = [dataset.id for dataset in datasets if dataset.members_report_overlapping_accounts]
+    if len(declaring) > 1:
+        raise ExportRefused(
+            f"datasets {declaring!r} each declare members_report_overlapping_accounts; at most "
+            "one may, since Analysis counts the reporting organisations of every declaring "
+            "dataset as one set"
+        )
+
+
 def _statvar_shape_counts(statvars: list[dict], code_systems: Sequence[str]) -> dict[str, int]:
     """Count, by code system, the StatVar rows that name it in their
     `constraint_properties`.
@@ -2521,6 +2535,7 @@ def export_index(
     for row in blocks["datasets"]:
         row["members"] = sorted(coverage.members.get(row["id"], (row["id"],)))
     verify_complete_systems(blocks["statvars"], code_systems)
+    verify_one_overlapping_dataset(datasets)
     blocks["parties"] = export_parties(
         party_reader,
         coverage.parties,

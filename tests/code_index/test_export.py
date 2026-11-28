@@ -2605,6 +2605,38 @@ def test_export_index_writes_dataset_declarations_and_they_round_trip(
     assert {row.datasets for row in index.statvars} == {(_OPT_IN_PROVENANCE,)}
 
 
+@pytest.mark.parametrize(
+    ("overlapping", "refused"),
+    [
+        pytest.param((_OPT_IN_PROVENANCE,), False, id="one-declaring-dataset"),
+        pytest.param((_OPT_IN_PROVENANCE, _TEST_PROVENANCE), True, id="two-declaring-datasets"),
+    ],
+)
+def test_an_export_holds_at_most_one_dataset_whose_members_report_overlapping_accounts(
+    overlapping: tuple[str, ...], refused: bool
+):
+    datasets = tuple(
+        dataclasses.replace(dataset, members_report_overlapping_accounts=dataset.id in overlapping)
+        for dataset in (*_TEST_DATASETS, _OPT_IN)
+    )
+    coverage = _covered(_two_system_graph())
+    code_systems = (
+        _HIERARCHICAL,
+        dataclasses.replace(_FLAT, declared_by_every_statvar_of=(_OPT_IN_PROVENANCE,)),
+    )
+
+    if refused:
+        with pytest.raises(ExportRefused, match=r"TestDataset.*OptInDataset"):
+            _export_two_system_graph(coverage, datasets=datasets, code_systems=code_systems)
+    else:
+        document = _export_two_system_graph(coverage, datasets=datasets, code_systems=code_systems)
+        assert {
+            row["id"]
+            for row in document["datasets"]
+            if row.get("members_report_overlapping_accounts")
+        } == set(overlapping)
+
+
 def test_export_index_writes_the_declared_slot_defaults_and_broad_readings_and_they_round_trip():
     document = _export_two_system_graph(_covered(_two_system_graph()))
 

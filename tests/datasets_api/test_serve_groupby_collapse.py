@@ -798,9 +798,11 @@ def _ledger_client(
     artifact_store=None,
     absent_zero: bool = False,
     years: Mapping[str, Sequence[int]] | None = None,
+    recipe_store=None,
+    version_lister=None,
 ):
     """A client serving a release whose code index declares `declared`, as a production
-    request reads its release's index."""
+    request reads its release's index, storing Analysis recipes in `recipe_store`."""
     return _client(
         graph=_ledger_graph(dataset_refreshed=dataset_refreshed, declared=declared),
         sdmx_transport=_ledger_sdmx_transport(declared),
@@ -810,6 +812,8 @@ def _ledger_client(
         artifact_store=artifact_store,
         release=IndexServingRelease(_ledger_code_index(declared, absent_zero=absent_zero)),
         coverage=_ledger_coverage_service(declared, years=years),
+        recipe_store=recipe_store,
+        version_lister=version_lister,
     )
 
 

@@ -13,18 +13,23 @@ from dataclasses import replace
 from typing import Any
 
 import pyarrow as pa
+import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 
 from datasets_api.analysis import AnalysisRequest, ResolvedRoot, run_analysis
-from datasets_api.analysis_roots import root_reporters_summed
+from datasets_api.analysis_roots import LiveRootSource, root_reporters_summed
 from datasets_api.derived import DerivedReads, manifest_body, read_derived_manifest
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
+from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_summed_message
 from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
 from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, source, step
+from ._version_record_store import FakeVersionRecordDatasetStore
+from .test_serve_groupby_collapse import _ledger_client, _ledger_spec, _mint
 
 _LEDGER_SPEC = "spec_" + "c" * 32
 _LEDGER_V1 = "cv_" + "4" * 32
@@ -186,3 +191,52 @@ def test_a_root_version_warns_by_the_code_whatever_its_message() -> None:
     assert root_reporters_summed([warning("An earlier wording counting 4 publishers.")])
     assert not root_reporters_summed([warning("Some detail.", code="stat_vars_summed")])
     assert not root_reporters_summed([])
+
+
+def test_a_served_root_that_selects_columns_reads_its_reporters_and_records_the_posted_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """North files member A's series and South member B's. The root's frame-layout file keeps
+    `reporting_organisation` though its `columns` leave it out, so the engine reads each row's
+    reporter, and the root records the list the caller posted. The engine sums no two StatVars,
+    so the rows a sum of two reporters adds share one, and this register files none such."""
+    read: list[Frame] = []
+
+    def reading(self: LiveRootSource, root: Any) -> Frame:
+        frame = _read(self, root)
+        read.append(frame)
+        return frame
+
+    _read = LiveRootSource.read
+    monkeypatch.setattr(LiveRootSource, "read", reading)
+    store = FakeVersionRecordDatasetStore()
+    client = _ledger_client(
+        version_store=store,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+    spec_id, sidecar = _ledger_spec()
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    columns = ["provenance", "recipient", "stat_var", "time_period", "unit", "value"]
+    root = {
+        "spec_id": spec_id,
+        "content_version": raw["content_version"],
+        "rendering": {"columns": columns},
+    }
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["recipient", "stat_var"]},
+        "inputs": {"data": root},
+    }
+
+    response = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert response.status_code == 200, response.text
+    (frame,) = read
+    assert frame.table.column(REPORTING_ORGANISATION_COLUMN).to_pylist() == [NORTH, SOUTH]
+    member = response.json()["ref"]["members"][0]
+    derived = client.get(
+        f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
+    ).json()
+    (record,) = derived["recipe"]["roots"]
+    assert record["options"]["columns"] == columns
