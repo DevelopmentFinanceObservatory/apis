@@ -167,13 +167,30 @@ class ShareSlotEmpty(Exception):
 class FrameNotServed(Exception):
     """The slot's history holds no entry of the card the slot holds now, its component id and
     revision, on the frame a read names, which includes a frame recorded for a card a replace
-    took out of the slot, or the read names a card the slot does not hold now. Maps to 404
-    `frame_not_served`."""
+    took out of the slot, or the read names a card the slot does not hold now (`named_card`,
+    beside the slot's `card`). Maps to 404 `frame_not_served`."""
 
-    def __init__(self, *, share_id: str, slot: int, frame: FrameRef) -> None:
+    def __init__(
+        self,
+        *,
+        share_id: str,
+        slot: int,
+        frame: FrameRef,
+        named_card: tuple[str, int] | None = None,
+        card: ShareCard | None = None,
+    ) -> None:
         self.share_id = share_id
         self.slot = slot
         self.frame = frame
+        self.named_card = named_card
+        if named_card is not None and card is not None:
+            super().__init__(
+                f"share {share_id!r} slot {slot} holds component {card.component_id!r} at "
+                f"revision {card.revision}, not component {named_card[0]!r} at revision "
+                f"{named_card[1]} that the read names on frame {frame.spec_id!r} at "
+                f"content_version {frame.content_version!r}"
+            )
+            return
         super().__init__(
             f"share {share_id!r} slot {slot} has not served its card on frame "
             f"{frame.spec_id!r} at content_version {frame.content_version!r}"
@@ -389,10 +406,13 @@ def named_frame(
         RetentionUnavailable: The door has no snapshot reader.
         Any failure of the store or of the retention read, as its own refusal.
     """
+    if named_card is not None and named_card != (card.component_id, card.revision):
+        raise FrameNotServed(
+            share_id=share.id, slot=slot, frame=frame, named_card=named_card, card=card
+        )
     standing = (
         deps.share_store.slot_served(share_id=share.id, slot=slot, card=card, frame=frame)
         if card.frame is not None
-        and (named_card is None or named_card == (card.component_id, card.revision))
         else None
     )
     if standing is None:

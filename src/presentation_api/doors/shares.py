@@ -99,33 +99,32 @@ route's, and its `ETag` also covers the frame's retention and, on a newer frame,
 revision the read is worded in. A note's card is its stored read. A slot number the share has
 not had, or an empty slot, answers 404 `not_found`.
 
-Both slot routes take `spec_id` and `content_version`, which name a frame together, as the
-history's `frame` and the card read's `frame` state it; one without the other, or either not a
-well-formed id, refuses 400 `request_invalid`. Beside the frame, both routes take
-`component_id` and `revision`, the card the card read states, which bind the frame to that card:
-all four together, the frame pair alone, or none. A card without the frame, one of the card pair
-without the other, or a malformed id refuses 400 `request_invalid`. A read naming a frame draws
-the slot's card on it when the history holds an entry of that card on that frame, the card is the
-one the read names, and the frame's retention holds (`share_slots.named_frame`). It states `current` while that entry is the slot's newest and
-`stale` once the slot has shown something since, runs no newer-data check and records no
-history entry. A frame the history never recorded for the card the slot holds now, its
-component id and revision, refuses 404 `frame_not_served`, and so does a named card the slot
-no longer holds, even when a replace put a card in the slot that was served on the same frame,
-and a note's card on the card route. A note's data route answers
-404 `not_found`, as it does without a frame. A frame whose version record is gone or revoked,
-that links no stored frame, or whose `held_until` has passed is past the share route's
-retention and refuses 410 `frame_expired`. When only its `held_until` has passed, a dataset
-file read can renew its rows while their stored bytes exist. A share client reads the slot
-without a frame for its newest version. A door with no snapshot reader cannot read retention and refuses retryable 503
-`service_unavailable`. A retention read that fails answers its own refusal, so a Datasets store
-that cannot answer gives 503 `service_unavailable`. Each is checked before a 304, and the read
-takes the retention once for its checks, its body and its `ETag`. The reply is
-`public, max-age=300`, a snapshot's, under a strong `ETag` hashed as a default read's is. Its
-rows are always the named frame's. The share's mode, the frame's retention, the freshness and,
-on a frame other than the card's own, the catalogue release and vocabulary it is drawn under
-follow the share's current state and each moves the `ETag`, so a cache revalidating after five
-minutes learns of a takedown, an expiry, a pin or a newer frame. A replace that moves the slot
-to another card makes the read refuse `frame_not_served`; a read that names its card keeps
+Both slot routes take `spec_id` and `content_version`, which name a frame together, as the history's
+`frame` and the card read's `frame` state it; one without the other, or either not a well-formed id,
+refuses 400 `request_invalid`. Beside the frame, both routes take `component_id` and `revision`, the
+card the card read states, which bind the frame to that card: all four together, the frame pair
+alone, or none. A card without the frame, one of the card pair without the other, or a malformed id
+refuses 400 `request_invalid`. A read naming a frame draws the slot's card on it when the history
+holds an entry of that card on that frame, the card is the one the read names, and the frame's
+retention holds (`share_slots.named_frame`). It states `current` while that entry is the slot's
+newest and `stale` once the slot has shown something since, runs no newer-data check and records no
+history entry. A frame the history never recorded for the card the slot holds now, its component id
+and revision, refuses 404 `frame_not_served`, and so does a named card the slot no longer holds,
+even when a replace put a card in the slot that was served on the same frame, and a note's card on
+the card route. A note's data route answers 404 `not_found`, as it does without a frame. A frame
+whose version record is gone or revoked, that links no stored frame, or whose `held_until` has
+passed is past the share route's retention and refuses 410 `frame_expired`. When only its
+`held_until` has passed, a dataset file read can renew its rows while their stored bytes exist. A
+share client reads the slot without a frame for its newest version. A door with no snapshot reader
+cannot read retention and refuses retryable 503 `service_unavailable`. A retention read that fails
+answers its own refusal, so a Datasets store that cannot answer gives 503 `service_unavailable`.
+Each is checked before a 304, and the read takes the retention once for its checks, its body and its
+`ETag`. The reply is `public, max-age=300`, a snapshot's, under a strong `ETag` hashed as a default
+read's is. Its rows are always the named frame's. The share's mode, the frame's retention, the
+freshness and, on a frame other than the card's own, the catalogue release and vocabulary it is
+drawn under follow the share's current state and each moves the `ETag`, so a cache revalidating
+after five minutes learns of a takedown, an expiry, a pin or a newer frame. A replace that moves the
+slot to another card makes the read refuse `frame_not_served`. A read that names its card keeps
 refusing after the replacement is served on the same frame.
 
 `GET /api/presentation/shares/{share_id}/history` is public and allows any origin. It returns a
