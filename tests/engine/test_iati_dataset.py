@@ -12,6 +12,8 @@ nothing.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from code_index.members import absent_member_reads_zero
@@ -24,11 +26,12 @@ from materialise.reshape import (
     classify_columns,
     groupby_sum,
 )
-from origin_catalogue import current_catalogue
+from origin_catalogue import DFO, Catalogue, ProvenanceRow, SourceRef, current_catalogue
+from origin_catalogue.catalogue import DatasetRef
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, with_rival_families
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
-from search.models import DefinitePart, NoDataPart
+from search.models import DefinitePart, NoDataPart, ParsedInput, ParsedPart, ResolveRequest
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -42,6 +45,7 @@ from tests.engine.test_aid_dataset_bind_e2e import (
     _specs,
 )
 from tests.fixtures import FakeGraph
+from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _IATI = "dataset/InternationalAidTransparencyInitiative"
 _CRS = "provenance/OECDCreditorReportingSystem"
@@ -162,6 +166,69 @@ def test_a_question_naming_iati_answers_from_the_dataset_across_its_publishers(
     assert _bound(part.spec)["source"] == _IATI
     assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENT
     assert "slot_defaulted" not in {warning.code for warning in part.warnings}
+
+
+def _row(provenance: str, name: str, *, dataset: DatasetRef | None = None) -> ProvenanceRow:
+    return ProvenanceRow(
+        id=provenance,
+        data_commons=DFO,
+        source=SourceRef(ref=f"dc/s/{name}", label=name),
+        name=name,
+        url="https://example.org",
+        dataset=dataset,
+    )
+
+
+def test_a_parsed_part_naming_iati_answers_when_recall_returns_only_the_crs_family(
+    monkeypatch: pytest.MonkeyPatch, bind_catalogue: Callable[[Catalogue], None]
+):
+    """Recall returns the CRS row alone. The request's source scope holds IATI's publisher
+    provenances, and a family lists the datasets that publish it, so the IATI family joins
+    recall only where the two compare as datasets: the answer reads IATI's series in place
+    of refusing `qualifier_not_bound`."""
+    iati = DatasetRef(ref=_IATI, label="IATI")
+    rows = (
+        _row(_CRS, "CRS"),
+        _row(_FCDO, "IATI FCDO", dataset=iati),
+        _row(_SIDA, "IATI Sida", dataset=iati),
+        _row(_UNFPA_PROVENANCE, "IATI UNFPA", dataset=iati),
+    )
+    bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
+    # Recall adds the broadest row of IATI's family, which the graph and coverage hold.
+    broadest = min(
+        (row for row in get_index().statvars if f"_{_DISBURSEMENT}_" in row.dcid),
+        key=lambda row: len(row.constraint_properties),
+    ).dcid
+    names = RoleNames(donor="financingProvider", recipient="financingRecipient")
+    patch_coverage(
+        monkeypatch,
+        [
+            (broadest, "fcdo", _FCDO_PARTY, _KEN, _YEARS),
+            (_CRS_DISBURSEMENTS, "crs", _GBR, _KEN, _YEARS),
+        ],
+        role_names=dict.fromkeys((broadest, _CRS_DISBURSEMENTS), names),
+        facet_metadata={
+            "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
+            "crs": FacetMetadata(provenance_id=_CRS, unit="USD"),
+        },
+    )
+    part = ParsedPart(
+        variable_text="disbursements",
+        entities=[{"text": "Kenya", "role_text": "to"}],
+        time_text="2024",
+        provenance=_IATI,
+    )
+
+    response = offline_resolve(
+        ResolveRequest(input=ParsedInput(parts=[part])),
+        graph=_graph("disbursements", _CRS_DISBURSEMENTS, broadest, recalled=1),
+        llm=_ScriptedLLM("disbursements"),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+
+    (answered,) = response.parts
+    assert isinstance(answered, DefinitePart), answered
+    assert _sources(answered.spec) == [_IATI]
 
 
 def test_a_part_naming_iati_and_no_transaction_type_counts_spending(

@@ -276,6 +276,8 @@ def with_rival_families(
     puts the CRS's beside them. Under a source scope only the families a provenance in the
     scope publishes join, so a part naming IATI gains none."""
     scope = catalogue.scope
+    # `scope` holds publisher provenance ids; a family lists the datasets that publish it.
+    scope_datasets = None if scope is None else frozenset(map(index.dataset_of, scope))
     best: dict[FiveTuple, float] = {}
     present: dict[FiveTuple, set[frozenset[str]]] = {}
     held: set[int] = set()
@@ -290,7 +292,7 @@ def with_rival_families(
         held.add(id(family))
         present.setdefault(family.five_tuple, set()).add(_family_roles(family))
         best[family.five_tuple] = max(best.get(family.five_tuple, hit.score), hit.score)
-        if scope is not None and not scope.isdisjoint(family.datasets):
+        if scope_datasets is not None and not scope_datasets.isdisjoint(family.datasets):
             recalled_in_scope.add(family.five_tuple)
 
     by_five_tuple: dict[FiveTuple, list[IndexFamily]] = {}
@@ -315,12 +317,12 @@ def with_rival_families(
             roles = _family_roles(family)
             rival = roles not in covered and any(roles < whole for whole in covered)
             in_scope = (
-                scope is not None
+                scope_datasets is not None
                 and five_tuple not in recalled_in_scope
-                and not scope.isdisjoint(family.datasets)
+                and not scope_datasets.isdisjoint(family.datasets)
             )
             default = id(family) in defaults.get(five_tuple, ()) and (
-                scope is None or not scope.isdisjoint(family.datasets)
+                scope_datasets is None or not scope_datasets.isdisjoint(family.datasets)
             )
             if not (rival or in_scope or default):
                 continue
