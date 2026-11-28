@@ -2123,3 +2123,53 @@ def test_series_provenances_names_each_series_filer_whatever_the_scope(
         for row in found.to_pylist()
     } == expected
     assert found.num_rows == len(expected)
+
+
+@pytest.mark.parametrize("packed", [True, False], ids=["packed-keys", "row-matrix"])
+@pytest.mark.parametrize(
+    "provenances",
+    [frozenset({_CRS_PROVENANCE, "provenance/Other"}), frozenset({_CRS_PROVENANCE})],
+    ids=["both-filers", "one-filer"],
+)
+def test_series_filers_counts_what_series_provenances_lists(
+    provenances: frozenset[str], packed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Per group, role pair and filer, `series_filers` counts the distinct variables the
+    filer files there and those any of `provenances` files there, as the rows of
+    `series_provenances` give them, whether its codes pack into one int64 or sort as rows;
+    a filer outside `provenances` counts for none."""
+    if not packed:
+        monkeypatch.setattr(coverage_index_module, "_fits", lambda widths: False)
+    table, horizon = coverage_table(_YEARS_HELD_ROWS)
+    idx = CoverageIndex(
+        table,
+        _ELECTION_ROLE_NAMES,
+        {
+            facet: FacetMetadata(provenance_id=provenance, observation_period="P1Y")
+            for facet, provenance in _YEARS_HELD_PROVENANCES.items()
+        },
+        horizon=horizon,
+    )
+    groups = {_WINDOW_SV: 0, _SECOND_SV: 1}
+    listed = [
+        row
+        for row in idx.series_provenances(variables=list(groups)).to_pylist()
+        if row["provenance"] in provenances
+    ]
+    by_filer: dict[tuple[int, str, str, str], set[str]] = {}
+    by_key: dict[tuple[int, str, str], set[str]] = {}
+    for row in listed:
+        key = (groups[row["variable"]], row["donor"], row["recipient"])
+        by_filer.setdefault((*key, row["provenance"]), set()).add(row["variable"])
+        by_key.setdefault(key, set()).add(row["variable"])
+
+    found = idx.series_filers(variables=groups, provenances=provenances)
+
+    assert {
+        (row["group"], row["donor"], row["recipient"], row["provenance"]): (
+            row["series"],
+            row["key_series"],
+        )
+        for row in found.to_pylist()
+    } == {key: (len(variables), len(by_key[key[:3]])) for key, variables in by_filer.items()}
+    assert found.num_rows == len(by_filer)

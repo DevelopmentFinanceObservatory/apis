@@ -650,6 +650,60 @@ def _at_variable_latest(masks: np.ndarray, variable_codes: np.ndarray) -> np.nda
     return bit == np.repeat(latest, np.diff(np.r_[starts, masks.shape[0]]))
 
 
+def _fits(widths: Sequence[int]) -> bool:
+    """Whether codes below `widths` pack into one non-negative int64 (`_pack`)."""
+    product = 1
+    for width in widths:
+        product *= max(width, 1)
+    return product < 2**62
+
+
+def _pack(columns: Sequence[np.ndarray], widths: Sequence[int]) -> np.ndarray:
+    """One int64 per row of `columns`, codes each below its width, ordered as the rows sort
+    lexicographically (`_fits`)."""
+    keys = np.zeros(columns[0].shape[0], dtype=np.int64)
+    for column, width in zip(columns, widths, strict=True):
+        keys *= np.int64(max(width, 1))
+        keys += column
+    return keys
+
+
+def _filer_counts(
+    columns: Sequence[np.ndarray], widths: Sequence[int]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """From one row per coverage row of `(group, donor, recipient, filer, variable)` codes
+    below `widths`: the distinct `(group, donor, recipient, filer)` rows, sorted, the distinct
+    variables of each, and the distinct variables of its `(group, donor, recipient)` key.
+
+    Where the codes pack into one int64 (`_fits`), each step sorts one int64 per row, so the
+    working set is a few int64 arrays of the rows; otherwise the rows sort as a matrix."""
+    width_filer, width_variable = max(widths[3], 1), max(widths[4], 1)
+    if not _fits(widths):
+        series = np.unique(np.stack(columns, axis=1), axis=0)
+        per_filer, counts = np.unique(series[:, :4], axis=0, return_counts=True)
+        keyed = np.unique(series[:, [0, 1, 2, 4]], axis=0)
+        keys, key_counts = np.unique(keyed[:, :3], axis=0, return_counts=True)
+        key_of = np.unique(per_filer[:, :3], axis=0, return_inverse=True)[1].reshape(-1)
+        del keys
+        return per_filer, counts, key_counts[key_of]
+    series = np.unique(_pack(columns, widths))
+    variable = series % width_variable
+    filed = series // width_variable
+    del series
+    per_filer, counts = np.unique(filed, return_counts=True)
+    keyed = np.unique((filed // width_filer) * width_variable + variable)
+    del filed, variable
+    keys, key_counts = np.unique(keyed // width_variable, return_counts=True)
+    key_of = np.searchsorted(keys, per_filer // width_filer)
+    decoded = np.empty((per_filer.shape[0], 4), dtype=np.int64)
+    rest = per_filer
+    for position in range(3, -1, -1):
+        width = max(widths[position], 1)
+        decoded[:, position] = rest % width
+        rest = rest // width
+    return decoded, counts, key_counts[key_of]
+
+
 class CoverageIndex:
     def __init__(
         self,
@@ -1836,6 +1890,21 @@ class CoverageIndex:
             }
         )
 
+    def _series_positions(self, variables: Collection[str], bound: BoundRoles) -> np.ndarray:
+        """The positions of the rows of `variables` under `bound`, in table order: each
+        variable's run (`_runs`), narrowed on the role columns' codes before any row is
+        taken."""
+        codes = {self._variable_codes[v] for v in variables if v in self._variable_codes}
+        positions = _runs(self._variable_code_column, codes)
+        for role, column in _ROLE_COLUMNS.items():
+            if role in bound and positions.size:
+                dictionary = cast("pa.DictionaryArray", self._table[column].chunk(0)).dictionary
+                wanted = pc.is_in(
+                    dictionary, value_set=pa.array(sorted(bound[role]), pa.string())
+                ).to_numpy(zero_copy_only=False)
+                positions = positions[wanted[_codes(self._table[column])[positions]]]
+        return positions
+
     def series_provenances(
         self, *, variables: Collection[str], bound: BoundRoles = _NO_BINDING
     ) -> pa.Table:
@@ -1844,17 +1913,13 @@ class CoverageIndex:
 
         The columns are plain strings: `variable`, `donor` and `recipient` (`ABSENT_ENTITY`
         for a role the variable lacks), and `provenance`, the `FacetMetadata.provenance_id`
-        of the row's facet, a declared dataset's member provenance and not the dataset, null
-        for a facet with no metadata or no provenance. Every facet of the index is read,
-        whatever the request's source scope, since the member filing a series is a fact of the
-        release (`code_index.export.check_member_series`). The cost follows the variables'
-        rows (`_runs`), and a variable the index does not cover adds none."""
-        codes = {self._variable_codes[v] for v in variables if v in self._variable_codes}
-        rows = self._table.take(_runs(self._variable_code_column, codes))
-        for role, column in _ROLE_COLUMNS.items():
-            if role in bound:
-                rows = rows.filter(_key_is_in(rows[column], bound[role]))
-        rows = rows.combine_chunks()
+        of the row's facet: a declared dataset's member provenance, null for a facet with no
+        metadata or no provenance. Every facet of the index is read, whatever the request's
+        source scope, since the member filing a series is a fact of the release
+        (`code_index.export.check_member_series`). The rows read are the variables' rows at
+        `bound`'s role values (`_series_positions`), and a variable the index does not cover
+        adds none."""
+        rows = self._table.take(self._series_positions(variables, bound)).combine_chunks()
         facet_codes = _codes(rows[FACET_COLUMN]) if rows.num_rows else np.zeros(0, np.int64)
         return (
             pa.table(
@@ -1870,6 +1935,85 @@ class CoverageIndex:
                 use_threads=False,
             )
             .aggregate([])
+        )
+
+    def series_filers(
+        self,
+        *,
+        variables: Mapping[str, int],
+        provenances: Collection[str],
+        bound: BoundRoles = _NO_BINDING,
+    ) -> pa.Table:
+        """How many series of each group of `variables` each of `provenances` files at each
+        `(donor, recipient)` under `bound`, the counts `series_provenances` rows would give,
+        counted over the rows' dictionary codes (`_filer_counts`).
+
+        `variables` maps each variable to its group, a caller's id. One row per group, donor,
+        recipient and filing provenance: `group` (int64), `donor` and `recipient` (strings,
+        `ABSENT_ENTITY` for a role the variable lacks), `provenance` (string), `series`, the
+        distinct variables of the group the provenance files there, and `key_series`, the
+        distinct variables of the group any of `provenances` files there. A row whose facet
+        names a provenance outside `provenances` counts for none. The output grows with the
+        role pairs and their filers, whatever the number of variables in a group."""
+        out_schema = pa.schema(
+            [
+                ("group", pa.int64()),
+                (DONOR_COLUMN, pa.string()),
+                (RECIPIENT_COLUMN, pa.string()),
+                (_PROVENANCE_COLUMN, pa.string()),
+                ("series", pa.int64()),
+                ("key_series", pa.int64()),
+            ]
+        )
+        positions = self._series_positions(variables, bound)
+        filers = sorted(provenances)
+        if positions.size == 0 or not filers:
+            return out_schema.empty_table()
+        group_of = np.full(len(self._variable_codes), -1, dtype=np.int64)
+        for variable, group in variables.items():
+            if (code := self._variable_codes.get(variable)) is not None:
+                group_of[code] = group
+        found = pc.index_in(self._facet_provenance_ids, value_set=pa.array(filers, pa.string()))
+        filer_of = np.where(
+            pc.is_valid(found).to_numpy(zero_copy_only=False),
+            cast("pa.Int32Array", pc.fill_null(found, pa.scalar(0, pa.int32()))).to_numpy(
+                zero_copy_only=False
+            ),
+            -1,
+        ).astype(np.int64)
+        filer = filer_of[_codes(self._table[FACET_COLUMN])[positions]]
+        positions = positions[filer >= 0]
+        filer = filer[filer >= 0]
+        if positions.size == 0:
+            return out_schema.empty_table()
+        variable = self._variable_code_column[positions].astype(np.int64)
+        columns = [
+            group_of[variable],
+            _codes(self._table[DONOR_COLUMN])[positions].astype(np.int64),
+            _codes(self._table[RECIPIENT_COLUMN])[positions].astype(np.int64),
+            filer,
+            variable,
+        ]
+        widths = (
+            max(variables.values(), default=0) + 1,
+            len(cast("pa.DictionaryArray", self._table[DONOR_COLUMN].chunk(0)).dictionary),
+            len(cast("pa.DictionaryArray", self._table[RECIPIENT_COLUMN].chunk(0)).dictionary),
+            len(filers),
+            len(self._variable_codes),
+        )
+        per_filer, counts, key_counts = _filer_counts(columns, widths)
+        donors = cast("pa.DictionaryArray", self._table[DONOR_COLUMN].chunk(0)).dictionary
+        recipients = cast("pa.DictionaryArray", self._table[RECIPIENT_COLUMN].chunk(0)).dictionary
+        return pa.table(
+            {
+                "group": pa.array(per_filer[:, 0], pa.int64()),
+                DONOR_COLUMN: pc.cast(donors.take(per_filer[:, 1]), pa.string()),
+                RECIPIENT_COLUMN: pc.cast(recipients.take(per_filer[:, 2]), pa.string()),
+                _PROVENANCE_COLUMN: pa.array(filers, pa.string()).take(per_filer[:, 3]),
+                "series": pa.array(counts, pa.int64()),
+                "key_series": pa.array(key_counts, pa.int64()),
+            },
+            schema=out_schema,
         )
 
     @cached_property

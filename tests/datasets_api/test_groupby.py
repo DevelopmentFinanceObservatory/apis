@@ -11,6 +11,7 @@ import datasets_api.groupby as groupby_module
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api.groupby import (
+    MemberCoverage,
     ReporterCheck,
     collapse_axes,
     contributing_dcids,
@@ -22,6 +23,9 @@ from datasets_api.groupby import (
 )
 from materialise.reshape import RollupNotSummableError, Table
 from materialise.roles import KNOWN_ROLE_NAMES
+from series_coverage.index import CoverageIndex
+from series_coverage.schema import FacetMetadata, RoleNames
+from tests.series_coverage.support import coverage_table
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
@@ -496,3 +500,192 @@ class TestReporterCheck:
             assert "country/KEN" in str(refused.value)
 
         assert read == ([] if reads_zero else [1])
+
+
+_CELLS = ("financingProvider", "financingRecipient", "time_period")
+_ROLE_NAMES = RoleNames(donor="financingProvider", recipient="financingRecipient")
+
+
+def _member_coverage(
+    series: list[tuple[str, str, str, list[int]]],
+    *,
+    role_names: dict[str, RoleNames] | None = None,
+) -> CoverageIndex:
+    """The release coverage of `series`, each `(StatVar, recipient, member provenance, years)`
+    from the USA, a facet per member, every StatVar under `_ROLE_NAMES` unless `role_names`
+    names its own."""
+    table, horizon = coverage_table(
+        [(v, f"facet{p[-5:]}", "country/USA", to, years) for v, to, p, years in series]
+    )
+    return CoverageIndex(
+        table,
+        role_names if role_names is not None else {s[0]: _ROLE_NAMES for s in series},
+        {
+            f"facet{p[-5:]}": FacetMetadata(provenance_id=p, observation_period="P1Y")
+            for p in (_NORTH, _SOUTH)
+        },
+        horizon=horizon,
+    )
+
+
+def _covered_check(
+    index: CoverageIndex,
+    rows: list[dict[str, str]],
+    *,
+    members: tuple[str, ...],
+    cells: tuple[str, ...] = _CELLS,
+) -> ReporterCheck:
+    """A check over `rows`, each a row's cells with its `stat_var` and `reporter`, reading a
+    missing member as zero only in the years its provenance holds in `index`."""
+
+    def reads_zero(provenance: str | None, year: int | None) -> bool:
+        return provenance is not None and year in index.provenance_years(provenance)
+
+    check = ReporterCheck(
+        cell_columns=cells,
+        members=members,
+        lookup={},
+        kept_code_systems=(),
+        reads_zero=reads_zero,
+        coverage=MemberCoverage(index=lambda: index),
+        member_provenances=(_NORTH, _SOUTH),
+    )
+    check.note(
+        pa.array([row["stat_var"] for row in rows], pa.string()),
+        pa.array([row["reporter"] for row in rows], pa.string()),
+        pa.table({cell: [row[cell] for row in rows] for cell in cells}),
+    )
+    return check
+
+
+class TestReporterCheckOverCoverage:
+    @pytest.mark.parametrize(
+        "cells",
+        [_CELLS, ("financingProvider", "financingRecipient", "channel", "time_period")],
+        ids=["coverage-roles", "extra-role-column"],
+    )
+    def test_a_role_column_coverage_records_none_for_matches_any_value(self, cells):
+        """South files malaria to Kenya in 2021 alone, so Kenya's 2022 total, which holds
+        North's health row, is unknown; a cell column coverage records no role in matches
+        any value, so the extra column leaves South the series' filer."""
+        index = _member_coverage(
+            [
+                ("SV_health", "country/KEN", _NORTH, [2022]),
+                ("SV_malaria", "country/KEN", _SOUTH, [2021]),
+            ]
+        )
+        row = {
+            "stat_var": "dcid:SV_health",
+            "reporter": _NORTH,
+            "financingProvider": "country/USA",
+            "financingRecipient": "country/KEN",
+            "channel": "channel/X",
+            "time_period": "2022",
+        }
+        check = _covered_check(
+            index, [row], members=("dcid:SV_health", "dcid:SV_malaria"), cells=cells
+        )
+
+        with pytest.raises(RollupNotSummableError) as refused:
+            check.refuse_unknown_absence()
+
+        assert refused.value.precondition == "missing_members"
+        assert "'dcid:SV_malaria'" in str(refused.value)
+
+    def test_a_member_coverage_holds_without_role_names_reads_unknown(self):
+        """North holds 2022, so a never-published malaria series would read zero, but the
+        coverage holds malaria with no role names, so its place is unknown and the total
+        refuses."""
+        index = _member_coverage(
+            [
+                ("SV_health", "country/KEN", _NORTH, [2022]),
+                ("SV_malaria", "country/UGA", _NORTH, [2022]),
+            ],
+            role_names={"SV_health": _ROLE_NAMES},
+        )
+        row = {
+            "stat_var": "dcid:SV_health",
+            "reporter": _NORTH,
+            "financingProvider": "country/USA",
+            "financingRecipient": "country/KEN",
+            "time_period": "2022",
+        }
+
+        with pytest.raises(RollupNotSummableError) as refused:
+            _covered_check(
+                index, [row], members=("dcid:SV_health", "dcid:SV_malaria")
+            ).refuse_unknown_absence()
+
+        assert "'dcid:SV_malaria'" in str(refused.value)
+
+    @pytest.mark.parametrize("expected", [2, 64], ids=["2-series", "64-series"])
+    def test_the_filed_absences_hold_one_row_per_total_and_filer(self, monkeypatch, expected):
+        """Every expected series is filed at each of 200 recipients, the absent ones in 2021
+        alone, and each recipient's 2022 total holds one observed row whose filer holds 2022,
+        so every total reads zero. The table of filed absences holds one row per total and
+        filer, however many series are expected."""
+        members = tuple(f"dcid:V{i}" for i in range(expected))
+        filer = {i: _NORTH if i % 2 == 0 else _SOUTH for i in range(200)}
+        index = _member_coverage(
+            [
+                (
+                    m.removeprefix("dcid:"),
+                    f"country/R{i}",
+                    filer[i],
+                    [2021, 2022] if j < 2 else [2021],
+                )
+                for i in range(200)
+                for j, m in enumerate(members)
+            ]
+        )
+        rows = [
+            {
+                "stat_var": members[i % 2],
+                "reporter": filer[i],
+                "financingProvider": "country/USA",
+                "financingRecipient": f"country/R{i}",
+                "time_period": "2022",
+            }
+            for i in range(200)
+        ]
+        sizes: list[int] = []
+        absences = ReporterCheck._filed_absences
+
+        def recording(self, located):
+            found = absences(self, located)
+            sizes.append(found.num_rows)
+            return found
+
+        monkeypatch.setattr(ReporterCheck, "_filed_absences", recording)
+
+        _covered_check(index, rows, members=members).refuse_unknown_absence()
+
+        assert sizes == [200]
+
+    def test_the_coverage_read_is_bound_to_the_totals_roles(self, monkeypatch):
+        """An expected member the coverage does not hold leaves the read bound to the short
+        total's recipient."""
+        index = _member_coverage([("SV_health", "country/KEN", _NORTH, [2022])])
+        bounds: list[object] = []
+        filers = CoverageIndex.series_filers
+
+        def recording(self, **kwargs):
+            bounds.append(kwargs["bound"])
+            return filers(self, **kwargs)
+
+        monkeypatch.setattr(CoverageIndex, "series_filers", recording)
+        row = {
+            "stat_var": "dcid:SV_health",
+            "reporter": _NORTH,
+            "financingProvider": "country/USA",
+            "financingRecipient": "country/KEN",
+            "time_period": "2022",
+        }
+
+        _covered_check(
+            index, [row], members=("dcid:SV_health", "dcid:SV_never")
+        ).refuse_unknown_absence()
+
+        assert bounds == [
+            {"donor": frozenset({"country/USA"}), "recipient": frozenset({"country/KEN"})}
+        ]

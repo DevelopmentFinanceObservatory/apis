@@ -70,12 +70,14 @@ NO_PARTY_ROLE = "no_party_role"
 holds no party role. It holds no party-kind cell, so its bytes are the same under every code
 index and its key is the same under every digest. No digest, a hex SHA-256, equals it."""
 
-RENDER_FORMAT = "axis_dcid_party_kind"
+RENDER_FORMAT = "axis_dcid_party_kind_series_filer"
 """The cells a render writes into a frame-layout file and a derived version's frame for unchanged
-data and options. Under `axis_dcid_party_kind` each decoded `stat_var_<code_system>` cell holds
-its code's dcid (`datasets_api.decode`), and a party's kind and class cells on a declared
+data and options. Under `axis_dcid_party_kind_series_filer` each decoded `stat_var_<code_system>`
+cell holds its code's dcid (`datasets_api.decode`), a party's kind and class cells on a declared
 composite's rows read the composite's component tables (`code_index.types.PartyRow.kinds_over`),
-as a party-totals cut does. It salts the link key of a frame-layout file
+as a party-totals cut does, and a sum over a dataset declaring
+`members_report_overlapping_accounts` reads an absent member by the member provenance the
+release's coverage records filing its series (`groupby.ReporterCheck`). It salts the link key of a frame-layout file
 (`version_store.rendering_key`) and joins the stamp a derived version's links record
 (`rendering_stamp`), so a file or version rendered under another format matches no request and
 the next request renders it again. It also names an analysis root read from a frame-layout file

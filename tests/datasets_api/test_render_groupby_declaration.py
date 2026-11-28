@@ -460,6 +460,32 @@ def test_a_missing_series_is_judged_by_the_member_filing_it_whatever_the_window(
     assert refused.value.precondition == "missing_members"
 
 
+def test_a_collapse_reads_the_release_coverage_once():
+    """The check and its year reading share one coverage read, so one collapse judges every
+    absent member against one release."""
+    reads: list[CoverageIndex] = []
+
+    def index() -> CoverageIndex:
+        reads.append(_SPLIT_COVERAGE)
+        return _SPLIT_COVERAGE
+
+    with pytest.raises(RollupNotSummableError):
+        _reshape(
+            _reported(("SV_malaria", "2021", 4.0, _SOUTH), ("SV_health", "2022", 10.0, _NORTH)),
+            options=_options(),
+            entity_columns=_ENTITY_COLUMNS,
+            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            code_index=_ledger_index(absent_zero=True),
+            resolved_stat_var_refs=_RESOLVED_REFS,
+            provenance_refs=(_LEDGER,),
+            subject_id="spec_ledger",
+            pivot_max_output_cells=5_000_000,
+            member_coverage=MemberCoverage(index=index),
+        )
+
+    assert len(reads) == 1
+
+
 def test_a_series_filed_outside_the_pinned_members_is_not_missing():
     """A pin to North sums North's accounts, so South's malaria series, unheld in 2022, adds
     nothing to Kenya's 2022 total and leaves it known."""
