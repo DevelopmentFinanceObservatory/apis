@@ -24,7 +24,7 @@ from datasets_api.groupby import (
 from materialise.reshape import RollupNotSummableError, Table
 from materialise.roles import KNOWN_ROLE_NAMES
 from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
+from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.series_coverage.support import coverage_table
 
 _STAMP = IndexStamp(
@@ -528,6 +528,38 @@ def _member_coverage(
     )
 
 
+def _release_coverage(
+    series: list[tuple[str, str, str, str, list[int]]],
+    *,
+    provenances: dict[str, str | None],
+    role_names: dict[str, RoleNames],
+) -> CoverageIndex:
+    """The release coverage of `series`, each `(StatVar, donor, recipient, facet, years)`,
+    each facet naming its provenance in `provenances`, None for a facet with no metadata."""
+    table, horizon = coverage_table(
+        [(v, facet, donor, to, years) for v, donor, to, facet, years in series]
+    )
+    return CoverageIndex(
+        table,
+        role_names,
+        {
+            facet: FacetMetadata(provenance_id=provenance, observation_period="P1Y")
+            for facet, provenance in provenances.items()
+            if provenance is not None
+        },
+        horizon=horizon,
+    )
+
+
+_HEALTH_ROW = {
+    "stat_var": "dcid:SV_health",
+    "reporter": _NORTH,
+    "financingProvider": "country/USA",
+    "financingRecipient": "country/KEN",
+    "time_period": "2022",
+}
+
+
 def _covered_check(
     index: CoverageIndex,
     rows: list[dict[str, str]],
@@ -618,21 +650,28 @@ class TestReporterCheckOverCoverage:
 
         assert "'dcid:SV_malaria'" in str(refused.value)
 
-    @pytest.mark.parametrize("expected", [2, 64], ids=["2-series", "64-series"])
-    def test_the_filed_absences_hold_one_row_per_total_and_filer(self, monkeypatch, expected):
-        """Every expected series is filed at each of 200 recipients, the absent ones in 2021
-        alone, and each recipient's 2022 total holds one observed row whose filer holds 2022,
-        so every total reads zero. The table of filed absences holds one row per total and
-        filer, however many series are expected."""
+    @pytest.mark.parametrize(
+        ("expected", "observed"),
+        [(2, 1), (64, 1), (8, 5), (64, 5)],
+        ids=["2-series", "64-series", "8-series-spread", "64-series-spread"],
+    )
+    def test_the_check_reads_only_counts_and_observed_series(self, monkeypatch, expected, observed):
+        """Every expected series is filed at each of 200 recipients, the unobserved ones in
+        2021 alone, and each recipient's 2022 total holds `observed` of them in rotation,
+        whose filer holds 2022, so every total reads zero. The index returns one count row
+        per recipient and filer and one filer per observed series, the filed absences hold
+        one row per total and filer, and no coverage row is listed, however many series are
+        expected."""
         members = tuple(f"dcid:V{i}" for i in range(expected))
         filer = {i: _NORTH if i % 2 == 0 else _SOUTH for i in range(200)}
+        held = {i: {(observed * i + k) % expected for k in range(observed)} for i in range(200)}
         index = _member_coverage(
             [
                 (
                     m.removeprefix("dcid:"),
                     f"country/R{i}",
                     filer[i],
-                    [2021, 2022] if j < 2 else [2021],
+                    [2021, 2022] if j in held[i] else [2021],
                 )
                 for i in range(200)
                 for j, m in enumerate(members)
@@ -640,27 +679,131 @@ class TestReporterCheckOverCoverage:
         )
         rows = [
             {
-                "stat_var": members[i % 2],
+                "stat_var": members[j],
                 "reporter": filer[i],
                 "financingProvider": "country/USA",
                 "financingRecipient": f"country/R{i}",
                 "time_period": "2022",
             }
             for i in range(200)
+            for j in sorted(held[i])
         ]
-        sizes: list[int] = []
-        absences = ReporterCheck._filed_absences
+        sizes: dict[str, list[int]] = {"counts": [], "observed": [], "absences": [], "listed": []}
+        filers, absences, listed = (
+            CoverageIndex.series_filers,
+            ReporterCheck._filed_absences,
+            CoverageIndex.series_provenances,
+        )
 
-        def recording(self, located):
-            found = absences(self, located)
-            sizes.append(found.num_rows)
+        def recording_filers(self, **kwargs):
+            found = filers(self, **kwargs)
+            sizes["counts"].append(found.counts.num_rows)
+            sizes["observed"].append(found.observed.num_rows)
             return found
 
-        monkeypatch.setattr(ReporterCheck, "_filed_absences", recording)
+        def recording_absences(self, located):
+            found = absences(self, located)
+            sizes["absences"].append(found.num_rows)
+            return found
+
+        def recording_listed(self, **kwargs):
+            found = listed(self, **kwargs)
+            sizes["listed"].append(found.num_rows)
+            return found
+
+        monkeypatch.setattr(CoverageIndex, "series_filers", recording_filers)
+        monkeypatch.setattr(ReporterCheck, "_filed_absences", recording_absences)
+        monkeypatch.setattr(CoverageIndex, "series_provenances", recording_listed)
 
         _covered_check(index, rows, members=members).refuse_unknown_absence()
 
-        assert sizes == [200]
+        assert sizes == {
+            "counts": [200],
+            "observed": [200 * observed],
+            "absences": [200],
+            "listed": [],
+        }
+
+    @pytest.mark.parametrize(
+        ("facet_provenance", "refuses"),
+        [(None, True), ("provenance/Elsewhere", False)],
+        ids=["unnamed-facet-refuses", "non-member-ignored"],
+    )
+    def test_a_series_filed_under_a_facet_naming_no_provenance_reads_unknown(
+        self, facet_provenance, refuses
+    ):
+        """North holds 2022, so a malaria series no member files would read zero. A facet
+        naming no provenance files malaria at Kenya, so its publisher is unknown and the
+        total refuses; a facet naming a provenance outside the members is ignored."""
+        index = _release_coverage(
+            [
+                ("SV_health", "country/USA", "country/KEN", "north", [2022]),
+                ("SV_malaria", "country/USA", "country/KEN", "other", [2022]),
+            ],
+            provenances={"north": _NORTH, "other": facet_provenance},
+            role_names={"SV_health": _ROLE_NAMES, "SV_malaria": _ROLE_NAMES},
+        )
+        check = _covered_check(index, [_HEALTH_ROW], members=("dcid:SV_health", "dcid:SV_malaria"))
+
+        if not refuses:
+            check.refuse_unknown_absence()
+            return
+        with pytest.raises(RollupNotSummableError) as refused:
+            check.refuse_unknown_absence()
+        assert refused.value.precondition == "missing_members"
+        assert "'dcid:SV_malaria'" in str(refused.value)
+
+    def test_a_statvar_lacking_a_role_column_matches_any_value_in_it(self):
+        """Malaria records no recipient, so the cell's recipient column matches any value:
+        South files malaria from the USA in 2021 alone, so Kenya's 2022 total, which holds
+        North's health row, is unknown."""
+        index = _release_coverage(
+            [
+                ("SV_health", "country/USA", "country/KEN", "north", [2022]),
+                ("SV_malaria", "country/USA", ABSENT_ENTITY, "south", [2021]),
+            ],
+            provenances={"north": _NORTH, "south": _SOUTH},
+            role_names={
+                "SV_health": _ROLE_NAMES,
+                "SV_malaria": RoleNames(donor="financingProvider", recipient=None),
+            },
+        )
+
+        with pytest.raises(RollupNotSummableError) as refused:
+            _covered_check(
+                index, [_HEALTH_ROW], members=("dcid:SV_health", "dcid:SV_malaria")
+            ).refuse_unknown_absence()
+
+        assert refused.value.precondition == "missing_members"
+        assert "'dcid:SV_malaria'" in str(refused.value)
+
+    def test_a_statvar_filed_at_two_values_of_an_uncelled_role_counts_once(self):
+        """The cells hold no donor column, so North's health series from the USA and from
+        France are one series at Kenya. Kenya's 2022 total holds it, from South, so North
+        files no absent member there, though North holds 2021 alone; the never-published
+        malaria reads zero because South holds 2022."""
+        index = _release_coverage(
+            [
+                ("SV_health", "country/USA", "country/KEN", "north", [2021]),
+                ("SV_health", "country/FRA", "country/KEN", "north", [2021]),
+                ("SV_health", "country/USA", "country/UGA", "south", [2022]),
+            ],
+            provenances={"north": _NORTH, "south": _SOUTH},
+            role_names={"SV_health": _ROLE_NAMES},
+        )
+        row = {
+            "stat_var": "dcid:SV_health",
+            "reporter": _SOUTH,
+            "financingRecipient": "country/KEN",
+            "time_period": "2022",
+        }
+
+        _covered_check(
+            index,
+            [row],
+            members=("dcid:SV_health", "dcid:SV_malaria"),
+            cells=("financingRecipient", "time_period"),
+        ).refuse_unknown_absence()
 
     def test_the_coverage_read_is_bound_to_the_totals_roles(self, monkeypatch):
         """An expected member the coverage does not hold leaves the read bound to the short

@@ -2126,27 +2126,36 @@ def test_series_provenances_names_each_series_filer_whatever_the_scope(
 
 
 @pytest.mark.parametrize("packed", [True, False], ids=["packed-keys", "row-matrix"])
+@pytest.mark.parametrize("open_roles", [(), ("donor",)], ids=["keyed", "open-donor"])
+@pytest.mark.parametrize("unnamed", [False, True], ids=["named-facets", "unnamed-facet"])
 @pytest.mark.parametrize(
     "provenances",
     [frozenset({_CRS_PROVENANCE, "provenance/Other"}), frozenset({_CRS_PROVENANCE})],
     ids=["both-filers", "one-filer"],
 )
-def test_series_filers_counts_what_series_provenances_lists(
-    provenances: frozenset[str], packed: bool, monkeypatch: pytest.MonkeyPatch
+def test_series_filers_counts_and_names_what_series_provenances_lists(
+    provenances: frozenset[str],
+    unnamed: bool,
+    open_roles: tuple[str, ...],
+    packed: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Per group, role pair and filer, `series_filers` counts the distinct variables the
-    filer files there and those any of `provenances` files there, as the rows of
-    `series_provenances` give them, whether its codes pack into one int64 or sort as rows;
-    a filer outside `provenances` counts for none."""
+    """Per group, key and filer, `series_filers` counts the distinct variables the filer
+    files there and those any filer files there, and names the filers of each observed
+    series, as the rows of `series_provenances` give them, whether its keys pack into one
+    int64 or sort as rows. A facet naming no provenance files as the null filer, one naming a
+    provenance outside `provenances` counts for none, and an open role folds its values into
+    one key, so a variable filed at two donors counts once."""
     if not packed:
         monkeypatch.setattr(coverage_index_module, "_fits", lambda widths: False)
     table, horizon = coverage_table(_YEARS_HELD_ROWS)
+    named = {_WINDOW_FACET: _CRS_PROVENANCE} if unnamed else _YEARS_HELD_PROVENANCES
     idx = CoverageIndex(
         table,
         _ELECTION_ROLE_NAMES,
         {
             facet: FacetMetadata(provenance_id=provenance, observation_period="P1Y")
-            for facet, provenance in _YEARS_HELD_PROVENANCES.items()
+            for facet, provenance in named.items()
         },
         horizon=horizon,
     )
@@ -2154,22 +2163,50 @@ def test_series_filers_counts_what_series_provenances_lists(
     listed = [
         row
         for row in idx.series_provenances(variables=list(groups)).to_pylist()
-        if row["provenance"] in provenances
+        if row["provenance"] is None or row["provenance"] in provenances
     ]
-    by_filer: dict[tuple[int, str, str, str], set[str]] = {}
-    by_key: dict[tuple[int, str, str], set[str]] = {}
+    by_filer: dict[tuple[int, str | None, str, str | None], set[str]] = {}
+    by_key: dict[tuple[int, str | None, str], set[str]] = {}
+    by_series: dict[tuple[str, str, str], set[str | None]] = {}
     for row in listed:
-        key = (groups[row["variable"]], row["donor"], row["recipient"])
+        donor = None if open_roles else row["donor"]
+        key = (groups[row["variable"]], donor, row["recipient"])
         by_filer.setdefault((*key, row["provenance"]), set()).add(row["variable"])
         by_key.setdefault(key, set()).add(row["variable"])
+        by_series.setdefault((row["variable"], row["donor"], row["recipient"]), set()).add(
+            row["provenance"]
+        )
+    queries = [
+        *sorted(by_series),
+        (_WINDOW_SV, FRA, ETH),
+        ("FixtureStatVar_Unknown", FRA, KEN),
+    ]
+    observed = pa.table(
+        {
+            column: [query[position] for query in queries]
+            for position, column in enumerate(("variable", "donor", "recipient"))
+        }
+    )
 
-    found = idx.series_filers(variables=groups, provenances=provenances)
+    found = idx.series_filers(
+        variables=groups, provenances=provenances, open_roles=open_roles, observed=observed
+    )
 
     assert {
         (row["group"], row["donor"], row["recipient"], row["provenance"]): (
             row["series"],
             row["key_series"],
         )
-        for row in found.to_pylist()
+        for row in found.counts.to_pylist()
     } == {key: (len(variables), len(by_key[key[:3]])) for key, variables in by_filer.items()}
-    assert found.num_rows == len(by_filer)
+    assert found.counts.num_rows == len(by_filer)
+    named_filers: dict[int, set[str | None]] = {}
+    for row in found.observed.to_pylist():
+        named_filers.setdefault(row["observed"], set()).add(row["provenance"])
+    expected_filers: dict[int, set[str | None]] = {}
+    for position, (variable, donor, recipient) in enumerate(queries):
+        for (v, d, r), filers in by_series.items():
+            if v == variable and r == recipient and (open_roles or d == donor):
+                expected_filers.setdefault(position, set()).update(filers)
+    assert named_filers == expected_filers
+    assert found.observed.num_rows == sum(len(filers) for filers in expected_filers.values())
