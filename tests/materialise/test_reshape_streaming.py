@@ -121,6 +121,37 @@ class TestGroupbySumChunksDigest:
         )
         assert streamed == expected
 
+    @pytest.mark.parametrize(
+        "values",
+        [(1e16, 1.0, -1e16), (1e308, 1e308, -1e308), (0.1, 0.2, 0.3)],
+        ids=["cancelling", "overflowing-on-the-way", "rounding"],
+    )
+    def test_a_total_of_three_values_is_the_whole_table_s(self, values: tuple[float, ...]):
+        """A group of three StatVars, one a chunk, totals as `groupby_sum` totals it, by
+        `summed_total`."""
+        rows = [
+            _groupby_row(f"dcid:SV_{index}", "country/KEN", "2015", value)
+            for index, value in enumerate(values)
+        ]
+        whole = Table(columns=_GROUPBY_COLUMNS, rows=tuple(rows))
+        expected = groupby_sum(
+            whole,
+            axis="stat_var",
+            classification=_GROUPBY_CLASSIFICATION,
+            summable_axes=frozenset({"stat_var"}),
+            missing_declared_as_zero=True,
+        )
+
+        streamed = groupby_sum_chunks(
+            iter(_chunks(_GROUPBY_COLUMNS, rows, [0, 1, 2, 3])),
+            axis="stat_var",
+            classification=_GROUPBY_CLASSIFICATION,
+            summable_axes=frozenset({"stat_var"}),
+            missing_declared_as_zero=True,
+        )
+
+        assert streamed == expected
+
     def test_facet_homogeneity_still_refuses(self):
         # The conflicting units occur in separate chunks.
         rows = [

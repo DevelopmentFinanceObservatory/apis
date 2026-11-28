@@ -103,6 +103,7 @@ from datasets_api.versions import (
     NO_PARTY_ROLE,
     RENDER_FORMAT,
     RENDERED_FACT_FIELDS,
+    SUM_RULE,
     ArtifactRecord,
     DescriptionDiverges,
     HeadFence,
@@ -123,7 +124,9 @@ from datasets_api.versions import (
     carries_party_kind,
     holds_frame_cells,
     holds_party_role,
+    link_stamp,
     log_description_build_failure,
+    sums,
 )
 from description.facts import DescriptionRecord
 from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
@@ -144,9 +147,10 @@ def utc_now() -> datetime:
 
 def rendering_key(rendering: Mapping[str, object]) -> str:
     """The key a file of `rendering` is linked under: the SHA-256 of its sorted JSON, with a
-    frame-layout file's keyed beside `RENDER_FORMAT` (`holds_frame_cells`), so a file whose
-    cells an earlier format wrote matches no request."""
-    return rendering_key_under(rendering, None, render_format=RENDER_FORMAT)
+    frame-layout file's keyed beside `RENDER_FORMAT` (`holds_frame_cells`) and a summing
+    rendering's beside `SUM_RULE` (`sums`), so a file whose cells an earlier format wrote, or
+    whose sums an earlier rule added, matches no request."""
+    return rendering_key_under(rendering, None, render_format=RENDER_FORMAT, sum_rule=SUM_RULE)
 
 
 def _json_key(keyed: Mapping[str, object]) -> str:
@@ -164,28 +168,33 @@ def enriched_rendering_key(rendering: Mapping[str, object], enrichment_digest: s
     `rendering_key` does. The digest salts the key only. `rendering` itself, which a caller
     selects an artifact by, never holds it.
     """
-    return rendering_key_under(rendering, enrichment_digest, render_format=RENDER_FORMAT)
+    return rendering_key_under(
+        rendering, enrichment_digest, render_format=RENDER_FORMAT, sum_rule=SUM_RULE
+    )
 
 
 def rendering_key_under(
-    rendering: Mapping[str, object], enrichment_digest: str | None, *, render_format: str | None
+    rendering: Mapping[str, object],
+    enrichment_digest: str | None,
+    *,
+    render_format: str | None,
+    sum_rule: str | None,
 ) -> str:
     """The key a file of `rendering` rendered under `enrichment_digest` is linked under when
-    frame-layout files are written in `render_format` (`versions.RENDER_FORMAT`), as
-    `enriched_rendering_key` keys it. `None` is the key a frame-layout file had before its key
-    carried a render format: the same SHA-256 with no `render_format` member. Only a
-    frame-layout file's key (`holds_frame_cells`) depends on `render_format`."""
-    salt = render_format is not None and holds_frame_cells(rendering)
-    if enrichment_digest is None or not carries_party_kind(rendering):
-        if not salt:
-            return _json_key(dict(rendering))
-        return _json_key({"rendering": dict(rendering), "render_format": render_format})
-    salted: dict[str, object] = {
-        "rendering": dict(rendering),
-        "enrichment_digest": enrichment_digest,
-    }
-    if salt:
+    frame-layout files are written in `render_format` (`versions.RENDER_FORMAT`) and sums are
+    added by `sum_rule` (`versions.SUM_RULE`), as `enriched_rendering_key` keys it. `None` for
+    either is the key a file had before keys carried it: no `render_format` or `sum_rule`
+    member. Only a frame-layout file's key (`holds_frame_cells`) depends on `render_format`, and
+    only a summing rendering's (`sums`) on `sum_rule`."""
+    salted: dict[str, object] = {"rendering": dict(rendering)}
+    if enrichment_digest is not None and carries_party_kind(rendering):
+        salted["enrichment_digest"] = enrichment_digest
+    if render_format is not None and holds_frame_cells(rendering):
         salted["render_format"] = render_format
+    if sum_rule is not None and sums(rendering):
+        salted["sum_rule"] = sum_rule
+    if len(salted) == 1:
+        return _json_key(dict(rendering))
     return _json_key(salted)
 
 
@@ -254,8 +263,9 @@ def _insert_artifact(
     (`datasets.version_artifact_head`), whether the upsert kept the old digest or not, since
     either way a rendering from that head made this version. A link written with none keeps the
     heads it holds. `code_index_stamp` is the stamp of the code index and render format the
-    file was rendered under (`versions.rendering_stamp`), which the head's row records in place
-    of the one an earlier write left; a write with none leaves the row's as it is.
+    file was rendered under (`versions.rendering_stamp`), which the head's row records, with the
+    sum rule for a summing rendering (`versions.link_stamp`), in place of the one an earlier
+    write left; a write with none leaves the row's as it is.
 
     The link stores `artifact.move_facts` with it: the facts, the digest they describe and the
     stamp of the code index they were read under (`ArtifactEntryModel.stored_move_facts`). A
@@ -268,6 +278,8 @@ def _insert_artifact(
     """
     lock_version_links(tx, subject_id=subject_id, content_version=content_version)
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
+    if code_index_stamp is not None:
+        code_index_stamp = link_stamp(code_index_stamp, artifact.rendering)
     move_facts = dict(artifact.move_facts) if artifact.move_facts is not None else None
     tx.execute(
         "INSERT INTO datasets.version_artifact "

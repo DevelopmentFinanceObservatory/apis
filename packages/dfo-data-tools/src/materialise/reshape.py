@@ -470,8 +470,9 @@ def summed_total(values: Sequence[float]) -> float:
     (`math.fsum`), which no order of the addends changes, for three or more, and Python's
     `sum` from `0` for one or two, which is their correctly rounded sum already. `fsum` refuses
     a partial sum past the float range, which depends on the addends' order, so there the
-    total is their exact sum, rounded once. A total past the float range, and one of `inf`
-    beside `-inf`, is NaN, so the sum refuses `finite_total` (`groupby_sum`)."""
+    total is their exact sum, rounded once. A total past the float range is `inf` or `-inf`
+    by its sign, one holding `inf` or `-inf` is that value, and one holding NaN or `inf`
+    beside `-inf` is NaN, so each refuses `finite_total` (`groupby_sum`)."""
     if len(values) < 3:
         return sum(values)
     try:
@@ -479,10 +480,16 @@ def summed_total(values: Sequence[float]) -> float:
     except ValueError:
         return math.nan
     except OverflowError:
-        try:
-            return float(sum(map(Fraction, values), Fraction()))
-        except OverflowError:
+        if any(math.isnan(value) for value in values):
             return math.nan
+        infinite = {value for value in values if math.isinf(value)}
+        if infinite:
+            return infinite.pop() if len(infinite) == 1 else math.nan
+        exact = sum(map(Fraction, values), Fraction())
+        try:
+            return float(exact)
+        except OverflowError:
+            return math.inf if exact > 0 else -math.inf
 
 
 def _estimated_total(column: str, values: Set[object]) -> str | None:
@@ -720,15 +727,17 @@ def groupby_sum(
 
 
 class _GroupAccumulator:
-    """Per-group running sum, representative row, and distinct passthrough
-    and axis values. The sets support homogeneity, hierarchy, and population
-    checks; their size follows distinct group values rather than row count.
+    """Per-group values, representative row, and distinct passthrough and
+    axis values. The values give the group's total once the scan ends
+    (`summed_total`), so a group holds one float per row it sums. The sets
+    support homogeneity, hierarchy, and population checks; their size follows
+    distinct group values rather than row count.
     """
 
-    __slots__ = ("axis_values", "observed_axis_values", "passthrough", "representative", "total")
+    __slots__ = ("axis_values", "observed_axis_values", "passthrough", "representative", "values")
 
     def __init__(self) -> None:
-        self.total: float = 0.0
+        self.values: list[float] = []
         self.representative: list[object] | None = None
         self.passthrough: dict[int, set[object]] = {}
         self.axis_values: set[object] = set()
@@ -971,7 +980,7 @@ class _GroupbySumFold:
         assert isinstance(cell_value, int | float), (
             f"groupby_sum_chunks() found a non-numeric {plan.value_column!r} cell: {cell_value!r}"
         )
-        group.total += cell_value
+        group.values.append(cell_value)
 
 
 def _resolve_groupby_sum_outcome(
@@ -1061,17 +1070,18 @@ def _resolve_groupby_sum_outcome(
     if violation is None:
         for key in fold.group_order:
             group = fold.groups[key]
-            if not math.isfinite(group.total):
+            total = summed_total(group.values)
+            if not math.isfinite(total):
                 violation = RollupNotSummableError(
                     f"groupby axis {plan.axis!r} refused: the summed total for this slice is "
-                    f"not a finite number ({group.total!r})",
+                    f"not a finite number ({total!r})",
                     axis=plan.axis,
                     precondition="finite_total",
                 )
                 break
             assert group.representative is not None
             representative = list(group.representative)
-            representative[plan.value_pos_in_remaining] = group.total
+            representative[plan.value_pos_in_remaining] = total
             for pos, method in estimated_totals.get(key, {}).items():
                 representative[plan.remaining_positions.index(pos)] = method
             output_rows.append(tuple(representative))

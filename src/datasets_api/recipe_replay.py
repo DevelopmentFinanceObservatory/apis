@@ -97,7 +97,7 @@ from datasets_api.replay_verdict import recorded_roots
 from datasets_api.root_options import canonical_options
 from datasets_api.store_errors import read_stored_frame
 from datasets_api.version_store import rendering_key_under
-from datasets_api.versions import KNOWN_RENDER_FORMATS, NO_PARTY_ROLE
+from datasets_api.versions import KNOWN_RENDER_FORMATS, KNOWN_SUM_RULES, NO_PARTY_ROLE
 from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.recipe import derived_nodes
@@ -276,7 +276,9 @@ def _recorded_file(
     of `versions.KNOWN_RENDER_FORMATS`, or under no format for a root named before the pair
     carried one, so a recipe recorded before a format change reads the file it read. A
     record whose `enrichment_stamp` is set read a file linked under that digest; one without
-    read a file linked under no digest or `NO_PARTY_ROLE` (`versions.link_digest`).
+    read a file linked under no digest or `NO_PARTY_ROLE` (`versions.link_digest`). The pair
+    names no sum rule, so a file of a summing rendering is matched under every one of
+    `versions.KNOWN_SUM_RULES`, and the newest file matched is read.
 
     A record carrying `artifact_digest` names its frame by the digest of the file it read
     (data-mcp's `frame_ref_for`), a pair no format here reproduces, so it reads the file of its
@@ -339,8 +341,11 @@ def _recorded_file(
         and complete_rendering(location.rendering) == wanted
         and location.rendering_key
         in {
-            rendering_key_under(location.rendering, digest, render_format=render_format)
+            rendering_key_under(
+                location.rendering, digest, render_format=render_format, sum_rule=sum_rule
+            )
             for digest in digests
+            for sum_rule in KNOWN_SUM_RULES
         }
     ]
     if not files:

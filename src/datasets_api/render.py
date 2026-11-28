@@ -122,6 +122,7 @@ from datasets_api.groupby import (
     lacks_summable_axis,
     levels_in_frame,
     refuse_decode_gaps,
+    refuse_frameless_sum,
     refuse_groupby_stat_vars,
     refuse_no_summable_axis,
     refuse_provenance_disagreement,
@@ -1168,6 +1169,12 @@ def _reshape_groupby(
             decoded_code_systems=decoded_code_systems,
             declarations=code_index.declarations,
         )
+        if options.layout == FRAME_LAYOUT and not components:
+            refuse_frameless_sum(
+                decoded_code_systems=decoded_code_systems,
+                declarations=code_index.declarations,
+                lookup=decode_plan.lookup if decode_plan is not None else {},
+            )
         current, decode_plan, collapse_info, checked = _reshape_groupby_collapse(
             table,
             current,
@@ -1654,15 +1661,16 @@ def _write_data(
     totals: Callable[[], Iterable[Table]] | None,
     observe: Callable[[pa.Table], None] | None = None,
 ) -> WrittenArtifact:
-    """Writes one data file in `options.format`. An XLSX file writes `totals`, called once its
-    data sheet is written, on its second sheet (`formats.write_excel`). The other writers take
-    no totals. A Parquet file calls `observe` with each row group's Arrow table
-    (`formats.write_parquet`); the other writers take none."""
+    """Writes one data file in `options.format` with its writer in `_FORMAT_WRITERS`, the one
+    dispatch. An XLSX file writes `totals`, called once its data sheet is written, on its second
+    sheet (`formats.write_excel`). A Parquet file calls `observe` with each row group's Arrow
+    table (`formats.write_parquet`). The CSV writer takes neither."""
+    extras: dict[str, object] = {}
     if options.format == "xlsx":
-        return write_excel(chunks, rendering=rendering, sink=sink, totals=totals)
-    if options.format == "parquet":
-        return write_parquet(chunks, rendering=rendering, sink=sink, observe=observe)
-    return _FORMAT_WRITERS[options.format](chunks, rendering=rendering, sink=sink)
+        extras["totals"] = totals
+    elif options.format == "parquet":
+        extras["observe"] = observe
+    return _FORMAT_WRITERS[options.format](chunks, rendering=rendering, sink=sink, **extras)
 
 
 def _write_totals_entry(
@@ -2897,11 +2905,6 @@ def groupby_collapse_sha256(
     return outcome.collapse.frame_sha256 if outcome.collapse is not None else None
 
 
-_SUMMED_READ = MintOptions(groupby=GroupbyOptions(by=list(SUMMED_READ_BY), op="sum"))
-"""The options of the summed read an analysis root of two or more StatVars makes of a frame
-that states no `groupby` (`analysis_roots.implied_groupby`) when its steps name no axis."""
-
-
 def requests_default_enrichment_alone(
     columns: Sequence[str] | None, *, roles: Sequence[str], entity_columns: Sequence[str]
 ) -> bool:
@@ -3891,6 +3894,17 @@ holding code dcids, `time_period`, `value`, `unit` with a converted unit as its 
 columns ships under a new value. A change to its cells for unchanged data and options changes
 `versions.RENDER_FORMAT`, which salts the file's link key, so its rendering stays the one a caller
 selects it by."""
+
+_SUMMED_READ = MintOptions(
+    format="parquet",
+    bundle=False,
+    layout=FRAME_LAYOUT,
+    groupby=GroupbyOptions(by=list(SUMMED_READ_BY), op="sum"),
+)
+"""The options of the summed read an analysis root of two or more StatVars makes of a frame
+that states no `groupby` (`analysis_roots.implied_groupby`) when its steps name no axis: the
+frame-layout file the root reads, so the read refuses as a render of that file refuses,
+`unsummed_axis_values` included (`groupby.refuse_frameless_sum`)."""
 
 
 def rendition_token(site: PublicSiteSettings) -> str:

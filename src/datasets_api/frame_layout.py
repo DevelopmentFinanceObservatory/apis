@@ -5,9 +5,10 @@ of a converted unit.
 
 The render leaves an enrichment cell empty where the graph or the code index holds no value
 for the place, and the grammar refuses an empty role cell, so the reader fills it. An empty
-`<role>_label` cell reads the place's own ref, as the graph names a node with no display name
-by its dcid (`dc_graph.label_or_self_name`). Any other empty enrichment cell, of a type, a
-party field or an ISO code, reads `untyped`."""
+`<role>_label`, `<role>_iso2` or `<role>_iso3` cell reads the place's own ref, as the graph
+names a node with no display name by its dcid (`dc_graph.label_or_self_name`), so a column
+that identifies places keeps two places apart. An empty type or party cell, a category,
+reads `untyped`."""
 
 from __future__ import annotations
 
@@ -67,7 +68,7 @@ def _with_untyped_enrichment(table: pa.Table) -> pa.Table:
         column = table.column(index).combine_chunks()
         fill: pa.Array | pa.Scalar = (
             table.column(role).combine_chunks().cast(pa.string())
-            if name == f"{role}_label"
+            if _graph_field_role(name, roles=roles) == role
             else pa.scalar(UNTYPED, pa.string())
         )
         if pa.types.is_null(column.type):

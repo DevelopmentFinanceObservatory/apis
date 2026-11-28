@@ -719,6 +719,30 @@ def refuse_no_summable_axis(
         )
 
 
+def refuse_frameless_sum(
+    *,
+    decoded_code_systems: Sequence[str],
+    declarations: Mapping[str, CodeSystemDeclaration],
+    lookup: Mapping[str, Mapping[str, str]],
+) -> None:
+    """Raise `RollupNotSummableError` (`rollup_not_summable`, `unsummed_axis_values`) for a sum
+    written as a frame-layout file that is no grammar frame (`yields_grammar_frame`): an axis no
+    sum collapses holds several values across the resolved members in `lookup`, so the sum
+    keeps them apart and its rows hold no `stat_var`. A frame-layout file holds a frame, the one
+    an analysis root reads, so such a root is read unsummed (`analysis_roots`)."""
+    for code_system in unsummed_axes(
+        decoded_code_systems=decoded_code_systems, declarations=declarations
+    ):
+        if len({cells.get(code_system) for cells in lookup.values()}) > 1:
+            raise RollupNotSummableError(
+                f"groupby refused for a frame-layout file: the axis {code_system!r}, which no "
+                "sum collapses, holds several values across the members, so the sum is no "
+                "grammar frame",
+                axis=code_system,
+                precondition="unsummed_axis_values",
+            )
+
+
 def refuse_groupby_stat_vars(
     stat_vars: Iterable[str],
     *,

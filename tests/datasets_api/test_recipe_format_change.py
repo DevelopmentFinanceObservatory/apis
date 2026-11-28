@@ -14,7 +14,7 @@ from datasets_api import analysis_roots, version_store, versions
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _filter, _post, _rig
 
-_EARLIER_FORMAT = "axis_dcid_party_kind"
+_EARLIER_FORMAT = "axis_dcid"
 """The render format frame-layout files were written in before `RENDER_FORMAT`."""
 
 
@@ -29,7 +29,9 @@ def _keys_under(store: FakeVersionRecordDatasetStore, render_format: str) -> set
     with store.transaction() as tx:
         rows = tx.fetch_all("SELECT rendering FROM datasets.version_artifact")
     return {
-        version_store.rendering_key_under(row["rendering"], None, render_format=render_format)
+        version_store.rendering_key_under(
+            row["rendering"], None, render_format=render_format, sum_rule=versions.SUM_RULE
+        )
         for row in rows
         if versions.holds_frame_cells(row["rendering"])
     }

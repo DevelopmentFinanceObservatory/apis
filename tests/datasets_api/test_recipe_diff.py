@@ -363,10 +363,10 @@ def _link_key(rendering: dict[str, object], *, render_format: str | None) -> str
         return hashlib.sha256(json.dumps(rendering, sort_keys=True).encode()).hexdigest()
     if render_format == RENDER_FORMAT:
         return rendering_key(rendering)
-    return rendering_key_under(rendering, None, render_format=render_format)
+    return rendering_key_under(rendering, None, render_format=render_format, sum_rule=None)
 
 
-_EARLIER_FORMAT = "axis_dcid_party_kind"
+_EARLIER_FORMAT = "axis_dcid"
 """The render format frame-layout files were written in before `RENDER_FORMAT`."""
 
 

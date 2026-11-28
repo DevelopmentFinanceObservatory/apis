@@ -2,12 +2,13 @@
 for a sum that is a grammar frame moves with it, so no stored name serves other bytes. The mint
 door's version, the derived version's record and an analysis root's summed read are named by the
 summed frame's hash. A sum that is no grammar frame (`groupby.yields_grammar_frame`) has no
-version of its own: its file is a link of the version it sums, keyed by its rendering and
-`versions.RENDER_FORMAT` (`version_store.rendering_key`), so its name moves with its bytes only
-across a change of the format."""
+version of its own: in every layout its file is a link of the version it sums, keyed by its
+rendering and the sum rule (`versions.SUM_RULE`, `version_store.rendering_key`), so its name moves
+with its bytes only across a change of the rule."""
 
 from __future__ import annotations
 
+import logging
 import struct
 from dataclasses import replace
 from typing import Any
@@ -17,7 +18,8 @@ import pyarrow as pa
 import pytest
 
 from code_index import CodeIndex, CodeRow
-from datasets_api import version_store
+from datasets_api import analysis_roots, version_store, versions
+from datasets_api.move_facts import MOVE_FACTS_FAILED_MARKER
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from materialise import groupby_codes, reshape
@@ -168,63 +170,160 @@ def _three_member_rig() -> tuple[Any, FakeVersionRecordDatasetStore, str, dict[s
     return client, store, spec_id, {"schema_version": 1, "spec_id": spec_id, "identity": identity}
 
 
-def _frameless_sum() -> tuple[tuple[str, str], str]:
-    """The name of the file of a sum that is no grammar frame, its version and link key, and
-    the digest of its bytes."""
-    client, store, spec_id, sidecar = _three_member_rig()
-    base = _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)["content_version"]
-    with store.transaction() as tx:
-        before = {
-            row["rendering_key"] for row in tx.fetch_all("SELECT * FROM datasets.version_artifact")
-        }
-    minted = _mint(client, spec_id=spec_id, sidecar=sidecar, options={**_BARE, "groupby": _SUMMED})
-    with store.transaction() as tx:
-        (link,) = (
-            row
-            for row in tx.fetch_all("SELECT * FROM datasets.version_artifact")
-            if row["rendering_key"] not in before
-        )
-    assert minted["content_version"] == link["content_version"] == base
-    return (link["content_version"], link["rendering_key"]), link["artifact_digest"]
+_LAYOUTS: dict[str, dict[str, Any]] = {
+    "csv": {"format": "csv", "bundle": False},
+    "long": {"format": "parquet", "bundle": False},
+    "wide": {
+        "format": "csv",
+        "bundle": False,
+        "pivot": {"index": "stat_var_otherAxis", "columns": "time_period"},
+    },
+}
+"""A rendering in each layout a file of a sum that is no grammar frame can take: the long layout
+as CSV and as Parquet, and a pivot. The frame layout holds a frame, so it refuses such a sum."""
 
 
+def _links(store: FakeVersionRecordDatasetStore) -> set[tuple[str, str, str]]:
+    """Each link the store holds: its version, key and digest."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all("SELECT * FROM datasets.version_artifact")
+    return {(row["content_version"], row["rendering_key"], row["artifact_digest"]) for row in rows}
+
+
+def _summing_mint(
+    client: Any, spec_id: str, sidecar: dict[str, Any], layout: str
+) -> dict[str, Any]:
+    return _mint(
+        client, spec_id=spec_id, sidecar=sidecar, options={**_LAYOUTS[layout], "groupby": _SUMMED}
+    )
+
+
+@pytest.mark.parametrize("layout", list(_LAYOUTS))
 def test_a_summed_cell_that_moves_moves_the_bytes_of_a_sum_that_is_no_grammar_frame(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, layout: str
 ) -> None:
-    _, summed = _frameless_sum()
+    def digests() -> set[str]:
+        client, store, spec_id, sidecar = _three_member_rig()
+        _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
+        before = _links(store)
+        assert (
+            _summing_mint(client, spec_id, sidecar, layout)["content_version"]
+            == next(iter(before))[0]
+        )
+        return {digest for _, _, digest in _links(store) - before}
+
+    summed = digests()
     _flip_a_total(monkeypatch)
-    _, flipped = _frameless_sum()
+    flipped = digests()
 
-    assert flipped != summed
-
-
-_EARLIER_FORMAT = "axis_dcid_party_kind"
-"""The render format whose summed cells added three or more values in the order of their rows."""
+    assert summed and flipped and not summed & flipped
 
 
-def test_the_render_format_of_summed_cells_moves_the_name_of_a_sum_that_is_no_grammar_frame(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("layout", list(_LAYOUTS))
+def test_a_sum_added_under_an_earlier_sum_rule_renders_again_in_any_layout(
+    monkeypatch: pytest.MonkeyPatch, layout: str
 ) -> None:
-    """Within one render format a sum that is no grammar frame keeps its name when its bytes
-    move, since it is named by the version it sums and its link key: its name follows its bytes
-    only across a change of `versions.RENDER_FORMAT`. The format that made its summed cells the
-    correctly rounded sum (`reshape.summed_total`) gives it a name apart from the earlier one."""
-    summed, _ = _frameless_sum()
-    monkeypatch.setattr(version_store, "RENDER_FORMAT", _EARLIER_FORMAT)
-    earlier, _ = _frameless_sum()
+    """A sum that is no grammar frame is a link of the version it sums, named by that version
+    and its link key, so within one sum rule it keeps its name when its bytes move. Its key
+    carries the sum rule (`versions.SUM_RULE`) in every layout, so a file one store linked under
+    an earlier rule serves no request under this one: the next request renders the sum again
+    and links its new bytes under a key of their own."""
+    client, store, spec_id, sidecar = _three_member_rig()
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
+    with monkeypatch.context() as earlier:
+        for module in (versions, version_store):
+            earlier.setattr(module, "SUM_RULE", "earlier_rule")
+        _summing_mint(client, spec_id, sidecar, layout)
+    before = _links(store)
+    _flip_a_total(monkeypatch)
 
-    assert summed[0] == earlier[0]
-    assert summed[1] != earlier[1]
+    _summing_mint(client, spec_id, sidecar, layout)
+
+    (added,) = _links(store) - before
+    assert added[0] in {version for version, _, _ in before}
+    assert added[1] not in {key for _, key, _ in before}
+    assert added[2] not in {digest for _, _, digest in before}
 
 
-def test_a_root_whose_sum_is_no_grammar_frame_answers_the_refusal_of_its_unsummed_read() -> None:
-    """The file of the root's sum holds no `stat_var` column, so it states no move facts, and
-    the analysis refuses the root read unsummed."""
+@pytest.mark.parametrize("columns", [[], ["recipient_type"]])
+def test_a_root_whose_sum_is_no_grammar_frame_answers_the_refusal_of_its_unsummed_read(
+    columns: list[str],
+) -> None:
+    """The root's sum refuses the frame layout, so the root is read unsummed, with or without
+    columns, and the analysis refuses the StatVars it holds."""
     client, _, spec_id, sidecar = _three_member_rig()
     base = _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)["content_version"]
-    root = {"spec_id": spec_id, "content_version": base, "rendering": {"columns": []}}
+    root = {"spec_id": spec_id, "content_version": base, "rendering": {"columns": columns}}
 
     response = _post(client, _aggregate(root, group_by=["recipient"]))
 
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "stat_var_unresolved"
+
+
+def test_a_sum_that_is_no_grammar_frame_refuses_the_frame_layout() -> None:
+    client, _, spec_id, sidecar = _three_member_rig()
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
+
+    response = client.post(
+        "/api/datasets",
+        json={
+            "schema_version": 1,
+            "input": {"kind": "spec_id", "spec_id": spec_id, "definition": sidecar},
+            "options": {**_BARE, "groupby": _SUMMED},
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "rollup_not_summable"
+
+
+def test_a_dataset_whose_sum_is_no_grammar_frame_mints_with_no_facts_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, _, spec_id, sidecar = _three_member_rig()
+
+    with caplog.at_level(logging.WARNING):
+        minted = _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
+
+    assert MOVE_FACTS_FAILED_MARKER not in caplog.text
+    assert minted["move_facts"] is not None
+
+
+def test_the_facts_of_a_root_whose_sum_is_no_grammar_frame_describe_its_unsummed_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The file's facts make the summed read an analysis root makes, which refuses
+    `unsummed_axis_values` as the root's read does, so they describe the unsummed read the root
+    gets."""
+    served: list[tuple[Any, Any]] = []
+    resolve = analysis_roots.LiveRootSource.resolve
+    read = analysis_roots.LiveRootSource.read
+
+    def resolving(self: Any, root: Any, **kwargs: Any) -> Any:
+        resolved = resolve(self, root, **kwargs)
+        served.append((resolved, None))
+        return resolved
+
+    def reading(self: Any, root: Any) -> Any:
+        frame = read(self, root)
+        served.append((None, frame))
+        return frame
+
+    monkeypatch.setattr(analysis_roots.LiveRootSource, "resolve", resolving)
+    monkeypatch.setattr(analysis_roots.LiveRootSource, "read", reading)
+    client, _, spec_id, sidecar = _three_member_rig()
+    minted = _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
+    root = {"spec_id": spec_id, "content_version": minted["content_version"]}
+
+    _post(client, _aggregate(root, group_by=["recipient"]))
+
+    ((resolved, _), (_, frame)) = served
+    stat_vars = len(set(frame.table.column("stat_var").to_pylist()))
+    facts = minted["move_facts"]
+    assert resolved.sum_refused == {"axis": "otherAxis", "precondition": "unsummed_axis_values"}
+    assert facts["summed_read"] == {
+        "refusal": resolved.sum_refused["precondition"],
+        "stat_vars": stat_vars,
+    }
+    assert (facts["rows"], facts["stat_vars"]) == (frame.num_rows, stat_vars)

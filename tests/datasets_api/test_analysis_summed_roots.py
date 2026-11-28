@@ -1104,14 +1104,15 @@ def test_two_mintings_of_one_dataset_version_each_read_their_own_recorded_sum(
     assert work["_render_stored_rendering"] == 0
 
 
-@pytest.mark.parametrize("moved", ["code_index", "render_format"])
+@pytest.mark.parametrize("moved", ["code_index", "render_format", "sum_rule"])
 def test_a_recorded_sum_is_read_again_only_under_the_stamp_it_was_rendered_under(
     monkeypatch: pytest.MonkeyPatch, moved: str
 ) -> None:
-    """A sum's levels, cut and summable axes follow the code index, and its cells the render
-    format, so a recorded sum answers a repeat only under the stamp of both it was rendered
-    under (`versions.rendering_stamp`): under another index or format the root renders once,
-    which records the new stamp, and the next repeat renders nothing."""
+    """A sum's levels, cut and summable axes follow the code index, its cells the render
+    format, and its totals the sum rule, so a recorded sum answers a repeat only under the
+    stamp of all three it was rendered under (`versions.rendering_stamp`, `versions.link_stamp`):
+    under another index, format or rule the root renders once, which records the new stamp, and
+    the next repeat renders nothing."""
     index = _hierarchical_code_index()
     client, _, root = _rig(code_index=index)
     tree = _aggregate(_filter(root), group_by=["recipient"])
@@ -1120,8 +1121,10 @@ def test_a_recorded_sum_is_read_again_only_under_the_stamp_it_was_rendered_under
 
     if moved == "code_index":
         monkeypatch.setattr(index, "stamp", replace(index.stamp, content_hash="sha256:another"))
-    else:
+    elif moved == "render_format":
         monkeypatch.setattr(versions_module, "RENDER_FORMAT", "another_format")
+    else:
+        monkeypatch.setattr(versions_module, "SUM_RULE", "another_rule")
     work = _count_work(monkeypatch)
     moved = _post(client, tree)
     renders_under_another_index = work["_render_stored_rendering"]

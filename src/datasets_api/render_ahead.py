@@ -65,7 +65,13 @@ from datasets_api.render import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import current_rendering_keys
-from datasets_api.versions import HeadVersion, ReadRendering, VersionLister, rendering_stamp
+from datasets_api.versions import (
+    HeadVersion,
+    ReadRendering,
+    VersionLister,
+    link_stamp,
+    rendering_stamp,
+)
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.store_errors import safe_diagnostics
 
@@ -200,7 +206,7 @@ def _recorded_from(
     for version in versions:
         for link in version.links:
             if not is_incomplete_rendering(link.rendering) and (
-                link.rendered_under.get(head) == stamp
+                link.rendered_under.get(head) == link_stamp(stamp, link.rendering)
             ):
                 recorded.add(_canonical(link.rendering))
     return recorded

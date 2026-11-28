@@ -41,6 +41,7 @@ from materialise.reshape import (
     parse_column_tokens,
     pivot,
     select_columns,
+    summed_total,
 )
 from materialise.trace import ManifestTrace, ResolvedStatVar
 
@@ -243,6 +244,27 @@ def _groupby(table: Table, *, streaming: bool) -> Table:
         classification=classification,
         summable_axes=frozenset({"entity"}),
     )
+
+
+_INF = float("inf")
+_NAN = float("nan")
+
+
+@pytest.mark.parametrize(
+    ("values", "total"),
+    [
+        pytest.param((1e308, 1e308, 1e308), _INF, id="past-the-range"),
+        pytest.param((-1e308, -1e308, -1e308), -_INF, id="past-the-range-below"),
+        pytest.param((_INF, 1e308, 1e308), _INF, id="inf-and-overflow"),
+        pytest.param((1e308, 1e308, _NAN), _NAN, id="nan-and-overflow"),
+        pytest.param((_INF, -_INF, 1e308, 1e308), _NAN, id="inf-beside-minus-inf-and-overflow"),
+        pytest.param((1e308, 1e308, -1e308), 1e308, id="overflow-on-the-way"),
+    ],
+)
+def test_a_total_fsum_cannot_give_is_the_exact_sum_or_its_non_finite_value(
+    values: tuple[float, ...], total: float
+):
+    assert repr(summed_total(values)) == repr(total)
 
 
 class TestGroupbySum:

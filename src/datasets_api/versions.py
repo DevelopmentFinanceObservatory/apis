@@ -70,13 +70,12 @@ NO_PARTY_ROLE = "no_party_role"
 holds no party role. It holds no party-kind cell, so its bytes are the same under every code
 index and its key is the same under every digest. No digest, a hex SHA-256, equals it."""
 
-RENDER_FORMAT = "axis_dcid_party_kind_fsum"
+RENDER_FORMAT = "axis_dcid_party_kind"
 """The cells a render writes into a frame-layout file and a derived version's frame for unchanged
-data and options. Under `axis_dcid_party_kind_fsum` each decoded `stat_var_<code_system>` cell
-holds its code's dcid (`datasets_api.decode`), a party's kind and class cells on a declared
+data and options. Under `axis_dcid_party_kind` each decoded `stat_var_<code_system>` cell holds
+its code's dcid (`datasets_api.decode`), and a party's kind and class cells on a declared
 composite's rows read the composite's component tables (`code_index.types.PartyRow.kinds_over`),
-as a party-totals cut does, and a summed cell holds the correctly rounded sum of its values
-(`materialise.reshape.summed_total`). It salts the link key of a frame-layout file
+as a party-totals cut does. It salts the link key of a frame-layout file
 (`version_store.rendering_key`) and joins the stamp a derived version's links record
 (`rendering_stamp`), so a file or version rendered under another format matches no request and
 the next request renders it again. It also names an analysis root read from a frame-layout file
@@ -84,10 +83,35 @@ the next request renders it again. It also names an analysis root read from a fr
 pair. Change it with any change to those cells, and add the format it replaces to
 `KNOWN_RENDER_FORMATS`."""
 
-KNOWN_RENDER_FORMATS: tuple[str, ...] = (RENDER_FORMAT, "axis_dcid_party_kind", "axis_dcid")
+KNOWN_RENDER_FORMATS: tuple[str, ...] = (RENDER_FORMAT, "axis_dcid")
 """Every render format a frame-layout file has been written in, newest first. A stored recipe's
 root names the format of the file it read (`analysis_roots.frame_ref_under`), and the recipe
 checker reads the file linked under that format's key (`recipe_replay.StoredRootSource`)."""
+
+SUM_RULE = "fsum"
+"""The rule a summing rendering adds its cells by: the correctly rounded sum of each cell's
+values (`materialise.reshape.summed_total`). It salts the link key of every rendering whose
+options sum (`sums`), in any layout (`version_store.rendering_key`), and joins the stamp a
+derived version's summing links record (`link_stamp`), so a file or recorded sum added under
+another rule matches no request and the next request renders it again. A rendering that sums
+nothing keeps its key. Change it with any change to `summed_total`, and add the rule it
+replaces to `KNOWN_SUM_RULES`."""
+
+KNOWN_SUM_RULES: tuple[str | None, ...] = (SUM_RULE, None)
+"""Every sum rule a summing rendering's key has carried, newest first, `None` for a key written
+before keys carried one, which the recipe checker tries in turn (`recipe_replay`)."""
+
+
+def sums(rendering: Mapping[str, object]) -> bool:
+    """Whether a file of `rendering` holds sums: its options state a `groupby`."""
+    return rendering.get("groupby") is not None
+
+
+def link_stamp(stamp: str, rendering: Mapping[str, object]) -> str:
+    """The stamp a link of `rendering` records for `stamp` (`rendering_stamp`): with `+` and
+    `SUM_RULE` for a rendering that `sums`, so a recorded sum added under another rule is
+    rendered again."""
+    return f"{stamp}+{SUM_RULE}" if sums(rendering) else stamp
 
 
 def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
@@ -99,8 +123,9 @@ def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
 def rendering_stamp(code_index_hash: str) -> str:
     """The stamp a derived version's links record beside the head they were rendered from
     (`HeadLink.rendered_under`): `code_index_hash`, the content hash of the code index the render
-    read, then `+` and `RENDER_FORMAT`. A recorded sum is reused only under the stamp the serving
-    build computes (`recorded_rendering.mintings_rendered_under`)."""
+    read, then `+` and `RENDER_FORMAT`, which a summing link records with the sum rule
+    (`link_stamp`). A recorded sum is reused only under the stamp the serving build computes
+    (`recorded_rendering.mintings_rendered_under`)."""
     return f"{code_index_hash}+{RENDER_FORMAT}"
 
 
