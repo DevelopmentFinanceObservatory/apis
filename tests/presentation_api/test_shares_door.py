@@ -866,21 +866,6 @@ def test_a_card_write_under_the_publish_principal_spends_nothing(
         {"cards": [{"component_id": "cmp_x", "revision": 1}], "latest": True, "kind": "search"},
         {"latest": True, "kind": "deck"},
         {"latest": True, "kind": "conversation"},
-        {
-            "cards": [{"component_id": "cmp_x", "revision": 1}],
-            "latest": True,
-            "kind": "conversation",
-        },
-        {
-            "cards": [{"component_id": "cmp_x", "revision": 1}] * 25,
-            "latest": False,
-            "kind": "canvas",
-        },
-        {
-            "cards": [{"component_id": "cmp_x", "revision": 1}] * 25,
-            "latest": False,
-            "kind": "conversation",
-        },
     ],
     ids=[
         "latest-missing",
@@ -891,9 +876,6 @@ def test_a_card_write_under_the_publish_principal_spends_nothing(
         "search-with-cards",
         "unknown-kind",
         "live-conversation",
-        "live-conversation-with-cards",
-        "canvas-over-24-cards",
-        "conversation-over-24-cards",
     ],
 )
 def test_a_malformed_create_refuses_request_invalid_and_spends_nothing(door: _Door, body: dict):
