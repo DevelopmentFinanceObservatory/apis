@@ -2081,3 +2081,45 @@ def test_provenance_years_or_every_series_of_the_provenance_across_mask_words() 
     for facet, provenance in _YEARS_HELD_PROVENANCES.items():
         assert idx.provenance_years(provenance) == frozenset(_reference_years(variables, [facet]))
     assert idx.provenance_years("provenance/Unknown") == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("bound", "scoped"),
+    [({}, False), ({"recipient": frozenset({KEN})}, False), ({}, True)],
+    ids=["unbound", "bound-recipient", "source-scoped"],
+)
+def test_series_provenances_names_each_series_filer_whatever_the_scope(
+    bound: dict[str, frozenset[str]], scoped: bool
+) -> None:
+    """Each series of the variables under `bound` names its facet's provenance, one row per
+    series and provenance, a facet with no metadata naming none; a source scope leaving
+    `provenance/Other` out hides none of its series, since who files a series is a release
+    fact."""
+    table, horizon = coverage_table(_YEARS_HELD_ROWS)
+    idx = CoverageIndex(
+        table,
+        _ELECTION_ROLE_NAMES,
+        {_WINDOW_FACET: FacetMetadata(provenance_id=_CRS_PROVENANCE, observation_period="P1Y")},
+        horizon=horizon,
+    )
+    expected = {
+        (variable, donor, recipient, _CRS_PROVENANCE if facet == _WINDOW_FACET else None)
+        for variable, facet, donor, recipient, _years in _YEARS_HELD_ROWS
+        if variable == _WINDOW_SV and recipient in bound.get("recipient", {recipient})
+    }
+
+    def read() -> pa.Table:
+        return idx.series_provenances(variables=[_WINDOW_SV, "FixtureStatVar_Unknown"], bound=bound)
+
+    if scoped:
+        with bound_catalogue(FakeCatalogue().scoped(frozenset({_CRS_PROVENANCE}))):
+            found = read()
+    else:
+        found = read()
+
+    assert found.column_names == ["variable", "donor", "recipient", "provenance"]
+    assert {
+        (row["variable"], row["donor"], row["recipient"], row["provenance"])
+        for row in found.to_pylist()
+    } == expected
+    assert found.num_rows == len(expected)

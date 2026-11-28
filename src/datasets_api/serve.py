@@ -134,6 +134,7 @@ from datasets_api.render import (
     artifact_rendering_keys,
     complete_rendering,
     incomplete_rendering,
+    member_coverage,
     render_and_store,
     render_and_store_canonical_frame,
     render_and_store_series_statistics,
@@ -1518,8 +1519,10 @@ def _render_pass(
         resolved_stat_var_refs=_resolved_stat_var_refs(result),
         output_profile=result.output_profile,
         deadline=deps.deadline,
-        held_years=(
-            None if prewrite.coverage_index is None else prewrite.coverage_index.provenance_years
+        member_coverage=member_coverage(
+            None if (index := prewrite.coverage_index) is None else lambda: index,
+            identity=stored.identity,
+            code_index=deps.code_index,
         ),
     )
     artifact, reshape_warnings, derived = rendered.artifact, rendered.warnings, rendered.derived

@@ -456,6 +456,7 @@ from datasets_api.render import (
     entity_roles,
     groupby_collapse_sha256,
     is_statistics_rendering,
+    member_coverage,
     render_and_store_canonical_frame,
     stored_frame_location,
 )
@@ -1723,12 +1724,6 @@ def _derived_versions_without_frame_summed(
     return [(str(row["subject_id"]), str(row["content_version"])) for row in rows]
 
 
-def _served_provenance_years(provenance: str) -> frozenset[int]:
-    """The years `provenance` holds in the served release's coverage index
-    (`CoverageIndex.provenance_years`), read only when a collapse asks."""
-    return get_coverage_service().current().provenance_years(provenance)
-
-
 def _is_own_frame(version: StoredVersion, *, frame_sha256: str) -> bool:
     """Whether the frame hashing to `frame_sha256` is derived `version`'s own: the hash it
     records, or the hash its `content_version` was minted from, alone."""
@@ -1779,7 +1774,13 @@ def _matched_frame_summed(
                     cast("list[Mapping[str, object]]", trace.get("facets", []))
                 ),
                 subject_id=version.subject_id,
-                held_years=_served_provenance_years,
+                member_coverage=member_coverage(
+                    get_coverage_service().current,
+                    identity=cast(
+                        "Mapping[str, object]", version.facts.definition.get("identity", {})
+                    ),
+                    code_index=code_index,
+                ),
             )
         except RollupNotSummableError:
             # Under `code_index` the groupby does not sum this frame.

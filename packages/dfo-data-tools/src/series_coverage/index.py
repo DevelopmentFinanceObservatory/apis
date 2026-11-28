@@ -574,6 +574,8 @@ def _provenance_views(
 
 
 _SERIES_COLUMNS = (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
+# The column of `CoverageIndex.series_provenances` naming the provenance filing a series.
+_PROVENANCE_COLUMN = "provenance"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1832,6 +1834,54 @@ class CoverageIndex:
                 names[int(provenance_codes[start])]: _years_of(words.tolist(), self._horizon)
                 for start, words in zip(starts.tolist(), held, strict=True)
             }
+        )
+
+    def series_provenances(
+        self, *, variables: Collection[str], bound: BoundRoles = _NO_BINDING
+    ) -> pa.Table:
+        """The provenances filing each series of `variables` under `bound`, one row per
+        distinct `(variable, donor, recipient, provenance)`.
+
+        The columns are plain strings: `variable`, `donor` and `recipient` (`ABSENT_ENTITY`
+        for a role the variable lacks), and `provenance`, the `FacetMetadata.provenance_id`
+        of the row's facet, a declared dataset's member provenance and not the dataset, null
+        for a facet with no metadata or no provenance. Every facet of the index is read,
+        whatever the request's source scope, since the member filing a series is a fact of the
+        release (`code_index.export.check_member_series`). The cost follows the variables'
+        rows (`_runs`), and a variable the index does not cover adds none."""
+        codes = {self._variable_codes[v] for v in variables if v in self._variable_codes}
+        rows = self._table.take(_runs(self._variable_code_column, codes))
+        for role, column in _ROLE_COLUMNS.items():
+            if role in bound:
+                rows = rows.filter(_key_is_in(rows[column], bound[role]))
+        rows = rows.combine_chunks()
+        facet_codes = _codes(rows[FACET_COLUMN]) if rows.num_rows else np.zeros(0, np.int64)
+        return (
+            pa.table(
+                {
+                    VARIABLE_COLUMN: pc.cast(rows[VARIABLE_COLUMN], pa.string()),
+                    DONOR_COLUMN: pc.cast(rows[DONOR_COLUMN], pa.string()),
+                    RECIPIENT_COLUMN: pc.cast(rows[RECIPIENT_COLUMN], pa.string()),
+                    _PROVENANCE_COLUMN: self._facet_provenance_ids.take(facet_codes),
+                }
+            )
+            .group_by(
+                [VARIABLE_COLUMN, DONOR_COLUMN, RECIPIENT_COLUMN, _PROVENANCE_COLUMN],
+                use_threads=False,
+            )
+            .aggregate([])
+        )
+
+    @cached_property
+    def _facet_provenance_ids(self) -> pa.Array:
+        """Each facet's `FacetMetadata.provenance_id` by facet code, null for a facet with no
+        metadata."""
+        return pa.array(
+            [
+                metadata.provenance_id if (metadata := self._facet_metadata.get(facet)) else None
+                for facet in cast("list[str]", self._facet_ids.to_pylist())
+            ],
+            pa.string(),
         )
 
     def covers(self, variable: str) -> bool:

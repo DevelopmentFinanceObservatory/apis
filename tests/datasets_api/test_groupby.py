@@ -461,10 +461,10 @@ class TestReporterCheck:
         assert check.summed_reporters() == summed
 
     @pytest.mark.parametrize("reads_zero", [True, False], ids=["reads-zero", "reads-unknown"])
-    def test_only_totals_missing_a_member_are_read_into_python(self, monkeypatch, reads_zero):
-        """Of 20,000 recipients' totals, Kenya's 2022 total alone lacks member B. Python reads
-        that total's one row and the one row of Kenya's own B series, and no other, and the
-        check refuses that total where its absence reads unknown."""
+    def test_only_a_refused_total_is_read_into_python(self, monkeypatch, reads_zero):
+        """Of 20,000 recipients' totals, Kenya's 2022 total alone lacks member B. The check
+        finds and judges it in Arrow, and Python reads that total's one row only to name it
+        when its absence reads unknown and the check refuses."""
         rows = [
             (stat_var, f"country/R{i}", year, reporter)
             for i in range(20_000)
@@ -495,4 +495,4 @@ class TestReporterCheck:
             assert "'dcid:B'" in str(refused.value)
             assert "country/KEN" in str(refused.value)
 
-        assert read == [1, 1]
+        assert read == ([] if reads_zero else [1])

@@ -153,6 +153,7 @@ from datasets_api.render import (
     entity_roles,
     is_incomplete_rendering,
     is_statistics_rendering,
+    member_coverage,
     refuse_frame1_past_decode_bound,
     refuse_pivot_over_stored_caps,
     render_and_store,
@@ -851,7 +852,11 @@ def _rendered_from_frame(
         ),
         frame_mode=plan.frame_mode,
         recorded_cut=recorded_cut,
-        held_years=coverage_index.provenance_years,
+        member_coverage=member_coverage(
+            lambda: coverage_index,
+            identity=manifest.definition.identity,
+            code_index=deps.code_index,
+        ),
     )
     return rendered, documentation_complete
 

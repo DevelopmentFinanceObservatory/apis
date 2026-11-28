@@ -10,7 +10,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import cast
 
@@ -689,7 +689,9 @@ _TWO_MEMBERS = _Declared(_LEDGER, _NORTH, _SOUTH)
 _ONE_MEMBER = _Declared(_SOLO, _SOLO_MEMBER, _SOLO_MEMBER)
 
 
-def _ledger_code_index(declared: _Declared = _TWO_MEMBERS) -> CodeIndex:
+def _ledger_code_index(
+    declared: _Declared = _TWO_MEMBERS, *, absent_zero: bool = False
+) -> CodeIndex:
     base = _code_index()
     return CodeIndex(
         stamp=base.stamp,
@@ -702,7 +704,7 @@ def _ledger_code_index(declared: _Declared = _TWO_MEMBERS) -> CodeIndex:
                 label=declared.dataset.removeprefix("dataset/"),
                 description="A test register filed by publisher.",
                 opt_in=False,
-                absent_observation="unknown",
+                absent_observation="zero" if absent_zero else "unknown",
                 account="provider",
                 rank=0,
                 members_report_overlapping_accounts=True,
@@ -755,10 +757,20 @@ def _ledger_sdmx_transport(declared: _Declared = _TWO_MEMBERS) -> httpx.MockTran
     )
 
 
-def _ledger_coverage_service(declared: _Declared = _TWO_MEMBERS) -> FakeCoverageService:
+def _ledger_coverage_service(
+    declared: _Declared = _TWO_MEMBERS, *, years: Mapping[str, Sequence[int]] | None = None
+) -> FakeCoverageService:
+    """Each of `declared`'s rows as a series its member provenance files in 2020, or in the
+    years `years` gives for that StatVar."""
     index = build_coverage_index(
         [
-            (member, _FACETS_BY_MEMBER[provenance], ABSENT_ENTITY, _RECIPIENT, [2020])
+            (
+                member,
+                _FACETS_BY_MEMBER[provenance],
+                ABSENT_ENTITY,
+                _RECIPIENT,
+                (years or {}).get(member, [2020]),
+            )
             for member, provenance, _value in declared.rows
         ],
         role_names={
@@ -784,6 +796,8 @@ def _ledger_client(
     declared: _Declared = _TWO_MEMBERS,
     version_store: FakeVersionRecordDatasetStore | None = None,
     artifact_store=None,
+    absent_zero: bool = False,
+    years: Mapping[str, Sequence[int]] | None = None,
 ):
     """A client serving a release whose code index declares `declared`, as a production
     request reads its release's index."""
@@ -794,8 +808,8 @@ def _ledger_client(
         if version_store is not None
         else FakeVersionRecordDatasetStore(),
         artifact_store=artifact_store,
-        release=IndexServingRelease(_ledger_code_index(declared)),
-        coverage=_ledger_coverage_service(declared),
+        release=IndexServingRelease(_ledger_code_index(declared, absent_zero=absent_zero)),
+        coverage=_ledger_coverage_service(declared, years=years),
     )
 
 
@@ -925,6 +939,28 @@ def test_a_pin_on_a_member_provenance_serves_that_member_alone(pin):
     assert [
         entry["ref"] for entry in manifest["trace"]["facets"] if entry["axis"] == "provenance"
     ] == [_LEDGER]
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [{"state": "value", "ref": _NORTH}, {"state": "set", "refs": [_NORTH]}],
+    ids=["value", "set"],
+)
+def test_a_sum_pinned_to_a_member_leaves_out_the_series_other_members_file(pin):
+    """The pin scopes the sum to North's accounts. South files member B's series and holds
+    nothing in 2020, so B's absence from the pinned 2020 total would read unknown were South
+    in scope; outside it, the series adds nothing and the total is North's row."""
+    spec_id, sidecar = _ledger_spec(pin)
+    client = _ledger_client(absent_zero=True, years={_MEMBER_B: [2019]})
+
+    summed = _mint(
+        client,
+        spec_id=spec_id,
+        sidecar=sidecar,
+        options={"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
+    )
+
+    assert summed["coverage"]["rows"] == 1
 
 
 def _served_texts(data: bytes) -> list[str]:

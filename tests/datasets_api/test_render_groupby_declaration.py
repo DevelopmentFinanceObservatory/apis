@@ -9,7 +9,7 @@ in the years its reporting organisation holds, and a total of two of them warns
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
@@ -17,6 +17,7 @@ import pytest
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.shared import get_index
 from code_index.types import StatVarRow
+from datasets_api.groupby import MemberCoverage
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import _RenderReads, _reshape
 from datasets_api.warnings import reporters_summed_message
@@ -24,7 +25,10 @@ from materialise.enrichment import EnrichmentLookup
 from materialise.reshape import RollupNotSummableError, Table
 from search.engine.retrieval.bound_values import apply_slot_summability
 from search.models import BaseIdentity
+from series_coverage.index import CoverageIndex
+from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._builders import unbound_slot
+from tests.engine._fake_coverage import build_coverage_index
 from tests.graph_release.support import serving_index
 
 from ._graph_doubles import FakeMintGraphReader
@@ -307,7 +311,8 @@ def _sum_ledger(
     table: Table,
     *,
     index: CodeIndex,
-    held_years: Callable[[str], frozenset[int]] | None = None,
+    coverage: CoverageIndex | None = None,
+    scope: frozenset[str] | None = None,
 ):
     return _reshape(
         table,
@@ -319,8 +324,42 @@ def _sum_ledger(
         provenance_refs=(_LEDGER,),
         subject_id="spec_ledger",
         pivot_max_output_cells=5_000_000,
-        held_years=held_years,
+        member_coverage=None
+        if coverage is None
+        else MemberCoverage(index=lambda: coverage, scope=scope),
     )
+
+
+def _ledger_coverage(*series: tuple[str, str, str, Sequence[int]]) -> CoverageIndex:
+    """The release coverage of the Ledger `series`, each a `(StatVar, recipient, member
+    provenance, years)` from the USA, a facet per member provenance."""
+    return build_coverage_index(
+        [
+            (stat_var, f"facet{member.removeprefix('provenance/')}", "country/USA", to, years)
+            for stat_var, to, member, years in series
+        ],
+        role_names={
+            stat_var: RoleNames(donor="financingProvider", recipient="financingRecipient")
+            for stat_var in ("SV_health", "SV_malaria")
+        },
+        facet_metadata={
+            f"facet{member.removeprefix('provenance/')}": FacetMetadata(
+                provenance_id=member,
+                measurement_method=None,
+                unit="USD",
+                observation_period="P1Y",
+            )
+            for member in (_NORTH, _SOUTH)
+        },
+    )
+
+
+def _totals(reshaped) -> dict[str, float]:
+    columns = reshaped.table.columns
+    return {
+        row[columns.index("time_period")]: row[columns.index("value")]
+        for row in reshaped.table.rows
+    }
 
 
 @pytest.mark.parametrize(
@@ -346,8 +385,13 @@ def test_a_total_of_two_reporting_organisations_rows_warns_reporters_summed(
     assert summed == ([reporters_summed_message(2)] if warned else [])
 
 
-# North holds 2021 to 2023 across its series, South 2021 to 2024.
-_HELD = {_NORTH: frozenset({2021, 2022, 2023}), _SOUTH: frozenset({2021, 2022, 2023, 2024})}
+# North files health to Kenya in 2021 and 2023 and health to Uganda in 2022, so it holds 2021
+# to 2023 across its series; South files malaria to Kenya from 2021 to 2024.
+_HELD_COVERAGE = _ledger_coverage(
+    ("SV_health", "country/KEN", _NORTH, [2021, 2023]),
+    ("SV_health", "country/UGA", _NORTH, [2022]),
+    ("SV_malaria", "country/KEN", _SOUTH, [2021, 2022, 2023, 2024]),
+)
 
 
 @pytest.mark.parametrize(
@@ -379,20 +423,80 @@ def test_a_reporters_missing_row_reads_zero_only_in_years_it_holds(
     )
     index = _ledger_index(absent_zero=True, reporters=reporters)
 
-    def held_years(provenance: str) -> frozenset[int]:
-        return _HELD.get(provenance, frozenset())
+    if totals is None:
+        with pytest.raises(RollupNotSummableError) as refused:
+            _sum_ledger(table, index=index, coverage=_HELD_COVERAGE)
+        assert refused.value.precondition == "missing_members"
+        return
+    assert _totals(_sum_ledger(table, index=index, coverage=_HELD_COVERAGE)) == totals
+
+
+# North files health to Kenya in 2022 alone and South malaria to Kenya in 2021 alone.
+_SPLIT_COVERAGE = _ledger_coverage(
+    ("SV_health", "country/KEN", _NORTH, [2022]),
+    ("SV_malaria", "country/KEN", _SOUTH, [2021]),
+)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param((("SV_health", "2022", 10.0, _NORTH),), id="2022-alone"),
+        pytest.param(
+            (("SV_malaria", "2021", 4.0, _SOUTH), ("SV_health", "2022", 10.0, _NORTH)),
+            id="2021-and-2022",
+        ),
+    ],
+)
+def test_a_missing_series_is_judged_by_the_member_filing_it_whatever_the_window(rows):
+    """South files the malaria series and holds nothing in 2022, so Kenya's 2022 total, which
+    lacks it, is unknown whether or not the window reaches South's 2021 row; North's rows
+    alone hold 2022, and the absent series is not North's."""
+    with pytest.raises(RollupNotSummableError) as refused:
+        _sum_ledger(
+            _reported(*rows), index=_ledger_index(absent_zero=True), coverage=_SPLIT_COVERAGE
+        )
+
+    assert refused.value.precondition == "missing_members"
+
+
+def test_a_series_filed_outside_the_pinned_members_is_not_missing():
+    """A pin to North sums North's accounts, so South's malaria series, unheld in 2022, adds
+    nothing to Kenya's 2022 total and leaves it known."""
+    reshaped = _sum_ledger(
+        _reported(("SV_health", "2022", 10.0, _NORTH)),
+        index=_ledger_index(absent_zero=True),
+        coverage=_SPLIT_COVERAGE,
+        scope=frozenset({_NORTH}),
+    )
+
+    assert _totals(reshaped) == {"2022": 10.0}
+
+
+@pytest.mark.parametrize(
+    ("north_years", "totals"),
+    [([2022], {"2022": 10.0}), ([2021], None)],
+    ids=["reporter-holds-the-year", "reporter-lacks-the-year"],
+)
+def test_a_never_published_series_is_judged_by_the_totals_reporters(
+    north_years: list[int], totals: dict[str, float] | None
+):
+    """No member files the malaria series, so its absence from Kenya's 2022 total reads zero
+    where North, whose row the total holds, holds data in 2022, and unknown where it does
+    not."""
+    coverage = _ledger_coverage(
+        ("SV_health", "country/KEN", _NORTH, north_years),
+        ("SV_health", "country/UGA", _NORTH, [2020]),
+    )
+    table = _reported(("SV_health", "2022", 10.0, _NORTH))
+    index = _ledger_index(absent_zero=True)
 
     if totals is None:
         with pytest.raises(RollupNotSummableError) as refused:
-            _sum_ledger(table, index=index, held_years=held_years)
+            _sum_ledger(table, index=index, coverage=coverage)
         assert refused.value.precondition == "missing_members"
         return
-    reshaped = _sum_ledger(table, index=index, held_years=held_years)
-    columns = reshaped.table.columns
-    assert {
-        row[columns.index("time_period")]: row[columns.index("value")]
-        for row in reshaped.table.rows
-    } == totals
+    assert _totals(_sum_ledger(table, index=index, coverage=coverage)) == totals
 
 
 # The Ledger family's identity, as Search resolves it from `_ledger_index`.
@@ -421,11 +525,8 @@ def test_search_reads_a_ledger_sum_summable_exactly_where_the_collapse_sums(last
     )
     index = _ledger_index(absent_zero=True)
 
-    def held_years(provenance: str) -> frozenset[int]:
-        return _HELD.get(provenance, frozenset())
-
     try:
-        _sum_ledger(table, index=index, held_years=held_years)
+        _sum_ledger(table, index=index, coverage=_HELD_COVERAGE)
     except RollupNotSummableError as refused:
         assert refused.precondition == "missing_members"
         sums = False
@@ -436,7 +537,7 @@ def test_search_reads_a_ledger_sum_summable_exactly_where_the_collapse_sums(last
             [unbound_slot("how", "crsPurpose", "crsPurpose")],
             _LEDGER_IDENTITY,
             years=range(2021, last_year + 1),
-            held_years=held_years,
+            held_years=_HELD_COVERAGE.provenance_years,
         )
 
     assert sums is (last_year == 2023)
