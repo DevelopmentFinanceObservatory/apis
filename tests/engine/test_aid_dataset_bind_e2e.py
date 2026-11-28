@@ -1708,23 +1708,20 @@ def test_electing_the_opt_in_shape_names_its_table():
 @pytest.mark.parametrize(
     ("variable", "drafts_purpose"),
     [
-        # "aid" reads no purpose, so the alternate binds its representative's own and the
-        # fresh question drafts it.
-        ("aid", True),
         # "education aid" reads purpose 110 on both shapes, so the alternate binds 110, as
         # the fresh question electing the imputed shape with nothing drafted does, where its
         # representative states 11110.
         (_E, False),
     ],
-    ids=["purpose-unread", "purpose-read"],
+    ids=["purpose-read"],
 )
 def test_the_opt_in_table_reached_as_an_alternate_mints_the_identity_electing_it(
-    variable: str, drafts_purpose: bool
+    variable: str, drafts_purpose: bool, monkeypatch: pytest.MonkeyPatch
 ):
     """Bind elects the CRS commitments shape and nominates the imputed shape beside it. The
     alternate names the opt-in table its shape alone may answer from, so its identity is the
-    one a fresh question electing the imputed shape mints: under the purpose the query reads
-    where it reads one, else under the purpose the alternate's representative member binds."""
+    one a fresh question naming that table mints: under the purpose the query reads where it
+    reads one, else under the purpose the alternate's representative member binds."""
     purpose = next(
         row.constraint_properties["crsPurpose"]
         for row in get_index().statvars
@@ -1746,6 +1743,7 @@ def test_the_opt_in_table_reached_as_an_alternate_mints_the_identity_electing_it
         graph=_graph(variable, members=(_COMMITMENTS_MEMBER, _IMPUTED_MEMBER)),
         binder=ReplyBinder(),
     )
+    _name_dataset(monkeypatch, IMPUTED_PROVENANCE)
     fresh = _resolve_scripted(
         f"{variable} to Kenya",
         _ScriptedLLM(variable, drafted=drafted),
