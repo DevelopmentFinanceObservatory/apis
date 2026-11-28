@@ -566,7 +566,7 @@ def test_a_frame_of_columns_rendered_under_another_format_is_another_frame(
     assert frame_ref_for(columns=(), **named) == old_plain
 
 
-_SHARED_PAIR = "cv_e244d79cb074364845d27ee6558b1d65"
+_SHARED_PAIR = "cv_3cca71bd0999280b244b5931fa94d84a"
 
 
 @pytest.mark.parametrize("by", [["origin", "time_period"], ["time_period", "origin"]])
