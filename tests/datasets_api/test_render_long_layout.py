@@ -804,38 +804,19 @@ class _OrderedGraph(_FailingGraph):
         )
 
 
-@pytest.mark.parametrize("facts", [False, True], ids=["facts-off", "facts-on"])
-@pytest.mark.parametrize("answers", [0, 1], ids=["graph-down", "graph-up"])
-def test_a_frame_layout_file_reads_the_graph_only_for_its_move_facts_once_written(
-    monkeypatch: pytest.MonkeyPatch, facts: bool, answers: int
-):
-    """A frame-layout file and its `labels_complete` read no graph name, so a render stating
-    no move facts reads nothing from the graph. Its move facts read each role value's type in
-    one batched read once the file is written, so a failed read changes neither the file nor
-    `labels_complete`, and states no move facts."""
-    options = MintOptions(format="parquet", bundle=False, layout="frame")
-    monkeypatch.setattr(render_module, "states_move_facts", lambda _options: False)
-    _unfaceted, expected = _render(options)
-    monkeypatch.undo()
-    events: list[str] = []
-    commit = render_module._commit_stored
+def test_a_frame_layout_render_reads_no_names():
+    """A frame-layout file of no enrichment column reads no name, so its move facts, which
+    would read its roles' types, read none either and the file states none."""
+    graph = _FailingGraph(GraphReadError("graph unavailable"))
 
-    def committed(*args, **kwargs):
-        events.append("written")
-        return commit(*args, **kwargs)
+    rendered, _body = _render(
+        MintOptions(format="parquet", bundle=False, layout="frame"), graph=graph
+    )
 
-    monkeypatch.setattr(render_module, "_commit_stored", committed)
-    if not facts:
-        monkeypatch.setattr(render_module, "states_move_facts", lambda _options: False)
-    graph = _OrderedGraph(GraphReadError("graph unavailable"), events=events, answers=answers)
-
-    rendered, body = _render(options, graph=graph)
-
-    assert events == (["written", "read"] if facts else ["written"])
-    assert body == expected
+    assert graph.deadlines == []
     assert rendered.labels_complete
     assert _unavailable(rendered) == []
-    assert (rendered.artifact.move_facts is not None) == (facts and answers == 1)
+    assert rendered.artifact.move_facts is None
 
 
 def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_its_cells(
@@ -877,31 +858,35 @@ def test_the_move_facts_type_read_leaves_the_mint_its_margin_before_the_deadline
     left: float,
     read_for: float | None,
 ):
-    """In a graph outage whose reads hold until their deadline, the move facts' type read
-    waits at most the facts' budget and stops their margin before the render's deadline, so
-    the render returns in time for the mint's own work after it. With less than the margin
-    left the facts are skipped. Either way the file states no facts."""
+    """In a graph outage that starts after the render's own name read and whose reads hold
+    until their deadline, the move facts' type read waits at most the facts' budget and stops
+    their margin before the render's deadline, so the render returns in time for the mint's
+    own work after it. With less than the margin left the facts are skipped. Either way the
+    file states no facts."""
     monkeypatch.setattr(render_module, "_monotonic", lambda: clock.now)
     caplog.set_level(logging.INFO, logger=render_module.__name__)
-    graph = _FailingGraph(GraphReadError("graph unavailable"), clock=clock)
+    graph = _FailingGraph(GraphReadError("graph unavailable"), clock=clock, answers=1)
     started = clock.now
     deadline = started + left
 
     rendered, _body = _render(
-        MintOptions(format="parquet", bundle=False, layout="frame"),
+        # The recipient's type is read by the render, the provider's by the facts.
+        MintOptions(
+            format="parquet", bundle=False, layout="frame", columns=["financingRecipient_type"]
+        ),
         graph=graph,
         deadline=deadline,
     )
 
     if read_for is None:
-        assert graph.deadlines == []
+        assert graph.deadlines == [deadline]
         assert [
             record.getMessage()
             for record in caplog.records
             if record.name == render_module.__name__
         ] == [f"datasets_move_facts_skipped subject_id=family left_s={left:.2f}"]
     else:
-        assert graph.deadlines == [started + read_for]
+        assert graph.deadlines == [deadline, started + read_for]
     assert clock.now == started + (read_for or 0.0) < deadline
     assert rendered.artifact.move_facts is None
 
@@ -1333,9 +1318,9 @@ def test_a_party_kind_token_outside_the_long_layout_reads_its_cells_from_the_ind
 ):
     """The reshape enrichment reads a party's kind from the code index, as the long layout
     does, and never reads the graph for it. A party the index does not list has an empty
-    cell with a warning, and the render completes. The move facts are switched off: their one
-    type read comes after the file is written
-    (`test_a_frame_layout_file_reads_the_graph_only_for_its_move_facts_once_written`)."""
+    cell with a warning, and the render completes. The move facts are switched off: once the
+    file is written, those of a render that read a name read its roles' types
+    (`render.with_root_enrichment`)."""
     monkeypatch.setattr(render_module, "states_move_facts", lambda _options: False)
     graph = _FailingGraph(GraphReadError("graph unavailable"))
 

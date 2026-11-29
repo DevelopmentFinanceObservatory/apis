@@ -94,8 +94,8 @@ def additive_across_entities(
     or no StatVar or unit at all. A known non-additive StatVar outranks an unknown one, since
     a sum holding it is no total either way.
 
-    The graph is the long-term home of this fact, as a property of the measure. Until it
-    states one, the rule reads a dollar price or an index with no denominator as additive.
+    The rule reads the unit and the two arcs alone, so a dollar price or an index with no
+    denominator reads as additive.
 
     Args:
         five_tuples: one per StatVar of the frame (`stat_var_five_tuples`), `None` when its

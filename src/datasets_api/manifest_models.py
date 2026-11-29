@@ -750,20 +750,36 @@ class ArtifactEntryModel(BaseModel):
     # The facts over the frame an analysis root reads of a frame-layout file, stored with its
     # link (`datasets.version_artifact.move_facts`) beside `move_facts_stamp`, the stamp of
     # the code index they were read under (`move_facts.facts_stamp`). The manifest states
-    # them (`Manifest.move_facts`).
+    # them (`Manifest.move_facts`). A stamp beside no facts says the file states none under
+    # that index; no stamp says they were not read, or were skipped for want of time or a
+    # permit (`move_facts.MoveFactsTap.deferred`).
     move_facts: MoveFactsModel | None = Field(default=None, exclude=True)
     move_facts_stamp: str | None = Field(default=None, exclude=True)
 
     def stored_move_facts(self) -> dict[str, object] | None:
-        """The JSON its link stores of `move_facts`: the facts, this file's digest and
-        `move_facts_stamp` (`linked_move_facts`), `None` when it has no facts or stamp."""
-        if self.move_facts is None or self.move_facts_stamp is None:
+        """The JSON its link stores of `move_facts`: the facts, null when the file states
+        none, this file's digest and `move_facts_stamp` (`linked_move_facts`), `None` when it
+        has no stamp."""
+        if self.move_facts_stamp is None:
             return None
         return {
             "artifact_digest": self.artifact_digest,
             "stamp": self.move_facts_stamp,
-            "facts": self.move_facts.model_dump(mode="json"),
+            "facts": None if self.move_facts is None else self.move_facts.model_dump(mode="json"),
         }
+
+
+def move_facts_read(
+    stored: Mapping[str, object] | None, *, artifact_digest: str, stamp: str | None
+) -> bool:
+    """Whether a link's stored facts (`ArtifactEntryModel.stored_move_facts`) were read from
+    the file of `artifact_digest` under `stamp`, the serving index's, facts or none."""
+    return (
+        stored is not None
+        and stamp is not None
+        and stored.get("artifact_digest") == artifact_digest
+        and stored.get("stamp") == stamp
+    )
 
 
 def linked_move_facts(
@@ -778,9 +794,9 @@ def linked_move_facts(
     index's (`move_facts.facts_stamp`), else `None`: a link replaced by other bytes, one stored
     under another index and one storing a shape this build does not read state none, nor does
     a read with no stamp. An unreadable shape is logged with the subject and the digest."""
-    if stored is None or stamp is None:
+    if stored is None or not move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
         return None
-    if stored.get("artifact_digest") != artifact_digest or stored.get("stamp") != stamp:
+    if stored.get("facts") is None:
         return None
     try:
         return MoveFactsModel.model_validate(stored.get("facts"))

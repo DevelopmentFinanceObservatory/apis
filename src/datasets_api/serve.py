@@ -139,6 +139,7 @@ from datasets_api.render import (
     render_and_store,
     render_and_store_canonical_frame,
     render_and_store_series_statistics,
+    states_move_facts,
     stored_artifact_entry,
 )
 from datasets_api.timings import phase, record_elapsed
@@ -1543,7 +1544,11 @@ def _render_pass(
         resolved_stat_var_refs=_resolved_stat_var_refs(result),
         output_profile=result.output_profile,
         deadline=deps.deadline,
-        partial_years=_recorded_partial_years(prewrite, persisted=persisted),
+        partial_years=(
+            _recorded_partial_years(prewrite, persisted=persisted)
+            if states_move_facts(options)
+            else None
+        ),
         stated_five_tuples=stated_five_tuples(result.trace.resolved_stat_vars),
         version_roles=coverage_roles(prewrite.manifest.coverage),
     )

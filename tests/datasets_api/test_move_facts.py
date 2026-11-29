@@ -216,6 +216,7 @@ def _render(
     rows: list[tuple[object, ...]] | None = None,
     columns: tuple[str, ...] = _COLUMNS,
     deadline: float | None = None,
+    resolved_without_rows: tuple[str, ...] = (),
 ) -> RenderedDefinition:
     rows = _rows(stat_vars) if rows is None else rows
     return render_and_store(
@@ -231,7 +232,9 @@ def _render(
         entity_columns=("recipient",),
         enrichment=EnrichmentLookup(cast(GraphReader, FakeMintGraphReader())),
         code_index=index,
-        resolved_stat_var_refs=tuple(f"dcid:{stat_var}" for stat_var in stat_vars),
+        resolved_stat_var_refs=tuple(
+            f"dcid:{stat_var}" for stat_var in (*stat_vars, *resolved_without_rows)
+        ),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
         prepared_at=PREPARED_AT,
@@ -763,22 +766,33 @@ def test_a_sparse_summed_read_states_the_coverage_its_sum_over_a_role_refuses() 
 
 
 @pytest.mark.parametrize(
-    ("member", "additive"),
+    ("member", "without_rows", "additive"),
     [
-        pytest.param(_A, True, id="amount"),
+        pytest.param(_A, (), True, id="amount"),
         pytest.param(
-            _statvar("SV_PER_HEAD", _HEALTH.dcid, denominator="Count_Person"), False, id="per_head"
+            _statvar("SV_PER_HEAD", _HEALTH.dcid, denominator="Count_Person"),
+            (),
+            False,
+            id="per_head",
         ),
         pytest.param(
-            _statvar("SV_MEDIAN", _HEALTH.dcid, stat_type="medianValue"), False, id="median"
+            _statvar("SV_MEDIAN", _HEALTH.dcid, stat_type="medianValue"), (), False, id="median"
         ),
-        pytest.param(_statvar("SV_NO_TYPE", _HEALTH.dcid, stat_type=None), None, id="unknown"),
+        pytest.param(_statvar("SV_NO_TYPE", _HEALTH.dcid, stat_type=None), (), None, id="unknown"),
+        # A resolved StatVar of unknown arcs that holds no row decides nothing.
+        pytest.param(_A, ("SV_OFF_INDEX",), True, id="resolved_without_rows"),
     ],
 )
 def test_a_frame_file_states_whether_its_values_add(
-    member: StatVarRow, additive: bool | None
+    member: StatVarRow, without_rows: tuple[str, ...], additive: bool | None
 ) -> None:
-    rendered = _render(_index(member), (member.dcid,), ("p1",), options=_FRAME_FILE)
+    rendered = _render(
+        _index(member),
+        (member.dcid,),
+        ("p1",),
+        options=_FRAME_FILE,
+        resolved_without_rows=without_rows,
+    )
     facts = rendered.artifact.move_facts
     assert facts is not None
 
@@ -907,11 +921,27 @@ def test_a_summed_cell_adding_an_estimate_states_the_facts_of_its_estimated_tota
     assert _fact_codes(facts) == _call_codes(frame, facts)
 
 
+def _judged_entry(status: str, partial_period: str | None) -> dict[str, object]:
+    return {
+        "provenance": "dc/base/OECD_DAC2A",
+        "source": "OECD_DAC2A",
+        "status": status,
+        "partial_period": partial_period,
+        "stat_vars": ["dcid:SV_A"],
+        "reported_share": None,
+    }
+
+
 @pytest.mark.parametrize(
     ("incomplete_after", "partial"),
     [
         pytest.param(None, None, id="unstated"),
         pytest.param([], frozenset(), id="judged_none_held"),
+        pytest.param([_judged_entry("unknown", None)], frozenset(), id="judged_unknown_alone"),
+        # A version minted before versions stated their runs: the entry names 2023 as the
+        # year its partial period starts in, but not the last year its rows reach.
+        pytest.param([_judged_entry("partial", "2023-06")], None, id="judged_before_runs"),
+        pytest.param([_judged_entry("projected", "2024")], None, id="projected_before_runs"),
     ],
 )
 def test_partial_years_need_the_version_to_state_its_runs(
@@ -1001,12 +1031,69 @@ def test_a_re_served_frame_file_states_the_move_facts_its_link_stores(
     assert served["move_facts"] == minted["move_facts"]
 
 
-def _facts_envelope(digest: str, stamp: str) -> dict[str, object]:
-    return {"artifact_digest": digest, "stamp": stamp, "facts": {"rows": 1}}
+def test_a_later_serve_reads_the_facts_a_render_skipped_for_want_of_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A render left too little time skips the facts and its link stores none. The next serve
+    of the linked file renders it again from the stored frame and its link stores the facts
+    of the same bytes, which a serve after it states with no render."""
+    rig = _Rig("fetched", monkeypatch, dataset="flow")
+    with monkeypatch.context() as short:
+        short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
+        skipped = _DATASETS["flow"].mint(rig.client, _FRAME)
+    assert "move_facts" not in skipped
+
+    filled = _DATASETS["flow"].mint(rig.client, _FRAME)
+
+    def refuse(**_kwargs: Any) -> None:
+        raise AssertionError("a linked file whose link stores its facts is served without a render")
+
+    monkeypatch.setattr(current, "render_and_store", refuse)
+    monkeypatch.setattr(serve, "render_and_store", refuse)
+    monkeypatch.setattr(render, "render_and_store", refuse)
+    served = _DATASETS["flow"].mint(rig.client, _FRAME)
+
+    assert filled["move_facts"]["roles"][0]["column"] == "financingProvider"
+    assert served["move_facts"] == filled["move_facts"]
+    assert [a["artifact_digest"] for a in filled["artifacts"]] == [
+        a["artifact_digest"] for a in skipped["artifacts"]
+    ]
 
 
-def _link(store: FakeVersionRecordDatasetStore, digest: str, stamp: str | None) -> None:
-    """Link `digest` with the facts an index of `stamp` read, or with none."""
+def test_a_link_storing_that_its_file_states_no_facts_is_served_without_a_render(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file whose facts hold more cells than the cap states none for good under its index,
+    so a later serve renders nothing to read them again."""
+    rig = _Rig("fetched", monkeypatch, dataset="flow")
+    with monkeypatch.context() as capped:
+        capped.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", 0)
+        minted = _DATASETS["flow"].mint(rig.client, _FRAME)
+    assert "move_facts" not in minted
+    renders: list[object] = []
+
+    def recorded(**kwargs: Any) -> RenderedDefinition:
+        renders.append(kwargs["options"])
+        return render_and_store(**kwargs)
+
+    # A failed refill serves the linked file, so the renders are counted, not refused.
+    monkeypatch.setattr(current, "render_and_store", recorded)
+    monkeypatch.setattr(serve, "render_and_store", recorded)
+    served = _DATASETS["flow"].mint(rig.client, _FRAME)
+
+    assert "move_facts" not in served
+    assert renders == []
+
+
+def _facts_envelope(digest: str, stamp: str, *, stated: bool = True) -> dict[str, object]:
+    return {"artifact_digest": digest, "stamp": stamp, "facts": {"rows": 1} if stated else None}
+
+
+def _link(
+    store: FakeVersionRecordDatasetStore, digest: str, stamp: str | None, *, stated: bool = True
+) -> None:
+    """Link `digest` with the facts an index of `stamp` read, none when not `stated`, or with
+    no read of them when `stamp` is `None`."""
     with store.transaction() as tx:
         version_store._insert_artifact(
             tx,
@@ -1016,7 +1103,7 @@ def _link(store: FakeVersionRecordDatasetStore, digest: str, stamp: str | None) 
                 artifact_digest=digest,
                 rendering=dict(_FRAME),
                 media_type="application/vnd.apache.parquet",
-                move_facts=None if stamp is None else _facts_envelope(digest, stamp),
+                move_facts=None if stamp is None else _facts_envelope(digest, stamp, stated=stated),
             ),
             now=datetime.now(UTC),
         )
@@ -1044,6 +1131,30 @@ def test_a_kept_link_takes_the_facts_a_later_render_of_its_bytes_reads() -> None
     _link(store, "sha256:bbb", "index+3")
 
     assert _stored_facts(store) == _facts_envelope("sha256:aaa", "index+2")
+
+
+@pytest.mark.parametrize(
+    ("stamp", "kept"),
+    [
+        pytest.param("index+1", True, id="same_index"),
+        pytest.param("index+2", False, id="new_index"),
+    ],
+)
+def test_a_read_finding_no_facts_replaces_stored_facts_only_under_a_new_index(
+    stamp: str, kept: bool
+) -> None:
+    """A render that read the facts of the same bytes and found the file states none, as one
+    whose type read failed, keeps facts stored under its index; under a new index it states
+    its own none."""
+    store = FakeVersionRecordDatasetStore()
+    _link(store, "sha256:aaa", "index+1")
+    _link(store, "sha256:aaa", stamp, stated=False)
+
+    assert _stored_facts(store) == (
+        _facts_envelope("sha256:aaa", "index+1")
+        if kept
+        else _facts_envelope("sha256:aaa", stamp, stated=False)
+    )
 
 
 def test_a_replacing_link_of_the_same_bytes_that_read_no_facts_keeps_the_stored_ones() -> None:
@@ -1263,39 +1374,52 @@ def _stated_codes(facts: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    "columns",
+    ("columns", "stated"),
     [
-        pytest.param({}, id="no-columns"),
-        pytest.param({"columns": ["financingRecipient_party_kind"]}, id="qualified-party-kind"),
+        pytest.param({"columns": ["financingRecipient_type"]}, True, id="part-read-from-graph"),
+        pytest.param({}, False, id="no-columns"),
+        pytest.param(
+            {"columns": ["financingRecipient_party_kind"]}, False, id="qualified-party-kind"
+        ),
     ],
 )
 def test_a_file_of_the_default_mint_states_the_facts_of_its_default_enrichment(
-    columns: dict[str, Any],
+    columns: dict[str, Any], stated: bool
 ) -> None:
     """A root that leaves its columns to the default reads the file of the default
-    enrichment of its roles, so a file minted with no columns, or with part of that
-    enrichment, a token qualifying one role included, states the facts of that enrichment,
-    read for its cells: the codes the analysis route gives over the root, and the facts a
-    file of that enrichment states."""
+    enrichment of its roles, which states the codes the analysis route gives over the root.
+    A file minted with part of that enrichment states the same facts, the rest read for its
+    cells, when its render read a name; one whose render read none, with no columns or with
+    only party fields, which the code index fills, states none, so its mint reads no graph."""
     client = _flow_client()
     mint = _DATASETS["flow"].mint
-    bare = mint(client, {**_DEFAULT_MINT, **columns})
+    part = mint(client, {**_DEFAULT_MINT, **columns})
     enriched = mint(client, {**_DEFAULT_MINT, "enrichment": "default"})
-    root = {"spec_id": bare["definition"]["spec_id"], "content_version": bare["content_version"]}
+    root = {"spec_id": part["definition"]["spec_id"], "content_version": part["content_version"]}
 
-    facts = bare["move_facts"]
+    facts = enriched["move_facts"]
     assert [role["column"] for role in facts["roles"]] == [
         "financingProvider",
         "financingRecipient",
     ]
     assert _route_codes(client, root, facts) == _stated_codes(facts)
-    assert facts == enriched["move_facts"]
+    assert part.get("move_facts") == (facts if stated else None)
 
 
-@pytest.mark.parametrize("failed", [False, True])
-def test_cells_whose_default_enrichment_cannot_be_read_have_no_root_view(failed: bool) -> None:
+@pytest.mark.parametrize(
+    ("failed", "read"),
+    [
+        pytest.param(False, True, id="read"),
+        pytest.param(True, True, id="failed"),
+        pytest.param(False, False, id="no_name_read"),
+    ],
+)
+def test_cells_whose_default_enrichment_cannot_be_read_have_no_root_view(
+    failed: bool, read: bool
+) -> None:
     """The cells of a typed role take its type from the graph. After a read of the render
-    fails none is read, and the cells describe no frame a root reads."""
+    fails none is read, and the cells describe no frame a root reads. A render that read no
+    name reads none for them either, so its facts make no graph read."""
     cells = pa.table(
         {
             "stat_var": ["dcid:SV_A"],
@@ -1311,17 +1435,24 @@ def test_cells_whose_default_enrichment_cannot_be_read_have_no_root_view(failed:
         known={},
         deadline=None,
         failed=failed,
+        read=read,
     )
 
-    enriched = render.with_root_enrichment(
-        cells,
-        roles=("observationAbout",),
-        entity_columns=("observationAbout",),
-        reads=reads,
-        code_index=None,
-        deadline=time.monotonic() + 60.0,
-    )
+    def enrich() -> pa.Table | None:
+        return render.with_root_enrichment(
+            cells,
+            roles=("observationAbout",),
+            entity_columns=("observationAbout",),
+            reads=reads,
+            code_index=None,
+            deadline=time.monotonic() + 60.0,
+        )
 
+    if not read:
+        with pytest.raises(move_facts.RootViewUnread):
+            enrich()
+        return
+    enriched = enrich()
     if failed:
         assert enriched is None
     else:
@@ -1393,6 +1524,7 @@ def test_a_type_read_that_runs_out_of_time_raises_a_timeout(
         parties={},
         known={},
         deadline=None,
+        read=True,
     )
 
     def enrich() -> pa.Table | None:

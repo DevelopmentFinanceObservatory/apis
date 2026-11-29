@@ -96,7 +96,7 @@ from datasets_api.description_store import (
     read_description,
 )
 from datasets_api.manifest import version_body, with_held_back
-from datasets_api.manifest_models import year_coverage_counted
+from datasets_api.manifest_models import move_facts_read, year_coverage_counted
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.versions import (
     COLLAPSED_FACT_FIELDS,
@@ -272,15 +272,33 @@ def _insert_artifact(
     kept link of the same digest takes them in place of what it stores, since the same bytes
     of one rendering of a version hold the same frame. Two kinds of link are refilled this
     way: one whose bytes were replaced by a writer that stored no facts, and one whose facts
-    were read under an older code index. A replacing link of the same digest that read no facts keeps the stored
-    ones, so a read that failed erases none. A reader states stored facts only for the digest
-    and stamp they name (`manifest_models.linked_move_facts`).
+    were read under an older code index. A replacing link of the same digest that read no
+    facts keeps the stored ones, so a read that failed erases none, and so does one that read
+    them under the stored facts' stamp and found the file states none. A reader states stored
+    facts only for the digest and stamp they name (`manifest_models.linked_move_facts`).
     """
     lock_version_links(tx, subject_id=subject_id, content_version=content_version)
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
     if code_index_stamp is not None:
         code_index_stamp = link_stamp(code_index_stamp, artifact.rendering)
     move_facts = dict(artifact.move_facts) if artifact.move_facts is not None else None
+    if move_facts is not None and move_facts.get("facts") is None:
+        row = tx.fetch_one(
+            "SELECT move_facts FROM datasets.version_artifact "
+            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+            (subject_id, content_version, key),
+        )
+        stored = None if row is None else row["move_facts"]
+        if (
+            isinstance(stored, Mapping)
+            and stored.get("facts") is not None
+            and move_facts_read(
+                cast("Mapping[str, object]", stored),
+                artifact_digest=artifact.artifact_digest,
+                stamp=cast("str | None", move_facts.get("stamp")),
+            )
+        ):
+            move_facts = None
     tx.execute(
         "INSERT INTO datasets.version_artifact "
         "(subject_id, content_version, artifact_digest, rendering_key, "

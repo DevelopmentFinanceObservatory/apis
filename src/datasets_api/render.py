@@ -142,9 +142,15 @@ from datasets_api.manifest_models import (
     Manifest,
     PartyTotalsLeftOutModel,
     linked_move_facts,
+    move_facts_read,
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
-from datasets_api.move_facts import MOVE_FACTS_SKIPPED_MARKER, MoveFactsTap, facts_stamp
+from datasets_api.move_facts import (
+    MOVE_FACTS_SKIPPED_MARKER,
+    MoveFactsTap,
+    RootViewUnread,
+    facts_stamp,
+)
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.party_totals import (
     CutFrame,
@@ -1577,7 +1583,9 @@ def stored_artifact_entry(
 
     `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`). The
     entry carries the move facts the link stores when they were read under it from these bytes
-    (`manifest_models.linked_move_facts`), else none, as with no stamp."""
+    (`manifest_models.linked_move_facts`), else none, as with no stamp, and carries the stamp
+    when the link stores a read of these bytes under it, facts or none
+    (`manifest_models.move_facts_read`)."""
     stamped = (
         enrichment_digest is not None
         and carries_party_kind(location.rendering)
@@ -1598,15 +1606,21 @@ def stored_artifact_entry(
             artifact_digest=location.artifact_digest,
         ),
         enrichment_stamp=enrichment_digest if stamped else None,
-        move_facts=(
-            facts := linked_move_facts(
+        move_facts=linked_move_facts(
+            location.move_facts,
+            subject_id=subject_id,
+            artifact_digest=location.artifact_digest,
+            stamp=move_facts_stamp,
+        ),
+        move_facts_stamp=(
+            move_facts_stamp
+            if move_facts_read(
                 location.move_facts,
-                subject_id=subject_id,
                 artifact_digest=location.artifact_digest,
                 stamp=move_facts_stamp,
             )
+            else None
         ),
-        move_facts_stamp=move_facts_stamp if facts is not None else None,
     )
 
 
@@ -2094,13 +2108,15 @@ class _RenderReads:
     outright: a cited source's label, a summed family's label. Every other value is read
     through `enrichment` by `lookup` against one absolute `deadline`, the render's. After one
     read fails, `lookup` refuses without reading, so a graph outage costs the render at most
-    one read's wait. A party's fields come from `parties`, the code index's party rows."""
+    one read's wait. `read` is whether `lookup` was asked to read, whatever it gave. A party's
+    fields come from `parties`, the code index's party rows."""
 
     enrichment: EnrichmentLookup
     parties: Mapping[str, PartyRow]
     known: Mapping[str, str]
     deadline: float | None
     failed: bool = False
+    read: bool = False
 
     @classmethod
     def for_render(
@@ -2126,6 +2142,7 @@ class _RenderReads:
         an earlier one of the render did."""
         if self.failed:
             raise GraphReadError("an earlier name read of this render failed")
+        self.read = True
         try:
             return self.enrichment.lookup(nodes, deadline=self.deadline)
         except GraphReadError:
@@ -3020,13 +3037,16 @@ def with_root_enrichment(
     `_reshape_select_pivot_enrich` through `reads`, from the row's roles, `time_period` and
     `provenance`.
 
-    A graph field is read against `deadline`, the facts' own (`move_facts_deadline`); party
-    fields come from the code index whatever the deadline and whatever `reads` failed. `None`
-    when a graph field is missing and its read fails before `deadline`, or an earlier read of
-    `reads` did.
+    A graph field is read against `deadline`, the facts' own (`move_facts_deadline`), and only
+    when the render read a name of its own (`_RenderReads.read`), so a render that reads no
+    name, as a frame-layout file of no enrichment column, makes no graph read for its facts;
+    party fields come from the code index whatever the deadline and whatever `reads` failed.
+    `None` when a graph field is missing and its read fails before `deadline`, or an earlier
+    read of `reads` did.
 
     Raises:
         TimeoutError: A graph field is missing and `deadline` passes before or during its read.
+        RootViewUnread: A graph field is missing and the render read no name.
     """
     tokens = with_default_enrichment(None, roles=roles)
     if tokens is None:
@@ -3049,6 +3069,8 @@ def with_root_enrichment(
     if not missing:
         return cells
     reads_graph = any(field_name not in PARTY_FIELDS for _, field_name in missing)
+    if reads_graph and not reads.read:
+        raise RootViewUnread
     if reads_graph:
         if deadline <= _monotonic():
             raise TimeoutError("the move facts' deadline passed before their type read")
@@ -3813,12 +3835,14 @@ def render_and_store(
         assert code_index is not None
         with phase("move_facts"):
             facts_deadline = move_facts_deadline(deadline, subject_id=subject_id)
+            facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
+            # Facts skipped for want of time or a permit carry no stamp, so the link stores
+            # none and a later render of its bytes reads them (`current.head_rendering`).
+            deferred = facts_deadline is None or tap.deferred
             artifact = artifact.model_copy(
                 update={
-                    "move_facts": (
-                        tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
-                    ),
-                    "move_facts_stamp": facts_stamp(code_index),
+                    "move_facts": facts,
+                    "move_facts_stamp": None if deferred else facts_stamp(code_index),
                 }
             )
     stamp = enrichment_stamp(

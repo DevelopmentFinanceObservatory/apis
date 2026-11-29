@@ -176,7 +176,8 @@ def test_a_dac1_frame_reaching_2025_is_not_flagged_and_keeps_2025(
     assert not _flagged(rig, minted)
 
 
-_FRAME_FILE = MintOptions(format="parquet", bundle=False, layout="frame")
+# The default enrichment, whose render reads its roles' types, so the file states move facts.
+_FRAME_FILE = MintOptions(format="parquet", bundle=False, layout="frame", enrichment="default")
 
 
 def _frame_file_facts(minted: Manifest) -> object:
@@ -208,7 +209,8 @@ def test_a_frame_file_of_a_version_judged_complete_states_its_last_period_comple
         minted, _ = rig.mint(options=_FRAME_FILE)
 
     assert _recorded(rig, minted) == []
-    assert (from_frame == [_FRAME_FILE]) is (rendered_from == "stored_frame")
+    # The stored frame renders the options with the default enrichment resolved.
+    assert (len(from_frame) == 1) is (rendered_from == "stored_frame")
     facts = _frame_file_facts(minted)
     assert facts.periods.complete_through == facts.periods.last == "2024"
 

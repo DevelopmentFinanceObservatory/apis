@@ -19,9 +19,13 @@ the facts describe are known, so at most `MOVE_FACTS_MAX_CELLS` of them. A file 
 `columns` name anything else states no facts, since the frame-layout reader reads every column
 outside the grammar's as a role, and so does a file of a sum that is no grammar frame
 (`groupby.yields_grammar_frame`), which holds no `stat_var` column. A file states none either
-when its enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its frame holds
-more than `MOVE_FACTS_MAX_CELLS` cells, or when its facts find their deadline passed at one of
-its checks (`render.move_facts_deadline`), which log `MOVE_FACTS_SKIPPED_MARKER`.
+when its enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when the rest holds a
+graph field and its render read no name (`RootViewUnread`), so its mint reads no graph, when
+its frame holds more than `MOVE_FACTS_MAX_CELLS` cells, or when its facts find no facts' fold
+permit free or their deadline passed at one of its checks (`render.move_facts_deadline`),
+which log `MOVE_FACTS_SKIPPED_MARKER`. The last two are deferred (`MoveFactsTap.deferred`):
+the link stores no read of the facts, so a later serve of the file renders it to read them
+(`current.head_rendering`).
 
 A root holding two or more StatVars is read summed (`analysis_roots.implied_groupby`, `{"by":
 ["time_period"], "op": "sum"}`), which writes one row per group of the other columns under the
@@ -40,9 +44,10 @@ collapses and the method, the group cells, and gives each the method of its grou
 `summed_read` states the refusal and how many StatVars the read sums.
 
 `additive_across_entities` and `dimensionless` read the frame's units and the `statType` and
-`measurementDenominator` of every StatVar its definition resolved, a summed read's members
-included (`code_index.additivity`), from the code index, the arcs the mint's trace states
-(`stated_five_tuples`) and the definition's identity. `periods.complete_through` stops before
+`measurementDenominator` of every StatVar the file's cells hold, the members a summed read adds
+(`code_index.additivity`), from the code index, the arcs the mint's trace states
+(`stated_five_tuples`) and the definition's identity. A file of a `groupby` sum holds the
+definition's own ref, so its StatVars are those the definition resolved. `periods.complete_through` stops before
 the first period the frame serves partly reported or projected (`served_partial_years`), and
 is null when the version states none of them.
 
@@ -80,6 +85,7 @@ from statvar_members import FiveTuple
 __all__ = [
     "MOVE_FACTS_MAX_CELLS",
     "MoveFactsTap",
+    "RootViewUnread",
     "facts_stamp",
     "served_partial_years",
 ]
@@ -121,14 +127,22 @@ def served_partial_years(
 ) -> frozenset[int] | None:
     """The years a frame of the version of `coverage` and the judged record
     `incomplete_after` (`ManifestFacts.incomplete_after`) serves partly reported or projected:
-    those of each `held_back` run it serves. A version stores no `held_back` member for a
-    judgement that found no run (`manifest.with_held_back`), so with the member absent a judged
-    record states none, and no record leaves them unknown, `None`, as on a version minted
-    before versions stated their runs. The mint and a re-render from the stored frame both read
+    those of each `held_back` run it serves. A judged record's every partial or projected entry
+    lies in a served run (`manifest.judged_record`), and a version stores no `held_back` member
+    for a judgement that found no run (`manifest.with_held_back`), so with the member absent a
+    judged record of no partial or projected entry states none. With the member absent, a
+    record holding such an entry leaves them unknown, `None`: the version was minted before
+    versions stated their runs, or is a computed one whose record states no runs, and an entry
+    names the year its partial period starts in but not the last year its rows reach. No
+    record leaves them unknown too. The mint and a re-render from the stored frame both read
     the version's own record, so a file states one `complete_through` whichever path wrote
     it."""
     if coverage.held_back is None:
-        return None if incomplete_after is None else frozenset()
+        if incomplete_after is None or any(
+            entry.get("status") in ("partial", "projected") for entry in incomplete_after
+        ):
+            return None
+        return frozenset()
     return frozenset(
         year
         for run in coverage.held_back
@@ -195,6 +209,12 @@ class _Cells:
 _SLICE_ROWS = 25_000
 
 
+class RootViewUnread(Exception):
+    """Raised by a tap's `enrich` when the default enrichment its cells lack holds a graph
+    field and the render read no name of its own, so the facts would make the render's only
+    graph read (`render.with_root_enrichment`). The file states no facts."""
+
+
 def _distinct(table: pa.Table) -> pa.Table:
     names = table.column_names
     return table.group_by(names, use_threads=False).aggregate([]).select(names)
@@ -247,6 +267,7 @@ class MoveFactsTap:
         self._value: pa.Field | None = None
         self._schema: pa.Schema | None = None
         self._rows = 0
+        self.deferred = False
 
     def add(self, group: pa.Table) -> None:
         """Add the cells of `group`, one row group of the file. A group whose cells cannot be
@@ -298,7 +319,9 @@ class MoveFactsTap:
         """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the
         one the summed read's fold and the type read stop at. `None` when the file holds
         no row or states none (see the module docstring), or reading them failed, which is
-        logged."""
+        logged. `deferred` is then set when they were skipped for want of a facts' fold
+        permit or of time, which a later render of the file may have, so its link stores no
+        settled none (`ArtifactEntryModel.stored_move_facts`)."""
         if not self._rows or not self._read_by_roots:
             return None
         try:
@@ -329,14 +352,16 @@ class MoveFactsTap:
                     self._subject_id,
                     self._rows,
                 )
+                self.deferred = True
                 return None
-            except (OverCeilingError, TimeoutError):
-                # Past the fold ceiling, or past the facts' deadline during the fold
-                # (`FoldDeadlinePassed`).
+            except OverCeilingError:
                 return self._skipped()
+            except TimeoutError:
+                # Past the facts' deadline during the fold (`FoldDeadlinePassed`).
+                return self._deferred()
             if self._clock() >= deadline:
                 # The fold's last stage, which no check of the fold follows, ended past it.
-                return self._skipped()
+                return self._deferred()
             if folded is not None:
                 summed_read = SummedRead(refusal=None, stat_vars=len(self._stat_vars))
                 if folded.num_rows > MOVE_FACTS_MAX_CELLS:
@@ -352,7 +377,14 @@ class MoveFactsTap:
         try:
             cells = self._enrich(cells, deadline)
         except TimeoutError:
-            return self._skipped()
+            return self._deferred()
+        except RootViewUnread:
+            logger.info(
+                "%s subject_id=%s: the render read no name, so the facts read no graph field",
+                MOVE_FACTS_SKIPPED_MARKER,
+                self._subject_id,
+            )
+            return None
         if cells is None:
             logger.warning(
                 "%s subject_id=%s: the default enrichment could not be read",
@@ -367,7 +399,7 @@ class MoveFactsTap:
         )
         units = Units.of(frame.table).declared() if frame.num_rows else []
         if self._clock() >= deadline:
-            return self._skipped()
+            return self._deferred()
         facts = calls.move_facts(
             frame,
             rows=rows,
@@ -376,7 +408,7 @@ class MoveFactsTap:
             additive_across_entities=additive_across_entities(
                 stat_var_five_tuples(
                     self._code_index,
-                    self._resolved_stat_var_refs,
+                    self._additive_refs(),
                     identity=self._identity,
                     stated=self._stated_five_tuples,
                 ),
@@ -386,10 +418,24 @@ class MoveFactsTap:
         )
         return MoveFactsModel.model_validate(dataclasses.asdict(facts))
 
+    def _additive_refs(self) -> list[str]:
+        """The StatVars whose arcs decide `additive_across_entities`: those the file's cells
+        hold, so a resolved StatVar without rows decides nothing. A file of a `groupby` sum
+        holds the definition's own ref alone (`dcid:<subject_id>`), so its arcs are those of
+        the StatVars the definition resolved, which the sum adds."""
+        if self._stat_vars == {f"dcid:{self._subject_id}"}:
+            return list(self._resolved_stat_var_refs)
+        return sorted(self._stat_vars)
+
     def _skipped(self) -> None:
         logger.info(
             "%s subject_id=%s rows=%s", MOVE_FACTS_SKIPPED_MARKER, self._subject_id, self._rows
         )
+
+    def _deferred(self) -> None:
+        """Skip the facts for want of time, which a later render may have (`deferred`)."""
+        self.deferred = True
+        self._skipped()
 
     def _summed_cells(self, folded: CodesCollapse) -> pa.Table | None:
         """One cell per group of the summed read `folded`: the group cells of its key, each
