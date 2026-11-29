@@ -518,7 +518,9 @@ alone), `spec_id`, `content_version` and `disposition`, then one
 are written once every reference is read. One `datasets_frame_references_listed` line goes to
 stderr with the counts. It exits 0 when every reference is `served` or takes a disposition an
 `--accept` names, 1 otherwise, and 2 when a setting is missing, a store fails or `PATH` cannot be
-written, with one `datasets_maintenance_failed` line on stderr. A `gs://` object is written
+written, with one `datasets_maintenance_failed` line on stderr. A stored recipe body that is
+no recipe the task reads (`root_options.UNREADABLE_BODY`) also exits 2, its line naming the pair
+and the exception class in `spec_id`, `content_version` and `error_type`. A `gs://` object is written
 with the runtime identity's credentials and only when no object holds its name, so a run never
 overwrites an earlier list; the summary line, written before it, still counts the run. On
 Cloud Run stdout reaches only the logs, so the runbook writes the list to the working bucket the
@@ -4753,11 +4755,28 @@ def frame_disposition(
     )
     if record is None:
         return FrameReferenceDisposition.RECIPE_MISSING
-    if _form_of(record.body) != RECIPE_FORM:
-        return FrameReferenceDisposition.RECIPE_UNMIGRATED
-    if _holds_shared_root(record.body):
-        return FrameReferenceDisposition.RECIPE_FROZEN
-    return FrameReferenceDisposition.SERVED
+    try:
+        if _form_of(record.body) != RECIPE_FORM:
+            return FrameReferenceDisposition.RECIPE_UNMIGRATED
+        frozen = _holds_shared_root(record.body)
+    except UNREADABLE_BODY as exc:
+        raise RecipeBodyUnreadable(
+            spec_id=spec_id, content_version=content_version, cause=exc
+        ) from exc
+    return FrameReferenceDisposition.RECIPE_FROZEN if frozen else FrameReferenceDisposition.SERVED
+
+
+class RecipeBodyUnreadable(Exception):
+    """The stored recipe body of a pair is no recipe `frame_disposition` can read
+    (`root_options.UNREADABLE_BODY`), so the pair takes no disposition."""
+
+    def __init__(self, *, spec_id: str, content_version: str, cause: Exception) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        self.error_type = type(cause).__name__
+        super().__init__(
+            f"recipe of {spec_id}@{content_version} is unreadable: {self.error_type}: {cause}"
+        )
 
 
 def run_list_frame_references(
@@ -4923,6 +4942,17 @@ def _list_frame_references(accept: Sequence[str], out: Path | GcsObject | None) 
                 content_type=FRAME_REFERENCES_MEDIA_TYPE,
                 if_generation_match=0,
             )
+    except RecipeBodyUnreadable as exc:
+        _emit_to_stderr(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="list-frame-references",
+            error=str(exc),
+            error_type=exc.error_type,
+            spec_id=exc.spec_id,
+            content_version=exc.content_version,
+        )
+        return 2
     except (
         DatasetStoreError,
         PresentationStoreError,

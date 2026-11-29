@@ -18,6 +18,7 @@ from google.api_core.exceptions import Forbidden, ServiceUnavailable
 from datasets_api import maintenance
 from datasets_api.maintenance import (
     FrameReferenceDisposition,
+    RecipeBodyUnreadable,
     frame_disposition,
     main,
     run_list_frame_references,
@@ -125,6 +126,29 @@ def test_a_derived_pair_takes_the_first_disposition_that_applies(
     disposition = frame_disposition(stores.store, spec_id=pair[0], content_version=pair[1], now=now)
 
     assert disposition == FrameReferenceDisposition(expected)
+
+
+@pytest.mark.parametrize(
+    ("roots", "error_type"),
+    [(None, "KeyError"), (["root"], "AttributeError"), (7, "TypeError")],
+    ids=["no-roots", "root-not-a-mapping", "roots-not-a-list"],
+)
+def test_a_version_2_body_that_is_no_recipe_names_its_pair_and_error(
+    roots: object, error_type: str
+):
+    stores = Stores()
+    pair = _derived(stores)
+    recipe = {key: value for key, value in _recipe(stores, pair).items() if key != "roots"}
+    _store_recipe(stores, *pair, recipe if roots is None else {**recipe, "roots": roots})
+
+    with pytest.raises(RecipeBodyUnreadable) as unreadable:
+        frame_disposition(stores.store, spec_id=pair[0], content_version=pair[1], now=stores.now)
+
+    assert (
+        unreadable.value.spec_id,
+        unreadable.value.content_version,
+        unreadable.value.error_type,
+    ) == (*pair, error_type)
 
 
 def test_the_declaration_order_is_the_documented_precedence():
@@ -546,6 +570,31 @@ def test_a_gs_uri_naming_no_object_is_refused_as_a_setting_error(uri: str):
         main(["list-frame-references", "--out", uri])
 
     assert refused.value.code == 2
+
+
+def test_an_unreadable_recipe_body_exits_2_naming_its_pair(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    stores, presentation, pairs = _rig(current=True)
+    recipe = _recipe(stores, pairs["served"])
+    _store_recipe(stores, *pairs["served"], {**recipe, "roots": ["root"]})
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _wired(monkeypatch, stores, presentation)
+
+    assert main(["list-frame-references"]) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    failure = json.loads(captured.err)
+    assert {
+        key: failure[key] for key in ("event", "task", "spec_id", "content_version", "error_type")
+    } == {
+        "event": "datasets_maintenance_failed",
+        "task": "list-frame-references",
+        "spec_id": pairs["served"][0],
+        "content_version": pairs["served"][1],
+        "error_type": "AttributeError",
+    }
 
 
 def test_a_missing_database_setting_exits_2(
