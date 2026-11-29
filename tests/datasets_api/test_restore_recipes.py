@@ -5,7 +5,9 @@ Postgres."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
@@ -16,6 +18,7 @@ from datasets_api.maintenance import main, run_restore_recipes
 from ._analysis_doubles import Stores
 from .test_normalise_recipes import (
     _FRAME_LAYOUT,
+    _HASHES,
     _PLACE,
     _UNHELD,
     _kind_recipe,
@@ -215,6 +218,117 @@ def test_a_restore_leaves_a_row_whose_old_replay_key_another_live_row_holds(
         "holder": "ops_taker@ocv_taker",
     }
     assert _rows(stores)[_NORMALISED] == swept[_NORMALISED]
+
+
+# The pairs of a key chain or cycle, in the order a restore reads them.
+_LINKED = (("ops_a", "ocv_a"), ("ops_b", "ocv_b"), ("ops_c", "ocv_c"))
+
+
+type _Rows = Callable[[Stores], dict[tuple[str, str], dict[str, Any]]]
+
+
+def _swept_chain(
+    stores: Stores, monkeypatch: pytest.MonkeyPatch, *, mover_first: bool, rows: _Rows = _rows
+) -> tuple[str, dict[tuple[str, str], dict[str, Any]]]:
+    """Sweep two rows so that one moves off its key K1 and the other takes K1, the mover first
+    in the order a restore reads or second, and return the run id and the rows as `rows` reads
+    them before the run."""
+    mover, taker = _LINKED[:2] if mover_first else _LINKED[1::-1]
+    moved = _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_type"])], pair=mover)
+    _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_label"])], pair=taker)
+    before = rows(stores)
+    body = {key: value for key, value in moved.items() if key not in _HASHES}
+    real = maintenance._normalised_recipe
+
+    def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
+        # The mover takes a key of its own, and the taker's rewrite is the mover as stored.
+        rewrite = (
+            {**body, "execution_identity": "engine-2"}
+            if recipe["replay_key"] == moved["replay_key"]
+            else body
+        )
+        return dataclasses.replace(real(recipe, **kwargs), recipe=rewrite, rewritten=True)
+
+    monkeypatch.setattr(maintenance, "_normalised_recipe", scripted)
+    assert _run(stores) == 0
+    monkeypatch.setattr(maintenance, "_normalised_recipe", real)
+    swept = _rows(stores)
+    assert swept[taker]["replay_key"] == before[mover]["replay_key"]
+    assert swept[mover]["replay_key"] != before[mover]["replay_key"]
+    with stores.store.transaction() as tx:
+        (row,) = tx.fetch_all("SELECT DISTINCT run_id FROM datasets.frame_recipe_preimage", ())
+    return row["run_id"], before
+
+
+def _cycle(stores: Stores, run_id: str) -> None:
+    """Store three rows and a pre-image of each under `run_id` whose old replay key is the one
+    the next row holds now, the last row's the first's, so each row waits on the next."""
+    for columns, pair in zip(
+        ([], ["observationAbout_type"], ["observationAbout_label"]), _LINKED, strict=True
+    ):
+        _kind_recipe(stores, [_legacy_root(_PLACE, columns)], pair=pair)
+    keys = [_rows(stores)[pair]["replay_key"] for pair in _LINKED]
+    with stores.store.transaction() as tx:
+        for pair, old_key in zip(_LINKED, keys[1:] + keys[:1], strict=True):
+            tx.execute(
+                "INSERT INTO datasets.frame_recipe_preimage (run_id, run_at, subject_id, "
+                "content_version, schema_version, recipe, normal_form_hash, replay_key, "
+                "superseded_at, swept_recipe, swept_normal_form_hash, swept_replay_key, "
+                "swept_superseded_at) SELECT %s, recorded_at, subject_id, content_version, 1, "
+                "recipe, normal_form_hash, %s, superseded_at, recipe, normal_form_hash, "
+                "replay_key, superseded_at FROM datasets.frame_recipe "
+                "WHERE subject_id = %s AND content_version = %s",
+                (run_id, old_key, *pair),
+            )
+
+
+def _refusals(capsys: pytest.CaptureFixture[str]) -> list[tuple[str, str, str]]:
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    return [
+        (line["spec_id"], line["reason"], line["holder"])
+        for line in lines
+        if line["event"] == "datasets_recipe_restore_refused"
+    ]
+
+
+@pytest.mark.parametrize("mover_first", [True, False], ids=["mover-first", "taker-first"])
+def test_a_restore_gives_back_a_key_the_run_moved_from_one_row_to_another(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, mover_first: bool
+):
+    """A run moved one row off K1 and gave K1 to another. Whichever row the restore reads
+    first, the mover waits until the taker is back on its own key, so one restore puts both
+    back."""
+    stores = Stores()
+    run_id, before = _swept_chain(stores, monkeypatch, mover_first=mover_first)
+    capsys.readouterr()
+
+    assert run_restore_recipes(datasets=stores.store, run_id=run_id) == 0
+
+    assert _restored(capsys) == {
+        "preimages": 2,
+        "restored": 2,
+        "forced": 0,
+        "already_restored": 0,
+        "refused": 0,
+    }
+    assert _rows(stores) == before
+
+
+def test_a_restore_refuses_every_row_of_a_key_cycle(capsys: pytest.CaptureFixture[str]):
+    """Three rows each wait on the key the next holds, so no pass restores one: each is refused
+    as `replay_key_held` naming the next, and every row is left as it is."""
+    stores = Stores()
+    _cycle(stores, "run_cycle")
+    before = _rows(stores)
+
+    assert run_restore_recipes(datasets=stores.store, run_id="run_cycle") == 3
+
+    assert _refusals(capsys) == [
+        ("ops_a", "replay_key_held", "ops_b@ocv_b"),
+        ("ops_b", "replay_key_held", "ops_c@ocv_c"),
+        ("ops_c", "replay_key_held", "ops_a@ocv_a"),
+    ]
+    assert _rows(stores) == before
 
 
 def test_a_failed_sweep_transaction_leaves_no_preimage(monkeypatch: pytest.MonkeyPatch):

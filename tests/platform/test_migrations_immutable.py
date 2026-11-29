@@ -129,7 +129,7 @@ _DATASET_STORE = {
         "1ed11e731b38dcb53ea578b2140b2024d70a2040a8d06ced4170b3dea0decdaf"
     ),
     "0052_frame_recipe_preimage.sql": (
-        "b26ffe4ae10c1a0d1c371326408d6479072f4125b9b7a243815a2bda2100b6a4"
+        "7cfd6b07d8179d6185c55be2ef0118e41fd1dd099a37bee628d8830149a93b78"
     ),
 }
 
