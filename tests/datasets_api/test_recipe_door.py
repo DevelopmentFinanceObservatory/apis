@@ -1,4 +1,4 @@
-"""Tests recipes at the publish door and the recipe door's three routes.
+"""Tests recipes at the publish door and the recipe door's four routes.
 
 One `FakeVersionRecordDatasetStore` backs the version writer, snapshot reader, recipe store, and
 version lister, so the recipe SQL runs against the rows the publish door wrote. HTTP tests use
@@ -41,6 +41,8 @@ _AUTH_HEADERS = {"x-dfo-principal": _PRINCIPAL}
 
 _RECIPE_PATH = f"/api/datasets/frames/{_SPEC_ID}/{_CONTENT_VERSION}/recipe"
 _REPLAY_PATH = f"/api/datasets/recipes/replays/{_REPLAY_KEY}"
+_LOOKUP_PATH = "/api/datasets/recipes/replays/lookup"
+_ROOT = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32}
 
 
 def _recipe(**overrides: object) -> dict[str, object]:
@@ -357,10 +359,71 @@ def test_recipe_and_replay_reads_are_not_found_when_nothing_is_stored(deps: _Dep
     assert replay.json()["code"] == "recipe_not_found"
 
 
+def _lookup(client: TestClient, *roots: dict[str, object], spec_id: str = _SPEC_ID):
+    body = {
+        "frame": {"spec_id": spec_id, "content_version": _CONTENT_VERSION},
+        "roots": list(roots),
+    }
+    return client.post(_LOOKUP_PATH, json=body, headers=_AUTH_HEADERS)
+
+
+def test_a_lookup_names_the_frame_a_replay_on_the_named_roots_stored(deps: _Deps) -> None:
+    """A miss names the key, and once another frame's recipe carries it the lookup names that
+    frame. A root's enrichment stamp is part of the key."""
+    client = deps.client()
+    deps.publish(client, recipe=_recipe())
+    stamped = {**_ROOT, "enrichment_stamp": "kinds-1"}
+
+    miss = _lookup(client, stamped)
+    key = miss.json()["replay_key"]
+    deps.publish(
+        client,
+        spec_id=_OTHER_SPEC_ID,
+        content_version=_OTHER_CONTENT_VERSION,
+        recipe=_recipe(replay_key=key),
+    )
+    hit = _lookup(client, stamped)
+    unstamped = _lookup(client, _ROOT)
+
+    assert miss.status_code == 200, miss.text
+    assert miss.json() == {"replay_key": key, "frame": None}
+    assert miss.headers["cache-control"] == "no-store"
+    assert key not in (_REPLAY_KEY, unstamped.json()["replay_key"])
+    assert hit.json() == {
+        "replay_key": key,
+        "frame": {"spec_id": _OTHER_SPEC_ID, "content_version": _OTHER_CONTENT_VERSION},
+    }
+    assert unstamped.json()["frame"] is None
+
+
+def test_a_lookup_of_a_frame_with_no_recipe_is_not_found(deps: _Deps) -> None:
+    client = deps.client()
+    deps.publish(client)
+
+    response = _lookup(client, _ROOT)
+
+    assert response.status_code == 404, response.text
+    assert response.json()["code"] == "recipe_not_found"
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_a_lookup_naming_another_number_of_roots_than_its_recipe_holds_is_invalid(
+    deps: _Deps, count: int
+) -> None:
+    client = deps.client()
+    deps.publish(client, recipe=_recipe())
+
+    response = _lookup(client, *[_ROOT] * count)
+
+    assert response.status_code == 400, response.text
+    assert (response.json()["code"], response.json()["pointer"]) == ("request_invalid", "/roots")
+
+
 _GUARDED_REQUESTS = [
     ("PUT", _RECIPE_PATH),
     ("GET", _RECIPE_PATH),
     ("GET", _REPLAY_PATH),
+    ("POST", _LOOKUP_PATH),
 ]
 
 
@@ -380,7 +443,7 @@ def test_recipe_routes_refuse_a_caller_the_publish_door_refuses(
     client = deps.client()
     deps.publish(client, recipe=_recipe())
     # A body the route would refuse as invalid: the caller check comes first.
-    body = {"not": "a recipe"} if method == "PUT" else None
+    body = {"not": "a recipe"} if method in ("PUT", "POST") else None
 
     response = client.request(method, path, json=body, headers=headers)
 
@@ -520,6 +583,29 @@ def test_recipe_routes_refuse_ids_outside_their_grammar(
     response = deps.client().request(
         method, path, json=_recipe() if method == "PUT" else None, headers=_AUTH_HEADERS
     )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == "request_invalid"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"frame": {"spec_id": _ROOT["spec_id"], "content_version": _CONTENT_VERSION}, "roots": []},
+        {"frame": {"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION}, "roots": [{}]},
+        {
+            "frame": {"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION},
+            "roots": [{"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION}],
+        },
+        {
+            "frame": {"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION},
+            "roots": [{**_ROOT, "options": {}}],
+        },
+    ],
+    ids=["dataset-frame", "root-without-pair", "derived-root", "root-extra-field"],
+)
+def test_a_lookup_body_outside_its_grammar_is_invalid(deps: _Deps, body: dict[str, object]) -> None:
+    response = deps.client().post(_LOOKUP_PATH, json=body, headers=_AUTH_HEADERS)
 
     assert response.status_code == 400, response.text
     assert response.json()["code"] == "request_invalid"

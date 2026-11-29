@@ -1056,6 +1056,78 @@
         }
       }
     },
+    "replay_lookup_by_roots.miss": {
+      "request": {
+        "method": "POST",
+        "path": "/api/datasets/recipes/replays/lookup",
+        "body": {
+          "frame": {
+            "spec_id": "ops_00000000000000000000000000000001",
+            "content_version": "ocv_00000000000000000000000000000001"
+          },
+          "roots": [
+            {
+              "spec_id": "spec_176b1b132147fff98b37810b759f6f90",
+              "content_version": "cv_00000000000000000000000000000002"
+            }
+          ]
+        },
+        "headers": {
+          "x-dfo-principal": "<DATASETS_FIRST_PARTY_PRINCIPAL>",
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "no-store"
+        },
+        "body": {
+          "replay_key": "rpk_00000000000000000000000000000003",
+          "frame": null
+        }
+      }
+    },
+    "replay_lookup_by_roots.recipe_not_found": {
+      "request": {
+        "method": "POST",
+        "path": "/api/datasets/recipes/replays/lookup",
+        "body": {
+          "frame": {
+            "spec_id": "ops_00000000000000000000000000000002",
+            "content_version": "ocv_00000000000000000000000000000002"
+          },
+          "roots": [
+            {
+              "spec_id": "spec_176b1b132147fff98b37810b759f6f90",
+              "content_version": "cv_00000000000000000000000000000002"
+            }
+          ]
+        },
+        "headers": {
+          "x-dfo-principal": "<DATASETS_FIRST_PARTY_PRINCIPAL>",
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/problem+json",
+          "cache-control": "no-store"
+        },
+        "body": {
+          "type": "/codes/recipe_not_found",
+          "title": "Recipe Not Found",
+          "status": 404,
+          "detail": "spec_id 'ops_00000000000000000000000000000002' content_version 'ocv_00000000000000000000000000000002' holds no recipe",
+          "code": "recipe_not_found",
+          "trace_id": "<trace_id>",
+          "capability_version": "<capability_version>",
+          "retryable": false
+        }
+      }
+    },
     "recipe_read.recipe_not_found": {
       "request": {
         "method": "GET",

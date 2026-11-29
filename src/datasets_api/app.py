@@ -15,7 +15,8 @@ Routes include `GET /api/datasets/healthz`, `/api/datasets/json-schema`,
 `POST /api/datasets`, `POST /api/datasets/frames/publish`, `POST /api/datasets/frames/refresh`,
 the recipe door's
 `PUT` and `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` and
-`GET /api/datasets/recipes/replays/{replay_key}`, `POST /api/datasets/analysis` and its
+`GET /api/datasets/recipes/replays/{replay_key}` and `POST /api/datasets/recipes/replays/lookup`,
+`POST /api/datasets/analysis` and its
 `/anchor` route, the derived door's `GET /api/datasets/derived/{ops_id}/{content_version}` and its
 `/file`, `GET /api/datasets/{spec_id}/versions`, the stored-head check
 `GET /api/datasets/heads`, and the exports door's `POST /api/datasets/exports` and

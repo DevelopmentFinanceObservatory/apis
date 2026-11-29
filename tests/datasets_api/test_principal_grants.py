@@ -29,6 +29,7 @@ _GATED_ROUTES = (
     ("PUT", "/api/datasets/frames/ops_a/ocv_a/recipe", "publish", "publish_not_permitted"),
     ("GET", "/api/datasets/frames/ops_a/ocv_a/recipe", "publish", "publish_not_permitted"),
     ("GET", "/api/datasets/recipes/replays/rk_a", "publish", "publish_not_permitted"),
+    ("POST", "/api/datasets/recipes/replays/lookup", "publish", "publish_not_permitted"),
     ("POST", "/api/datasets/frames/refresh", "refresh", "refresh_not_permitted"),
 )
 
@@ -111,6 +112,7 @@ def test_the_table_names_every_gated_route(app) -> None:
         ("PUT", "/api/datasets/frames/{spec_id}/{content_version}/recipe"),
         ("GET", "/api/datasets/frames/{spec_id}/{content_version}/recipe"),
         ("GET", "/api/datasets/recipes/replays/{replay_key}"),
+        ("POST", "/api/datasets/recipes/replays/lookup"),
         ("POST", "/api/datasets/frames/refresh"),
     }
     markers = ("/recipe", "/replays/", "/frames/publish", "/frames/refresh")

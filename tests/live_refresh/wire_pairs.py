@@ -282,6 +282,21 @@ def record_wire_pairs(*, composed: ComposedApp, client: TestClient) -> dict[str,
     replay_key = replay_body["recipe"]["replay_key"]
     replay = {key: replay_body[key] for key in ("spec_id", "content_version")}
     call("replay_lookup.recipe_not_found", "GET", replays(replay_key), principal=publish)
+    lookup = "/api/datasets/recipes/replays/lookup"
+    call(
+        "replay_lookup_by_roots.miss",
+        "POST",
+        lookup,
+        principal=publish,
+        body={"frame": derived, "roots": [target]},
+    )
+    call(
+        "replay_lookup_by_roots.recipe_not_found",
+        "POST",
+        lookup,
+        principal=publish,
+        body={"frame": replay, "roots": [target]},
+    )
     call("recipe_read.recipe_not_found", "GET", recipe_path.format(**replay), principal=publish)
     replayed = call(
         None, "POST", "/api/datasets/frames/publish", principal=publish, body=replay_body
