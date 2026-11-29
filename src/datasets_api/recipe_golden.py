@@ -47,7 +47,7 @@ from datasets_api.analysis import (
 from datasets_api.derived import root_rendering
 from datasets_api.output_digest import minted_variable_names, stat_vars
 from datasets_api.recipe_replay import StoredRootSource, frame_facts
-from datasets_api.root_options import RootRendering
+from datasets_api.replay_verdict import Frozen, recorded_roots
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.formats import read_canonical_frame, write_canonical_frame
 
@@ -163,21 +163,18 @@ class FixtureRootSource:
         return cls(case=case, body=json.loads((case / CASE_FILE).read_text()))
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
+        """The case's recipe when it is `{spec_id, content_version}`'s, each of its roots kept
+        with the case root holding its frame for `resolve`, else `None`."""
         body = self.body
         if (spec_id, content_version) != (body["spec_id"], body["content_version"]):
             return None
-        return body["recipe"]
-
-    def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
-        options = record.get("options") or {}
-        root = DatasetRoot(
-            spec_id=record["dataset"]["spec_id"],
-            content_version=record["dataset"]["content_version"],
-            rendering=RootRendering.of_options(options),
-        )
-        held = next(held for held in self.body["roots"] if held["frame"] == record["frame"])
-        self._seen.append((root, held))
-        return root
+        recipe = body["recipe"]
+        roots = recorded_roots(recipe)
+        if not isinstance(roots, Frozen):
+            for root, record in zip(roots, recipe["roots"], strict=True):
+                held = next(held for held in body["roots"] if held["frame"] == record["frame"])
+                self._seen.append((root, held))
+        return recipe
 
     def resolve(
         self,

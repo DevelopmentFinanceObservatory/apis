@@ -20,7 +20,11 @@
 - a problem document otherwise. An engine refusal, `several_members`, `over_ceiling` and a root
   the runner cannot read (`snapshot_not_found`, `artifact_expired`, `recipe_not_found`,
   `rendering_not_recorded`) carry `retry_mode` and `fix` beside the code, as the engine's refusal body
-  (`dfo_analysis_engine.refusal.Refusal.as_json`) does.
+  (`dfo_analysis_engine.refusal.Refusal.as_json`) does. A derived root whose stored recipe states
+  a `schema_version` other than 2 refuses retryable `recipe_not_migrated` (503), whose detail
+  says an operator settles the recipe with `normalise-recipes` (`analysis.RecipeNotMigrated`),
+  and one whose recipe the owner accepted as frozen, or whose body is no recipe, refuses
+  `recipe_frozen` (422) with `retry_mode` `do_not_retry` and no fix (`analysis.RecipeFrozen`).
 
 `POST /api/datasets/analysis/anchor` takes roots and the populations a rolling step counts over
 (`analysis.AnchorRequest`) and answers the latest period, its rule and the series it leaves out,
@@ -144,6 +148,8 @@ from datasets_api.analysis import (
     AnchorRequest,
     FrameUnavailable,
     PreparedAnalysis,
+    RecipeFrozen,
+    RecipeNotMigrated,
     RootExpired,
     RootNotStored,
     RootRecipeMissing,
@@ -180,6 +186,7 @@ from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
 from datasets_api.refusals import classify_datasets_refusal
+from datasets_api.replay_verdict import Frozen, FrozenReason
 from datasets_api.timings import PhaseTimings, door_call, phase
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
@@ -398,6 +405,8 @@ def _refused(exc: Exception) -> JSONResponse:
     elif isinstance(exc, AnalysisTooLarge):
         retry_mode = _CORRECT
         fix = {"ceiling_kind": exc.ceiling_kind, "count": exc.count, "cap": exc.cap}
+    elif isinstance(exc, RecipeFrozen):
+        retry_mode, fix = RetryMode.DO_NOT_RETRY.value, {}
     else:
         assert isinstance(exc, SeveralMembers | FrameUnavailable)
         retry_mode, fix = _CORRECT, exc.fix
@@ -732,7 +741,7 @@ def _anchor_job(
     ).model_dump(mode="json")
 
 
-_REFUSED = (AnalysisRefused, SeveralMembers, FrameUnavailable, AnalysisTooLarge)
+_REFUSED = (AnalysisRefused, SeveralMembers, FrameUnavailable, AnalysisTooLarge, RecipeFrozen)
 
 # The longest a request waits for a thread of the analysis key executor, as the shares door waits
 # for its own. Warm keys take well under a second, so a burst of stored answers queues within it.
@@ -1069,6 +1078,8 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
             RootExpired,
             RootRecipeMissing,
             RootRenderingUnreadable,
+            RecipeNotMigrated,
+            RecipeFrozen,
             AnalysisTooLarge,
             AnalysisStoreDiverges,
             AnalysisRecipeInvalid,
@@ -1099,6 +1110,14 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
                 ),
                 RootRenderingUnreadable(
                     spec_id="spec_exemplar", content_version="cv_exemplar", reason="a groupby"
+                ),
+                RecipeNotMigrated(
+                    spec_id="ops_exemplar", content_version="ocv_exemplar", schema_version=1
+                ),
+                RecipeFrozen(
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    verdict=Frozen(FrozenReason.ACCEPTED, accepted="unreproducible"),
                 ),
                 AnalysisTooLarge(ceiling_kind="analysis_nodes", count=65, cap=64),
                 AnalysisStoreDiverges(spec_id="ops_exemplar", content_version="ocv_exemplar"),

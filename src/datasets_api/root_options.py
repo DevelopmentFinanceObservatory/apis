@@ -7,6 +7,10 @@ reads stored options back through both, so options the route writes come back un
 `stated_options` is the form a recipe's root options take in the canonical recipe
 (`recipe_store.form_faults`).
 
+`DatasetRoot` is a dataset version read in a rendering, and `record_rendering` the rendering a
+stored recipe's root record states, `None` when the analysis runner does not read it. A
+recipe's verdict (`replay_verdict`) and the canonical form both read a root through it.
+
 The analysis runner (`analysis`, `analysis_roots`) and the recipe store both read these, so
 they live apart from either.
 """
@@ -14,7 +18,7 @@ they live apart from either.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -77,6 +81,37 @@ class RootRendering(BaseModel):
             columns=tuple(options.get("columns") or ()),
             groupby=options.get("groupby"),
         )
+
+
+class DatasetRoot(BaseModel):
+    """A dataset version, as a ref member names it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
+    content_version: str = Field(pattern=r"^cv_[0-9a-f]{32}$")
+    rendering: RootRendering = Field(default_factory=RootRendering)
+
+
+def record_rendering(record: object) -> RootRendering | None:
+    """The rendering the recipe root record `record` states, as the analysis runner reads it:
+    from its mint `options`, a mapping naming no member outside `ROOT_MINT_OPTIONS` and the
+    frame-layout Parquet file of `BASE_OPTIONS`, with `columns` and `groupby.by` lists of names
+    (`options_malformed`), in a rendering `RootRendering` parses. `None` for any other record,
+    such as one whose options state a pivot, which the runner does not read. It reads `record`
+    alone and raises nothing a record can cause."""
+    options = record.get("options") if isinstance(record, Mapping) else None
+    if not isinstance(options, Mapping) or not set(options) <= ROOT_MINT_OPTIONS:
+        return None
+    options = cast("Mapping[str, Any]", options)
+    if options_malformed(options):
+        return None
+    if any(options.get(key) != value for key, value in BASE_OPTIONS.items()):
+        return None
+    try:
+        return RootRendering.of_options(options)
+    except UNREADABLE_BODY:
+        return None
 
 
 def mint_options(rendering: RootRendering) -> dict[str, Any]:

@@ -79,7 +79,11 @@ overlay governs is left to fill (`_follow_tree`), and its `anchor_roots` are dro
 runner fills one population list from the whole tree and every period from its one latest
 period, and the inputs are computed again under that period. A request whose whole `tree` is a
 derived root computes that recipe again under its own ids, which is how a client reads a derived
-frame on its datasets' newest versions.
+frame on its datasets' newest versions. A run that stores its answer expands a derived root, at
+any depth, only when its recipe's verdict is `Replayable` (`replay_verdict.replay_verdict`), over
+the roots that verdict names: a version 1 recipe refuses retryable `recipe_not_migrated` (503),
+a root in a rendering the runner does not reproduce `rendering_not_recorded`, and a recipe the
+owner accepted as frozen, or whose body is no recipe, `recipe_frozen` (422).
 With `latest` false every root is read at the version it names. With `latest` true a Spec or
 dataset root is read at its dataset's current version of the same rendering, and each rolling
 literal follows the latest period of that data. With `latest` `"stored"` (`STORED`) every Spec
@@ -200,6 +204,7 @@ from datasets_api.publish_models import (
     RecipeStepRef,
 )
 from datasets_api.recipe_store import (
+    RECIPE_FORM,
     AnswerRecord,
     RecipeFormRefused,
     RecipeStore,
@@ -210,7 +215,15 @@ from datasets_api.recipe_store import (
     recipe_hashes,
 )
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
-from datasets_api.root_options import ROOT_MINT_OPTIONS, RootRendering
+from datasets_api.replay_verdict import (
+    Frozen,
+    FrozenReason,
+    Replayable,
+    Settleable,
+    recorded_roots,
+    replay_verdict,
+)
+from datasets_api.root_options import ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
@@ -291,16 +304,6 @@ class SpecRoot(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
-    rendering: RootRendering = Field(default_factory=RootRendering)
-
-
-class DatasetRoot(BaseModel):
-    """A dataset version, as a ref member names it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
-    content_version: str = Field(pattern=r"^cv_[0-9a-f]{32}$")
     rendering: RootRendering = Field(default_factory=RootRendering)
 
 
@@ -589,38 +592,99 @@ class RootRecipeMissing(FrameUnavailable):
 
 
 class RootRenderingUnreadable(FrameUnavailable):
-    """A stored recipe reads a root with options the runner does not read, such as a pivot or
-    a scope. Maps to `rendering_not_recorded`."""
+    """A stored recipe reads a root in a rendering the runner does not reproduce: options it
+    does not read, such as a pivot (`replay_verdict.FrozenReason.ROOT_NOT_READ`), or options a
+    mint record may have copied from another request (`RENDERING_SHARED`). Maps to
+    `rendering_not_recorded`."""
 
     code = "rendering_not_recorded"
 
 
-def recorded_dataset_root(record: Mapping[str, Any]) -> DatasetRoot:
-    """The dataset root a stored recipe's root record `record` names: its `dataset`, read with
-    the rendering its mint `options` state.
+class RecipeNotMigrated(Refusal):
+    """A run that stores its answer expands a derived root, at any depth of its tree, whose
+    stored recipe states a `schema_version` other than `RECIPE_FORM`
+    (`replay_verdict.Settleable`). Such a row's hashes are its writer's, so a bare replay of it
+    would answer another recipe than the one its card holds, and its roots are unrewritten and
+    unjudged, so a recipe the run stores over them would record roots nobody judged. Maps to
+    retryable `recipe_not_migrated` (503). `maintenance normalise-recipes` settles such a row,
+    and a retry then replays it, or the owner accepts it as frozen (`--accept`), and it then
+    refuses `recipe_frozen`."""
+
+    code = "recipe_not_migrated"
+    retryable = True
+
+    def __init__(self, *, spec_id: str, content_version: str, schema_version: object) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        super().__init__(
+            f"the recipe of {spec_id}, {content_version} states schema_version "
+            f"{schema_version!r}, a schema_version other than {RECIPE_FORM}; an operator "
+            "settles this recipe with normalise-recipes, and a retry then replays it"
+        )
+
+
+class RecipeFrozen(Refusal):
+    """A run that stores its answer expands a derived root whose stored recipe the runner never
+    computes again: the owner accepted it as frozen (`recipe_store.FROZEN_MARK`), or its body
+    is no recipe the runner reads (`replay_verdict.FrozenReason.BODY_UNREADABLE`), which a run
+    storing nothing refuses the same way. Maps to `recipe_frozen` (422), which no retry clears:
+    a card drawn from the frame keeps the frame it last drew."""
+
+    code = "recipe_frozen"
+
+    def __init__(self, *, spec_id: str, content_version: str, verdict: Frozen) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        why = (
+            f"its owner accepted it as frozen ({verdict.accepted})"
+            if verdict.reason is FrozenReason.ACCEPTED
+            else "its body is no recipe this runner reads"
+        )
+        super().__init__(
+            f"the recipe of {spec_id}, {content_version} is never computed again: {why}; a card "
+            "drawn from its frame keeps that frame"
+        )
+
+
+def _recipe_roots(
+    node: DerivedRoot, stored: Mapping[str, Any], *, stores_answer: bool
+) -> tuple[DatasetRoot, ...]:
+    """The dataset roots the stored recipe `stored` of the derived root `node` is expanded
+    over. A run that stores its answer expands only a `Replayable` recipe
+    (`replay_verdict.replay_verdict`), at any depth of its tree; a run storing nothing, as
+    `maintenance diff-recipes` and `verify` compute, reads any recipe whose roots it reads
+    (`replay_verdict.recorded_roots`).
 
     Raises:
-        RootRenderingUnreadable: The record has a scope, an option outside
-            `ROOT_MINT_OPTIONS`, or a rendering this build does not parse.
+        RecipeNotMigrated: Under `stores_answer`, the recipe is `Settleable`.
+        RootRenderingUnreadable: A root states a rendering the runner does not read, or under
+            `stores_answer` a root is marked `RENDERING_SHARED`.
+        RecipeFrozen: The body is no recipe the runner reads, or under `stores_answer` the
+            owner accepted it as frozen.
     """
-    options = record.get("options") or {}
-    spec_id, content_version = record["dataset"]["spec_id"], record["dataset"]["content_version"]
-    unread = sorted(set(options) - ROOT_MINT_OPTIONS) + (["scope"] if record.get("scope") else [])
-    if unread:
-        raise RootRenderingUnreadable(
-            spec_id=spec_id,
-            content_version=content_version,
-            reason=f"its recipe reads it with options the runner does not read: {unread}",
-        )
-    try:
-        rendering = RootRendering.of_options(options)
-    except ValidationError:
-        raise RootRenderingUnreadable(
-            spec_id=spec_id,
-            content_version=content_version,
-            reason="its recipe reads it with a rendering this runner does not parse",
-        ) from None
-    return DatasetRoot(spec_id=spec_id, content_version=content_version, rendering=rendering)
+    found = replay_verdict(stored) if stores_answer else recorded_roots(stored)
+    if isinstance(found, Replayable):
+        return found.roots
+    if not isinstance(found, Settleable | Frozen):
+        return found
+    pair = {"spec_id": node.spec_id, "content_version": node.content_version}
+    match found:
+        case Settleable():
+            raise RecipeNotMigrated(**pair, schema_version=stored.get("schema_version"))
+        case Frozen(reason=FrozenReason.ROOT_NOT_READ):
+            raise RootRenderingUnreadable(
+                **pair, reason="its recipe reads a root with options the runner does not read"
+            )
+        case Frozen(reason=FrozenReason.RENDERING_SHARED):
+            raise RootRenderingUnreadable(
+                **pair,
+                reason=(
+                    "its recipe copied a root's options from a mint record that may be "
+                    "another request's, so they do not name the rendering it was read in"
+                ),
+            )
+        case Frozen():
+            raise RecipeFrozen(**pair, verdict=found)
 
 
 class AnalysisTooLarge(Refusal):
@@ -813,14 +877,6 @@ class RootSource(Protocol):
         """The stored recipe of a derived frame, or `None`."""
         ...
 
-    def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
-        """The dataset root a stored recipe's root record `record` names.
-
-        Raises:
-            FrameUnavailable: The record names a rendering this runner cannot read.
-        """
-        ...
-
 
 @dataclass(frozen=True, kw_only=True)
 class AnalysisStores:
@@ -972,6 +1028,9 @@ class _Plan:
 
     max_nodes: int
     rolling_tree: bool = False
+    # Whether the run stores its answer, so it expands only `Replayable` recipes
+    # (`_recipe_roots`).
+    stores_answer: bool = False
     # Whether a sum the planner infers reads a selection at all (`AnalysisBounds`).
     sum_selected_codes: bool = False
     nodes: int = 0
@@ -1369,8 +1428,8 @@ def _plan_node(
                     content_version=node.content_version,
                     reason="no recipe is stored for it",
                 )
-            records = stored["roots"]
-            return _expand(stored["tree"], records, plan, source=source)
+            roots = _recipe_roots(node, stored, stores_answer=plan.stores_answer)
+            return _expand(stored["tree"], roots, plan)
         case SpecRoot() | DatasetRoot():
             summed = reduced and not value_filtered
             return plan.root(
@@ -1381,19 +1440,14 @@ def _plan_node(
             )
 
 
-def _expand(
-    tree: Mapping[str, Any],
-    records: Sequence[Mapping[str, Any]],
-    plan: _Plan,
-    *,
-    source: RootSource,
-) -> dict[str, Any]:
-    """A stored recipe's `tree` as working nodes, its roots read again (`dataset_root`). Under
-    `plan.rolling_tree` each rolling overlay follows the larger tree (`_follow_tree`) and the
-    stored `anchor_roots` are dropped, so the period is taken over that tree. Filter values
-    stay as stored, and are matched to the frames read once they are read (`_Engine.matched`)."""
+def _expand(tree: Mapping[str, Any], roots: Sequence[DatasetRoot], plan: _Plan) -> dict[str, Any]:
+    """A stored recipe's `tree` as working nodes over `roots`, the dataset root each of its
+    root records names (`_recipe_roots`). Under `plan.rolling_tree` each rolling overlay
+    follows the larger tree (`_follow_tree`) and the stored `anchor_roots` are dropped, so the
+    period is taken over that tree. Filter values stay as stored, and are matched to the frames
+    read once they are read (`_Engine.matched`)."""
     if "root" in tree:
-        return plan.root(source.dataset_root(records[tree["root"]]))
+        return plan.root(roots[tree["root"]])
     plan.count()
     op_spec = tree["op_spec"]
     parameters = copy.deepcopy(op_spec["parameters"])
@@ -1402,13 +1456,10 @@ def _expand(
     plan.stated_population |= _states_population(parameters)
     expanded: dict[str, Any] = {
         "op_spec": {"verb": op_spec["verb"], "parameters": parameters},
-        "inputs": {
-            slot: _expand(child, records, plan, source=source)
-            for slot, child in tree["inputs"].items()
-        },
+        "inputs": {slot: _expand(child, roots, plan) for slot, child in tree["inputs"].items()},
     }
     if (anchors := tree.get(_ANCHOR_ROOTS)) and not plan.rolling_tree:
-        expanded[_ANCHOR_ROOTS] = [_expand(root, records, plan, source=source) for root in anchors]
+        expanded[_ANCHOR_ROOTS] = [_expand(root, roots, plan) for root in anchors]
     return expanded
 
 
@@ -2411,19 +2462,30 @@ _DEFAULT_BOUNDS = AnalysisBounds()
 
 
 def plan_roots(
-    request: AnalysisRequest, *, source: RootSource, bounds: AnalysisBounds
+    request: AnalysisRequest,
+    *,
+    source: RootSource,
+    bounds: AnalysisBounds,
+    stores_answer: bool = False,
 ) -> tuple[dict[str, Any], list[PlannedRoot]]:
     """The working tree of `request` and its roots, derived roots expanded, each request root
     that states no `groupby` with the words the steps over it name (`PlannedRoot`).
+    `stores_answer` is whether the run stores its answer (`prepare_analysis`), so it expands a
+    derived root only when its recipe is `Replayable`, at any depth (`_recipe_roots`). A run
+    storing nothing, as `maintenance diff-recipes` and `verify` compute, reads any recipe whose
+    roots it reads.
 
     Raises:
         SeveralMembers: A ref input holds several members.
-        FrameUnavailable: A derived root's recipe is not stored.
+        FrameUnavailable: A derived root's recipe is not stored, or reads a root in a rendering
+            the runner does not reproduce.
+        RecipeNotMigrated, RecipeFrozen: As `_recipe_roots` raises them.
         AnalysisTooLarge: The tree holds more than `bounds.max_nodes` nodes.
     """
     plan = _Plan(
         max_nodes=bounds.max_nodes,
         rolling_tree=request.rolling == "tree",
+        stores_answer=stores_answer,
         sum_selected_codes=bounds.sum_selected_codes,
     )
     top = request.tree
@@ -2867,10 +2929,11 @@ def prepare_analysis(
 
     Raises:
         AnalysisPending: A root is still building.
-        SeveralMembers, FrameUnavailable, AnalysisTooLarge: As their docstrings say.
+        SeveralMembers, FrameUnavailable, RecipeNotMigrated, RecipeFrozen, AnalysisTooLarge:
+            As their docstrings say.
     """
     with phase("resolve_roots"):
-        working, roots = plan_roots(request, source=source, bounds=bounds)
+        working, roots = plan_roots(request, source=source, bounds=bounds, stores_answer=True)
         working, roots = _read_anchors_only(working, roots)
         resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
         working, resolved = merged_roots(working, resolved, roots)
@@ -3276,6 +3339,7 @@ def verify_analysis(
         AnalysisTooLarge: The tree holds more than `bounds.max_nodes` nodes.
         FrameUnavailable: A derived root holds no stored recipe, or names a rendering this
             runner does not read.
+        RecipeFrozen: A derived root's recipe body is no recipe the runner reads.
         SnapshotRevoked: The pair compared with is taken down.
     """
     identity = asdict(current_execution_identity())
@@ -3461,6 +3525,8 @@ __all__ = [
     "LocatedRoot",
     "PlannedRoot",
     "PreparedAnalysis",
+    "RecipeFrozen",
+    "RecipeNotMigrated",
     "RefRoot",
     "ResolvedRoot",
     "RootExpired",
@@ -3482,7 +3548,6 @@ __all__ = [
     "merged_roots",
     "plan_roots",
     "prepare_analysis",
-    "recorded_dataset_root",
     "request_key",
     "resolve_roots",
     "resolved_periods",

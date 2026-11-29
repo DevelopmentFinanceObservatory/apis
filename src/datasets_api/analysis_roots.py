@@ -120,7 +120,6 @@ from datasets_api.analysis import (
     RootNotStored,
     SpecRoot,
     StoredHead,
-    recorded_dataset_root,
 )
 from datasets_api.current import (
     DefinitionDeps,
@@ -1745,9 +1744,6 @@ class LiveRootSource:
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
         record = self._recipes.read_recipe(spec_id=spec_id, content_version=content_version)
         return None if record is None else record.body
-
-    def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
-        return recorded_dataset_root(record)
 
 
 def newest_spec_version(

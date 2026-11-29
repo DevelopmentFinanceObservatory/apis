@@ -8,8 +8,9 @@ compares them across frames, and a cached answer naming other hashes is a miss.
 
 A recipe states its form in `schema_version`. 2 (`RECIPE_FORM`) is the canonical form the
 analysis route writes: its anchor roots and roots as `canonical_recipe` places them, its root
-options as the route writes them, no legacy `kind` column, every mint-record copy judged and
-every constant-price unit pin naming its deflation basis (`form_faults`). `write_recipe` stores
+options as the route writes them, no legacy `kind` column, every root one the analysis runner
+reads and none scoped, every mint-record copy judged, every constant-price unit pin naming its
+deflation basis, and no owner's mark (`form_faults`). `write_recipe` stores
 a body stating 2 only when it is in that form and gives the hashes it is written under, and
 refuses any other with `RecipeFormRefused`. A body stating 1 is stored in the form its writer
 sent. `maintenance normalise-recipes` brings each version 1 row to the canonical form and
@@ -59,7 +60,12 @@ from dfo_frame_grammar.grammar import (
 
 from dataset_store import DatasetStore, Transaction
 from datasets_api.refusals import classify_datasets_refusal
-from datasets_api.root_options import UNREADABLE_BODY, options_malformed, stated_options
+from datasets_api.root_options import (
+    UNREADABLE_BODY,
+    options_malformed,
+    record_rendering,
+    stated_options,
+)
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
 from dfo_analysis_engine.recipe import (
@@ -396,12 +402,18 @@ def names_same_recipe(
 RECIPE_FORM = RECIPE_SCHEMA_VERSION
 """The `schema_version` of a recipe in the canonical form: its tree's anchor roots and roots
 as `canonical_recipe` places them, each root's options as `root_options.stated_options` writes
-them and naming no `LEGACY_KIND_COLUMN`, each mint-record copy judged (`RENDERING_SHARED`), and
-no unit pin at constant prices without its deflation basis. The analysis route writes every
-recipe so, `write_recipe` refuses a recipe stating it in any other form, and `maintenance
-normalise-recipes` writes it on each row it brings to that form. A row stating 1 is in the
-form its writer sent, which the store takes as given. The hashes read a recipe's `tree`,
-`roots` and `execution_identity` alone, so the version moves neither."""
+them, naming no `LEGACY_KIND_COLUMN` and stating a rendering the analysis runner reads
+(`root_options.record_rendering`), no root stating a scope, each mint-record copy judged
+(`RENDERING_SHARED`), no unit pin at constant prices without its deflation basis, and no
+`FROZEN_MARK`. The analysis route writes every recipe so, `write_recipe` refuses a recipe
+stating it in any other form, and `maintenance normalise-recipes` writes it on each row it
+brings to that form. A row stating 1 is in the form its writer sent, which the store takes as
+given. The hashes read a recipe's `tree`, `roots` and `execution_identity` alone, so the
+version moves neither.
+
+The faults `form_faults` finds are fixed for this form number: every row stored at it passes
+the test, so a build that adds a `FormFault` once rows at this form exist names a new form,
+3."""
 
 LEGACY_KIND_COLUMN = "kind"
 """The column token for every party role's kind that recipes recorded before the mint door read
@@ -417,6 +429,12 @@ RENDERING_SHARED = "rendering_shared"
 judges: true when the root's recorded options may be another request's, false otherwise. It
 describes the root's reading, so the normal form, which reads a root's `spec_id` and `options`
 alone, leaves it out."""
+
+FROZEN_MARK = "frozen"
+"""The top-level member `maintenance normalise-recipes --accept` writes on a version 1 row the
+owner accepts as never replaying, holding the reason the run left it (`maintenance.RecipeSkip`).
+The hashes read no top-level member but `tree`, `roots` and `execution_identity`, so the mark
+moves neither, and the run that next brings the row to `RECIPE_FORM` drops it."""
 
 PIN_SLOTS: Mapping[str, str | None] = {
     "unit": None,
@@ -441,10 +459,18 @@ class FormFault(StrEnum):
     ROOT_OPTIONS = "root_options_not_canonical"
     # A root's `options.columns` name `LEGACY_KIND_COLUMN`.
     KIND_COLUMN = "kind_column"
+    # A root states a rendering the analysis runner does not read
+    # (`root_options.record_rendering`), such as a pivot, so the runner cannot expand it.
+    ROOT_UNREAD = "root_not_read"
+    # A root states a `scope` other than `{}`. The runner reads a root by its `dataset` alone, so
+    # only a root whose `spec_id` names its scoped identity, with the scope cleared, is canonical.
+    ROOT_SCOPED = "root_scoped"
     # A mint-record copy (it carries `MINT_RECORD_KEY`) holds no boolean `RENDERING_SHARED`.
     UNJUDGED_COPY = "mint_copy_unjudged"
     # A unit pin (`PIN_SLOTS`) has a constant-price side naming no deflation basis.
     PIN_WITHOUT_BASIS = "pin_without_basis"
+    # The body holds `FROZEN_MARK`, which only a version 1 row carries.
+    FROZEN_MARKED = "frozen_marked"
     # The recipe's own hashes (`recipe_hashes`) are not the ones it is written under.
     HASHES = "hashes_not_reproduced"
 
@@ -453,17 +479,28 @@ def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
     """How the recipe `body` falls short of the canonical form `RECIPE_FORM` names, in
     `FormFault` order, empty when it is in that form. The test reads `body` alone and is
     total: a body that is no recipe, such as a tree naming a root index past its `roots`,
-    holds a fault, and the test raises nothing a body can cause (`UNREADABLE_BODY`)."""
+    holds a fault, and the test raises nothing a body can cause (`UNREADABLE_BODY`).
+
+    Every row stored at `RECIPE_FORM` passes it: the analysis route writes only such bodies,
+    `write_recipe` refuses any other stating that form, and `maintenance normalise-recipes`
+    writes it only on a body that passes. So the analysis runner reads every root of such a
+    row, and none states a scope."""
     found: set[FormFault] = set()
     try:
         if canonical_recipe(body) != body:
             found.add(FormFault.TREE)
     except UNREADABLE_BODY:
         found.add(FormFault.TREE)
+    if FROZEN_MARK in body:
+        found.add(FormFault.FROZEN_MARKED)
     roots = body.get("roots")
     if not isinstance(roots, list):
         found.add(FormFault.TREE)
     for root in roots if isinstance(roots, list) else ():
+        if record_rendering(root) is None:
+            found.add(FormFault.ROOT_UNREAD)
+        if isinstance(root, Mapping) and states_scope(root):
+            found.add(FormFault.ROOT_SCOPED)
         options = root.get("options") if isinstance(root, Mapping) else None
         if not isinstance(options, Mapping):
             found.add(FormFault.ROOT_OPTIONS)
@@ -483,6 +520,12 @@ def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
         # A tree the walk cannot read is no tree the engine reads either.
         found.add(FormFault.TREE)
     return [fault for fault in FormFault if fault in found]
+
+
+def states_scope(root: Mapping[str, Any]) -> bool:
+    """Whether the recipe root record `root` states a `scope` other than `{}`, the empty scope
+    the analysis runner records (`analysis_roots._root`)."""
+    return root.get("scope") not in (None, {})
 
 
 def pins_without_basis(tree: Mapping[str, Any]) -> list[str]:
