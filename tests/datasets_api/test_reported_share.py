@@ -12,6 +12,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import cast
 
+import pyarrow as pa
 import pytest
 
 from datasets_api.manifest import collapsed_incomplete_after, incomplete_after
@@ -23,6 +24,7 @@ from materialise.reported_share import (
     FoldTooLargeError,
     YearTotals,
     YearTotalsFold,
+    fold_observations,
     reported_share,
 )
 from materialise.statistics import (
@@ -214,6 +216,29 @@ def test_a_table_past_the_exact_sum_bound_is_refused(monkeypatch: pytest.MonkeyP
     rows = [_row(_AID, recipient, 2024, 1.0) for recipient in ("MWI", "KEN")]
     with pytest.raises(FoldTooLargeError):
         fold.add(build_frame(role_keys=("recipient",), rows=rows).table)
+
+
+def test_observations_past_the_exact_sum_bound_cap_their_pairs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("materialise.reported_share._MAX_FOLD_ROWS", 2)
+    rows = pa.table(
+        {
+            "recipient": ["MWI", "KEN"],
+            "provenance": [_DAC2A, _IDS],
+            "unit": ["USDollar", "USDollar"],
+            "measurementMethod": [None, None],
+            "TIME_PERIOD": ["2024", "2024"],
+            "OBS_VALUE": ["1", "2"],
+        }
+    )
+
+    totals = fold_observations(rows, stat_var=_AID, roles=["recipient"])
+
+    assert {pair: held.capped for pair, held in totals.items()} == {
+        (_DAC2A, _AID): True,
+        (_IDS, _AID): True,
+    }
 
 
 def test_a_partial_entry_with_no_prior_year_states_no_share() -> None:

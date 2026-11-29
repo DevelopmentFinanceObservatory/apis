@@ -732,9 +732,7 @@ def test_every_fold_totals_three_values_by_summed_total(
         return _flipped(total) if len(values) >= 3 else total
 
     holders = [
-        module
-        for module in list(sys.modules.values())
-        if getattr(module, "summed_total", None) is rule
+        module for module in list(sys.modules.values()) if vars(module).get("summed_total") is rule
     ]
     for module in holders:
         monkeypatch.setattr(module, "summed_total", moved)

@@ -27,11 +27,11 @@ ENGINE_VERSION = "0.9.1"
 # from every verb's own computation once it resolves to a real unit. The
 # exclusion runs on `aggregate`'s unpinned path (matching what its pinned path
 # already did), then extends to `rank`, `share_of`, `growth`, `join`, and
-# `compare`. At 0.3.0: a running sum that overflows now gives the exact total
+# `compare`. At 0.3.0: a running sum that overflows gives the exact total
 # rounded once, and a total past the float range refuses as
 # `NonFiniteAggregateResultError` (`aggregate`, `rank`),
-# `ShareOfNonFiniteResultError` (`share_of`, `quotient_of`), or a `None` pooled
-# private value.
+# `ShareOfNonFiniteResultError` (`share_of`), `two_sided.NonFiniteCellError`
+# with `reason="overflow"` (`quotient_of`), or a `None` pooled private value.
 REDUCTION_POLICY_VERSION = "0.3.0"
 
 

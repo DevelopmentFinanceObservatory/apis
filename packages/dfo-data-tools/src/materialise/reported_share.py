@@ -76,8 +76,8 @@ _STATUS_COLUMN: Final = "status"
 _NOT_SERIES: Final = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, _METHOD_COLUMN, _STATUS_COLUMN})
 _YEAR: Final = re.compile(r"^\d{4}$")
 _MAX_FOLD_ROWS: Final = 1 << 36
-"""The most rows one table may fold: `_exact_totals` sums 27-bit halves in int64, which stays
-exact below this many rows per group."""
+"""The most table rows one `YearTotalsFold.add` may fold: `_exact_totals` sums 27-bit halves
+in int64, which stays exact below this many rows in a table, so below it in any group."""
 
 
 class FoldTooLargeError(ValueError):
@@ -232,7 +232,8 @@ def fold_observations(
 ) -> dict[Pair, YearTotals]:
     """The year sums of one member's `rows`, unconverted rows under
     `dc_sdmx.results.observation_schema(roles)`, each named by `stat_var`. A series is its
-    role, provenance and unit cells; a row with no observed value counts nowhere."""
+    role, provenance and unit cells; a row with no observed value counts nowhere. Rows past
+    `_MAX_FOLD_ROWS` mark each pair they state `capped`, which states no share."""
     if rows.num_rows == 0:
         return {}
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
@@ -246,7 +247,14 @@ def fold_observations(
     columns[TIME_PERIOD_COLUMN] = rows[_RAW_TIME_PERIOD_COLUMN]
     columns[VALUE_COLUMN] = observed_values(rows[RAW_VALUE_COLUMN])
     fold = YearTotalsFold()
-    fold.add(pa.table(columns))
+    try:
+        fold.add(pa.table(columns))
+    except FoldTooLargeError:
+        # The rows are too many to sum exactly, so each pair they state is `capped`.
+        return {
+            (cast("str | None", provenance), stat_var): YearTotals(capped=True)
+            for provenance in pc.unique(rows[_RAW_PROVENANCE_COLUMN]).to_pylist()
+        }
     return fold.totals
 
 
