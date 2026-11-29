@@ -1288,6 +1288,7 @@ def test_a_card_leads_with_its_latest_reported_figure(series: list[Any], lead: s
             id="two-series-nothing-tells-apart",
         ),
         pytest.param([_reporting(_NGA, "2020", 1e6)], {_NGA: "x" * 300}, id="past-the-bound"),
+        pytest.param([_reporting(_NGA, "2020", 1e28)], {}, id="a-value-with-no-words"),
     ],
 )
 def test_a_figure_the_rules_cannot_word_leaves_the_lead_a_gap(
@@ -1368,9 +1369,13 @@ _PER_PERSON = ComposedUnit(
         ),
         pytest.param(0.00012345, None, "0.000123", id="no-unit-small"),
         pytest.param(0, None, "0", id="zero"),
+        pytest.param(
+            999_400_000_000_000, SimpleUnit(ref="CurrencyUSD"), "US$999 trillion", id="largest"
+        ),
+        pytest.param(1e28, SimpleUnit(ref="CurrencyUSD"), None, id="a-thousand-trillion-or-more"),
     ],
 )
-def test_a_value_reads_in_words(value: float, unit: Unit, words: str) -> None:
+def test_a_value_reads_in_words(value: float, unit: Unit, words: str | None) -> None:
     from description.lead_text import value_words
 
     assert value_words(value, unit, _words()) == words
@@ -1402,7 +1407,7 @@ def test_a_value_per_person_reads_per_person() -> None:
     )
     words = replace(_words(), index=index)
 
-    def per(stat_var: str, label: str) -> str:
+    def per(stat_var: str, label: str) -> str | None:
         unit = ComposedUnit(
             numerator=SimpleUnit(ref="CurrencyUSD"),
             denominator=VariableSide(stat_var=stat_var, label=label),

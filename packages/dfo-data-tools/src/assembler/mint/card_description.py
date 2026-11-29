@@ -119,6 +119,7 @@ def with_card_description(
             resolved_frame=resolved_frame,
             series=series,
             bound_series=bound_series,
+            drawn_periods=minted.drawn_periods,
         )
         if member != "source_card" and bound_series
         else None

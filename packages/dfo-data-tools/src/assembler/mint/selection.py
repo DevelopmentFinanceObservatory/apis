@@ -23,9 +23,14 @@ Each drawn series carries:
   `measurementMethod` and `provenance` cells under the rule a version's record counts by
   (`materialise.statistics.count_statuses`), so a point whose status is unknown makes both
   counts `null`;
-- its latest reported value: the last valued point that is no projection
+- its latest reported value: the last valued point the card draws that is no projection
   (`materialise.method_status.is_projection`), with whether a partial period the version
-  recorded for the row reaches it (`assembler.mint.provenance.drawn_partial_entries`).
+  recorded for the row reaches it (`assembler.mint.provenance.drawn_partial_entries`). The
+  points the card draws are the periods its builder drew for the series
+  (`assembler.mint.dispatch.MintedComponent.drawn_periods`), the same the card shows and its
+  export holds: a stat card's headline and change basis periods of its primary series, an
+  entity-mode bar chart's one shared period. A series the card draws no point of, such as a
+  line chart's series holding no value in its window, has none.
 
 The facts also name the frame's entity-role columns (`assembler.bind.role_columns`), whose
 values name a series as the card's legend does.
@@ -37,7 +42,7 @@ so the frame's `dcid:` prefix comes off a `stat_var` coordinate and a StatVar un
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, UNIT_COLUMN, DeflationBasis
@@ -76,6 +81,7 @@ def selection_facts(
     resolved_frame: ResolvedFrame,
     series: Sequence[ResolvedSeries],
     bound_series: Sequence[BoundSeries],
+    drawn_periods: Mapping[str, Collection[str]],
 ) -> SelectionFacts:
     """Returns the selection facts of a card that draws series.
 
@@ -85,6 +91,9 @@ def selection_facts(
         resolved_frame: the frame the card draws from.
         series: the resolved series, in the order the card draws them.
         bound_series: the same series bound over the card's window, in the same order.
+        drawn_periods: the periods the card draws of each bound series, keyed by its id
+            (`MintedComponent.drawn_periods`). Each series' latest reported value is chosen
+            from these.
 
     Returns:
         The card's window and one `DrawnSeries` per drawn series, in drawing order.
@@ -108,7 +117,11 @@ def selection_facts(
         window=Span(start=str(window["start"]), end=str(window["end"])),
         series=[
             _drawn_series(
-                resolved=resolved, bound=bound, columns=columns, resolved_frame=resolved_frame
+                resolved=resolved,
+                bound=bound,
+                columns=columns,
+                resolved_frame=resolved_frame,
+                drawn=drawn_periods.get(bound.id, ()),
             )
             for resolved, bound in zip(series, bound_series, strict=True)
         ],
@@ -122,6 +135,7 @@ def _drawn_series(
     bound: BoundSeries,
     columns: Sequence[str],
     resolved_frame: ResolvedFrame,
+    drawn: Collection[str],
 ) -> DrawnSeries:
     coordinates = dict(resolved.coordinates)
     valued = [
@@ -144,19 +158,26 @@ def _drawn_series(
         values=len(valued),
         missing=len(bound.points) - len(valued),
         status=_status(rows=resolved.rows, periods=valued),
-        latest=_latest_reported(bound=bound, rows=resolved.rows, resolved_frame=resolved_frame),
+        latest=_latest_reported(
+            bound=bound, drawn=drawn, rows=resolved.rows, resolved_frame=resolved_frame
+        ),
     )
 
 
 def _latest_reported(
-    *, bound: BoundSeries, rows: Sequence[Mapping[str, object]], resolved_frame: ResolvedFrame
+    *,
+    bound: BoundSeries,
+    drawn: Collection[str],
+    rows: Sequence[Mapping[str, object]],
+    resolved_frame: ResolvedFrame,
 ) -> ReportedValue | None:
-    """The last valued point of `bound` whose row is no projection, and whether a partial
-    period the version recorded for the row reaches it. `None` when there is none."""
+    """The last valued point of `bound` at a period of `drawn` whose row is no projection,
+    and whether a partial period the version recorded for the row reaches it. `None` when
+    there is none."""
     rows_by_period = {row[TIME_PERIOD_COLUMN]: row for row in rows}
     for point in sorted(bound.points, key=lambda point: cast("str", point["period"]), reverse=True):
         value = point.get("value")
-        if value is None:
+        if value is None or point["period"] not in drawn:
             continue
         row = rows_by_period[point["period"]]
         if is_projection(

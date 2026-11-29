@@ -51,6 +51,7 @@ def _facts(*, release, frame, intent) -> SelectionFacts:
         resolved_frame=candidate.resolved_frame,
         series=candidate.series,
         bound_series=candidate.bound_series,
+        drawn_periods=candidate.minted.drawn_periods,
     )
 
 
@@ -452,4 +453,5 @@ def test_a_source_card_draws_no_series_and_has_no_facts(release):
             resolved_frame=candidate.resolved_frame,
             series=candidate.series,
             bound_series=candidate.bound_series,
+            drawn_periods=candidate.minted.drawn_periods,
         )

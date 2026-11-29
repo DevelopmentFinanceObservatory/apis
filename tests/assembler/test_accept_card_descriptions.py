@@ -27,8 +27,10 @@ These cases run against the catalogue bundle of the kit checkout `DFO_SPEC_KIT_D
 
 from __future__ import annotations
 
+import csv
 import dataclasses
 import datetime
+import io
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
@@ -42,6 +44,7 @@ from assembler.errors import ResourceExhausted
 from assembler.mint import mint_component
 from assembler.mint.card_description import DescribedRevision, with_card_description
 from assembler.pipeline import get_component, render_component, write_component
+from assembler.pipeline.export_component import export_component_data
 from assembler.ports import FrameRef, ResolvedFrame, RevisionRecord
 from assembler.reply import WriteReply
 from assembler.resolve import resolve_selectors
@@ -2525,3 +2528,119 @@ def test_a_minted_card_leads_with_its_latest_reported_figure(
     )
 
     assert _description(created.resolved_payload)["lead"] == lead
+
+
+def _kenya_ends_in_2021() -> ResolvedFrame:
+    """`_frame` for Ethiopia and Kenya, with no Kenya row in 2022, so 2021 is the last period
+    both hold a value in while Ethiopia also holds 2022."""
+    frame = _frame(recipients=("country/ETH", "country/KEN"))
+    columns = cast("list[str]", frame.frame["columns"])
+    rows = [
+        dict(zip(columns, row, strict=True))
+        for row in cast("list[list[object]]", frame.frame["rows"])
+    ]
+    return _described(
+        build_resolved_frame(
+            frame_ref=frame.frame_ref,
+            role_keys=("recipient",),
+            rows=[
+                {column: cell for column, cell in row.items() if column != "status"}
+                for row in rows
+                if (row["recipient"], row["time_period"]) != ("country/KEN", "2022")
+            ],
+            labels=frame.labels,
+        )
+    )
+
+
+def _shown_values(payload: Mapping[str, object]) -> list[tuple[str, float]]:
+    """The `(period, value)` of each figure a stat card or bar chart shows."""
+    component = cast("dict[str, Any]", payload["component"])
+    if component["type"] == "stat_card":
+        return [(component["period"], component["value"])]
+    return [
+        (point["period"], point["value"])
+        for series in component["series"]
+        for point in series["points"]
+        if "value" in point
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fields", "shown", "lead", "exported"),
+    [
+        pytest.param(
+            {
+                "type": "stat_card",
+                "change": {"basis": ["2020", "2021"], "derivation": "percent_change"},
+            },
+            [("2021", 110.0)],
+            "Malaria grant disbursements for Ethiopia stood at US$110 in 2021.",
+            [("country/ETH", "2021", "110.0"), ("country/ETH", "2020", "100.0")],
+            id="a-key-number-pinned-to-2021",
+        ),
+        pytest.param(
+            {
+                "type": "bar_chart",
+                "select": {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": ["country/ETH", "country/KEN"],
+                },
+            },
+            [("2021", 110.0), ("2021", 210.0)],
+            "In 2021, Kenya had the highest malaria grant disbursements, at US$210, and Ethiopia"
+            " the lowest, at US$110.",
+            [("country/ETH", "2021", "110.0"), ("country/KEN", "2021", "210.0")],
+            id="a-comparison-at-the-common-2021",
+        ),
+        pytest.param(
+            {
+                "type": "line_chart",
+                "select": {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": ["country/ETH", "country/KEN"],
+                },
+                "window": {"start": "2022", "end": "2022"},
+            },
+            [("2022", 120.0)],
+            "Malaria grant disbursements for Ethiopia stood at US$120 in 2022; 1 of 2 series"
+            " reports 2022.",
+            [("country/ETH", "2022", "120.0")],
+            id="a-series-missing-at-the-drawn-period",
+        ),
+    ],
+)
+def test_a_cards_headline_lead_and_export_state_the_same_figures(
+    frame_store, revision_store, release_registry, fields, shown, lead, exported
+):
+    """The lead is chosen from the points the card draws, which its export holds, so a card
+    that draws 2021 while Ethiopia reports 2022 leads with 2021, and a series the card shows
+    without a value at the period it draws, Kenya in a 2022 window, counts among the series
+    that could report."""
+    frame = _kenya_ends_in_2021()
+    frame_store.put(resolved_frame=frame)
+
+    created = _write(
+        _intent(frame, fields["type"]) | fields,
+        vocabulary=_vocabulary(measure="Malaria grant disbursements"),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+    rows = csv.DictReader(
+        io.StringIO(
+            export_component_data(
+                component_id=created.component_id,
+                revision=created.revision,
+                format="csv",
+                bundle=False,
+                revision_store=revision_store,
+                frame_store=frame_store,
+                site_url="https://site.example",
+            ).data.decode("utf-8")
+        )
+    )
+
+    assert _shown_values(created.resolved_payload) == shown
+    assert _description(created.resolved_payload)["lead"] == lead
+    assert [(row["recipient"], row["time_period"], row["value"]) for row in rows] == exported

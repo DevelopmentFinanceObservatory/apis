@@ -42,7 +42,9 @@ class MintedComponent:
     carries none (`assembler.mint.card_description`). `source_ids` maps the frame's source ref
     behind each `provenance.sources` entry, `None` for rows naming none, to the entry's id.
     `drawn` is the frame rows the card draws (`provenance.drawn_rows`), `None` for a card that
-    binds no series and so draws the whole frame."""
+    binds no series and so draws the whole frame. `drawn_periods` is the periods behind those
+    rows, keyed by bound series id (`_drawn_periods`), which the description's lead is chosen
+    from (`assembler.mint.selection.selection_facts`)."""
 
     component: Mapping[str, object]
     provenance: Mapping[str, object]
@@ -50,6 +52,7 @@ class MintedComponent:
     description: Mapping[str, object] | None = None
     source_ids: Mapping[str | None, str] = field(default_factory=dict)
     drawn: Sequence[Mapping[str, object]] | None = None
+    drawn_periods: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
 
 def mint_component(
@@ -143,15 +146,13 @@ def mint_component(
         registry=component_registry(release),
     )
 
-    drawn = drawn_rows(
-        series=series,
-        periods=_drawn_periods(
-            member=member,
-            component=component,
-            bound_series=bound_series,
-            observed_periods=observed_periods,
-        ),
+    drawn_periods = _drawn_periods(
+        member=member,
+        component=component,
+        bound_series=bound_series,
+        observed_periods=observed_periods,
     )
+    drawn = drawn_rows(series=series, periods=drawn_periods)
     provenance = _build_provenance(
         resolved_frame=resolved_frame,
         sources=sources,
@@ -165,6 +166,7 @@ def mint_component(
         observed_periods=observed_periods,
         source_ids=source_id_by_raw_ref,
         drawn=drawn,
+        drawn_periods=drawn_periods,
     )
 
 

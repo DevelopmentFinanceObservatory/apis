@@ -29,15 +29,16 @@ rules the kit's descriptions README states for `lead`:
 The lead is `None` without a gap when the card has no measure or no drawn series reports a
 value. It is `None` with a gap at `lead` when the frame holds a figure the rules cannot
 word: the series reporting P hold different units, a series the sentence names has a
-coordinate or facet no label names, the two named series still share a name, or the
-sentence passes `LEAD_MAX_LENGTH`.
+coordinate or facet no label names, the two named series still share a name, a value it
+states has no words (`value_words`), or the sentence passes `LEAD_MAX_LENGTH`.
 
 `value_words` writes a value with its unit. From a million it is scaled to million, billion
 or trillion by its size, to three significant digits ("US$127 million (constant 2023
 prices)", "€2.35 billion"); below, it is written in full with thousands separators, and one
 with decimals is rounded to three significant digits and at most to whole units ("1,523
 Kenyan shillings", "4.2%", "32.1 per 1,000 people", "US$2,100 per person"). Halves round up.
-Both are pure.
+A value that rounds to a thousand trillion or more has no words, since its figure in
+trillions would pass three significant digits. Both are pure.
 """
 
 from __future__ import annotations
@@ -144,29 +145,32 @@ def _worded(
         else ""
     )
     if k > 1 and len({_latest(series).value for series in at_period}) == 1:
+        value = _value_of(at_period[0], vocabulary)
+        if value is None:
+            return None
         out_of = f", out of {total}" if k < total else ""
         return (
-            f"In {when}, {mid_sentence(subject)} stood at {_value_of(at_period[0], vocabulary)} "
+            f"In {when}, {mid_sentence(subject)} stood at {value} "
             f"for each of the {k} series reporting it{out_of}."
         )
     names = _names(at_period, selection, words)
     if k == 1:
         name = names(at_period[0])
-        if name is None:
+        value = _value_of(at_period[0], vocabulary)
+        if name is None or value is None:
             return None
         named = f" for {name}" if name else ""
-        value = _value_of(at_period[0], vocabulary)
         return f"{_capitalised(subject)}{named} stood at {value} in {when}{count}."
     ranked = sorted(at_period, key=lambda series: names(series) or "")
     highest = max(ranked, key=lambda series: _latest(series).value)
     lowest = min(ranked, key=lambda series: _latest(series).value)
     high, low = names(highest), names(lowest)
-    if not high or not low or high == low:
+    high_value, low_value = _value_of(highest, vocabulary), _value_of(lowest, vocabulary)
+    if not high or not low or high == low or high_value is None or low_value is None:
         return None
     return (
         f"In {when}, {high} had the highest {mid_sentence(subject)}, at "
-        f"{_value_of(highest, vocabulary)}, and {low} the lowest, at "
-        f"{_value_of(lowest, vocabulary)}{count}."
+        f"{high_value}, and {low} the lowest, at {low_value}{count}."
     )
 
 
@@ -296,21 +300,24 @@ def _partial_label(period: str) -> str:
 # Values
 
 
-def value_words(value: float, unit: Unit, vocabulary: Vocabulary) -> str:
+def value_words(value: float, unit: Unit, vocabulary: Vocabulary) -> str | None:
     """`value` in words with `unit` (`_number`), with a currency's symbol (`CURRENCY_SYMBOLS`)
     ahead of it or its noun after it, a percentage as "4.2%", a rate's base after it, any other
     unit's label after it, and a price basis the unit states in brackets at the end. A
     composed unit reads "<numerator value> per <denominator> (<basis>)", the denominator
     "person" when the code index lists its variable as a count of people (`_counts_people`)
-    and its label otherwise. A unit no word names leaves the number alone."""
+    and its label otherwise. A unit no word names leaves the number alone. `None` for a value
+    that has no words (`_number`)."""
+    if _number(value) is None:
+        return None
     if isinstance(unit, ComposedUnit):
         denominator = _denominator_words(unit.denominator, vocabulary)
         if not isinstance(unit.numerator, SimpleUnit) or denominator is None:
-            return _number(value)
+            return _words(value)
         per = f"{_unit_value(value, unit.numerator, vocabulary)} per {denominator}"
         return _with_basis(per, unit.numerator)
     if unit is None:
-        return _number(value)
+        return _words(value)
     return _with_basis(_unit_value(value, unit, vocabulary), unit)
 
 
@@ -328,17 +335,17 @@ def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
     currency = _held(unit.currency) or (classed.currency if classed is not None else None)
     if currency is not None:
         if (symbol := CURRENCY_SYMBOLS.get(currency)) is not None:
-            number = _number(abs(value))
+            number = _words(abs(value))
             sign = "-" if value < 0 and number != "0" else ""
             return f"{sign}{symbol}{number}"
         noun = CURRENCY_NOUNS.get(currency) or unit_label(unit, vocabulary) or currency
-        return f"{_number(value)} {noun}"
+        return f"{_words(value)} {noun}"
     if classed is not None and classed.kind == "percent":
         return f"{_in_full(value)}%"
     if ref is not None and isinstance(rate := parse_unit(ref), Rate):
-        return f"{_number(value)} {rate_phrase(rate)}"
+        return f"{_words(value)} {rate_phrase(rate)}"
     label = unit_label(unit, vocabulary)
-    return f"{_number(value)} {mid_sentence(label)}" if label is not None else _number(value)
+    return f"{_words(value)} {mid_sentence(label)}" if label is not None else _words(value)
 
 
 def _registry_basis(unit: SimpleUnit) -> str | None:
@@ -353,16 +360,31 @@ def _registry_basis(unit: SimpleUnit) -> str | None:
     return f"{classed.prices}{year} prices"
 
 
-def _number(value: float) -> str:
+def _number(value: float) -> str | None:
     """`value` in words. From a million, rounded to `SIGNIFICANT_DIGITS` and scaled by the
     largest magnitude word it reaches after rounding: 126,500,000 reads "127 million",
     999,999.7 "1 million". Below, in full with thousands separators (`_in_full`): 999,960
-    reads "999,960"."""
-    if abs(_quantized(value, 0)) < _SCALES[-1][0]:
+    reads "999,960". `None` from a thousand trillion after rounding, whose figure in trillions
+    would pass `SIGNIFICANT_DIGITS` digits.
+
+    Only the scaled figure is quantised to its places, and the value itself only below a
+    million, so no finite value passes the precision of the decimal context."""
+    million = _SCALES[-1][0]
+    if abs(value) < million and abs(_quantized(value, 0)) < million:
         return _in_full(value)
     rounded = _rounded(value)
     size, word = next((size, word) for size, word in _SCALES if abs(rounded) >= size)
-    return f"{_digits(rounded / size)} {word}"
+    scaled = rounded / size
+    if abs(scaled) >= 10**SIGNIFICANT_DIGITS:
+        return None
+    return f"{_digits(scaled)} {word}"
+
+
+def _words(value: float) -> str:
+    """`_number` of a value `value_words` has checked has words."""
+    number = _number(value)
+    assert number is not None, "value_words writes only a value with words"
+    return number
 
 
 def _in_full(value: float) -> str:
@@ -424,7 +446,7 @@ def _counts_people(stat_var: str, vocabulary: Vocabulary) -> bool:
     )
 
 
-def _value_of(series: DrawnSeries, vocabulary: Vocabulary) -> str:
+def _value_of(series: DrawnSeries, vocabulary: Vocabulary) -> str | None:
     return value_words(_latest(series).value, series.unit, vocabulary)
 
 
