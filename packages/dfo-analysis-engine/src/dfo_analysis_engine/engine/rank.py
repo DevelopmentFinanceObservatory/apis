@@ -77,9 +77,9 @@ entity's coverage still describe the periods each entity holds.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
-from typing import cast
+from collections.abc import Iterable, Iterator, Sequence, Set
+from dataclasses import dataclass, field, replace
+from typing import Any, cast, overload
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel
@@ -190,13 +190,106 @@ class EntityRank:
     period_count: int = 0
 
 
+@dataclass(frozen=True, kw_only=True, eq=False)
+class Ranking(Sequence[EntityRank]):
+    """Every ranked cell, an entity or an (entity, period) pair, in ranked order: by
+    period, then partition, then rank (`_ranked_cells`), so the cells of one period, and
+    of one partition within it, are one run. The cells are Arrow columns of one entry
+    per cell: `entities` indexes the facts of each entity below, `values` holds the
+    measured value, `ranks` the rank number and `periods` the `time_period` the cell's
+    output row carries. `entity_keys`, `row_counts`, `coverage` and `period_counts` are
+    each entity's `entity_key`, `row_count`, `coverage_fraction` and `period_count`.
+
+    It reads as the sequence of the cells' `EntityRank`s, and builds one only for each
+    cell it is asked for (`at`), so a caller that reads the head of a ranking builds no
+    `EntityRank` for the rest. Two rankings are equal when their `EntityRank`s are."""
+
+    entities: pa.Array
+    values: pa.Array
+    ranks: pa.Array
+    periods: pa.Array
+    entity_keys: Sequence[tuple[tuple[str, str], ...]]
+    row_counts: Sequence[int]
+    coverage: Sequence[float]
+    period_counts: Sequence[int]
+
+    def __len__(self) -> int:
+        return len(self.ranks)
+
+    @overload
+    def __getitem__(self, index: int) -> EntityRank: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[EntityRank, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> EntityRank | tuple[EntityRank, ...]:
+        positions = range(len(self))[index]
+        if isinstance(positions, range):
+            return self.at(positions)
+        return self.at((positions,))[0]
+
+    def __iter__(self) -> Iterator[EntityRank]:
+        return iter(self.at(range(len(self))))
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Sequence):
+            return NotImplemented
+        return tuple(self) == tuple(other)
+
+    def at(self, positions: Iterable[int]) -> tuple[EntityRank, ...]:
+        """The `EntityRank` of the cell at each of `positions`, in the order given."""
+        indices = pa.array(positions, type=pa.int64())
+
+        def cells(column: pa.Array) -> list[Any]:
+            return column.take(indices).to_pylist()
+
+        return tuple(
+            EntityRank(
+                entity_key=self.entity_keys[entity],
+                value=value,
+                rank=rank,
+                row_count=self.row_counts[entity],
+                coverage_fraction=self.coverage[entity],
+                time_period=period,
+                period_count=self.period_counts[entity],
+            )
+            for entity, value, rank, period in zip(
+                cells(self.entities),
+                cells(self.values),
+                cells(self.ranks),
+                cells(self.periods),
+                strict=True,
+            )
+        )
+
+    def within(self, limit: int | None) -> Ranking:
+        """The cells whose rank number is at most `limit`, in ranked order; every cell
+        when `limit` is `None`."""
+        if limit is None:
+            return self
+        kept = array_kernel("less_equal", self.ranks, pa.scalar(limit, type=pa.int64()))
+        return replace(
+            self,
+            entities=self.entities.filter(kept),
+            values=self.values.filter(kept),
+            ranks=self.ranks.filter(kept),
+            periods=self.periods.filter(kept),
+        )
+
+    def entity_order(self) -> list[int]:
+        """The entities the cells name, each once, in the order of its first cell."""
+        encoded = array_kernel("dictionary_encode", self.entities)
+        assert isinstance(encoded, pa.DictionaryArray)
+        return cast("list[int]", encoded.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+
+
 @dataclass(frozen=True, kw_only=True)
 class RankResult:
     """Everything `dfo_analysis_engine.calls.call_verb` needs to mint identity, write the store,
     and render the digest.
 
-    `entity_ranks` is the whole ranking; `kept_ranks` is the part of it
-    the output frame holds, every entity within `limit`. `ordinal` is
+    `entity_ranks` is the whole ranking (`Ranking`); `kept_ranks` is the
+    part of it the output frame holds, every entity within `limit`. `ordinal` is
     whether the output frame's `value` is the rank position.
     `window_period_count` is how many periods the window holds before
     unit-less rows are left out, the periods each entity's coverage is
@@ -215,7 +308,7 @@ class RankResult:
     expected_cell_count: int
     present_cell_count: int
     overall_coverage_fraction: float
-    entity_ranks: tuple[EntityRank, ...]
+    entity_ranks: Ranking
     per_period: bool = False
     limit: int | None = None
     exclusions: Exclusions = field(default_factory=Exclusions)
@@ -224,9 +317,9 @@ class RankResult:
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
 
     @property
-    def kept_ranks(self) -> tuple[EntityRank, ...]:
+    def kept_ranks(self) -> Ranking:
         """The `entity_ranks` the output frame holds."""
-        return _within_limit(self.entity_ranks, self.limit)
+        return self.entity_ranks.within(self.limit)
 
     @property
     def ordinal(self) -> bool:
@@ -240,12 +333,6 @@ def _writes_positions(*, per_period: bool, limit: int | None) -> bool:
     return per_period and limit is None
 
 
-def _within_limit(entity_ranks: Sequence[EntityRank], limit: int | None) -> tuple[EntityRank, ...]:
-    """Every entry of `entity_ranks` whose rank number is at most `limit`,
-    in ranked order; all of them when `limit` is `None`."""
-    return tuple(er for er in entity_ranks if limit is None or er.rank <= limit)
-
-
 def _beyond_limit_exclusion(
     exclusions: Exclusions,
     *,
@@ -255,35 +342,36 @@ def _beyond_limit_exclusion(
     entity_keys: Sequence[tuple[str, ...]],
     rank_by: Sequence[str],
     partition_by: Sequence[str],
-    kept: Sequence[EntityRank],
+    kept_entities: Set[int],
+    kept_cells: Set[tuple[int, str]],
     per_period: bool,
 ) -> Exclusions:
     """`exclusions`, plus the `beyond_limit` record for the input rows that
-    fed a ranked cell `kept` leaves out. A cell is an entity, or an
+    fed a ranked cell the kept ranks leave out. A cell is an entity, or an
     (entity, period) pair under `per_period`, so an entity kept in one
     period still loses its rows in the periods where it ranked beyond the
     limit, while the frame still holds it. The record names, on each
-    `rank_by` column, only the entities `kept` leaves out whole, in every
+    `rank_by` column, only the entities left out whole, in every
     partition, and on each `partition_by` column the partitions that lost a
     cell. `entities` partitions the ranked rows, `members` holds them in
     group order, and `entity_keys[g]` is group `g`'s key, its
-    `partition_by` values then its `rank_by` values.
+    `partition_by` values then its `rank_by` values. `kept_entities` are the
+    groups a kept rank names, and `kept_cells` each kept rank's group and
+    `time_period` under `per_period`.
 
     The count comes from the grouping and copies no row: an entity left
     out whole counts its group's size, and only a kept entity's period
     codes are read, to count the cells it lost under `per_period`."""
-    kept_entities = {tuple(value for _, value in er.entity_key) for er in kept}
-    kept_cells = {(tuple(value for _, value in er.entity_key), er.time_period) for er in kept}
     width = len(partition_by)
     row_count = 0
     cut_partitions: set[tuple[str, ...]] = set()
     for group, key in enumerate(entity_keys):
         start, end = entities.offsets[group], entities.offsets[group + 1]
-        if key not in kept_entities:
+        if group not in kept_entities:
             cut = end - start
         elif per_period:
             cut = sum(
-                (key, members.periods[code]) not in kept_cells
+                (group, members.periods[code]) not in kept_cells
                 for code in members.period_codes[start:end]
             )
         else:
@@ -292,7 +380,7 @@ def _beyond_limit_exclusion(
         if cut:
             cut_partitions.add(key[:width])
 
-    kept_members = {key[width:] for key in kept_entities}
+    kept_members = {entity_keys[group][width:] for group in kept_entities}
 
     def left_out(position: int) -> Iterator[str]:
         return (key[width + position] for key in entity_keys if key[width:] not in kept_members)
@@ -347,75 +435,88 @@ def _window_mask(table: pa.Table, *, start_year: int, end_year: int) -> pa.Array
     )
 
 
-def _competition_rank(
-    values: dict[tuple[str, ...], float], *, ascending: bool
-) -> list[tuple[tuple[str, ...], float, int]]:
-    """`values` (a mapping from entity key to the value it's ranked by),
-    ordered by competition rank ("1224"): the primary order is each key's
-    own value (`ascending` picks the direction), the *order* two tied
-    entities are listed in is `_tie_break_key`'s frame-grammar total
-    ordering, and the rank *number* never breaks a tie -- see the module
-    docstring's own tie policy.
-
-    Returns `(key, value, rank)` triples in ranked order; `value` is
-    normalised (`+ 0.0`) to collapse a signed zero, the same engine-boundary
-    invariant `run_rank` states for the collapsing path this factors out of.
-    Shared by that path and `_rank_per_period` below, one period's own
-    `values` at a time, so both run the identical sort and rank-assignment
-    logic.
-    """
-    ordered_keys = sorted(
-        values,
-        key=lambda key: (
-            values[key] if ascending else -values[key],
-            _tie_break_key(key),
-        ),
+def _positions(count: int) -> pa.Array:
+    """`0` to `count - 1`, as an `int64` array."""
+    ones = pa.repeat(pa.scalar(1, type=pa.int64()), count)
+    return array_kernel(
+        "subtract", array_kernel("cumulative_sum", ones), pa.scalar(1, type=pa.int64())
     )
-    ranked: list[tuple[tuple[str, ...], float, int]] = []
-    current_rank = 1
-    previous_value: float | None = None
-    for position, key in enumerate(ordered_keys, start=1):
-        value = values[key] + 0.0
-        if previous_value is not None and value != previous_value:
-            current_rank = position
-        ranked.append((key, value, current_rank))
-        previous_value = value
-    return ranked
 
 
-def _partitioned_rank(
-    values: dict[tuple[str, ...], float], *, width: int, ascending: bool
-) -> list[tuple[tuple[str, ...], float, int]]:
-    """`_competition_rank` run apart on each partition of `values`, the keys
-    sharing their first `width` values, partitions in `_tie_break_key` order
-    of those values. A `width` of 0 is one partition. One sort orders every
-    key by partition, then as `_competition_rank` does, and one scan numbers
-    the ranks, starting again at each partition, so no partition holds a
-    mapping of its own."""
-    if not width:
-        return _competition_rank(values, ascending=ascending)
-    ordered_keys = sorted(
-        values,
-        key=lambda key: (
-            _tie_break_key(key[:width]),
-            values[key] if ascending else -values[key],
-            _tie_break_key(key),
-        ),
+def _changed(column: pa.Array) -> pa.Array:
+    """Whether each entry of `column` differs from the one before it, the first entry
+    true."""
+    if not len(column):
+        return pa.array([], type=pa.bool_())
+    later = array_kernel("not_equal", column.slice(1), column.slice(0, len(column) - 1))
+    return pa.concat_arrays([pa.array([True]), later])
+
+
+def _latest_start(starts: pa.Array) -> pa.Array:
+    """For each entry, the position of the latest entry at or before it that `starts`
+    marks."""
+    marked = array_kernel("if_else", starts, _positions(len(starts)), pa.scalar(0, type=pa.int64()))
+    return array_kernel("cumulative_max", marked)
+
+
+def _ranked_cells(
+    *,
+    cell_entities: pa.Array,
+    cell_codes: pa.Array,
+    cell_values: pa.Array,
+    entity_keys: Sequence[tuple[str, ...]],
+    width: int,
+    ascending: bool,
+) -> tuple[pa.Array, pa.Array, pa.Array, pa.Array]:
+    """Each cell's entity, period code, value and rank number, in ranked order.
+
+    Cell `c` is entity `cell_entities[c]` in the period coded `cell_codes[c]`, of value
+    `cell_values[c]`. One ranking holds the cells sharing a period code and the first
+    `width` values of their entity's key (its partition), partitions in
+    `_tie_break_key` order of those values. Within one, cells are ordered by value
+    (`ascending` picks the direction), a tie by its entities' `_tie_break_key`, the
+    frame grammar's total ordering, and numbered by competition rank ("1224"): the
+    rank *number* never breaks a tie (see the module docstring's tie policy).
+
+    Each entity's tie-break key and its partition's are read once, as a rank among the
+    entities' (`_dense_ranks`), so one stable Arrow sort orders every cell. A cell's
+    rank number is one more than the offset into its ranking of the first cell holding
+    its value."""
+    tie_ranks = _dense_ranks([_tie_break_key(key) for key in entity_keys])
+    partition_ranks = (
+        _dense_ranks([_tie_break_key(key[:width]) for key in entity_keys])
+        if width
+        else [0] * len(entity_keys)
     )
-    ranked: list[tuple[tuple[str, ...], float, int]] = []
-    partition: tuple[str, ...] | None = None
-    position = current_rank = 0
-    previous_value: float | None = None
-    for key in ordered_keys:
-        value = values[key] + 0.0
-        if key[:width] != partition:
-            partition, position, previous_value = key[:width], 0, None
-        position += 1
-        if previous_value is None or value != previous_value:
-            current_rank = position
-        ranked.append((key, value, current_rank))
-        previous_value = value
-    return ranked
+    partitions = pa.array(partition_ranks, type=pa.int64()).take(cell_entities)
+    ordered_by = (
+        cell_values
+        if ascending
+        else array_kernel("add", array_kernel("negate", cell_values), pa.scalar(0.0))
+    )
+    order = array_kernel(
+        "sort_indices",
+        pa.table(
+            {
+                "period": cell_codes,
+                "partition": partitions,
+                "value": ordered_by,
+                "tie": pa.array(tie_ranks, type=pa.int64()).take(cell_entities),
+                "entity": cell_entities,
+            }
+        ),
+        sort_keys=[
+            (column, "ascending") for column in ("period", "partition", "value", "tie", "entity")
+        ],
+    )
+    codes, values = cell_codes.take(order), cell_values.take(order)
+    rankings = array_kernel("or", _changed(codes), _changed(partitions.take(order)))
+    first = _latest_start(rankings)
+    tied_from = _latest_start(array_kernel("or", rankings, _changed(values)))
+    ranks = array_kernel(
+        "add", array_kernel("subtract", tied_from, first), pa.scalar(1, type=pa.int64())
+    )
+    return cell_entities.take(order), codes, values, ranks
 
 
 def _reduced_cell_value(
@@ -459,6 +560,46 @@ def _dense_ranks(keys: Sequence[tuple[object, ...]]) -> list[int]:
     return ranks
 
 
+def _ranking(
+    *,
+    cell_entities: pa.Array,
+    cell_codes: pa.Array,
+    cell_values: pa.Array,
+    periods: Sequence[str],
+    members: GroupMembers,
+    entity_keys: Sequence[tuple[str, ...]],
+    entity_coverage: dict[tuple[str, ...], float],
+    entity_present_periods: dict[tuple[str, ...], tuple[str, ...]],
+    key_names: Sequence[str],
+    width: int,
+    ascending: bool,
+) -> Ranking:
+    """The `Ranking` of the cells `_ranked_cells` ranks, each cell's `time_period` the
+    entry of `periods` its period code names, and each entity's facts read off
+    `members`, `entity_coverage` and `entity_present_periods`."""
+    entities, codes, values, ranks = _ranked_cells(
+        cell_entities=cell_entities,
+        cell_codes=cell_codes,
+        cell_values=cell_values,
+        entity_keys=entity_keys,
+        width=width,
+        ascending=ascending,
+    )
+    offsets = members.offsets
+    return Ranking(
+        entities=entities,
+        values=values,
+        ranks=ranks,
+        periods=pa.array(periods, type=pa.string()).take(codes),
+        entity_keys=tuple(tuple(zip(key_names, key, strict=True)) for key in entity_keys),
+        row_counts=tuple(
+            offsets[entity + 1] - offsets[entity] for entity in range(len(entity_keys))
+        ),
+        coverage=tuple(entity_coverage[key] for key in entity_keys),
+        period_counts=tuple(len(entity_present_periods[key]) for key in entity_keys),
+    )
+
+
 def _rank_per_period(
     *,
     frame: Frame,
@@ -471,7 +612,7 @@ def _rank_per_period(
     width: int,
     aggregation: str | None,
     ascending: bool,
-) -> list[EntityRank]:
+) -> Ranking:
     """Rank every period apart, rather than collapsing the window into one
     ranking -- see the module docstring's "What the two modes are" and
     `run_rank`'s own per-period paragraph. The grouping key becomes
@@ -479,7 +620,7 @@ def _rank_per_period(
     `aggregation` (needed only when a cell carries more than one row --
     with none, `_reduced_cell_value` raises `RankAmbiguousEntityError`
     exactly as the collapsing path does), and competition ranking runs
-    independently per period, as `_partitioned_rank` ranks, so a tie inside
+    independently per period (`_ranked_cells`), so a tie inside
     one period cannot affect another's. Row counts, `entity_coverage` and
     `entity_present_periods` stay entity-wide -- unaffected by this per-period grouping, since
     coverage is still measured against the whole window, not one period at
@@ -487,23 +628,23 @@ def _rank_per_period(
     `entity_keys[g]`, the values of `key_names`, the first `width` of them a partition's.
 
     The cells are found by one stable Arrow sort of the member rows on
-    (period, entity), and ranked by a second on (period, partition, value,
-    entity), each entity's `_tie_break_key` and its partition's read once as
-    a rank among the entities', so the order is `_partitioned_rank`'s.
+    (period, entity), and stay Arrow columns: only a cell of more than one row,
+    or one row `aggregation` refuses, is read in Python, to reduce it.
 
-    Returns one `EntityRank` per (entity, period), whose `time_period` is
-    the period it was ranked in.
+    Returns one cell per (entity, period), whose `time_period` is the period it
+    was ranked in.
     """
     offsets = members.offsets
-    entity_of_row = [
-        entity
-        for entity in range(len(entity_keys))
-        for _ in range(offsets[entity + 1] - offsets[entity])
-    ]
+    entity_of_row = array_kernel(
+        "run_end_decode",
+        pa.RunEndEncodedArray.from_arrays(
+            pa.array(offsets[1:], type=pa.int64()), _positions(len(entity_keys))
+        ),
+    )
     rows = pa.table(
         {
             "period": pa.array(members.period_codes, pa.int64()),
-            "entity": pa.array(entity_of_row, pa.int64()),
+            "entity": entity_of_row,
             "value": pa.array(members.values, pa.float64()),
         }
     )
@@ -517,6 +658,7 @@ def _rank_per_period(
     )
     periods_sorted = rows.column("period").combine_chunks()
     entities_sorted = rows.column("entity").combine_chunks()
+    values_sorted = rows.column("value").combine_chunks()
     cells = array_kernel(
         "run_end_encode",
         array_kernel(
@@ -528,93 +670,63 @@ def _rank_per_period(
         ),
     )
     assert isinstance(cells, pa.RunEndEncodedArray)
-    ends = cast("list[int]", cells.run_ends.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
-    starts = [0, *ends[:-1]] if ends else []
-    first_rows = pa.array(starts, pa.int64())
-    cell_entities = cast("list[int]", array_kernel("take", entities_sorted, first_rows).to_pylist())
-    cell_codes = cast("list[int]", array_kernel("take", periods_sorted, first_rows).to_pylist())
-    values = cast("list[float]", rows.column("value").to_pylist())
+    ends = cells.run_ends.cast(pa.int64())
+    starts = pa.concat_arrays([pa.array([0], type=pa.int64()), ends.slice(0, len(ends) - 1)])
+    cell_entities = entities_sorted.take(starts)
+    cell_codes = periods_sorted.take(starts)
+    first_values = values_sorted.take(starts)
 
     # Each cell's value, in period then entity order: the order
     # `_reduced_cell_value` meets them. One finite row reduces to itself, as
-    # `_reduce` reduces it; a row reduced by `aggregation` that is not finite
-    # goes through `_reduced_cell_value`, which refuses it.
-    available = available_entity_columns(frame)
-    cell_values = [values[start] + 0.0 for start in starts]
-    for cell, (start, end) in enumerate(zip(starts, ends, strict=True)):
-        if end - start == 1 and (aggregation is None or math.isfinite(values[start])):
-            continue
-        entity = cell_entities[cell]
-        cell_values[cell] = (
+    # `_reduce` reduces it, and a signed zero is normalised; a cell of more rows, or
+    # a row reduced by `aggregation` that is not finite, goes through
+    # `_reduced_cell_value`, which reduces or refuses it.
+    cell_values = array_kernel("add", first_values, pa.scalar(0.0))
+    reduced = array_kernel(
+        "greater", array_kernel("subtract", ends, starts), pa.scalar(1, type=pa.int64())
+    )
+    if aggregation is not None:
+        reduced = array_kernel(
+            "or", reduced, array_kernel("invert", array_kernel("is_finite", first_values))
+        )
+    reduced_cells = _positions(len(starts)).filter(reduced)
+    if len(reduced_cells):
+        available = available_entity_columns(frame)
+        values = cast("list[float]", values_sorted.to_pylist())
+
+        def column(of: pa.Array) -> list[int]:
+            return cast("list[int]", of.take(reduced_cells).to_pylist())
+
+        replacements = [
             _reduced_cell_value(
-                members=(values[start:end], [cell_codes[cell]] * (end - start)),
+                members=(values[start:end], [code] * (end - start)),
                 entity_key_map=dict(zip(key_names, entity_keys[entity], strict=True)),
                 rank_by=rank_by,
                 available=available,
                 aggregation=aggregation,
             )
             + 0.0
-        )
-
-    tie_ranks = _dense_ranks([_tie_break_key(key) for key in entity_keys])
-    partition_ranks = (
-        _dense_ranks([_tie_break_key(key[:width]) for key in entity_keys])
-        if width
-        else [0] * len(entity_keys)
-    )
-    ranked = cast(
-        "list[int]",
-        array_kernel(
-            "sort_indices",
-            pa.table(
-                {
-                    "period": pa.array(cell_codes, pa.int64()),
-                    "partition": pa.array(
-                        [partition_ranks[entity] for entity in cell_entities], pa.int64()
-                    ),
-                    "value": pa.array(
-                        cell_values if ascending else [-value + 0.0 for value in cell_values],
-                        pa.float64(),
-                    ),
-                    "tie": pa.array([tie_ranks[entity] for entity in cell_entities], pa.int64()),
-                    "entity": pa.array(cell_entities, pa.int64()),
-                }
-            ),
-            sort_keys=[
-                (column, "ascending")
-                for column in ("period", "partition", "value", "tie", "entity")
-            ],
-        ).to_pylist(),
-    )
-
-    entity_pairs = [tuple(zip(key_names, key, strict=True)) for key in entity_keys]
-    row_counts = [offsets[entity + 1] - offsets[entity] for entity in range(len(entity_keys))]
-    coverage = [entity_coverage[key] for key in entity_keys]
-    period_counts = [len(entity_present_periods[key]) for key in entity_keys]
-    entity_ranks: list[EntityRank] = []
-    group: tuple[int, int] | None = None
-    position = current_rank = 0
-    previous_value: float | None = None
-    for cell in ranked:
-        entity, code, value = cell_entities[cell], cell_codes[cell], cell_values[cell]
-        if (code, partition_ranks[entity]) != group:
-            group, position, previous_value = (code, partition_ranks[entity]), 0, None
-        position += 1
-        if previous_value is None or value != previous_value:
-            current_rank = position
-        previous_value = value
-        entity_ranks.append(
-            EntityRank(
-                entity_key=entity_pairs[entity],
-                value=value,
-                rank=current_rank,
-                row_count=row_counts[entity],
-                coverage_fraction=coverage[entity],
-                time_period=members.periods[code],
-                period_count=period_counts[entity],
+            for start, end, entity, code in zip(
+                column(starts), column(ends), column(cell_entities), column(cell_codes), strict=True
             )
+        ]
+        cell_values = array_kernel(
+            "replace_with_mask", cell_values, reduced, pa.array(replacements, type=pa.float64())
         )
-    return entity_ranks
+
+    return _ranking(
+        cell_entities=cell_entities,
+        cell_codes=cell_codes,
+        cell_values=cell_values,
+        periods=members.periods,
+        members=members,
+        entity_keys=entity_keys,
+        entity_coverage=entity_coverage,
+        entity_present_periods=entity_present_periods,
+        key_names=key_names,
+        width=width,
+        ascending=ascending,
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -870,9 +982,9 @@ def reduce_rank(
     entity_coverage = window.entity_coverage
     entity_present_periods = window.entity_present_periods
 
-    entity_ranks: list[EntityRank]
+    ranking: Ranking
     if per_period:
-        entity_ranks = _rank_per_period(
+        ranking = _rank_per_period(
             frame=frame,
             members=members,
             entity_keys=entity_keys,
@@ -885,47 +997,49 @@ def reduce_rank(
             ascending=ascending,
         )
     else:
-        entity_values: dict[tuple[str, ...], float] = {}
         available = available_entity_columns(frame)
-        for key, entity_member_values in entity_members.items():
-            entity_values[key] = _reduced_cell_value(
-                members=entity_member_values,
+        entity_values = [
+            _reduced_cell_value(
+                members=entity_members[key],
                 entity_key_map=dict(zip(key_names, key, strict=True)),
                 rank_by=rank_by,
                 available=available,
                 aggregation=aggregation,
             )
-
+            for key in entity_keys
+        ]
         # Every row carries the observed extent of the window
         # (`span_label`), such as `2018/2022` over points 2018 to 2022, the
         # point itself over one period, and the input's own span over a span
-        # frame.
-        window_label = span_label(periods_in_window)
-        entity_ranks = []
-        for key, value, rank_number in _partitioned_rank(
-            entity_values, width=width, ascending=ascending
-        ):
-            entity_ranks.append(
-                EntityRank(
-                    entity_key=tuple(zip(key_names, key, strict=True)),
-                    value=value,
-                    rank=rank_number,
-                    row_count=len(entity_members[key][0]),
-                    coverage_fraction=entity_coverage[key],
-                    time_period=window_label,
-                    period_count=len(entity_present_periods[key]),
-                )
-            )
+        # frame: one ranking, its cells the entities, coded as one period.
+        count = len(entity_keys)
+        ranking = _ranking(
+            cell_entities=_positions(count),
+            cell_codes=pa.repeat(pa.scalar(0, type=pa.int64()), count),
+            cell_values=array_kernel(
+                "add", pa.array(entity_values, type=pa.float64()), pa.scalar(0.0)
+            ),
+            periods=(span_label(periods_in_window),),
+            members=members,
+            entity_keys=entity_keys,
+            entity_coverage=entity_coverage,
+            entity_present_periods=entity_present_periods,
+            key_names=key_names,
+            width=width,
+            ascending=ascending,
+        )
 
+    # Every entity holds a cell, so the ranking's coverage is every entity's.
     warnings = list(resolved.warnings)
-    if len({round(er.coverage_fraction, 9) for er in entity_ranks}) > 1:
+    if len({round(coverage, 9) for coverage in ranking.coverage}) > 1:
         warnings.append(
             "ranked entities have unequal coverage of the window's own periods -- some "
             "entities' values rest on sparser data than others."
         )
 
-    kept = _within_limit(entity_ranks, limit)
+    kept = ranking.within(limit)
     if limit is not None:
+        kept_entities = cast("list[int]", kept.entities.to_pylist())
         exclusions = _beyond_limit_exclusion(
             exclusions,
             frame=frame,
@@ -934,7 +1048,12 @@ def reduce_rank(
             entity_keys=entity_keys,
             rank_by=rank_by,
             partition_by=partition_by,
-            kept=kept,
+            kept_entities=set(kept_entities),
+            kept_cells=set(
+                zip(kept_entities, cast("list[str]", kept.periods.to_pylist()), strict=True)
+            )
+            if per_period
+            else set(),
             per_period=per_period,
         )
 
@@ -948,17 +1067,15 @@ def reduce_rank(
     count = len(kept)
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
         STAT_VAR_COLUMN: repeated(stat_var, count),
-        TIME_PERIOD_COLUMN: pa.array([er.time_period for er in kept], type=pa.string()),
-        VALUE_COLUMN: pa.array(
-            [float(er.rank) if ordinal else er.value for er in kept],
-            type=pa.float64(),
-        ),
+        TIME_PERIOD_COLUMN: kept.periods,
+        VALUE_COLUMN: kept.ranks.cast(pa.float64()) if ordinal else kept.values,
         **facet_columns(resolved.facet_selections, count=count),
     }
     if not ordinal:
         columns[UNIT_COLUMN] = unit_column(table, count=count)
     for position, column in enumerate(key_names):
-        columns[column] = pa.array([er.entity_key[position][1] for er in kept], type=pa.string())
+        values = pa.array([key[position] for key in entity_keys], type=pa.string())
+        columns[column] = values.take(kept.entities)
     output_frame = frame_keeping_role_types(columns, role_keys=entity_columns, source=frame)
 
     return RankResult(
@@ -975,7 +1092,7 @@ def reduce_rank(
         expected_cell_count=window.expected_cell_count,
         present_cell_count=window.present_cell_count,
         overall_coverage_fraction=window.overall_coverage_fraction,
-        entity_ranks=tuple(entity_ranks),
+        entity_ranks=ranking,
         exclusions=exclusions,
         window_period_count=window.window_period_count,
         private_parties=private_parties(table, entity_columns),

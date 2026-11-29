@@ -3041,7 +3041,10 @@ def compute_analysis(
 # on a declared composite's root rows over the composite's component tables
 # (`code_index.types.PartyRow.kinds_over`), so a verb leaves out a party those tables declare a
 # total, as it leaves out any total. Format 6 keys no root's move facts and keeps the facts basis
-# beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
+# beside the body (`facts_basis`), whose summary facts are read again under the roots' facts. A
+# summary bounded under `list_cap` (`dfo_analysis_engine.summary`) keeps the format: its readers
+# read a full summary and a bounded one alike, so an answer stored with its full summary still
+# answers its key.
 ANSWER_FORMAT = "analysis_answer/6"
 
 

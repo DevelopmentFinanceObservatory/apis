@@ -35,7 +35,9 @@ the facts about its measure and periods its roots state (`CarriedFacts`).
 `VerbCall.summary` is a JSON object of the facts a caller renders a digest
 from: the `result.VerbResult` fields, the verb, the canonical op-spec's
 parameters, the execution identity, the derived marker, and `result`, every
-field of the engine's result dataclass but its frame. A `compare` or `sum_of`
+field of the engine's result dataclass but its frame, with each list that grows
+with the frame bounded (`summary.summary_result`) and the bound stated under
+`list_cap` (`summary.LIST_CAP_STAMP`). A `compare` or `sum_of`
 summary adds `sides`, the engine side each of the call's `data` and `other`
 fills (`engine.paired.DATA_SIDE`): `compare` gives right minus left, so its
 `data` is `right`. A call paired by `on` gives a `result` naming every field
@@ -71,7 +73,6 @@ from dfo_frame_grammar.grammar import (
     TIME_PERIOD_COLUMN,
     ComposedUnit,
     StatVarPart,
-    UnitRequest,
     parse_time_period,
 )
 from pydantic import ValidationError
@@ -92,8 +93,6 @@ from dfo_analysis_engine.engine.aggregate import (
 )
 from dfo_analysis_engine.engine.columnar import count_distinct, distinct
 from dfo_analysis_engine.engine.common import (
-    FACT_WHEN_SET,
-    NOT_A_FACT,
     ExclusionReason,
     Exclusions,
     ExclusionSide,
@@ -107,7 +106,7 @@ from dfo_analysis_engine.engine.common import (
 from dfo_analysis_engine.engine.compare import run_compare
 from dfo_analysis_engine.engine.filter import run_filter
 from dfo_analysis_engine.engine.growth import run_growth
-from dfo_analysis_engine.engine.join import MatchedKeys, run_join
+from dfo_analysis_engine.engine.join import run_join
 from dfo_analysis_engine.engine.move_facts import (
     MoveFacts,
     RoleMoveFacts,
@@ -161,6 +160,7 @@ from dfo_analysis_engine.refusal import (
 )
 from dfo_analysis_engine.result import VerbResult, observed_shape
 from dfo_analysis_engine.steps import Step
+from dfo_analysis_engine.summary import LIST_CAP, LIST_CAP_STAMP, summary_result
 from dfo_analysis_engine.time_grain import TimeGrain, distinct_time_grains, is_interval, time_grain
 
 __all__ = [
@@ -817,7 +817,11 @@ def _finished(
         "parameters": canonical["parameters"],
         "execution_identity": dataclasses.asdict(execution_identity),
         "derived": None if outcome.marker is None else outcome.marker.detail(),
-        "result": _facts(outcome.result, top=True),
+        "result": summary_result(
+            outcome.result,
+            partition_by=op_spec.partition_by if isinstance(op_spec, RankOpSpec) else (),
+        ),
+        LIST_CAP_STAMP: LIST_CAP,
     }
     if outcome.sides is not None:
         summary["sides"] = dict(outcome.sides)
@@ -1248,31 +1252,6 @@ def _exclusions(exclusions: Exclusions) -> tuple[Exclusion, ...]:
         )
         for record in exclusions.records
     )
-
-
-def _facts(value: object, *, top: bool = False) -> object:
-    """`value`, an engine result or a part of one, as JSON. A frame is left out
-    of the top-level result; a unit is its pin form; join's matched keys are
-    their rows."""
-    if isinstance(value, MatchedKeys):
-        value = value.rows()
-    if isinstance(value, UnitRequest | ComposedUnit):
-        return value.as_json()
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {
-            item.name: _facts(getattr(value, item.name))
-            for item in dataclasses.fields(value)
-            if not (top and isinstance(getattr(value, item.name), Frame))
-            and not item.metadata.get(NOT_A_FACT)
-            and not (item.metadata.get(FACT_WHEN_SET) and not getattr(value, item.name))
-        }
-    if isinstance(value, Mapping):
-        return {str(key): _facts(item) for key, item in value.items()}
-    if isinstance(value, list | tuple):
-        return [_facts(item) for item in value]
-    if value is None or isinstance(value, bool | int | float | str):
-        return value
-    raise TypeError(f"no JSON form for {type(value)!r}")
 
 
 @dataclass(frozen=True, kw_only=True)

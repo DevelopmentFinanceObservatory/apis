@@ -291,8 +291,10 @@ class AnalysisReady(BaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description="the facts of the tree's top step: the verb, its canonical parameters, the "
-        "result's shape and exclusions, and the engine result's own fields. Absent when the "
-        "request states `include` without `summary`",
+        "result's shape and exclusions, and the engine result's own fields. A summary that "
+        "states `list_cap` holds each list that grows with the frame cut to at most that many "
+        "entries, with the count of the whole list beside it. Absent when the request states "
+        "`include` without `summary`",
     )
     rows: int = Field(ge=0)
     role_keys: list[str]

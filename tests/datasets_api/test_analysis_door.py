@@ -35,6 +35,7 @@ from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_release_or_none
 from graph_release.service import get_release_service
 from materialise.errors import OverCeilingError
+from materialise.frame_build import build_frame
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
 from spec_registry import LiveSpecRegistry
 
@@ -1327,6 +1328,81 @@ def test_the_answer_store_reads_a_body_without_its_summary(
     assert full is not None and lean is not None
     assert dict(full.body) == body
     assert dict(lean.body) == {k: v for k, v in body.items() if k != "summary"}
+
+
+def _wide_aid_frame(recipients: int, years: tuple[str, ...]) -> Frame:
+    """ODA from one donor to `recipients` recipients over `years`, each a party."""
+    return build_frame(
+        role_keys=["financingRecipient", "financingRecipient_party_kind", "origin"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount_ODA",
+                "financingRecipient": f"country/R{index:05d}",
+                "financingRecipient_party_kind": "party",
+                "origin": "country/DEU",
+                "time_period": year,
+                "value": float((index * 7 + offset) % 50),
+                "unit": "USDollar",
+            }
+            for index in range(recipients)
+            for offset, year in enumerate(years)
+        ],
+    )
+
+
+def test_a_large_answer_sends_and_stores_its_summary_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rank per period over 3,000 recipients in 3 years answers and stores a summary that
+    holds the head of each year's ranking beside the count of all 9,000 ranks, and a stored
+    hit restates its facts (`analysis.restated_summary`) into the same summary."""
+    stores = Stores()
+    restated: list[dict[str, Any]] = []
+    restate = analysis.restated_summary
+
+    def recording(*args: Any) -> dict[str, Any]:
+        restated.append(restate(*args))
+        return restated[-1]
+
+    monkeypatch.setattr(analysis, "restated_summary", recording)
+    roots = source(
+        stores,
+        frames={(AID, AID_V1): _wide_aid_frame(3000, ("2020", "2021", "2022"))},
+        newest={AID: AID_V1},
+    )
+    tree = step(
+        "rank",
+        dataset(AID, AID_V1),
+        rank_by=["financingRecipient"],
+        aggregation="sum",
+        per_period=True,
+    )
+    with _client(stores, roots, monkeypatch) as client:
+        computed = client.post(_PATH, json={"tree": tree})
+        stored = client.post(_PATH, json={"tree": tree})
+    with stores.store.transaction() as tx:
+        row = tx.fetch_one("SELECT request_key FROM datasets.analysis_answer", ())
+    assert row is not None
+    record = stores.recipe_store.read_answer(request_key=str(row["request_key"]))
+
+    assert computed.status_code == 200, computed.text
+    summary = computed.json()["summary"]
+    result = summary["result"]
+    assert summary["list_cap"] == 20
+    assert summary["rows"] == result["kept_rank_count"] == result["entity_rank_count"] == 9000
+    assert [(block["time_period"], block["count"]) for block in result["rank_blocks"]] == [
+        ("2020", 3000),
+        ("2021", 3000),
+        ("2022", 3000),
+    ]
+    assert len(result["entity_ranks"]) == 60
+    assert [rank["rank"] for rank in result["entity_ranks"][:20]] == sorted(
+        rank["rank"] for rank in result["entity_ranks"][:20]
+    )
+    assert "move_facts" in summary
+    assert restated == [summary]
+    assert stored.content == computed.content
+    assert record is not None and record.body["summary"] == summary
 
 
 @pytest.mark.parametrize(
