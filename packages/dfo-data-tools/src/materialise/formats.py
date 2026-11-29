@@ -91,8 +91,7 @@ class Table(Protocol):
 
 _ROWS_SLICE = 8192
 """How many rows' worth of Python objects `iter_rows` builds at once for a
-`Frame` chunk. Matches `dfo_frame_grammar.frame`'s own streaming slice
-bound (`stream_canonical_frame_bytes`'s `_STREAM_SLICE_ROWS`)."""
+`Frame` chunk."""
 
 
 def iter_rows(table: Table) -> Iterator[tuple[object, ...]]:
@@ -793,16 +792,18 @@ def _digest(data: bytes) -> str:
 
 
 _FRAME1_WRITE_BYTES = 1 << 20
-"""Frame1 bytes gathered before one `sink.write`. The encoder yields one piece per row, so
-gathering them cuts the per-write cost of hashing and storage while bounding the buffer."""
+"""Frame1 bytes gathered before one `sink.write`. The encoder yields one piece per slice of at
+most `dfo_frame_grammar.frame.CANONICAL_SLICE_ROWS` rows, so gathering pieces cuts the
+per-write cost of hashing and storage while bounding the buffer."""
 
 
 def write_frame1(chunks: Iterable[Frame], *, sink: Sink) -> WrittenArtifact:
     """Streams the canonical frame1 document of the rows of `chunks`, in order, into `sink`
     and returns `FRAME1_MEDIA_TYPE` metadata. Requires grammar `Frame` chunks in increasing
     `row_sort_key` order. The bytes, digest, and size equal those of one frame holding every
-    row. At most `_FRAME1_WRITE_BYTES` of output and one encoder slice of rows are held at
-    once. Select/pivot results use tabular writers."""
+    row. A write holds less than `_FRAME1_WRITE_BYTES` of output plus one encoder piece: the
+    document prefix or one slice of at most `CANONICAL_SLICE_ROWS` rows, whatever the chunk
+    sizes. Select/pivot results use tabular writers."""
     hashing = _HashingWriteWrapper(sink)
     pending = bytearray()
     for piece in stream_canonical_frame_bytes(chunks):

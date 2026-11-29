@@ -18,6 +18,7 @@ import openpyxl
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes
+from dfo_frame_grammar import frame as frame_grammar_frame
 from dfo_frame_grammar.grammar import ComposedUnit, FrameError, StatVarPart, UnitRequest
 
 import materialise.formats as materialise_formats
@@ -825,9 +826,23 @@ def test_write_frame1_over_several_chunks_gives_the_bytes_and_digest_of_one_whol
 def test_write_frame1_streams_a_multi_chunk_frame_in_bounded_writes(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    # Each 64-row chunk is sixteen 4-row encoder slices, so a write holds the
+    # write buffer plus at most one slice, never a whole chunk.
     monkeypatch.setattr(materialise_formats, "_FRAME1_WRITE_BYTES", 512)
+    monkeypatch.setattr(frame_grammar_frame, "CANONICAL_SLICE_ROWS", 4)
     frame = _many_row_frame(200)
     whole = canonical_frame_bytes(frame)
+
+    def document(start: int, rows: int) -> bytes:
+        return canonical_frame_bytes(
+            Frame(columns=frame.columns, table=frame.table.slice(start, rows))
+        )
+
+    empty = document(0, 0)
+    # The longest row's bytes with its leading comma, and the longest piece:
+    # the document prefix or one slice of such rows.
+    row_bytes = max(len(document(row, 1)) - len(empty) + 1 for row in range(200))
+    largest_piece = max(len(empty) - len(b"]}"), 4 * row_bytes)
 
     class _RecordingSink:
         def __init__(self) -> None:
@@ -838,12 +853,11 @@ def test_write_frame1_streams_a_multi_chunk_frame_in_bounded_writes(
             return len(data)
 
     sink = _RecordingSink()
-    artifact = _real_write_frame1(_chunks_of(frame, 32), sink=sink)
+    artifact = _real_write_frame1(_chunks_of(frame, 64), sink=sink)
 
     assert artifact.size_bytes == sum(sink.writes) == len(whole)
     assert len(sink.writes) > 10
-    # Each write holds one block plus at most one row's bytes, far below the document size.
-    assert max(sink.writes) < 1024 < len(whole)
+    assert max(sink.writes) < 512 + largest_piece < len(whole)
 
 
 # --- read_frame1 / frame_entity_columns -----------------------------
