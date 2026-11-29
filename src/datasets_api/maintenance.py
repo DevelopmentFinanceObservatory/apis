@@ -294,8 +294,16 @@ file the stored frame was computed from, which only a mint reads again. Its `sco
 A root whose `options.columns` hold the legacy `kind` token, which the mint door refuses as
 `column_unknown`, gets the party kind, class and whole columns in its place when the roles its
 version's stored coverage holds include a flow party role, and none otherwise, as the
-version's default enrichment reads them (`default_enrichment.kind_columns`). Each root's
-options are then written as the analysis route writes a request (`analysis_roots.mint_options`
+version's default enrichment reads them (`default_enrichment.kind_columns`). A flow root,
+one whose version's roles take those columns, gets the request data-mcp's former replay sent
+for it (`data_mcp.frame_materialisation.replayed_mint_options`), since data-mcp now replays a
+recorded request as it is: a root recorded with no columns, with `{role}_type` columns or kind
+tokens but not every flow enrichment column, or with a bare `party_kind` keeps its other
+columns and gains each type column of `financingProvider` and `financingRecipient` and the
+three kind columns, and a party-totals cut asking for kinds alone reads the three kind
+columns. Without the kind columns the runner's pooling verbs refuse `place_levels_mixed`. A
+root on any other version keeps its columns, `kind` aside. Each root's options are then
+written as the analysis route writes a request (`analysis_roots.mint_options`
 of `analysis.RootRendering.of_options`): columns sorted, listed once and dropped when empty,
 and `groupby.by` sorted. Options the route's request cannot say, a member outside
 `analysis.ROOT_MINT_OPTIONS`, a file other than the frame-layout Parquet file or a rendering
@@ -330,7 +338,8 @@ A superseded row is not checked and claims no key, since the key's unique index 
 rows alone. It skips the recipe for each
 reason (`RecipeSkip`) that applies: `unreproducible`, its stored hashes not reproduced by the
 stored recipe; `replay_key_held`, its new replay key held by another frame's recipe or given
-to an earlier recipe in the run; `root_unresolved`, a `kind` root it cannot rewrite
+to an earlier recipe in the run; `root_unresolved`, a root whose rewrite needs its version's
+roles, for `kind` or a request data-mcp's former replay widened, that it cannot rewrite
 (`RootCause`: `roles_unread` or `rendering_unparsed`); `anchor_undetermined`, a rolling tree
 whose rolling roots the engine refuses (`AnchorCause`); and `basis_undetermined`, a pin whose
 roots give no basis or several, or a root whose version cannot tell (`BasisCause`). It counts
@@ -341,7 +350,9 @@ applicable reason in `reasons`, the `replay_key` it computes, left out when it c
 the `holder` of a held key, every unresolved root with its cause in `unresolved_roots`, the
 `anchor_cause`, and an undetermined pin's `parameter`, `roots` and `cause`. It writes one
 `datasets_recipes_normalised` line with the counts, `kind_roots`, `kind_recipes`,
-`anchor_recipes` and `noncanonical_roots` among them, the last counting the roots of unchanged
+`anchor_recipes`, `widened_roots`, `widened_recipes` and `noncanonical_roots` among them, the
+widened counts naming the roots and recipes a flow root's legacy request gives the flow
+enrichment other than for `kind`, the last counting the roots of unchanged
 recipes whose options the route's request can say but differ from it, zero when the rewrite
 misses none, and exits 1 when it skipped any. `--dry-run` counts and changes nothing, and a second run changes nothing.
 `diff-recipes` reports a recipe whose `kind` it rewrote as `roots_unreadable`, since its stored
@@ -389,7 +400,7 @@ import re
 import sys
 import time
 import traceback
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -460,7 +471,7 @@ from datasets_api.config import (
     FoldCeilingSettings,
 )
 from datasets_api.current import DefinitionDeps
-from datasets_api.default_enrichment import coverage_roles, kind_columns
+from datasets_api.default_enrichment import KIND_COLUMNS, coverage_roles, kind_columns
 from datasets_api.description_record import (
     backfill_record,
     computed_inputs,
@@ -531,6 +542,7 @@ from datasets_api.warning_backfill import (
 )
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
+from dfo_analysis_engine.place_type import PARTY_ROLES, type_column
 from dfo_analysis_engine.recipe import (
     derived_nodes,
     normal_form,
@@ -2351,59 +2363,101 @@ def _canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
 
 
+# The enrichment columns data-mcp's former replay gave a flow root
+# (`data_mcp.frame_materialisation.FLOW_ENRICHMENT_COLUMNS`): the type column of each flow party
+# role, then the party kind columns.
+_FLOW_ENRICHMENT_COLUMNS: tuple[str, ...] = (
+    *sorted(type_column(role) for role in PARTY_ROLES),
+    *KIND_COLUMNS,
+)
+# The party kind tokens a recorded selection may hold, the legacy one among them.
+_KIND_TOKENS = frozenset({LEGACY_KIND_COLUMN, *KIND_COLUMNS})
+
+
+def _legacy_flow_selection(options: Mapping[str, Any]) -> bool:
+    """Whether `options` hold a request data-mcp's former replay widened on a flow root
+    (`data_mcp.frame_materialisation.replayed_mint_options`): no columns, or a selection
+    naming a party kind token or a flow enrichment column without every flow enrichment column,
+    or the legacy `kind` token."""
+    columns = set(options.get("columns") or ())
+    if LEGACY_KIND_COLUMN in columns:
+        return True
+    if columns and columns.isdisjoint(_KIND_TOKENS | set(_FLOW_ENRICHMENT_COLUMNS)):
+        return False
+    return not set(_FLOW_ENRICHMENT_COLUMNS) <= columns
+
+
+def _upgraded_columns(options: Mapping[str, Any], *, roles: Collection[str]) -> list[str]:
+    """The columns data-mcp's former replay sent for a root of `options` on a version whose
+    frame holds `roles` (`data_mcp.frame_materialisation.replayed_mint_options`), a flow root
+    being one whose roles take the party kind columns (`default_enrichment.kind_columns`).
+
+    On a flow root a cut asking for kinds alone (`without_party_totals`) reads the three kind
+    columns, and any other request keeps its columns but the kind tokens and adds each flow
+    enrichment column it lacks (`_FLOW_ENRICHMENT_COLUMNS`). On any other root the legacy
+    `kind` token gives way to the kinds its roles take, none."""
+    columns = list(options.get("columns") or ())
+    if not kind_columns(roles):
+        return [column for column in columns if column != LEGACY_KIND_COLUMN]
+    if options.get("without_party_totals") and columns and set(columns) <= _KIND_TOKENS:
+        return list(KIND_COLUMNS)
+    selected = [column for column in columns if column not in _KIND_TOKENS]
+    return [*selected, *(column for column in _FLOW_ENRICHMENT_COLUMNS if column not in selected)]
+
+
 def _with_canonical_roots(
     recipe: Mapping[str, Any], *, root_roles: _RootRoles
-) -> tuple[dict[str, Any] | None, list[tuple[str, RootCause]]]:
+) -> tuple[dict[str, Any] | None, list[tuple[str, RootCause]], int]:
     """`recipe` with each root's request rewritten as the analysis route writes it today
-    (`_canonical_options`), or `None` when every root's already is, and the
-    `spec_id@content_version` of each root naming `LEGACY_KIND_COLUMN` it cannot rewrite, with
-    the cause.
+    (`_canonical_options`), or `None` when every root's already is; the
+    `spec_id@content_version` of each root it cannot rewrite, with the cause; and how many
+    roots naming no `kind` it widens.
 
-    The token gives way first to the party kind columns the root version's roles take
-    (`default_enrichment.kind_columns`), as a default enrichment of that version reads them. A
-    root's request is its `options`; its reading, the `dataset` version, `frame`, any
-    `enrichment_stamp` and `artifact_digest`, and its `scope` stay as stored, since only a mint
-    reads a version again and the normal form reads only `spec_id` and `options`. A root
-    naming no `kind` whose options the route's request cannot say has its columns sorted and
-    listed once and its `groupby.by` sorted, its other members as stored (`_sorted_options`)."""
+    A root holding a request data-mcp's former replay widened (`_legacy_flow_selection`) takes
+    the columns that replay sent for it (`_upgraded_columns`), decided by the roles its
+    version's stored coverage holds, as a default enrichment of that version reads them: the
+    legacy `kind` token gives way, and a flow root recorded with no columns, with `{role}_type`
+    columns but not every kind column, or with a bare `party_kind`, gains the flow enrichment,
+    since data-mcp now replays a recorded request as it is. A root's request is its `options`;
+    its reading, the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`,
+    and its `scope` stay as stored, since only a mint reads a version again and the normal form
+    reads only `spec_id` and `options`. Any other root whose options the route's request cannot
+    say has its columns sorted and listed once and its `groupby.by` sorted, its other members
+    as stored (`_sorted_options`). A root whose rewrite needs its version's roles when the
+    version cannot say them, or whose upgraded options the route's request cannot say, is not
+    rewritten."""
     roots: list[Mapping[str, Any]] = []
     unresolved: list[tuple[str, RootCause]] = []
+    widened = 0
     for root in recipe["roots"]:
         options = root.get("options", {})
-        columns = options.get("columns") or ()
-        if LEGACY_KIND_COLUMN in columns:
+        if _legacy_flow_selection(options):
             dataset = root["dataset"]
             spec_id, content_version = str(dataset["spec_id"]), str(dataset["content_version"])
             roles = root_roles(spec_id, content_version)
-            canonical = (
-                None
-                if roles is None
-                else _canonical_options(
-                    {
-                        **options,
-                        "columns": [
-                            *(column for column in columns if column != LEGACY_KIND_COLUMN),
-                            *kind_columns(roles),
-                        ],
-                    }
-                )
-            )
-            if canonical is None:
-                cause = RootCause.ROLES_UNREAD if roles is None else RootCause.RENDERING_UNPARSED
-                unresolved.append((f"{spec_id}@{content_version}", cause))
+            if roles is None:
+                unresolved.append((f"{spec_id}@{content_version}", RootCause.ROLES_UNREAD))
                 roots.append(root)
                 continue
+            columns = _upgraded_columns(options, roles=roles)
+            stated = set(options.get("columns") or ())
+            canonical = _canonical_options({**options, "columns": columns})
+            if canonical is None and (LEGACY_KIND_COLUMN in stated or set(columns) != stated):
+                unresolved.append((f"{spec_id}@{content_version}", RootCause.RENDERING_UNPARSED))
+                roots.append(root)
+                continue
+            widened += LEGACY_KIND_COLUMN not in stated and not set(columns) <= stated
         else:
             canonical = _canonical_options(options)
-            if canonical is None:
-                canonical = _sorted_options(options)
+        if canonical is None:
+            canonical = _sorted_options(options)
         if canonical == options:
             roots.append(root)
         else:
             roots.append({**root, "options": canonical})
     if not unresolved and roots == recipe["roots"]:
-        return None, []
-    return {**recipe, "roots": roots}, unresolved
+        return None, [], 0
+    return {**recipe, "roots": roots}, unresolved, widened
 
 
 def _sorted_options(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -2498,7 +2552,8 @@ def run_normalise_recipes(
     `anchor_cause`, `unresolved_roots` and `holder` carry the other reasons' detail, and
     `replay_key` is left out when the recipe computes no new one. The summary's `kind_roots`
     and `kind_recipes` count the roots and recipes whose `kind` the run rewrites,
-    `anchor_recipes` the recipes it gives `anchor_roots`, or with `dry_run` would, and
+    `widened_roots` and `widened_recipes` the other roots and their recipes it gives the flow
+    enrichment, `anchor_recipes` the recipes it gives `anchor_roots`, or with `dry_run` would, and
     `noncanonical_roots` the roots of unchanged recipes whose options the route's request can
     say but differ from it, zero when the rewrite misses none.
 
@@ -2518,6 +2573,7 @@ def run_normalise_recipes(
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
     normalised = unchanged = revisions = kind_roots = kind_recipes = anchor_recipes = 0
+    widened_roots = widened_recipes = 0
     noncanonical_roots = 0
     # The replay key each live recipe the run rewrites takes, to the recipe's pair.
     claimed: dict[str, str] = {}
@@ -2608,6 +2664,9 @@ def run_normalise_recipes(
             kind_roots += roots_of_kind
             kind_recipes += 1
         anchor_recipes += found.anchored
+        if found.widened:
+            widened_roots += found.widened
+            widened_recipes += 1
         # A recipe left whole skipped above, so the rewrite computed its key.
         assert new_key is not None
         if live:
@@ -2647,6 +2706,8 @@ def run_normalise_recipes(
         kind_roots=kind_roots,
         kind_recipes=kind_recipes,
         anchor_recipes=anchor_recipes,
+        widened_roots=widened_roots,
+        widened_recipes=widened_recipes,
         noncanonical_roots=noncanonical_roots,
         **{reason.value: count for reason, count in skipped.items()},
     )
@@ -2698,13 +2759,15 @@ class _Normalised:
     `recipe` is the rewritten recipe, `None` when nothing changes it. `undetermined` is the
     pin whose roots give no basis or several, `unresolved` every `kind` root it cannot
     rewrite with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
-    none, and `anchored` whether `recipe` gives it them."""
+    none, `anchored` whether `recipe` gives it them, and `widened` how many roots naming no
+    `kind` it gives the flow enrichment."""
 
     recipe: dict[str, Any] | None
     undetermined: _BasisUndetermined | None
     unresolved: list[tuple[str, RootCause]]
     anchor_cause: AnchorCause | None
     anchored: bool
+    widened: int
 
 
 def _normalised_recipe(
@@ -2715,7 +2778,7 @@ def _normalised_recipe(
     (`_with_anchor_roots`), and each pin of a constant-price unit without its basis given its
     roots' basis (`_basis_pinned`). The pin rewrite applies on its own, so a recipe whose pins
     stay as they are takes the other rewrites."""
-    rooted, unresolved = _with_canonical_roots(recipe, root_roles=root_roles)
+    rooted, unresolved, widened = _with_canonical_roots(recipe, root_roles=root_roles)
     rewritten: dict[str, Any] = dict(recipe) if rooted is None else rooted
     tree, anchor_cause = _with_anchor_roots(rewritten["tree"], roots=rewritten["roots"])
     anchored = tree is not rewritten["tree"]
@@ -2731,6 +2794,7 @@ def _normalised_recipe(
             unresolved=unresolved,
             anchor_cause=anchor_cause,
             anchored=anchored,
+            widened=widened,
         )
     if pinned is not tree:
         changed = {**rewritten, "tree": pinned}
@@ -2740,6 +2804,7 @@ def _normalised_recipe(
         unresolved=unresolved,
         anchor_cause=anchor_cause,
         anchored=anchored,
+        widened=widened,
     )
 
 
