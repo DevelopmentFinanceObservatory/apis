@@ -52,7 +52,8 @@ class FoldPermitWaitExpired(TimeoutError):
 
 class FoldPermitBusy(Exception):
     """The summed read a file's move facts make (`render.check_summed_read`) found none of the
-    facts' own fold permits free (`render._facts_fold_permits`); it waits for none."""
+    facts' own fold permits free (`render._facts_fold_permits`) within its bounded wait
+    (`render._FACTS_PERMIT_WAIT_S`)."""
 
 
 class _Failure(NamedTuple):

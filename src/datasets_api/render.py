@@ -80,6 +80,7 @@ from urllib.parse import urlencode
 
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.parquet as pq
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, derive_columns, frame_sha256
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 from pydantic import ValidationError
@@ -129,6 +130,7 @@ from datasets_api.groupby import (
     refuse_stat_var_collision,
     refuse_unknown_by_axes,
     roll_up_levels,
+    selected_contributors,
     splices_components,
     sums_components,
     sums_stat_vars,
@@ -140,6 +142,7 @@ from datasets_api.manifest_models import (
     CitationModel,
     CitationSource,
     Manifest,
+    MoveFactsModel,
     PartyTotalsLeftOutModel,
     linked_move_facts,
     move_facts_read,
@@ -565,13 +568,23 @@ def _facts_fold_permits() -> threading.BoundedSemaphore:
     )
 
 
+_FACTS_PERMIT_WAIT_S = 0.5
+"""The longest the facts' summed read waits for one of the facts' fold permits
+(`_facts_fold_permit`), a quarter of their budget (`_MOVE_FACTS_BUDGET_S`), so a read behind
+another render's facts usually takes the permit that render frees."""
+
+
 @contextmanager
-def _facts_fold_permit() -> Iterator[None]:
-    """Holds one of the facts' fold permits (`_facts_fold_permits`) for the block when one is
-    free, and raises `FoldPermitBusy` otherwise: the facts wait for nothing."""
+def _facts_fold_permit(deadline: float | None) -> Iterator[None]:
+    """Holds one of the facts' fold permits (`_facts_fold_permits`) for the block, waiting at
+    most `_FACTS_PERMIT_WAIT_S` and never past `deadline`, the facts' own, and raises
+    `FoldPermitBusy` when none comes free in that time."""
     permits = _facts_fold_permits()
-    if not permits.acquire(blocking=False):
-        raise FoldPermitBusy("no move facts fold permit is free")
+    wait = _FACTS_PERMIT_WAIT_S
+    if deadline is not None:
+        wait = min(wait, deadline - _monotonic())
+    if not permits.acquire(timeout=max(0.0, wait)):
+        raise FoldPermitBusy("no move facts fold permit came free")
     try:
         yield
     finally:
@@ -615,11 +628,13 @@ def refuse_past_fold_ceiling(rows: int, *, cap: int) -> None:
 
 
 _ARROW_FOLD_BYTES_PER_ROW = 1_083
-"""Bytes a groupby fold is charged per frame row, measured as 505 MiB over spec_09ff's 488,979
+"""Bytes a groupby fold is charged per frame row: the memory the service is sized for at
+`groupby_fold_max_rows`, which the row fold took, measured as 505 MiB over spec_09ff's 488,979
 rows. `materialise.groupby_codes.collapse_codes` codes each slice as it arrives and keeps no
-slice, so it holds 28 bytes a row of codes and values and peaks at about 140 bytes a row above
-its input at 2,000,000 CRS rows (`scripts/bench_groupby_codes.py`). A fold at
-`groupby_fold_max_rows` takes that many rows of it."""
+slice, so it holds 28 bytes a row of codes and values and peaks at 139 bytes a row above its
+input at 2,000,000 CRS rows (`scripts/bench_groupby_codes.py`), well inside the charge. The
+charge stays at the sized figure because the reads bounded by it, a frame1 decode
+(`frame1_decode_max_bytes`) and the observations door's, spend the rest of that memory."""
 
 _FRAME1_DECODE_BYTES_PER_BYTE = 10
 """Peak bytes `read_frame1` holds per byte of the document it decodes, the document included:
@@ -846,7 +861,7 @@ def _reshape_groupby_collapse(
         )
         # One fold permit covers the collapse from its first read of a slice to its output.
         # A check-only fold, the move facts', takes one of the facts' own permits.
-        with _facts_fold_permit() if check_only else _fold_permit(deadline):
+        with _facts_fold_permit(deadline) if check_only else _fold_permit(deadline):
             # The fold codes each slice as it arrives and keeps none, and coding refuses
             # nothing, so a frame past the fold ceiling refuses at the slice that crosses it
             # (`_within_fold_ceiling`), before any check.
@@ -2981,9 +2996,9 @@ def requests_default_enrichment_alone(
 
 _MOVE_FACTS_BUDGET_S = 2.0
 """The longest a render's move facts may take once its file is written
-(`move_facts_deadline`). The type read stops at it, the summed read, which takes one of the
-facts' own fold permits only when one is free, checks it before each slice it codes and each
-stage it folds, and
+(`move_facts_deadline`). The type read stops at it, the summed read, which waits at most
+`_FACTS_PERMIT_WAIT_S` for one of the facts' own fold permits, checks it before each slice it
+codes and each stage it folds, and
 the facts check it again once the fold ends and before the engine's checks
 (`move_facts.MoveFactsTap`). A check that finds it passed skips the facts. A step that starts
 before it can end past it, so the facts end at most one step late: a stage of the fold, the
@@ -3129,15 +3144,15 @@ def check_summed_read(
     when the frame holds no row, or the groupby sums no `stat_var` and the frame's StatVars
     with rows number one at most: `stat_vars` of them when the caller counted them, as the tap
     does over the file's rows, else as a second pass of the frame counts them. The read takes
-    one of the facts' own fold permits
-    (`_facts_fold_permits`) when one is free, so it never delays a collapse and never waits,
-    and ends by `deadline`: its fold stops within one slice or one stage of it.
+    one of the facts' own fold permits (`_facts_fold_permits`), waiting at most
+    `_FACTS_PERMIT_WAIT_S`, so it never delays a collapse, and ends by `deadline`: its fold
+    stops within one slice or one stage of it.
 
     Raises:
         RollupNotSummableError: As the summed read refuses, before or during its fold.
         ValueError: A group the expected population does not describe, as the read raises.
         OverCeilingError: The frame holds more than `fold_max_rows` rows.
-        FoldPermitBusy: No facts' fold permit was free; the read waits for none.
+        FoldPermitBusy: No facts' fold permit came free within the wait.
         FoldDeadlinePassed: `deadline` passed while the fold ran.
     """
     chunks = _reslice_chunks(frame_chunks)
@@ -3621,56 +3636,23 @@ def render_and_store(
         chunks_for_writer = streamed.chunks_for_writer
         stated_rows = _known_frame_rows(frame_chunks, stated=frame_rows, cut=cut)
 
-        def summed_read(facts_deadline: float, stat_vars: int) -> CodesCollapse | None:
-            # The read an analysis root of several StatVars makes, over a fresh pass. The tap
-            # counted the StatVars the file holds, so a read that sums nothing reads no more.
-            assert code_index is not None
-            return check_summed_read(
-                frame_chunks(),
+        tap = (
+            move_facts_tap(
+                options=options,
+                frame_chunks=frame_chunks,
+                frame_rows=stated_rows,
+                frame_mode=frame_mode,
                 code_index=code_index,
-                entity_columns=entity_columns,
                 resolved_stat_var_refs=resolved_stat_var_refs,
                 provenance_refs=provenance_refs,
-                subject_id=subject_id,
-                fold_max_rows=groupby_fold_max_rows,
-                frame_rows=stated_rows,
-                deadline=facts_deadline,
-                stat_vars=stat_vars,
-            )
-
-        def root_enrichment(cells: pa.Table, facts_deadline: float) -> pa.Table | None:
-            return with_root_enrichment(
-                cells,
-                roles=version_roles if version_roles is not None else entity_columns,
-                entity_columns=entity_columns,
-                reads=name_reads,
-                code_index=code_index,
-                deadline=facts_deadline,
-            )
-
-        tap = (
-            MoveFactsTap(
-                code_index=code_index,
-                resolved_stat_var_refs=resolved_stat_var_refs,
                 partial_years=partial_years,
                 subject_id=subject_id,
                 identity=identity,
                 stated_five_tuples=stated_five_tuples or {},
                 entity_columns=entity_columns,
-                default_enrichment_alone=requests_default_enrichment_alone(
-                    options.columns,
-                    roles=version_roles if version_roles is not None else entity_columns,
-                    entity_columns=entity_columns,
-                ),
-                enrich=root_enrichment,
-                # A cut version's own frame is the frame its mint read after the cut, so a
-                # render from it makes the summed read the mint made.
-                summed_read=(
-                    summed_read
-                    if options.groupby is None and frame_mode is not FrameMode.SUMMED
-                    else None
-                ),
-                clock=_monotonic,
+                version_roles=version_roles,
+                name_reads=name_reads,
+                groupby_fold_max_rows=groupby_fold_max_rows,
             )
             if code_index is not None and states_move_facts(options)
             else None
@@ -3844,14 +3826,14 @@ def render_and_store(
         with phase("move_facts"):
             facts_deadline = move_facts_deadline(deadline, subject_id=subject_id)
             facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
-            # Facts skipped for want of time, a permit or a graph read carry no stamp, so the
-            # link stores none and a later render of its bytes reads them
-            # (`version_store._insert_artifact`).
-            deferred = facts_deadline is None or tap.deferred
+            # Facts skipped for want of time, a permit or a graph read are a deferred read,
+            # which the link stores for the refill (`operations.move_facts_refill`).
             artifact = artifact.model_copy(
                 update={
                     "move_facts": facts,
-                    "move_facts_stamp": None if deferred else facts_stamp(code_index),
+                    "move_facts_stamp": facts_stamp(code_index),
+                    "move_facts_deferred": facts_deadline is None or tap.deferred,
+                    "move_facts_graph": name_reads.read,
                 }
             )
     stamp = enrichment_stamp(
@@ -3866,6 +3848,157 @@ def render_and_store(
         labels_complete=labels_complete,
         derived=derived,
     )
+
+
+def move_facts_tap(
+    *,
+    options: MintOptions,
+    frame_chunks: Callable[[], Iterable[Frame]],
+    frame_rows: int | None,
+    frame_mode: FrameMode,
+    code_index: CodeIndex,
+    resolved_stat_var_refs: Sequence[str],
+    provenance_refs: Sequence[str],
+    partial_years: Collection[int] | None,
+    subject_id: str,
+    identity: object,
+    stated_five_tuples: Mapping[str, FiveTuple],
+    entity_columns: Sequence[str],
+    version_roles: Sequence[str] | None,
+    name_reads: _RenderReads,
+    groupby_fold_max_rows: int,
+) -> MoveFactsTap:
+    """The tap that reads the move facts of a frame-layout file of `options` rendered from the
+    frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`): the default
+    enrichment of `version_roles` read for its cells through `name_reads`
+    (`with_root_enrichment`), and, for a file of a raw or cut frame with no `groupby`, the
+    summed read over a fresh pass of the frame (`check_summed_read`). A file of a `groupby`
+    sum reads the arcs of the StatVars its sum adds (`groupby.selected_contributors`)."""
+    roles = version_roles if version_roles is not None else entity_columns
+
+    def summed_read(facts_deadline: float, stat_vars: int) -> CodesCollapse | None:
+        # The read an analysis root of several StatVars makes, over a fresh pass. The tap
+        # counted the StatVars the file holds, so a read that sums nothing reads no more.
+        return check_summed_read(
+            frame_chunks(),
+            code_index=code_index,
+            entity_columns=entity_columns,
+            resolved_stat_var_refs=resolved_stat_var_refs,
+            provenance_refs=provenance_refs,
+            subject_id=subject_id,
+            fold_max_rows=groupby_fold_max_rows,
+            frame_rows=frame_rows,
+            deadline=facts_deadline,
+            stat_vars=stat_vars,
+        )
+
+    def root_enrichment(cells: pa.Table, facts_deadline: float) -> pa.Table | None:
+        return with_root_enrichment(
+            cells,
+            roles=roles,
+            entity_columns=entity_columns,
+            reads=name_reads,
+            code_index=code_index,
+            deadline=facts_deadline,
+        )
+
+    return MoveFactsTap(
+        code_index=code_index,
+        resolved_stat_var_refs=resolved_stat_var_refs,
+        partial_years=partial_years,
+        subject_id=subject_id,
+        identity=identity,
+        stated_five_tuples=stated_five_tuples,
+        entity_columns=entity_columns,
+        default_enrichment_alone=requests_default_enrichment_alone(
+            options.columns, roles=roles, entity_columns=entity_columns
+        ),
+        enrich=root_enrichment,
+        # A cut version's own frame is the frame its mint read after the cut, so a render
+        # from it makes the summed read the mint made.
+        summed_read=(
+            summed_read if options.groupby is None and frame_mode is not FrameMode.SUMMED else None
+        ),
+        clock=_monotonic,
+        summed_stat_var_refs=(
+            selected_contributors(
+                resolved_stat_var_refs,
+                index=code_index,
+                codes=options.groupby.codes,
+                levels=options.groupby.levels,
+            )
+            if options.groupby is not None
+            else None
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class FileMoveFacts:
+    """The move facts `file_move_facts` read of a file, and whether they were skipped for want
+    of time, a permit or a graph read (`MoveFactsTap.deferred`)."""
+
+    facts: MoveFactsModel | None
+    deferred: bool
+
+
+def file_move_facts(
+    data: bytes,
+    *,
+    frame: Frame,
+    options: MintOptions,
+    code_index: CodeIndex,
+    enrichment: EnrichmentLookup,
+    resolved_stat_var_refs: Sequence[str],
+    provenance_refs: Sequence[str],
+    partial_years: Collection[int] | None,
+    subject_id: str,
+    identity: object,
+    stated_five_tuples: Mapping[str, FiveTuple],
+    version_roles: Sequence[str],
+    graph: bool,
+    groupby_fold_max_rows: int,
+    deadline: float,
+) -> FileMoveFacts:
+    """The move facts of `data`, a frame-layout Parquet file of `options` linked to a version
+    whose stored frame is `frame`, read with no render: its row groups go through the tap the
+    render's writer feeds (`move_facts_tap`), as the writer wrote them, and the summed read runs
+    over `frame`. The default enrichment the cells lack reads the graph only when `graph`, as
+    the render that wrote the file read a name (`ArtifactEntryModel.move_facts_graph`). The
+    facts end by `deadline`."""
+    # A collapse's kept code axes render as the decoded codes its mint wrote them as.
+    entity_columns = entity_roles(frame_entity_columns(frame.columns))
+    name_reads = _RenderReads.for_render(
+        enrichment=enrichment,
+        parties=code_index.parties,
+        citations={},
+        family=None,
+        deadline=deadline,
+        code_index=code_index,
+    )
+    name_reads.read = graph
+    tap = move_facts_tap(
+        options=options,
+        frame_chunks=lambda: iter((frame,)),
+        frame_rows=frame.table.num_rows,
+        frame_mode=FrameMode.RAW,
+        code_index=code_index,
+        resolved_stat_var_refs=resolved_stat_var_refs,
+        provenance_refs=provenance_refs,
+        partial_years=partial_years,
+        subject_id=subject_id,
+        identity=identity,
+        stated_five_tuples=stated_five_tuples,
+        entity_columns=entity_columns,
+        version_roles=version_roles,
+        name_reads=name_reads,
+        groupby_fold_max_rows=groupby_fold_max_rows,
+    )
+    parquet = pq.ParquetFile(pa.BufferReader(data))
+    for index in range(parquet.num_row_groups):
+        tap.add(parquet.read_row_group(index))
+    facts = tap.facts(deadline=deadline)
+    return FileMoveFacts(facts=facts, deferred=tap.deferred)
 
 
 def states_move_facts(options: MintOptions) -> bool:

@@ -139,6 +139,7 @@ from datasets_api.operations.head_check import (
     request_head_check,
     submit_head_check,
 )
+from datasets_api.operations.move_facts_refill import queue_move_facts_refill
 from datasets_api.operations.render_ahead_queue import queue_render_ahead
 from datasets_api.operations.submit import OperationSubmitted, submit_over_budget
 from datasets_api.operations.task_client import NullTaskClient, TaskClient
@@ -334,6 +335,8 @@ def serve_deps(deps: DefinitionDeps) -> ServeDeps:
         work_deadline=deps.work_deadline,
         head_fence=deps.head_fence,
         settings=deps.settings,
+        operation_store=deps.operation_store,
+        task_client=deps.task_client,
     )
 
 
@@ -562,6 +565,18 @@ def _record_head_hit_derived(
             summed=derived.summed,
             adds=derived.adds,
             groupby=derived.groupby,
+        ),
+    )
+    queue_move_facts_refill(
+        deps,
+        subject_id=subject_id,
+        content_version=derived.content_version,
+        artifact=ArtifactRecord(
+            artifact_digest=artifact.artifact_digest,
+            rendering=artifact.rendering,
+            media_type=artifact.media_type,
+            enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
+            move_facts=artifact.stored_move_facts(),
         ),
     )
     if created and not is_incomplete_rendering(artifact.rendering):
@@ -973,17 +988,18 @@ def _render_frame(
             deps=deps,
             trace_id=trace_id,
         )
+    link = ArtifactRecord(
+        artifact_digest=artifact.artifact_digest,
+        rendering=artifact.rendering,
+        media_type=artifact.media_type,
+        enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
+        move_facts=artifact.stored_move_facts(),
+    )
     deps.version_writer.record_artifact(
-        subject_id=subject_id,
-        content_version=content_version,
-        artifact=ArtifactRecord(
-            artifact_digest=artifact.artifact_digest,
-            rendering=artifact.rendering,
-            media_type=artifact.media_type,
-            enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
-            move_facts=artifact.stored_move_facts(),
-        ),
-        trace_id=trace_id,
+        subject_id=subject_id, content_version=content_version, artifact=link, trace_id=trace_id
+    )
+    queue_move_facts_refill(
+        deps, subject_id=subject_id, content_version=content_version, artifact=link
     )
     # Keep any stored series-statistics artifact. This rendering shares its content version.
     rendered_manifest = manifest.model_copy(

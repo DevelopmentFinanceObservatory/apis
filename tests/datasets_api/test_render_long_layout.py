@@ -819,11 +819,12 @@ def test_a_frame_layout_render_reads_no_names():
     # A read that found none: the link stores it under the index, for good.
     assert rendered.artifact.move_facts is None
     assert rendered.artifact.move_facts_stamp is not None
+    assert not rendered.artifact.move_facts_deferred
 
 
 def test_a_failed_type_read_defers_the_move_facts():
-    """A type read that fails before the facts' deadline leaves the file with no facts and no
-    stamp, so its link stores no read and a later render of the same bytes reads them."""
+    """A type read that fails before the facts' deadline leaves the file with no facts and a
+    deferred read, which its link stores for the refill."""
     graph = _FailingGraph(GraphReadError("graph unavailable"), answers=1)
 
     rendered, _body = _render(
@@ -835,7 +836,12 @@ def test_a_failed_type_read_defers_the_move_facts():
     )
 
     assert len(graph.deadlines) == 2
-    assert (rendered.artifact.move_facts, rendered.artifact.move_facts_stamp) == (None, None)
+    assert rendered.artifact.move_facts is None
+    assert (rendered.artifact.move_facts_deferred, rendered.artifact.move_facts_graph) == (
+        True,
+        True,
+    )
+    assert "facts" not in (rendered.artifact.stored_move_facts() or {"facts": None})
 
 
 def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_its_cells(

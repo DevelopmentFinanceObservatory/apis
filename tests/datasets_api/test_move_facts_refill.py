@@ -1,0 +1,273 @@
+"""The refill of deferred move facts (`datasets_api.operations.move_facts_refill`): a render left
+too little time links its file with a deferred read and queues one refill; the worker reads the
+facts from the stored frame and the file, with no render, and stores them with the link, so a
+later analysis states them; a read deferred on every attempt settles a stamped null."""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import Any
+
+import pytest
+
+from datasets_api import current, render, serve
+from datasets_api.operation_store import LiveOperationStore
+from datasets_api.operations import move_facts_refill
+from datasets_api.operations.move_facts_refill import (
+    MAX_REFILL_ATTEMPTS,
+    REFILL_MARKER,
+    RefillOutcome,
+    refill_move_facts,
+)
+from datasets_api.operations.task_client import FakeTaskClient
+from datasets_api.operations.worker import OperationTransientFailure, run_operation
+from datasets_api.render import FileMoveFacts, RenderedDefinition, render_and_store
+
+from ._version_record_store import FakeVersionRecordDatasetStore
+from .test_analysis_summed_roots import _aggregate, _post, _rig
+from .test_render_ahead import _captured_deps
+
+
+def _deferred_rig(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
+    """A summed root's client whose first analysis rendered the root's file with too little
+    time for its facts, its version store, the tree, the first answer, the deps the analysis
+    ran with, its operation store and task client."""
+    stores: list[LiveOperationStore] = []
+
+    def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
+        stores.append(LiveOperationStore(store=store, backlog_max=20))
+        return stores[-1]
+
+    tasks = FakeTaskClient()
+    client, store, root = _rig(operation_store=operation_store, task_client=tasks)
+    tree = _aggregate(root, group_by=["recipient"])
+    with monkeypatch.context() as short:
+        short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
+        captured = _captured_deps(short)
+        first = _post(client, tree)
+    assert first.status_code == 200, first.text
+    deps = dataclasses.replace(captured[-1], deadline=None)
+    return client, store, tree, first.json(), deps, stores[0], tasks
+
+
+def _refills(operations: LiveOperationStore, tasks: FakeTaskClient) -> list[Any]:
+    claimed = []
+    for operation_id, submission in tasks.enqueued:
+        operation = operations.get(operation_id)
+        assert operation is not None
+        if REFILL_MARKER in operation.request_identity and operation.state == "pending":
+            claimed.append((operation_id, submission))
+    return claimed
+
+
+def _claim(operations: LiveOperationStore, tasks: FakeTaskClient, *, final: bool) -> Any:
+    (operation_id, submission), *_ = _refills(operations, tasks)
+    operation = operations.claim(
+        operation_id, submission_count=submission, lease_seconds=60, final_delivery=final
+    )
+    assert operation is not None
+    return operation
+
+
+def _stored_envelopes(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
+    """The move facts each link of the root's summed file stores: the file of a `groupby`,
+    which the analysis rendered, apart from the mint's own file."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT rendering, move_facts FROM datasets.version_artifact "
+            "WHERE move_facts IS NOT NULL",
+            (),
+        )
+    return [row["move_facts"] for row in rows if "groupby" in row["rendering"]]
+
+
+def _counting_renders(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    renders: list[object] = []
+
+    def recorded(**kwargs: Any) -> RenderedDefinition:
+        renders.append(kwargs["options"])
+        return render_and_store(**kwargs)
+
+    for module in (current, serve, render):
+        monkeypatch.setattr(module, "render_and_store", recorded)
+    return renders
+
+
+def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deferred read queues one refill. The worker stores the facts with the link from the
+    stored frame and the file, rendering nothing, and the next analysis over the root states
+    the facts its root now carries."""
+    client, store, tree, first, deps, operations, tasks = _deferred_rig(monkeypatch)
+    assert [envelope.get("deferred") for envelope in _stored_envelopes(store)] == [
+        {"attempts": 0, "graph": False}
+    ]
+    # The root's file stated no facts, so the answer carries none of its measure.
+    assert first["summary"]["move_facts"]["dimensionless"] is None
+    claimed = _claim(operations, tasks, final=False)
+    renders = _counting_renders(monkeypatch)
+
+    run_operation(operation=claimed, deps=deps, operation_store=operations)
+
+    assert renders == []
+    (envelope,) = _stored_envelopes(store)
+    assert envelope["facts"] is not None
+    done = operations.get(claimed.id)
+    assert done is not None and done.state == "done"
+    again = _post(client, tree)
+    assert again.status_code == 200, again.text
+    # The answer stored while the root's facts were absent gives way to one over its facts.
+    assert again.json()["summary"]["move_facts"]["dimensionless"] is False
+
+
+def test_the_refill_reads_the_facts_the_render_would_have_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The facts the refill stores are those a render with time to read them states."""
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+    (refilled,) = _stored_envelopes(store)
+    fresh_client, fresh_store, fresh_root = _rig()
+    assert _post(fresh_client, _aggregate(fresh_root, group_by=["recipient"])).status_code == 200
+    (rendered,) = _stored_envelopes(fresh_store)
+
+    assert refilled["facts"] == rendered["facts"]
+
+
+def test_a_read_deferred_on_every_attempt_settles_a_stamped_null(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each deferred attempt counts on the link and hands the row back to Cloud Tasks; the
+    last one allowed settles a stamped null, so the link states none for good under its
+    index and no further refill is due."""
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    monkeypatch.setattr(
+        move_facts_refill,
+        "file_move_facts",
+        lambda *_args, **_kwargs: FileMoveFacts(facts=None, deferred=True),
+    )
+    (identity,) = [
+        operation.request_identity
+        for operation_id, _ in tasks.enqueued
+        if (operation := operations.get(operation_id)) is not None
+        and REFILL_MARKER in operation.request_identity
+    ]
+
+    def attempt() -> RefillOutcome:
+        return refill_move_facts(
+            subject_id=identity["subject_id"],
+            content_version=identity["content_version"],
+            key=identity[REFILL_MARKER],
+            stamp=identity["stamp"],
+            deps=deps,
+            final=False,
+        )
+
+    outcomes = [attempt() for _ in range(MAX_REFILL_ATTEMPTS + 1)]
+
+    assert outcomes == [
+        *[RefillOutcome.DEFERRED] * (MAX_REFILL_ATTEMPTS - 1),
+        RefillOutcome.SETTLED,
+        RefillOutcome.NOTHING,
+    ]
+    (envelope,) = _stored_envelopes(store)
+    assert ("facts" in envelope, envelope.get("facts")) == (True, None)
+
+
+def test_a_deferred_attempt_hands_the_row_back_and_the_last_delivery_settles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    monkeypatch.setattr(
+        move_facts_refill,
+        "file_move_facts",
+        lambda *_args, **_kwargs: FileMoveFacts(facts=None, deferred=True),
+    )
+
+    with pytest.raises(OperationTransientFailure):
+        run_operation(
+            operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+        )
+    (envelope,) = _stored_envelopes(store)
+    assert envelope["deferred"]["attempts"] == 1
+    final = _claim(operations, tasks, final=True)
+    run_operation(operation=final, deps=deps, operation_store=operations, is_final_attempt=True)
+
+    (envelope,) = _stored_envelopes(store)
+    assert ("facts" in envelope, envelope.get("facts")) == (True, None)
+    done = operations.get(final.id)
+    assert done is not None and done.state == "done"
+
+
+def test_a_refill_whose_frame_left_every_tier_settles_a_stamped_null(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    monkeypatch.setattr(move_facts_refill, "linked_stored_frame", lambda *_a, **_k: None)
+
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+
+    (envelope,) = _stored_envelopes(store)
+    assert ("facts" in envelope, envelope.get("facts")) == (True, None)
+
+
+def _mint_links(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
+    """The move facts the mint's own frame file's link stores."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT rendering, move_facts FROM datasets.version_artifact "
+            "WHERE move_facts IS NOT NULL",
+            (),
+        )
+    return [row["move_facts"] for row in rows if "groupby" not in row["rendering"]]
+
+
+def test_a_mint_that_deferred_its_facts_gains_its_summed_read_through_the_refill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mint left too little time queues the refill of its file of two StatVars. The worker
+    runs the summed read over the stored frame and stores the facts a mint with time states."""
+    stores: list[LiveOperationStore] = []
+
+    def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
+        stores.append(LiveOperationStore(store=store, backlog_max=20))
+        return stores[-1]
+
+    tasks = FakeTaskClient()
+    with monkeypatch.context() as short:
+        short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
+        captured = _captured_deps(short)
+        client, store, root = _rig(operation_store=operation_store, task_client=tasks)
+        assert _post(client, _aggregate(root, group_by=["recipient"])).status_code == 200
+    (deferred,) = _mint_links(store)
+    assert "facts" not in deferred
+    deps = dataclasses.replace(captured[-1], deadline=None)
+    operations = stores[0]
+    # The mint's file is linked to the version the root names; the root's sum to its own.
+    refill = next(
+        operation
+        for operation_id, submission in tasks.enqueued
+        if (
+            operation := operations.claim(
+                operation_id, submission_count=submission, lease_seconds=60, final_delivery=False
+            )
+        )
+        is not None
+        and operation.request_identity["content_version"] == root["content_version"]
+    )
+    renders = _counting_renders(monkeypatch)
+
+    run_operation(operation=refill, deps=deps, operation_store=operations)
+
+    assert renders == []
+    (refilled,) = _mint_links(store)
+    _fresh_client, fresh_store, _fresh_root = _rig()
+    (minted,) = _mint_links(fresh_store)
+    assert refilled["facts"] is not None
+    assert refilled["facts"]["summed_read"] == {"refusal": None, "stat_vars": 2}
+    assert refilled["facts"] == minted["facts"]

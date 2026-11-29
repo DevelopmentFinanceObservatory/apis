@@ -136,6 +136,7 @@ from datasets_api.manifest_models import (
     CoverageModel,
     Manifest,
     MoveFactsModel,
+    linked_move_facts,
 )
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import facts_stamp
@@ -490,9 +491,11 @@ class _Deferred:
 @dataclass(frozen=True)
 class _Unserved:
     """A version a minting rendering recorded as made from the dataset version a root names,
-    whose stored frame or file of the rendering is not served (`_recorded_rendering`)."""
+    whose stored frame or file of the rendering is not served (`_recorded_rendering`), with
+    the keys of that rendering's links."""
 
     content_version: str
+    rendering_keys: tuple[str, ...] = ()
 
 
 class RenderNeeded(Exception):
@@ -1135,6 +1138,7 @@ class LiveRootSource:
                     options=options,
                     content_version=recorded.content_version,
                     revoked_under=revoked_under,
+                    rendering_keys=recorded.rendering_keys,
                 )
             rendered = recorded
             if rendered is None:
@@ -1158,6 +1162,11 @@ class LiveRootSource:
                     options=options,
                     content_version=content_version,
                     revoked_under=revoked_under,
+                    rendering_keys=resolved_rendering_keys(
+                        mint,
+                        site=deps.settings.site,
+                        enrichment_digest=deps.code_index.enrichment_digest,
+                    )(stored),
                 )
             if rendered is None and not self._render:
                 self._refuse_rendering_past_bound(stored.coverage.rows)
@@ -1202,13 +1211,16 @@ class LiveRootSource:
         options: Mapping[str, Any],
         content_version: str,
         revoked_under: Sequence[str],
+        rendering_keys: Sequence[str] = (),
     ) -> ResolvedRoot:
         """The root `root` reads with `options`, the version `content_version` its records
         name (the version `root` names, or the version a minting recorded from it), resolved
         from that version's record with no file read and rendered at `locate`. A file of
         party-kind cells is named by the stamp a render under the serving code index writes
         (`versions.enrichment_stamp` over the version's roles), the stamp a read of the
-        rendered file names."""
+        rendered file names. The root carries the facts the version's link of
+        `rendering_keys` stores (`_linked_facts`), as a read of the file does, so its request
+        key matches the key of one that reads the file."""
         spec_id = root.spec_id
         manifest = (
             stored
@@ -1233,10 +1245,38 @@ class LiveRootSource:
             manifest=manifest,
             base=root.content_version if content_version != root.content_version else None,
             stamp=stamp,
+            move_facts=self._linked_facts(spec_id, content_version, rendering_keys),
         )
         return replace(
             resolved,
             source=_Deferred(root=root, options=dict(options), revoked_under=tuple(revoked_under)),
+        )
+
+    def _linked_facts(
+        self, spec_id: str, content_version: str, rendering_keys: Sequence[str]
+    ) -> MoveFactsModel | None:
+        """The move facts the link of `rendering_keys` of `{spec_id, content_version}` stores
+        under the serving index (`manifest_models.linked_move_facts`), whether or not its file
+        is still stored, else `None`."""
+        if not rendering_keys:
+            return None
+        location = next(
+            (
+                location
+                for location in self._deps.snapshot_reader.read_artifact_locations(
+                    spec_id, content_version
+                )
+                if location.rendering_key in rendering_keys
+            ),
+            None,
+        )
+        if location is None:
+            return None
+        return linked_move_facts(
+            location.move_facts,
+            subject_id=spec_id,
+            artifact_digest=location.artifact_digest,
+            stamp=facts_stamp(self._deps.code_index),
         )
 
     def _recorded_rendering(
@@ -1370,7 +1410,7 @@ class LiveRootSource:
                 enrichment_digest=self._deps.code_index.enrichment_digest,
                 now=self._deps.now(),
             )
-        return _Unserved(recorded.content_version)
+        return _Unserved(recorded.content_version, tuple(keys))
 
     def _renew_expiring(
         self, spec_id: str, content_version: str, *locations: StoredArtifactLocation
@@ -1487,10 +1527,12 @@ class LiveRootSource:
         manifest: Manifest,
         base: str | None = None,
         stamp: str | None = None,
+        move_facts: MoveFactsModel | None = None,
     ) -> ResolvedRoot:
         """The root `manifest`, the version `content_version`, read with `options`. A groupby's
         version names `base`, the dataset version it was made from, else its record's base.
-        `stamp` names a file `manifest` does not list (`_root`)."""
+        `stamp` names a file `manifest` does not list (`_root`), whose link stores
+        `move_facts`."""
         artifact = _data_artifact(manifest) if options.get("columns") else None
         root = _root(
             spec_id=spec_id,
@@ -1500,7 +1542,7 @@ class LiveRootSource:
             rows=manifest.coverage.rows,
             source=None if artifact is None else _FrameLayoutFile(artifact),
             stamp=stamp,
-            move_facts=manifest.move_facts,
+            move_facts=move_facts if move_facts is not None else manifest.move_facts,
         )
         if "groupby" not in options:
             return root

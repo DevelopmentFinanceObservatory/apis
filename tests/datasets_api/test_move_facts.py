@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import threading
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -529,8 +530,9 @@ def test_facts_holding_every_facts_permit_leave_a_groupby_mint_free(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """While other renders' facts hold every facts' fold permit, a groupby mint sums at once
-    on its own permit, and a file's facts take none and wait for none: the file states no
-    facts, logged as skipped with no traceback, though the deadline leaves them 30 s."""
+    on its own permit, and a file's facts take none and wait no longer than
+    `_FACTS_PERMIT_WAIT_S`: the file states no facts and a deferred read, logged as skipped
+    with no traceback, though the deadline leaves them 30 s."""
     caplog.set_level(logging.INFO, logger=move_facts.__name__)
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
     permits = render._facts_fold_permits()
@@ -553,6 +555,7 @@ def test_facts_holding_every_facts_permit_leave_a_groupby_mint_free(
     assert took < 1.0
     assert summed.derived is not None and summed.derived.summed
     assert unsummed.artifact.move_facts is None
+    assert unsummed.artifact.move_facts_deferred
     assert [(record.getMessage(), record.exc_info) for record in caplog.records] == [
         (
             f"{move_facts.MOVE_FACTS_SKIPPED_MARKER} subject_id=spec_move_facts rows=12: no "
@@ -560,6 +563,24 @@ def test_facts_holding_every_facts_permit_leave_a_groupby_mint_free(
             None,
         )
     ]
+
+
+def test_a_facts_permit_freed_within_the_wait_serves_the_summed_read() -> None:
+    """Another render's facts free their permit while this file's facts wait for it, within
+    `_FACTS_PERMIT_WAIT_S`, so the file states its summed read."""
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+    permits = render._facts_fold_permits()
+    held = _holding_every(permits)
+    timer = threading.Timer(render._FACTS_PERMIT_WAIT_S / 5, _releasing, (permits, held))
+    timer.start()
+    try:
+        rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE)
+    finally:
+        timer.join()
+
+    facts = rendered.artifact.move_facts
+    assert facts is not None and facts.summed_read is not None
+    assert not rendered.artifact.move_facts_deferred
 
 
 @pytest.mark.parametrize(
@@ -832,6 +853,32 @@ def test_a_frame_file_states_whether_its_values_add(
     assert facts is not None
 
     assert (facts.additive_across_entities, facts.dimensionless) == (additive, False)
+
+
+_PER_HEAD_MALARIA = _statvar("SV_PER_HEAD", _MALARIA.dcid, denominator="Count_Person")
+
+
+@pytest.mark.parametrize(
+    ("codes", "additive"),
+    [
+        pytest.param(None, False, id="sums_the_per_head_member"),
+        # The selection leaves the per-head member out of the sum, so it decides nothing.
+        pytest.param({"crsPurpose": [_HEALTH.dcid]}, True, id="selection_leaves_it_out"),
+    ],
+)
+def test_a_summed_file_states_whether_the_stat_vars_its_sum_added_add(
+    codes: dict[str, list[str]] | None, additive: bool
+) -> None:
+    options = _FRAME_FILE.model_copy(
+        update={"groupby": GroupbyOptions(by=["time_period", "crsPurpose"], op="sum", codes=codes)}
+    )
+    rendered = _render(
+        _index(_A, _PER_HEAD_MALARIA), ("SV_A", "SV_PER_HEAD"), ("p1",), options=options
+    )
+    facts = rendered.artifact.move_facts
+    assert facts is not None
+
+    assert facts.additive_across_entities is additive
 
 
 @pytest.mark.parametrize(

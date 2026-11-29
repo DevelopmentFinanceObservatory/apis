@@ -24,10 +24,11 @@ graph field and its render read no name (`RootViewUnread`), so its mint reads no
 its frame holds more than `MOVE_FACTS_MAX_CELLS` cells, or when its facts find no facts' fold
 permit free or their deadline passed at one of its checks (`render.move_facts_deadline`),
 which log `MOVE_FACTS_SKIPPED_MARKER`. A failed enrichment read, a busy permit and a passed
-deadline are deferred (`MoveFactsTap.deferred`): the link stores no read of the facts, so the
-file states none under the serving index until a render of the same bytes reads them, as a
-later mint of the version does (`version_store._insert_artifact`). A serve renders nothing
-to read them. Every other outcome is a read, facts or none, stored with the index's stamp.
+deadline are deferred (`MoveFactsTap.deferred`): the link stores a deferred read
+(`manifest_models.deferred_move_facts`) and the render's caller queues the worker's refill,
+which reads the facts from the stored frame and the file with no render
+(`operations.move_facts_refill`). A serve renders nothing to read them. Every other outcome
+is a read, facts or none, stored with the index's stamp.
 
 A root holding two or more StatVars is read summed (`analysis_roots.implied_groupby`, `{"by":
 ["time_period"], "op": "sum"}`), which writes one row per group of the other columns under the
@@ -96,8 +97,7 @@ logger = logging.getLogger(__name__)
 
 MOVE_FACTS_MAX_CELLS = 100_000
 """The most cells the tap holds of either read, unsummed or summed. At the cap the tap adds
-about 90 MB of Arrow memory and about 120 MB of resident memory to a render; a cap of
-150,000 adds about 210 MB. A frame of one StatVar holds a cell per row, and the summed read
+about 90 MB of Arrow memory and about 120 MB of resident memory to a render. A frame of one StatVar holds a cell per row, and the summed read
 of a CRS family over 150 recipients, 30 donors and 20 years holds at most 90,000."""
 
 # Logged, with the subject, when a file's move facts could not be read; the file is linked
@@ -247,11 +247,13 @@ class MoveFactsTap:
         enrich: Callable[[pa.Table, float], pa.Table | None],
         summed_read: Callable[[float, int], CodesCollapse | None] | None,
         clock: Callable[[], float],
+        summed_stat_var_refs: Sequence[str] | None = None,
     ) -> None:
         self._code_index = code_index
         self._identity = identity
         self._stated_five_tuples = stated_five_tuples
         self._resolved_stat_var_refs = resolved_stat_var_refs
+        self._summed_stat_var_refs = summed_stat_var_refs
         self._partial_years = None if partial_years is None else frozenset(partial_years)
         self._subject_id = subject_id
         self._entity_columns = tuple(entity_columns)
@@ -427,9 +429,14 @@ class MoveFactsTap:
         """The StatVars whose arcs decide `additive_across_entities`: those the file's cells
         hold, so a resolved StatVar without rows decides nothing. A file of a `groupby` sum
         holds the definition's own ref alone (`dcid:<subject_id>`), so its arcs are those of
-        the StatVars the definition resolved, which the sum adds."""
+        the StatVars the sum added, `summed_stat_var_refs` (`groupby.selected_contributors`),
+        so a member its `codes` selection leaves out decides nothing either."""
         if self._stat_vars == {f"dcid:{self._subject_id}"}:
-            return list(self._resolved_stat_var_refs)
+            return list(
+                self._resolved_stat_var_refs
+                if self._summed_stat_var_refs is None
+                else self._summed_stat_var_refs
+            )
         return sorted(self._stat_vars)
 
     def _skipped(self) -> None:

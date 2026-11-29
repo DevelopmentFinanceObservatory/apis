@@ -4,11 +4,14 @@ grammar's reserved set is a role key, and a text `unit` cell holds a unit ref or
 of a converted unit.
 
 The render leaves an enrichment cell empty where the graph or the code index holds no value
-for the place, and the grammar refuses an empty role cell, so the reader fills it. An empty
-`<role>_label`, `<role>_iso2` or `<role>_iso3` cell reads the place's own ref, as the graph
-names a node with no display name by its dcid (`dc_graph.label_or_self_name`), so a column
-that identifies places keeps two places apart. An empty type or party cell, a category,
-reads `untyped`."""
+for the place, and the grammar refuses an empty or null role cell, so the reader fills it, by
+the rule of the frame grammar's `fill_empty_enrichment`. An empty `<role>_label` cell reads
+the place's own ref, as the graph names a node with no display name by its dcid
+(`dc_graph.label_or_self_name`), so a step over the column keeps two places apart. An empty
+`<role>_iso2` or `<role>_iso3` cell reads `untyped`, since a place with no code has none to
+give it, and a step over the column whose `untyped` group holds more than one place refuses
+(`engine.aggregate.refuse_untyped_code_groups`). An empty type or party cell, a category,
+reads `untyped` too."""
 
 from __future__ import annotations
 
@@ -41,16 +44,17 @@ _RESERVED_COLUMNS = frozenset(
     {"stat_var", "time_period", "value", "unit", "measurementMethod", "provenance", "status"}
 )
 _OPTIONAL_COLUMNS = frozenset({UNIT_COLUMN, "measurementMethod", "provenance"})
-_GRAPH_FIELDS = ("label", "iso2", "iso3")
-"""The enrichment fields read from the graph besides `type` (`materialise.enrichment`)."""
+_LABEL_FIELD = "label"
+_CODE_FIELDS = ("iso2", "iso3")
+"""The ISO code fields read from the graph (`materialise.enrichment`)."""
 # The recipe layout holds every member a converted cell can carry. The frame build narrows
 # a column whose cells carry no conversion member to the layout without them.
 _UNIT_TYPE = canonical_frame_schema((UNIT_COLUMN,), recipe=True).field(UNIT_COLUMN).type
 
 
-def _graph_field_role(column: str, *, roles: Collection[str]) -> str | None:
-    """The role among `roles` whose label or ISO code column `column` is, else `None`."""
-    for field in _GRAPH_FIELDS:
+def _field_role(column: str, *, roles: Collection[str], fields: Collection[str]) -> str | None:
+    """The role among `roles` whose column of one of `fields` `column` is, else `None`."""
+    for field in fields:
         role = column.removesuffix(f"_{field}")
         if role != column and role in roles:
             return role
@@ -61,14 +65,18 @@ def _with_untyped_enrichment(table: pa.Table) -> pa.Table:
     """`table` with each empty or null enrichment cell filled as the module docstring says."""
     roles = [name for name in table.schema.names if name not in _RESERVED_COLUMNS]
     for name in roles:
-        role = enrichment_role(name, roles=roles) or _graph_field_role(name, roles=roles)
-        if role is None:
+        labelled = _field_role(name, roles=roles, fields=(_LABEL_FIELD,))
+        if (
+            labelled is None
+            and enrichment_role(name, roles=roles) is None
+            and _field_role(name, roles=roles, fields=_CODE_FIELDS) is None
+        ):
             continue
         index = table.schema.get_field_index(name)
         column = table.column(index).combine_chunks()
         fill: pa.Array | pa.Scalar = (
-            table.column(role).combine_chunks().cast(pa.string())
-            if _graph_field_role(name, roles=roles) == role
+            table.column(labelled).combine_chunks().cast(pa.string())
+            if labelled is not None
             else pa.scalar(UNTYPED, pa.string())
         )
         if pa.types.is_null(column.type):

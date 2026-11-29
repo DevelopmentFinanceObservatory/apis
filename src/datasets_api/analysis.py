@@ -121,8 +121,9 @@ answer, and records an engine refusal or a cap the computation meets as its outc
 
 A run is prepared (`prepare_analysis`) before any frame is read: its roots resolved and its
 request key (`request_key`) taken, a hash of the working tree as sent, each resolved root's
-record and version (with the base version a sum read), `latest`, the engine's execution
-identity and the answer format (`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200
+record and version (with the base version a sum read), the facts each root's move facts carry,
+`latest`, the engine's execution identity and the answer format (`ANSWER_FORMAT`), so a root
+whose file gains its facts answers a body whose `summary.move_facts` carries them. The run (`run_prepared`) stores its 200
 body under that key (`RecipeStore.write_answer`) once its frame is stored, so a later request
 with the same key answers the stored body (`stored_answer`) while the frame file it names is
 still served, reading no frame. A taken-down
@@ -3012,9 +3013,14 @@ def request_key(
 ) -> str:
     """The key a run's answer is stored under: the sha256 of the canonical JSON of the working
     tree, each resolved root's record and the version it reads (`ResolvedRoot.version`, with
-    the base version a sum read), `latest`, the execution identity and `ANSWER_FORMAT`. Two
+    the base version a sum read), the facts each root's move facts carry
+    (`ResolvedRoot.carried`), `latest`, the execution identity and `ANSWER_FORMAT`. Two
     requests under one key compute one frame and answer one body, so a body's `derived_roots`
-    names the base each root was read through. A `latest: "stored"` request is keyed with
+    names the base each root was read through, and its `summary.move_facts` reads the facts
+    its roots state now: a root whose file gains its facts, or states others under a new code
+    index, keys a new answer, which the next run computes once. The stored body cannot take
+    them at serve, since a result's `periods.complete_through` reads the result's periods,
+    which only its frame holds. A `latest: "stored"` request is keyed with
     `latest` false, over the versions its roots resolved to, so it shares its key with a pinned
     request naming them (`prepare_analysis`)."""
     preimage = {
@@ -3022,6 +3028,7 @@ def request_key(
         "tree": _keyed_tree(working),
         "roots": [dict(root.record) for root in resolved],
         "versions": [root.version() for root in resolved],
+        "carried": [None if root.carried is None else asdict(root.carried) for root in resolved],
         "latest": latest,
         "execution_identity": current_execution_identity().canonical_string(),
     }

@@ -1009,7 +1009,7 @@ def move_facts(
         facets_uniform = True
     except FacetHeterogeneousError:
         facets_uniform = False
-    # The rank dfo-ai renders reads the last period alone, a window of its year.
+    # The rank dfo-ai renders reads a window of the year of the last period.
     last = periods.last
     window = (
         {"window_start": last[:4], "window_end": last[:4]}

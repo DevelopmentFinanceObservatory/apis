@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal, NotRequired
+from typing import Annotated, Any, Literal, NotRequired, cast
 
 from pydantic import (
     AwareDatetime,
@@ -751,17 +751,30 @@ class ArtifactEntryModel(BaseModel):
     # link (`datasets.version_artifact.move_facts`) beside `move_facts_stamp`, the stamp of
     # the code index they were read under (`move_facts.facts_stamp`). The manifest states
     # them (`Manifest.move_facts`). A stamp beside no facts says the file states none under
-    # that index; no stamp says they were not read, or were skipped for want of time or a
-    # permit, or because their enrichment read failed (`move_facts.MoveFactsTap.deferred`).
+    # that index; no stamp says they were not read. `move_facts_deferred` says they were
+    # skipped for want of time, a permit or a graph read (`move_facts.MoveFactsTap.deferred`),
+    # which the link stores as a deferred read for the refill (`operations.move_facts_refill`),
+    # and `move_facts_graph` whether the render read a name, so the refill reads the graph
+    # for the facts exactly when the render would have (`render.with_root_enrichment`).
     move_facts: MoveFactsModel | None = Field(default=None, exclude=True)
     move_facts_stamp: str | None = Field(default=None, exclude=True)
+    move_facts_deferred: bool = Field(default=False, exclude=True)
+    move_facts_graph: bool = Field(default=False, exclude=True)
 
     def stored_move_facts(self) -> dict[str, object] | None:
-        """The JSON its link stores of `move_facts`: the facts, null when the file states
-        none, this file's digest and `move_facts_stamp` (`linked_move_facts`), `None` when it
-        has no stamp."""
+        """The JSON its link stores of `move_facts`: this file's digest, `move_facts_stamp`
+        and the facts, null when the file states none (`linked_move_facts`), or in their place
+        a deferred read with no attempt made (`deferred_move_facts`). `None` when it has no
+        stamp."""
         if self.move_facts_stamp is None:
             return None
+        if self.move_facts_deferred:
+            return deferred_move_facts(
+                artifact_digest=self.artifact_digest,
+                stamp=self.move_facts_stamp,
+                attempts=0,
+                graph=self.move_facts_graph,
+            )
         return {
             "artifact_digest": self.artifact_digest,
             "stamp": self.move_facts_stamp,
@@ -769,16 +782,45 @@ class ArtifactEntryModel(BaseModel):
         }
 
 
+def deferred_move_facts(
+    *, artifact_digest: str, stamp: str, attempts: int, graph: bool
+) -> dict[str, object]:
+    """The JSON a link stores for facts not read yet under `stamp`: `attempts` the refills
+    made (`operations.move_facts_refill`), and `graph` whether the render that deferred them
+    read a name. It holds no `facts` member, so no reader takes it for a read
+    (`move_facts_read`)."""
+    return {
+        "artifact_digest": artifact_digest,
+        "stamp": stamp,
+        "deferred": {"attempts": attempts, "graph": graph},
+    }
+
+
+def move_facts_deferral(
+    stored: Mapping[str, object] | None, *, artifact_digest: str, stamp: str | None
+) -> Mapping[str, object] | None:
+    """The deferral a link stores for the file of `artifact_digest` under `stamp`
+    (`deferred_move_facts`), `None` when it stores none for them."""
+    if stored is None or stamp is None:
+        return None
+    if stored.get("artifact_digest") != artifact_digest or stored.get("stamp") != stamp:
+        return None
+    deferral = stored.get("deferred")
+    return cast("Mapping[str, object]", deferral) if isinstance(deferral, Mapping) else None
+
+
 def move_facts_read(
     stored: Mapping[str, object] | None, *, artifact_digest: str, stamp: str | None
 ) -> bool:
     """Whether a link's stored facts (`ArtifactEntryModel.stored_move_facts`) were read from
-    the file of `artifact_digest` under `stamp`, the serving index's, facts or none."""
+    the file of `artifact_digest` under `stamp`, the serving index's, facts or none. A
+    deferred read (`deferred_move_facts`) holds no `facts` member and is none."""
     return (
         stored is not None
         and stamp is not None
         and stored.get("artifact_digest") == artifact_digest
         and stored.get("stamp") == stamp
+        and "facts" in stored
     )
 
 

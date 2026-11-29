@@ -96,7 +96,11 @@ from datasets_api.description_store import (
     read_description,
 )
 from datasets_api.manifest import version_body, with_held_back
-from datasets_api.manifest_models import move_facts_read, year_coverage_counted
+from datasets_api.manifest_models import (
+    move_facts_deferral,
+    move_facts_read,
+    year_coverage_counted,
+)
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.versions import (
     COLLAPSED_FACT_FIELDS,
@@ -232,6 +236,29 @@ def lock_version_links(tx: Transaction, *, subject_id: str, content_version: str
     )
 
 
+def _keeps_stored_facts(
+    stored: Mapping[str, object], incoming: Mapping[str, object], *, artifact_digest: str
+) -> bool:
+    """Whether a link keeps `stored`, its move facts, over `incoming`, which states no facts:
+    a null read or a deferred one (`manifest_models.deferred_move_facts`). Only facts of the
+    same bytes under the same stamp are kept: a read with facts over either, a null read over
+    a deferred one, and a deferred one that made as many refill attempts or more over a
+    deferred one, so a render that defers again restarts no count."""
+    stamp = cast("str | None", incoming.get("stamp"))
+    if stored.get("artifact_digest") != artifact_digest or stored.get("stamp") != stamp:
+        return False
+    if move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
+        return stored.get("facts") is not None or "deferred" in incoming
+    held = move_facts_deferral(stored, artifact_digest=artifact_digest, stamp=stamp)
+    asked = move_facts_deferral(incoming, artifact_digest=artifact_digest, stamp=stamp)
+    return held is not None and asked is not None and _attempts(held) >= _attempts(asked)
+
+
+def _attempts(deferral: Mapping[str, object]) -> int:
+    attempts = deferral.get("attempts")
+    return attempts if isinstance(attempts, int) else 0
+
+
 def _insert_artifact(
     tx: Transaction,
     *,
@@ -272,10 +299,12 @@ def _insert_artifact(
     kept link of the same digest takes them in place of what it stores, since the same bytes
     of one rendering of a version hold the same frame. Two kinds of link are refilled this
     way: one whose bytes were replaced by a writer that stored no facts, and one whose facts
-    were read under an older code index. A replacing link of the same digest that read no
-    facts keeps the stored ones, so a read that failed erases none, and so does one that read
-    them under the stored facts' stamp and found the file states none. A reader states stored
-    facts only for the digest and stamp they name (`manifest_models.linked_move_facts`).
+    were read under an older code index. The worker's refill of a deferred read stores its
+    read this way too (`operations.move_facts_refill`). A replacing link of the same digest
+    that read no facts keeps the stored ones, so a read that failed erases none, and so does a
+    null or deferred read under the stored facts' stamp; a deferred read keeps a deferred one
+    that counts as many refill attempts or more (`_keeps_stored_facts`). A reader states
+    stored facts only for the digest and stamp they name (`manifest_models.linked_move_facts`).
     """
     lock_version_links(tx, subject_id=subject_id, content_version=content_version)
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
@@ -289,14 +318,10 @@ def _insert_artifact(
             (subject_id, content_version, key),
         )
         stored = None if row is None else row["move_facts"]
-        if (
-            isinstance(stored, Mapping)
-            and stored.get("facts") is not None
-            and move_facts_read(
-                cast("Mapping[str, object]", stored),
-                artifact_digest=artifact.artifact_digest,
-                stamp=cast("str | None", move_facts.get("stamp")),
-            )
+        if isinstance(stored, Mapping) and _keeps_stored_facts(
+            cast("Mapping[str, object]", stored),
+            move_facts,
+            artifact_digest=artifact.artifact_digest,
         ):
             move_facts = None
     tx.execute(

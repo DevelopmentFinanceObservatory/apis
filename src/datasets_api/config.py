@@ -119,8 +119,9 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     groupby_fold_max_concurrency: int = Field(default=1, ge=1)
 
     # Summed reads a frame-layout file's move facts run at once, on permits of their own, so a
-    # groupby mint never waits on the facts and the facts never wait on a mint: one with none
-    # free states no facts. Each is one fold beside the mints' folds: at 2,000,000 CRS rows a
+    # groupby mint never waits on the facts and the facts never wait on a mint: one that finds
+    # none free within `render._FACTS_PERMIT_WAIT_S` defers the facts to the worker's refill
+    # (`operations.move_facts_refill`). Each is one fold beside the mints' folds: at 2,000,000 CRS rows a
     # render with its facts peaks at 450 to 500 MB above its input, against 198 to 212 MB with
     # them off, so each permit adds about 250 to 300 MB at the fold ceiling.
     move_facts_fold_max_concurrency: int = Field(default=1, ge=1)

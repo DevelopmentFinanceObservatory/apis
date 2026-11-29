@@ -121,6 +121,9 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import facts_stamp, served_partial_years
+from datasets_api.operation_store import NullOperationStore, OperationStore
+from datasets_api.operations.move_facts_refill import queue_move_facts_refill
+from datasets_api.operations.task_client import NullTaskClient, TaskClient
 from datasets_api.origin import (
     OriginGap,
     catalogue_build_id,
@@ -302,6 +305,10 @@ class ServeDeps:
     # Supplies queue-wait and pivot-cell caps plus capability limits embedded in manifests. The
     # application passes it explicitly. The default serves direct construction.
     settings: DatasetsBuildSettings = field(default_factory=DatasetsBuildSettings.from_env)
+    # Where a render whose move facts were deferred queues their refill
+    # (`operations.move_facts_refill`). The defaults queue nothing.
+    operation_store: OperationStore = field(default_factory=NullOperationStore)
+    task_client: TaskClient = field(default_factory=NullTaskClient)
 
 
 def _persisted_state(
@@ -1383,6 +1390,7 @@ def _write_definition_artifacts(
                 rendered.write((), inventory=rebatch.entries, describers=describers),
                 trace_id=trace_id,
             )
+    rendered.queue_refill(deps)
     return rendered.response(written, now=utc_now())
 
 
@@ -1431,6 +1439,23 @@ class _RenderPass:
     collapsed_adds: bool = True
     # The groupby that summed it, whose `codes` select the StatVars it adds.
     collapsed_groupby: GroupbyOptions | None = None
+    # The rendered file's link and the version it is linked to, whose deferred move facts the
+    # worker reads once the write is recorded (`queue_refill`).
+    rendered_link: tuple[str, ArtifactRecord] | None = None
+
+    def queue_refill(self, deps: ServeDeps) -> None:
+        """Queue the refill of the rendered file's move facts when its render deferred them
+        (`operations.move_facts_refill`). The write is recorded, so the worker finds the
+        link."""
+        if self.rendered_link is None:
+            return
+        content_version, link = self.rendered_link
+        queue_move_facts_refill(
+            deps,
+            subject_id=self.prewrite.stored.spec_id,
+            content_version=content_version,
+            artifact=link,
+        )
 
     def write(
         self,
@@ -1596,6 +1621,7 @@ def _render_pass(
             links=(_artifact_record(artifact),),
             collapsed=None,
             collapsed_figures=None,
+            rendered_link=(result.content_version, _artifact_record(artifact)),
         )
     derived_statistics = derived_statistics_file(
         derived,
@@ -1705,6 +1731,7 @@ def _render_pass(
         collapsed_summed=derived.summed,
         collapsed_adds=derived.adds,
         collapsed_groupby=derived.groupby,
+        rendered_link=(derived.content_version, _artifact_record(artifact)),
     )
 
 
