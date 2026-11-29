@@ -506,37 +506,37 @@ drawing one (`stored_intent -> 'frame_ref'`, `presentation_store.store.frame_hea
 slot naming one in the latest revision of each share whose mode is `live` and that is not taken
 down (`share_slot`, `presentation_store.shares.live_share_frames`). It gives each reference the
 first disposition that applies, in this order (`FrameReferenceDisposition`, judged by
-`frame_disposition`), permanent ones before settleable ones: `artifact_missing`, a pair no read
-can draw, because no version row holds it, it or its base version is revoked under its id or a
-served id bound to it, its id is quarantined, or a dataset pair links no servable stored
-frame (`render.servable_frame_location`), as Presentation's card load reads it, so a frame past
-working retention has expired under retention;
-`recipe_missing`, a derived pair with no `datasets.frame_recipe` row; `recipe_frozen`, a recipe
-the runner can never replay, holding a root marked `rendering_shared` true or a root whose
-`options` state a member outside `root_options.ROOT_MINT_OPTIONS`, such as `pivot`, at any
-schema version, so its card keeps its last frame; `recipe_unmigrated`, a recipe at a schema
-version other than 2, which `normalise-recipes` settles; and `served`. A pair is derived when
-its `spec_id` starts `ops_`, the prefix of an op-spec hash id. A derived pair's refresh
-computes its recipe again on its roots' newest versions and reads no stored frame of the pair,
-so its recipe alone decides; any other pair is a dataset's, served with no recipe. Links are
-read from the Datasets database alone, so a frame whose object is gone from its bucket still
-counts as held. It writes one JSON line
-per reference to stdout, to a local `PATH`, or to a new object a `gs://bucket/object` `PATH`
-names, with exactly the keys `kind` (`card` or `share`), `id`, `revision`, `slot` (shares
-alone), `spec_id`, `content_version` and `disposition`, then one
-`{"totals": {...}, "references": N}` line counting every disposition, zeros included. The lines
-are written once every reference is read. One `datasets_frame_references_listed` line goes to
-stderr with the counts. It exits 0 when every reference is `served` or takes a disposition an
-`--accept` names, 1 otherwise, and 2 when a setting is missing, a store fails or `PATH` cannot be
-written, or on any other failure, with one `datasets_maintenance_failed` line on stderr
-holding `error_type`, the exception class, and the traceback. A stored recipe body that is no
-recipe the task reads (`root_options.UNREADABLE_BODY`) also names its pair in `spec_id` and
-`content_version`. A `gs://` object is written with the runtime identity's credentials and
-only when no object holds its name, so a run never overwrites an earlier list. An object found
-at the name stands as the write when its CRC32C is the list's, since the client retries an
-upload whose first attempt may have landed; any other exits 2. The summary line, written
-before the upload, still counts the run. On Cloud Run stdout reaches only the logs, so the runbook writes the list to the working bucket the
-Job names in `DATASETS_ARTIFACT_BUCKET_WORKING`, under `maintenance/`: the runtime identity may
+`frame_disposition`), permanent ones before settleable ones. A pair is derived when its
+`spec_id` starts `ops_`, the prefix of an op-spec hash id, and its stored recipe takes a verdict
+(`replay_verdict`); any other pair is a dataset's, served with no recipe. Whether the card load
+reads a pair's stored frame now is the load's own rule
+(`presentation_store.frame_store.drawable_frame`), for both kinds. `artifact_missing` is a pair
+nothing restores: no version row holds it, it or its base version is revoked under its id or a
+served id bound to it, its id is quarantined, or the load refuses its frame and its recipe is
+`Frozen`. `recipe_missing` is a derived pair with no `datasets.frame_recipe` row.
+`recipe_frozen` is a derived pair whose frame loads and whose recipe is `Frozen`, so its card
+keeps that frame. `recipe_unmigrated` is a derived pair whose recipe is `Settleable`, which
+`normalise-recipes` may still settle. `artifact_expired` is a pair whose frame the load refuses
+now, as past working retention, and that a refresh restores: a dataset refresh renders it again
+and a derived replay computes it again. Every other pair is `served`. Links are read from the
+Datasets database alone, so a frame whose object is gone from its bucket still counts as held.
+
+It writes one JSON line per reference to stdout, to a new local file `PATH` names, or to a new
+object a `gs://bucket/object` `PATH` names, with exactly the keys `kind` (`card` or `share`),
+`id`, `revision`, `slot` (shares alone), `spec_id`, `content_version` and `disposition`, then
+one `{"totals": {...}, "references": N}` line counting every disposition, zeros included. The
+lines are written once every reference is read. One `datasets_frame_references_listed` line goes
+to stderr with the counts. It exits 0 when every reference is `served` or takes a disposition an
+`--accept` names, and 1 otherwise. It exits 2 on any failure, with one
+`datasets_maintenance_failed` line on stderr holding `error_type`, the exception class, and the
+traceback: an `--accept` naming no disposition, a `PATH` naming an existing file or no `gs://`
+object, a missing setting, a store failure, a write that fails, or a defect. A `gs://` object is
+written with the runtime identity's credentials and only when no object holds its name, so a run
+never overwrites an earlier list. An object found at the name stands as the write when its
+CRC32C is the list's, since the client retries an upload whose first attempt may have landed;
+any other exits 2. The summary line, written before the upload, still counts the run. On Cloud
+Run stdout reaches only the logs, so the runbook writes the list to the working bucket the Job
+names in `DATASETS_ARTIFACT_BUCKET_WORKING`, under `maintenance/`: the runtime identity may
 create objects there, the bucket's 30-day age rule removes the list, and the reconciliation
 sweep lists only `sha256:` names, so the list is never counted as an orphan. It reads the
 runtime database settings of both stores.
@@ -628,7 +628,7 @@ from code_index.shared import get_index
 from code_index.types import PartyRow
 from dataset_store import DatasetStore, Transaction
 from dataset_store.connection import default_is_broken
-from dataset_store.errors import PoolTimeoutError
+from dataset_store.errors import DatasetStoreError, PoolTimeoutError
 from dataset_store.provider import close_shared_pool, shared_pool
 from dataset_store.snapshot import (
     WORKING_TIER_RETENTION,
@@ -724,7 +724,6 @@ from datasets_api.render import (
     groupby_collapse_sha256,
     is_statistics_rendering,
     render_and_store_canonical_frame,
-    servable_frame_location,
     stored_frame_location,
 )
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
@@ -736,7 +735,6 @@ from datasets_api.replay_verdict import (
 )
 from datasets_api.retention_admission import sweep_copy_claims
 from datasets_api.root_options import (
-    ROOT_MINT_OPTIONS,
     UNREADABLE_BODY,
     canonical_options,
     sorted_options,
@@ -4736,36 +4734,31 @@ class FrameReferenceDisposition(StrEnum):
     """What a card or live share slot drawing a frame pair finds of the pair, for
     `list-frame-references`. A reference takes the first member that applies, in declaration
     order, which `frame_disposition` checks in turn. A permanent disposition comes before a
-    settleable one, so `recipe_frozen` comes before `recipe_unmigrated`."""
+    settleable one."""
 
     ARTIFACT_MISSING = "artifact_missing"
-    """The pair cannot be drawn: no version row holds it, it or its base version is revoked
-    under its id or a served id bound to it, its id is quarantined, or a dataset pair links no
-    servable stored frame (`render.servable_frame_location`)."""
+    """The pair cannot be drawn and nothing restores it: no version row holds it, it or its
+    base version is revoked under its id or a served id bound to it, its id is quarantined, or
+    it is a derived pair whose stored frame the card load refuses and whose recipe is `Frozen`
+    (`replay_verdict`)."""
     RECIPE_MISSING = "recipe_missing"
     """A derived pair (`ops_`) with no `datasets.frame_recipe` row."""
     RECIPE_FROZEN = "recipe_frozen"
-    """A derived pair whose recipe the runner can never replay, so its card keeps its last
-    frame: a root marked `RENDERING_SHARED` true, which data-mcp's replay refuses, or a root
-    whose `options` state a member outside `root_options.ROOT_MINT_OPTIONS`, such as `pivot`,
-    which the runner does not read (`_unread_mint_options`). Either holds at any schema
-    version."""
+    """A derived pair whose recipe the runner never computes again (`replay_verdict.Frozen`),
+    so its card keeps the frame it loads."""
     RECIPE_UNMIGRATED = "recipe_unmigrated"
-    """A derived pair whose recipe states a schema version other than `RECIPE_FORM`, which
-    `normalise-recipes` settles."""
+    """A derived pair whose recipe `normalise-recipes` may still bring to the canonical form
+    (`replay_verdict.Settleable`)."""
+    ARTIFACT_EXPIRED = "artifact_expired"
+    """A pair whose stored frame the card load refuses now (`frame_store.drawable_frame`), such
+    as one past working retention, and that a refresh restores: a dataset refresh renders or
+    builds it again, and a derived replay computes it again."""
     SERVED = "served"
-    """Every other pair: a derived pair whose recipe data-mcp replays, or a dataset pair, which
-    needs no recipe."""
+    """Every other pair: a dataset pair whose stored frame loads, or a derived pair whose
+    stored frame loads and whose recipe the runner replays (`replay_verdict.Replayable`)."""
 
 
 _DERIVED_SPEC_PREFIX = "ops_"
-
-
-def _unread_mint_options(root: Mapping[str, Any]) -> list[str]:
-    """The members of the recipe root `root`'s mint `options` the analysis runner does not
-    read, those outside `root_options.ROOT_MINT_OPTIONS`, sorted. A recipe holding a root with
-    any is frozen. The runner applies the same rule when it replays a root."""
-    return sorted(set(root.get("options") or {}) - ROOT_MINT_OPTIONS)
 
 
 def _revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | None:
@@ -4789,20 +4782,20 @@ def frame_disposition(
 
     The version is read as every read of a pair reads it (`read_servable_version`), under the
     ids whose revocation withdraws it (`_revoking_ids`), so a revoked version or base version
-    cannot be drawn. A pair is derived when its `spec_id` starts `ops_`, the prefix of an
-    op-spec hash id. A derived pair's refresh computes its recipe again on its roots' newest
-    versions (`presentation_api.newest_frames`), which reads no stored frame of the pair, so
-    its recipe alone decides. Any other pair is a dataset's, served with no recipe while it
-    links a servable stored frame (`render.servable_frame_location`), the frame
-    `presentation_store.LiveFrameStore` loads a card from; one past working retention has
-    expired under retention, and the load refuses it as `expired`. Links are read from the
-    Datasets database alone, so a frame whose object is gone from its bucket still counts as
-    held. A superseded recipe row still holds its pair's recipe.
-
-    Raises:
-        RecipeBodyUnreadable: The pair's stored recipe body is no recipe
-            (`root_options.UNREADABLE_BODY`).
+    cannot be drawn. Its stored frame is judged by the card load's own rule
+    (`presentation_store.frame_store.drawable_frame`), for a dataset and a derived pair alike.
+    A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and
+    its stored recipe is judged by the runner's own rule (`replay_verdict`), which reads any
+    body and raises nothing. A recipe the sweep can still settle (`Settleable`) reads
+    `recipe_unmigrated` whatever its frame's age, since the sweep settles it first; after the
+    sweep it reads `artifact_expired` when its frame has aged out. Links are read from the Datasets database alone, so a frame whose
+    object is gone from its bucket still counts as held. A superseded recipe row still holds
+    its pair's recipe.
     """
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from assembler.ports import FrameUnavailable
+    from presentation_store.frame_store import drawable_frame
+
     revoked_under = _revoking_ids(datasets, spec_id)
     if revoked_under is None:
         return FrameReferenceDisposition.ARTIFACT_MISSING
@@ -4816,46 +4809,38 @@ def frame_disposition(
         )
     except (SnapshotNotFound, SnapshotRevoked):
         return FrameReferenceDisposition.ARTIFACT_MISSING
+    try:
+        drawable_frame(stored, now=now)
+    except FrameUnavailable:
+        loads = False
+    else:
+        loads = True
     if not spec_id.startswith(_DERIVED_SPEC_PREFIX):
-        held = servable_frame_location(stored.servable, now=now)
         return (
             FrameReferenceDisposition.SERVED
-            if held is not None
-            else FrameReferenceDisposition.ARTIFACT_MISSING
+            if loads
+            else FrameReferenceDisposition.ARTIFACT_EXPIRED
         )
     record = LiveRecipeStore(store=datasets).read_recipe(
         spec_id=spec_id, content_version=content_version
     )
     if record is None:
         return FrameReferenceDisposition.RECIPE_MISSING
-    body = cast("Mapping[str, Any]", record.body)
-    try:
-        frozen = _holds_shared_root(body) or any(
-            _unread_mint_options(root) for root in body["roots"]
-        )
-        unmigrated = _form_of(body) != RECIPE_FORM
-    except UNREADABLE_BODY as exc:
-        raise RecipeBodyUnreadable(
-            spec_id=spec_id, content_version=content_version, cause=exc
-        ) from exc
-    if frozen:
-        return FrameReferenceDisposition.RECIPE_FROZEN
-    if unmigrated:
-        return FrameReferenceDisposition.RECIPE_UNMIGRATED
-    return FrameReferenceDisposition.SERVED
-
-
-class RecipeBodyUnreadable(Exception):
-    """The stored recipe body of a pair is no recipe `frame_disposition` can read
-    (`root_options.UNREADABLE_BODY`), so the pair takes no disposition."""
-
-    def __init__(self, *, spec_id: str, content_version: str, cause: Exception) -> None:
-        self.spec_id = spec_id
-        self.content_version = content_version
-        self.error_type = type(cause).__name__
-        super().__init__(
-            f"recipe of {spec_id}@{content_version} is unreadable: {self.error_type}: {cause}"
-        )
+    match replay_verdict(record.body):
+        case Frozen():
+            return (
+                FrameReferenceDisposition.RECIPE_FROZEN
+                if loads
+                else FrameReferenceDisposition.ARTIFACT_MISSING
+            )
+        case Settleable():
+            return FrameReferenceDisposition.RECIPE_UNMIGRATED
+        case Replayable():
+            return (
+                FrameReferenceDisposition.SERVED
+                if loads
+                else FrameReferenceDisposition.ARTIFACT_EXPIRED
+            )
 
 
 def run_list_frame_references(
@@ -4934,8 +4919,9 @@ def run_list_frame_references(
         for disposition, count in totals.items()
         if disposition is not FrameReferenceDisposition.SERVED and disposition not in accept
     )
-    _emit_to_stderr(
+    emit(
         "datasets_frame_references_listed",
+        sys.stderr,
         severity="ERROR" if refused else "INFO",
         references=len(lines),
         cards=len(cards),
@@ -4945,12 +4931,6 @@ def run_list_frame_references(
         **{disposition.value: count for disposition, count in totals.items()},
     )
     return 1 if refused else 0
-
-
-def _emit_to_stderr(event: str, **fields: object) -> None:
-    """`emit`'s structured line, on stderr, for a task whose stdout carries its output."""
-    payload = {"event": event, "severity": "INFO", **fields}
-    print(json.dumps(payload, sort_keys=True, default=str), file=sys.stderr)
 
 
 @dataclass(frozen=True)
@@ -4967,12 +4947,16 @@ FRAME_REFERENCES_MEDIA_TYPE = "application/x-ndjson"
 
 def _references_out(value: str) -> Path | GcsObject:
     """The `--out` of `list-frame-references`: a `gs://bucket/object` URI naming both parts,
-    else a local path."""
+    else a local path.
+
+    Raises:
+        ValueError: A `gs://` URI names no bucket or no object.
+    """
     if not value.startswith(_GCS_SCHEME):
         return Path(value)
     bucket, _, name = value.removeprefix(_GCS_SCHEME).partition("/")
     if not bucket or not name or name.endswith("/"):
-        raise argparse.ArgumentTypeError(f"{value!r} names no gs://bucket/object")
+        raise ValueError(f"{value!r} names no gs://bucket/object")
     return GcsObject(bucket=bucket, name=name)
 
 
@@ -4984,53 +4968,47 @@ def _storage_client() -> Any:
     return storage.Client()
 
 
-def _list_frame_references(accept: Sequence[str], out: Path | GcsObject | None) -> int:
+def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
     """Run `run_list_frame_references` over both runtime databases, then write its lines to
-    stdout, to a local `out`, or to the `gs://` object `out` names (`_upload_references`).
-    Every target is written once the run has read every reference, so a failed read writes
-    nothing. Any failure, a missing setting, a store or upload failure, an unreadable recipe
-    body or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr holding the
-    exception class and traceback, and an unreadable body's pair."""
+    stdout, to a new local file `out` names, or to the new `gs://` object it names
+    (`_upload_references`). Every target is written once the run has read every reference, so
+    a failed read writes nothing. Any failure, an `--accept` naming no disposition, an `out`
+    naming no `gs://` object or an existing file, a missing setting, a store or upload
+    failure, or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr holding
+    the exception class and traceback."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store import provider as presentation_provider
 
     lines = io.StringIO()
     try:
+        accepted = frozenset(FrameReferenceDisposition(value) for value in accept)
+        target = None if out is None else _references_out(out)
         with ExitStack() as stack:
             datasets = LiveDatasetStore(connections=shared_pool())
             stack.callback(close_shared_pool)
             presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
             stack.callback(presentation_provider.close_shared_pool)
             code = run_list_frame_references(
-                datasets=datasets,
-                presentation=presentation,
-                accept=frozenset(FrameReferenceDisposition(value) for value in accept),
-                out=lines,
+                datasets=datasets, presentation=presentation, accept=accepted, out=lines
             )
         data = lines.getvalue()
-        if out is None:
+        if target is None:
             sys.stdout.write(data)
             sys.stdout.flush()
-        elif isinstance(out, Path):
-            out.write_text(data, encoding="utf-8")
+        elif isinstance(target, Path):
+            with target.open("x", encoding="utf-8") as file:
+                file.write(data)
         else:
-            _upload_references(out, data.encode("utf-8"))
+            _upload_references(target, data.encode("utf-8"))
     except Exception as exc:
-        pair = (
-            {"spec_id": exc.spec_id, "content_version": exc.content_version}
-            if isinstance(exc, RecipeBodyUnreadable)
-            else {}
-        )
-        _emit_to_stderr(
+        emit(
             "datasets_maintenance_failed",
+            sys.stderr,
             severity="ERROR",
             task="list-frame-references",
             error=str(exc),
-            error_type=exc.error_type
-            if isinstance(exc, RecipeBodyUnreadable)
-            else type(exc).__name__,
+            error_type=type(exc).__name__,
             traceback=traceback.format_exc(),
-            **pair,
         )
         return 2
     return code
@@ -5282,19 +5260,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             "frame's file and recipe, and exit 1 unless each is served or accepted"
         ),
     )
+    # The task reads both values itself, so a bad one exits 2 with its failure line.
     references.add_argument(
         "--accept",
         action="append",
         default=[],
-        choices=[disposition.value for disposition in FrameReferenceDisposition],
-        help="a disposition that does not fail the run; repeat for several",
+        metavar="DISPOSITION",
+        help=(
+            "a disposition that does not fail the run, one of "
+            f"{', '.join(disposition.value for disposition in FrameReferenceDisposition)}; "
+            "repeat for several"
+        ),
     )
     references.add_argument(
         "--out",
-        type=_references_out,
         default=None,
         metavar="PATH_OR_GS_URI",
-        help="write the lines to this local path or new gs://bucket/object in place of stdout",
+        help="write the lines to this new local file or new gs://bucket/object in place of stdout",
     )
     references.set_defaults(run=_list_frame_references)
     take_down = tasks.add_parser(
