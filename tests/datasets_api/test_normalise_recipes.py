@@ -23,7 +23,14 @@ from tests.presentation_store.conftest import FakePresentationStore
 
 from ._analysis_doubles import AID, AID_V1, Stores, dataset, source, step
 
-_COLUMNS = ["party_kind", "financingRecipient_type"]
+# Every flow enrichment column, out of order: a flow root's request the run only sorts.
+_COLUMNS = [
+    "party_whole",
+    "party_kind",
+    "party_class",
+    "financingRecipient_type",
+    "financingProvider_type",
+]
 _BY = ["time_period", "origin"]
 
 
@@ -403,7 +410,10 @@ def _pinned(
     recipe = {
         "tree": tree,
         "roots": [
-            {"dataset": {"spec_id": spec_id, "content_version": _CV}, "options": options or {}}
+            {
+                "dataset": {"spec_id": spec_id, "content_version": _CV},
+                "options": options or {"columns": sorted(_COLUMNS)},
+            }
             for spec_id in roots
         ],
         "execution_identity": "engine-1",
@@ -776,9 +786,10 @@ def _kind_summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"], summary
     keys = ("normalised", "unchanged", "revisions", "kind_roots", "kind_recipes")
+    widened = ("widened_roots", "widened_recipes")
     return {
         key: summary[key]
-        for key in (*keys, "root_unresolved", "anchor_recipes", "noncanonical_roots")
+        for key in (*keys, "root_unresolved", "anchor_recipes", *widened, "noncanonical_roots")
     }
 
 
@@ -793,15 +804,19 @@ def _run(stores: Stores, presentation: Any = None, *, dry_run: bool = False) -> 
 _SCOPE = {"financingRecipient": ["country/KEN"]}
 
 
+_FLOW_COLUMNS = sorted(_COLUMNS)
+
+
 @pytest.mark.parametrize(
-    ("roots", "options"),
+    ("roots", "options", "widened"),
     [
         (
             [
                 _legacy_root(_FLOW, ["kind", "financingRecipient_type"]),
                 _legacy_root(_PLACE, ["observationAbout_type"]),
             ],
-            [{**_FRAME_LAYOUT, "columns": ["financingRecipient_type", *_KINDS]}, None],
+            [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}, None],
+            0,
         ),
         # A kind token beside a current one is listed once, and `groupby.by` is sorted.
         (
@@ -815,30 +830,55 @@ _SCOPE = {"financingRecipient": ["country/KEN"]}
             [
                 {
                     **_FRAME_LAYOUT,
-                    "columns": _KINDS,
+                    "columns": _FLOW_COLUMNS,
                     "groupby": {"by": ["financingProvider", "time_period"], "op": "sum"},
                 }
             ],
+            0,
         ),
         # A version holding no flow party role takes no kind columns, and lists none.
-        ([_legacy_root(_PLACE, ["kind"])], [dict(_FRAME_LAYOUT)]),
+        ([_legacy_root(_PLACE, ["kind"])], [dict(_FRAME_LAYOUT)], 0),
         # A root the sort alone rewrites.
-        (
-            [_legacy_root(_FLOW, ["party_kind", "financingRecipient_type"])],
-            [{**_FRAME_LAYOUT, "columns": ["financingRecipient_type", "party_kind"]}],
-        ),
+        ([_legacy_root(_FLOW, _COLUMNS)], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 0),
         # A scoped root keeps its scope, which a refresh sends.
         (
             [{**_legacy_root(_FLOW, ["kind"]), "scope": _SCOPE}],
-            [{**_FRAME_LAYOUT, "columns": _KINDS}],
+            [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}],
+            0,
+        ),
+        # The requests data-mcp's former replay widened on a flow root: no columns, a type
+        # selection, and a bare `party_kind`.
+        ([_legacy_root(_FLOW, [])], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 1),
+        (
+            [_legacy_root(_FLOW, ["financingRecipient_type"])],
+            [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}],
+            1,
+        ),
+        ([_legacy_root(_FLOW, ["party_kind"])], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 1),
+        # A cut asking for kinds alone reads the three kind columns.
+        (
+            [_legacy_root(_FLOW, ["party_kind"], without_party_totals=True)],
+            [{**_FRAME_LAYOUT, "columns": _KINDS, "without_party_totals": True}],
+            1,
         ),
     ],
-    ids=["flow-root", "beside-party-kind", "no-party-role", "sorted-only", "scoped"],
+    ids=[
+        "flow-root",
+        "beside-party-kind",
+        "no-party-role",
+        "sorted-only",
+        "scoped",
+        "flow-no-columns",
+        "flow-type-selection",
+        "flow-bare-party-kind",
+        "flow-cut-kinds",
+    ],
 )
 def test_a_roots_request_is_rewritten_and_its_reading_kept(
     capsys: pytest.CaptureFixture[str],
     roots: list[dict[str, Any]],
     options: list[dict[str, Any] | None],
+    widened: int,
 ):
     """Each root's options become the analysis route's request for them, and every other
     member, its reading and scope, stays field for field, though its version holds no file."""
@@ -870,6 +910,8 @@ def test_a_roots_request_is_rewritten_and_its_reading_kept(
         "kind_recipes": int(kinds > 0),
         "root_unresolved": 0,
         "anchor_recipes": 0,
+        "widened_roots": widened,
+        "widened_recipes": int(widened > 0),
         "noncanonical_roots": 0,
     }
 
@@ -890,7 +932,7 @@ def test_a_roots_request_is_rewritten_and_its_reading_kept(
     assert (_run(stores, presentation), _kind_summary(capsys)) == (
         0,
         {**counts, "normalised": 0, "unchanged": 1, "revisions": 0, "kind_roots": 0}
-        | {"kind_recipes": 0},
+        | {"kind_recipes": 0, "widened_roots": 0, "widened_recipes": 0},
     )
     assert state() == after
 
@@ -919,7 +961,7 @@ def test_a_rewritten_kind_recipes_hashes_name_its_new_request_and_its_old_readin
 
     _run(stores)
 
-    request = {**_FRAME_LAYOUT, "columns": _KINDS}
+    request = {**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}
     normal_form = {
         "identity_version": 1,
         "verb": "aggregate",
@@ -950,7 +992,7 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
     """A recipe the analysis route stored for the kind columns, stored as data-mcp recorded it
     with the legacy token, is rewritten to the route's own recipe."""
     stores = Stores()
-    analysed = _analysed(stores, _summed({"columns": [*_KINDS, "financingRecipient_type"]}))
+    analysed = _analysed(stores, _summed({"columns": _COLUMNS}))
     (root,) = analysed["recipe"]["roots"]
     legacy = {
         **root,
@@ -1113,10 +1155,24 @@ def test_an_unchanged_recipe_counts_the_roots_whose_requests_the_route_writes_ot
     sayable = _legacy_root(_PLACE, ["party_kind", "observationAbout_type"])
     unsayable = {**_legacy_root(_UNHELD, []), "options": {"columns": ["b", "a"]}}
     _kind_recipe(stores, [sayable, unsayable])
-    monkeypatch.setattr(maintenance, "_with_canonical_roots", lambda recipe, **_: (None, []))
+    monkeypatch.setattr(maintenance, "_with_canonical_roots", lambda recipe, **_: (None, [], 0))
 
     assert _run(stores, dry_run=True) == 0
     assert _kind_summary(capsys)["noncanonical_roots"] == 1
+
+
+def test_a_non_flow_root_recorded_with_no_columns_stays(capsys: pytest.CaptureFixture[str]):
+    """A root reading a version whose frame holds no flow party role with no columns reads its
+    stored frame, as data-mcp's former replay sent it."""
+    stores = Stores()
+    root = {**_legacy_root(_PLACE, []), "options": dict(_FRAME_LAYOUT)}
+    _kind_recipe(stores, [root])
+    before = _stored(stores)
+
+    assert _run(stores) == 0
+    summary = _kind_summary(capsys)
+    assert (summary["unchanged"], summary["widened_roots"]) == (1, 0)
+    assert _stored(stores) == before
 
 
 def _supersede(stores: Stores, spec_id: str) -> None:
@@ -1174,7 +1230,7 @@ def test_a_superseded_recipe_whose_new_key_a_live_row_holds_is_rewritten(
 _LATEST = {"anchor": "latest", "offset": 0}
 _RANKED = step(
     "rank",
-    dataset(AID, AID_V1),
+    {**dataset(AID, AID_V1), "rendering": {"columns": _COLUMNS}},
     rank_by=["destination"],
     window_start=_LATEST,
     window_end=_LATEST,
@@ -1199,7 +1255,9 @@ def test_a_rolling_tree_naming_no_anchor_roots_gets_the_routes_anchor_roots(
     """A rolling recipe stored with no `anchor_roots` gets the ones a request naming the roots
     its rolling periods read stores, and the hashes of that request's recipe."""
     stores = Stores()
-    anchored = _routed(stores, {"tree": _RANKED, "anchor_roots": [dataset(AID, AID_V1)]})
+    # The anchor root names the root the tree reads, as data-mcp's rolling calls name it.
+    anchor = {**dataset(AID, AID_V1), "rendering": {"columns": _COLUMNS}}
+    anchored = _routed(stores, {"tree": _RANKED, "anchor_roots": [anchor]})
     bare = _routed(stores, {"tree": _RANKED})
     assert "anchor_roots" not in bare["recipe"]["tree"]
     presentation = FakePresentationStore()
@@ -1215,6 +1273,8 @@ def test_a_rolling_tree_naming_no_anchor_roots_gets_the_routes_anchor_roots(
         "kind_recipes": 0,
         "root_unresolved": 0,
         "anchor_recipes": 1,
+        "widened_roots": 0,
+        "widened_recipes": 0,
         "noncanonical_roots": 0,
     }
 
