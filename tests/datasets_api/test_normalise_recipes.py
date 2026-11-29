@@ -321,7 +321,7 @@ def test_a_rewrite_that_keeps_its_own_replay_key_is_normalised(
                 "--basis",
                 "ops_a@ocv_a=donor",
                 "--basis",
-                "ops_b@ocv_b=recipient",
+                "ops_b@ocv_b:unit=recipient",
                 "--shared",
                 "ops_c@ocv_c=true",
                 "--shared",
@@ -329,7 +329,7 @@ def test_a_rewrite_that_keeps_its_own_replay_key_is_normalised(
             ],
             {
                 "dry_run": False,
-                "bases": [("ops_a@ocv_a", "donor"), ("ops_b@ocv_b", "recipient")],
+                "bases": [("ops_a@ocv_a", None, "donor"), ("ops_b@ocv_b", "unit", "recipient")],
                 "shared": [("ops_c@ocv_c", True), ("ops_d@ocv_d", False)],
             },
         ),
@@ -478,7 +478,7 @@ def _pinned(
     """Store, under `ops_pinned`, the recipe of `tree` over the `_CV` versions of `roots`,
     each root with `options`, recording each root, and return it. `replay_key` replaces the
     key its hashes give."""
-    for spec_id in roots:
+    for spec_id in dict.fromkeys(roots):
         if spec_id != _UNHELD:
             _store_root(stores, spec_id)
     recipe = {
@@ -598,24 +598,25 @@ _EVERY_BASIS = ["donor", "national", "recipient"]
 
 
 @pytest.mark.parametrize(
-    ("roots", "inputs", "cause", "named", "candidates"),
+    ("roots", "inputs", "cause", "unread", "candidates"),
     [
         (
             [_DAC, _IDS],
             {"frame_ref": _root(0), "right_frame_ref": _root(1)},
             "several_bases",
-            [_DAC, _IDS],
+            [],
             ["donor", "recipient"],
         ),
         ([_UNRECORDED], {"frame_ref": _root(0)}, "no_series_record", [_UNRECORDED], _EVERY_BASIS),
-        ([_POP], {"frame_ref": _root(0)}, "no_basis", [_POP], _EVERY_BASIS),
-        # A root whose version cannot tell is named alone.
+        ([_POP], {"frame_ref": _root(0)}, "no_basis", [], _EVERY_BASIS),
+        # A root whose version cannot tell is named as unread, and the readable root's basis
+        # is the one candidate.
         (
             [_DAC, _UNHELD],
             {"frame_ref": _root(0), "right_frame_ref": _root(1)},
             "root_unread",
             [_UNHELD],
-            _EVERY_BASIS,
+            ["donor"],
         ),
         (
             [_UNKNOWN_RECIPE],
@@ -646,12 +647,13 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
     roots: list[str],
     inputs: dict[str, Any],
     cause: str,
-    named: list[str],
+    unread: list[str],
     candidates: list[str],
 ):
-    """The dry run lists the row with its pair, the pin, the cause and the bases a `--basis`
-    may give it, and a real run leaves it at version 1. Given one of those bases, the run
-    writes the row at version 2 with the pin naming it."""
+    """The dry run lists the row with its pair and the pin, with every root feeding it, those
+    whose version cannot tell, the cause and the bases a `--basis` may give it, and a real run
+    leaves it at version 1. Given one of those bases, the run writes the row at version 2 with
+    the pin naming it."""
     stores = Stores()
     # `unit` reads every root under its op-spec.
     old = _pinned(
@@ -674,15 +676,21 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
             "basis_undetermined": 1,
         },
     )
-    keys = ("spec_id", "content_version", "reason", "parameter", "roots", "cause")
-    assert {key: skip[key] for key in (*keys, "candidate_bases")} == {
+    assert {key: skip[key] for key in ("spec_id", "content_version", "reason", "pins")} == {
         "spec_id": "ops_pinned",
         "content_version": "ocv_pinned",
         "reason": "basis_undetermined",
-        "parameter": "unit",
-        "roots": [f"{spec_id}@{_CV}" for spec_id in named],
-        "cause": cause,
-        "candidate_bases": candidates,
+        "pins": [
+            {
+                "pin": "unit",
+                "roots": [f"{spec_id}@{_CV}" for spec_id in sorted(roots)],
+                "unread_roots": [
+                    {"root": f"{spec_id}@{_CV}", "cause": cause} for spec_id in unread
+                ],
+                "cause": cause,
+                "candidate_bases": candidates,
+            }
+        ],
     }
     assert "--basis" in skip["settle"]
     assert "replay_key" not in skip
@@ -692,7 +700,7 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
     capsys.readouterr()
     assert _stored(stores) == before
 
-    assert _run(stores, bases={"ops_pinned@ocv_pinned": candidates[-1]}) == 0
+    assert _run(stores, bases=[("ops_pinned@ocv_pinned", "unit", candidates[-1])]) == 0
     assert _summary(capsys)["normalised"] == 1
     (row,) = _stored(stores)
     pin = row["recipe"]["tree"]["op_spec"]["parameters"]["unit"]
@@ -700,22 +708,36 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
     assert row["recipe"] == _upgraded({**old, "tree": row["recipe"]["tree"]})
 
 
+_PAIR = "ops_pinned@ocv_pinned"
+
+
 @pytest.mark.parametrize(
     ("bases", "refusals"),
     [
-        ([("ops_other@ocv_other", "donor")], ["pair_not_held"]),
+        ([("ops_other@ocv_other", None, "donor")], ["pair_not_held"]),
         # The pins' roots deflated on the donor's and the recipient's prices alone.
-        ([("ops_pinned@ocv_pinned", "national")], ["basis_not_candidate"]),
+        ([(_PAIR, None, "national")], ["basis_not_candidate"]),
+        ([(_PAIR, "unit", "national")], ["basis_not_candidate"]),
+        ([(_PAIR, "right_unit", "donor")], ["pin_not_held"]),
         # Either would settle the pin, and the run takes neither over the other.
-        (
-            [("ops_pinned@ocv_pinned", "donor"), ("ops_pinned@ocv_pinned", "recipient")],
-            ["pair_repeated", "pair_repeated"],
-        ),
+        ([(_PAIR, None, "donor"), (_PAIR, None, "recipient")], ["pair_repeated"] * 2),
+        ([(_PAIR, "unit", "donor"), (_PAIR, "unit", "recipient")], ["pair_repeated"] * 2),
+        ([(_PAIR, None, "donor"), (_PAIR, "unit", "donor")], ["pair_repeated"] * 2),
     ],
-    ids=["pair-not-held", "basis-not-candidate", "pair-repeated"],
+    ids=[
+        "pair-not-held",
+        "basis-not-candidate",
+        "pin-basis-not-candidate",
+        "pin-not-held",
+        "pair-repeated",
+        "pin-repeated",
+        "whole-and-by-pin",
+    ],
 )
 def test_a_basis_the_run_cannot_apply_refuses_the_run_before_it_writes(
-    capsys: pytest.CaptureFixture[str], bases: list[tuple[str, str]], refusals: list[str]
+    capsys: pytest.CaptureFixture[str],
+    bases: list[tuple[str, str | None, str]],
+    refusals: list[str],
 ):
     stores = Stores()
     _pinned(
@@ -734,8 +756,8 @@ def test_a_basis_the_run_cannot_apply_refuses_the_run_before_it_writes(
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     events = {line["event"]: line for line in lines}
     assert events["datasets_recipes_normalise_refused"]["bases_refused"] == [
-        {"pair": pair, "basis": basis, "reason": refusal}
-        for (pair, basis), refusal in zip(bases, refusals, strict=True)
+        {"pair": pair, **({} if pin is None else {"pin": pin}), "basis": basis, "reason": refusal}
+        for (pair, pin, basis), refusal in zip(bases, refusals, strict=True)
     ]
     assert "datasets_recipes_normalised" not in events
     assert _stored(stores) == before
@@ -789,12 +811,11 @@ def test_a_recipe_whose_pin_basis_is_undetermined_takes_one_outcome(
         "basis_undetermined": int(sort == "written"),
     }
     reasons = ["unreproducible"] if sort == "unreproducible" else []
-    assert {k: skip.get(k) for k in ("reasons", "replay_key", "parameter", "cause")} == {
+    assert {k: skip.get(k) for k in ("reasons", "replay_key")} == {
         "reasons": [*reasons, "basis_undetermined"],
         "replay_key": None,
-        "parameter": "unit",
-        "cause": "several_bases",
     }
+    assert [(pin["pin"], pin["cause"]) for pin in skip["pins"]] == [("unit", "several_bases")]
     assert _stored(stores) == before
 
 
@@ -958,7 +979,7 @@ def _run(
     dry_run: bool = False,
     allow_moved_periods: bool = False,
     runner_since: datetime = _RUNNER_SINCE,
-    bases: dict[str, Any] | Sequence[tuple[str, Any]] = (),
+    bases: dict[str, Any] | Sequence[tuple[Any, ...]] = (),
     shared: Sequence[tuple[str, bool]] = (),
 ) -> int:
     return run_normalise_recipes(
@@ -967,7 +988,12 @@ def _run(
         runner_since=runner_since,
         dry_run=dry_run,
         allow_moved_periods=allow_moved_periods,
-        bases=list(bases.items()) if isinstance(bases, dict) else bases,
+        # A pair's basis alone is the pair-wide form.
+        bases=[
+            (pair, None, basis) if len(flag) == 2 else flag
+            for flag in (bases.items() if isinstance(bases, dict) else bases)
+            for pair, basis in [(flag[0], flag[-1])]
+        ],
         shared=shared,
     )
 
@@ -1057,6 +1083,35 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
             [{**_FRAME_LAYOUT, "columns": _KINDS, "without_party_totals": True}],
             1,
         ),
+        # The replay widened every flow root, a label-only selection as any other.
+        (
+            [_legacy_root(_FLOW, ["financingRecipient_label"])],
+            [{**_FRAME_LAYOUT, "columns": sorted(["financingRecipient_label", *_COLUMNS])}],
+            1,
+        ),
+        # A selection of other role columns and labels keeps them and gains the enrichment.
+        (
+            [_legacy_root(_FLOW, ["financingProvider_label", "years_label"])],
+            [
+                {
+                    **_FRAME_LAYOUT,
+                    "columns": sorted(["financingProvider_label", "years_label", *_COLUMNS]),
+                }
+            ],
+            1,
+        ),
+        # A cut whose columns are not kinds alone is widened as any other flow selection.
+        (
+            [_legacy_root(_FLOW, ["financingRecipient_label"], without_party_totals=True)],
+            [
+                {
+                    **_FRAME_LAYOUT,
+                    "columns": sorted(["financingRecipient_label", *_COLUMNS]),
+                    "without_party_totals": True,
+                }
+            ],
+            1,
+        ),
     ],
     ids=[
         "flow-root",
@@ -1072,6 +1127,9 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
         "axis-roles",
         "roles-unread-sorted",
         "flow-cut-kinds",
+        "flow-label-only",
+        "flow-other-labels",
+        "flow-cut-labels",
     ],
 )
 def test_a_roots_request_is_rewritten_and_its_reading_kept(
@@ -1234,7 +1292,7 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
             [(_FLOW, "rendering_unparsed")],
             None,
         ),
-        # The undetermined pin is named on the same line, under `cause`.
+        # The undetermined pin is named on the same line, under `pins`.
         (
             [_legacy_root(_FLOW, ["kind"]), _legacy_root(_UNHELD, ["kind"])],
             _CONSTANT,
@@ -1267,14 +1325,14 @@ def test_a_kind_root_it_cannot_rewrite_is_reported_and_left_as_it_is(
     assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"] == 1
     assert (skipped, summary["root_unresolved"], summary["kind_roots"]) == (1, 1, 0)
     reasons = ["root_unresolved", *(["basis_undetermined"] if cause else [])]
-    assert {key: skip.get(key) for key in ("reason", "reasons", "unresolved_roots", "cause")} == {
+    assert {key: skip.get(key) for key in ("reason", "reasons", "unresolved_roots")} == {
         "reason": "root_unresolved",
         "reasons": reasons,
         "unresolved_roots": [
             {"root": f"{spec_id}@{_CV}", "cause": root_cause} for spec_id, root_cause in unresolved
         ],
-        "cause": cause,
     }
+    assert [pin["cause"] for pin in skip.get("pins", [])] == ([cause] if cause else [])
     assert "replay_key" not in skip
     assert (_stored(stores), json.dumps(presentation.state.component_revisions)) == before
 
@@ -1336,7 +1394,7 @@ def test_options_the_routes_request_cannot_say_are_sorted_and_kept(
     """A root naming no `kind` whose options the route's request cannot say has its columns
     sorted and listed once and `groupby.by` sorted, every other member as stored."""
     stores = Stores()
-    root = {**_legacy_root(_UNHELD, []), "options": options}
+    root = {**_legacy_root(_PLACE, []), "options": options}
     old = _kind_recipe(stores, [root])
     expected = dict(options, columns=["a", "b"])
     if "groupby" in options:
@@ -1352,16 +1410,17 @@ def test_options_the_routes_request_cannot_say_are_sorted_and_kept(
     ("spec_id", "columns"),
     [
         (_RECIPIENT_SIDE, ["financingRecipient_type", *_KINDS]),
-        # No kind token or party type column.
-        (_FLOW, ["financingRecipient_label"]),
+        (_FLOW, sorted(_COLUMNS)),
+        # A label beside every flow enrichment column.
+        (_FLOW, sorted(["financingRecipient_label", *_COLUMNS])),
     ],
-    ids=["one-sided-full", "no-flow-token"],
+    ids=["one-sided-full", "two-sided-full", "labels-and-full"],
 )
 def test_a_flow_request_the_replay_sends_as_it_is_stays(
     capsys: pytest.CaptureFixture[str], spec_id: str, columns: list[str]
 ):
-    """A flow root's request holding every column the replay adds on its version, or none of
-    the tokens it widens, replays as recorded, so the run leaves its recipe alone."""
+    """A flow root's request holding every column the replay adds on its version replays as
+    recorded, so the run leaves its recipe alone."""
     stores = Stores()
     old = _kind_recipe(stores, [_legacy_root(spec_id, columns)])
 
@@ -1812,17 +1871,20 @@ def test_a_mint_copy_whose_rendering_its_pair_may_share_is_marked(
     )
 
 
-def test_a_mint_copy_whose_version_is_not_held_is_marked(capsys: pytest.CaptureFixture[str]):
+def test_a_mint_copy_whose_version_is_not_held_is_listed_unmarked(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A copy's request takes the replay's columns, which its version's roles decide, so a
+    copy on a version not held is listed as `roles_unread` and takes no mark."""
     stores = Stores()
     _kind_recipe(stores, [_mint_copy()])
 
-    assert _run(stores, dry_run=True) == 0
-    assert _shared_summary(capsys) == {
-        "normalised": 1,
-        "unchanged": 0,
-        "shared_roots": 1,
-        "judged_roots": 1,
-    }
+    assert _run(stores, dry_run=True) == 1
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert skip["unresolved_roots"] == [{"root": f"{_SHARED}@{_CV}", "cause": "roles_unread"}]
+    assert (summary["root_unresolved"], summary["judged_roots"]) == (1, 0)
 
 
 def test_a_runner_root_is_never_marked_whatever_its_members(
@@ -1886,6 +1948,7 @@ def test_a_row_from_before_the_count_is_settled_by_the_mark_its_flag_gives(
     """`--shared` gives a `count_unrecorded` row's roots their `rendering_shared` mark, and
     the row is written at version 2 with it, as a copy of a data-mcp mint record."""
     stores = Stores()
+    _store_version(stores, _SHARED, _CV, _roles_coverage(_ROLES[_PLACE]), trace=_trace(3))
     sorted_by = {"by": ["origin", "time_period"], "op": "sum"}
     uncounted = {k: v for k, v in _mint_copy(groupby=sorted_by).items() if k != "stat_var_count"}
     old = _kind_recipe(stores, [uncounted])
@@ -2177,6 +2240,7 @@ def test_a_recipe_its_marks_alone_change_counts_unchanged_and_moves_no_card(
     capsys: pytest.CaptureFixture[str],
 ):
     stores = Stores()
+    _store_version(stores, _SHARED, _CV, _roles_coverage(_ROLES[_PLACE]), trace=_trace(3))
     root = _mint_copy(groupby={"by": ["origin", "time_period"], "op": "sum"})
     old = _kind_recipe(stores, [root])
     presentation = FakePresentationStore()
@@ -2799,12 +2863,16 @@ def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the
     revision recorded. A row the run skips writes no mark and counts nothing."""
     if basis == "undetermined":
         real = maintenance._normalised_recipe
-        undetermined = maintenance._BasisUndetermined(
-            parameter="unit", roots=[], cause=maintenance.BasisCause.NO_BASIS
+        undetermined = maintenance._UndeterminedPin(
+            pin="unit",
+            roots=(),
+            unread=(),
+            cause=maintenance.BasisCause.NO_BASIS,
+            candidates=frozenset({"donor"}),
         )
 
         def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
-            return dataclasses.replace(real(recipe, **kwargs), undetermined=undetermined)
+            return dataclasses.replace(real(recipe, **kwargs), undetermined=(undetermined,))
 
         monkeypatch.setattr(maintenance, "_normalised_recipe", scripted)
     stores = Stores()
@@ -3065,6 +3133,11 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
         key: value for key, value in _legacy_root(_PLACE, []).items() if key != "stat_var_count"
     }
     _kind_recipe(stores, [runner], pair=("ops_uncounted", "ocv_uncounted"))
+    # A row of the same shape already at version 2 waits on no mark.
+    swept = _kind_recipe(
+        stores, [{**runner, "options": dict(_FRAME_LAYOUT)}], pair=("ops_swept", "ocv_swept")
+    )
+    _store_recipe(stores, "ops_swept", "ocv_swept", {**swept, "schema_version": 2})
     before = _stored(stores)
 
     survey = maintenance.run_survey_recipes(
@@ -3077,8 +3150,8 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
         key: line[key] for key in ("event", "recipes", "current", "uncounted_before_runner")
     } == {
         "event": "datasets_recipes_surveyed",
-        "recipes": 2,
-        "current": 0,
+        "recipes": 3,
+        "current": 1,
         "uncounted_before_runner": 1,
     }
     assert line["newest_copied_recorded_at"] == stores.now.isoformat()
@@ -3261,3 +3334,133 @@ def test_a_root_a_shared_mark_settles_is_widened_as_a_copied_mint_record_is(
     (row,) = _stored(stores)
     (root,) = row["recipe"]["roots"]
     assert (root["options"].get("columns"), root["rendering_shared"]) == (_FLOW_COLUMNS, False)
+
+
+def test_a_basis_contradicting_a_pins_readable_roots_refuses_the_run(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A pin over a root whose version cannot tell and a root deflated on the donor's prices
+    takes the donor's basis alone, so a `--basis` naming another refuses the run, and one
+    naming it writes the row."""
+    stores = Stores()
+    tree = _op(
+        "aggregate",
+        {"frame_ref": _op("compare", {"frame_ref": _root(0), "right_frame_ref": _root(1)})},
+        unit=_CONSTANT,
+    )
+    _pinned(stores, tree, [_DAC, _UNHELD])
+    before = _stored(stores)
+
+    assert _run(stores, bases=[(_PAIR, "unit", "recipient")]) == 1
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (refused,) = [line for line in lines if line["event"] == "datasets_recipes_normalise_refused"]
+    assert refused["bases_refused"][0]["reason"] == "basis_not_candidate"
+    assert _stored(stores) == before
+
+    assert _run(stores, bases=[(_PAIR, "unit", "donor")]) == 0
+    capsys.readouterr()
+    (row,) = _stored(stores)
+    assert row["recipe"]["tree"]["op_spec"]["parameters"]["unit"] == _with(_CONSTANT, "donor")
+
+
+def _two_pins() -> dict[str, Any]:
+    """A comparison whose left pin reads the donor-deflated root beside an unread one, and
+    whose right pin the recipient-deflated root beside it."""
+    return _op(
+        "compare",
+        {
+            "frame_ref": _op("compare", {"frame_ref": _root(0), "right_frame_ref": _root(1)}),
+            "right_frame_ref": _op("compare", {"frame_ref": _root(2), "right_frame_ref": _root(1)}),
+        },
+        left_unit=_CONSTANT,
+        right_unit=_CONSTANT,
+    )
+
+
+def test_pins_needing_different_bases_are_listed_each_with_its_candidates(
+    capsys: pytest.CaptureFixture[str],
+):
+    """Each undetermined pin is listed with its own candidates. The pair-wide `--basis` fits
+    no basis to both and refuses the run; one `--basis` per pin settles the row."""
+    stores = Stores()
+    _pinned(stores, _two_pins(), [_DAC, _UNHELD, _IDS])
+    before = _stored(stores)
+
+    assert _run(stores, dry_run=True) == 1
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    assert [(pin["pin"], pin["candidate_bases"]) for pin in skip["pins"]] == [
+        ("left_unit", ["donor"]),
+        ("right_unit", ["recipient"]),
+    ]
+
+    assert _run(stores, bases=[(_PAIR, None, "donor")]) == 1
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (refused,) = [line for line in lines if line["event"] == "datasets_recipes_normalise_refused"]
+    assert refused["bases_refused"] == [
+        {"pair": _PAIR, "basis": "donor", "reason": "basis_not_candidate"}
+    ]
+    assert _stored(stores) == before
+
+    flags = [(_PAIR, "left_unit", "donor"), (_PAIR, "right_unit", "recipient")]
+    assert _run(stores, bases=flags) == 0
+    capsys.readouterr()
+    (row,) = _stored(stores)
+    parameters = row["recipe"]["tree"]["op_spec"]["parameters"]
+    assert (parameters["left_unit"], parameters["right_unit"]) == (
+        _with(_CONSTANT, "donor"),
+        _with(_CONSTANT, "recipient"),
+    )
+
+
+def test_a_pair_wide_basis_settles_every_pin_it_fits(capsys: pytest.CaptureFixture[str]):
+    """Pins whose readable roots all deflated on one basis take the pair-wide form."""
+    stores = Stores()
+    _pinned(stores, _two_pins(), [_DAC, _UNHELD, _DAC])
+
+    assert _run(stores, bases=[(_PAIR, None, "donor")]) == 0
+    capsys.readouterr()
+    (row,) = _stored(stores)
+    parameters = row["recipe"]["tree"]["op_spec"]["parameters"]
+    assert parameters["left_unit"] == parameters["right_unit"] == _with(_CONSTANT, "donor")
+
+
+def test_a_pin_name_is_its_parameter_or_its_path_where_the_tree_repeats_it():
+    """A tree pinning `unit` on two op-specs names each by the slots leading to it."""
+    tree = _op(
+        "aggregate",
+        {"frame_ref": _op("aggregate", {"frame_ref": _root(0)}, unit=_CONSTANT)},
+        unit=_CONSTANT,
+        right_unit=_CONSTANT,
+    )
+
+    assert sorted(maintenance._pin_names(tree).values()) == [
+        "right_unit",
+        "unit",
+        "unit/frame_ref",
+    ]
+
+
+def test_a_shared_mark_for_a_row_the_rewrite_cannot_read_refuses_the_run(
+    capsys: pytest.CaptureFixture[str],
+):
+    stores = Stores()
+    uncounted = {k: v for k, v in _mint_copy().items() if k != "stat_var_count"}
+    recipe = _kind_recipe(stores, [uncounted])
+    broken = {**recipe, "tree": {**recipe["tree"], "inputs": {"frame_ref": _root(5)}}}
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s WHERE subject_id = %s",
+            (broken, "ops_pinned"),
+        )
+    before = _stored(stores)
+
+    runner_since = stores.now + timedelta(days=1)
+    assert _run(stores, runner_since=runner_since, shared=[(_PAIR, True)]) == 1
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (refused,) = [line for line in lines if line["event"] == "datasets_recipes_normalise_refused"]
+    assert refused["shared_refused"] == [
+        {"pair": _PAIR, "shared": True, "reason": "recipe_unreadable"}
+    ]
+    assert _stored(stores) == before

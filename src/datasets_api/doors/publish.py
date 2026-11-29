@@ -184,7 +184,9 @@ from datasets_api.publish_models import (
     Recipe,
 )
 from datasets_api.recipe_store import (
+    FormFault,
     RecipeDiverges,
+    RecipeFormRefused,
     RecipeRecord,
     RecipeStore,
     RecipeWritten,
@@ -1112,6 +1114,7 @@ def build_publish_door(
             ArtifactInventoryError,
             ArtifactWriteError,
             RecipeDiverges,
+            RecipeFormRefused,
             ReplayKeyHeld,
             # Surface-level classification handles exceptions version writes can raise.
             DatasetsStoreUnavailable,
@@ -1144,6 +1147,11 @@ def build_publish_door(
                 ArtifactWriteError(object_name="sha256:exemplar", digest="sha256:exemplar"),
                 RecipeDiverges(
                     spec_id="ops_exemplar", content_version="ocv_exemplar", field="normal_form_hash"
+                ),
+                RecipeFormRefused(
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    faults=[FormFault.TREE],
                 ),
                 ReplayKeyHeld(
                     replay_key="rpk_exemplar",
