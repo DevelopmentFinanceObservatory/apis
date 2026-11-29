@@ -33,6 +33,7 @@ from code_index.types import (
     summable_axes,
 )
 from dfo_platform.columns import PROVENANCE_COLUMN
+from materialise.columnar import grouped_in_row_order
 from materialise.reshape import RollupNotSummableError, TableLike
 from materialise.reshape import Table as ReshapeTable
 from materialise.roles import KNOWN_ROLE_NAMES
@@ -282,7 +283,7 @@ class SpliceCheck:
         components = pa.array([self._component(ref) for ref in refs], pa.string()).take(positions)
         keyed = cells.select(list(self.cell_columns)).append_column(_COMPONENT_COLUMN, components)
         self._cell_parts.append(
-            keyed.group_by([*self.cell_columns, _COMPONENT_COLUMN], use_threads=False).aggregate([])
+            grouped_in_row_order(keyed, keys=[*self.cell_columns, _COMPONENT_COLUMN])
         )
         if self._missing_reads_zero:
             return
@@ -294,10 +295,10 @@ class SpliceCheck:
             .filter(selected)
         )
         self._member_parts.append(
-            members.group_by(
-                [*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN, _STAT_VAR_COLUMN],
-                use_threads=False,
-            ).aggregate([])
+            grouped_in_row_order(
+                members,
+                keys=[*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN, _STAT_VAR_COLUMN],
+            )
         )
 
     def refuse_structure(self) -> None:
@@ -313,10 +314,10 @@ class SpliceCheck:
             )
         if not self._cell_parts:
             return
-        held = (
-            pa.concat_tables(self._cell_parts, promote_options="default")
-            .group_by(list(self.cell_columns), use_threads=False)
-            .aggregate([(_COMPONENT_COLUMN, "distinct")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs widen the aggregation name
+        held = grouped_in_row_order(
+            pa.concat_tables(self._cell_parts, promote_options="default"),
+            keys=self.cell_columns,
+            aggregations=[(_COMPONENT_COLUMN, "distinct")],
         )
         lengths = cast(
             "pa.Int32Array",
@@ -354,10 +355,10 @@ class SpliceCheck:
             )
         if not self._member_parts:
             return
-        groups = (
-            pa.concat_tables(self._member_parts, promote_options="default")
-            .group_by([*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN], use_threads=False)
-            .aggregate([(_STAT_VAR_COLUMN, "distinct")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs widen the aggregation name
+        groups = grouped_in_row_order(
+            pa.concat_tables(self._member_parts, promote_options="default"),
+            keys=[*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN],
+            aggregations=[(_STAT_VAR_COLUMN, "distinct")],
         )
         for group in groups.to_pylist():
             observed = set(group.pop(f"{_STAT_VAR_COLUMN}_distinct"))

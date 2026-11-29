@@ -45,6 +45,7 @@ from search.scope.tables import ScopeFacts
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from statvar_members import MemberEnumerator
+from tests._group_order import reverse_group_by
 from tests.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
@@ -517,6 +518,32 @@ def test_a_spliced_cell_lacking_a_member_of_its_own_component_is_refused():
 
     assert refused.value.precondition == "missing_members"
     assert "dcid:TwinNet" in str(refused.value)
+
+
+def test_a_spliced_refusal_names_the_first_noted_cell_whatever_arrow_s_group_order(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Each refusal names the first cell noted that breaks it, with Arrow's `group_by`
+    giving its groups in reverse. Each cell is noted in a chunk of its own, so the reversal
+    of the chunks' cells and of the merged cells do not cancel."""
+    reverse_group_by(monkeypatch)
+    net, twin, grant = f"dcid:{download._NET}", "dcid:TwinNet", f"dcid:{download._GRANT_EQUIVALENT}"
+    overlapping = _headline_check(missing_reads_zero=False)
+    _note(overlapping, [(net, "2017"), (grant, "2017")])
+    _note(overlapping, [(net, "2018"), (grant, "2018")])
+    with pytest.raises(RollupNotSummableError) as overlap:
+        overlapping.refuse_structure()
+    lacking = _headline_check(missing_reads_zero=False)
+    _note(lacking, [(net, "2017")])
+    _note(lacking, [(net, "2018")])
+    with pytest.raises(RollupNotSummableError) as missing:
+        lacking.refuse_missing()
+
+    assert overlap.value.precondition == "spliced_overlap"
+    assert "'time_period': '2017'" in str(overlap.value)
+    assert missing.value.precondition == "missing_members"
+    assert twin in str(missing.value)
+    assert "'time_period': '2017'" in str(missing.value)
 
 
 def test_a_spliced_row_with_no_stat_var_is_refused_unless_absence_reads_zero():

@@ -134,6 +134,27 @@ def distinct_combinations(
     return positions, combinations
 
 
+# The row-position column `grouped_in_row_order` adds, named apart from any caller's column.
+_FIRST_ROW_COLUMN = "__first_row"
+
+
+def grouped_in_row_order(
+    table: pa.Table, *, keys: Sequence[str], aggregations: Sequence[tuple[str, str]] = ()
+) -> pa.Table:
+    """`table.group_by(keys).aggregate(aggregations)`, its groups in order of each group's
+    first row in `table`. Arrow's `group_by` states no output order and, with
+    `use_threads=False` too, reorders its groups once a table holds about a hundred
+    distinct keys, so the order comes from each group's smallest row position."""
+    positions = pa.array(range(table.num_rows), pa.int64())
+    grouped = (
+        table.append_column(_FIRST_ROW_COLUMN, positions)
+        .group_by(list(keys), use_threads=False)
+        .aggregate([*aggregations, (_FIRST_ROW_COLUMN, "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+    )
+    first_row = f"{_FIRST_ROW_COLUMN}_min"
+    return grouped.sort_by(first_row).drop_columns([first_row])
+
+
 def observed_values(values: pa.Array | pa.ChunkedArray) -> pa.Array:
     """Parses `OBS_VALUE` as `float64` by the rule of `dc_sdmx.results.observed_value`:
     nulls, empty strings, and invalid values become null, and NaN and infinities count as

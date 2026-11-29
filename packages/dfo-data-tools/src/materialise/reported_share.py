@@ -49,7 +49,7 @@ from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 from dc_sdmx.results import VALUE_COLUMN as RAW_VALUE_COLUMN
 from dfo_analysis_engine.sums import ExactTotal
 from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.columnar import distinct_combinations, observed_values
+from materialise.columnar import distinct_combinations, grouped_in_row_order, observed_values
 from materialise.held_back import source_of
 from materialise.method_status import is_projection
 
@@ -177,7 +177,9 @@ class YearTotalsFold:
         series_pairs = _series_pairs(codes, row_pairs)
         years = pc.cast(table[TIME_PERIOD_COLUMN], pa.int64())
         rows = pa.table({"series": codes, "year": years})
-        rows = rows.group_by(["series", "year"], use_threads=False).aggregate(())
+        # Pairs enter `totals` in first-row order whatever order Arrow's `group_by` gives
+        # its groups in; each year's total is an `ExactTotal`, which no order changes.
+        rows = grouped_in_row_order(rows, keys=("series", "year"))
         rows = rows.append_column("pair", series_pairs.take(rows["series"]))
         for pair in _ints(pc.unique(rows["pair"])):
             self.totals.setdefault(cast(Pair, pairs[pair]), YearTotals())

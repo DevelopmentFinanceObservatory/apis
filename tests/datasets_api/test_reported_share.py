@@ -35,6 +35,7 @@ from materialise.statistics import (
 )
 from materialise.window import RequestedWindow
 from origin_catalogue import bound_catalogue
+from tests._group_order import reverse_group_by
 from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -466,3 +467,25 @@ def test_a_value_share_totals_each_year_by_the_one_sum_rule(
     else:
         assert figure is not None
         assert repr(figure.share) == repr(expected)
+
+
+def test_year_totals_do_not_follow_arrow_group_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pairs enter the fold in first-row order whatever order Arrow's `group_by` gives
+    its groups in, and their year totals are the same."""
+    rows = [
+        _row(_AID, "MWI", 2024, 0.1, provenance=_IDS),
+        _row(_AID, "KEN", 2024, 0.2, provenance=_IDS),
+        _row(_AID, "TZA", 2024, 0.3, provenance=_IDS),
+        _row(_AID, "MWI", 2024, 1.0),
+    ]
+    table = build_frame(role_keys=("recipient",), rows=rows).table
+    arrow_order = YearTotalsFold()
+    arrow_order.add(table)
+
+    reverse_group_by(monkeypatch)
+    reversed_order = YearTotalsFold()
+    reversed_order.add(table)
+
+    assert list(arrow_order.totals) == [(_IDS, _AID), (_DAC2A, _AID)]
+    assert list(reversed_order.totals) == list(arrow_order.totals)
+    assert reversed_order.totals == arrow_order.totals

@@ -2217,15 +2217,22 @@ class PairRows:
                 LAST_YEAR_COLUMN: self._table[LAST_YEAR_COLUMN],
             }
         )
-        # use_threads=False keeps the output in first-appearance order,
-        # and the row order makes that (variable, facet_id) order.
-        grouped = keyed.group_by([VARIABLE_COLUMN, FACET_COLUMN], use_threads=False).aggregate(
-            (
-                (DONOR_COLUMN, "distinct"),
-                (RECIPIENT_COLUMN, "distinct"),
-                (LAST_YEAR_COLUMN, "max"),
-                (LAST_YEAR_COLUMN, "count"),
+        grouped = (
+            keyed.group_by([VARIABLE_COLUMN, FACET_COLUMN], use_threads=False)
+            .aggregate(
+                (
+                    (DONOR_COLUMN, "distinct"),
+                    (RECIPIENT_COLUMN, "distinct"),
+                    (LAST_YEAR_COLUMN, "max"),
+                    (LAST_YEAR_COLUMN, "count"),
+                )
             )
+            .combine_chunks()
+        )
+        # Arrow's `group_by` states no output order. The index's dictionaries are sorted
+        # (`_dictionary_encode_keys`), so ordering by codes orders by value.
+        grouped = grouped.take(
+            np.lexsort((_codes(grouped[FACET_COLUMN]), _codes(grouped[VARIABLE_COLUMN])))
         )
         donor_names = cast("list[str]", donor.dictionary.to_pylist())
         recipient_names = cast("list[str]", recipient.dictionary.to_pylist())
