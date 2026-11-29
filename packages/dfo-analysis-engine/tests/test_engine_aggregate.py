@@ -564,26 +564,33 @@ def test_non_finite_result_refuses() -> None:
     assert not math.isfinite(near_max + near_max)  # sanity: this really does overflow
 
 
-def _stored_frame(rows: list[dict[str, object]], *, value: float) -> Frame:
-    """`rows` as a stored frame (`Frame.from_table`) whose first row holds `value`, which no
-    built frame may hold."""
+def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Frame:
+    """`rows` as a stored frame (`Frame.from_table`) whose row `at` holds `value`, which no
+    built frame may hold. `Frame.build` sorts rows by reporter and then period, and `at`
+    indexes that sorted order."""
     built = _frame(rows)
     position = built.table.schema.get_field_index("value")
-    values = [value, *built.table.column("value").to_pylist()[1:]]
+    values = built.table.column("value").to_pylist()
+    values[at] = value
     table = built.table.set_column(position, "value", pa.array(values, pa.float64()))
     return Frame.from_table(columns=built.columns, table=table)
 
 
 @pytest.mark.parametrize("value", [math.inf, math.nan])
+@pytest.mark.parametrize("at", [1, 2], ids=["usa_2020", "usa_2021"])
 @pytest.mark.parametrize("aggregation", ["sum", "mean", "max", "min"])
 @pytest.mark.parametrize("group_by", [["reporter", "time_period"], ["reporter"]])
 def test_a_group_holding_a_value_that_is_not_finite_refuses(
-    value: float, aggregation: str, group_by: list[str]
+    value: float, at: int, aggregation: str, group_by: list[str]
 ) -> None:
-    """A one-member group (by reporter and period) and a two-member group (by reporter)
-    holding `inf` or NaN refuse, whatever the member's position under `max` and `min`."""
+    """The bad value sits in a dcid:USA row, the first (2020) or the last (2021), after a
+    finite 2020 value. A one-member group (by reporter and period) and a two-member group
+    (by reporter) holding `inf` or NaN refuse, whatever the member's position under `max`
+    and `min`."""
+    if aggregation == "min" and value == math.inf:
+        value = -math.inf  # `min` over a finite member and `inf` is that finite member
     frame = _stored_frame(
-        [_row(year="2020"), _row(year="2021"), _row(reporter="dcid:GBR")], value=value
+        [_row(year="2020"), _row(year="2021"), _row(reporter="dcid:GBR")], value=value, at=at
     )
 
     with pytest.raises(NonFiniteAggregateResultError):

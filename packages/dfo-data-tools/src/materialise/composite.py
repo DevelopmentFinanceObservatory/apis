@@ -77,7 +77,7 @@ from materialise.content_version import mint_version_from_digest, stream_frame_s
 from materialise.continued_series import ContinuedSeries, continued_series_of_trace
 from materialise.dependencies import Dependencies, members_digest
 from materialise.enrichment import EnrichmentLookup
-from materialise.errors import MaterialisationUsageError
+from materialise.errors import MaterialisationUsageError, ZeroRowUnitError
 from materialise.finish import (
     _clamped_years,
     _conversion_trace,
@@ -936,9 +936,12 @@ def _zero_units(
     if refused:
         (row,) = cells.slice(refused[0], 1).to_pylist()
         cell = (tuple(row[_role_name(index)] for index in range(len(roles))), row[_PERIOD])
-        raise MaterialisationUsageError(
-            f"the cell {cell!r} states {count[refused[0]].as_py()} units, so component "
-            f"{role!r}'s zero rows there have no unit"
+        unit_count = count[refused[0]].as_py()
+        raise ZeroRowUnitError(
+            f"the cell {cell!r} states {unit_count} units, so component "
+            f"{role!r}'s zero rows there have no unit",
+            cell=cell,
+            unit_count=unit_count,
         )
     return pa.table({_CELL: cell_codes, _UNIT_CODE: unit})
 

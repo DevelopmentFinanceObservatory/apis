@@ -35,7 +35,7 @@ from materialise.composite import (
 from materialise.content_version import mint_version_from_chunks
 from materialise.dependencies import Dependencies
 from materialise.enrichment import EnrichmentLookup
-from materialise.errors import MaterialisationUsageError
+from materialise.errors import MaterialisationUsageError, ZeroRowUnitError
 from materialise.finish import _coverage_below_scope_warning
 from materialise.frame_build import build_frame
 from materialise.profile import compute_output_profile, compute_output_profile_from_chunks
@@ -802,8 +802,10 @@ def test_a_member_holding_no_row_beside_a_null_role_cell_meets_the_cells_in_row_
         method="ONEImputed",
     )
 
-    with pytest.raises(MaterialisationUsageError, match=r"^the cell \(\('country/USA', None\)"):
+    with pytest.raises(ZeroRowUnitError) as exc_info:
         _compose([bilateral, imputed])
+    assert exc_info.value.cell[0] == ("country/USA", None)
+    assert exc_info.value.unit_count == 2
 
 
 # Each recipient's national currency, the unit a mint binding national currencies serves.
