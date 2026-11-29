@@ -46,6 +46,7 @@ from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.evaluate import RootFrame, evaluate
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.recipe import derived_nodes, pair
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from materialise.frame_build import build_frame
@@ -1186,88 +1187,97 @@ def test_a_rolling_argument_of_the_wrong_shape_refuses_op_spec_invalid(arguments
     assert raised.value.code is RefusalCode.OP_SPEC_INVALID
 
 
+_ROLLING_LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
+
+
+def _growth_with(**arguments: object) -> dict:
+    return step("growth", dataset(AID, AID_V1), entity_by=["destination"], **arguments)
+
+
 def _growth_from(start: dict) -> dict:
-    return step(
-        "growth",
-        dataset(AID, AID_V1),
-        entity_by=["destination"],
-        window_start=start,
-        window_end=_LATEST,
-    )
+    return _growth_with(window_start=start, window_end=_LATEST)
 
 
-def _filter_from(value: dict) -> dict:
-    threshold = {"kind": "ordered_threshold", "column": "time_period", "op": "gte"}
-    return step("filter", dataset(AID, AID_V1), predicates=[{**threshold, "value": value}])
+def _filter_with(**threshold: object) -> dict:
+    predicate = {"kind": "ordered_threshold", "column": "time_period", "op": "gte", **threshold}
+    return step("filter", dataset(AID, AID_V1), predicates=[predicate])
 
 
 @pytest.mark.parametrize(
     ("tree", "at"),
     [
         pytest.param(
-            _growth_from({**_A_YEAR_BACK, "rule": "half1"}), "window_start.rule", id="rule-stated"
+            _growth_from({**_A_YEAR_BACK, "rule": "half1"}), "window_start", id="rule-stated"
         ),
-        pytest.param(_growth_from({"anchor": "latest"}), "window_start.offset", id="no-offset"),
+        pytest.param(_growth_from({"anchor": "latest"}), "window_start", id="no-offset"),
+        pytest.param(_growth_from({"anchor": "latest", "offset": 1}), "window_start", id="forward"),
         pytest.param(
-            _growth_from({"anchor": "latest", "offset": 1}), "window_start.offset", id="forward"
-        ),
-        pytest.param(
-            _filter_from({**_A_YEAR_BACK, "rule": "half1"}),
-            "predicates.0.value.rule",
+            _filter_with(value={**_A_YEAR_BACK, "rule": "half1"}),
+            "predicates.0.value",
             id="threshold-rule-stated",
         ),
+        pytest.param(
+            _growth_with(
+                window_start="2021",
+                window_end=None,
+                rolling={"window_end": {"anchor": "latest", "offset": 0}},
+            ),
+            "rolling.window_end",
+            id="overlay-without-rule",
+        ),
+        pytest.param(
+            _growth_with(
+                window_start="2021",
+                window_end="2022",
+                rolling={"window_end": {"anchor": "latest", "rule": "half1"}},
+            ),
+            "rolling.window_end",
+            id="overlay-without-offset",
+        ),
+        pytest.param(
+            _growth_with(
+                window_start=_A_YEAR_BACK,
+                window_end=_LATEST,
+                rolling={"window_end": _ROLLING_LATEST},
+            ),
+            "rolling.window_end",
+            id="relative-bound-the-overlay-names",
+        ),
+        pytest.param(
+            _filter_with(value=_A_YEAR_BACK, rolling=_ROLLING_LATEST),
+            "predicates.0",
+            id="relative-threshold-beside-rolling",
+        ),
+        pytest.param(
+            _filter_with(column="value", value=_A_YEAR_BACK),
+            "predicates.0",
+            id="relative-threshold-off-time-period",
+        ),
     ],
 )
-def test_a_period_given_as_an_object_parses_as_the_frame_grammars_relative_period(
-    tree: dict, at: str
-) -> None:
-    """`{anchor: "latest", offset: n}` with `n <= 0` and no other member, the engine's
-    `RelativeYear`: the rolling overlay states the rule, a relative period does not."""
+def test_a_rolling_argument_the_engines_models_refuse_names_where(tree: dict, at: str) -> None:
+    """A period given as an object is a `RelativeYear`, `{anchor: "latest", offset: n}` with
+    `n <= 0` and no rule, and an overlay entry is a `RollingRef`. A relative year lifts into
+    the overlay only where the op-spec's rules take one, so nothing the caller stated is
+    overwritten."""
     stores = Stores()
 
     with pytest.raises(AnalysisRefused) as raised:
         _run(stores, tree)
 
     assert raised.value.code is RefusalCode.OP_SPEC_INVALID
-    assert raised.value.refusal.fix["detail"].startswith(f"{at}: ")
+    assert isinstance(raised.value.__cause__, ParameterInvalid)
+    assert raised.value.__cause__.at == at
 
 
-@pytest.mark.parametrize(
-    ("arguments", "at"),
-    [
-        pytest.param(
-            {
-                "window_start": "2021",
-                "window_end": None,
-                "rolling": {"window_end": {"anchor": "latest", "offset": 0}},
-            },
-            "rolling.window_end.rule",
-            id="no-rule",
-        ),
-        pytest.param(
-            {
-                "window_start": "2021",
-                "window_end": "2022",
-                "rolling": {"window_end": {"anchor": "latest", "rule": "half1"}},
-            },
-            "rolling.window_end.offset",
-            id="no-offset",
-        ),
-    ],
-)
-def test_a_rolling_overlay_entry_parses_as_the_engines_rolling_ref(
-    arguments: dict, at: str
-) -> None:
-    """An object in a rolling overlay is a `RollingRef`, `{anchor, offset, rule}`, or the
-    request refuses naming it."""
+def test_null_predicates_beside_a_rolling_window_refuse_op_spec_invalid() -> None:
     stores = Stores()
-    tree = step("growth", dataset(AID, AID_V1), entity_by=["destination"], **arguments)
+    tree = _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST, predicates=None)
 
     with pytest.raises(AnalysisRefused) as raised:
         _run(stores, tree)
 
     assert raised.value.code is RefusalCode.OP_SPEC_INVALID
-    assert raised.value.refusal.fix["detail"].startswith(f"{at}: ")
 
 
 def test_a_null_rolling_overlay_reads_as_none_given() -> None:

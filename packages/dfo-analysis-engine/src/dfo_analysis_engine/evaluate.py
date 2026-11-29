@@ -54,7 +54,7 @@ from dfo_analysis_engine.calls import (
     admit,
     build_op_spec,
     call_verb,
-    refused_rolling_ref,
+    refused_parameter,
 )
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -268,7 +268,7 @@ def _anchored(parameters: Mapping[str, Any], *, period: str, latest: bool) -> di
     try:
         places = list(rolling_places(anchored))
     except RollingRefInvalid as exc:
-        raise refused_rolling_ref(exc) from exc
+        raise refused_parameter(exc) from exc
     for holder, key, reference in places:
         place = key if holder is anchored else f"the {holder['op']} threshold on {holder['column']}"
         _anchor(holder, key, reference, place=place, period=period, latest=latest)

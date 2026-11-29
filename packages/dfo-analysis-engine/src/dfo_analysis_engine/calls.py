@@ -104,6 +104,7 @@ from dfo_analysis_engine.op_spec import (
     JoinOpSpec,
     OpSpecAdapter,
     OrderedThresholdPredicate,
+    ParameterInvalid,
     Predicate,
     PredicateAdapter,
     QuotientOfOpSpec,
@@ -112,6 +113,7 @@ from dfo_analysis_engine.op_spec import (
     RollingRef,
     ShareOfOpSpec,
     SumOfOpSpec,
+    check_relative_bound,
 )
 from dfo_analysis_engine.recipe import RollingRefInvalid, parse_rolling_ref
 from dfo_analysis_engine.refusal import (
@@ -138,12 +140,16 @@ __all__ = [
     "canonical_columns",
     "canonical_predicates",
     "derive_frame_content_version",
+    "lift_relative_years",
     "mint_identity",
     "op_spec_hash_checked",
-    "refused_rolling_ref",
+    "refused_parameter",
     "relative_year",
     "rolling_ref",
 ]
+
+_ROLLING = "rolling"
+_WINDOW_BOUNDS = ("window_start", "window_end")
 
 # The least share of the expected grid an `aggregate` or `rank` result covers.
 DEFAULT_COVERAGE_FLOOR = 0.5
@@ -333,14 +339,15 @@ def relative_year(value: object, *, at: str) -> RelativeYear | None:
     one that does not parse as one is refused.
 
     Raises:
-        AnalysisRefused: `op_spec_invalid`, naming `at` and what fails.
+        AnalysisRefused: `op_spec_invalid`, from the `ParameterInvalid` naming `at`.
     """
     if not isinstance(value, Mapping):
         return None
     try:
         return RelativeYear.model_validate(value)
     except ValidationError as exc:
-        raise _invalid_at(at, exc) from exc
+        invalid = ParameterInvalid(at, exc)
+        raise refused_parameter(invalid) from invalid
 
 
 def rolling_ref(value: object, *, at: str) -> RollingRef | None:
@@ -348,21 +355,82 @@ def rolling_ref(value: object, *, at: str) -> RollingRef | None:
     states none (`recipe.parse_rolling_ref`).
 
     Raises:
-        AnalysisRefused: `op_spec_invalid`, naming `at` and what fails.
+        AnalysisRefused: `op_spec_invalid`, from the `RollingRefInvalid` naming `at`.
     """
     try:
         return parse_rolling_ref(value, at=at)
     except RollingRefInvalid as exc:
-        raise refused_rolling_ref(exc) from exc
+        raise refused_parameter(exc) from exc
 
 
-def refused_rolling_ref(exc: RollingRefInvalid) -> AnalysisRefused:
-    """The `op_spec_invalid` refusal of a request's `exc`."""
-    return _invalid_at(exc.at, exc.error)
+def lift_relative_years(parameters: dict[str, Any]) -> bool:
+    """Move each relative year `parameters` states in place of a period into its
+    rolling overlay, as its rolling reference (`RelativeYear.as_rolling_ref`), and
+    leave the period to fill (`None`). Return whether one was.
+
+    The op-spec's own rules decide first: a relative window bound the overlay
+    also names refuses (`op_spec.check_relative_bound`), and a predicate holding
+    a relative year must parse as an `OrderedThresholdPredicate`, which takes one
+    on `time_period` alone and never beside `rolling`.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, from the `ParameterInvalid` naming where.
+    """
+    lifted = False
+    for bound in _WINDOW_BOUNDS:
+        if (relative := relative_year(parameters.get(bound), at=bound)) is None:
+            continue
+        overlay = _overlay(parameters)
+        at = f"{_ROLLING}.{bound}"
+        try:
+            check_relative_bound(bound, relative, rolling_ref(overlay.get(bound), at=at))
+        except ValueError as exc:
+            invalid = ParameterInvalid(at, exc)
+            raise refused_parameter(invalid) from invalid
+        overlay[bound] = relative.as_rolling_ref().model_dump()
+        parameters[bound] = None
+        lifted = True
+    predicates = parameters.get("predicates")
+    for index, predicate in enumerate(predicates if isinstance(predicates, list) else ()):
+        if not isinstance(predicate, dict):
+            continue
+        at = f"predicates.{index}"
+        if (relative := relative_year(predicate.get("value"), at=f"{at}.value")) is None:
+            continue
+        try:
+            OrderedThresholdPredicate.model_validate(predicate)
+        except ValidationError as exc:
+            invalid = ParameterInvalid(at, exc)
+            raise refused_parameter(invalid) from invalid
+        predicate[_ROLLING] = relative.as_rolling_ref().model_dump()
+        predicate["value"] = None
+        _overlay(parameters)
+        lifted = True
+    return lifted
 
 
-def _invalid_at(at: str, exc: ValidationError) -> AnalysisRefused:
-    detail = "\n".join(f"{at}.{line}" for line in _validation_detail(exc).splitlines())
+def _overlay(parameters: dict[str, Any]) -> dict[str, Any]:
+    """The rolling overlay of `parameters`, set to `{}` where it is absent or null.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, for an overlay that is not an object.
+    """
+    overlay = parameters.get(_ROLLING)
+    if overlay is None:
+        overlay = parameters[_ROLLING] = {}
+    if not isinstance(overlay, dict):
+        raise AnalysisRefused(Refusal.op_spec_invalid(detail="rolling: an object"))
+    return overlay
+
+
+def refused_parameter(invalid: ParameterInvalid) -> AnalysisRefused:
+    """The `op_spec_invalid` refusal of a request's `invalid` parameter, its detail
+    one line per error, each led by the parameter's location."""
+    error = invalid.error
+    lines = _validation_detail(error).splitlines() if isinstance(error, ValidationError) else []
+    if not lines:
+        return AnalysisRefused(Refusal.op_spec_invalid(detail=f"{invalid.at}: {error}"))
+    detail = "\n".join(f"{invalid.at}.{line}" for line in lines)
     return AnalysisRefused(Refusal.op_spec_invalid(detail=detail))
 
 
@@ -861,7 +929,10 @@ def _literal_year[T: str | None](name: str, value: T | RelativeYear) -> T:
 
 def _unfilled(name: str) -> AnalysisRefused:
     return AnalysisRefused(
-        Refusal.op_spec_invalid(detail=f"{name} is a relative year no latest period filled")
+        Refusal.op_spec_invalid(
+            detail=f"{name} is a relative year, which only the analysis door fills from the "
+            "latest period"
+        )
     )
 
 

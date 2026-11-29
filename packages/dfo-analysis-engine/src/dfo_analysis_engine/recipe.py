@@ -81,7 +81,7 @@ import rfc8785
 from pydantic import ValidationError
 
 from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.op_spec import RollingRef
+from dfo_analysis_engine.op_spec import ParameterInvalid, RollingRef
 
 __all__ = [
     "RECIPE_SCHEMA_VERSION",
@@ -135,15 +135,10 @@ def input_slots(op_spec: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]
     ]
 
 
-class RollingRefInvalid(ValueError):
+class RollingRefInvalid(ParameterInvalid):
     """An object where a rolling reference sits, at `at`, that does not parse as
     `RollingRef`. In a stored recipe it is a corrupt recipe; a caller's request
     maps it to `op_spec_invalid` (`calls.rolling_ref`)."""
-
-    def __init__(self, at: str, error: ValidationError) -> None:
-        self.at = at
-        self.error = error
-        super().__init__(f"{at} is no rolling reference: {error}")
 
 
 def parse_rolling_ref(value: object, *, at: str) -> RollingRef | None:
@@ -283,10 +278,20 @@ def rolling_places[P: Mapping[str, Any]](
     """
     for name, ref in _overlay_refs(parameters):
         yield parameters, name, ref
-    for index, predicate in enumerate(parameters.get("predicates", ())):
+    for index, predicate in _predicates(parameters):
         at = f"predicates.{index}.{_ROLLING}"
         if (ref := parse_rolling_ref(predicate.get(_ROLLING), at=at)) is not None:
             yield predicate, "value", ref
+
+
+def _predicates(parameters: Mapping[str, Any]) -> Iterator[tuple[int, Any]]:
+    """Each of `parameters`' predicates that is an object, with its index; none for an
+    unset or null list. A malformed list is the op-spec model's to refuse."""
+    predicates = parameters.get("predicates")
+    if isinstance(predicates, list):
+        for index, predicate in enumerate(predicates):
+            if isinstance(predicate, Mapping):
+                yield index, predicate
 
 
 def rolling_literals(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingRef]]:

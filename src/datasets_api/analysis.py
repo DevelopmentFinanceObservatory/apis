@@ -201,7 +201,7 @@ from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
-from dfo_analysis_engine.calls import admit, relative_year, rolling_ref
+from dfo_analysis_engine.calls import admit, lift_relative_years, relative_year, rolling_ref
 from dfo_analysis_engine.evaluate import (
     Evaluation,
     Policy,
@@ -1564,49 +1564,19 @@ def _keyed(verb: Verb, arguments: dict[str, Any]) -> None:
     arguments["denominator_by"] = {**arguments.get("denominator_by", {}), **on}
 
 
-def _overlay(parameters: dict[str, Any]) -> dict[str, Any]:
-    """The rolling overlay of `parameters`, set to `{}` where it is absent or null.
-
-    Raises:
-        AnalysisRefused: `op_spec_invalid`, for an overlay that is not an object.
-    """
-    overlay = parameters.get(_ROLLING)
-    if overlay is None:
-        overlay = parameters[_ROLLING] = {}
-    if not isinstance(overlay, dict):
-        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail="rolling: an object"))
-    return overlay
-
-
 def _lift_rolling(parameters: dict[str, Any]) -> bool:
-    """Move each relative year given in place of a period into the rolling overlay as its
-    rolling reference (`RelativeYear.as_rolling_ref`), its period left to fill (`None`).
-    Return whether one was.
+    """Move each relative year given in place of a period into the rolling overlay
+    (`dfo_analysis_engine.calls.lift_relative_years`). Return whether one was.
 
     Raises:
-        AnalysisRefused: `op_spec_invalid`, for `predicates` that are not a list of objects,
-            which the rolling population walk reads before the engine checks the op-spec, and
-            for an object in place of a period that is no relative year.
+        AnalysisRefused: `op_spec_invalid`, for `predicates` stated as anything but a list of
+            objects, null included, which the rolling walks read before the engine checks the
+            op-spec, and for a relative year the op-spec's rules refuse.
     """
-    predicates = parameters.get("predicates")
-    if predicates is not None and (
-        not isinstance(predicates, list) or not all(isinstance(p, dict) for p in predicates)
-    ):
+    predicates = parameters.get("predicates", [])
+    if not isinstance(predicates, list) or not all(isinstance(p, dict) for p in predicates):
         raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail="predicates: a list of objects"))
-    lifted = False
-    for bound in _WINDOW_BOUNDS:
-        if (relative := relative_year(parameters.get(bound), at=bound)) is not None:
-            _overlay(parameters)[bound] = relative.as_rolling_ref().model_dump()
-            parameters[bound] = None
-            lifted = True
-    for index, predicate in enumerate(parameters.get("predicates") or ()):
-        at = f"predicates.{index}.value"
-        if (relative := relative_year(predicate.get("value"), at=at)) is not None:
-            predicate[_ROLLING] = relative.as_rolling_ref().model_dump()
-            predicate["value"] = None
-            _overlay(parameters)
-            lifted = True
-    return lifted
+    return lift_relative_years(parameters)
 
 
 def _follow_tree(parameters: dict[str, Any]) -> None:
