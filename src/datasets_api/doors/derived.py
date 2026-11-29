@@ -55,6 +55,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from artifact_store import ArtifactSigningError, Tier
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
+from code_index.query import CodeIndex
 from dataset_store.snapshot import (
     ArtifactNotFound,
     ServableVersion,
@@ -67,6 +68,7 @@ from dataset_store.snapshot import (
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
 from datasets_api.admission import bounded_materialise_slot
+from datasets_api.analysis import overlapping_reporters
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_snapshot import ArtifactExpired, SnapshotSigningFailed
@@ -191,18 +193,21 @@ class DerivedManifest(BaseModel):
     warnings: list[WarningModel] = Field(
         default_factory=list,
         description=(
-            "the warnings the latest Analysis run of the recipe raised (`reporters_summed`), "
-            "as the recipe stores them; empty for a recipe that raised none, a frame stored "
-            "without a recipe, or a frame a client published with its recipe before any run, "
-            "since a posted recipe states no warnings. Each Analysis run of the frame's tree "
-            "replaces them with its own, so a frame published first gains the warnings a later "
-            "run raises"
+            "the warnings Analysis runs of the recipe raised (`reporters_summed`) under an "
+            "overlap policy this request serves: the store keeps a run's warnings beside the "
+            "recipe, which is written once, under the reporters the run's code index declared "
+            "overlapping, and a stored row is read when those reporters are all among the ones "
+            "this request's code index declares. Empty when no such run warned, for a frame "
+            "stored without a recipe, and for a frame a client published before any run warned. "
+            "The stored Analysis answer of the same request reads the same rule, so the two "
+            "agree"
         ),
     )
 
 
-def derived_reads(current: Deps) -> DerivedReads:
-    """The stores a derived read reads, from the surface's `Deps`."""
+def derived_reads(current: Deps, *, code_index: CodeIndex) -> DerivedReads:
+    """The stores a derived read reads, from the surface's `Deps`, serving the overlap policy of
+    `code_index`, the code index the request reads (`Deps.code_index`, taken once)."""
     return DerivedReads(
         snapshot_reader=current.snapshot_reader,
         artifact_store=current.artifact_store,
@@ -211,18 +216,24 @@ def derived_reads(current: Deps) -> DerivedReads:
         version_writer=current.version_writer,
         now=current.now,
         fold_max_rows=current.settings.groupby_fold_max_rows,
+        serving_policy=overlapping_reporters(code_index),
     )
 
 
-def derived_manifest_model(*, id: str, content_version: str, current: Deps) -> DerivedManifest:
+def derived_manifest_model(
+    *, id: str, content_version: str, current: Deps, code_index: CodeIndex
+) -> DerivedManifest:
     """The `DerivedManifest` `GET /api/datasets/derived/{id}/{content_version}` answers, read
-    now, validated once, for a caller that dumps it inside its own body.
+    now under the overlap policy of `code_index`, the request's code index, validated once, for
+    a caller that dumps it inside its own body.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
     """
     facts = read_derived_manifest(
-        spec_id=id, content_version=content_version, reads=derived_reads(current)
+        spec_id=id,
+        content_version=content_version,
+        reads=derived_reads(current, code_index=code_index),
     )
     return DerivedManifest.model_validate(manifest_body(facts))
 
@@ -234,7 +245,7 @@ def derived_manifest(*, id: str, content_version: str, current: Deps) -> dict[st
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
     """
     return derived_manifest_model(
-        id=id, content_version=content_version, current=current
+        id=id, content_version=content_version, current=current, code_index=current.code_index
     ).model_dump(mode="json")
 
 
@@ -252,7 +263,7 @@ def derived_file[T](
     frame is located first (`derived.locate_derived_frame`), so the refusals its record decides
     come before the permit. Nothing here binds the file, so the permit releases with its bytes
     freed once `then` keeps none."""
-    reads = derived_reads(current)
+    reads = derived_reads(current, code_index=current.code_index)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
     with bounded_materialise_slot(
         current.materialise_semaphore,
@@ -400,7 +411,7 @@ def renew_derived_link(
     if stored.servable_digest(digest) is None:
         clicked = next(loc for loc in stored.aged_out if loc.artifact_digest == digest)
         if not _renew(clicked, deps=deps):
-            reads = derived_reads(current)
+            reads = derived_reads(current, code_index=current.code_index)
             source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
             with bounded_materialise_slot(
                 deps.materialise_semaphore,

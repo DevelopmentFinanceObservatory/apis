@@ -557,12 +557,12 @@ def _db_transactions(response: httpx.Response) -> int:
 @pytest.mark.parametrize(
     ("step", "transactions"),
     [
-        # The definition, the head version's state, the answer, the answer's frame state, the
-        # answer's recipe and its run warnings. The roots' records, the frame's retention and
-        # the derived manifest's frame state come from the states read.
-        pytest.param(_UNSUMMED, 6, id="plain"),
+        # The definition, the head version's state, the answer, the answer's frame state, and
+        # the answer's recipe with its run warnings. The roots' records, the frame's retention
+        # and the derived manifest's frame state come from the states read.
+        pytest.param(_UNSUMMED, 5, id="plain"),
         # Adds the recorded versions listed from the head and the recorded sum's state.
-        pytest.param(_SUMMED, 8, id="groupby-implied"),
+        pytest.param(_SUMMED, 7, id="groupby-implied"),
     ],
 )
 def test_a_stored_hit_reads_each_record_once(

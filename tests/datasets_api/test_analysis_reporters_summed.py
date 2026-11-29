@@ -20,6 +20,7 @@ import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 
+from artifact_store import LiveArtifactInventory
 from datasets_api import analysis
 from datasets_api.analysis import (
     AnalysisRequest,
@@ -30,7 +31,12 @@ from datasets_api.analysis import (
 )
 from datasets_api.analysis_roots import LiveRootSource, root_reporters_summed
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.derived import DerivedReads, manifest_body, read_derived_manifest
+from datasets_api.derived import (
+    DerivedReads,
+    frame_warnings,
+    manifest_body,
+    read_derived_manifest,
+)
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
 from datasets_api.recipe_store import LiveRecipeStore, RunWarnings, RunWarningsRefused
@@ -41,15 +47,21 @@ from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, source, step
 from ._release_doubles import IndexServingRelease
 from ._version_record_store import FakeVersionRecordDatasetStore
+from .conftest import FakeDatasetStore
+from .test_definition_door import _client
 from .test_serve_groupby_collapse import (
     _RECIPIENT,
     _SECOND_RECIPIENT,
     _SPLIT,
     _ledger_client,
     _ledger_code_index,
+    _ledger_coverage_service,
+    _ledger_graph,
+    _ledger_sdmx_transport,
     _ledger_spec,
     _mint,
 )
+from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _LEDGER_SPEC = "spec_" + "c" * 32
 _LEDGER_V1 = "cv_" + "4" * 32
@@ -111,9 +123,11 @@ def _recipe_body(stores: Stores, result: Any) -> dict[str, Any]:
 
 def _run_warnings(stores: Stores, result: Any) -> list[RunWarnings]:
     ref = result.evaluation.ref
-    return stores.recipe_store.read_run_warnings(
+    stored = stores.recipe_store.read_recipe_with_warnings(
         spec_id=ref.spec_id, content_version=ref.content_version
     )
+    assert stored is not None
+    return stored[1]
 
 
 def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_run_warning_row() -> None:
@@ -182,6 +196,7 @@ def test_a_derived_root_of_a_warned_run_carries_the_warning_on_its_manifest_and_
         enrichment=stores.analysis().enrichment,
         now=lambda: stores.now,
         fold_max_rows=1_000_000,
+        serving_policy=overlapping_reporters(ledger_index()),
     )
 
     manifest = manifest_body(
@@ -456,3 +471,85 @@ def test_a_run_whose_warnings_pass_a_store_check_fails_and_stores_no_answer(
         assert tx.fetch_all("SELECT request_key FROM datasets.analysis_answer") == []
         assert tx.fetch_all("SELECT subject_id FROM datasets.frame_recipe") == []
         assert tx.fetch_all("SELECT subject_id FROM datasets.frame_run_warning") == []
+
+
+_A, _B, _C = "provenance/A", "provenance/B", "provenance/C"
+
+
+@pytest.mark.parametrize(
+    ("serving", "warned"),
+    [
+        pytest.param(frozenset({_A, _B, _C}), True, id="superset"),
+        pytest.param(frozenset({_A, _B}), True, id="equal"),
+        pytest.param(frozenset({_A}), False, id="subset"),
+        pytest.param(frozenset(), False, id="empty"),
+    ],
+)
+def test_a_run_warning_row_warns_under_a_serving_policy_holding_its_reporters(
+    serving: frozenset[str], warned: bool
+) -> None:
+    row = RunWarnings(
+        policy_key=overlap_policy_key({_A, _B}),
+        overlapping_reporters=frozenset({_A, _B}),
+        warnings=tuple(_WARNED),
+    )
+
+    assert frame_warnings([row], serving_policy=serving) == (_WARNED if warned else [])
+
+
+def test_two_instances_serving_different_overlap_policies_each_answer_their_own_warnings() -> None:
+    """Two instances over one store, one serving a code index declaring the Ledger's overlap
+    and one declaring none, run and hit the same sum in turn. Each stored or computed answer's
+    `warnings` equal the derived manifest's under that instance's index, both embedded in the
+    answer and read on their own: the declaring instance warns at every step, the other never,
+    whatever the other instance stored last."""
+    store, specs = FakeVersionRecordDatasetStore(), FakeDatasetStore()
+    artifacts = _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+
+    def instance(overlapping: bool) -> Any:
+        return _client(
+            graph=_ledger_graph(declared=_SPLIT),
+            sdmx_transport=_ledger_sdmx_transport(_SPLIT),
+            store=specs,
+            version_store=store,
+            artifact_store=artifacts,
+            release=IndexServingRelease(
+                _ledger_code_index(replace(_SPLIT, overlapping=overlapping))
+            ),
+            coverage=_ledger_coverage_service(_SPLIT),
+            recipe_store=LiveRecipeStore(store=store),
+            version_lister=LiveVersionLister(store=store),
+        )
+
+    declaring, plain = instance(True), instance(False)
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(declaring, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": {"spec_id": spec_id, "content_version": raw["content_version"]}},
+    }
+    request = {"tree": tree, "include": ["summary", "manifest"]}
+    pairs: set[tuple[str, str]] = set()
+
+    def answers(client: Any) -> list[dict[str, Any]]:
+        answered = client.post("/api/datasets/analysis", json=request)
+        assert answered.status_code == 200, answered.text
+        body = answered.json()
+        (member,) = body["ref"]["members"]
+        pair = (member["spec"]["spec_id"], member["content_version"])
+        pairs.add(pair)
+        manifest = client.get(f"/api/datasets/derived/{pair[0]}/{pair[1]}")
+        assert manifest.status_code == 200, manifest.text
+        assert body["warnings"] == body["manifest"]["warnings"] == manifest.json()["warnings"]
+        return body["warnings"]
+
+    for client, warned in [
+        (declaring, _WARNED),
+        (plain, []),
+        (declaring, _WARNED),
+        (plain, []),
+        (declaring, _WARNED),
+    ]:
+        assert answers(client) == warned
+    assert len(pairs) == 1

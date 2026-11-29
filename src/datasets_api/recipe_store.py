@@ -18,8 +18,8 @@ keyed by the pair and the run's overlap policy (`RunWarnings.policy_key`). `writ
 `run_warnings` inserts the run's row in the transaction that writes or matches the recipe, and
 leaves a row the key already holds, since a row is a function of its key. A row past the
 table's CHECKs, more than 16 warnings or more than 16 KiB of them, raises
-`RunWarningsRefused`, and nothing the call wrote is kept. `read_run_warnings` returns every
-row of a pair.
+`RunWarningsRefused`, and nothing the call wrote is kept. `read_recipe_with_warnings` reads a
+pair's recipe and every warning row of it in one transaction.
 
 `replay_key` hashes the recipe's normal form, its root dataset versions, and the execution
 identity. Two instances replaying one card mint the same frame pair, so one key names one
@@ -193,9 +193,12 @@ class RecipeReader(Protocol):
         """Return the pair's stored recipe, or `None` when it holds none."""
         ...
 
-    def read_run_warnings(self, *, spec_id: str, content_version: str) -> list[RunWarnings]:
-        """Return every run warning row of the pair, ordered by `policy_key`; none when no run
-        of it raised a warning."""
+    def read_recipe_with_warnings(
+        self, *, spec_id: str, content_version: str
+    ) -> tuple[RecipeRecord, list[RunWarnings]] | None:
+        """Return the pair's stored recipe and every run warning row of the pair, ordered by
+        `policy_key` and none when no run of it raised a warning, read in one transaction; or
+        `None` when the pair holds no recipe, and so no row."""
         ...
 
 
@@ -320,6 +323,24 @@ def _match_stored(tx: Transaction, record: RecipeRecord) -> None:
             )
 
 
+_READ_RECIPE = (
+    "SELECT normal_form_hash, replay_key, recipe FROM datasets.frame_recipe "
+    "WHERE subject_id = %s AND content_version = %s"
+)
+
+
+def _recipe_record(
+    row: Mapping[str, object], *, spec_id: str, content_version: str
+) -> RecipeRecord:
+    return RecipeRecord(
+        spec_id=spec_id,
+        content_version=content_version,
+        normal_form_hash=cast(str, row["normal_form_hash"]),
+        replay_key=cast(str, row["replay_key"]),
+        body=cast(Mapping[str, object], row["recipe"]),
+    )
+
+
 def _broken_check(exc: BaseException) -> str | None:
     """The `datasets.frame_run_warning` CHECK `exc` reports breaking, from pg8000's SQLSTATE
     and constraint name, or `None` for any other failure."""
@@ -371,42 +392,42 @@ class LiveRecipeStore:
 
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         row = self._fetch_one(
-            "SELECT normal_form_hash, replay_key, recipe FROM datasets.frame_recipe "
-            "WHERE subject_id = %s AND content_version = %s",
+            _READ_RECIPE,
             (spec_id, content_version),
             reading=f"recipe spec_id {spec_id!r} content_version {content_version!r}",
         )
         if row is None:
             return None
-        return RecipeRecord(
-            spec_id=spec_id,
-            content_version=content_version,
-            normal_form_hash=cast(str, row["normal_form_hash"]),
-            replay_key=cast(str, row["replay_key"]),
-            body=cast(Mapping[str, object], row["recipe"]),
-        )
+        return _recipe_record(row, spec_id=spec_id, content_version=content_version)
 
-    def read_run_warnings(self, *, spec_id: str, content_version: str) -> list[RunWarnings]:
+    def read_recipe_with_warnings(
+        self, *, spec_id: str, content_version: str
+    ) -> tuple[RecipeRecord, list[RunWarnings]] | None:
         failure: str | None = None
         sqlstate: str | None = None
+        recipe: Mapping[str, object] | None = None
         rows: list[Mapping[str, object]] = []
         try:
             with self._store.transaction() as tx:
-                rows = tx.fetch_all(
-                    "SELECT policy_key, overlapping_reporters, warnings "
-                    "FROM datasets.frame_run_warning "
-                    "WHERE subject_id = %s AND content_version = %s ORDER BY policy_key",
-                    (spec_id, content_version),
-                )
+                recipe = tx.fetch_one(_READ_RECIPE, (spec_id, content_version))
+                if recipe is not None:
+                    rows = tx.fetch_all(
+                        "SELECT policy_key, overlapping_reporters, warnings "
+                        "FROM datasets.frame_run_warning "
+                        "WHERE subject_id = %s AND content_version = %s ORDER BY policy_key",
+                        (spec_id, content_version),
+                    )
         except Exception as exc:
             failure = (
-                f"reading run warnings of spec_id {spec_id!r} content_version "
+                f"reading the recipe and run warnings of spec_id {spec_id!r} content_version "
                 f"{content_version!r} failed: {safe_diagnostics(exc)}"
             )
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        return [
+        if recipe is None:
+            return None
+        return _recipe_record(recipe, spec_id=spec_id, content_version=content_version), [
             RunWarnings(
                 policy_key=cast(str, row["policy_key"]),
                 overlapping_reporters=frozenset(cast(list[str], row["overlapping_reporters"])),

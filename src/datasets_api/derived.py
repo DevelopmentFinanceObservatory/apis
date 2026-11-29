@@ -18,7 +18,9 @@ stored under an `ops_` id and an `ocv_` content version.
   published, and `recipe` is null, with no roots, for a frame published
   without a recipe;
 - `citation`: the sources of every root, the root versions' own citations merged, each source
-  once.
+  once;
+- `warnings`: the warnings Analysis runs of the recipe raised under an overlap policy the
+  request serves (`frame_warnings`), empty for a frame stored without a recipe.
 
 A version with no record refuses `snapshot_not_found`, a revoked one `snapshot_revoked`, and a
 frame past retention `artifact_expired`.
@@ -70,7 +72,7 @@ from datasets_api.manifest_models import CitationModel, CitationSource, Retentio
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import TRACE_KEY
 from datasets_api.publish_models import Recipe
-from datasets_api.recipe_store import RecipeReader, RecipeRecord
+from datasets_api.recipe_store import RecipeReader, RecipeRecord, RunWarnings
 from datasets_api.render import (
     frame_file_location,
     refuse_frame1_past_decode_bound,
@@ -127,6 +129,10 @@ class DerivedReads:
     fold_max_rows: int
     """`DatasetsBuildSettings.groupby_fold_max_rows`, which bounds the frame1 document a read
     decodes (`render.frame1_decode_max_bytes`)."""
+    serving_policy: frozenset[str]
+    """The overlap policy the request serves: `analysis.overlapping_reporters` of the code index
+    the request reads (`deps.Deps.code_index`), the set an Analysis run of the same request
+    evaluates with and keys its answer on."""
 
 
 def root_rendering(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -255,20 +261,21 @@ class DerivedManifestFacts:
     warnings: list[dict[str, Any]]
 
 
-def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -> Recipe | None:
-    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
-    return None if record is None else Recipe.model_validate(record.body)
-
-
-def _run_warnings(
-    reads: DerivedReads, *, spec_id: str, content_version: str
+def frame_warnings(
+    rows: Iterable[RunWarnings], *, serving_policy: frozenset[str]
 ) -> list[dict[str, Any]]:
-    """Each warning a stored run warning row of the pair holds, once
-    (`RecipeReader.read_run_warnings`)."""
+    """Each warning of a stored run warning row whose `overlapping_reporters` are a subset of
+    `serving_policy`, once, in row order; empty when no row qualifies.
+
+    A row warns under every policy holding its own: `reporters_summed` only grows as the
+    policy names more reporters (the engine counts a value's reporters the policy names), and a
+    root version's own stored warning reads no policy. So a stored answer under
+    `serving_policy` and the manifest read under it agree: a run under that policy that warned
+    stored a row the rule reads, and when it did not warn, no run under a subset of it warned."""
     warnings: list[dict[str, Any]] = []
-    for row in reads.recipe_reader.read_run_warnings(
-        spec_id=spec_id, content_version=content_version
-    ):
+    for row in rows:
+        if not row.overlapping_reporters <= serving_policy:
+            continue
         for warning in row.warnings:
             if (held := dict(warning)) not in warnings:
                 warnings.append(held)
@@ -293,7 +300,11 @@ def read_derived_manifest(
     retention = version_retention(
         reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=now
     )
-    recipe = _stored_recipe(reads, spec_id=spec_id, content_version=content_version)
+    stored_recipe = reads.recipe_reader.read_recipe_with_warnings(
+        spec_id=spec_id, content_version=content_version
+    )
+    record, rows = (None, []) if stored_recipe is None else stored_recipe
+    recipe = None if record is None else Recipe.model_validate(record.body)
     roots, citation = root_reads(
         reads.snapshot_reader,
         [] if recipe is None else recipe_roots(recipe.model_dump(mode="json")["roots"]),
@@ -305,9 +316,7 @@ def read_derived_manifest(
         recipe=recipe,
         roots=roots,
         citation=citation,
-        warnings=[]
-        if recipe is None
-        else _run_warnings(reads, spec_id=spec_id, content_version=content_version),
+        warnings=frame_warnings(rows, serving_policy=reads.serving_policy),
     )
 
 

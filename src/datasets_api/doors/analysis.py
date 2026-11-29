@@ -129,6 +129,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from code_index.query import CodeIndex
 from dataset_store.snapshot import SharedVersionReads
 from datasets_api.admission import bound_release_served, bounded_materialise_slot
 from datasets_api.analysis import (
@@ -591,12 +592,19 @@ def _wants_summary(body: AnalysisRequest) -> bool:
 
 
 def _ready(
-    answer: dict[str, Any], *, body: AnalysisRequest, prepared: PreparedAnalysis, current: Deps
+    answer: dict[str, Any],
+    *,
+    body: AnalysisRequest,
+    prepared: PreparedAnalysis,
+    current: Deps,
+    code_index: CodeIndex,
 ) -> dict[str, Any]:
     """The 200 of `body` from the stored or computed `answer`: `summary` only when the request
     asks for it, `resolved_roots` for a `latest: "stored"` request, composed from the heads its
     roots resolved to, and the derived manifest of the answer's pair read now when `include`
-    names it. A request naming neither member gets `answer` as stored.
+    names it, under the overlap policy of `code_index`, the code index the run's roots read, so
+    the manifest's warnings follow the answer's. A request naming neither member gets `answer`
+    as stored.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As the derived manifest route.
@@ -621,6 +629,7 @@ def _ready(
                 id=member["spec"]["spec_id"],
                 content_version=member["content_version"],
                 current=current,
+                code_index=code_index,
             )
     with phase("body"):
         return AnalysisReady.model_validate(ready).model_dump(mode="json")
@@ -677,7 +686,9 @@ def _keyed(
         prepared=prepared,
         answer=None
         if answer is None
-        else _ready(answer, body=body, prepared=prepared, current=current),
+        else _ready(
+            answer, body=body, prepared=prepared, current=current, code_index=deps.code_index
+        ),
     )
 
 
@@ -715,7 +726,7 @@ def _analysis_job(
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
             ).body()
-    return _ready(answer, body=body, prepared=prepared, current=current)
+    return _ready(answer, body=body, prepared=prepared, current=current, code_index=deps.code_index)
 
 
 def _anchor_job(

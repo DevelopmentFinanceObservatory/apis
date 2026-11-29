@@ -213,6 +213,7 @@ def test_each_step_of_a_chain_names_the_series_it_dropped_for_a_data_gap() -> No
 
 
 _NORTH, _SOUTH = "provenance/LedgerNorth", "provenance/LedgerSouth"
+_EAST = "provenance/LedgerEast"
 
 
 def _overlap_frame() -> Frame:
@@ -237,14 +238,22 @@ def _overlap_frame() -> Frame:
 
 @pytest.mark.parametrize(
     ("overlapping", "summed"),
-    [(frozenset({_NORTH, _SOUTH}), 2), (frozenset(), 0)],
-    ids=["overlapping members", "no overlap policy"],
+    [
+        (frozenset({_NORTH, _SOUTH}), 2),
+        (frozenset({_NORTH, _SOUTH, _EAST}), 2),
+        (frozenset({_NORTH}), 0),
+        (frozenset(), 0),
+    ],
+    ids=["overlapping members", "plus one reporter", "one member", "no overlap policy"],
 )
 def test_an_inner_sum_over_overlapping_members_keeps_its_count_on_its_step(
     overlapping: frozenset[str], summed: int
 ) -> None:
     """The inner `aggregate` adds USA's rows, North's, to GBR's, South's, in each year; the
-    top `growth` adds nothing. Each step keeps its own count."""
+    top `growth` adds nothing. Each step keeps its own count. The count grows with the policy:
+    a policy naming one more reporter, whose rows the frame lacks, counts what the smaller
+    policy counts, which the Datasets read of a stored run warning relies on
+    (`datasets_api.derived.frame_warnings`)."""
     frame = _overlap_frame()
     tree = _node(
         "growth",
