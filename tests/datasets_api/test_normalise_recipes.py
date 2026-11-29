@@ -38,6 +38,7 @@ from ._analysis_doubles import (
     POPULATION,
     POPULATION_V1,
     Stores,
+    aid_frame,
     dataset,
     source,
     step,
@@ -2470,3 +2471,97 @@ def test_a_real_run_stops_before_writing_while_a_hoist_moves_a_period(
     assert skipped == 0
     assert events["datasets_recipes_normalised"]["periods_moved"] == 1
     assert (_stored(stores) == before) is (mode == "dry-run")
+
+
+# Per-recipient years where the half rule's latest period over the first version alone is
+# 2022 and over both versions 2021: two of three recipients lack 2022 in the second.
+_BOTH = ("2021", "2022")
+_MOVING_YEARS = {
+    AID_V1: {"country/GHA": _BOTH, "country/KEN": _BOTH, "country/NGA": _BOTH},
+    AID_V2: {"country/GHA": ("2021",), "country/KEN": _BOTH, "country/NGA": ("2021",)},
+}
+
+
+def _moving_source(stores: Stores) -> Any:
+    return source(
+        stores,
+        frames={
+            (AID, version): aid_frame(recipient_years=years, scale=float(index + 1))
+            for index, (version, years) in enumerate(_MOVING_YEARS.items())
+        },
+    )
+
+
+def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_refresh(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A row the route stored with a derived rolling root's anchors on that root's node took
+    its period over the derived root's version alone, 2022. Hoisted, its anchors also name
+    the other path's version, over which the period is 2021, while its op-specs keep 2022.
+    An exact read of the frame refuses `literal_differs` from the engine's deploy, before the
+    task runs and after. The dry run counts the row under `periods_moved`; once the run is
+    allowed, a refresh on the newest data computes 2021 under a new pair, leaving the stored
+    frame where it is. Both versions are of one dataset, so the refresh reads the second
+    version on both paths."""
+    stores = Stores()
+    _hold_aid(stores)
+    moving = _moving_source(stores)
+
+    def run(request: dict[str, Any]) -> Any:
+        return run_analysis(
+            AnalysisRequest.model_validate(request), source=moving, stores=stores.analysis()
+        )
+
+    derived_run = run({"tree": _rolling(_aid(AID_V1))})
+    assert derived_run.evaluation.resolved_periods.period == "2022"
+    ref = derived_run.evaluation.ref
+    tree = _over({"spec_id": ref.spec_id, "content_version": ref.content_version}, AID_V2)
+    # The period the former rule took: over the derived root's own anchor alone.
+    old = run({"tree": tree, "anchor_roots": [_aid(AID_V1)]})
+    assert old.evaluation.resolved_periods.period == "2022"
+    pair = (old.evaluation.ref.spec_id, old.evaluation.ref.content_version)
+    (stored_old,) = [row for row in _stored(stores) if row["subject_id"] == pair[0]]
+    legacy = _inner_anchored(stored_old, [0])
+    _store_recipe(stores, *pair, legacy)
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_moving"] = [
+        _revision(*pair, legacy["normal_form_hash"], 1)
+    ]
+    before = _stored(stores)
+
+    frame = {"spec_id": pair[0], "content_version": pair[1]}
+    # The engine takes the period by path from its deploy, so an exact read refuses before the
+    # task runs as after.
+    with pytest.raises(AnalysisRefused) as unhoisted:
+        run({"tree": frame, "latest": False})
+    assert unhoisted.value.refusal.fix["detail"] == "literal_differs"
+    assert _stored(stores) == before
+
+    assert _run(stores, presentation, dry_run=True) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert (summary["periods_moved"], summary["anchors_hoisted"]) == (1, 1)
+    assert _stored(stores) == before
+
+    assert _run(stores, presentation, allow_moved_periods=True) == 0
+    capsys.readouterr()
+    (hoisted,) = [row for row in _stored(stores) if row["subject_id"] == pair[0]]
+    assert hoisted["recipe"] != legacy
+    assert presentation.state.component_revisions["cmp_moving"][0]["frame_rendering"] == {
+        "normal_form_hash": hoisted["normal_form_hash"]
+    }
+
+    with pytest.raises(AnalysisRefused) as refused:
+        run({"tree": frame, "latest": False})
+    assert refused.value.code.value == "rolling_anchor_unresolved"
+    assert refused.value.refusal.fix["detail"] == "literal_differs"
+
+    refreshed = run({"tree": frame, "latest": True})
+    assert refreshed.evaluation.resolved_periods.period == "2021"
+    moved = (refreshed.evaluation.ref.spec_id, refreshed.evaluation.ref.content_version)
+    assert moved != pair
+    (member,) = refreshed.ref()["members"]
+    assert (member["spec"]["spec_id"], member["content_version"]) == moved
+    rows = {(row["subject_id"], row["content_version"]): row for row in _stored(stores)}
+    assert rows[pair] == hoisted
+    assert moved in rows

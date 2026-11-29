@@ -50,8 +50,28 @@ def aid_frame(
     scale: float = 1.0,
     stat_var: str = _STAT_VAR,
     years: tuple[str, ...] = ("2021", "2022"),
+    recipient_years: Mapping[str, tuple[str, ...]] | None = None,
 ) -> Frame:
-    """ODA from one donor to two recipients over 2021 and 2022, each recipient a party."""
+    """ODA from one donor to two recipients over 2021 and 2022, each recipient a party.
+    `recipient_years` gives each named recipient its own years instead, one series per
+    recipient, so the half rule's latest period differs between sets of frames."""
+    if recipient_years is not None:
+        return build_frame(
+            role_keys=["financingRecipient", "financingRecipient_party_kind", "origin"],
+            rows=[
+                {
+                    "stat_var": stat_var,
+                    "financingRecipient": recipient,
+                    "financingRecipient_party_kind": "party",
+                    "origin": "country/DEU",
+                    "time_period": year,
+                    "value": (10.0 * (index + 1) + int(year) - 2020) * scale,
+                    "unit": "USDollar",
+                }
+                for index, (recipient, held) in enumerate(sorted(recipient_years.items()))
+                for year in held
+            ],
+        )
     rows = [
         {
             "stat_var": stat_var,
