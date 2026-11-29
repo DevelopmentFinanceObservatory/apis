@@ -510,9 +510,10 @@ first disposition that applies, in this order (`FrameReferenceDisposition`, judg
 (`replay_verdict`); any other pair is a dataset's, served with no recipe. Whether the card load
 reads a pair's stored frame now is the load's own rule
 (`presentation_store.frame_store.drawable_frame`), for both kinds. `artifact_missing` is a pair
-nothing restores: no version row holds it, it or its base version is revoked under its id or a
-served id bound to it, its id is quarantined, or the load refuses its frame and its recipe is
-`Frozen`. `recipe_missing` is a derived pair with no `datasets.frame_recipe` row.
+nothing restores: no version row holds a dataset pair, it or its base version is revoked under
+its id or a served id bound to it, its id is quarantined, or the load refuses its frame and its
+recipe is `Frozen`. `recipe_missing` is a derived pair apis holds no recipe for, and may hold no
+version of, which a publish from the bucket restores both of.
 `recipe_frozen` is a derived pair whose frame loads and whose recipe is `Frozen`, so its card
 keeps that frame. `recipe_unmigrated` is a derived pair whose recipe is `Settleable`, which
 `normalise-recipes` may still settle. `artifact_expired` is a pair whose frame the load refuses
@@ -4738,12 +4739,14 @@ class FrameReferenceDisposition(StrEnum):
     settleable one."""
 
     ARTIFACT_MISSING = "artifact_missing"
-    """The pair cannot be drawn and nothing restores it: no version row holds it, it or its
-    base version is revoked under its id or a served id bound to it, its id is quarantined, or
-    it is a derived pair whose stored frame the card load refuses and whose recipe is `Frozen`
-    (`replay_verdict`)."""
+    """The pair cannot be drawn and nothing restores it: no version row holds a dataset pair,
+    it or its base version is revoked under its id or a served id bound to it, its id is
+    quarantined, or it is a derived pair whose stored frame the card load refuses and whose
+    recipe is `Frozen` (`replay_verdict`)."""
     RECIPE_MISSING = "recipe_missing"
-    """A derived pair (`ops_`) with no `datasets.frame_recipe` row."""
+    """A derived pair (`ops_`) apis holds no recipe for, and may hold no version of. The card
+    load refuses an unpublished one as `ops_unsupported` until it is published, and a publish
+    from the bucket restores the version and its recipe both."""
     RECIPE_FROZEN = "recipe_frozen"
     """A derived pair whose recipe the runner never computes again (`replay_verdict.Frozen`),
     so its card keeps the frame it loads."""
@@ -4781,17 +4784,18 @@ def frame_disposition(
 ) -> FrameReferenceDisposition:
     """The first `FrameReferenceDisposition` that applies to the pair at `now`.
 
-    The version is read as every read of a pair reads it (`read_servable_version`), under the
-    ids whose revocation withdraws it (`_revoking_ids`), so a revoked version or base version
-    cannot be drawn. Its stored frame is judged by the card load's own rule
-    (`presentation_store.frame_store.drawable_frame`), for a dataset and a derived pair alike.
-    A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and
-    its stored recipe is judged by the runner's own rule (`replay_verdict`), which reads any
-    body and raises nothing. A recipe the sweep can still settle (`Settleable`) reads
-    `recipe_unmigrated` whatever its frame's age, since the sweep settles it first; after the
-    sweep it reads `artifact_expired` when its frame has aged out. Links are read from the Datasets database alone, so a frame whose
-    object is gone from its bucket still counts as held. A superseded recipe row still holds
-    its pair's recipe.
+    The version is read as every read of a pair reads it (`read_servable_version`), under the ids
+    whose revocation withdraws it (`_revoking_ids`), so a revoked version or base version cannot be
+    drawn. A derived pair apis holds no version of is `recipe_missing`, since a publish from the
+    bucket restores the version with its recipe. Its stored frame is judged by the card load's own
+    rule (`presentation_store.frame_store.drawable_frame`), for a dataset and a derived pair alike.
+    A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its
+    stored recipe is judged by the runner's own rule (`replay_verdict`), which reads any body and
+    raises nothing. A recipe the sweep can still settle (`Settleable`) reads `recipe_unmigrated`
+    whatever its frame's age, since the sweep settles it first; after the sweep it reads
+    `artifact_expired` when its frame has aged out. Links are read from the Datasets database alone,
+    so a frame whose object is gone from its bucket still counts as held. A superseded recipe row
+    still holds its pair's recipe.
     """
     # Presentation is another surface's store, so its modules load for this task alone.
     from assembler.ports import FrameUnavailable
@@ -4808,7 +4812,13 @@ def frame_disposition(
             now=now,
             revoked_under=revoked_under,
         )
-    except (SnapshotNotFound, SnapshotRevoked):
+    except SnapshotNotFound:
+        return (
+            FrameReferenceDisposition.RECIPE_MISSING
+            if spec_id.startswith(_DERIVED_SPEC_PREFIX)
+            else FrameReferenceDisposition.ARTIFACT_MISSING
+        )
+    except SnapshotRevoked:
         return FrameReferenceDisposition.ARTIFACT_MISSING
     try:
         drawable_frame(stored, now=now)

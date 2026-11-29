@@ -113,6 +113,11 @@ datasets = [
     # google-auth already ships transitively via google-cloud-storage;
     # pinned here directly since this surface now imports it by name.
     "google-auth>=2.34",
+    # datasets_api.maintenance checks a list-frame-references upload by its
+    # CRC32C. google-crc32c already ships transitively via
+    # google-cloud-storage; pinned here directly since this surface now
+    # imports it by name.
+    "google-crc32c>=1.5",
     # datasets_api.analysis runs recipe trees through the analysis engine.
     "dfo-analysis-engine",
 ]
