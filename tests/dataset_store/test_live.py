@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import json
+import secrets
 import shutil
 import tempfile
 import threading
@@ -62,12 +63,15 @@ from datasets_api.operations import worker as worker_module
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.worker import OperationSuperseded, run_operation
 from datasets_api.principals import Principal
+from datasets_api.publish_models import MAX_RECIPE_BYTES, PostedRecipe, Recipe
 from datasets_api.recipe_store import (
     AnswerRecord,
     LiveRecipeStore,
     RecipeRecord,
     ReplayedFrame,
     ReplayKeyHeld,
+    RunWarnings,
+    RunWarningsRefused,
 )
 from datasets_api.reference_store import PIN_REFERENCE_KIND, LiveArtifactReferenceWriter
 from datasets_api.render_ahead import heads_read_since
@@ -1119,10 +1123,8 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
     assert recipes.read_recipe(spec_id=old, content_version="ocv1") == record(old)
 
 
-def test_a_computed_recipe_write_replaces_only_the_run_facts(live_store):
-    """A repeat write from an Analysis run replaces the stored `warnings` and `left_out` with
-    its own and keeps the first writer's other members. A client's repeat write changes
-    nothing, and a run that raised none drops them."""
+def _recipe_frame(live_store) -> str:
+    """A fresh `ops_` pair's version row, which a recipe row needs."""
     subject_id = f"ops_{uuid4().hex}"
     with live_store.transaction() as tx:
         tx.execute(
@@ -1131,37 +1133,100 @@ def test_a_computed_recipe_write_replaces_only_the_run_facts(live_store):
             "recorded_at) VALUES (%s, %s, %s, %s, %s, now())",
             (subject_id, "spec", "ocv1", 1, {"prepared_at": "2026-01-01T00:00:00Z"}),
         )
+    return subject_id
+
+
+def _full_size_recipe(replay_key: str) -> dict[str, object]:
+    """A recipe whose compact JSON is exactly `MAX_RECIPE_BYTES`, as a client posts it."""
+    recipe: dict[str, object] = {
+        "schema_version": 1,
+        "normal_form_hash": "rnf_" + "0" * 32,
+        "replay_key": replay_key,
+        "execution_identity": "engine-3|grammar-1.0.0|reduction-2",
+        "tree": {"pad": ""},
+        "roots": [],
+        "anchor": None,
+    }
+    padding = MAX_RECIPE_BYTES - len(json.dumps(recipe, separators=(",", ":")).encode())
+    recipe["tree"] = {"pad": "x" * padding}
+    return PostedRecipe.model_validate(recipe).stored_body()
+
+
+_SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "Summed."}
+
+
+def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
+    """A client posts a recipe of exactly `MAX_RECIPE_BYTES`, and an Analysis run of the frame
+    then writes it with a warning. The body stays the posted one byte for byte, so every read
+    of it parses, and the warning is a row of its own under the run's policy, which a later
+    write under that policy leaves."""
+    subject_id = _recipe_frame(live_store)
     recipes = LiveRecipeStore(store=live_store)
     replay_key = f"rpk_{uuid4().hex}"
-    warned = {"code": "reporters_summed", "severity": "warn", "message": "Summed.", "note": None}
-    left_out = {"series": [], "complete": True}
+    posted = _full_size_recipe(replay_key)
+    record = RecipeRecord(
+        spec_id=subject_id,
+        content_version="ocv1",
+        normal_form_hash="rnf_" + "0" * 32,
+        replay_key=replay_key,
+        body=posted,
+    )
+    warned = RunWarnings(
+        policy_key="a" * 64,
+        overlapping_reporters=frozenset({"provenance/North", "provenance/South"}),
+        warnings=(_SUMMED_WARNING,),
+    )
 
-    def write(body: dict, *, computed: bool) -> dict:
-        record = RecipeRecord(
-            spec_id=subject_id,
-            content_version="ocv1",
-            normal_form_hash="rnf_" + "0" * 32,
-            replay_key=replay_key,
-            body={"replay_key": replay_key, **body},
+    assert recipes.write_recipe(record)
+    assert not recipes.write_recipe(record, run_warnings=warned)
+    other = replace(warned, warnings=({**_SUMMED_WARNING, "message": "Other."},))
+    assert not recipes.write_recipe(record, run_warnings=other)
+
+    stored = recipes.read_recipe(spec_id=subject_id, content_version="ocv1")
+    assert stored is not None
+    compact = json.dumps(dict(stored.body), separators=(",", ":"), sort_keys=True).encode()
+    assert compact == json.dumps(posted, separators=(",", ":"), sort_keys=True).encode()
+    assert len(compact) == MAX_RECIPE_BYTES
+    Recipe.model_validate(stored.body)
+    assert recipes.read_run_warnings(spec_id=subject_id, content_version="ocv1") == [warned]
+
+
+@pytest.mark.parametrize(
+    ("warnings", "constraint"),
+    [
+        pytest.param((_SUMMED_WARNING,) * 17, "frame_run_warning_count", id="seventeen"),
+        pytest.param(
+            ({**_SUMMED_WARNING, "message": secrets.token_urlsafe(30_000)},),
+            "frame_run_warning_bytes",
+            id="over-16-kib",
+        ),
+    ],
+)
+def test_a_run_warning_row_past_a_check_is_refused_and_stores_nothing(
+    live_store, warnings: tuple[dict[str, object], ...], constraint: str
+):
+    subject_id = _recipe_frame(live_store)
+    recipes = LiveRecipeStore(store=live_store)
+    replay_key = f"rpk_{uuid4().hex}"
+    record = RecipeRecord(
+        spec_id=subject_id,
+        content_version="ocv1",
+        normal_form_hash="rnf_" + "0" * 32,
+        replay_key=replay_key,
+        body={"replay_key": replay_key},
+    )
+
+    with pytest.raises(RunWarningsRefused) as refused:
+        recipes.write_recipe(
+            record,
+            run_warnings=RunWarnings(
+                policy_key="b" * 64, overlapping_reporters=frozenset(), warnings=warnings
+            ),
         )
-        recipes.write_recipe(record, computed=computed)
-        stored = recipes.read_recipe(spec_id=subject_id, content_version="ocv1")
-        assert stored is not None
-        return dict(stored.body)
 
-    assert write({"tree": "posted"}, computed=False) == {"replay_key": replay_key, "tree": "posted"}
-    run = {"tree": "computed", "warnings": [warned], "left_out": left_out}
-    assert write(run, computed=True) == {
-        "replay_key": replay_key,
-        "tree": "posted",
-        "warnings": [warned],
-        "left_out": left_out,
-    }
-    assert write({"tree": "posted"}, computed=False)["warnings"] == [warned]
-    assert write({"tree": "computed"}, computed=True) == {
-        "replay_key": replay_key,
-        "tree": "posted",
-    }
+    assert (refused.value.code, refused.value.constraint) == ("internal_error", constraint)
+    assert recipes.read_recipe(spec_id=subject_id, content_version="ocv1") is None
+    assert recipes.read_run_warnings(spec_id=subject_id, content_version="ocv1") == []
 
 
 def test_subject_head_table_exists_after_migration(live_store):

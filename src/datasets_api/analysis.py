@@ -92,13 +92,13 @@ output digest (`datasets_api.output_digest`) and stores the result: the frame th
 `publish_built_frame`, as its canonical frame and its bare frame-layout Parquet file with the
 step list its description record names (`described_steps`), and its recipe through the recipe
 store, unless the frame file is stored and servable already, in which
-case it writes the recipe alone. The store keeps the recipe's identity and display members as
-first written and takes the run's `warnings` and `left_out` in place of the stored ones
-(`datasets_api.recipe_store`). A rerun of one tree on the same roots therefore stores no new
-frame, refreshes only those run facts, and answers the same ref. The ref's `artifact.digest` names
+case it writes the recipe alone. The store keeps the recipe as first written, and the run's
+`warnings` apart from it, under the frame's pair and the run's overlap policy
+(`overlap_policy_key`, `recipe_store.RunWarnings`), when the run raised any. A rerun of one
+tree on the same roots therefore stores no new frame and answers the same ref. The ref's `artifact.digest` names
 the frame file (`render.FRAME_FILE_OPTIONS`), as a dataset ref names the file it was read as. The
 recipe carries `left_out`, every series a step of the tree dropped for a data gap (`left_out_of`), which the derived reads serve
-(`datasets_api.derived`). The 200 body and the recipe carry `warnings`, `reporters_summed` when a
+(`datasets_api.derived`). The 200 body and the run warning row carry `warnings`, `reporters_summed` when a
 value adds the rows of two or more reporting organisations of a dataset declaring
 `members_report_overlapping_accounts`, in a step or in a root version's own sum
 (`analysis_warnings`), whatever the request's `include` names.
@@ -110,8 +110,8 @@ answer, and records an engine refusal or a cap the computation meets as its outc
 
 A run is prepared (`prepare_analysis`) before any frame is read: its roots resolved and its
 request key (`request_key`) taken, a hash of the working tree as sent, each resolved root's
-record and version (with the base version a sum read), `latest`, the code index's overlapping
-reporters (`overlapping_reporters`), the engine's execution identity and the answer format
+record and version (with the base version a sum read), `latest`, the key of the code index's
+overlapping reporters (`overlap_policy_key`), the engine's execution identity and the answer format
 (`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200
 body under that key (`RecipeStore.write_answer`) once its frame is stored, so a later request
 with the same key answers the stored body (`stored_answer`) while the frame file it names is
@@ -135,7 +135,7 @@ import copy
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Annotated, Any, Literal, Protocol, Self
@@ -203,7 +203,7 @@ from datasets_api.publish_models import (
     RecipeLeftOut,
     RecipeStepRef,
 )
-from datasets_api.recipe_store import AnswerRecord, RecipeStore
+from datasets_api.recipe_store import AnswerRecord, RecipeStore, RunWarnings
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
@@ -984,6 +984,13 @@ def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
         if reports_overlapping_accounts(codes, dataset)
         for provenance in codes.provenances_of(dataset)
     )
+
+
+def overlap_policy_key(reporters: Iterable[str]) -> str:
+    """The key of an overlap policy: the sha256 of the canonical JSON of `reporters` sorted, the
+    `overlapping_reporters` a run evaluates under. A run's answer (`request_key`) and its
+    warning row (`recipe_store.RunWarnings`) are keyed by it, so the two name one policy."""
+    return hashlib.sha256(rfc8785.dumps(sorted(reporters))).hexdigest()
 
 
 def analysis_warnings(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> list[WarningModel]:
@@ -2018,7 +2025,6 @@ def _recipe(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> Recipe:
         "anchor": None
         if evaluation.resolved_periods is None
         else RecipeAnchor.model_validate(evaluation.resolved_periods.as_json()),
-        "warnings": analysis_warnings(evaluation, roots),
     }
     # `complete: false` is the longer flag, so the bare size is never under the stored one.
     bare = Recipe.model_construct(**fields, left_out=RecipeLeftOut(series=[], complete=False))
@@ -2198,8 +2204,8 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     names: the frame at `evaluation.ref` when its file is servable, else the servable frame a
     recipe of the same replay key is stored under (`_replayed`), else the evaluated frame
     published at `evaluation.ref`. A frame stored already gains the recipe, which the store
-    keeps once, with this run's warnings and left-out series in place of the stored ones. A
-    held frame is reused only when its content matches the evaluated frame's: at
+    keeps once. The run's warnings, when it raised any, are stored beside the recipe under
+    the pair and the run's overlap policy (`_run_warnings`). A held frame is reused only when its content matches the evaluated frame's: at
     `evaluation.ref` its frame `cv_`. Root frames whose cells a render format rewrites are
     named apart (`analysis_roots.frame_ref_for`), so a held frame of another `cv_` at the
     run's own pair is a fault, refused loudly.
@@ -2207,6 +2213,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     Raises:
         AnalysisStoreDiverges: The pair holds a recipe or frame bytes that differ from these,
             or a servable frame whose `cv_` differs from the evaluated frame's.
+        RunWarningsRefused: The run's warnings pass the store's bounds on a warning row.
         SnapshotRevoked: The pair answered is taken down.
         StoredFrameUnreadable: A pair recording no frame hash holds a copy of its stored frame
             that does not decode, read to name it (`_frame_content_version`,
@@ -2214,6 +2221,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     """
     evaluation, roots = computed.evaluation, computed.roots
     recipe = _recipe(evaluation, roots)
+    run_warnings = _run_warnings(computed)
     ref = evaluation.ref
     frame_content_version = str(evaluation.summary["frame_content_version"])
     held = _held_file(stores, ref)
@@ -2241,7 +2249,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
                 spec_id=ref.spec_id,
                 content_version=ref.content_version,
                 recipe=recipe,
-                computed=True,
+                run_warnings=run_warnings,
             )
             return _StoredFrame(
                 ref=ref,
@@ -2262,7 +2270,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
             trace_id=trace_id,
             recipe=recipe,
             recipe_store=stores.recipe_store,
-            recipe_computed=True,
+            run_warnings=run_warnings,
             steps=described_steps(evaluation, roots),
             enrichment=stores.enrichment,
             file_enrichment=stores.enrichment,
@@ -2287,6 +2295,19 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
 
 
 _CONFLICT = "publish_conflict"
+
+
+def _run_warnings(computed: Computed) -> RunWarnings | None:
+    """The warnings of `computed` under the overlap policy it evaluated with, or `None` when it
+    raised none."""
+    warnings = analysis_warnings(computed.evaluation, computed.roots)
+    if not warnings:
+        return None
+    return RunWarnings(
+        policy_key=overlap_policy_key(computed.overlapping),
+        overlapping_reporters=computed.overlapping,
+        warnings=tuple(warning.model_dump(mode="json") for warning in warnings),
+    )
 
 
 def _log_divergence(
@@ -2506,13 +2527,15 @@ def locate_roots(
 @dataclass(frozen=True, kw_only=True)
 class Computed:
     """A tree computed and not stored: the engine's evaluation, the roots it read in the
-    recipe's order, the `stat_var` values of each root's frame by its index in the tree, and
-    the output digest of its frame."""
+    recipe's order, the `stat_var` values of each root's frame by its index in the tree, the
+    output digest of its frame, and the overlapping reporters the engine's policy read
+    (`overlapping_reporters`)."""
 
     evaluation: Evaluation
     roots: tuple[ResolvedRoot, ...]
     root_variables: Mapping[int, frozenset[str]]
     output_digest: str
+    overlapping: frozenset[str]
 
 
 def _read_roots(resolved: Sequence[LocatedRoot], *, source: RootSource, cap: int) -> list[Frame]:
@@ -2630,6 +2653,7 @@ def _evaluated_tree(
         # A lifted reference sets a rolling overlay, so the tree has a latest period.
         assert anchor is not None
         _fill_literals(tree, anchor.period)
+    overlapping = overlapping_reporters(codes)
     try:
         evaluation = evaluate(
             tree,
@@ -2637,7 +2661,7 @@ def _evaluated_tree(
             policy=Policy(
                 latest=latest,
                 max_frame_rows=bounds.max_join_rows,
-                overlapping_reporters=overlapping_reporters(codes),
+                overlapping_reporters=overlapping,
             ),
         )
     except AnalysisRefused as refused:
@@ -2661,6 +2685,7 @@ def _evaluated_tree(
         roots=tuple(ordered),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
+        overlapping=overlapping,
     )
 
 
@@ -2779,12 +2804,12 @@ def request_key(
 ) -> str:
     """The key a run's answer is stored under: the sha256 of the canonical JSON of the working
     tree, each resolved root's record and the version it reads (`ResolvedRoot.version`, with
-    the base version a sum read), `latest`, the code index's overlapping reporters
-    (`overlapping`, the `overlapping_reporters` the engine's policy reads, sorted), the
-    execution identity and `ANSWER_FORMAT`. Two requests under one key compute one frame and
-    answer one body, so a body's `derived_roots` names the base each root was read through. A
-    release whose code index changes the overlap declaration keys the same tree anew, so its
-    request runs again and stores the run's `warnings` on the recipe. A `latest: "stored"`
+    the base version a sum read), `latest`, the key of the code index's overlapping reporters
+    (`overlap_policy_key` of `overlapping`, the `overlapping_reporters` the engine's policy
+    reads), the execution identity and `ANSWER_FORMAT`. Two requests under one key compute one
+    frame and answer one body, so a body's `derived_roots` names the base each root was read
+    through. A release whose code index changes the overlap declaration keys the same tree
+    anew, so its request runs again and stores the run's warnings under its own policy. A `latest: "stored"`
     request is keyed with `latest` false, over the versions its roots resolved to, so it shares
     its key with a pinned request naming them (`prepare_analysis`)."""
     preimage = {
@@ -2793,7 +2818,7 @@ def request_key(
         "roots": [dict(root.record) for root in resolved],
         "versions": [root.version() for root in resolved],
         "latest": latest,
-        "overlapping_reporters": sorted(overlapping),
+        "overlap_policy": overlap_policy_key(overlapping),
         "execution_identity": current_execution_identity().canonical_string(),
     }
     return hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()
@@ -3434,6 +3459,7 @@ __all__ = [
     "described_steps",
     "left_out_of",
     "merged_roots",
+    "overlap_policy_key",
     "plan_roots",
     "prepare_analysis",
     "recorded_dataset_root",

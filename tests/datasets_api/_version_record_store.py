@@ -125,6 +125,17 @@ CREATE TABLE datasets.frame_recipe (
 );
 CREATE UNIQUE INDEX datasets.frame_recipe_replay_key_idx
     ON frame_recipe (replay_key) WHERE superseded_at IS NULL;
+CREATE TABLE datasets.frame_run_warning (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    policy_key TEXT NOT NULL,
+    overlapping_reporters TEXT NOT NULL,
+    warnings TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (subject_id, content_version, policy_key),
+    CONSTRAINT frame_run_warning_count CHECK (json_array_length(warnings) BETWEEN 1 AND 16),
+    CONSTRAINT frame_run_warning_bytes CHECK (length(CAST(warnings AS BLOB)) <= 16384)
+);
 CREATE TABLE datasets.analysis_answer (
     request_key TEXT PRIMARY KEY,
     subject_id TEXT NOT NULL,
@@ -223,12 +234,6 @@ def _role_columns(output_profile: str | None) -> str | None:
     return json.dumps([column["name"] for column in columns if column.get("kind") == "role"])
 
 
-def _jsonb_merge(stored: str, merged: str) -> str:
-    """SQLite's stand-in for JSONB `||` on two objects: `merged`'s top-level keys replace or join
-    `stored`'s, nulls kept. SQLite's `json_patch` drops nulls, which `||` keeps."""
-    return json.dumps({**json.loads(stored), **json.loads(merged)})
-
-
 _JSONB_REPLACE = re.compile(r"jsonb_set\((\w+), '\{(\w+)\}', %s::jsonb, false\)")
 """A `jsonb_set` that sets one existing top-level key and adds none (`create_missing` false),
 SQLite's `json_replace`."""
@@ -242,9 +247,6 @@ _JSONB_EQUALS = re.compile(r"(\w+(?: -> '\w+')?) = %s::jsonb")
 
 _JSONB_REMOVE = re.compile(r"(\w+) - '(\w+)' AS \1")
 """A JSONB column read without one top-level key, SQLite's `json_remove`."""
-_JSONB_REPLACE_KEYS = re.compile(r"\((\w+) - '(\w+)' - '(\w+)'\) \|\| %s::jsonb")
-"""A JSONB column without two top-level keys, then merged with a parameter object, as
-`jsonb_merge` over SQLite's `json_remove`."""
 
 
 def _to_sqlite(sql: str) -> str:
@@ -254,7 +256,6 @@ def _to_sqlite(sql: str) -> str:
     sql = _JSONB_REPLACE.sub(r"json_replace(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_SET.sub(r"json_set(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_TYPEOF.sub(r"json_type(\1)", sql)
-    sql = _JSONB_REPLACE_KEYS.sub(r"jsonb_merge(json_remove(\1, '$.\2', '$.\3'), %s)", sql)
     # A JSONB comparison compares values; `json` minifies both texts alike.
     head, where, condition = sql.partition(" WHERE ")
     sql = head + where + _JSONB_EQUALS.sub(r"json(\1) = json(%s)", condition)
@@ -281,6 +282,7 @@ _JSON_COLUMNS = frozenset(
         "citation",
         "trace",
         "warnings",
+        "overlapping_reporters",
         "output_profile",
         "body_profile",
         "role_columns",
@@ -341,6 +343,18 @@ def _decode_row(row: sqlite3.Row) -> dict[str, object]:
     return decoded
 
 
+_CHECK_FAILED = "CHECK constraint failed: "
+
+
+def _as_pg8000(exc: sqlite3.IntegrityError) -> sqlite3.IntegrityError:
+    """`exc` with pg8000's `{"C": sqlstate, "n": constraint}` payload when it reports a named
+    CHECK, as Postgres reports one under SQLSTATE 23514; else `exc` itself."""
+    message = str(exc)
+    if not message.startswith(_CHECK_FAILED):
+        return exc
+    return sqlite3.IntegrityError({"C": "23514", "n": message.removeprefix(_CHECK_FAILED)})
+
+
 class _VersionRecordFakeTransaction:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -349,7 +363,10 @@ class _VersionRecordFakeTransaction:
         if sql.strip().upper().startswith("SELECT PG_ADVISORY_XACT_LOCK"):
             # The store lock serialises transactions, so SQLite needs no advisory-lock function.
             return
-        self._conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+        try:
+            self._conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+        except sqlite3.IntegrityError as exc:
+            raise _as_pg8000(exc) from exc
 
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
         rows = self.fetch_all(sql, params)
@@ -375,7 +392,6 @@ class FakeVersionRecordDatasetStore:
         self._conn.row_factory = sqlite3.Row
         self._conn.create_function("lease_end", 2, _lease_end, deterministic=True)
         self._conn.create_function("role_columns", 1, _role_columns, deterministic=True)
-        self._conn.create_function("jsonb_merge", 2, _jsonb_merge, deterministic=True)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")
         self._conn.executescript(_VERSION_RECORD_SCHEMA)
         self._conn.executescript(_OPERATION_SCHEMA)

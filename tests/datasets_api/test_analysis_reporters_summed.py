@@ -1,7 +1,8 @@
 """An analysis run warns `reporters_summed` when a value it computes adds the rows of two or
 more reporting organisations of a dataset declaring `members_report_overlapping_accounts`, the
-policy a Datasets groupby sum reads: on its 200 body whatever `include` names, on its stored
-recipe, on the derived manifest of its frame, and on a run reading that frame as a root.
+policy a Datasets groupby sum reads: on its 200 body whatever `include` names, on the run
+warning row stored beside its recipe, on the derived manifest of its frame, and on a run
+reading that frame as a root.
 
 The roots are rows of `dataset/Ledger`, whose series `provenance/LedgerNorth` and
 `provenance/LedgerSouth` file (`tests.materialise._ledger`).
@@ -19,13 +20,20 @@ import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 
-from datasets_api.analysis import AnalysisRequest, ResolvedRoot, run_analysis
+from datasets_api import analysis
+from datasets_api.analysis import (
+    AnalysisRequest,
+    ResolvedRoot,
+    overlap_policy_key,
+    overlapping_reporters,
+    run_analysis,
+)
 from datasets_api.analysis_roots import LiveRootSource, root_reporters_summed
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.derived import DerivedReads, manifest_body, read_derived_manifest
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
-from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.recipe_store import LiveRecipeStore, RunWarnings, RunWarningsRefused
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_summed_message
 from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
@@ -101,9 +109,17 @@ def _recipe_body(stores: Stores, result: Any) -> dict[str, Any]:
     return dict(record.body)
 
 
-def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_recipe() -> None:
-    """North's 100 and South's 80 sum to 180 and warn. A request whose
-    `include` leaves out `summary` keeps the warning."""
+def _run_warnings(stores: Stores, result: Any) -> list[RunWarnings]:
+    ref = result.evaluation.ref
+    return stores.recipe_store.read_run_warnings(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+
+
+def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_run_warning_row() -> None:
+    """North's 100 and South's 80 sum to 180 and warn. The warning is stored beside the recipe
+    under the policy the run read, and the recipe holds none. A request whose `include` leaves
+    out `summary` keeps the warning."""
     stores = Stores()
 
     result = _run(stores, _SUMMED, _ledger_source(stores))
@@ -111,7 +127,16 @@ def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_recipe() -> None
     body = result.body()
     assert _values(result) == [180.0]
     assert body["warnings"] == _WARNED
-    assert _recipe_body(stores, result)["warnings"] == _WARNED
+    assert "warnings" not in _recipe_body(stores, result)
+    policy = overlapping_reporters(ledger_index(reporters=True))
+    assert {NORTH, SOUTH} <= policy
+    assert _run_warnings(stores, result) == [
+        RunWarnings(
+            policy_key=overlap_policy_key(policy),
+            overlapping_reporters=policy,
+            warnings=tuple(_WARNED),
+        )
+    ]
     lean = AnalysisReady.model_validate({**body, "summary": None}).model_dump(mode="json")
     assert "summary" not in lean
     assert lean["warnings"] == _WARNED
@@ -141,7 +166,8 @@ def test_a_sum_over_a_dataset_declaring_no_overlap_does_not_warn() -> None:
 
     assert _values(result) == [180.0]
     assert result.body()["warnings"] == []
-    assert "warnings" not in _recipe_body(stores, result)
+    assert _recipe_body(stores, result)
+    assert _run_warnings(stores, result) == []
 
 
 def test_a_derived_root_of_a_warned_run_carries_the_warning_on_its_manifest_and_onward() -> None:
@@ -354,10 +380,11 @@ def _split_rig(store: FakeVersionRecordDatasetStore) -> tuple[Any, dict[str, Any
     return client, tree
 
 
-def test_a_run_of_a_frame_a_client_published_first_gives_its_recipe_the_runs_warnings() -> None:
-    """A client publishes the frame of a warned sum with its recipe before any run, and a
-    posted recipe states no warnings. The next run of the sum stores its warning on that
-    recipe, and a later client write of the recipe leaves it."""
+def test_a_run_of_a_frame_a_client_published_first_warns_and_leaves_the_posted_recipe() -> None:
+    """A client publishes the frame of a warned sum with its recipe before any run. The next
+    run of the sum stores its warning beside that recipe, which the manifest reads, and leaves
+    the recipe as posted, so its `left_out` stays the client's null. A later client write of
+    the recipe leaves the warning."""
     learned, tree = _split_rig(FakeVersionRecordDatasetStore())
     answered = learned.post("/api/datasets/analysis", json={"tree": tree})
     assert answered.status_code == 200, answered.text
@@ -372,7 +399,7 @@ def test_a_run_of_a_frame_a_client_published_first_gives_its_recipe_the_runs_war
         {column: cell for column, cell in row.items() if column != "status"}
         for row in pq.read_table(io.BytesIO(served.content)).to_pylist()
     ]
-    posted = {k: v for k, v in recipe.items() if k not in ("warnings", "left_out")}
+    posted = {k: v for k, v in recipe.items() if k != "left_out"}
 
     client, tree = _split_rig(FakeVersionRecordDatasetStore())
     published = client.post(
@@ -396,7 +423,36 @@ def test_a_run_of_a_frame_a_client_published_first_gives_its_recipe_the_runs_war
     assert rerun.json()["ref"]["members"] == [member]
     manifest = client.get(derived).json()
     assert manifest["warnings"] == _WARNED
-    assert (manifest["left_out"], manifest["left_out_complete"]) == ([], True)
+    assert (manifest["left_out"], manifest["left_out_complete"]) == (None, None)
+    assert client.get(f"{frames}/recipe", headers=_AUTH).json() == posted
     put = client.put(f"{frames}/recipe", json=posted, headers=_AUTH)
     assert put.status_code == 200, put.text
     assert client.get(derived).json()["warnings"] == _WARNED
+
+
+@pytest.mark.parametrize(
+    ("count", "message", "constraint"),
+    [
+        pytest.param(17, "Summed.", "frame_run_warning_count", id="seventeen"),
+        pytest.param(1, "x" * 20_000, "frame_run_warning_bytes", id="over-16-kib"),
+    ],
+)
+def test_a_run_whose_warnings_pass_a_store_check_fails_and_stores_no_answer(
+    monkeypatch: pytest.MonkeyPatch, count: int, message: str, constraint: str
+) -> None:
+    """A run's warning row past a CHECK of the store refuses the run as `internal_error`, and
+    neither the answer, the recipe nor the warning row is stored."""
+    stores = Stores()
+    warning = WarningModel.model_construct(
+        code="reporters_summed", severity="warn", message=message
+    )
+    monkeypatch.setattr(analysis, "analysis_warnings", lambda *_args: [warning] * count)
+
+    with pytest.raises(RunWarningsRefused) as refused:
+        _run(stores, _SUMMED, _ledger_source(stores))
+
+    assert (refused.value.code, refused.value.constraint) == ("internal_error", constraint)
+    with stores.store.transaction() as tx:
+        assert tx.fetch_all("SELECT request_key FROM datasets.analysis_answer") == []
+        assert tx.fetch_all("SELECT subject_id FROM datasets.frame_recipe") == []
+        assert tx.fetch_all("SELECT subject_id FROM datasets.frame_run_warning") == []

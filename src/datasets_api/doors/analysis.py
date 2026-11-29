@@ -14,7 +14,8 @@
 - 202 `AnalysisPendingBody` with `Retry-After`, when a root's dataset is still building, or
   under `latest: "stored"` has no servable head and its rebuild is queued;
 - 500 `internal_error` when the pair the run computed already holds a different recipe or frame
-  (`analysis.AnalysisStoreDiverges`), a fault this service logs with both identities;
+  (`analysis.AnalysisStoreDiverges`), a fault this service logs with both identities, or when
+  the run's warnings pass the store's bounds on a warning row (`recipe_store.RunWarningsRefused`);
 - a problem document otherwise. An engine refusal, `several_members`, `over_ceiling` and a root
   the runner cannot read (`snapshot_not_found`, `artifact_expired`, `recipe_not_found`,
   `rendering_not_recorded`) carry `retry_mode` and `fix` beside the code, as the engine's refusal body
@@ -177,6 +178,7 @@ from datasets_api.manifest_models import WarningModel
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
+from datasets_api.recipe_store import RunWarningsRefused
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.timings import PhaseTimings, door_call, phase
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
@@ -1076,6 +1078,7 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
             RootRenderingUnreadable,
             AnalysisTooLarge,
             AnalysisStoreDiverges,
+            RunWarningsRefused,
             AnalysisBackpressure,
             CallerOverShare,
             # A dataset root whose queued rebuild failed (`datasets_api.analysis_roots`).
@@ -1106,6 +1109,11 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
                 ),
                 AnalysisTooLarge(ceiling_kind="analysis_nodes", count=65, cap=64),
                 AnalysisStoreDiverges(spec_id="ops_exemplar", content_version="ocv_exemplar"),
+                RunWarningsRefused(
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    constraint="frame_run_warning_count",
+                ),
                 AnalysisBackpressure(),
                 CallerOverShare(stage="keying", share=10),
                 RefreshRebuildFailed(operation_id="op_exemplar", refusal_code="over_ceiling"),

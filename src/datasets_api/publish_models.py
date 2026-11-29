@@ -92,7 +92,6 @@ from pydantic import (
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
-from datasets_api.manifest_models import WarningModel
 from datasets_api.models import _require_schema_version_int
 from description.steps import CONTINUE_SERIES_OP, MAX_COMPUTED_STEPS, Step, VersionRef
 
@@ -471,32 +470,15 @@ class Recipe(BaseModel):
     left_out: RecipeLeftOut | None = Field(
         default=None,
         description=(
-            "the series each step dropped for a data gap, as the latest Analysis run of the "
-            "frame computed them; null for a recipe stored without them"
-        ),
-    )
-    warnings: list[WarningModel] = Field(
-        default_factory=list,
-        description=(
-            "the Datasets warnings of the frame the recipe computes, as the latest Analysis run "
-            "of the frame raised them: `reporters_summed` when a value adds the rows of two or "
-            "more reporting organisations whose accounts overlap; empty when it raised none"
+            "the series each step dropped for a data gap, as the run that stored the recipe "
+            "computed them; null for a recipe stored without them"
         ),
     )
 
     def stored_body(self) -> dict[str, Any]:
-        """The recipe as the store keeps it: its JSON, without `left_out` when it has none and
-        without `warnings` when it has none, so a recipe a client publishes is stored as
-        posted."""
-        exclude = {
-            name
-            for name, empty in (
-                ("left_out", self.left_out is None),
-                ("warnings", not self.warnings),
-            )
-            if empty
-        }
-        return self.model_dump(mode="json", exclude=exclude or None)
+        """The recipe as the store keeps it: its JSON, without `left_out` when it has none, so
+        a recipe a client publishes is stored as posted."""
+        return self.model_dump(mode="json", exclude={"left_out"} if self.left_out is None else None)
 
     @model_validator(mode="after")
     def _bound_size(self) -> Self:
@@ -512,20 +494,13 @@ class Recipe(BaseModel):
 
 class PostedRecipe(Recipe):
     """A recipe a client posts, with its frame (`PublishFrameRequest.recipe`) or alone (`PUT
-    /api/datasets/frames/{spec_id}/{content_version}/recipe`). `warnings` and `left_out` are the
-    output of the run that computes the frame (`analysis.analysis_warnings`,
-    `analysis.left_out_of`). The seams that take a posted recipe hold the frame and its recipe,
-    which is all they can judge, so a posted recipe states neither. One that states any warning
-    is refused at `warnings`, and one that states `left_out` at `left_out`."""
+    /api/datasets/frames/{spec_id}/{content_version}/recipe`). `left_out` is the output of the
+    run that computes the frame (`analysis.left_out_of`). The seams that take a posted recipe
+    hold the frame and its recipe, which is all they can judge, so a posted recipe that states
+    `left_out` is refused at `left_out`. A recipe holds no `warnings`: the store keeps a run's
+    warnings apart from the recipe (`recipe_store.RunWarnings`), and `extra="forbid"` refuses a
+    posted `warnings` at `warnings`."""
 
-    warnings: list[WarningModel] = Field(
-        default_factory=list,
-        max_length=0,
-        description=(
-            "empty: the Datasets warnings of a frame are derived by the run that computes it, "
-            "and a posted recipe that states any is refused"
-        ),
-    )
     left_out: None = Field(
         default=None,
         description=(

@@ -13,9 +13,9 @@ stored under an `ops_` id and an `ocv_` content version.
   resolved to (`analysis.resolved_periods`), and `anchor`, the recipe's rolling anchor;
 - `left_out`: every series a step of the recipe dropped for a data gap, each naming its
   coordinates, its step (verb and node index), the step input it came from, the reason and its
-  rows, as the latest Analysis run of the frame recorded them (`analysis.left_out_of`), with
+  rows, as the run that stored the recipe recorded them (`analysis.left_out_of`), with
   `left_out_complete`. Both are null for a recipe stored without them, as one a client
-  published before any run, and `recipe` is null, with no roots, for a frame published
+  published, and `recipe` is null, with no roots, for a frame published
   without a recipe;
 - `citation`: the sources of every root, the root versions' own citations merged, each source
   once.
@@ -252,11 +252,27 @@ class DerivedManifestFacts:
     recipe: Recipe | None
     roots: list[dict[str, Any]]
     citation: CitationModel
+    warnings: list[dict[str, Any]]
 
 
 def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -> Recipe | None:
     record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
     return None if record is None else Recipe.model_validate(record.body)
+
+
+def _run_warnings(
+    reads: DerivedReads, *, spec_id: str, content_version: str
+) -> list[dict[str, Any]]:
+    """Each warning a stored run warning row of the pair holds, once
+    (`RecipeReader.read_run_warnings`)."""
+    warnings: list[dict[str, Any]] = []
+    for row in reads.recipe_reader.read_run_warnings(
+        spec_id=spec_id, content_version=content_version
+    ):
+        for warning in row.warnings:
+            if (held := dict(warning)) not in warnings:
+                warnings.append(held)
+    return warnings
 
 
 def read_derived_manifest(
@@ -289,6 +305,9 @@ def read_derived_manifest(
         recipe=recipe,
         roots=roots,
         citation=citation,
+        warnings=[]
+        if recipe is None
+        else _run_warnings(reads, spec_id=spec_id, content_version=content_version),
     )
 
 
@@ -328,7 +347,7 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
         if left_out is None
         else [series.model_dump(mode="json") for series in left_out.series],
         "left_out_complete": None if left_out is None else left_out.complete,
-        "warnings": [warning.model_dump(mode="json") for warning in recipe.warnings],
+        "warnings": facts.warnings,
     }
 
 

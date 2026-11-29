@@ -185,6 +185,7 @@ from datasets_api.recipe_store import (
     RecipeRecord,
     RecipeStore,
     ReplayKeyHeld,
+    RunWarnings,
 )
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -457,12 +458,11 @@ def write_frame_recipe(
     spec_id: str,
     content_version: str,
     recipe: Recipe,
-    computed: bool = False,
+    run_warnings: RunWarnings | None = None,
 ) -> bool:
-    """Store `recipe` for the frame and index its replay key. Return `True` when this call
-    creates the row, `False` when the frame already holds a matching recipe. `computed` marks
-    a recipe an Analysis run computed, whose run facts replace the stored ones
-    (`RecipeStore.write_recipe`).
+    """Store `recipe` for the frame and index its replay key, with the warnings an Analysis
+    run of it raised, `run_warnings` (`RecipeStore.write_recipe`). Return `True` when this
+    call creates the recipe row, `False` when the frame already holds a matching recipe.
     """
     return recipe_store.write_recipe(
         RecipeRecord(
@@ -472,7 +472,7 @@ def write_frame_recipe(
             replay_key=recipe.replay_key,
             body=recipe.stored_body(),
         ),
-        computed=computed,
+        run_warnings=run_warnings,
     )
 
 
@@ -585,7 +585,7 @@ def publish_built_frame(
     ceiling: int = PUBLISH_MAX_ROWS,
     recipe: Recipe | None = None,
     recipe_store: RecipeStore | None = None,
-    recipe_computed: bool = False,
+    run_warnings: RunWarnings | None = None,
     steps: Sequence[Step] | None = None,
     enrichment: EnrichmentLookup | None = None,
     file_enrichment: EnrichmentLookup,
@@ -595,8 +595,8 @@ def publish_built_frame(
     """`publish_frame` for a frame already built, as the analysis runner holds one
     (`datasets_api.analysis`). Every check after the build is `publish_frame`'s: the row
     ceiling, the shared unit key, the recipe store, then the store, record and verify steps.
-    `recipe_computed` is `write_frame_recipe`'s `computed`, true for a recipe the analysis
-    runner computed.
+    `run_warnings` are the warnings the analysis runner's run raised, stored with the recipe
+    (`write_frame_recipe`).
 
     Raises:
         StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
@@ -723,7 +723,7 @@ def publish_built_frame(
                 spec_id=spec_id,
                 content_version=content_version,
                 recipe=recipe,
-                computed=recipe_computed,
+                run_warnings=run_warnings,
             )
 
     with phase("check"):
