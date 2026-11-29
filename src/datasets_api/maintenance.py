@@ -282,7 +282,7 @@ line counting the cases written and skipped, and the skipped by reason
 (`recipe_golden.CaseOutcome`).
 
 `normalise-recipes --runner-since INSTANT [--dry-run] [--basis SPEC_ID@CONTENT_VERSION=BASIS]...
-[--allow-moved-periods]` runs by hand, once per environment around the data-mcp release that
+[--shared SPEC_ID@CONTENT_VERSION=true|false]... [--allow-moved-periods]` runs by hand, once per environment around the data-mcp release that
 reads a recipe's `schema_version`, with `--dry-run` first (`deploy/README.md` gives the order).
 It brings each row of `datasets.frame_recipe` whose recipe states `schema_version` 1,
 superseded or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
@@ -365,10 +365,17 @@ its version stores per series (`datasets_api.manifest.stored_series_conversions`
 `materialise.recipes.deflation_basis`). Such a pin equals no rebuilt root's cell, so without the
 basis the recipe refuses `unit_not_present` and its frame stops refreshing. Where the roots give
 no basis or several, or a root's version cannot tell, `--basis` gives the row's pins one: any
-basis where the roots give none or cannot tell, and one of theirs where they give several. A
-`--basis` naming a pair that holds no version 1 row, one whose pins need none, or one outside
-the roots' bases stops the run before it writes, with one `datasets_recipes_normalise_refused`
-line listing each in `bases_refused`.
+basis where the roots give none or cannot tell, and one of theirs where they give several.
+`--shared` settles a `count_unrecorded` row: it writes the mark given as `rendering_shared` on
+each of the row's roots, which the rewrite then takes as copies of data-mcp mint records, and
+the summary counts the rows in `shared_applied`. A root carrying `stat_var_count` or a
+`rendering_shared` mark is such a copy, and a root the runner recorded carries neither. A flag
+naming a pair that holds no version 1 row (`pair_not_held`), a pair a flag names twice
+(`pair_repeated`), a `--basis` for a row the rewrite cannot read (`recipe_unreadable`), whose
+pins need none (`basis_unneeded`) or outside the roots' bases (`basis_not_candidate`), or a
+`--shared` for a row that is no `count_unrecorded` row (`shared_unneeded`) stops the run before
+it writes, with one `datasets_recipes_normalise_refused` line listing each `--basis` in
+`bases_refused` and each `--shared` in `shared_refused` (`FlagRefusal`).
 
 The run reads the rows and every version record the rewrites read, then opens its
 transaction and locks each row it would write. A row it finds at version 2 by then was written
@@ -377,7 +384,9 @@ replay key another live row holds is written beside a holder at version 2 that s
 recipe and gives its own hashes, and retired (`superseded_at`), counted as `superseded`; it
 waits while the holder is a version 1 row the run has still to write, and the run passes over
 the waiting rows until a pass changes nothing. A superseded row claims no key, since the key's
-unique index covers live rows alone. A row is left at version 1 for each reason that applies
+unique index covers live rows alone. Each row is written under a savepoint: a live row the
+route stores after the holder check, taking the same key, trips that index, and the run rolls
+back that row's write alone and lists it as `replay_key_held` naming the row that took the key. A row is left at version 1 for each reason that applies
 (`RecipeSkip`), counted under the first in this order: `unreproducible`, its stored hashes not
 reproduced by its recipe; `count_unrecorded`, a row recorded before `INSTANT` whose roots carry
 no `stat_var_count`, a data-mcp row from before the count whose copies cannot be judged;
@@ -385,12 +394,14 @@ no `stat_var_count`, a data-mcp row from before the count whose copies cannot be
 (`RootCause`: `roles_unread` or `rendering_unparsed`); `anchor_undetermined`, a rolling tree
 whose rolling roots the engine refuses; `basis_undetermined`, a pin no `--basis` settles
 (`BasisCause`); `form_unreached`, a rewrite that still falls short of the canonical form
-(`recipe_store.form_faults`); and `replay_key_held`, its new key held by another live row it
+(`recipe_store.form_faults`), or a stored recipe the rewrite cannot read, such as a tree naming
+a root index past its `roots` (`root_options.UNREADABLE_BODY`), which the run lists with the
+class of what reading it raised in `error` and passes over; and `replay_key_held`, its new key held by another live row it
 may not stand beside, or by a row still waiting when a pass changes nothing. Each such row gets
 one `datasets_recipe_normalise_skipped` line naming its pair, `reason`, every reason in
 `reasons`, what settles it in `settle`, and the detail: `holder`, `unresolved_roots`,
 `anchor_cause`, an undetermined pin's `parameter`, `roots`, `cause` and the `candidate_bases` a
-`--basis` may give, and `faults`, with `replay_key` where the rewrite computes one. A row a
+`--basis` may give, `faults` and `error`, with `replay_key` where the rewrite computes one. A row a
 reason leaves takes no mark either, so it is judged in the run that writes it.
 
 It writes one `datasets_recipes_normalised` line: `recipes`, the rows read at version 1, and
@@ -399,7 +410,7 @@ and roots but for the marks) or a skip reason, so those counts add up to `recipe
 the rows already at version 2; over the rows written, `kind_roots` and `kind_recipes`,
 `widened_roots` and `widened_recipes` (the roots a flow root's legacy request gives the flow
 enrichment other than for `kind`), `anchor_recipes`, `anchors_hoisted`, `judged_roots`,
-`shared_roots` and `bases_applied`; the rows written holding a root marked true, which
+`shared_roots`, `bases_applied` and `shared_applied`; the rows written holding a root marked true, which
 data-mcp's replay refuses (`frozen_recipes`), the cards whose latest revision draws one
 (`frozen_cards`) and every revision drawing one (`frozen_revisions`), read from the
 Presentation database by frame pair (`presentation_store.store.count_drawing_cards`); and
@@ -583,7 +594,7 @@ from datasets_api.render import (
 )
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
 from datasets_api.retention_admission import sweep_copy_claims
-from datasets_api.root_options import canonical_options, sorted_options
+from datasets_api.root_options import UNREADABLE_BODY, canonical_options, sorted_options
 from datasets_api.serve import refs_from_resolved_stat_vars
 from datasets_api.store_errors import (
     DatasetsStoreUnavailable,
@@ -2329,7 +2340,8 @@ class RecipeSkip(StrEnum):
     # A pin of a constant-price unit without its basis whose roots give no basis or several, or
     # a root whose stored version cannot tell (`_root_bases`), with no `--basis` settling it.
     BASIS_UNDETERMINED = "basis_undetermined"
-    # The rewritten recipe still falls short of the canonical form (`recipe_store.form_faults`).
+    # The rewritten recipe still falls short of the canonical form (`recipe_store.form_faults`),
+    # or the stored recipe is no recipe the rewrite reads (`root_options.UNREADABLE_BODY`).
     FORM_UNREACHED = "form_unreached"
     # Another frame's live recipe holds the replay key the rewritten recipe computes, and is
     # neither a schema version 2 row of the same recipe nor a row the run moves off the key.
@@ -2339,7 +2351,7 @@ class RecipeSkip(StrEnum):
 # What settles each skip, named on its line.
 _SETTLES: Mapping[RecipeSkip, str] = {
     RecipeSkip.UNREPRODUCIBLE: "correct the row's hashes or body by hand",
-    RecipeSkip.COUNT_UNRECORDED: "write rendering_shared on each copied root by hand",
+    RecipeSkip.COUNT_UNRECORDED: "pass --shared SPEC_ID@CONTENT_VERSION=true|false",
     RecipeSkip.ROOT_UNRESOLVED: (
         "record each unresolved root version's coverage, or rewrite its options by hand"
     ),
@@ -2388,15 +2400,21 @@ class BasisCause(StrEnum):
     SEVERAL_BASES = "several_bases"
 
 
-class BasisRefusal(StrEnum):
-    """Why `normalise-recipes` refuses a `--basis` before it reads further."""
+class FlagRefusal(StrEnum):
+    """Why `normalise-recipes` refuses a `--basis` or `--shared` before it writes."""
 
     # The pair holds no recipe at schema version 1.
     PAIR_NOT_HELD = "pair_not_held"
+    # The flag names the pair more than once.
+    PAIR_REPEATED = "pair_repeated"
+    # The pair's recipe is no recipe the rewrite reads, so no flag settles it.
+    RECIPE_UNREADABLE = "recipe_unreadable"
     # The pair's pins lack no basis the run cannot give from their roots.
     BASIS_UNNEEDED = "basis_unneeded"
     # The pin's roots deflated on several bases, and the basis given is none of them.
     BASIS_NOT_CANDIDATE = "basis_not_candidate"
+    # The pair's row is no `count_unrecorded` row, so the run judges its copies itself.
+    SHARED_UNNEEDED = "shared_unneeded"
 
 
 type _RootRoles = Callable[[str, str], tuple[str, ...] | None]
@@ -2530,7 +2548,7 @@ def _with_canonical_roots(
         options = root.get("options", {})
         # data-mcp's former replay widened the mint records a recipe copied, and nothing else:
         # the runner reads its own roots as they state their rendering.
-        copied = MINT_RECORD_KEY in root
+        copied = _is_copy(root)
         widens = copied and _legacy_flow_selection(options)
         if widens or LEGACY_KIND_COLUMN in (options.get("columns") or ()):
             dataset = root["dataset"]
@@ -2595,7 +2613,12 @@ def _with_anchor_roots(recipe: Mapping[str, Any]) -> _Anchoring:
     if canonical is recipe:
         return _Anchoring(recipe=recipe)
     roots = cast(Sequence[Mapping[str, Any]], recipe["roots"])
-    named = [node for node in derived_nodes(tree) if _ANCHOR_ROOTS in node]
+    # A top node's empty `anchor_roots` names none, as `anchor_roots_of` reads it.
+    named = [
+        node
+        for node in derived_nodes(tree)
+        if node.get(_ANCHOR_ROOTS) or (_ANCHOR_ROOTS in node and node is not tree)
+    ]
     # The period roots compared as the root records they name, since the rewrite renumbers.
     after = {
         _root_key(canonical["roots"][node["root"]])
@@ -2818,7 +2841,8 @@ def run_normalise_recipes(
     runner_since: datetime,
     dry_run: bool = False,
     allow_moved_periods: bool = False,
-    bases: Mapping[str, DeflationBasis] | None = None,
+    bases: Sequence[tuple[str, DeflationBasis]] = (),
+    shared: Sequence[tuple[str, bool]] = (),
     now: Clock = utc_now,
 ) -> int:
     """Bring every stored recipe at schema version 1 to the canonical form `RECIPE_FORM` names
@@ -2826,29 +2850,36 @@ def run_normalise_recipes(
     Datasets transaction, and return how many rows it leaves at version 1 (`RecipeSkip`).
     `runner_since` is when the analysis route first wrote a recipe: a row recorded before it
     whose roots carry no `stat_var_count` is a data-mcp row from before the count. `bases`
-    gives the deflation basis of the pins of a row, keyed `spec_id@content_version`, whose
-    roots cannot give it.
+    gives the deflation basis of the pins of a row, by its `spec_id@content_version`, whose
+    roots cannot give it, and `shared` the `RENDERING_SHARED` mark of a `count_unrecorded`
+    row's roots. A flag the run cannot apply, or a pair named twice, stops it before it
+    writes.
 
     The run reads the rows and everything their rewrites read before its transaction, then
     locks each row it would write, writes it, and retires (`superseded_at`) a live row whose
     new replay key a version 2 row of the same recipe holds. A row whose new key another
     unswept row holds waits for that row, and the run passes over the waiting rows until a
-    pass changes nothing; a row still waiting holds `replay_key_held`. With `dry_run` the same
-    transaction rolls back, so its lines are the real run's.
+    pass changes nothing; a row still waiting holds `replay_key_held`. Each write runs under a
+    savepoint, so a live row the route stores with the same key after the holder check leaves
+    that row alone held (`_write_upgrade`). A row the rewrite cannot read takes
+    `form_unreached` and the run carries on. With `dry_run` the same transaction rolls back,
+    so its lines are the real run's.
 
     Each row takes one outcome, so the summary's `normalised`, `superseded`, `unchanged` and
     skip counts add up to its `recipes`, the rows read at version 1. A row's skip line names
     every reason that applies in `reasons`, what settles it in `settle`, and the detail of its
     reasons: `holder`, `unresolved_roots`, `anchor_cause`, an undetermined pin's `parameter`,
-    `roots`, `cause` and `candidate_bases`, and `faults`. `replay_key` is the key the rewrite
+    `roots`, `cause` and `candidate_bases`, `faults`, and `error`, the class of what reading an
+    unreadable recipe raised. `replay_key` is the key the rewrite
     computes, left out when the run computes none.
 
     The summary also counts, over the rows written, the roots and recipes whose `kind` it
     rewrites (`kind_roots`, `kind_recipes`), the other roots and their recipes it gives the
     flow enrichment (`widened_roots`, `widened_recipes`), the recipes it gives `anchor_roots`
     (`anchor_recipes`) and those whose inner `anchor_roots` it hoists (`anchors_hoisted`), the
-    mint-record copies it judges (`judged_roots`) and marks shared (`shared_roots`), the pins
-    a `--basis` settled (`bases_applied`), the rows holding a root marked shared
+    mint-record copies it judges (`judged_roots`) and marks shared (`shared_roots`), the rows
+    whose pins a `--basis` settled (`bases_applied`) and whose roots a `--shared` marked
+    (`shared_applied`), the rows holding a root marked shared
     (`frozen_recipes`), the cards whose latest revision draws one (`frozen_cards`) and every
     revision drawing one (`frozen_revisions`). `periods_moved` counts the rows the run would
     write whose hoist changes the roots their latest period is taken over, which stop a real
@@ -2865,7 +2896,8 @@ def run_normalise_recipes(
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
     raw_single = cache(partial(_raw_single, snapshots))
-    given = dict(bases or {})
+    given = dict(bases)
+    marks = dict(shared)
     plans = [
         _planned(
             row,
@@ -2874,16 +2906,24 @@ def run_normalise_recipes(
             root_roles=root_roles,
             raw_single=raw_single,
             basis=given.get(f"{row['subject_id']}@{row['content_version']}"),
+            shared=marks.get(f"{row['subject_id']}@{row['content_version']}"),
         )
         for row in unswept
     ]
-    refused = _bases_refused(given, plans)
+    refused = {
+        key: value
+        for key, value in (
+            ("bases_refused", _bases_refused(bases, plans)),
+            ("shared_refused", _shared_refused(shared, plans)),
+        )
+        if value
+    }
     if refused:
         emit(
             "datasets_recipes_normalise_refused",
             severity="ERROR",
             recipes=len(unswept),
-            bases_refused=refused,
+            **refused,
         )
         return 1
     # A row whose anchor hoist changes the roots its latest period is taken over holds op-spec
@@ -2891,12 +2931,8 @@ def run_normalise_recipes(
     # an exact read (`latest` false) of its frame refuses `literal_differs` and a refresh on
     # newer data computes the new period under a new pair, so the owner reads the count before
     # allowing the run. A card can draw a superseded row as a live one, so both count.
-    periods_moved = sum(
-        plan.upgraded is not None and plan.found.anchoring.periods_moved for plan in plans
-    )
-    periods_moved_skipped = sum(
-        plan.upgraded is None and plan.found.anchoring.periods_moved for plan in plans
-    )
+    periods_moved = sum(plan.upgraded is not None and plan.periods_moved for plan in plans)
+    periods_moved_skipped = sum(plan.upgraded is None and plan.periods_moved for plan in plans)
     if not dry_run and periods_moved and not allow_moved_periods:
         emit(
             "datasets_recipes_normalise_refused",
@@ -2936,6 +2972,7 @@ def run_normalise_recipes(
             "judged_roots",
             "shared_roots",
             "bases_applied",
+            "shared_applied",
             "frozen_recipes",
             "frozen_cards",
             "frozen_revisions",
@@ -2943,7 +2980,7 @@ def run_normalise_recipes(
         0,
     )
     for plan, superseded in swept.written:
-        found = plan.found
+        found = cast(_Normalised, plan.found)
         outcome = "superseded" if superseded else "normalised" if found.rewritten else "unchanged"
         outcomes[outcome] += 1
         if roots_of_kind := _kind_roots(plan.stored):
@@ -2957,6 +2994,7 @@ def run_normalise_recipes(
         counts["judged_roots"] += found.judged
         counts["shared_roots"] += found.shared
         counts["bases_applied"] += found.basis_used
+        counts["shared_applied"] += plan.shared_used
         if _holds_shared_root(found.recipe):
             # Presentation is another surface's store, so its modules load for this task alone.
             from presentation_store.store import count_drawing_cards
@@ -3002,22 +3040,32 @@ def _form_of(recipe: object) -> object:
 @dataclass(frozen=True)
 class _Plan:
     """A stored row at schema version 1 and what the rewrite makes of it, read before the run's
-    transaction: `found`, the rewrite; `reasons`, every skip reason it holds but
-    `replay_key_held`; `faults`, how a rewrite that reached no other reason falls short of the
-    canonical form; and `upgraded`, the body the run writes, at `RECIPE_FORM` with its new
-    hashes, `None` when a reason leaves the row as it is."""
+    transaction: `found`, the rewrite, `None` when the stored recipe is no recipe the rewrite
+    reads, and `error`, the class of what reading it raised; `reasons`, every skip reason it
+    holds but `replay_key_held`; `faults`, how a rewrite that reached no other reason falls
+    short of the canonical form; `upgraded`, the body the run writes, at `RECIPE_FORM` with its
+    new hashes, `None` when a reason leaves the row as it is; and `shared_used`, whether a
+    `--shared` settled its `count_unrecorded`."""
 
     spec_id: str
     content_version: str
     stored: Mapping[str, Any]
-    found: _Normalised
+    found: _Normalised | None
     reasons: tuple[RecipeSkip, ...]
     faults: tuple[FormFault, ...]
     upgraded: dict[str, Any] | None
+    error: str | None = None
+    shared_used: bool = False
 
     @property
     def pair(self) -> str:
         return f"{self.spec_id}@{self.content_version}"
+
+    @property
+    def periods_moved(self) -> bool:
+        """Whether the rewrite's anchor hoist changes the roots its latest period is taken
+        over."""
+        return self.found is not None and self.found.anchoring.periods_moved
 
 
 def _planned(
@@ -3028,37 +3076,56 @@ def _planned(
     root_roles: _RootRoles,
     raw_single: _RawSingle,
     basis: DeflationBasis | None,
+    shared: bool | None = None,
 ) -> _Plan:
     """`row` and its rewrite (`_normalised_recipe`), with the reasons that leave it at schema
-    version 1 and, where none does, the body the run writes."""
+    version 1 and, where none does, the body the run writes. `shared` is the `--shared` given
+    for the row: a `count_unrecorded` row it names has its roots marked so and taken as copies
+    of data-mcp mint records. A stored recipe the rewrite cannot read takes `form_unreached`,
+    with the class of what reading it raised, so one malformed row leaves the others to run."""
     stored = cast(Mapping[str, Any], row["recipe"])
-    found = _normalised_recipe(
-        stored, root_bases=root_bases, root_roles=root_roles, raw_single=raw_single, basis=basis
-    )
+    copied = _holds_copied_root(stored)
+    uncounted = not copied and cast(datetime, row["recorded_at"]) < runner_since
+    shared_used = uncounted and shared is not None
+    error: str | None = None
+    found: _Normalised | None = None
+    try:
+        source = stored if shared is None or not shared_used else _marked_shared(stored, shared)
+        found = _normalised_recipe(
+            source,
+            root_bases=root_bases,
+            root_roles=root_roles,
+            raw_single=raw_single,
+            basis=basis,
+        )
+    except UNREADABLE_BODY as exc:
+        error = type(exc).__name__
     reasons: list[RecipeSkip] = []
     try:
         reproduced = recipe_hashes(stored) == (row["normal_form_hash"], row["replay_key"])
-    except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
+    except UNREADABLE_BODY:
         reproduced = False
     if not reproduced:
         reasons.append(RecipeSkip.UNREPRODUCIBLE)
-    copied = _holds_copied_root(stored)
-    if not copied and cast(datetime, row["recorded_at"]) < runner_since:
+    if uncounted and not shared_used:
         reasons.append(RecipeSkip.COUNT_UNRECORDED)
-    if found.unresolved:
+    if found is not None and found.unresolved:
         reasons.append(RecipeSkip.ROOT_UNRESOLVED)
-    if found.anchor_cause is not None:
+    if found is not None and found.anchor_cause is not None:
         reasons.append(RecipeSkip.ANCHOR_UNDETERMINED)
-    if found.undetermined is not None:
+    if found is not None and found.undetermined is not None:
         reasons.append(RecipeSkip.BASIS_UNDETERMINED)
     faults: list[FormFault] = []
     upgraded: dict[str, Any] | None = None
-    if not reasons:
+    if found is None:
+        reasons.append(RecipeSkip.FORM_UNREACHED)
+    elif not reasons:
         body = {**found.recipe, "schema_version": RECIPE_FORM}
         faults = form_faults(body)
         if faults:
             reasons.append(RecipeSkip.FORM_UNREACHED)
         else:
+            # The stored hashes reproduce and the form test passed, so the hashes read the body.
             normal_hash, key = recipe_hashes(body)
             upgraded = {**body, "normal_form_hash": normal_hash, "replay_key": key}
     return _Plan(
@@ -3069,28 +3136,80 @@ def _planned(
         reasons=tuple(reasons),
         faults=tuple(faults),
         upgraded=upgraded,
+        error=error,
+        shared_used=shared_used,
     )
 
 
+def _marked_shared(recipe: Mapping[str, Any], shared: bool) -> Mapping[str, Any]:
+    """`recipe` with `RENDERING_SHARED` written as `shared` on each of its roots, as a
+    `--shared` gives a `count_unrecorded` row's copies."""
+    return {**recipe, "roots": [{**root, RENDERING_SHARED: shared} for root in recipe["roots"]]}
+
+
+def _is_copy(root: Mapping[str, Any]) -> bool:
+    """Whether `root` was copied from a data-mcp mint record: it carries `stat_var_count`, or
+    a `RENDERING_SHARED` mark, which only a copy is given. The runner records its own roots
+    with neither."""
+    return MINT_RECORD_KEY in root or RENDERING_SHARED in root
+
+
+def _repeated(flags: Sequence[tuple[str, object]]) -> set[str]:
+    """The pairs `flags` name more than once."""
+    seen: set[str] = set()
+    repeated: set[str] = set()
+    for pair, _ in flags:
+        (repeated if pair in seen else seen).add(pair)
+    return repeated
+
+
 def _bases_refused(
-    bases: Mapping[str, DeflationBasis], plans: Sequence[_Plan]
+    bases: Sequence[tuple[str, DeflationBasis]], plans: Sequence[_Plan]
 ) -> list[dict[str, str]]:
-    """Each `--basis` the run refuses, with its `BasisRefusal`: one naming a pair that holds no
-    recipe at schema version 1, one that settles no pin, and one that is none of the bases a
-    pin's roots deflated on."""
+    """Each `--basis` the run refuses, with its `FlagRefusal`: one naming a pair more than
+    once, a pair that holds no recipe at schema version 1 or one the rewrite cannot read, one
+    that settles no pin, and one that is none of the bases a pin's roots deflated on."""
     by_pair = {plan.pair: plan for plan in plans}
+    repeated = _repeated(bases)
     refused: list[dict[str, str]] = []
-    for pair, basis in bases.items():
+    for pair, basis in bases:
         plan = by_pair.get(pair)
-        if plan is None:
-            reason = BasisRefusal.PAIR_NOT_HELD
+        if pair in repeated:
+            reason = FlagRefusal.PAIR_REPEATED
+        elif plan is None:
+            reason = FlagRefusal.PAIR_NOT_HELD
+        elif plan.found is None:
+            reason = FlagRefusal.RECIPE_UNREADABLE
         elif plan.found.undetermined is not None:
-            reason = BasisRefusal.BASIS_NOT_CANDIDATE
+            reason = FlagRefusal.BASIS_NOT_CANDIDATE
         elif not plan.found.basis_used:
-            reason = BasisRefusal.BASIS_UNNEEDED
+            reason = FlagRefusal.BASIS_UNNEEDED
         else:
             continue
         refused.append({"pair": pair, "basis": basis, "reason": reason.value})
+    return refused
+
+
+def _shared_refused(
+    shared: Sequence[tuple[str, bool]], plans: Sequence[_Plan]
+) -> list[dict[str, str | bool]]:
+    """Each `--shared` the run refuses, with its `FlagRefusal`: one naming a pair more than
+    once, a pair that holds no recipe at schema version 1, and one whose row is no
+    `count_unrecorded` row."""
+    by_pair = {plan.pair: plan for plan in plans}
+    repeated = _repeated(shared)
+    refused: list[dict[str, str | bool]] = []
+    for pair, value in shared:
+        plan = by_pair.get(pair)
+        if pair in repeated:
+            reason = FlagRefusal.PAIR_REPEATED
+        elif plan is None:
+            reason = FlagRefusal.PAIR_NOT_HELD
+        elif not plan.shared_used:
+            reason = FlagRefusal.SHARED_UNNEEDED
+        else:
+            continue
+        refused.append({"pair": pair, "shared": value, "reason": reason.value})
     return refused
 
 
@@ -3173,8 +3292,12 @@ def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, now: Clock) -> _Sw
             )
             holder = None if held is None else f"{held['subject_id']}@{held['content_version']}"
             if held is None or _is_current_twin(held, upgraded):
-                _write_upgrade(tx, plan, superseding=held is not None, now=now)
-                written.append((plan, held is not None))
+                taker = _write_upgrade(tx, plan, superseding=held is not None, now=now)
+                if taker is None:
+                    written.append((plan, held is not None))
+                else:
+                    # A live row the route wrote after the holder check took the key first.
+                    skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=taker.holder))
                 remaining.discard(plan.pair)
             elif holder in remaining:
                 # An unswept row holds the key; it may move off it later in this pass.
@@ -3204,43 +3327,84 @@ def _is_current_twin(held: Mapping[str, Any], upgraded: Mapping[str, Any]) -> bo
     hashes = (held["normal_form_hash"], held["replay_key"])
     try:
         return hashes == recipe_hashes(cast(Mapping[str, Any], body)) == recipe_hashes(upgraded)
-    except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
+    except UNREADABLE_BODY:
         return False
 
 
-def _write_upgrade(tx: Transaction, plan: _Plan, *, superseding: bool, now: Clock) -> None:
-    """Write `plan`'s upgraded body and hashes on its row, retiring it when `superseding`."""
+_UNIQUE_VIOLATION = "23505"
+"""The SQLSTATE of a write a unique index refuses."""
+
+
+@dataclass(frozen=True)
+class _KeyTaken:
+    """A live row took the replay key a write would give its row: `holder`, its
+    `spec_id@content_version`, `None` when it no longer holds the key by the time the run
+    reads it."""
+
+    holder: str | None
+
+
+def _write_upgrade(
+    tx: Transaction, plan: _Plan, *, superseding: bool, now: Clock
+) -> _KeyTaken | None:
+    """Write `plan`'s upgraded body and hashes on its row, retiring it when `superseding`, and
+    return `None`; or, when a live row has taken its new replay key since the run looked,
+    leave `plan`'s row as it was and name that row (`_KeyTaken`).
+
+    The route keeps writing while the run does, and a row it inserts after the run's holder
+    check, or commits while the update waits on it, trips the key's unique index. The update
+    runs under a savepoint, so that refusal rolls back this row alone and the run carries on.
+    """
     upgraded = cast(dict[str, Any], plan.upgraded)
-    tx.execute(
-        "UPDATE datasets.frame_recipe "
-        "SET normal_form_hash = %s, replay_key = %s, recipe = %s, "
-        "superseded_at = COALESCE(superseded_at, %s) "
-        "WHERE subject_id = %s AND content_version = %s",
-        (
-            upgraded["normal_form_hash"],
-            upgraded["replay_key"],
-            upgraded,
-            now() if superseding else None,
-            plan.spec_id,
-            plan.content_version,
-        ),
-    )
+    tx.execute("SAVEPOINT recipe_upgrade", ())
+    try:
+        tx.execute(
+            "UPDATE datasets.frame_recipe "
+            "SET normal_form_hash = %s, replay_key = %s, recipe = %s, "
+            "superseded_at = COALESCE(superseded_at, %s) "
+            "WHERE subject_id = %s AND content_version = %s",
+            (
+                upgraded["normal_form_hash"],
+                upgraded["replay_key"],
+                upgraded,
+                now() if superseding else None,
+                plan.spec_id,
+                plan.content_version,
+            ),
+        )
+    except Exception as exc:
+        if extract_sqlstate(exc) != _UNIQUE_VIOLATION:
+            raise
+        tx.execute("ROLLBACK TO SAVEPOINT recipe_upgrade", ())
+        taker = tx.fetch_one(
+            "SELECT subject_id, content_version FROM datasets.frame_recipe "
+            "WHERE replay_key = %s AND superseded_at IS NULL "
+            "AND NOT (subject_id = %s AND content_version = %s)",
+            (upgraded["replay_key"], plan.spec_id, plan.content_version),
+        )
+        return _KeyTaken(
+            None if taker is None else f"{taker['subject_id']}@{taker['content_version']}"
+        )
+    tx.execute("RELEASE SAVEPOINT recipe_upgrade", ())
+    return None
 
 
 def _emit_skip(skip: _Skip) -> None:
     """One `datasets_recipe_normalise_skipped` line for `skip`."""
     plan, found = skip.plan, skip.plan.found
-    undetermined = found.undetermined
+    undetermined = None if found is None else found.undetermined
     detail: dict[str, Any] = {}
     if plan.upgraded is not None:
         detail["replay_key"] = plan.upgraded["replay_key"]
     if skip.holder is not None:
         detail["holder"] = skip.holder
-    if found.unresolved:
+    if plan.error is not None:
+        detail["error"] = plan.error
+    if found is not None and found.unresolved:
         detail["unresolved_roots"] = [
             {"root": root, "cause": cause.value} for root, cause in found.unresolved
         ]
-    if found.anchor_cause is not None:
+    if found is not None and found.anchor_cause is not None:
         detail["anchor_cause"] = found.anchor_cause.value
     if undetermined is not None:
         detail |= {
@@ -3311,6 +3475,7 @@ def _normalise_recipes(
     survey: bool = False,
     allow_moved_periods: bool = False,
     basis: Sequence[tuple[str, DeflationBasis]] = (),
+    shared: Sequence[tuple[str, bool]] = (),
 ) -> int:
     datasets = LiveDatasetStore(connections=shared_pool())
     try:
@@ -3327,7 +3492,8 @@ def _normalise_recipes(
                 runner_since=runner_since,
                 dry_run=dry_run,
                 allow_moved_periods=allow_moved_periods,
-                bases=dict(basis),
+                bases=basis,
+                shared=shared,
             )
         finally:
             presentation_provider.close_shared_pool()
@@ -3342,6 +3508,15 @@ def _runner_since(value: str) -> datetime:
     if instant.tzinfo is None:
         raise argparse.ArgumentTypeError(f"{value!r} states no UTC offset, such as Z")
     return instant
+
+
+def _shared_flag(value: str) -> tuple[str, bool]:
+    """A `--shared SPEC_ID@CONTENT_VERSION=true|false` flag."""
+    pair, _, mark = value.rpartition("=")
+    spec_id, _, content_version = pair.partition("@")
+    if not spec_id or not content_version or mark not in ("true", "false"):
+        raise argparse.ArgumentTypeError(f"{value!r} is not SPEC_ID@CONTENT_VERSION=true|false")
+    return pair, mark == "true"
 
 
 def _basis_flag(value: str) -> tuple[str, DeflationBasis]:
@@ -3835,6 +4010,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[],
         metavar="SPEC_ID@CONTENT_VERSION=BASIS",
         help="the deflation basis of the row's pins whose roots give none or several",
+    )
+    normalise.add_argument(
+        "--shared",
+        type=_shared_flag,
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION=true|false",
+        help=(
+            "the rendering_shared mark of the roots of a row recorded before --runner-since "
+            "whose roots carry no stat_var_count"
+        ),
     )
     normalise.add_argument(
         "--allow-moved-periods",

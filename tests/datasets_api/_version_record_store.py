@@ -331,6 +331,20 @@ def _decode_row(row: sqlite3.Row) -> dict[str, object]:
     return decoded
 
 
+class UniqueViolation(sqlite3.IntegrityError):
+    """A write a unique index refuses, carrying the SQLSTATE pg8000 reports (`args[0]["C"]`),
+    so code that reads a store failure's SQLSTATE reads the fake's as Postgres's."""
+
+
+def _run(conn: sqlite3.Connection, sql: str, params: Sequence[object]) -> sqlite3.Cursor:
+    try:
+        return conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+    except sqlite3.IntegrityError as exc:
+        if "UNIQUE constraint failed" not in str(exc):
+            raise
+        raise UniqueViolation({"C": "23505", "M": str(exc)}) from exc
+
+
 class _VersionRecordFakeTransaction:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -339,7 +353,11 @@ class _VersionRecordFakeTransaction:
         if sql.strip().upper().startswith("SELECT PG_ADVISORY_XACT_LOCK"):
             # The store lock serialises transactions, so SQLite needs no advisory-lock function.
             return
-        self._conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+        if sql.strip().upper().startswith("SAVEPOINT") and not self._conn.in_transaction:
+            # A Postgres transaction is open from its first statement. A SQLite savepoint with
+            # none open starts one, which its RELEASE would commit, so open it first.
+            self._conn.execute("BEGIN")
+        _run(self._conn, sql, params)
 
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
         rows = self.fetch_all(sql, params)
@@ -350,7 +368,7 @@ class _VersionRecordFakeTransaction:
         return rows[0]
 
     def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
-        cursor = self._conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
+        cursor = _run(self._conn, sql, params)
         return [_decode_row(row) for row in cursor.fetchall()]
 
 

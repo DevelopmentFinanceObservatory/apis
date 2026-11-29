@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from datasets_api.mint_models import (
     PARTY_TOTALS,
@@ -26,6 +26,21 @@ from datasets_api.mint_models import (
     refuse_unfolded_party_totals,
     without_party_totals_field,
 )
+from dfo_analysis_engine.refusal import AnalysisRefused
+
+UNREADABLE_BODY: tuple[type[Exception], ...] = (
+    LookupError,
+    TypeError,
+    AttributeError,
+    ValueError,
+    AnalysisRefused,
+)
+"""What reading a stored or sent recipe body that is no recipe raises: a member missing or an
+index out of range (`LookupError`), a member of another type (`TypeError`,
+`AttributeError`), a value a model or the frame grammar refuses (`ValueError`, which
+`pydantic.ValidationError` and `dfo_frame_grammar.FrameError` are), or a tree the engine
+refuses (`AnalysisRefused`). Every reader of a recipe body that must answer for a malformed one
+catches these, and no other, so a store or programming fault still surfaces."""
 
 # The bare frame-layout Parquet data-mcp mints a frame with.
 BASE_OPTIONS: Mapping[str, Any] = {"format": "parquet", "bundle": False, "layout": "frame"}
@@ -96,14 +111,14 @@ def canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
     `RootRendering.of_options`): `columns` sorted, listed once and dropped when empty, and
     `groupby.by` sorted. `None` when they state a member outside `ROOT_MINT_OPTIONS` or a file
     other than the route's, which the route's request cannot say, or a rendering
-    `RootRendering` refuses."""
+    `RootRendering` refuses, such as `columns` that are no list."""
     if not set(options) <= ROOT_MINT_OPTIONS or any(
         options.get(key) != value for key, value in _ROUTE_BASE_OPTIONS.items()
     ):
         return None
     try:
         return mint_options(RootRendering.of_options(options))
-    except ValidationError:
+    except UNREADABLE_BODY:
         return None
 
 
@@ -119,6 +134,22 @@ def sorted_options(options: Mapping[str, Any]) -> dict[str, Any]:
     ):
         rewritten["groupby"] = {**groupby, "by": sorted(groupby["by"])}
     return rewritten
+
+
+def options_malformed(options: Mapping[str, Any]) -> bool:
+    """Whether `options` state `columns`, or a `groupby` and its `by`, that are no list of
+    column names, which no reader of a root's options reads and no form of them sorts."""
+    if "columns" in options and not _names(options["columns"]):
+        return True
+    if "groupby" not in options:
+        return False
+    groupby = options["groupby"]
+    return not isinstance(groupby, Mapping) or ("by" in groupby and not _names(groupby["by"]))
+
+
+def _names(value: object) -> bool:
+    """Whether `value` is a list of column names."""
+    return isinstance(value, list) and all(isinstance(name, str) for name in value)
 
 
 def stated_options(options: Mapping[str, Any]) -> dict[str, Any]:
