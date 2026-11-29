@@ -12,8 +12,9 @@ A root read from a stored frame1 document past `render.frame1_decode_max_bytes` 
 rows its version's coverage records, so `analysis.locate_roots` checks the run's root-row cap
 first.
 It renders nothing and refreshes nothing, so a run through it writes to no store. It serves
-expanded recipe roots alone, the dataset roots `dataset_root` gives; a Spec root, which the
-runner would serve by building it, raises `RootRenderingUnreadable`.
+expanded recipe roots alone, the dataset roots each recipe it reads names
+(`replay_verdict.recorded_roots`), kept with their records as `recipe` reads them; a Spec root,
+which the runner would serve by building it, raises `RootRenderingUnreadable`.
 
 `replay_recipe` computes one stored recipe again through the runner's own path
 (`analysis.compute_analysis` on the derived root alone, `latest` false) and compares the
@@ -75,7 +76,6 @@ from datasets_api.analysis import (
     RootRenderingUnreadable,
     SpecRoot,
     compute_analysis,
-    recorded_dataset_root,
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.derived import root_rendering
@@ -89,6 +89,7 @@ from datasets_api.render import (
     refuse_frame1_past_decode_bound,
     stored_frame_location,
 )
+from datasets_api.replay_verdict import Frozen, recorded_roots
 from datasets_api.store_errors import read_stored_frame
 from datasets_api.version_store import rendering_key_under
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT
@@ -132,21 +133,16 @@ class StoredRootSource:
         return None
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
+        """The stored recipe of `{spec_id, content_version}`, its roots kept with their records
+        for `resolve`, or `None`."""
         record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
-        return None if record is None else record.body
-
-    def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
-        dataset = record["dataset"]
-        options = record.get("options") or {}
-        if not _frame_layout(options):
-            raise RootRenderingUnreadable(
-                spec_id=dataset["spec_id"],
-                content_version=dataset["content_version"],
-                reason="its recipe reads it with options other than a frame-layout file",
-            )
-        root = recorded_dataset_root(record)
-        self._records.append((root, record))
-        return root
+        if record is None:
+            return None
+        body = cast("Mapping[str, Any]", record.body)
+        roots = recorded_roots(body)
+        if not isinstance(roots, Frozen):
+            self._records.extend(zip(roots, body["roots"], strict=True))
+        return body
 
     def resolve(
         self,
@@ -333,14 +329,6 @@ def _recorded_file(
     if not files:
         return None
     return max(files, key=lambda held: held.created_at)
-
-
-def _frame_layout(options: Mapping[str, Any]) -> bool:
-    return (
-        options.get("format") == "parquet"
-        and options.get("bundle") is False
-        and options.get("layout") == "frame"
-    )
 
 
 class ReplayOutcome(StrEnum):

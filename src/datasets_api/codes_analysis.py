@@ -1,9 +1,10 @@
 """Refusal codes the analysis door owns: every engine refusal (`dfo_analysis_engine.refusal`),
-`several_members` and `caller_over_share`.
+`several_members`, `caller_over_share`, `recipe_not_migrated` and `recipe_frozen`.
 
 Every engine refusal answers 422, and `ANALYSIS_STATUSES` holds them, since the door renders an
-engine refusal at that status itself. `several_members` (422) and `caller_over_share` (429) go out
-at the status the code registry maps on `datasets.analysis`.
+engine refusal at that status itself. `several_members` (422), `caller_over_share` (429),
+`recipe_not_migrated` (503) and `recipe_frozen` (422) go out at the status the code registry
+maps on `datasets.analysis`.
 """
 
 from __future__ import annotations
@@ -81,6 +82,17 @@ ANALYSIS_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "Caller Over Share",
         "The caller already has its share of analysis requests in flight on this instance; "
         "Retry-After names when to retry.",
+    ),
+    "recipe_not_migrated": (
+        "Recipe Not Migrated",
+        "The stored recipe the request computes again states a schema_version other than 2, "
+        "the canonical form; an operator settles this recipe with normalise-recipes, and a "
+        "retry then succeeds.",
+    ),
+    "recipe_frozen": (
+        "Recipe Frozen",
+        "The stored recipe the request computes again is never computed again: its owner "
+        "accepted it as frozen, or its body is no recipe the runner reads. No retry clears it.",
     ),
 }
 

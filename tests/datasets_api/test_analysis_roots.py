@@ -26,7 +26,6 @@ from datasets_api.analysis import (
     DatasetRoot,
     ResolvedRoot,
     RootExpired,
-    RootRenderingUnreadable,
     SpecRoot,
 )
 from datasets_api.analysis_roots import (
@@ -537,24 +536,6 @@ def test_a_frame_layout_file_decodes_as_data_mcp_reads_it() -> None:
     units = [row[frame.columns.index("unit")] for row in frame.rows]
     assert units[0] == "USDollar"
     assert units[1] == UnitRequest("EUR", "constant", 2021, deflation_basis="donor")
-
-
-def test_a_stored_root_read_with_options_the_runner_does_not_read_refuses() -> None:
-    roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
-    bare = {"format": "parquet", "bundle": False, "layout": "frame"}
-    record = {"dataset": {"spec_id": _SPEC, "content_version": _CV}, "options": bare}
-
-    for options in (
-        {**bare, "pivot": {"index": "time_period", "columns": "stat_var"}},
-        {**bare, "groupby": {"axis": "x"}},
-    ):
-        with pytest.raises(RootRenderingUnreadable):
-            roots.dataset_root({**record, "options": options})
-    assert roots.dataset_root(record).rendering == RootRendering(columns=())
-    summed = {**bare, "groupby": {"by": ["time_period"], "op": "sum"}}
-    assert roots.dataset_root({**record, "options": summed}).rendering == RootRendering(
-        columns=(), groupby={"by": ["time_period"], "op": "sum"}
-    )
 
 
 _BARE = {"format": "parquet", "bundle": False, "layout": "frame"}

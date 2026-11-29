@@ -283,8 +283,9 @@ line counting the cases written and skipped, and the skipped by reason
 
 `normalise-recipes --runner-since INSTANT [--dry-run] [--survey] [--basis
 SPEC_ID@CONTENT_VERSION[:PIN]=BASIS]... [--shared SPEC_ID@CONTENT_VERSION=true|false]...
-[--allow-moved-periods]` runs by hand, once per environment around the data-mcp release that
-reads a recipe's `schema_version`, with `--dry-run` first (`deploy/README.md` gives the order).
+[--accept SPEC_ID@CONTENT_VERSION]... [--allow-moved-periods]` runs by hand, once per
+environment around the data-mcp release that reads a recipe's `schema_version`, with
+`--dry-run` first (`deploy/README.md` gives the order).
 It brings each row of `datasets.frame_recipe` whose recipe states `schema_version` 1, superseded
 or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
 `normal_form_hash` and `replay_key` as the analysis route does, and writes the row with
@@ -318,18 +319,19 @@ It rewrites a root's request and leaves its reading as stored. The request is it
 which the normal form reads with the dataset's `spec_id` and which a refresh mints from. The
 reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`: the
 file the stored frame was computed from, which only a mint reads again. A root stating a `scope`
-other than `{}` leaves its row as `scope_unverified`: the runner reads a root by its dataset
-alone, and this build cannot prove that a root's `spec_id` names the identity its scope kept, so
-the row stays at version 1, whole, and no flag settles it. The hashes read no `scope`, so
-clearing a root's `scope` to `{}` by hand moves neither hash and settles the row; do it only
-where the root's `spec_id` names the scoped dataset, as the id data-mcp's `get_data` records
-does. A root whose `options.columns` hold the legacy `kind`
-token, which the mint door refuses as `column_unknown`, gets the party kind, class and whole
-columns in its place when the roles its
-version's stored coverage holds include a flow party role, a role on a flow axis as the mint
-door reads it (`materialise.enrichment.is_party_role`), `origin` and `destination` among them,
-and none otherwise. A flow root copied from a data-mcp mint record, one whose version holds such
-a role, gets the request data-mcp's former replay sent for it
+other than `{}` has it cleared to `{}`, as the runner records a root, only where the scope is a
+fixed point of the root's spec: the registered definition of its `dataset.spec_id`, with the
+scope applied as a mint applies it (`surgery.apply_scope_surgery`), hashes to that `spec_id`
+again, so the spec names the scoped identity data-mcp served and the runner, which reads a root
+by its dataset alone, reads the rows the scope kept. Any other scoped root, and one whose spec
+is not registered, leaves its row as `scope_unverified`. The normal form reads a root's
+`spec_id` and `options` alone, so clearing moves no hash. A root whose `options.columns` hold
+the legacy `kind` token, which the mint door refuses as `column_unknown`, gets the party kind,
+class and whole columns in its place when the roles its version's stored coverage holds include
+a flow party role, a role on a flow axis as the mint door reads it
+(`materialise.enrichment.is_party_role`), `origin` and `destination` among them, and none
+otherwise. A flow root copied from a data-mcp mint record, one whose version holds such a role,
+gets the request data-mcp's former replay sent for it
 (`data_mcp.frame_materialisation.replayed_mint_options`), since data-mcp replays recorded root
 options as they are. That replay widened every flow root whatever its selection: a root keeps
 its other columns and gains the type column of each flow party role its version holds and the
@@ -393,6 +395,18 @@ pin's (`basis_not_candidate`), or a `--shared` for a row that is no `count_unrec
 `datasets_recipes_normalise_refused` line listing each `--basis` in `bases_refused` and each
 `--shared` in `shared_refused` (`FlagRefusal`).
 
+`--accept SPEC_ID@CONTENT_VERSION` records the owner's acceptance that a row never replays. On a
+row the run leaves at version 1 it writes the top-level member `frozen`
+(`recipe_store.FROZEN_MARK`), holding the row's first skip reason, in the same transaction; the
+hashes read no such member and `schema_version` stays 1, so the row's columns stand. The row's
+verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): the analysis route refuses to
+compute it again with `recipe_frozen`, and the run's exit status leaves it out. Every later run
+still tries the row, and one that brings it to the canonical form, as once a `--basis` settles
+its pin, writes version 2 without the mark. An `--accept` naming a pair that holds no version 1
+row, such as a version 2 row (`pair_not_held`), a pair named twice (`pair_repeated`), or a row
+the run would write (`row_normalised`) stops the run before it writes, listed in
+`accepts_refused` on the same refused line, and the task exits 2.
+
 The run reads the rows and every version record the rewrites read, then opens its transaction
 and locks each row it would write. A row it finds at version 2 by then was written by another
 run, and the run rolls back and stops with `swept_elsewhere`. A live row whose new replay key
@@ -408,23 +422,21 @@ version 1 for each reason that applies (`RecipeSkip`), counted under the first i
 recorded before `INSTANT` whose roots carry no `stat_var_count`, a data-mcp row from before the
 count whose copies cannot be judged; `root_unresolved`, a root whose rewrite needs its version's
 roles that it cannot rewrite (`RootCause`: `roles_unread` or `rendering_unparsed`);
-`scope_unverified`, a root stating a scope, named `spec_id@content_version` in
-`unverified_scopes`;
-`anchor_undetermined`, a rolling tree whose rolling roots the engine refuses;
-`basis_undetermined`, a pin no `--basis` settles (`BasisCause`); `form_unreached`, a rewrite
-that still falls short of the canonical form (`recipe_store.form_faults`), or a stored recipe
-the rewrite cannot read, such as a tree naming a root index past its `roots`
-(`root_options.UNREADABLE_BODY`), which the run lists with the class of what reading it raised
-in `error` and passes over; and `replay_key_held`, its new key held by another live row it may
-not stand beside, or by a row still waiting when a pass changes nothing. Each such row gets one
-`datasets_recipe_normalise_skipped` line naming its `spec_id` and `content_version`, `reason`,
-every reason in `reasons`,
-what settles it in `settle`, and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
+`scope_unverified`, a root whose scope the run cannot clear; `anchor_undetermined`, a rolling
+tree whose rolling roots the engine refuses; `basis_undetermined`, a pin no `--basis` settles
+(`BasisCause`); `form_unreached`, a rewrite that still falls short of the canonical form
+(`recipe_store.form_faults`), or a stored recipe the rewrite cannot read, such as a tree naming
+a root index past its `roots` (`root_options.UNREADABLE_BODY`), which the run lists with the
+class of what reading it raised in `error` and passes over; and `replay_key_held`, its new key
+held by another live row it may not stand beside, or by a row still waiting when a pass changes
+nothing. Each such row gets one `datasets_recipe_normalise_skipped` line naming its pair,
+`reason`, every reason in `reasons`, what settles it in `settle`, its `verdict` as the run
+leaves it (`replay_verdict`: `settleable`, or `frozen` with the reason in `frozen` and an
+owner's mark in `accepted`), and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
 `anchor_cause`, `pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the
-`unread_roots`
-whose version cannot tell, its `cause` and the `candidate_bases` a `--basis` may give it,
-`faults` and `error`, with `replay_key` where the rewrite computes one. A row a reason leaves
-takes no mark either, so it is judged in the run that writes it.
+`unread_roots` whose version cannot tell, its `cause` and the `candidate_bases` a `--basis` may
+give it, `faults` and `error`, with `replay_key` where the rewrite computes one. A row a reason
+leaves takes no `rendering_shared` mark either, so it is judged in the run that writes it.
 
 It writes one `datasets_recipes_normalised` line: `recipes`, the rows read at version 1, and
 each under one outcome, `normalised`, `superseded`, `unchanged` (the rewrite leaves its tree and
@@ -437,18 +449,21 @@ true, which data-mcp's replay refuses (`frozen_recipes`), the cards whose latest
 one (`frozen_cards`) and every revision drawing one (`frozen_revisions`), read from the
 Presentation database by frame pair (`presentation_store.store.count_drawing_cards`) before the
 Datasets transaction opens, and null, with the class of the failure in `presentation_error`,
-when that database cannot answer; `periods_moved` and `periods_moved_skipped`; and `run_id`, the
-run's id, null on a dry run. It exits 1 when it left any row at version 1. In the savepoint of
-each rewrite the run writes the row's pre-image to `datasets.frame_recipe_preimage`: the run's
-`run_id` and `run_at`, the pair, the `schema_version` the old body states, the old body, hashes
-and `superseded_at` copied from the row, and the columns the rewrite writes, under `swept_`. A
-rewrite that rolls back leaves no pre-image, nor does a transaction that fails.
-`--dry-run` runs the same transaction and rolls it back, so its lines are the real run's, its
-pre-images go with it, and a second real run reads only the rows the first left. `diff-recipes` reports a recipe whose `kind`
-it rewrote as `roots_unreadable`, since its stored frame was computed from a rendering the door
-has retired. Once a pin carries `deflation_basis`, an image from before the basis refuses the
-recipe, since its frame grammar knows no such member. It reads the runtime database settings of
-both stores.
+when that database cannot answer; `periods_moved` and `periods_moved_skipped`; over the rows it
+leaves, `left_settleable`, `left_frozen` and `accepted`, those it marked for an `--accept`; and
+`run_id`, the run's id, null on a dry run. It exits 1 when it leaves any `settleable` row, one
+an operator may still settle, and 0 when every row it leaves is frozen: a root the runner does
+not read, a root marked `rendering_shared`, a body the runner cannot walk, or the owner's mark.
+In the savepoint of each rewrite the run writes the row's pre-image to
+`datasets.frame_recipe_preimage`: the run's `run_id` and `run_at`, the pair, the
+`schema_version` the old body states, the old body, hashes and `superseded_at` copied from the
+row, and the columns the rewrite writes, under `swept_`. A rewrite that rolls back leaves no
+pre-image, nor does a transaction that fails. `--dry-run` runs the same transaction and rolls it
+back, so its lines are the real run's, its pre-images go with it, and a second real run reads
+only the rows the first left. `diff-recipes` reports a recipe whose `kind` it rewrote as
+`roots_unreadable`, since its stored frame was computed from a rendering the door has retired.
+Once a pin carries `deflation_basis`, an image from before the basis refuses the recipe, since
+its frame grammar knows no such member. It reads the runtime database settings of both stores.
 
 `restore-recipes --run RUN_ID [--pair SPEC_ID@CONTENT_VERSION] [--force]` runs by hand to undo
 a `normalise-recipes` run, every row it rewrote or the one row `--pair` names, in one Datasets
@@ -534,6 +549,7 @@ from dfo_frame_grammar.grammar import (
     unit_cell_from_json,
     unit_cell_to_json,
 )
+from dfo_spec_kit.identity import IdentityError
 from google.api_core.exceptions import RetryError, ServerError, TooManyRequests
 from google.auth.exceptions import TransportError
 from pydantic import Field, ValidationError
@@ -596,7 +612,7 @@ from datasets_api.description_store import (
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.manifest import provenance_refs_of, stored_series_conversions
 from datasets_api.manifest_models import CoverageModel
-from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.mint_models import GroupbyOptions, MintOptions, Scope
 from datasets_api.operation_store import (
     Clock,
     delete_terminal_operations,
@@ -613,6 +629,7 @@ from datasets_api.recipe_replay import (
     replay_recipe,
 )
 from datasets_api.recipe_store import (
+    FROZEN_MARK,
     LEGACY_KIND_COLUMN,
     MINT_RECORD_KEY,
     PIN_SLOTS,
@@ -643,6 +660,13 @@ from datasets_api.render import (
     stored_frame_location,
 )
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
+from datasets_api.replay_verdict import (
+    Frozen,
+    FrozenReason,
+    Replayable,
+    Settleable,
+    replay_verdict,
+)
 from datasets_api.retention_admission import sweep_copy_claims
 from datasets_api.root_options import UNREADABLE_BODY, canonical_options, sorted_options
 from datasets_api.serve import refs_from_resolved_stat_vars
@@ -651,6 +675,7 @@ from datasets_api.store_errors import (
     StoredFrameUnreadable,
     read_stored_frame,
 )
+from datasets_api.surgery import apply_scope_surgery
 from datasets_api.version_descriptions import mint_title
 from datasets_api.version_store import (
     LiveVersionRecordWriter,
@@ -697,6 +722,9 @@ from origin_catalogue import bound_catalogue
 from origin_catalogue.graph import build_graph_client
 from origin_catalogue.service import get_catalogue_service
 from series_coverage.shared import get_coverage_service
+from spec_registry import LiveSpecReader, recompute_identity
+from spec_registry.errors import IdentityQuarantined
+from spec_registry.reader import SpecReader
 
 if TYPE_CHECKING:
     from assembler.ports import FrameStore, ReleaseRegistry, RevisionStore, VocabularySource
@@ -2385,8 +2413,9 @@ class RecipeSkip(StrEnum):
     # A root whose rewrite needs its version's roles, for the legacy `kind` column or a request
     # data-mcp's former replay widened, that the run cannot rewrite (`RootCause`).
     ROOT_UNRESOLVED = "root_unresolved"
-    # A root states a scope (`recipe_store.states_scope`), which the canonical form holds none
-    # of and this build cannot prove its root's `spec_id` already applies.
+    # A root states a scope the run cannot clear: the registered definition of its
+    # `dataset.spec_id`, with the scope applied, does not hash to that `spec_id`, or no such
+    # definition is registered (`_scope_fixed_point`).
     SCOPE_UNVERIFIED = "scope_unverified"
     # A rolling tree naming no `anchor_roots` whose rolling roots the engine cannot give
     # (`AnchorCause`).
@@ -2411,8 +2440,7 @@ _SETTLES: Mapping[RecipeSkip, str] = {
         "record each unresolved root version's coverage, or rewrite its options by hand"
     ),
     RecipeSkip.SCOPE_UNVERIFIED: (
-        "no flag in this build: clear each unverified root's scope to {} by hand where its"
-        " spec_id names the scoped dataset"
+        "pass --accept SPEC_ID@CONTENT_VERSION, or correct each unverified root's dataset by hand"
     ),
     RecipeSkip.ANCHOR_UNDETERMINED: "correct the tree's rolling predicates by hand",
     RecipeSkip.BASIS_UNDETERMINED: (
@@ -2481,6 +2509,8 @@ class FlagRefusal(StrEnum):
     BASIS_NOT_CANDIDATE = "basis_not_candidate"
     # The pair's row is no `count_unrecorded` row, so the run judges its copies itself.
     SHARED_UNNEEDED = "shared_unneeded"
+    # The run brings the pair's row to the canonical form, so `--accept` leaves no row to mark.
+    ROW_NORMALISED = "row_normalised"
 
 
 type _RootRoles = Callable[[str, str], tuple[str, ...] | None]
@@ -2582,13 +2612,10 @@ def _with_canonical_roots(
     `options`;
     its reading, the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`,
     and its `scope` stay as stored, since only a mint reads a version again and the normal form
-    reads only `spec_id` and `options`; a root stating a scope leaves its row at version 1
-    (`RecipeSkip.SCOPE_UNVERIFIED`). Any other root whose options the route's request cannot
+    reads only `spec_id` and `options`. Any other root whose options the route's request cannot
     say has its columns sorted and listed once and its `groupby.by` sorted, its other members
-    as stored (`root_options.sorted_options`), and its row stays at version 1, since the
-    canonical form holds no root the runner does not read (`FormFault.ROOT_UNREAD`). A root
-    whose version cannot say its roles is rewritten so when its outcome is the same on every
-    role set it may hold (`_reads_roles`).
+    as stored (`root_options.sorted_options`). A root whose version cannot say its roles is
+    rewritten so when its outcome is the same on every role set it may hold (`_reads_roles`).
     A root whose rewrite needs its version's roles when the version cannot say them, or whose
     upgraded options the route's request cannot say, is not rewritten."""
     roots: list[Mapping[str, Any]] = []
@@ -2887,6 +2914,60 @@ def _root_roles(
     return coverage_roles(coverage)
 
 
+type _ScopeVerified = Callable[[str, str], bool]
+"""Whether a root's recorded scope, as its sorted JSON, is a fixed point of the registered
+definition of the root's `dataset.spec_id` (`_scope_fixed_point`), by that `spec_id`."""
+
+
+def _scope_fixed_point(specs: SpecReader, spec_id: str, scope: str) -> bool:
+    """Whether the scope `scope`, a root's recorded `scope` as JSON, leaves the registered
+    definition of `spec_id` as it is: that definition with the scope applied as a mint applies
+    it (`surgery.apply_scope_surgery`) hashes to `spec_id` again. data-mcp records a scoped
+    root's `dataset.spec_id` as the identity the mint served after applying the scope, which
+    such a definition is, so the root's spec names the scoped definition and the runner,
+    which reads the spec alone, reads the rows the scope kept. False when no definition is
+    registered under `spec_id`, it is quarantined, or the scope is no mint scope
+    (`mint_models.Scope`)."""
+    try:
+        parsed = Scope.model_validate_json(scope)
+        stored = specs.read_definition(spec_id)
+        if stored is None:
+            return False
+        scoped = apply_scope_surgery(stored.identity, scope=parsed)
+        return recompute_identity(scoped).spec_id == spec_id
+    except (ValidationError, IdentityError, IdentityQuarantined):
+        return False
+
+
+def _with_cleared_scopes(
+    recipe: Mapping[str, Any], *, scope_verified: _ScopeVerified
+) -> tuple[Mapping[str, Any], tuple[str, ...]]:
+    """`recipe` with the `scope` of each root that states one (`recipe_store.states_scope`)
+    cleared to `{}`, as the analysis runner records a root, where the scope is a fixed point of
+    its spec (`scope_verified`), and the `spec_id@content_version` of each root whose scope is
+    not, left as stored. The normal form reads a root's `spec_id` and `options` alone, so
+    clearing moves no hash."""
+    roots: list[Mapping[str, Any]] = []
+    unverified: list[str] = []
+    for root in recipe["roots"]:
+        if not states_scope(root):
+            roots.append(root)
+            continue
+        dataset = root["dataset"]
+        spec_id = str(dataset["spec_id"])
+        scope = root["scope"]
+        if isinstance(scope, Mapping) and scope_verified(
+            spec_id, json.dumps(scope, sort_keys=True)
+        ):
+            roots.append({**root, "scope": {}})
+        else:
+            unverified.append(f"{spec_id}@{dataset['content_version']}")
+            roots.append(root)
+    if roots == recipe["roots"]:
+        return recipe, tuple(unverified)
+    return {**recipe, "roots": roots}, tuple(unverified)
+
+
 def run_normalise_recipes(
     *,
     datasets: DatasetStore,
@@ -2896,11 +2977,18 @@ def run_normalise_recipes(
     allow_moved_periods: bool = False,
     bases: Sequence[tuple[str, str | None, DeflationBasis]] = (),
     shared: Sequence[tuple[str, bool]] = (),
+    accepts: Sequence[str] = (),
     now: Clock = utc_now,
 ) -> int:
     """Bring every stored recipe at schema version 1 to the canonical form `RECIPE_FORM` names
     (`_normalised_recipe`), with its two hashes recomputed and `schema_version` 2, in one
-    Datasets transaction, and return how many rows it leaves at version 1 (`RecipeSkip`).
+    Datasets transaction, and return how many rows it leaves at version 1 whose verdict is
+    `Settleable` (`replay_verdict.replay_verdict`): rows an operator can still settle. A row it
+    leaves `Frozen`, whose roots the runner does not read or whose owner accepted it, is not
+    counted. `accepts` names, by `spec_id@content_version`, each row the owner accepts as never
+    replaying: the run writes `recipe_store.FROZEN_MARK` on it, holding its first skip reason,
+    when the run leaves it at version 1. An `--accept` naming a row the run would write, or a
+    pair holding no version 1 row, stops the run before it writes and raises `AcceptRefused`.
     `runner_since` is when the analysis route first wrote a recipe: a row recorded before it
     whose roots carry no `stat_var_count` is a data-mcp row from before the count. `bases`
     gives the deflation basis of a pin whose roots cannot give it, by its row's
@@ -2921,10 +3009,10 @@ def run_normalise_recipes(
 
     Each row takes one outcome, so the summary's `normalised`, `superseded`, `unchanged` and
     skip counts add up to its `recipes`, the rows read at version 1. A row's skip line names
-    every reason that applies in `reasons`, what settles it in `settle`, and the detail of its
-    reasons: `holder`, `unresolved_roots`, `unverified_scopes`, `anchor_cause`, `pins` (each
-    undetermined pin with its `pin` name, `roots`, `unread_roots`, `cause` and
-    `candidate_bases`), `faults`, and
+    every reason that applies in `reasons`, what settles it in `settle`, its `verdict` as the
+    run leaves it, and the detail of its reasons: `holder`, `unresolved_roots`,
+    `unverified_scopes`, `anchor_cause`, `pins` (each undetermined pin with
+    its `pin` name, `roots`, `unread_roots`, `cause` and `candidate_bases`), `faults`, and
     `error`, the class of what reading an unreadable recipe raised. `replay_key` is the key the rewrite
     computes, left out when the run computes none.
 
@@ -2955,6 +3043,7 @@ def run_normalise_recipes(
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
     raw_single = cache(partial(_raw_single, snapshots))
+    scope_verified = cache(partial(_scope_fixed_point, LiveSpecReader(store=datasets)))
     given: dict[str, dict[str | None, DeflationBasis]] = {}
     for pair, pin, basis in bases:
         given.setdefault(pair, {})[pin] = basis
@@ -2966,6 +3055,7 @@ def run_normalise_recipes(
             root_bases=root_bases,
             root_roles=root_roles,
             raw_single=raw_single,
+            scope_verified=scope_verified,
             bases=given.get(f"{row['subject_id']}@{row['content_version']}"),
             shared=marks.get(f"{row['subject_id']}@{row['content_version']}"),
         )
@@ -2976,6 +3066,7 @@ def run_normalise_recipes(
         for key, value in (
             ("bases_refused", _bases_refused(bases, plans)),
             ("shared_refused", _shared_refused(shared, plans)),
+            ("accepts_refused", _accepts_refused(accepts, plans)),
         )
         if value
     }
@@ -2987,6 +3078,8 @@ def run_normalise_recipes(
             recipes=len(unswept),
             **refused,
         )
+        if "accepts_refused" in refused:
+            raise AcceptRefused
         return 1
     # A row whose anchor hoist changes the roots its latest period is taken over holds op-spec
     # literals resolved under the former roots. Where the period over the new roots differs,
@@ -3010,7 +3103,7 @@ def run_normalise_recipes(
     run = _Run(run_id=uuid4().hex, run_at=now())
     try:
         with datasets.transaction() as tx:
-            swept = _upgrade_rows(tx, plans, run=run, now=now)
+            swept = _upgrade_rows(tx, plans, accepts=frozenset(accepts), run=run, now=now)
             if dry_run:
                 raise _RolledBack(swept)
     except _RolledBack as rolled:
@@ -3068,6 +3161,7 @@ def run_normalise_recipes(
     skipped = dict.fromkeys(RecipeSkip, 0)
     for skip in swept.skips:
         skipped[skip.reasons[0]] += 1
+    settleable = sum(isinstance(skip.verdict, Settleable) for skip in swept.skips)
     emit(
         "datasets_recipes_normalised",
         severity="WARNING" if swept.skips else "INFO",
@@ -3085,8 +3179,11 @@ def run_normalise_recipes(
         periods_moved=periods_moved,
         periods_moved_skipped=periods_moved_skipped,
         **{reason.value: count for reason, count in skipped.items()},
+        left_settleable=settleable,
+        left_frozen=len(swept.skips) - settleable,
+        accepted=sum(skip.accepted is not None for skip in swept.skips),
     )
-    return len(swept.skips)
+    return settleable
 
 
 _PRESENTATION_FAILURES: tuple[type[Exception], ...] = (
@@ -3181,6 +3278,7 @@ def _planned(
     root_bases: _RootBases,
     root_roles: _RootRoles,
     raw_single: _RawSingle,
+    scope_verified: _ScopeVerified,
     bases: _PinBases | None = None,
     shared: bool | None = None,
 ) -> _Plan:
@@ -3188,7 +3286,9 @@ def _planned(
     version 1 and, where none does, the body the run writes. `shared` is the `--shared` given
     for the row: a `count_unrecorded` row it names has its roots marked so and taken as copies
     of data-mcp mint records. A stored recipe the rewrite cannot read takes `form_unreached`,
-    with the class of what reading it raised, so one malformed row leaves the others to run."""
+    with the class of what reading it raised, so one malformed row leaves the others to run.
+    The body the run writes drops any owner's mark (`recipe_store.FROZEN_MARK`), so acceptance
+    never holds back a row that now settles."""
     stored = cast(Mapping[str, Any], row["recipe"])
     copied = _holds_copied_root(stored)
     uncounted = not copied and cast(datetime, row["recorded_at"]) < runner_since
@@ -3202,6 +3302,7 @@ def _planned(
             root_bases=root_bases,
             root_roles=root_roles,
             raw_single=raw_single,
+            scope_verified=scope_verified,
             bases=bases,
         )
     except UNREADABLE_BODY as exc:
@@ -3228,7 +3329,8 @@ def _planned(
     if found is None:
         reasons.append(RecipeSkip.FORM_UNREACHED)
     elif not reasons:
-        body = {**found.recipe, "schema_version": RECIPE_FORM}
+        kept = {key: value for key, value in found.recipe.items() if key != FROZEN_MARK}
+        body = {**kept, "schema_version": RECIPE_FORM}
         faults = form_faults(body)
         if faults:
             reasons.append(RecipeSkip.FORM_UNREACHED)
@@ -3338,14 +3440,53 @@ def _shared_refused(
     return refused
 
 
+class AcceptRefused(Exception):
+    """`run_normalise_recipes` refused an `--accept` before it wrote, on its
+    `datasets_recipes_normalise_refused` line: the task exits 2."""
+
+
+def _accepts_refused(accepts: Sequence[str], plans: Sequence[_Plan]) -> list[dict[str, str]]:
+    """Each `--accept` the run refuses, with its `FlagRefusal`: one naming a pair more than
+    once, a pair that holds no recipe at schema version 1, and one whose row the run writes at
+    `RECIPE_FORM`, which leaves no row to mark."""
+    by_pair = {plan.pair: plan for plan in plans}
+    repeated = _repeated([(pair, None) for pair in accepts])
+    refused: list[dict[str, str]] = []
+    for pair in accepts:
+        plan = by_pair.get(pair)
+        if pair in repeated:
+            reason = FlagRefusal.PAIR_REPEATED
+        elif plan is None:
+            reason = FlagRefusal.PAIR_NOT_HELD
+        elif plan.upgraded is not None:
+            reason = FlagRefusal.ROW_NORMALISED
+        else:
+            continue
+        refused.append({"pair": pair, "reason": reason.value})
+    return refused
+
+
 @dataclass(frozen=True)
 class _Skip:
-    """A row the run leaves at schema version 1, its reasons in `RecipeSkip` order, and the
-    holder of the key it would take."""
+    """A row the run leaves at schema version 1, its reasons in `RecipeSkip` order, the holder
+    of the key it would take, and `accepted`, the mark the run wrote on it for an `--accept`
+    (`recipe_store.FROZEN_MARK`), else `None`."""
 
     plan: _Plan
     reasons: tuple[RecipeSkip, ...]
     holder: str | None = None
+    accepted: str | None = None
+
+    @property
+    def verdict(self) -> Settleable | Frozen:
+        """The verdict of the row as the run leaves it (`replay_verdict.replay_verdict`), the
+        mark it wrote included. A row left at version 1 is never `Replayable`."""
+        body = self.plan.stored
+        if self.accepted is not None:
+            body = {**body, FROZEN_MARK: self.accepted}
+        verdict = replay_verdict(body)
+        assert not isinstance(verdict, Replayable)
+        return verdict
 
 
 @dataclass(frozen=True)
@@ -3399,16 +3540,27 @@ def _in_passes[T, B](items: Sequence[T], attempt: Callable[[T], B | None]) -> li
         waiting = [item for item, _ in blocked]
 
 
-def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Clock) -> _Swept:
+def _upgrade_rows(
+    tx: Transaction,
+    plans: Sequence[_Plan],
+    *,
+    accepts: frozenset[str],
+    run: _Run,
+    now: Clock,
+) -> _Swept:
     """Write each planned row that holds no skip reason in `tx`, as `run_normalise_recipes`
-    describes, with its pre-image under `run` (`_write_upgrade`), and return what it wrote and
-    left.
+    describes, with its pre-image under `run` (`_write_upgrade`), write the owner's mark on each
+    row `accepts` names that it leaves, and return what it wrote and left.
 
     Raises:
-        _SweptElsewhere: A row it would write is no longer at schema version 1.
+        _SweptElsewhere: A row it would write or mark is no longer at schema version 1.
     """
     order = {plan.pair: index for index, plan in enumerate(plans)}
-    skips = [_Skip(plan, plan.reasons) for plan in plans if plan.upgraded is None]
+    skips = [
+        _accepted(tx, plan) if plan.pair in accepts else _Skip(plan, plan.reasons)
+        for plan in plans
+        if plan.upgraded is None
+    ]
     pending = [plan for plan in plans if plan.upgraded is not None]
     live: dict[str, bool] = {}
     for plan in pending:
@@ -3461,6 +3613,34 @@ def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Cl
     written.sort(key=lambda item: order[item[0].pair])
     skips.sort(key=lambda skip: order[skip.plan.pair])
     return _Swept(written=written, skips=skips)
+
+
+def _accepted(tx: Transaction, plan: _Plan) -> _Skip:
+    """Write the owner's mark (`recipe_store.FROZEN_MARK`) on `plan`'s row, which the run
+    leaves at schema version 1, holding its first skip reason, and return its skip. The mark is
+    written on the row as locked, so the body keeps whatever else it holds.
+
+    Raises:
+        _SweptElsewhere: The row is no longer at schema version 1.
+    """
+    row = tx.fetch_one(
+        "SELECT recipe FROM datasets.frame_recipe "
+        "WHERE subject_id = %s AND content_version = %s FOR UPDATE",
+        (plan.spec_id, plan.content_version),
+    )
+    if row is None or _form_of(row["recipe"]) == RECIPE_FORM:
+        raise _SweptElsewhere(plan.pair)
+    mark = plan.reasons[0].value
+    tx.execute(
+        "UPDATE datasets.frame_recipe SET recipe = %s "
+        "WHERE subject_id = %s AND content_version = %s",
+        (
+            {**cast(Mapping[str, Any], row["recipe"]), FROZEN_MARK: mark},
+            plan.spec_id,
+            plan.content_version,
+        ),
+    )
+    return _Skip(plan, plan.reasons, accepted=mark)
 
 
 def _is_current_twin(held: Mapping[str, Any], upgraded: Mapping[str, Any]) -> bool:
@@ -3576,8 +3756,6 @@ def _emit_skip(skip: _Skip) -> None:
         detail["unresolved_roots"] = [
             {"root": root, "cause": cause.value} for root, cause in found.unresolved
         ]
-    if found is not None and found.unverified:
-        detail["unverified_scopes"] = list(found.unverified)
     if found is not None and found.anchor_cause is not None:
         detail["anchor_cause"] = found.anchor_cause.value
     if undetermined:
@@ -3596,6 +3774,13 @@ def _emit_skip(skip: _Skip) -> None:
         ]
     if plan.faults:
         detail["faults"] = [fault.value for fault in plan.faults]
+    if found is not None and found.unverified:
+        detail["unverified_scopes"] = list(found.unverified)
+    verdict = skip.verdict
+    if isinstance(verdict, Frozen):
+        detail["frozen"] = verdict.reason.value
+        if verdict.reason is FrozenReason.ACCEPTED:
+            detail["accepted"] = verdict.accepted
     emit(
         "datasets_recipe_normalise_skipped",
         severity="WARNING",
@@ -3604,6 +3789,7 @@ def _emit_skip(skip: _Skip) -> None:
         reason=skip.reasons[0].value,
         reasons=[reason.value for reason in skip.reasons],
         settle=_SETTLES[skip.reasons[0]],
+        verdict="settleable" if isinstance(verdict, Settleable) else "frozen",
         **detail,
     )
 
@@ -3811,6 +3997,7 @@ def _normalise_recipes(
     allow_moved_periods: bool = False,
     basis: Sequence[tuple[str, str | None, DeflationBasis]] = (),
     shared: Sequence[tuple[str, bool]] = (),
+    accept: Sequence[str] = (),
 ) -> int:
     datasets = LiveDatasetStore(connections=shared_pool())
     try:
@@ -3829,7 +4016,10 @@ def _normalise_recipes(
                 allow_moved_periods=allow_moved_periods,
                 bases=basis,
                 shared=shared,
+                accepts=accept,
             )
+        except AcceptRefused:
+            return 2
         finally:
             presentation_provider.close_shared_pool()
     finally:
@@ -3869,6 +4059,14 @@ def _shared_flag(value: str) -> tuple[str, bool]:
     if not spec_id or not content_version or mark not in ("true", "false"):
         raise argparse.ArgumentTypeError(f"{value!r} is not SPEC_ID@CONTENT_VERSION=true|false")
     return pair, mark == "true"
+
+
+def _accept_flag(value: str) -> str:
+    """An `--accept SPEC_ID@CONTENT_VERSION` flag."""
+    spec_id, _, content_version = value.partition("@")
+    if not spec_id or not content_version:
+        raise argparse.ArgumentTypeError(f"{value!r} is not SPEC_ID@CONTENT_VERSION")
+    return value
 
 
 def _basis_flag(value: str) -> tuple[str, str | None, DeflationBasis]:
@@ -3926,8 +4124,7 @@ class _Normalised:
     none, `anchoring` what the anchor rewrite makes of its tree, `widened` how many roots
     naming no `kind` it gives the flow enrichment, `shared` how many roots it marks
     `RENDERING_SHARED` true, and `judged` how many roots it writes `RENDERING_SHARED` on.
-    `unverified` is the `spec_id@content_version` of every root stating a scope
-    (`recipe_store.states_scope`)."""
+    `unverified` is every root whose scope the run cannot clear (`_with_cleared_scopes`)."""
 
     recipe: Mapping[str, Any]
     rewritten: bool
@@ -3955,17 +4152,22 @@ def _normalised_recipe(
     root_bases: _RootBases,
     root_roles: _RootRoles,
     raw_single: _RawSingle,
+    scope_verified: _ScopeVerified,
     bases: _PinBases | None = None,
 ) -> _Normalised:
     """`recipe` with each mint-record copy judged (`_with_rendering_marks`), read from its
     options as stored, then each root's request rewritten as the analysis route writes it
-    (`_with_canonical_roots`), its tree given the canonical form (`_with_anchor_roots`), and
+    (`_with_canonical_roots`), each scope that is a fixed point of its root's spec cleared
+    (`_with_cleared_scopes`), its tree given the canonical form (`_with_anchor_roots`), and
     each pin of a constant-price unit without its basis given its roots' basis, or the basis
     `bases` names for it where they cannot (`_basis_pinned`). The pair-wide basis in `bases`
     settles the pins no named basis settles only when it is a candidate of every one."""
     marked, shared, judged = _with_rendering_marks(recipe, raw_single=raw_single)
     rooted, unresolved, widened = _with_canonical_roots(marked, root_roles=root_roles)
-    anchoring = _with_anchor_roots(dict(marked) if rooted is None else rooted)
+    cleared, unverified = _with_cleared_scopes(
+        marked if rooted is None else rooted, scope_verified=scope_verified
+    )
+    anchoring = _with_anchor_roots(dict(cleared))
     rewritten = dict(anchoring.recipe)
     given = dict(bases or {})
     wide = given.pop(None, None)
@@ -4014,11 +4216,7 @@ def _normalised_recipe(
         pins=frozenset(names.values()),
         applied=frozenset(applied),
         wide_used=wide_used,
-        unverified=tuple(
-            f"{root['dataset']['spec_id']}@{root['dataset']['content_version']}"
-            for root in rewritten["roots"]
-            if states_scope(root)
-        ),
+        unverified=unverified,
     )
 
 
@@ -4422,9 +4620,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             "bring each stored recipe at schema version 1 to the canonical form and mark it "
             "version 2, in one transaction: replace the legacy kind token with the kind columns "
             "its roles take, give legacy flow roots data-mcp's former request, sort root "
-            "options, place anchor roots on the top node, name pinned units' deflation basis, "
-            "mark mint-record roots whose rendering may be shared, and retire a recipe a "
-            "version 2 row already holds"
+            "options, clear scopes their roots' specs already apply, place anchor roots on the "
+            "top node, name pinned units' deflation basis, mark mint-record roots whose "
+            "rendering may be shared, and retire a recipe a version 2 row already holds"
         ),
     )
     normalise.add_argument("--dry-run", action="store_true")
@@ -4459,6 +4657,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=(
             "the rendering_shared mark of the roots of a row recorded before --runner-since "
             "whose roots carry no stat_var_count"
+        ),
+    )
+    normalise.add_argument(
+        "--accept",
+        type=_accept_flag,
+        action="append",
+        default=[],
+        metavar="SPEC_ID@CONTENT_VERSION",
+        help=(
+            "mark a row the run leaves at schema version 1 as accepted by its owner, so its "
+            "replay refuses recipe_frozen for good and the run's exit status leaves it out"
         ),
     )
     normalise.add_argument(

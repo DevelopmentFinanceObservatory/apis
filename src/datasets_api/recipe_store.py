@@ -9,8 +9,8 @@ compares them across frames, and a cached answer naming other hashes is a miss.
 A recipe states its form in `schema_version`. 2 (`RECIPE_FORM`) is the canonical form the
 analysis route writes: its anchor roots and roots as `canonical_recipe` places them, its root
 options as the route writes them, no legacy `kind` column, every root one the analysis runner
-reads and none scoped, every mint-record copy judged, and every constant-price unit pin naming
-its deflation basis (`form_faults`). `write_recipe` stores
+reads and none scoped, every mint-record copy judged, every constant-price unit pin naming its
+deflation basis, and no owner's mark (`form_faults`). `write_recipe` stores
 a body stating 2 only when it is in that form and gives the hashes it is written under, and
 refuses any other with `RecipeFormRefused`. A body stating 1 is stored in the form its writer
 sent. `maintenance normalise-recipes` brings each version 1 row to the canonical form and
@@ -404,11 +404,12 @@ RECIPE_FORM = RECIPE_SCHEMA_VERSION
 as `canonical_recipe` places them, each root's options as `root_options.stated_options` writes
 them, naming no `LEGACY_KIND_COLUMN` and stating a rendering the analysis runner reads
 (`root_options.record_rendering`), no root stating a scope, each mint-record copy judged
-(`RENDERING_SHARED`), and no unit pin at constant prices without its deflation basis. The
-analysis route writes every recipe so, `write_recipe` refuses a recipe stating it in any other
-form, and `maintenance normalise-recipes` writes it on each row it brings to that form. A row
-stating 1 is in the form its writer sent, which the store takes as given. The hashes read a
-recipe's `tree`, `roots` and `execution_identity` alone, so the version moves neither.
+(`RENDERING_SHARED`), no unit pin at constant prices without its deflation basis, and no
+`FROZEN_MARK`. The analysis route writes every recipe so, `write_recipe` refuses a recipe
+stating it in any other form, and `maintenance normalise-recipes` writes it on each row it
+brings to that form. A row stating 1 is in the form its writer sent, which the store takes as
+given. The hashes read a recipe's `tree`, `roots` and `execution_identity` alone, so the
+version moves neither.
 
 The faults `form_faults` finds are fixed for this form number: every row stored at it passes
 the test, so a build may add a `FormFault` here only for a body no row stored at this form can
@@ -428,6 +429,12 @@ RENDERING_SHARED = "rendering_shared"
 judges: true when the root's recorded options may be another request's, false otherwise. It
 describes the root's reading, so the normal form, which reads a root's `spec_id` and `options`
 alone, leaves it out."""
+
+FROZEN_MARK = "frozen"
+"""The top-level member `maintenance normalise-recipes --accept` writes on a version 1 row the
+owner accepts as never replaying, holding the reason the run left it (`maintenance.RecipeSkip`).
+The hashes read no top-level member but `tree`, `roots` and `execution_identity`, so the mark
+moves neither, and the run that next brings the row to `RECIPE_FORM` drops it."""
 
 PIN_SLOTS: Mapping[str, str | None] = {
     "unit": None,
@@ -462,6 +469,8 @@ class FormFault(StrEnum):
     UNJUDGED_COPY = "mint_copy_unjudged"
     # A unit pin (`PIN_SLOTS`) has a constant-price side naming no deflation basis.
     PIN_WITHOUT_BASIS = "pin_without_basis"
+    # The body holds `FROZEN_MARK`, which only a version 1 row carries.
+    FROZEN_MARKED = "frozen_marked"
     # The recipe's own hashes (`recipe_hashes`) are not the ones it is written under.
     HASHES = "hashes_not_reproduced"
 
@@ -482,6 +491,8 @@ def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
             found.add(FormFault.TREE)
     except UNREADABLE_BODY:
         found.add(FormFault.TREE)
+    if FROZEN_MARK in body:
+        found.add(FormFault.FROZEN_MARKED)
     roots = body.get("roots")
     if not isinstance(roots, list):
         found.add(FormFault.TREE)

@@ -21,12 +21,16 @@ from dataset_store.errors import PoolTimeoutError
 from datasets_api import maintenance, recipe_store
 from datasets_api.analysis import (
     AnalysisRequest,
+    RecipeNotMigrated,
+    compute_analysis,
     prepare_analysis,
     run_analysis,
     stored_answer,
 )
 from datasets_api.analysis_roots import frame_ref_under
 from datasets_api.maintenance import main, run_normalise_recipes
+from datasets_api.mint_models import Scope
+from datasets_api.surgery import apply_scope_surgery
 from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
 from dfo_analysis_engine.recipe import (
     derived_nodes,
@@ -36,6 +40,7 @@ from dfo_analysis_engine.recipe import (
     root_identity,
 )
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from spec_registry import recompute_identity
 from tests.presentation_store.conftest import FakePresentationStore
 
 from ._analysis_doubles import (
@@ -198,13 +203,6 @@ def _upgraded(recipe: dict[str, Any]) -> dict[str, Any]:
     body = {key: value for key, value in recipe.items() if key not in _HASHES}
     normal, key = _hashes(body)
     return {**body, "schema_version": 2, "normal_form_hash": normal, "replay_key": key}
-
-
-def _framed(recipe: dict[str, Any]) -> dict[str, Any]:
-    """`recipe` with each root's options stating the frame-layout file, as the route's request
-    for options stating the rendering alone states it."""
-    roots = [{**root, "options": {**_FRAME_LAYOUT, **root["options"]}} for root in recipe["roots"]]
-    return {**recipe, "roots": roots}
 
 
 @pytest.mark.parametrize(
@@ -495,7 +493,7 @@ def _pinned(
         "roots": [
             {
                 "dataset": {"spec_id": spec_id, "content_version": _CV},
-                "options": options or {"columns": ["observationAbout_type"]},
+                "options": options or {**_FRAME_LAYOUT, "columns": ["observationAbout_type"]},
             }
             for spec_id in roots
         ],
@@ -587,7 +585,7 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
     (row,) = _stored(stores)
     parameters = row["recipe"]["tree"]["op_spec"]["parameters"]
     assert {name: parameters[name] for name in migrated} == migrated
-    expected = _upgraded(_framed({**old, "tree": row["recipe"]["tree"]}))
+    expected = _upgraded({**old, "tree": row["recipe"]["tree"]})
     assert row["recipe"] == expected
     assert (row["normal_form_hash"], row["replay_key"]) == (
         expected["normal_form_hash"],
@@ -714,7 +712,7 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
     (row,) = _stored(stores)
     pin = row["recipe"]["tree"]["op_spec"]["parameters"]["unit"]
     assert pin == _with(_CONSTANT, candidates[-1])
-    assert row["recipe"] == _upgraded(_framed({**old, "tree": row["recipe"]["tree"]}))
+    assert row["recipe"] == _upgraded({**old, "tree": row["recipe"]["tree"]})
 
 
 _PAIR = "ops_pinned@ocv_pinned"
@@ -990,6 +988,7 @@ def _run(
     runner_since: datetime = _RUNNER_SINCE,
     bases: dict[str, Any] | Sequence[tuple[Any, ...]] = (),
     shared: Sequence[tuple[str, bool]] = (),
+    accepts: Sequence[str] = (),
 ) -> int:
     return run_normalise_recipes(
         datasets=stores.store,
@@ -1004,6 +1003,7 @@ def _run(
             for pair, basis in [(flag[0], flag[-1])]
         ],
         shared=shared,
+        accepts=accepts,
     )
 
 
@@ -1138,7 +1138,7 @@ def test_a_roots_request_is_rewritten_and_its_reading_kept(
     widened: int,
 ):
     """Each root's options become the analysis route's request for them, and every other
-    member, its reading and scope, stays field for field, though its version holds no file."""
+    member, its reading, stays field for field, though its version holds no file."""
     stores = Stores()
     old = _kind_recipe(stores, roots)
     expected_roots = [
@@ -1322,7 +1322,11 @@ def test_a_kind_root_it_cannot_rewrite_is_reported_and_left_as_it_is(
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
     assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"] == 1
-    assert (skipped, summary["root_unresolved"], summary["kind_roots"]) == (1, 1, 0)
+    # A root the runner does not read, as a CSV request, freezes the row, which leaves the
+    # exit status alone; every other row is one an operator may still settle.
+    unread = any(root_cause == "rendering_unparsed" for _, root_cause in unresolved)
+    assert (skipped, summary["root_unresolved"], summary["kind_roots"]) == (int(not unread), 1, 0)
+    assert skip["verdict"] == ("frozen" if unread else "settleable")
     reasons = ["root_unresolved", *(["basis_undetermined"] if cause else [])]
     assert {key: skip.get(key) for key in ("reason", "reasons", "unresolved_roots")} == {
         "reason": "root_unresolved",
@@ -1377,100 +1381,42 @@ def test_twins_that_normalise_to_one_replay_key_keep_the_first_and_retire_the_se
     )
 
 
-def test_options_naming_no_frame_layout_file_take_the_routes_request(
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize(
+    "options",
+    [
+        # No frame-layout members.
+        {"columns": ["b", "a", "a"], "groupby": {"by": ["time_period", "origin"], "op": "sum"}},
+        # A member outside the route's request.
+        {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["b", "a", "a"]},
+    ],
+    ids=["no-frame-layout", "outside-member"],
+)
+def test_options_the_routes_request_cannot_say_leave_the_row_frozen_at_version_1(
+    capsys: pytest.CaptureFixture[str], options: dict[str, Any]
 ):
-    """A root naming no `kind` whose options state no frame-layout member, which the runner
-    reads as the bare frame-layout Parquet (`root_options.record_rendering`), takes the route's
-    request for them: the frame-layout file stated, its columns sorted and listed once and
-    `groupby.by` sorted (`root_options.canonical_options`)."""
-    options = {
-        "columns": ["b", "a", "a"],
-        "groupby": {"by": ["time_period", "origin"], "op": "sum"},
-    }
-    stores = Stores()
-    root = {**_legacy_root(_PLACE, []), "options": options}
-    old = _kind_recipe(stores, [root])
-    expected = {
-        **_FRAME_LAYOUT,
-        **options,
-        "columns": ["a", "b"],
-        "groupby": {"by": ["origin", "time_period"], "op": "sum"},
-    }
-
-    assert _run(stores) == 0
-    assert _kind_summary(capsys)["normalised"] == 1
-    (row,) = _stored(stores)
-    assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": expected}]})
-
-
-def test_a_root_stored_with_null_options_takes_the_routes_bare_request(
-    capsys: pytest.CaptureFixture[str],
-):
-    """Options stored as `null` read as `{}`, as the runner reads them
-    (`root_options.record_rendering`), so the root takes the route's bare request: the
-    frame-layout file and no columns."""
-    stores = Stores()
-    root = {**_legacy_root(_PLACE, []), "options": None}
-    old = _kind_recipe(stores, [root])
-
-    assert _run(stores) == 0
-    assert _kind_summary(capsys)["normalised"] == 1
-    (row,) = _stored(stores)
-    assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": dict(_FRAME_LAYOUT)}]})
-
-
-def test_options_outside_the_routes_request_leave_the_row_at_version_1(
-    capsys: pytest.CaptureFixture[str],
-):
-    """A root whose options name a member outside the route's request states a rendering the
-    runner does not read (`root_options.record_rendering`), so the rewrite reaches no canonical
-    form (`root_not_read`) and the row stays as stored."""
-    options = {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["b", "a", "a"]}
+    """A root whose options the route's request cannot say, naming no frame-layout file or a
+    member outside the route's request, states a rendering the runner does not read
+    (`root_options.record_rendering`), so the rewrite reaches no canonical form and the row
+    stays as stored, frozen (`root_not_read`), which leaves the exit status alone."""
     stores = Stores()
     root = {**_legacy_root(_PLACE, []), "options": options}
     old = _kind_recipe(stores, [root])
     before = _stored(stores)
 
-    assert _run(stores) == 1
+    assert _run(stores) == 0
 
-    (skip,) = [
-        line for line in _lines(capsys) if line["event"] == "datasets_recipe_normalise_skipped"
-    ]
-    assert {key: skip[key] for key in ("reason", "faults")} == {
+    lines = _lines(capsys)
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert {key: skip[key] for key in ("reason", "faults", "verdict", "frozen")} == {
         "reason": "form_unreached",
         "faults": ["root_not_read"],
+        "verdict": "frozen",
+        "frozen": "root_not_read",
     }
+    assert (summary["left_frozen"], summary["left_settleable"]) == (1, 0)
     assert _stored(stores) == before
     assert old in [row["recipe"] for row in before]
-
-
-def test_a_root_stating_a_scope_leaves_the_row_scope_unverified(
-    capsys: pytest.CaptureFixture[str],
-):
-    """The runner reads a root by its dataset alone, so a root stating a scope would read every
-    member its dataset holds unless its `spec_id` already names the scoped identity. A row
-    holding one stays at version 1, whole, as `scope_unverified`, naming the root, whose scope
-    the run cannot show its spec applies."""
-    stores = Stores()
-    root = {
-        **_legacy_root(_PLACE, []),
-        "options": dict(_FRAME_LAYOUT),
-        "scope": {"entities": {"observationAbout": ["country/KEN"]}},
-    }
-    _kind_recipe(stores, [root])
-    before = _stored(stores)
-
-    assert _run(stores) == 1
-
-    (skip,) = [
-        line for line in _lines(capsys) if line["event"] == "datasets_recipe_normalise_skipped"
-    ]
-    assert {key: skip[key] for key in ("reason", "unverified_scopes")} == {
-        "reason": "scope_unverified",
-        "unverified_scopes": [f"{_PLACE}@{_CV}"],
-    }
-    assert _stored(stores) == before
 
 
 @pytest.mark.parametrize(
@@ -2074,7 +2020,7 @@ def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
 
 @pytest.mark.parametrize("dry_run", [True, False])
 @pytest.mark.parametrize(
-    ("malformed", "error"),
+    ("malformed", "error", "verdict"),
     [
         (
             lambda recipe: {
@@ -2082,10 +2028,12 @@ def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
                 "tree": {**recipe["tree"], "inputs": {"frame_ref": _root(5)}},
             },
             "IndexError",
+            "frozen",
         ),
         (
             lambda recipe: {**recipe, "roots": [{**recipe["roots"][0], "dataset": None}]},
             "TypeError",
+            "frozen",
         ),
         (
             lambda recipe: {
@@ -2093,15 +2041,18 @@ def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
                 "tree": _op("aggregate", {"frame_ref": _root(0)}, unit={"currency": 7}),
             },
             "FrameError",
+            "settleable",
         ),
     ],
     ids=["root-index-out-of-range", "root-dataset-null", "pin-unparsed"],
 )
 def test_a_row_the_rewrite_cannot_read_is_listed_and_the_others_run(
-    capsys: pytest.CaptureFixture[str], dry_run: bool, malformed: Any, error: str
+    capsys: pytest.CaptureFixture[str], dry_run: bool, malformed: Any, error: str, verdict: str
 ):
     """One malformed row takes `form_unreached`, naming the class of what reading it raised,
-    and stays as stored, while the run writes every other row."""
+    and stays as stored, while the run writes every other row. A body the runner cannot walk
+    is frozen (`body_unreadable`), which leaves the exit status alone; a pin the engine
+    refuses leaves a body the runner walks, which an operator may still settle."""
     stores = Stores()
     good = _kind_recipe(
         stores,
@@ -2115,13 +2066,17 @@ def test_a_row_the_rewrite_cannot_read_is_listed_and_the_others_run(
             (bad, "ops_pinned"),
         )
 
-    assert _run(stores, dry_run=dry_run) == 1
+    assert _run(stores, dry_run=dry_run) == int(verdict == "settleable")
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     assert skip["spec_id"] == "ops_pinned"
-    assert (skip["reasons"][-1], skip["error"]) == ("form_unreached", error)
+    assert (skip["reasons"][-1], skip["error"], skip["verdict"]) == (
+        "form_unreached",
+        error,
+        verdict,
+    )
     assert (summary["recipes"], summary["normalised"]) == (2, 1)
     rows = {row["subject_id"]: row for row in _stored(stores)}
     assert rows["ops_pinned"]["recipe"] == bad
@@ -2482,6 +2437,8 @@ def test_every_recipe_the_route_writes_is_at_version_2_and_a_fixed_point_of_the_
             root_bases=functools.partial(maintenance._root_bases, snapshots),
             root_roles=functools.partial(maintenance._root_roles, snapshots),
             raw_single=functools.partial(maintenance._raw_single, snapshots),
+            # The route records every root with the empty scope, which no fixed point decides.
+            scope_verified=lambda *_: pytest.fail("a root the route records states no scope"),
         )
         assert (found.rewritten, found.recipe) == (False, row["recipe"]), write
         tree = row["recipe"]["tree"]
@@ -2807,9 +2764,14 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
 
     frame = {"spec_id": pair[0], "content_version": pair[1]}
     # The engine takes the period by path from its deploy, so an exact read refuses before the
-    # task runs as after.
-    with pytest.raises(AnalysisRefused) as unhoisted:
+    # task runs as after. Before it the row states version 1, which a run that stores its
+    # answer does not expand, so the read before is one that stores nothing.
+    with pytest.raises(RecipeNotMigrated):
         run({"tree": frame, "latest": False})
+    with pytest.raises(AnalysisRefused) as unhoisted:
+        compute_analysis(
+            AnalysisRequest.model_validate({"tree": frame, "latest": False}), source=moving
+        )
     assert unhoisted.value.refusal.fix["detail"] == "literal_differs"
     assert _stored(stores) == before
 
@@ -3090,7 +3052,7 @@ def test_an_anchor_root_the_rule_does_not_read_is_never_resolved():
         "schema_version": 1,
         "frame": population,
         "dataset": population,
-        "options": {},
+        "options": dict(_FRAME_LAYOUT),
         "scope": {},
     }
     recipe["roots"] = [*recipe["roots"], shadowed]
@@ -3316,17 +3278,10 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
             "root_not_read",
         ),
         (
-            lambda body: {
-                **body,
-                "roots": [
-                    {
-                        **body["roots"][0],
-                        "scope": {"entities": {"observationAbout": ["country/KEN"]}},
-                    }
-                ],
-            },
+            lambda body: {**body, "roots": [{**body["roots"][0], "scope": _SCOPE}]},
             "root_scoped",
         ),
+        (lambda body: {**body, "frozen": "unreproducible"}, "frozen_marked"),
     ],
     ids=[
         "kind",
@@ -3335,6 +3290,7 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
         "unreached-root",
         "unread-option",
         "scoped",
+        "frozen-mark",
     ],
 )
 def test_the_form_test_names_each_way_a_recipe_falls_short(change: Any, fault: str):
@@ -3343,6 +3299,34 @@ def test_the_form_test_names_each_way_a_recipe_falls_short(change: Any, fault: s
     assert recipe_store.form_faults(routed["recipe"]) == []
 
     assert [str(found) for found in recipe_store.form_faults(change(routed["recipe"]))] == [fault]
+
+
+@pytest.mark.parametrize(
+    ("change", "fault"),
+    [
+        (lambda body: {**body, "frozen": "unreproducible"}, "frozen_marked"),
+        (lambda body: {**body, "roots": [{**body["roots"][0], "scope": _SCOPE}]}, "root_scoped"),
+    ],
+    ids=["frozen-mark", "scoped"],
+)
+def test_the_store_refuses_a_version_2_body_holding_a_mark_or_a_scope(change: Any, fault: str):
+    """Only a version 1 row carries the owner's mark, and a version 2 root states no scope, so
+    `write_recipe` refuses a body stating version 2 with either, under the hashes it gives."""
+    stores = Stores()
+    routed = _analysed(stores)
+    body = change(routed["recipe"])
+    record = recipe_store.RecipeRecord(
+        spec_id=routed["subject_id"],
+        content_version=routed["content_version"],
+        normal_form_hash=routed["normal_form_hash"],
+        replay_key=routed["replay_key"],
+        body=body,
+    )
+
+    assert recipe_store.recipe_hashes(body) == recipe_store.recipe_hashes(routed["recipe"])
+    with pytest.raises(recipe_store.RecipeFormRefused) as refused:
+        stores.recipe_store.write_recipe(record)
+    assert [str(found) for found in refused.value.faults] == [fault]
 
 
 def test_a_rewrite_that_misses_the_canonical_form_is_listed_with_its_faults(
@@ -3612,3 +3596,272 @@ def test_a_shared_mark_for_a_row_the_rewrite_cannot_read_refuses_the_run(
         {"pair": _PAIR, "shared": True, "reason": "recipe_unreadable"}
     ]
     assert _stored(stores) == before
+
+
+def _two_bases(stores: Stores) -> dict[str, Any]:
+    """Store, under `ops_pinned`, a sum pinning a constant-price unit over roots that deflated
+    on two bases, a row the run leaves as `basis_undetermined`, and return it."""
+    inputs = {"frame_ref": _root(0), "right_frame_ref": _root(1)}
+    return _pinned(
+        stores,
+        _op("aggregate", {"frame_ref": _op("compare", inputs)}, unit=_CONSTANT),
+        [_DAC, _IDS],
+    )
+
+
+_ACCEPTED = "ops_pinned@ocv_pinned"
+
+
+def test_an_accepted_row_is_marked_frozen_and_keeps_its_hashes_and_version(
+    capsys: pytest.CaptureFixture[str],
+):
+    """`--accept` writes the owner's mark, the row's first skip reason, on a row the run leaves
+    at version 1. The hashes read no such member and the version stays, so the row's columns
+    stand, and the row then reads as frozen: its line says so and the run exits 0. A later
+    run leaves the mark as it is."""
+    stores = Stores()
+    old = _two_bases(stores)
+
+    assert _run(stores) == 1
+    capsys.readouterr()
+
+    assert _run(stores, accepts=[_ACCEPTED]) == 0
+    (skip,) = [
+        line for line in _lines(capsys) if line["event"] == "datasets_recipe_normalise_skipped"
+    ]
+    (row,) = _stored(stores)
+    assert row["recipe"] == {**old, "frozen": "basis_undetermined"}
+    assert (row["normal_form_hash"], row["replay_key"]) == (
+        old["normal_form_hash"],
+        old["replay_key"],
+    )
+    assert recipe_store.recipe_hashes(row["recipe"]) == recipe_store.recipe_hashes(old)
+    assert {key: skip[key] for key in ("reason", "verdict", "frozen", "accepted")} == {
+        "reason": "basis_undetermined",
+        "verdict": "frozen",
+        "frozen": "accepted",
+        "accepted": "basis_undetermined",
+    }
+
+    assert _run(stores) == 0
+    capsys.readouterr()
+    assert _stored(stores) == [row]
+
+
+def test_a_later_run_that_settles_an_accepted_row_writes_it_without_the_mark(
+    capsys: pytest.CaptureFixture[str],
+):
+    """Acceptance never holds a row back: a run that brings a marked row to the canonical
+    form, here once `--basis` settles its pin, writes version 2 without the mark."""
+    stores = Stores()
+    old = _two_bases(stores)
+    _run(stores, accepts=[_ACCEPTED])
+    capsys.readouterr()
+
+    assert _run(stores, bases=[(_ACCEPTED, "unit", "recipient")]) == 0
+
+    assert _summary(capsys)["normalised"] == 1
+    (row,) = _stored(stores)
+    assert "frozen" not in row["recipe"]
+    assert row["recipe"] == _upgraded({**old, "tree": row["recipe"]["tree"]})
+
+
+@pytest.mark.parametrize(
+    ("accepts", "reasons"),
+    [
+        # A row the run writes at version 2 leaves nothing to mark.
+        (["ops_routed@ocv_routed"], ["row_normalised"]),
+        # A pair holding a version 2 row.
+        (["current"], ["pair_not_held"]),
+        ([_ACCEPTED, _ACCEPTED], ["pair_repeated", "pair_repeated"]),
+    ],
+    ids=["row-normalised", "version-2-row", "repeated"],
+)
+def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    accepts: list[str],
+    reasons: list[str],
+):
+    stores = Stores()
+    _two_bases(stores)
+    _kind_recipe(
+        stores,
+        [_legacy_root(_PLACE, ["kind", "observationAbout_type"])],
+        pair=("ops_routed", "ocv_routed"),
+    )
+    current = _kind_recipe(
+        stores, [_legacy_root(_FLOW, sorted(_COLUMNS))], pair=("ops_current", "ocv_current")
+    )
+    _store_recipe(stores, "ops_current", "ocv_current", {**current, "schema_version": 2})
+    named = ["ops_current@ocv_current" if pair == "current" else pair for pair in accepts]
+    before = _stored(stores)
+
+    with pytest.raises(maintenance.AcceptRefused):
+        _run(stores, accepts=named)
+
+    (refused,) = _lines(capsys)
+    assert refused["event"] == "datasets_recipes_normalise_refused"
+    assert [entry["reason"] for entry in refused["accepts_refused"]] == reasons
+    assert _stored(stores) == before
+
+    def refuse(**_: Any) -> int:
+        raise maintenance.AcceptRefused
+
+    monkeypatch.setattr("datasets_api.maintenance.run_normalise_recipes", refuse)
+    monkeypatch.setattr("datasets_api.maintenance.shared_pool", lambda: None)
+    monkeypatch.setattr("datasets_api.maintenance.close_shared_pool", lambda: None)
+    monkeypatch.setattr("presentation_store.provider.shared_pool", lambda: None)
+    monkeypatch.setattr("presentation_store.provider.close_shared_pool", lambda: None)
+    argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}"]
+    assert main([*argv, f"--accept={named[0]}"]) == 2
+
+
+def _scoped_identity() -> tuple[dict[str, Any], dict[str, Any]]:
+    """A dataset identity and the identity a mint of it under `_SCOPE` serves."""
+    base = {
+        "identity_version": "spec1",
+        "shape": {
+            "kind": "statvar_schema",
+            "population_type": "Person",
+            "measured_property": "count",
+        },
+        "slots": [],
+        "entities": {},
+        "requested_window": {"kind": "all"},
+    }
+    served = apply_scope_surgery(base, scope=Scope.model_validate(_SCOPE))
+    return base, served
+
+
+_SCOPE = {"entities": {"observationAbout": ["country/KEN"]}}
+
+
+def _scoped_row(stores: Stores, *, registered: dict[str, Any], spec_id: str) -> dict[str, Any]:
+    """Register `registered` and store, under `ops_pinned`, a sum over one root of `spec_id`
+    the runner recorded under `_SCOPE`, and return the recipe."""
+    recomputed = recompute_identity(registered)
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) VALUES (%s, %s, %s, %s)",
+            (recomputed.spec_id, "spec1", recomputed.identity_bytes, recomputed.identity_digest),
+        )
+        tx.execute(
+            "INSERT INTO datasets.spec_definition (spec_id, schema_version, definition) "
+            "VALUES (%s, %s, %s)",
+            (recomputed.spec_id, 1, json.dumps({"identity": recomputed.identity})),
+        )
+    root = {
+        "schema_version": 1,
+        "frame": {"spec_id": spec_id, "content_version": _CV},
+        "dataset": {"spec_id": spec_id, "content_version": _CV},
+        "options": dict(_FRAME_LAYOUT),
+        "scope": _SCOPE,
+    }
+    recipe = {
+        "schema_version": 1,
+        "tree": _op("aggregate", {"frame_ref": _root(0)}),
+        "roots": [root],
+        "execution_identity": "engine-1",
+    }
+    normal, key = _hashes(recipe)
+    recipe = {**recipe, "normal_form_hash": normal, "replay_key": key}
+    _store_recipe(stores, "ops_pinned", "ocv_pinned", recipe)
+    return recipe
+
+
+def test_a_scope_that_is_a_fixed_point_of_its_roots_spec_is_cleared_and_no_hash_moves(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A root whose `spec_id` names the identity a mint served under its scope, the registered
+    definition that scope leaves as it is, reads the rows the scope kept by its spec alone, so
+    the run clears the scope and writes version 2 under the stored hashes."""
+    stores = Stores()
+    _, served = _scoped_identity()
+    old = _scoped_row(stores, registered=served, spec_id=recompute_identity(served).spec_id)
+
+    assert _run(stores) == 0
+
+    assert _summary(capsys)["normalised"] == 1
+    (row,) = _stored(stores)
+    assert row["recipe"]["roots"][0]["scope"] == {}
+    assert row["recipe"]["schema_version"] == 2
+    assert (row["normal_form_hash"], row["replay_key"]) == (
+        old["normal_form_hash"],
+        old["replay_key"],
+    )
+
+
+@pytest.mark.parametrize("registered", [True, False], ids=["base-registered", "unregistered"])
+def test_a_scope_its_roots_spec_does_not_prove_leaves_the_row_scope_unverified(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, registered: bool
+):
+    """A root whose `spec_id` is the definition the scope narrows, not the one the mint
+    served, would read every member, so the run leaves its row at version 1 as
+    `scope_unverified`, an operator's to settle, which a bare replay refuses as retryable
+    `recipe_not_migrated` (`_verdict_cases`). So does a root whose spec is not registered."""
+    stores = Stores()
+    base, _ = _scoped_identity()
+    spec_id = recompute_identity(base).spec_id
+    if registered:
+        _scoped_row(stores, registered=base, spec_id=spec_id)
+    else:
+        _scoped_row(stores, registered=_scoped_identity()[1], spec_id=spec_id)
+    before = _stored(stores)
+
+    assert _run(stores) == 1
+
+    (skip,) = [
+        line for line in _lines(capsys) if line["event"] == "datasets_recipe_normalise_skipped"
+    ]
+    assert {key: skip[key] for key in ("reason", "unverified_scopes", "verdict")} == {
+        "reason": "scope_unverified",
+        "unverified_scopes": [f"{spec_id}@{_CV}"],
+        "verdict": "settleable",
+    }
+    assert _stored(stores) == before
+
+
+def test_a_root_stating_a_scope_leaves_the_row_scope_unverified(
+    capsys: pytest.CaptureFixture[str],
+):
+    """The runner reads a root by its dataset alone, so a root stating a scope would read every
+    member its dataset holds unless its `spec_id` already names the scoped identity. A row
+    holding one stays at version 1, whole, as `scope_unverified`, naming the root, whose scope
+    the run cannot show its spec applies."""
+    stores = Stores()
+    root = {
+        **_legacy_root(_PLACE, []),
+        "options": dict(_FRAME_LAYOUT),
+        "scope": {"entities": {"observationAbout": ["country/KEN"]}},
+    }
+    _kind_recipe(stores, [root])
+    before = _stored(stores)
+
+    assert _run(stores) == 1
+
+    (skip,) = [
+        line for line in _lines(capsys) if line["event"] == "datasets_recipe_normalise_skipped"
+    ]
+    assert {key: skip[key] for key in ("reason", "unverified_scopes")} == {
+        "reason": "scope_unverified",
+        "unverified_scopes": [f"{_PLACE}@{_CV}"],
+    }
+    assert _stored(stores) == before
+
+
+def test_a_root_stored_with_null_options_takes_the_routes_bare_request(
+    capsys: pytest.CaptureFixture[str],
+):
+    """Options stored as `null` read as `{}`, as the runner reads them
+    (`root_options.record_rendering`), so the root takes the route's bare request: the
+    frame-layout file and no columns."""
+    stores = Stores()
+    root = {**_legacy_root(_PLACE, []), "options": None}
+    old = _kind_recipe(stores, [root])
+
+    assert _run(stores) == 0
+    assert _kind_summary(capsys)["normalised"] == 1
+    (row,) = _stored(stores)
+    assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": dict(_FRAME_LAYOUT)}]})

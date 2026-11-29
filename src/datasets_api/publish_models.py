@@ -485,16 +485,27 @@ class Recipe(BaseModel):
             "raised them; empty when it raised none"
         ),
     )
+    # `recipe_store.FROZEN_MARK`.
+    frozen: str | None = Field(
+        default=None,
+        max_length=200,
+        description=(
+            "on a schema version 1 recipe its owner accepted as never computed again, the "
+            "reason the migration left it at that version; the analysis route then refuses to "
+            "compute it again with recipe_frozen. Left out on every other recipe"
+        ),
+    )
 
     def stored_body(self) -> dict[str, Any]:
-        """The recipe as the store keeps it: its JSON, without `left_out` when it has none and
-        without `warnings` when it has none, so a recipe a client publishes is stored as
-        posted."""
+        """The recipe as the store keeps it: its JSON, without `left_out` when it has none,
+        without `warnings` when it has none, and without `frozen` when it holds no mark, so a
+        recipe a client publishes is stored as posted."""
         exclude = {
             name
             for name, empty in (
                 ("left_out", self.left_out is None),
                 ("warnings", not self.warnings),
+                ("frozen", self.frozen is None),
             )
             if empty
         }
@@ -517,7 +528,8 @@ class PostedRecipe(Recipe):
     /api/datasets/frames/{spec_id}/{content_version}/recipe`). Its `warnings` are the output of
     the run that computes the frame, and the seams that take a posted recipe hold the frame,
     not that run, so they cannot derive them: a posted recipe states none, and one that states
-    any is refused at `warnings`."""
+    any is refused at `warnings`. Only `maintenance normalise-recipes --accept` writes `frozen`,
+    so a posted recipe stating it is refused there."""
 
     warnings: list[WarningModel] = Field(
         default_factory=list,
@@ -526,6 +538,10 @@ class PostedRecipe(Recipe):
             "empty: the Datasets warnings of a frame are derived by the run that computes it, "
             "and a posted recipe that states any is refused"
         ),
+    )
+    frozen: None = Field(
+        default=None,
+        description="null: only the migration writes the mark, so a posted recipe states none",
     )
 
 

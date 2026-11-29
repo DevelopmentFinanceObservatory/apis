@@ -23,7 +23,6 @@ from datasets_api.analysis import (
     RootNotStored,
     SpecRoot,
     StoredHead,
-    recorded_dataset_root,
 )
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.root_options import RootRendering, mint_options
@@ -214,9 +213,6 @@ class FakeRootSource:
             return None
         record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
         return None if record is None else record.body
-
-    def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
-        return recorded_dataset_root(record)
 
 
 class Stores:
