@@ -154,6 +154,15 @@
   },
   {
     "has_description": false,
+    "method": "POST",
+    "name": "post_replay_lookup",
+    "operation_id": "datasets_post_replay_lookup",
+    "path": "/api/datasets/recipes/replays/lookup",
+    "summary": "Post Replay Lookup",
+    "surface": "datasets"
+  },
+  {
+    "has_description": false,
     "method": "GET",
     "name": "get_replay",
     "operation_id": "datasets_get_replay",
