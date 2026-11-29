@@ -589,6 +589,35 @@ def frame_from_frame_layout(data: bytes) -> Frame:
     return build_frame_from_arrow(table, role_keys=role_keys)
 
 
+def root_record(
+    *, spec_id: str, content_version: str, options: Mapping[str, Any], stamp: str | None
+) -> dict[str, Any]:
+    """The record a stored recipe keeps of the root read at `{spec_id, content_version}` with
+    `options`: its frame named by `frame_ref_for` under the enrichment stamp `stamp` of the
+    file it reads, the dataset version, the options, an empty scope, and `stamp` when the
+    columns ask for kinds (`requests_kinds`). `maintenance.run_normalise_recipes` rebuilds a
+    stored root through it."""
+    columns = tuple(options.get("columns") or ())
+    frame = frame_ref_for(
+        spec_id=spec_id,
+        content_version=content_version,
+        columns=columns,
+        groupby=options.get("groupby"),
+        without_party_totals=options.get("without_party_totals") is True,
+        enrichment_stamp=stamp,
+    )
+    record: dict[str, Any] = {
+        "schema_version": 1,
+        "frame": frame.model_dump(),
+        "dataset": FrameRef(spec_id=spec_id, content_version=content_version).model_dump(),
+        "options": dict(options),
+        "scope": {},
+    }
+    if stamp is not None and requests_kinds(columns):
+        record["enrichment_stamp"] = stamp
+    return record
+
+
 def _root(
     *,
     spec_id: str,
@@ -604,30 +633,14 @@ def _root(
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
     (`LiveRootSource._deferred`), read through `source`, rendered from the dataset version
     `base_content_version`."""
-    columns = tuple(options.get("columns") or ())
     if artifact is not None:
         stamp = artifact.enrichment_stamp
-    frame = frame_ref_for(
-        spec_id=spec_id,
-        content_version=content_version,
-        columns=columns,
-        groupby=options.get("groupby"),
-        without_party_totals=options.get("without_party_totals") is True,
-        enrichment_stamp=stamp,
+    record = root_record(
+        spec_id=spec_id, content_version=content_version, options=options, stamp=stamp
     )
-    dataset = FrameRef(spec_id=spec_id, content_version=content_version)
-    record: dict[str, Any] = {
-        "schema_version": 1,
-        "frame": frame.model_dump(),
-        "dataset": dataset.model_dump(),
-        "options": dict(options),
-        "scope": {},
-    }
-    if stamp is not None and requests_kinds(columns):
-        record["enrichment_stamp"] = stamp
     return ResolvedRoot(
-        frame=frame,
-        dataset=dataset,
+        frame=FrameRef.model_validate(record["frame"]),
+        dataset=FrameRef.model_validate(record["dataset"]),
         record=record,
         rendering=root_rendering(options),
         rows=rows,
@@ -1798,4 +1811,5 @@ __all__ = [
     "newest_spec_version",
     "record_options",
     "requests_kinds",
+    "root_record",
 ]
