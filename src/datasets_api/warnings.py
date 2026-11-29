@@ -9,7 +9,8 @@ A new manifest raises `enrichment_unavailable`, `withheld_by_registry`, `un_syst
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`datasets_api.description_record`), and nothing raises `revision_unavailable`. Those
 four stay catalogued because stored manifests serve them: a snapshot read replays the warnings
-a version was minted with.
+a version was minted with. `reporters_summed` is catalogued because the code registry maps it
+onto `datasets.*`, and no code here raises it.
 
 The `materialise` package keeps its warning catalogue independent, except that
 `enrichment_unavailable` takes its title and detail from `materialise.reshape`, which raises it.
@@ -73,6 +74,13 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
         "The UN System Data Commons did not answer for part of the request: either the "
         "resolve, so the answer holds no UN candidates, or reads for named places, so the "
         "answer holds no UN data for the places the warning names.",
+        "warn",
+    ),
+    "reporters_summed": (
+        "Reporters Summed",
+        "The figure sums transactions that several reporting organisations each report, so "
+        "money one organisation passes to another can be counted again when the second "
+        "reports spending it.",
         "warn",
     ),
     "origin_catalogue_stale": (
