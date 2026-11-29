@@ -74,7 +74,7 @@ A replay over the populations of its own tree
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from typing import Any, cast
 
 import rfc8785
@@ -87,6 +87,7 @@ __all__ = [
     "RECIPE_SCHEMA_VERSION",
     "RollingRefInvalid",
     "check_rolling_entries",
+    "check_rolling_place",
     "derived_nodes",
     "input_slots",
     "normal_form",
@@ -337,13 +338,44 @@ def _check_node(node: object, *, at: str) -> None:
                         f"predicates.{index}.{_ROLLING}",
                         TypeError("must be a rolling reference object"),
                     )
-        for _ in rolling_places(parameters):
-            pass
+        for holder, key, _ in rolling_places(parameters):
+            check_rolling_place(parameters, holder, key)
     except ParameterInvalid as exc:
         raise type(exc)(f"{within}.{exc.at}", exc.error) from exc
     inputs = _object_at(node.get("inputs"), at=f"{at}.inputs")
     for slot, child in inputs.items():
         _check_node(child, at=f"{at}.inputs.{slot}")
+
+
+def check_rolling_place(
+    parameters: Mapping[str, Any],
+    holder: Mapping[str, Any],
+    key: str,
+    *,
+    fills: Collection[str] = (),
+) -> None:
+    """Refuse a place `rolling_places` yields that a walk cannot read: a window
+    bound `parameters` does not hold, unless it is one of `fills`, the parameters
+    a `latest` run writes, or a rolling threshold without its `op`, `column` or,
+    unless `fills` holds `value`, its `value`.
+
+    Raises:
+        ParameterInvalid: at `rolling.<key>` or `predicates.<n>`.
+    """
+    if holder is parameters:
+        if key not in holder and key not in fills:
+            raise ParameterInvalid(
+                f"{_ROLLING}.{key}", ValueError("must name a parameter the op-spec states")
+            )
+        return
+    index = next(at for at, predicate in enumerate(parameters["predicates"]) if predicate is holder)
+    wanted = ("op", "column") if key in fills else ("op", "column", key)
+    missing = [name for name in wanted if name not in holder]
+    if missing:
+        raise ParameterInvalid(
+            f"predicates.{index}",
+            ValueError(f"a rolling threshold must state {', '.join(missing)}"),
+        )
 
 
 def _object_at(value: object, *, at: str) -> Mapping[str, Any]:

@@ -406,6 +406,7 @@ def _a_threshold_without_its_op() -> dict[str, Any]:
     return tree
 
 
+@pytest.mark.parametrize("latest", [False, True], ids=["exact", "latest"])
 @pytest.mark.parametrize(
     ("tree", "at"),
     [
@@ -414,14 +415,29 @@ def _a_threshold_without_its_op() -> dict[str, Any]:
     ],
 )
 def test_a_rolling_place_the_op_spec_does_not_hold_is_refused_there(
-    tree: Callable[[], dict[str, Any]], at: str
+    tree: Callable[[], dict[str, Any]], at: str, latest: bool
 ) -> None:
+    """`latest` fills only a literal the verb's op-spec declares."""
     with pytest.raises(AnalysisRefused) as refused:
-        evaluate(tree(), _SERIES)
+        evaluate(tree(), _SERIES, policy=Policy(latest=latest))
 
     assert refused.value.code is RefusalCode.OP_SPEC_INVALID
     assert isinstance(refused.value.__cause__, ParameterInvalid)
     assert refused.value.__cause__.at == at
+
+
+def test_a_left_out_literal_whose_offset_cannot_shift_is_unshiftable_under_latest() -> None:
+    """Two years before a latest year of 0001 is off the calendar, so a bound there has no
+    literal to fill."""
+    frame = _reporter_years([("dcid:USA", "0001", 1.0)])
+    tree = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
+    del tree["op_spec"]["parameters"]["window_start"]
+
+    with pytest.raises(AnalysisRefused) as refused:
+        evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)}, policy=Policy(latest=True))
+
+    assert refused.value.code is RefusalCode.ROLLING_ANCHOR_UNRESOLVED
+    assert refused.value.refusal.fix["detail"] == "literal_unshiftable"
 
 
 def test_latest_fills_a_rolling_rank_window_the_op_spec_leaves_out() -> None:

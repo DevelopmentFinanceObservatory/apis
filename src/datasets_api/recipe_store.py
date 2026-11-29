@@ -35,7 +35,6 @@ manifest read through it.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -50,8 +49,6 @@ from dfo_analysis_engine.recipe import check_rolling_entries
 from dfo_platform import ProblemSpec
 from dfo_platform.problem import Refusal
 from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -153,10 +150,10 @@ class ReplayKeyHeld(RecipeRefusal):
 
 
 class StoredRecipeInvalid(Refusal):
-    """A stored recipe holds a rolling entry, or a predicate list, that does not parse
+    """A stored recipe holds a node, predicate or rolling entry that does not parse
     (`check_rolling_entries`). A recipe is stored from an op-spec the engine validated, so
-    this is a corrupt store. Maps to non-retryable `internal_error` (500), logged with the
-    frame's identity and the entry's location."""
+    this is a corrupt store. Maps to non-retryable `internal_error` (500). Its message names
+    the frame and the entry's location, so the door's one problem line logs both."""
 
     code = "internal_error"
 
@@ -233,13 +230,6 @@ def check_stored_recipe(body: Mapping[str, object], *, spec_id: str, content_ver
     try:
         check_rolling_entries(body.get("tree"))
     except ParameterInvalid as exc:
-        logger.error(
-            "stored recipe of %s %s does not parse at %s: %s",
-            spec_id,
-            content_version,
-            exc.at,
-            exc.error,
-        )
         raise StoredRecipeInvalid(
             spec_id=spec_id, content_version=content_version, at=exc.at
         ) from exc

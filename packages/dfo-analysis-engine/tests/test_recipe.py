@@ -255,7 +255,7 @@ def test_rolling_places_read_any_sequence_of_predicates_and_refuse_a_string() ->
     assert raised.value.at == "predicates"
 
 
-def _without(node: dict[str, Any], *path: str) -> dict[str, Any]:
+def _without(node: dict[str, Any], *path: str | int) -> dict[str, Any]:
     """`node` with the member at `path` removed."""
     copied = copy.deepcopy(node)
     holder = copied
@@ -294,6 +294,16 @@ _GROWTH = _growth("2014", "2024", {"window_start": _TEN_BACK, "window_end": _LAT
             _threshold("2023", "latest"),
             "tree.op_spec.parameters.predicates.0.rolling",
             id="predicate-rolling-not-an-object",
+        ),
+        pytest.param(
+            _without(_threshold("2023", _LATEST), "op_spec", "parameters", "predicates", 0, "op"),
+            "tree.op_spec.parameters.predicates.0",
+            id="rolling-threshold-without-op",
+        ),
+        pytest.param(
+            _growth("2014", "2024", {"window_start": _TEN_BACK, "window_middle": _LATEST}),
+            "tree.op_spec.parameters.rolling.window_middle",
+            id="overlay-naming-an-unstated-parameter",
         ),
         pytest.param(
             {
