@@ -36,6 +36,7 @@ from description.facts import (
     InputVersion,
     LabelEvidence,
     LateField,
+    ReportedValue,
     SelectionFacts,
     SeriesFacts,
     SourceEvidence,
@@ -220,8 +221,10 @@ def _selection() -> SelectionFacts:
                 values=8,
                 missing=3,
                 status=StatusCounts(estimated=None, provisional=None),
+                latest=ReportedValue(period="2019", value=1.5e6, partial=True),
             )
         ],
+        entity_columns=["recipient"],
     )
 
 

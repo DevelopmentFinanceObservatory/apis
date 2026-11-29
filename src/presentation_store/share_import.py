@@ -18,18 +18,17 @@ slot's frame, as a snapshot conversion does, so no slot's frame leaves the worki
 signed-in user's share, and null for a guest's share, which nobody can then change or delete.
 The token itself never reaches this service. A digest needs an `owner`.
 
-The import is idempotent, and the first import of an id wins. A share is the same share as one
-the id holds when its kind, `created_at` and digest match. It was imported before and is left
-as it is, taken down since or not, even when its owner, mode, title, slots or payload now
-differ, and the import reads nothing else and pins nothing. An id holding another share, or
-this one under another digest, and a digest another share holds, refuse (`ShareIdTaken`)
-before anything is pinned; the write checks again, for an import racing this one. A share is
-refused before anything is stored when it is not a share as the export defines it, its payload is over
-`MAX_SHARE_PAYLOAD_BYTES` as a create's would be, it is a live conversation or a search or
-conversation share with slots, a slot names a card revision this service does not hold or one
-drawing no frame, or a frame cannot be pinned. The website's export puts no note in a slot (a
-note is a text card, which has no slot), so a slot drawing no frame is not a share the export
-writes.
+The import is idempotent, and the first import of an id wins. A share is the same share as one the
+id holds when its kind, `created_at` and digest match. It was imported before and is left as it is,
+taken down since or not, even when its owner, mode, title, slots or payload now differ, and the
+import reads nothing else and pins nothing. An id holding another share, or this one under another
+digest, and a digest another share holds, refuse (`ShareIdTaken`) before anything is pinned; the
+write checks again, for an import racing this one. A share is refused before anything is stored when
+it is not a share as the export defines it, its payload is over `MAX_SHARE_PAYLOAD_BYTES` as a
+create's would be, it is a live conversation or a search share with slots, a slot names a card
+revision this service does not hold or one drawing no frame, or a frame cannot be pinned. The
+website's export puts no note in a slot (a note is a text card, which has no slot), so a slot
+drawing no frame is not a share the export writes.
 """
 
 from __future__ import annotations
@@ -95,8 +94,8 @@ class ShareImport(BaseModel):
     def _placeable(self) -> Self:
         if self.kind == "conversation" and self.mode == "live":
             raise ValueError("a conversation share is a snapshot, and this one is live")
-        if self.kind in ("search", "conversation") and self.slots:
-            raise ValueError(f"a {self.kind} share has no slots, and this one has some")
+        if self.kind == "search" and self.slots:
+            raise ValueError("a search share has no slots, and this one has some")
         if self.write_token_sha256 is not None and self.owner is None:
             raise ValueError("a guest's share has no write token, and this one has a digest")
         if refusal := payload_refusal(self.payload):

@@ -341,6 +341,15 @@ class ComponentReadResponse(BaseModel):
         description="the closed, token-capped fact summary this revision reports"
     )
     resolved_payload: dict[str, object] = Field(description=_RESOLVED_PAYLOAD_DESCRIPTION)
+    period_mode: Literal["fixed", "rolling"] = Field(
+        description="whether the span of periods this revision draws stays put when the card "
+        "is drawn on newer data. A stat card with a change follows its change basis alone. "
+        "Any other card is rolling when its window states a relative period or omits a side, "
+        "when it has no window, when it picks one period from the data (a stat card without a "
+        "change, an entity-mode bar chart) short of its window's end, or when its last drawn "
+        "value falls before its window's end, and fixed otherwise. A note and a source card "
+        "are fixed. Values and the series shown can change inside a fixed span"
+    )
     retention: RetentionModel | None = Field(
         default=None,
         description="how long the frame this reply draws can still be fetched, counted from "
@@ -469,8 +478,7 @@ class ShareReadResponse(BaseModel):
     title: str | None = Field(description="the share's title, null when it has none")
     revision: int = Field(description="the share's latest revision")
     slots: list[ShareSlotModel] = Field(
-        description="every slot the share has had, in order. Search and conversation shares "
-        "have none"
+        description="every slot the share has had, in order. A search share has none"
     )
     payload: object = Field(
         description="website-owned JSON stored with the share as given, null when there is none"
@@ -514,8 +522,9 @@ class ShareSlotCardResponse(ComponentReadResponse):
     )
     frame: ShareFrameModel | None = Field(
         description="the frame the card is drawn on, the frame the slot's data route serves and "
-        "the share's history lists. Send its spec_id and content_version to either slot route "
-        "to read the slot on this frame while DFO holds it. Null for a card that draws no frame"
+        "the share's history lists. Send its spec_id and content_version, with this read's "
+        "component_id and revision, to either slot route to read this card on this frame while "
+        "the slot holds the card and DFO holds the frame. Null for a card that draws no frame"
     )
     freshness: Literal["current", "stale", "pending"] = Field(
         description="as the slot's data route states it: current, the newest data DFO found "

@@ -15,7 +15,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.11.2",
+          "catalog_version": "2026.11.3",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -77,7 +77,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.2",
+            "catalog_version": "2026.11.3",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -161,6 +161,7 @@
                 "revision": 1
               },
               "title": "spec_176b1b132147fff98b37810b759f6f90, 2022 to 2024",
+              "lead": null,
               "about": {
                 "measure": null,
                 "fixed": [],
@@ -276,6 +277,7 @@
               }
             }
           },
+          "period_mode": "rolling",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -679,7 +681,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.11.2",
+          "catalog_version": "2026.11.3",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -741,7 +743,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.2",
+            "catalog_version": "2026.11.3",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -833,6 +835,7 @@
                 "revision": 1
               },
               "title": "spec_176b1b132147fff98b37810b759f6f90, 2022 to 2025",
+              "lead": null,
               "about": {
                 "measure": null,
                 "fixed": [],
@@ -953,6 +956,7 @@
               }
             }
           },
+          "period_mode": "rolling",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -1126,7 +1130,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000002",
           "revision": 1,
-          "catalog_version": "2026.11.2",
+          "catalog_version": "2026.11.3",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -1213,7 +1217,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.2",
+            "catalog_version": "2026.11.3",
             "component_id": "cmp_000000000000000000000002",
             "revision": 1,
             "provenance": {
@@ -1305,6 +1309,7 @@
                 "revision": 1
               },
               "title": "ops_00000000000000000000000000000002, 2024 to 2025",
+              "lead": null,
               "about": {
                 "drawn": {
                   "dimensions": [],
@@ -1428,6 +1433,7 @@
               }
             }
           },
+          "period_mode": "rolling",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
