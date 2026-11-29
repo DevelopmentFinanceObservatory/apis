@@ -21,6 +21,7 @@ from datasets_api.maintenance import run_restore_recipes, run_survey_recipes
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from tests.dataset_store.live_database import live_database  # noqa: F401  (a fixture)
 from tests.dataset_store.test_live import _DSN, _pool
+from tests.presentation_store.conftest import FakePresentationStore
 
 from ._analysis_doubles import Stores
 from .test_normalise_recipes import (
@@ -262,7 +263,10 @@ def test_the_sweep_survey_dry_run_and_restore_over_postgres_rows(
     _seed(stores)
     before = _rows(stores)
 
-    assert run_survey_recipes(datasets=stores.store, runner_since=_RUNNER_SINCE) == 0
+    survey_run = run_survey_recipes(
+        datasets=stores.store, presentation=FakePresentationStore(), runner_since=_RUNNER_SINCE
+    )
+    assert survey_run == 0
     survey = _one(_lines(capsys), "datasets_recipes_surveyed")
     assert {key: survey[key] for key in ("recipes", "current", "uncounted_before_runner")} == {
         "recipes": len(before),
