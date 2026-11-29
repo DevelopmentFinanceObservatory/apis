@@ -872,8 +872,8 @@ def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_
     ("left", "read_for"),
     [
         pytest.param(30.0, 2.0, id="budget"),
-        pytest.param(12.5, 1.5, id="margin"),
-        pytest.param(4.5, None, id="skipped"),
+        pytest.param(render_module._MOVE_FACTS_MARGIN_S + 1.5, 1.5, id="margin"),
+        pytest.param(render_module._MOVE_FACTS_MARGIN_S - 0.5, None, id="skipped"),
     ],
 )
 def test_the_move_facts_type_read_leaves_the_mint_its_margin_before_the_deadline(

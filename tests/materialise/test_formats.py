@@ -10,15 +10,18 @@ import csv
 import hashlib
 import io
 import json
+import random
 import time
 from dataclasses import dataclass
 from datetime import datetime
 
 import openpyxl
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 from dfo_frame_grammar import frame as frame_grammar_frame
+from dfo_frame_grammar.arrow import build_frame_from_arrow
 from dfo_frame_grammar.grammar import ComposedUnit, FrameError, StatVarPart, UnitRequest
 
 import materialise.formats as materialise_formats
@@ -756,6 +759,138 @@ def test_write_parquet_refuses_when_only_the_closing_footer_crosses_the_bound():
     error = exc_info.value
     assert error.code == "parquet_size_bound"
     assert str(bound) in str(error)
+
+
+_ORACLE_UNITS = (
+    "USDollar",
+    "EUR",
+    None,
+    {"currency": "EUR", "prices": "constant", "base_year": 2024},
+    {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
+)
+
+_ORACLE_FACETS = (None, "", "OECD_CRS", "Gross")
+
+
+def _oracle_frame(seed: int, rows: int, *, units: tuple[object, ...], null_head: int = 0) -> Frame:
+    """A seeded frame of `rows` rows drawing its units from `units` and its facet cells from
+    `_ORACLE_FACETS`, nulls and empty strings among them. `Frame.build` refuses an empty facet,
+    so the facet columns are set on the built table, which `Frame` trusts. The first `null_head`
+    rows hold null facets, so a chunk of only those rows types the facet columns `any`."""
+    rng = random.Random(seed)
+    frame = build_frame(
+        role_keys=("provider", "recipient"),
+        rows=[
+            {
+                "stat_var": "dcid:Amount_FinancialFlow",
+                "provider": f"country/P{rng.randrange(5)}",
+                "recipient": f"country/R{index:05d}",
+                "time_period": str(2000 + rng.randrange(20)),
+                "value": rng.choice((0.0, 1.5, -2.25, rng.uniform(-1e12, 1e12))),
+                "unit": rng.choice(units),
+            }
+            for index in range(rows)
+        ],
+    )
+    table = frame.table
+    for name in ("measurementMethod", "provenance"):
+        cells = [None] * null_head + [rng.choice(_ORACLE_FACETS) for _ in range(rows - null_head)]
+        table = table.set_column(
+            table.schema.get_field_index(name), name, pa.array(cells, pa.string())
+        )
+    return Frame(columns=frame.columns, table=table)
+
+
+def _uneven_chunks(frame: Frame, seed: int) -> list[Frame]:
+    """`frame` sliced into chunks of seeded sizes from 1 to 90 rows, empty chunks among them."""
+    rng = random.Random(seed)
+    chunks, start = [], 0
+    while start < frame.table.num_rows:
+        size = rng.choice((0, 1, 7, 33, 90))
+        chunks.append(Frame(columns=frame.columns, table=frame.table.slice(start, size)))
+        start += size
+    return chunks
+
+
+def _parquet_row_path_and_arrow_path(chunks: list[Frame], *, rendering: Rendering, monkeypatch):
+    """The Parquet written from `chunks` as row tables, the row path, and as frames, with the row
+    conversion barred so the frames take the Arrow path alone."""
+    rows = write_parquet(
+        [_Table(columns=chunk.columns, rows=chunk.rows) for chunk in chunks], rendering=rendering
+    )
+
+    def barred(*_: object) -> None:
+        raise AssertionError("a frame chunk took the row path")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(materialise_formats, "_rows_to_arrow_table", barred)
+        patch.setattr(Frame, "rows", property(barred))
+        arrow = write_parquet(chunks, rendering=rendering)
+    return rows, arrow
+
+
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize(
+    "rendering",
+    [_PLAIN_RENDERING, Rendering(column_types={"value": "number"}), _FRIENDLY_RENDERING],
+    ids=["plain", "declared", "friendly"],
+)
+@pytest.mark.parametrize(
+    ("units", "null_head"),
+    [(_ORACLE_UNITS, 0), (_ORACLE_UNITS[:3], 0), (_ORACLE_UNITS, 120)],
+    ids=["structured-units", "ref-units", "any-facets"],
+)
+def test_a_frame_writes_the_parquet_digest_of_its_rows(
+    seed, rendering, units, null_head, monkeypatch
+):
+    """A frame written in Arrow gives the file its rows give, over groups that split chunks:
+    null against empty facets, `any` columns, composed and converted units, empty chunks."""
+    monkeypatch.setattr(materialise_formats, "_PARQUET_ROW_GROUP_ROWS", 50)
+    frame = _oracle_frame(seed, 400, units=units, null_head=null_head)
+    # The first chunk alone holds the null facets, so they type `any` from it.
+    head = (
+        [Frame(columns=frame.columns, table=frame.table.slice(0, null_head))] if null_head else []
+    )
+    tail = Frame(columns=frame.columns, table=frame.table.slice(null_head))
+    chunks = [*head, *_uneven_chunks(tail, seed)]
+
+    rows, arrow = _parquet_row_path_and_arrow_path(
+        chunks, rendering=rendering, monkeypatch=monkeypatch
+    )
+
+    assert arrow.digest == rows.digest
+    assert pq.ParquetFile(io.BytesIO(arrow.data)).metadata.num_row_groups == 8
+
+
+def test_a_large_frame_writes_the_parquet_digest_of_its_rows(monkeypatch):
+    """At the real group size, chunks that straddle the 100,000-row groups and columns past one
+    data page write the file the rows write. 250,000 rows take about two seconds on the row
+    path, the smallest frame with three groups."""
+    rows = 250_000
+    table = pa.table(
+        {
+            "stat_var": ["dcid:Amount_FinancialFlow"] * rows,
+            "recipient": [f"country/R{index:07d}" for index in range(rows)],
+            "time_period": [str(2000 + index % 20) for index in range(rows)],
+            "value": [index * 0.37 for index in range(rows)],
+            "unit": ["USDollar" if index % 3 else None for index in range(rows)],
+            "provenance": [None if index % 5 == 0 else "OECD_CRS" for index in range(rows)],
+        }
+    )
+    frame = build_frame_from_arrow(table, role_keys=("recipient",))
+    chunks = [
+        Frame(columns=frame.columns, table=frame.table.slice(start, 70_001))
+        for start in range(0, rows, 70_001)
+    ]
+
+    written_rows, arrow = _parquet_row_path_and_arrow_path(
+        chunks, rendering=Rendering(column_types={"value": "number"}), monkeypatch=monkeypatch
+    )
+
+    assert arrow.digest == written_rows.digest
+    metadata = pq.ParquetFile(io.BytesIO(arrow.data)).metadata
+    assert metadata.num_row_groups == 3
+    assert metadata.row_group(0).column(1).total_uncompressed_size > 1 << 20
 
 
 # --- write_frame1 -----------------------------------------------------

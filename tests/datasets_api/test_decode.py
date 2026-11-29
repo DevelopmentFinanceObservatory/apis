@@ -4,11 +4,17 @@ readings, including the distinction between bare index dcids and prefixed frame 
 
 from __future__ import annotations
 
+import random
 from typing import cast
+
+import pyarrow as pa
+import pytest
+from dfo_frame_grammar import Frame
 
 from code_index import AbsentReading, CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api.decode import build_decode_plan
+from datasets_api.render import _enrichment_refs
 from materialise.reshape import Table
 
 _STAMP = IndexStamp(
@@ -259,3 +265,77 @@ def test_two_code_systems_produce_two_sorted_requests():
 
     assert plan is not None
     assert plan.requests == (("stat_var", "crsPurpose"), ("stat_var", "futureCodeSystem"))
+
+
+_ORACLE_COLUMNS = ("stat_var", "financingProvider", "recipient", "provenance", "value")
+
+
+def _seeded_frame(seed: int) -> Frame:
+    """A frame of 2,000 rows in three Arrow chunks whose string columns repeat a few values,
+    with nulls and empty strings among them."""
+    rng = random.Random(seed)
+
+    def cells(prefix: str, distinct: int) -> list[str | None]:
+        pool = [None, "", *(f"{prefix}{k}" for k in range(distinct))]
+        return [rng.choice(pool) for _ in range(2_000)]
+
+    whole = pa.table(
+        {
+            "stat_var": cells("dcid:SV_", 12),
+            "financingProvider": cells("country/P", 30),
+            "recipient": cells("country/R", 30),
+            "provenance": cells("dc/base/Source", 3),
+            "value": [rng.random() for _ in range(2_000)],
+        }
+    )
+    chunked = pa.concat_tables([whole.slice(0, 700), whole.slice(700, 900), whole.slice(1_600)])
+    assert chunked.column("stat_var").num_chunks == 3
+    return Frame(columns=_ORACLE_COLUMNS, table=chunked)
+
+
+def _rows_enrichment_refs(
+    columns: tuple[str, ...], rows: tuple[tuple[object, ...], ...], entity_columns: list[str]
+) -> tuple[str, ...]:
+    """`render._enrichment_refs` as it read `rows`, before it read Arrow columns."""
+    refs: list[str] = []
+    seen: set[str] = set()
+    for column in sorted(set(entity_columns)):
+        pos = columns.index(column)
+        for row in rows:
+            ref = row[pos]
+            if isinstance(ref, str) and ref not in seen:
+                seen.add(ref)
+                refs.append(ref)
+    return tuple(refs)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_arrow_distinct_readers_match_the_row_readers(seed: int):
+    # The Arrow `unique` path must give the decode plan, lookup order included, and the
+    # first-seen enrichment refs that reading every row gives.
+    frame = _seeded_frame(seed)
+    rows_table = Table(columns=frame.columns, rows=frame.rows)
+    index = _index(
+        statvars=tuple(
+            _statvar(
+                f"SV_{k}",
+                constraint_properties={"crsPurpose": _PURPOSE_HEALTH.dcid} if k % 3 else {},
+            )
+            for k in range(0, 12, 2)
+        )
+    )
+
+    arrow_plan = build_decode_plan(frame, index=index, extra_refs=("dcid:SV_zero",))
+    rows_plan = build_decode_plan(rows_table, index=index, extra_refs=("dcid:SV_zero",))
+
+    assert arrow_plan is not None
+    assert rows_plan is not None
+    assert arrow_plan == rows_plan
+    assert list(arrow_plan.lookup) == list(rows_plan.lookup)
+    enrichments = (("recipient", "name"), ("financingProvider", "name"), ("recipient", "iso"))
+    expected = _rows_enrichment_refs(
+        frame.columns, frame.rows, [column for column, _field in enrichments]
+    )
+    assert "" in expected
+    assert _enrichment_refs(cast(Table, frame), enrichments=enrichments) == expected
+    assert _enrichment_refs(rows_table, enrichments=enrichments) == expected

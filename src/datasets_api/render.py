@@ -74,7 +74,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from functools import cache, cached_property, partial
+from functools import cache, partial
 from typing import IO, NamedTuple, cast
 from urllib.parse import urlencode
 
@@ -110,7 +110,7 @@ from datasets_api.artifact_delivery import (
 from datasets_api.capabilities import ENABLED_ENRICHMENTS
 from datasets_api.codes_materialise import CapabilityUnavailable
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.decode import build_decode_plan
+from datasets_api.decode import build_decode_plan, distinct_string_cells
 from datasets_api.default_enrichment import resolve_enrichment, with_default_enrichment
 from datasets_api.failures import FoldPermitBusy, FoldPermitWaitExpired
 from datasets_api.groupby import (
@@ -221,12 +221,12 @@ from materialise.formats import (
     FORMAT_COLUMN_CAPS,
     FRAME1_MEDIA_TYPE,
     TOTALS_SHEET_TITLE,
+    ArrowRows,
     Frame,
     Rendering,
     Sink,
     Table,
     WrittenArtifact,
-    canonical_frame_rows,
     frame_entity_columns,
     table_schema_for,
     write_canonical_frame,
@@ -266,6 +266,7 @@ from materialise.reshape import (
     PivotPlan,
     ReshapePlan,
     apply_reshapes,
+    check_decode_requests,
     classify_columns,
     enrichment_unavailable_warning,
     fold_pivot_chunks,
@@ -475,10 +476,8 @@ def _enrichment_refs(table: Table, *, enrichments: Sequence[tuple[str, str]]) ->
     refs: list[str] = []
     seen: set[str] = set()
     for column in columns:
-        pos = table.columns.index(column)
-        for row in table.rows:
-            ref = row[pos]
-            if isinstance(ref, str) and ref not in seen:
+        for ref in distinct_string_cells(table, column):
+            if ref not in seen:
                 seen.add(ref)
                 refs.append(ref)
     return tuple(refs)
@@ -536,16 +535,10 @@ def _reslice_chunks(chunks: Iterable[Frame]) -> Iterator[Table]:
 
 
 @dataclass(frozen=True)
-class _FrameSlice:
+class _FrameSlice(ArrowRows):
     """A slice of a canonical frame: its Arrow `table`, and the tuple rows `Frame.rows` gives
-    built on first read of `rows`."""
-
-    columns: tuple[str, ...]
-    table: pa.Table
-
-    @cached_property
-    def rows(self) -> tuple[tuple[object, ...], ...]:
-        return tuple(canonical_frame_rows(self.table))
+    built on first read of `rows`. A decoded slice (`_decode_in_arrow`) is an `ArrowRows` that
+    holds more than a frame's columns, so it is no `_FrameSlice`."""
 
 
 def _frame_rows(columns: tuple[str, ...], table: pa.Table) -> Table:
@@ -1385,6 +1378,22 @@ def _reshape_select_pivot_enrich(
             collapse=collapse,
             warning_order=warning_order,
         )
+    if (
+        decode_plan is not None
+        and select is None
+        and pivot is None
+        and enrichment_plan is None
+        and isinstance(current, _FrameSlice)
+        and (decoded := _decode_in_arrow(current, plan=decode_plan)) is not None
+    ):
+        decoded_table, decode_warnings = decoded
+        warnings.extend(decode_warnings)
+        return ReshapeResult(
+            table=cast(Table, decoded_table),
+            warnings=tuple(warnings),
+            collapse=collapse,
+            warning_order=warning_order,
+        )
     try:
         reshaped, more_warnings = apply_reshapes(
             current,
@@ -1465,6 +1474,46 @@ def _reshape(
         collapse=groupby_outcome.collapse,
         code_index=code_index,
     )
+
+
+def _decode_in_arrow(
+    table: _FrameSlice, *, plan: DecodePlan
+) -> tuple[ArrowRows, tuple[MaterialisationWarning, ...]] | None:
+    """`materialise.reshape.decode_columns` of `table`, its decoded columns built in Arrow: each
+    request's cells are `lookup_cell` of each distinct ref of its entity column, taken back to
+    the rows, a ref the lookup gives nothing for an empty cell. The result's rows, warnings and
+    refusals are those `decode_columns` gives, and the writers read it without building a row.
+
+    `None` leaves the decode to `decode_columns` where the Arrow table cannot hold its output:
+    a decoded name that repeats a column, a table whose columns are not `table.columns`, or an
+    entity column that is not plain text.
+
+    Raises:
+        MaterialisationUsageError: What `check_decode_requests` raises.
+    """
+    check_decode_requests(table, requests=plan.requests)
+    arrow = table.table
+    names = [f"{entity_column}_{code_system}" for entity_column, code_system in plan.requests]
+    if tuple(arrow.column_names) != table.columns or not set(names).isdisjoint(table.columns):
+        return None
+    warnings: list[MaterialisationWarning] = []
+    for name, (entity_column, code_system) in zip(names, plan.requests, strict=True):
+        refs = arrow.column(entity_column)
+        if not pa.types.is_string(refs.type):
+            return None
+        # A null ref takes a dictionary entry of its own, which `lookup_cell` reads as a miss.
+        encoded = cast(
+            pa.DictionaryArray, refs.combine_chunks().dictionary_encode(null_encoding="encode")
+        )
+        values = [
+            lookup_cell(plan.lookup, ref, code_system) for ref in encoded.dictionary.to_pylist()
+        ]
+        missed = pa.array([value is None for value in values], pa.bool_()).take(encoded.indices)
+        if missing := cast(int, pc.sum(missed.cast(pa.int64())).as_py() or 0):
+            warnings.append(enrichment_unavailable_warning(column=name, count=missing))
+        cells = pa.array(["" if value is None else value for value in values], pa.string())
+        arrow = arrow.append_column(name, cells.take(encoded.indices))
+    return ArrowRows(columns=(*table.columns, *names), table=arrow), tuple(warnings)
 
 
 def _sources(
@@ -2302,7 +2351,8 @@ def _nonempty_chunks(chunks: Iterable[Table]) -> Iterator[Table]:
     last: Table | None = None
     yielded = False
     for chunk in chunks:
-        if chunk.rows:
+        # An Arrow-backed chunk counts its rows without building them.
+        if chunk.table.num_rows if isinstance(chunk, (ArrowRows, Frame)) else chunk.rows:
             yielded = True
             yield chunk
         else:
@@ -3015,16 +3065,18 @@ codes and each stage it folds, and
 the facts check it again once the fold ends and before the engine's checks
 (`move_facts.MoveFactsTap`). A check that finds it passed skips the facts. A step that starts
 before it can end past it, so the facts end at most one step late: a stage of the fold, the
-longest 0.84 s at 2,000,000 CRS rows of 40 StatVars (its slices take 17 to 77 ms at most),
+longest 0.73 s at 2,000,000 CRS rows of 40 StatVars (its slices take 17 to 77 ms at most),
 or the engine's checks over at most 100,000 cells, about 0.2 s."""
 
-_MOVE_FACTS_MARGIN_S = 11.0
+_MOVE_FACTS_MARGIN_S = 9.0
 """The time a render's move facts leave before the render's deadline, for their one late step
 (`_MOVE_FACTS_BUDGET_S`) and the mint's own work after the render. The heaviest is a derived
-version's: its series statistics, output profile and canonical frame (`serve._render_pass`)
-take 4.5 s over a derived frame of 2,000,000 rows, which with a 0.84 s stage makes 5.3 s.
-Both scale with the host's speed, so the margin is twice that, rounded up. With less left
-the facts, which no read needs, are skipped, and the file states none."""
+version's: its series statistics, output profile, canonical frame and statistics artifact
+(`serve._render_pass`) take at most 3.52 s over a derived frame of 2,000,000 rows (median
+2.40 to 3.04 s), and the longest fold stage 0.73 s, the slowest of 20 runs each over CRS and
+two-StatVar frames on a laptop. Together they make 4.25 s. Both scale with the host's speed,
+so the margin is twice that, rounded up to the second. With less left the facts, which no
+read needs, are skipped, and the file states none."""
 
 
 def _monotonic() -> float:

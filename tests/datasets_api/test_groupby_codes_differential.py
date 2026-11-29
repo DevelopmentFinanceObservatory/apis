@@ -749,3 +749,57 @@ def test_every_fold_totals_three_values_by_summed_total(
 
     assert totals
     assert all(path == [_flipped(math.fsum(_ROUNDING))] for path in totals)
+
+
+@pytest.mark.parametrize(
+    ("columns", "values", "reads_value"),
+    [
+        pytest.param(("time_period", "value"), [9.0, 1.0], False, id="group-key-before-value"),
+        pytest.param(("value", "time_period"), [1.0, 9.0], True, id="value-before-group-key"),
+    ],
+)
+def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
+    monkeypatch: pytest.MonkeyPatch,
+    columns: tuple[str, ...],
+    values: list[float],
+    reads_value: bool,
+):
+    """Two groups, the first in the later year and holding the smaller value. Sorted on the
+    group key first, the years order them and `value` is never turned into a sort key; with
+    `value` first, it orders them."""
+    codes = groupby_codes._Codes(
+        columns={
+            "time_period": groupby_codes._Column(
+                codes=pa.array([0, 1], pa.int32()), cells=pa.array(["2021", "2020"])
+            )
+        },
+        frame_columns=("time_period", "value"),
+        decoded_columns=(),
+        stat_vars=(),
+        readings={},
+        grain_columns=("time_period",),
+        facet_columns=(),
+        facet_order={},
+        methods=(None,),
+        rows=cast(groupby_codes._Rows, None),
+    )
+    rows = groupby_codes._Rows(
+        origin=pa.array([0, 1], pa.int32()),
+        stat_var=pa.array([0, 0], pa.int32()),
+        value=pa.array([1.0, 9.0]),
+        grain=(pa.array([1, 0], pa.int32()),),
+        facets=(),
+    )
+    texts: list[pa.Array] = []
+    value_texts = groupby_codes._value_texts
+
+    def spy(array: pa.Array) -> pa.Array:
+        texts.append(array)
+        return value_texts(array)
+
+    monkeypatch.setattr(groupby_codes, "_value_texts", spy)
+
+    table = groupby_codes._output_table(codes, rows, columns=columns)
+
+    assert table.column("value").to_pylist() == values
+    assert bool(texts) is reads_value

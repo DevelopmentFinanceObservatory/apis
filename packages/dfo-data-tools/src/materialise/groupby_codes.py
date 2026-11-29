@@ -1308,15 +1308,25 @@ def _frame_cells(codes: _Codes, rows: _Rows, columns: Sequence[str]) -> pa.Table
 def _output_table(codes: _Codes, rows: _Rows, *, columns: tuple[str, ...]) -> pa.Table:
     output = _frame_cells(codes, rows, columns)
     decoded = [column for column in columns if column in codes.decoded_columns]
+    # One output row per group, a group being one cell of each varying grain column and of the
+    # decoded columns. Once those are sorted on, no two rows tie and `value` orders nothing.
+    unkeyed = {
+        column
+        for column, ranks in zip(codes.grain_columns, rows.grain, strict=True)
+        if ranks is not None
+    }
+    unkeyed.update(decoded)
     sort_keys: dict[str, pa.Array] = {}
     for column in columns:
         name = str(len(sort_keys))
+        unkeyed.discard(column)
         if column in codes.grain_columns:
             ranks = rows.grain[codes.grain_columns.index(column)]
             if ranks is not None:
                 sort_keys[name] = ranks
         elif column == _VALUE_COLUMN:
-            sort_keys[name] = _value_texts(rows.value)
+            if unkeyed:
+                sort_keys[name] = _value_texts(rows.value)
         elif column in codes.facet_columns:
             index = codes.facet_columns.index(column)
             facet = rows.facets[index]

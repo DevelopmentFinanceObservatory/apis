@@ -1047,10 +1047,20 @@ def decode_columns(
     A declared code missing from the index stays absent from `lookup`, so it
     yields an empty cell and an `enrichment_unavailable` warning.
     """
+    check_decode_requests(table, requests=requests)
+    return _fill_lookup_columns(table, requests=requests, lookup=lookup)
+
+
+def check_decode_requests(table: TableLike, *, requests: Sequence[tuple[str, str]]) -> None:
+    """The refusals `decode_columns` raises before it reads a row, for a caller that fills the
+    decoded columns another way. Reads `table.columns` alone.
+
+    Raises:
+        MaterialisationUsageError: A request's entity column is not on `table`, or two
+            requests repeat.
+    """
     _refuse_unknown_entity_columns(table, requests=requests, caller_name="decode_columns")
     _refuse_duplicate_requests(requests, caller_name="decode_columns", field_noun="code_system")
-
-    return _fill_lookup_columns(table, requests=requests, lookup=lookup)
 
 
 @dataclass(frozen=True)
