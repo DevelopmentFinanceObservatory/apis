@@ -18,8 +18,8 @@ become `EditConflict`. A revised component whose stored composition row is missi
 raises `EditConflict`. Other store failures become `PresentationStoreUnavailable`, which
 records whether the driver failure meant a dead connection so the presentation pool discards it.
 
-`rehash_derived_rendering` moves the revisions drawing one derived frame from its recipe's old
-`normal_form_hash` to a new one, for `datasets-maintenance normalise-recipes`.
+`count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
+normalise-recipes`.
 `described_heads` lists the head revisions that carry a description, for
 `datasets-maintenance remint-card-descriptions`.
 """
@@ -56,10 +56,10 @@ from presentation_store.store_errors import (
 
 __all__ = [
     "DescribedHead",
+    "DrawnCards",
     "LivePresentationStore",
-    "count_drawing_heads",
+    "count_drawing_cards",
     "described_heads",
-    "rehash_derived_rendering",
 ]
 
 _REVISION_COLUMNS = (
@@ -422,62 +422,39 @@ class LivePresentationStore:
         )
 
 
-# The revisions drawing one frame (`stored_intent.frame_ref`) under one stored rendering.
-_RENDERING_REVISIONS = (
-    "WHERE frame_rendering = %s::jsonb AND stored_intent -> 'frame_ref' = %s::jsonb"
-)
+@dataclass(frozen=True)
+class DrawnCards:
+    """The cards drawing one frame: `heads`, the components whose head revision, each
+    component's latest, draws it, and `revisions`, every revision drawing it."""
+
+    heads: int
+    revisions: int
 
 
-def rehash_derived_rendering(
-    store: DatasetStore,
-    *,
-    spec_id: str,
-    content_version: str,
-    old_hash: str,
-    new_hash: str,
-    dry_run: bool = False,
-) -> int:
-    """Rewrite the `frame_rendering` of every revision drawing the derived frame `spec_id`,
-    `content_version` under the recipe hash `old_hash` to `new_hash`, in one transaction, and
-    return how many revisions that is. `dry_run` counts them and changes nothing."""
+def count_drawing_cards(store: DatasetStore, *, spec_id: str, content_version: str) -> DrawnCards:
+    """The cards drawing the frame `spec_id`, `content_version` (`stored_intent.frame_ref`), for
+    `datasets-maintenance normalise-recipes`. A frame's pair names it, so the revisions'
+    recorded renderings are not read."""
     pair = json.dumps({"spec_id": spec_id, "content_version": content_version})
-    old = json.dumps({"normal_form_hash": old_hash})
-    with store.transaction() as tx:
-        if dry_run:
-            rows = tx.fetch_all(
-                f"SELECT component_id FROM presentation.component_revision {_RENDERING_REVISIONS}",
-                (old, pair),
-            )
-        else:
-            rows = tx.fetch_all(
-                "UPDATE presentation.component_revision SET frame_rendering = %s::jsonb "
-                f"{_RENDERING_REVISIONS} RETURNING component_id",
-                (json.dumps({"normal_form_hash": new_hash}), old, pair),
-            )
-    return len(rows)
-
-
-def count_drawing_heads(
-    store: DatasetStore, *, spec_id: str, content_version: str, normal_form_hash: str
-) -> int:
-    """How many components' head revisions, each component's latest, draw the derived frame
-    `spec_id`, `content_version` under the recipe hash `normal_form_hash`: the cards a change
-    to that recipe reaches now, where `rehash_derived_rendering` moves every revision."""
-    pair = json.dumps({"spec_id": spec_id, "content_version": content_version})
-    rendering = json.dumps({"normal_form_hash": normal_form_hash})
     with store.transaction() as tx:
         # The heads are taken among the components some revision of which draws the pair, so
         # the read stays on that pair's revisions.
         row = tx.fetch_one(
-            "SELECT count(*) AS heads FROM (SELECT DISTINCT ON (component_id) frame_rendering, "
-            "stored_intent FROM presentation.component_revision WHERE component_id IN "
+            "SELECT (SELECT count(*) FROM presentation.component_revision "
+            "WHERE stored_intent -> 'frame_ref' = %s::jsonb) AS revisions, "
+            "(SELECT count(*) FROM (SELECT DISTINCT ON (component_id) stored_intent "
+            "FROM presentation.component_revision WHERE component_id IN "
             "(SELECT component_id FROM presentation.component_revision "
             "WHERE stored_intent -> 'frame_ref' = %s::jsonb) "
             "ORDER BY component_id, revision DESC) AS head "
-            "WHERE frame_rendering = %s::jsonb AND stored_intent -> 'frame_ref' = %s::jsonb",
-            (pair, rendering, pair),
+            "WHERE stored_intent -> 'frame_ref' = %s::jsonb) AS heads",
+            (pair, pair, pair),
         )
-    return 0 if row is None else int(cast(int, row["heads"]))
+    if row is None:
+        return DrawnCards(heads=0, revisions=0)
+    return DrawnCards(
+        heads=int(cast(int, row["heads"])), revisions=int(cast(int, row["revisions"]))
+    )
 
 
 @dataclass(frozen=True)

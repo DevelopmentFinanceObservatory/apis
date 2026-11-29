@@ -4,7 +4,8 @@ stored under an `ops_` id and an `ocv_` content version.
 `read_derived_manifest` gives the facts a client builds a Dataset from, in one read:
 
 - `retention`: the frame's own (`retention.version_retention`), `pinned` or `held_until`;
-- `recipe`: the stored recipe's hashes, execution identity, `tree` and `roots`;
+- `recipe`: the stored recipe's `schema_version` as stored, its hashes, execution identity,
+  `tree` and `roots`;
 - `roots`: each root dataset version once, with the rendering its frame was read with,
   `groupby` included, and `party_totals_left_out`, the entries of the root version's own
   `trace.party_totals_left_out` (`root_reads`), absent when that version's read left no group
@@ -312,6 +313,7 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
     return {
         **body,
         "recipe": {
+            "schema_version": recipe.schema_version,
             "normal_form_hash": recipe.normal_form_hash,
             "replay_key": recipe.replay_key,
             "execution_identity": recipe.execution_identity,

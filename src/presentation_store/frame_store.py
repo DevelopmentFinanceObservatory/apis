@@ -141,9 +141,8 @@ call, cache hit or not, so a later takedown refuses the next load.
 on every load from the version record and the files linked under it, the read the revocation
 check makes (`datasets_api.recorded_rendering.rendering_of`, as `StoredRendering.to_record`), since
 a later fetch can link a file of another rendering under the same version. A version whose
-records do not say has none. A derived frame's is its recipe's `normal_form_hash`, read with
-the recipe and cached with it, and a derived frame with no recipe yet, or of a store with no
-recipe reader, has none.
+records do not say has none. A derived frame has none: its recipe row in the recipe store holds
+its identity, which the render routes read there (`presentation_api.doors.render`).
 
 `pin()` records a presentation reference and promotes working artifacts to pinned. A derived
 frame pins with the root versions its recipe names, and theirs in turn, by the rule
@@ -1114,7 +1113,7 @@ class LiveFrameStore:
     ) -> ResolvedFrame:
         """Load the frame afresh when `cached` is `None`, or refresh what `cached` holds that is
         due, and cache the result in place of `cached` if the cache still holds it. A frame
-        loaded afresh carries `rendering`, which a derived frame's recipe replaces."""
+        loaded afresh carries `rendering`."""
         cache_key = (frame_ref.spec_id, frame_ref.content_version)
         now = self._now()
         document = version_document(stored)
@@ -1247,8 +1246,6 @@ class LiveFrameStore:
             frame = replace(
                 frame, replay_key=recipe.replay_key if recipe is not None else None, anchor=anchor
             )
-            if recipe is not None:
-                frame = replace(frame, rendering={"normal_form_hash": recipe.normal_form_hash})
             labels_resolved = labels_resolved and anchor_labelled
         if citation_due:
             manifest, documents, citation_complete = self._cited_manifest(

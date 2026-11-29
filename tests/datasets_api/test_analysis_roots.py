@@ -26,7 +26,6 @@ from datasets_api.analysis import (
     DatasetRoot,
     ResolvedRoot,
     RootExpired,
-    RootRendering,
     RootRenderingUnreadable,
     SpecRoot,
 )
@@ -35,7 +34,6 @@ from datasets_api.analysis_roots import (
     frame_from_frame_layout,
     frame_ref_for,
     frame_ref_under,
-    mint_options,
     record_options,
     summed_count,
 )
@@ -47,6 +45,7 @@ from datasets_api.manifest_models import CoverageModel
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.versions import RENDER_FORMAT
 from dfo_analysis_engine.frame_ref import FrameRef

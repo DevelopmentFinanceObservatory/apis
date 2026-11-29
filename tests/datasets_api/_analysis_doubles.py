@@ -21,13 +21,12 @@ from datasets_api.analysis import (
     LocatedRoot,
     ResolvedRoot,
     RootNotStored,
-    RootRendering,
     SpecRoot,
     StoredHead,
     recorded_dataset_root,
 )
-from datasets_api.analysis_roots import mint_options
 from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.frame_build import build_frame
@@ -116,7 +115,7 @@ def population_frame(*, years: tuple[str, ...] = ("2021", "2022")) -> Frame:
 
 
 def _options(rendering: RootRendering) -> dict[str, Any]:
-    """The mint options a root of `rendering` is read with (`analysis_roots.mint_options`), with
+    """The mint options a root of `rendering` is read with (`root_options.mint_options`), with
     no enrichment columns where `rendering` names none."""
     if rendering.columns is None:
         rendering = rendering.model_copy(update={"columns": ()})

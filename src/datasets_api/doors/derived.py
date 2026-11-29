@@ -46,7 +46,7 @@ import functools
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Request
@@ -133,6 +133,12 @@ class DerivedBackpressure(Backpressure):
 class DerivedRecipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    schema_version: Literal[1, 2] = Field(
+        description=(
+            "the stored recipe's schema version: 2 for a recipe in the canonical form the "
+            "analysis route stores, 1 for one in the form its writer sent"
+        )
+    )
     normal_form_hash: str
     replay_key: str
     execution_identity: str
