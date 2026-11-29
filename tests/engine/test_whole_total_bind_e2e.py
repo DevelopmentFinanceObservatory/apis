@@ -1227,7 +1227,9 @@ def test_a_total_the_measure_vote_leaves_without_series_settles_as_never_offered
     pin = phase_election.canonical_pin_bindings
 
     def recording_pin(shape: Any, bindings: Any, role_keys: Any) -> Any:
-        pinned_under.append(role_keys.bound)
+        # The DAC2a shape's settlings alone: the guard settles the CRS alternate too.
+        if _DAC2A_MEMBER in (shape.sv_arc_facts or {}):
+            pinned_under.append(role_keys.bound)
         return pin(shape, bindings, role_keys)
 
     monkeypatch.setattr(phase_election, "canonical_pin_bindings", recording_pin)

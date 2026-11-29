@@ -49,7 +49,7 @@ from search.engine.quantity import (
     stated_denominator,
 )
 from search.engine.reading_coverage import ReadingCoverage, holds_in
-from search.engine.region.alternate_guard import AlternateJudge, query_pins
+from search.engine.region.alternate_guard import AlternateJudge, DerivedReading, query_pins
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.availability import (
     _shape_group_key,
@@ -96,6 +96,7 @@ from search.engine.region.observations.dispatch import _attach_observations
 from search.engine.region.observations.entities import _observation_entities
 from search.engine.region.observations.fetch import _build_observations
 from search.engine.region.phase_election import (
+    NAMED_PROVENANCE,
     BindingProvenance,
     SettledShape,
     _settle_served_dataset,
@@ -195,6 +196,7 @@ from search.engine.shape import (
     ShapeDraft,
     is_role_bearing,
 )
+from search.engine.source_scope import SourceScope
 from search.engine.unit.base_year import declared_base_year
 from search.engine.unit.bind import UnitDefaultPolicy, bind_unit_text
 from search.engine.unit.refs import satisfies as _unit_satisfies
@@ -1093,7 +1095,8 @@ def _guard_judge(state: ResolveState, *, elected_has_data: bool) -> AlternateJud
     requirement (`state.quantity_requirement`, which the materialise check also reads), the
     kinds of the denominators read before bind (`state.denominator_kinds`), the
     denominator the quantity read chose (`state.named_denominator`) and the measure axes
-    the status rule reads as open (`state.open_measure_axes`). A judge this
+    the status rule reads as open (`state.open_measure_axes`). It judges each alternate's
+    members on the reading a question electing it gives (`_derived_reading`). A judge this
     pass built for the same elected shape under equal pins is reused
     (`state.alternate_judges`)."""
     pins = query_pins(
@@ -1113,9 +1116,72 @@ def _guard_judge(state: ResolveState, *, elected_has_data: bool) -> AlternateJud
     for judge in state.alternate_judges:
         if judge.elected is state.shape_draft and judge.pins == pins:
             return judge
-    judge = AlternateJudge(pins, state.shape_draft, role_keys=_place_role_keys(state))
+    judge = AlternateJudge(
+        pins,
+        state.shape_draft,
+        role_keys=_place_role_keys(state),
+        derive=lambda shape: _derived_reading(state, shape),
+    )
     state.alternate_judges.append(judge)
     return judge
+
+
+def _derived_reading(state: ResolveState, shape: ShapeDraft) -> DerivedReading | None:
+    """The reading of `shape`, a menu shape beside the elected one (`state.capped_shapes`),
+    as a question electing it gives: the shape, bindings and role keys the election's
+    pipeline settles the reply on it (`_alternate_settled`), and the properties those
+    bindings name (`_named_properties`). `None` for a shape off the menu, as a sibling
+    narrowed to its stand-in members is, for a breakdown of the elected shape, which keeps
+    its own bindings, and where the settling refuses or its places do not bind, as its walk
+    then drops it (`_walk_plan`)."""
+    index = next((i for i, menu in enumerate(state.capped_shapes) if menu is shape), None)
+    if index is None or index == state.elected_index or index in state.breakdown_rivals:
+        return None
+    settled = _alternate_settled(state, index)
+    if settled.refusal is not None:
+        return None
+    repair = settled.repair
+    assert repair is not None and repair.settled is not None  # set wherever none refuses
+    if not isinstance(repair.place_roles, PlaceAssignment):
+        return None
+    provenance = binding_provenance(settled, stray_properties=_stray_properties(state))
+    served = repair.settled.shape
+    return DerivedReading(
+        shape=served,
+        bindings=tuple(repair.settled.bindings),
+        role_keys=repair.place_roles.role_keys,
+        named=_named_properties(state.scope, served, provenance),
+    )
+
+
+def _stray_properties(state: ResolveState) -> frozenset[str]:
+    """The properties the reply drafted stray values on (`ResolveState.stray_drafts`)."""
+    return frozenset(d.property_dcid for d in state.stray_drafts if d.property_dcid)
+
+
+def _named_properties(
+    scope: SourceScope | None, shape: ShapeDraft, provenance: Mapping[str, BindingProvenance]
+) -> frozenset[str]:
+    """The properties the question names on `shape` under bindings from `provenance`
+    (`phase_election.NAMED_PROVENANCE`), and those a declared default fired on as open slots
+    where the part's source scope names the dataset `shape` is served from
+    (`_scope_names_dataset`)."""
+    scope_named = _scope_names_dataset(scope, shape)
+    return frozenset(
+        prop
+        for prop, source in provenance.items()
+        if source in NAMED_PROVENANCE or (source == "when_open" and scope_named)
+    )
+
+
+def _scope_names_dataset(scope: SourceScope | None, shape: ShapeDraft) -> bool:
+    """Whether the part's sources (`scope`) name the dataset `shape` is served from: the
+    part includes a source (`SourceScope.named`) and the scope allows every dataset `shape`
+    may answer from, the one it names, else those candidacy stamped (`ShapeDraft.datasets`)."""
+    if scope is None or not scope.named:
+        return False
+    datasets = (shape.named_dataset,) if shape.named_dataset else shape.datasets or ()
+    return bool(datasets) and all(dataset in scope.allowed for dataset in datasets)
 
 
 def _place_role_keys(state: ResolveState) -> Callable[[ShapeDraft], RoleKeys]:
@@ -1133,10 +1199,9 @@ def _place_role_keys(state: ResolveState) -> Callable[[ShapeDraft], RoleKeys]:
 
 
 def _offered_shapes(state: ResolveState, shapes: Mapping[int, ShapeDraft]) -> dict[int, ShapeDraft]:
-    """Each alternate or sibling narrowed to the members the guard offers it through, those
-    matching the elected reading first (`AlternateJudge.offered`), so its walk reads only
-    members that read as the elected quantity, and a registry twin is offered as one of
-    them (`_walk_plan`)."""
+    """Each alternate or sibling as the guard offers it (`AlternateJudge.offered`): a
+    registry twin narrowed to its twin members, those matching the elected reading first,
+    so it is offered as one of them (`_walk_plan`), and any other whole."""
     judge = _guard_judge(state, elected_has_data=False)
     return {index: judge.offered(shape) for index, shape in shapes.items()}
 
@@ -1375,7 +1440,7 @@ def _walk_plan(
     assert repair is not None and repair.settled is not None  # set wherever none refuses
     if not isinstance(repair.place_roles, PlaceAssignment):
         return None
-    strays = frozenset(d.property_dcid for d in state.stray_drafts if d.property_dcid)
+    strays = _stray_properties(state)
     walked = _with_population(repair.settled.shape, shape, state.capped_shapes[index])
     bindings = repair.settled.bindings
     if isinstance(decision := repair.settled.breakdown, Candidates):

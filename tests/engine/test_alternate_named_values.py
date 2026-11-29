@@ -14,7 +14,7 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.quantity import quantity_requirement
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
-from search.engine.region.alternate_guard import offered_alternates, query_pins
+from search.engine.region.alternate_guard import AlternateJudge, offered_alternates, query_pins
 from search.engine.retrieval.derive import derive_shapes
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -158,17 +158,19 @@ def test_a_value_bound_as_the_slots_only_option_rejects_another_measure():
     assert _served(result) == [[_NOMINAL_GDP]]
 
 
-def test_an_alternate_is_offered_through_the_members_holding_the_elected_values():
+def test_an_alternate_passes_on_the_members_holding_the_elected_values_and_is_offered_whole():
+    """GNI holds another activity than the elected GDP and no member of it passes; real GDP
+    passes on its one member. Neither is a registry twin, so each is offered whole, as a
+    question electing it settles its bindings on the whole shape."""
     graph = FakeGraph(nodes=_NODES, obs={}, detect={}, resolve={})
     (gdp,) = derive_shapes(confirmed_svs=[_NOMINAL_GDP], graph=graph)
     (gni,) = derive_shapes(confirmed_svs=[_PPP_GNI], graph=graph)
     (gdp_other_basis,) = derive_shapes(confirmed_svs=[_REAL_GDP], graph=graph)
+    pins = query_pins(_QUERY, quantity=quantity_requirement([_QUERY]))
+    judge = AlternateJudge(pins, gdp)
 
-    offered = offered_alternates(
-        query_pins(_QUERY, quantity=quantity_requirement([_QUERY])),
-        gdp,
-        {1: gni, 2: gdp_other_basis},
-    )
+    offered = offered_alternates(pins, gdp, {1: gni, 2: gdp_other_basis})
 
-    assert list(offered[1].sv_arc_facts or {}) == []
-    assert list(offered[2].sv_arc_facts or {}) == [_REAL_GDP]
+    assert [m.dcid for m in judge.verdict(gni).passing] == []
+    assert [m.dcid for m in judge.verdict(gdp_other_basis).passing] == [_REAL_GDP]
+    assert (offered[1], offered[2]) == (gni, gdp_other_basis)

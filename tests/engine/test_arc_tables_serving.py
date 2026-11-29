@@ -46,7 +46,7 @@ from search.engine.quantity import QuantityRequirement
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_place_materialise
 from search.engine.region import state as region_state
-from search.engine.region.alternate_guard import offered_alternates, query_pins
+from search.engine.region.alternate_guard import AlternateJudge, query_pins
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.candidates import (
     _Alternate,
@@ -864,16 +864,17 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
         ),
         pytest.param(_sibling_walk_seeds, [(_BONDS,)], id="sibling-walk-seeds-recalled"),
         pytest.param(
-            lambda shape: list(
-                offered_alternates(
+            lambda shape: [
+                member.dcid
+                for member in AlternateJudge(
                     query_pins(_OWED_TO_THE_IMF, bindings=[_imf()], quantity=QuantityRequirement()),
                     shape,
-                    {0: shape},
-                )[0].sv_arc_facts
-                or {}
-            ),
-            [_IMF_GG, _TOTAL],
-            id="guard-offered-members",
+                )
+                .verdict(shape)
+                .passing
+            ],
+            [_TOTAL, _IMF_GG],
+            id="guard-passing-members",
         ),
         pytest.param(
             lambda shape: [
