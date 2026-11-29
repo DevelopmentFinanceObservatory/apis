@@ -67,6 +67,7 @@ from datasets_api.operations.worker import OperationSuperseded, run_operation
 from datasets_api.principals import Principal
 from datasets_api.publish_models import MAX_RECIPE_BYTES, PostedRecipe, Recipe
 from datasets_api.recipe_store import (
+    MAX_RUN_WARNING_BYTES,
     AnswerRecord,
     LiveRecipeStore,
     RecipeRecord,
@@ -74,6 +75,7 @@ from datasets_api.recipe_store import (
     ReplayKeyHeld,
     RunWarnings,
     RunWarningsRefused,
+    run_warnings_breach,
 )
 from datasets_api.reference_store import PIN_REFERENCE_KIND, LiveArtifactReferenceWriter
 from datasets_api.render import CANONICAL_FRAME_RENDERING
@@ -1200,8 +1202,8 @@ _SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "S
 def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
     """A client posts a recipe of exactly `MAX_RECIPE_BYTES`, and an Analysis run of the frame
     then writes it with a warning. The body stays the posted one byte for byte, so every read
-    of it parses, the warning is a row of its own under the run's policy, which a later write
-    under that policy leaves, and the derived manifest answers with it."""
+    of it parses, the warning is a row of its own under the run's policy, whose text a later
+    run under that policy replaces, and the derived manifest answers with the later text."""
     subject_id = _recipe_frame_stored(live_store)
     recipes = LiveRecipeStore(store=live_store)
     replay_key = f"rpk_{uuid4().hex}"
@@ -1232,7 +1234,7 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
     Recipe.model_validate(stored.body)
     assert recipes.read_recipe_with_warnings(spec_id=subject_id, content_version=_STORED_OCV) == (
         stored,
-        [warned],
+        [other],
     )
     reads = DerivedReads(
         snapshot_reader=LiveSnapshotReader(store=live_store),
@@ -1242,14 +1244,18 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
         enrichment=cast(EnrichmentLookup, None),
         now=lambda: datetime.now(UTC),
         fold_max_rows=1_000_000,
-        serving_policy=warned.overlapping_reporters,
     )
     manifest = DerivedManifest.model_validate(
         manifest_body(
-            read_derived_manifest(spec_id=subject_id, content_version=_STORED_OCV, reads=reads)
+            read_derived_manifest(
+                spec_id=subject_id,
+                content_version=_STORED_OCV,
+                reads=reads,
+                serving_policy=warned.overlapping_reporters,
+            )
         )
     ).model_dump(mode="json")
-    assert manifest["warnings"] == [_SUMMED_WARNING]
+    assert manifest["warnings"] == list(other.warnings)
 
 
 @pytest.mark.parametrize(
@@ -1295,6 +1301,61 @@ def test_a_run_warning_row_past_a_check_is_refused_and_stores_nothing(
             )
             == []
         )
+
+
+def _warnings_of_text_bytes(size: int) -> tuple[dict[str, object], ...]:
+    """One warning whose JSON text, as the store sends it, is `size` UTF-8 bytes, its message
+    holding two- and three-byte characters, a quote and a control character."""
+    prefix = 'Résumé € "summed"\t'
+    warning = {**_SUMMED_WARNING, "message": prefix}
+    padding = size - len(json.dumps([warning], ensure_ascii=False).encode())
+    return ({**warning, "message": prefix + "x" * padding},)
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        pytest.param(MAX_RUN_WARNING_BYTES, id="at-the-bound"),
+        pytest.param(MAX_RUN_WARNING_BYTES + 1, id="one-byte-over"),
+    ],
+)
+def test_the_runner_and_the_check_measure_a_run_warning_row_alike(live_store, size: int):
+    """A warning row of exactly `MAX_RUN_WARNING_BYTES` of JSON text, non-ASCII included,
+    passes `run_warnings_breach` and the Postgres CHECK, and is stored at that size; one byte
+    more and both refuse it under the same constraint name."""
+    warnings = _warnings_of_text_bytes(size)
+    assert len(json.dumps(list(warnings), ensure_ascii=False).encode()) == size
+    subject_id = _recipe_frame(live_store)
+    recipes = LiveRecipeStore(store=live_store)
+    replay_key = f"rpk_{uuid4().hex}"
+    record = RecipeRecord(
+        spec_id=subject_id,
+        content_version="ocv1",
+        normal_form_hash="rnf_" + "0" * 32,
+        replay_key=replay_key,
+        body={"replay_key": replay_key},
+    )
+    run_warnings = RunWarnings(
+        policy_key="c" * 64, overlapping_reporters=frozenset(), warnings=warnings
+    )
+    breach = run_warnings_breach(warnings)
+
+    if size <= MAX_RUN_WARNING_BYTES:
+        assert breach is None
+        recipes.write_recipe(record, run_warnings=run_warnings)
+        with live_store.transaction() as tx:
+            stored = tx.fetch_one(
+                "SELECT octet_length(warnings::text) AS size FROM datasets.frame_run_warning "
+                "WHERE subject_id = %s",
+                (subject_id,),
+            )
+        assert stored == {"size": size}
+        return
+    assert breach == "frame_run_warning_bytes"
+    with pytest.raises(RunWarningsRefused) as refused:
+        recipes.write_recipe(record, run_warnings=run_warnings)
+    assert refused.value.constraint == breach
+    assert recipes.read_recipe_with_warnings(spec_id=subject_id, content_version="ocv1") is None
 
 
 def test_subject_head_table_exists_after_migration(live_store):

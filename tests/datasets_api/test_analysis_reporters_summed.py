@@ -11,6 +11,7 @@ The roots are rows of `dataset/Ledger`, whose series `provenance/LedgerNorth` an
 from __future__ import annotations
 
 import io
+import json
 from dataclasses import replace
 from typing import Any
 
@@ -21,6 +22,7 @@ from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 
 from artifact_store import LiveArtifactInventory
+from code_index import CodeIndex
 from datasets_api import analysis
 from datasets_api.analysis import (
     AnalysisRequest,
@@ -39,6 +41,7 @@ from datasets_api.derived import (
 )
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
+from datasets_api.publish_models import MAX_RECIPE_BYTES
 from datasets_api.recipe_store import LiveRecipeStore, RunWarnings, RunWarningsRefused
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_summed_message
@@ -50,8 +53,10 @@ from ._version_record_store import FakeVersionRecordDatasetStore
 from .conftest import FakeDatasetStore
 from .test_definition_door import _client
 from .test_serve_groupby_collapse import (
+    _LEDGER,
     _RECIPIENT,
     _SECOND_RECIPIENT,
+    _SOLO_MEMBER,
     _SPLIT,
     _ledger_client,
     _ledger_code_index,
@@ -180,14 +185,12 @@ def test_a_sum_over_a_dataset_declaring_no_overlap_does_not_warn() -> None:
 
     assert _values(result) == [180.0]
     assert result.body()["warnings"] == []
-    assert _recipe_body(stores, result)
+    assert "warnings" not in _recipe_body(stores, result)
     assert _run_warnings(stores, result) == []
 
 
-def test_a_derived_root_of_a_warned_run_carries_the_warning_on_its_manifest_and_onward() -> None:
-    stores = Stores()
-    roots = _ledger_source(stores)
-    stored = _run(stores, _SUMMED, roots).evaluation.ref
+def _manifest_warnings(stores: Stores, ref: Any) -> list[dict[str, Any]]:
+    """The derived manifest's `warnings` of `ref` under the Ledger's overlap policy."""
     reads = DerivedReads(
         snapshot_reader=stores.snapshot_reader,
         version_writer=stores.version_writer,
@@ -196,18 +199,44 @@ def test_a_derived_root_of_a_warned_run_carries_the_warning_on_its_manifest_and_
         enrichment=stores.analysis().enrichment,
         now=lambda: stores.now,
         fold_max_rows=1_000_000,
+    )
+    facts = read_derived_manifest(
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        reads=reads,
         serving_policy=overlapping_reporters(ledger_index()),
     )
+    return manifest_body(facts)["warnings"]
 
-    manifest = manifest_body(
-        read_derived_manifest(
-            spec_id=stored.spec_id, content_version=stored.content_version, reads=reads
-        )
-    )
+
+def test_a_derived_root_of_a_warned_run_carries_the_warning_on_its_manifest_and_onward() -> None:
+    stores = Stores()
+    roots = _ledger_source(stores)
+    stored = _run(stores, _SUMMED, roots).evaluation.ref
+
+    warnings = _manifest_warnings(stores, stored)
     onward = _run(stores, step("rank", stored.model_dump(), rank_by=["destination"]), roots)
 
-    assert manifest["warnings"] == _WARNED
+    assert warnings == _WARNED
     assert onward.body()["warnings"] == _WARNED
+
+
+def test_a_rerun_under_one_policy_with_a_reworded_message_is_what_the_manifest_serves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later release words `reporters_summed` anew. The next run of the stored frame under
+    the same policy replaces its row's text, so the manifest serves the run's own wording."""
+    stores = Stores()
+    roots = _ledger_source(stores)
+    monkeypatch.setattr(analysis, "reporters_summed_message", lambda: "An earlier wording.")
+    first = _run(stores, _SUMMED, roots)
+    monkeypatch.undo()
+
+    second = _run(stores, _SUMMED, roots)
+
+    assert second.evaluation.ref == first.evaluation.ref
+    assert second.body()["warnings"] == _WARNED
+    assert _manifest_warnings(stores, second.evaluation.ref) == _WARNED
 
 
 class _SummedRootSource(FakeRootSource):
@@ -445,6 +474,121 @@ def test_a_run_of_a_frame_a_client_published_first_warns_and_leaves_the_posted_r
     assert client.get(derived).json()["warnings"] == _WARNED
 
 
+def _compact(recipe: dict[str, Any]) -> bytes:
+    return json.dumps(recipe, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def test_a_run_of_a_frame_whose_posted_recipe_is_full_size_warns_and_leaves_it_as_posted() -> None:
+    """A client publishes a warned sum's frame and then PUTs its recipe at exactly
+    `MAX_RECIPE_BYTES`, padded in a tree member the normal form leaves out. An Analysis run of
+    the same sum answers 200 with the warning, the derived manifest answers 200 with it, and
+    the stored recipe is the posted one byte for byte."""
+    learned, tree = _split_rig(FakeVersionRecordDatasetStore())
+    answered = learned.post("/api/datasets/analysis", json={"tree": tree})
+    assert answered.status_code == 200, answered.text
+    (member,) = answered.json()["ref"]["members"]
+    spec_id, content_version = member["spec"]["spec_id"], member["content_version"]
+    frames = f"/api/datasets/frames/{spec_id}/{content_version}"
+    derived = f"/api/datasets/derived/{spec_id}/{content_version}"
+    recipe = learned.get(f"{frames}/recipe", headers=_AUTH).json()
+    served = learned.get(f"{derived}/file?format=parquet&bundle=false&layout=frame")
+    rows = [
+        {column: cell for column, cell in row.items() if column != "status"}
+        for row in pq.read_table(io.BytesIO(served.content)).to_pylist()
+    ]
+    posted = {k: v for k, v in recipe.items() if k != "left_out"}
+    posted["tree"] = {**posted["tree"], "pad": ""}
+    posted["tree"]["pad"] = "x" * (MAX_RECIPE_BYTES - len(_compact(posted)))
+    assert len(_compact(posted)) == MAX_RECIPE_BYTES
+
+    client, tree = _split_rig(FakeVersionRecordDatasetStore())
+    published = client.post(
+        "/api/datasets/frames/publish",
+        json={
+            "spec_id": spec_id,
+            "content_version": content_version,
+            "role_keys": [],
+            "rows": rows,
+            "input_content_versions": [tree["inputs"]["data"]["content_version"]],
+        },
+        headers=_AUTH,
+    )
+    assert published.status_code == 200, published.text
+    put = client.put(f"{frames}/recipe", json=posted, headers=_AUTH)
+    assert put.status_code == 200, put.text
+
+    rerun = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert rerun.status_code == 200, rerun.text
+    assert rerun.json()["ref"]["members"] == [member]
+    assert rerun.json()["warnings"] == _WARNED
+    manifest = client.get(derived)
+    assert manifest.status_code == 200, manifest.text
+    assert manifest.json()["warnings"] == _WARNED
+    stored = client.get(f"{frames}/recipe", headers=_AUTH).json()
+    assert _compact(stored) == _compact(posted)
+
+
+def test_a_stored_answer_embeds_the_warnings_of_its_own_policy_over_a_subset_policys_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One instance serves the Ledger's overlap as North and South, and a second as those and
+    one more member, a policy holding the first. The first runs the sum under an older wording
+    of `reporters_summed`; the second runs it, then hits its stored answer with `include:
+    ["manifest"]`. The embedded manifest lists the warning once, as the second's run words it,
+    equal to the stored answer's."""
+    store, specs = FakeVersionRecordDatasetStore(), FakeDatasetStore()
+    artifacts = _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+    narrow = _ledger_code_index(_SPLIT)
+    wide = CodeIndex(
+        stamp=narrow.stamp,
+        declarations=tuple(narrow.declarations.values()),
+        codes=narrow.codes,
+        statvars=narrow.statvars,
+        datasets=tuple(narrow.datasets.values()),
+        dataset_members={_LEDGER: (*_SPLIT.members, _SOLO_MEMBER)},
+    )
+    assert overlapping_reporters(narrow) < overlapping_reporters(wide)
+
+    def instance(code_index: CodeIndex) -> Any:
+        return _client(
+            graph=_ledger_graph(declared=_SPLIT),
+            sdmx_transport=_ledger_sdmx_transport(_SPLIT),
+            store=specs,
+            version_store=store,
+            artifact_store=artifacts,
+            release=IndexServingRelease(code_index),
+            coverage=_ledger_coverage_service(_SPLIT),
+            recipe_store=LiveRecipeStore(store=store),
+            version_lister=LiveVersionLister(store=store),
+        )
+
+    first, second = instance(narrow), instance(wide)
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(first, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": {"spec_id": spec_id, "content_version": raw["content_version"]}},
+    }
+    request = {"tree": tree, "include": ["manifest"]}
+    monkeypatch.setattr(analysis, "reporters_summed_message", lambda: "An earlier wording.")
+    older = first.post("/api/datasets/analysis", json=request)
+    assert older.status_code == 200, older.text
+    monkeypatch.undo()
+    computed = second.post("/api/datasets/analysis", json=request)
+    assert computed.status_code == 200, computed.text
+
+    hit = second.post("/api/datasets/analysis", json=request)
+
+    assert hit.status_code == 200, hit.text
+    with store.transaction() as tx:
+        assert len(tx.fetch_all("SELECT request_key FROM datasets.analysis_answer")) == 2
+        assert len(tx.fetch_all("SELECT policy_key FROM datasets.frame_run_warning")) == 2
+    assert hit.json()["ref"] == computed.json()["ref"] == older.json()["ref"]
+    assert hit.json()["warnings"] == hit.json()["manifest"]["warnings"] == _WARNED
+
+
 @pytest.mark.parametrize(
     ("count", "message", "constraint"),
     [
@@ -455,8 +599,9 @@ def test_a_run_of_a_frame_a_client_published_first_warns_and_leaves_the_posted_r
 def test_a_run_whose_warnings_pass_a_store_check_fails_and_stores_no_answer(
     monkeypatch: pytest.MonkeyPatch, count: int, message: str, constraint: str
 ) -> None:
-    """A run's warning row past a CHECK of the store refuses the run as `internal_error`, and
-    neither the answer, the recipe nor the warning row is stored."""
+    """A run's warnings past a bound of a stored warning row refuse the run as
+    `internal_error` before it stores anything: no version row, frame, recipe, warning row or
+    answer."""
     stores = Stores()
     warning = WarningModel.model_construct(
         code="reporters_summed", severity="warn", message=message
@@ -467,7 +612,10 @@ def test_a_run_whose_warnings_pass_a_store_check_fails_and_stores_no_answer(
         _run(stores, _SUMMED, _ledger_source(stores))
 
     assert (refused.value.code, refused.value.constraint) == ("internal_error", constraint)
+    assert stores.version_count() == 0
     with stores.store.transaction() as tx:
+        assert tx.fetch_all("SELECT artifact_digest FROM datasets.artifact_inventory") == []
+        assert tx.fetch_all("SELECT subject_id FROM datasets.version_artifact") == []
         assert tx.fetch_all("SELECT request_key FROM datasets.analysis_answer") == []
         assert tx.fetch_all("SELECT subject_id FROM datasets.frame_recipe") == []
         assert tx.fetch_all("SELECT subject_id FROM datasets.frame_run_warning") == []
@@ -495,6 +643,43 @@ def test_a_run_warning_row_warns_under_a_serving_policy_holding_its_reporters(
     )
 
     assert frame_warnings([row], serving_policy=serving) == (_WARNED if warned else [])
+
+
+@pytest.mark.parametrize(
+    "own_first", [pytest.param(True, id="own-older"), pytest.param(False, id="own-newer")]
+)
+def test_a_manifest_lists_a_code_once_from_the_row_of_its_own_policy(own_first: bool) -> None:
+    """A row stored under a subset P of the serving policy Q, in an older wording, and Q's own
+    row: the manifest under Q lists `reporters_summed` once, as Q's row words it, whichever
+    row is newer."""
+    older = RunWarnings(
+        policy_key=overlap_policy_key({_A, _B}),
+        overlapping_reporters=frozenset({_A, _B}),
+        warnings=({**_WARNED[0], "message": "An earlier wording."},),
+    )
+    own = RunWarnings(
+        policy_key=overlap_policy_key({_A, _B, _C}),
+        overlapping_reporters=frozenset({_A, _B, _C}),
+        warnings=tuple(_WARNED),
+    )
+    rows = [own, older] if own_first else [older, own]
+
+    assert frame_warnings(rows, serving_policy=frozenset({_A, _B, _C})) == _WARNED
+
+
+def test_a_manifest_under_no_row_of_its_own_policy_reads_the_newest_qualifying_row() -> None:
+    def row(reporters: set[str], message: str) -> RunWarnings:
+        return RunWarnings(
+            policy_key=overlap_policy_key(reporters),
+            overlapping_reporters=frozenset(reporters),
+            warnings=({**_WARNED[0], "message": message},),
+        )
+
+    rows = [row({_A, _B}, "Older."), row({_B, _C}, "Newer.")]
+
+    assert frame_warnings(rows, serving_policy=frozenset({_A, _B, _C})) == [
+        {**_WARNED[0], "message": "Newer."}
+    ]
 
 
 def test_two_instances_serving_different_overlap_policies_each_answer_their_own_warnings() -> None:

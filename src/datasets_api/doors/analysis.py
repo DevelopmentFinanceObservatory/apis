@@ -15,7 +15,7 @@
   under `latest: "stored"` has no servable head and its rebuild is queued;
 - 500 `internal_error` when the pair the run computed already holds a different recipe or frame
   (`analysis.AnalysisStoreDiverges`), a fault this service logs with both identities, or when
-  the run's warnings pass the store's bounds on a warning row (`recipe_store.RunWarningsRefused`);
+  the run's warnings break the bounds of a warning row (`recipe_store.RunWarningsRefused`);
 - a problem document otherwise. An engine refusal, `several_members`, `over_ceiling` and a root
   the runner cannot read (`snapshot_not_found`, `artifact_expired`, `recipe_not_found`,
   `rendering_not_recorded`) carry `retry_mode` and `fix` beside the code, as the engine's refusal body

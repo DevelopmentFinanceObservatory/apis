@@ -205,9 +205,8 @@ class DerivedManifest(BaseModel):
     )
 
 
-def derived_reads(current: Deps, *, code_index: CodeIndex) -> DerivedReads:
-    """The stores a derived read reads, from the surface's `Deps`, serving the overlap policy of
-    `code_index`, the code index the request reads (`Deps.code_index`, taken once)."""
+def derived_reads(current: Deps) -> DerivedReads:
+    """The stores a derived read reads, from the surface's `Deps`."""
     return DerivedReads(
         snapshot_reader=current.snapshot_reader,
         artifact_store=current.artifact_store,
@@ -216,7 +215,6 @@ def derived_reads(current: Deps, *, code_index: CodeIndex) -> DerivedReads:
         version_writer=current.version_writer,
         now=current.now,
         fold_max_rows=current.settings.groupby_fold_max_rows,
-        serving_policy=overlapping_reporters(code_index),
     )
 
 
@@ -233,7 +231,8 @@ def derived_manifest_model(
     facts = read_derived_manifest(
         spec_id=id,
         content_version=content_version,
-        reads=derived_reads(current, code_index=code_index),
+        reads=derived_reads(current),
+        serving_policy=overlapping_reporters(code_index),
     )
     return DerivedManifest.model_validate(manifest_body(facts))
 
@@ -263,7 +262,7 @@ def derived_file[T](
     frame is located first (`derived.locate_derived_frame`), so the refusals its record decides
     come before the permit. Nothing here binds the file, so the permit releases with its bytes
     freed once `then` keeps none."""
-    reads = derived_reads(current, code_index=current.code_index)
+    reads = derived_reads(current)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
     with bounded_materialise_slot(
         current.materialise_semaphore,
@@ -411,7 +410,7 @@ def renew_derived_link(
     if stored.servable_digest(digest) is None:
         clicked = next(loc for loc in stored.aged_out if loc.artifact_digest == digest)
         if not _renew(clicked, deps=deps):
-            reads = derived_reads(current, code_index=current.code_index)
+            reads = derived_reads(current)
             source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
             with bounded_materialise_slot(
                 deps.materialise_semaphore,

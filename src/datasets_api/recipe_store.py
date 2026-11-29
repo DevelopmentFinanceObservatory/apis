@@ -7,19 +7,27 @@ compares on a republish. A frame published without a recipe gains one from a lat
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
 and `replay_key` match the stored ones. A different `normal_form_hash` or `replay_key` raises
 `RecipeDiverges`. A pair with no version row raises `RecipeFrameNotStored`, so a recipe and a
-replay key only ever name a frame this store holds. The stored body is the first writer's and
-is never updated: a repeat write leaves it, because two writers of one frame can differ in
-display text the hashes leave out. Its size is therefore the size checked when it was written
-(`publish_models.MAX_RECIPE_BYTES`), and its `left_out` is the first writer's, null for a frame
-a client published before any run.
+replay key only ever name a frame this store holds. The stored body is the first writer's: a
+repeat write leaves it, because two writers of one frame can differ in display text the hashes
+leave out, and only `datasets-maintenance normalise-recipes`
+(`maintenance.run_normalise_recipes`) rewrites it. A write leaves its size the size checked
+when it was written (`publish_models.MAX_RECIPE_BYTES`); the maintenance rewrite checks no
+size. Its `left_out` is the first writer's, null for a frame a client published before any
+run.
 
 The warnings an Analysis run raises live beside the body, in `datasets.frame_run_warning`,
 keyed by the pair and the run's overlap policy (`RunWarnings.policy_key`). `write_recipe` with
-`run_warnings` inserts the run's row in the transaction that writes or matches the recipe, and
-leaves a row the key already holds, since a row is a function of its key. A row past the
-table's CHECKs, more than 16 warnings or more than 16 KiB of them, raises
-`RunWarningsRefused`, and nothing the call wrote is kept. `read_recipe_with_warnings` reads a
-pair's recipe and every warning row of it in one transaction.
+`run_warnings` writes the run's row in the transaction that writes or matches the recipe, and
+replaces the warnings, reporters and `recorded_at` of a row the key already holds, so a row
+holds the text of the latest run under its key: neither key hashes the message or severity
+the warning catalogue gives. A row holds 1 to `MAX_RUN_WARNINGS` warnings in at most
+`MAX_RUN_WARNING_BYTES` of JSON (`run_warnings_breach`). The analysis runner checks both
+before it stores anything, and the table's CHECKs refuse a row past either as the store's
+backstop: the write raises `RunWarningsRefused`, and nothing the call wrote is kept. The
+manifest validates each stored warning as a `WarningModel`, so a change of that model's shape
+needs a migration of this table's rows, as `datasets_api.warning_backfill` migrates the
+warnings of version rows. `read_recipe_with_warnings` reads a pair's recipe and every warning
+row of it in one transaction.
 
 `replay_key` hashes the recipe's normal form, its root dataset versions, and the execution
 identity. Two instances replaying one card mint the same frame pair, so one key names one
@@ -41,7 +49,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, cast
@@ -59,6 +67,29 @@ logger = logging.getLogger(__name__)
 _RUN_WARNING_CHECKS = frozenset({"frame_run_warning_count", "frame_run_warning_bytes"})
 """The CHECK constraints of `datasets.frame_run_warning` (`0052_frame_run_warning.sql`)."""
 _CHECK_VIOLATION = "23514"
+
+MAX_RUN_WARNINGS = 16
+"""The most warnings one run warning row holds, the bound of the `frame_run_warning_count`
+CHECK."""
+MAX_RUN_WARNING_BYTES = 16_384
+"""The most bytes one run warning row's warnings take, the bound of the
+`frame_run_warning_bytes` CHECK. Both measure the UTF-8 bytes of the warnings' JSON text with
+`, ` and `: ` separators and unescaped non-ASCII, the form Postgres prints a JSONB value in, so
+`run_warnings_breach` refuses exactly the rows the CHECK refuses."""
+
+
+def run_warnings_breach(warnings: Sequence[Mapping[str, object]]) -> str | None:
+    """The `datasets.frame_run_warning` CHECK a row of `warnings` breaks, or `None` when it
+    holds 1 to `MAX_RUN_WARNINGS` of them in at most `MAX_RUN_WARNING_BYTES`."""
+    if not 1 <= len(warnings) <= MAX_RUN_WARNINGS:
+        return "frame_run_warning_count"
+    if len(_warnings_json(warnings).encode()) > MAX_RUN_WARNING_BYTES:
+        return "frame_run_warning_bytes"
+    return None
+
+
+def _warnings_json(warnings: Sequence[Mapping[str, object]]) -> str:
+    return json.dumps([dict(warning) for warning in warnings], ensure_ascii=False)
 
 
 @dataclass(frozen=True)
@@ -143,9 +174,10 @@ class RecipeDiverges(RecipeRefusal):
 
 
 class RunWarningsRefused(RecipeRefusal):
-    """The run's warnings pass a CHECK of `datasets.frame_run_warning`, `constraint`: more than
-    16 warnings or more than 16 KiB of them. A run raises a bounded list, so this is a fault of
-    the runner. Maps to non-retryable `internal_error` (500)."""
+    """The run's warnings break a bound of a `datasets.frame_run_warning` row, `constraint`:
+    more than `MAX_RUN_WARNINGS` warnings or more than `MAX_RUN_WARNING_BYTES` of them. A run
+    raises a bounded list, so this is a fault of the runner. Maps to non-retryable
+    `internal_error` (500)."""
 
     code = "internal_error"
 
@@ -155,7 +187,7 @@ class RunWarningsRefused(RecipeRefusal):
         self.constraint = constraint
         super().__init__(
             f"the run warnings of spec_id {spec_id!r} content_version {content_version!r} "
-            f"break the store's {constraint} check, so neither they nor the recipe are stored"
+            f"break the store's {constraint} bound, so neither they nor the recipe are stored"
         )
 
 
@@ -196,8 +228,9 @@ class RecipeReader(Protocol):
     def read_recipe_with_warnings(
         self, *, spec_id: str, content_version: str
     ) -> tuple[RecipeRecord, list[RunWarnings]] | None:
-        """Return the pair's stored recipe and every run warning row of the pair, ordered by
-        `policy_key` and none when no run of it raised a warning, read in one transaction; or
+        """Return the pair's stored recipe and every run warning row of the pair, oldest
+        `recorded_at` first, then by `policy_key`, and none when no run of it raised a
+        warning, read in one transaction; or
         `None` when the pair holds no recipe, and so no row."""
         ...
 
@@ -207,15 +240,15 @@ class RecipeStore(RecipeReader, Protocol):
         self, record: RecipeRecord, *, run_warnings: RunWarnings | None = None
     ) -> bool:
         """Store the pair's recipe once and index its replay key, and store `run_warnings` under
-        the pair and its policy key unless that key holds a row. Return `True` only when this
-        call creates the recipe row.
+        the pair and its policy key, replacing the row that key holds. Return `True` only when
+        this call creates the recipe row.
 
         Raises:
             RecipeFrameNotStored: The pair has no version row.
             RecipeDiverges: The pair holds a recipe with another `normal_form_hash` or
                 `replay_key`.
             ReplayKeyHeld: Another pair holds `record.replay_key`.
-            RunWarningsRefused: `run_warnings` pass a CHECK of the warning table.
+            RunWarningsRefused: `run_warnings` break a CHECK of the warning table.
         """
         ...
 
@@ -245,8 +278,8 @@ def _write_recipe(
     recorded_at: datetime,
     run_warnings: RunWarnings | None,
 ) -> bool:
-    """Insert `record`, or compare it with the row that kept the insert out, then insert
-    `run_warnings` unless their key holds a row.
+    """Insert `record`, or compare it with the row that kept the insert out, then write
+    `run_warnings` under their key, replacing the row it holds.
 
     `ON CONFLICT DO NOTHING` covers both the pair's primary key and the unique replay key, and
     waits for a concurrent inserter to commit. Each read after it runs as its own statement, so
@@ -275,12 +308,15 @@ def _write_recipe(
             "INSERT INTO datasets.frame_run_warning "
             "(subject_id, content_version, policy_key, overlapping_reporters, warnings, "
             "recorded_at) VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s) "
-            "ON CONFLICT DO NOTHING",
+            "ON CONFLICT (subject_id, content_version, policy_key) DO UPDATE SET "
+            "warnings = EXCLUDED.warnings, "
+            "overlapping_reporters = EXCLUDED.overlapping_reporters, "
+            "recorded_at = EXCLUDED.recorded_at",
             (
                 *pair,
                 run_warnings.policy_key,
                 json.dumps(sorted(run_warnings.overlapping_reporters)),
-                json.dumps([dict(warning) for warning in run_warnings.warnings]),
+                _warnings_json(run_warnings.warnings),
                 recorded_at,
             ),
         )
@@ -414,7 +450,8 @@ class LiveRecipeStore:
                     rows = tx.fetch_all(
                         "SELECT policy_key, overlapping_reporters, warnings "
                         "FROM datasets.frame_run_warning "
-                        "WHERE subject_id = %s AND content_version = %s ORDER BY policy_key",
+                        "WHERE subject_id = %s AND content_version = %s "
+                        "ORDER BY recorded_at, policy_key",
                         (spec_id, content_version),
                     )
         except Exception as exc:

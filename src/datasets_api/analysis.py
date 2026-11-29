@@ -203,7 +203,13 @@ from datasets_api.publish_models import (
     RecipeLeftOut,
     RecipeStepRef,
 )
-from datasets_api.recipe_store import AnswerRecord, RecipeStore, RunWarnings
+from datasets_api.recipe_store import (
+    AnswerRecord,
+    RecipeStore,
+    RunWarnings,
+    RunWarningsRefused,
+    run_warnings_breach,
+)
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
@@ -2213,7 +2219,8 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     Raises:
         AnalysisStoreDiverges: The pair holds a recipe or frame bytes that differ from these,
             or a servable frame whose `cv_` differs from the evaluated frame's.
-        RunWarningsRefused: The run's warnings pass the store's bounds on a warning row.
+        RunWarningsRefused: The run's warnings break the bounds of a warning row, checked
+            before anything is stored.
         SnapshotRevoked: The pair answered is taken down.
         StoredFrameUnreadable: A pair recording no frame hash holds a copy of its stored frame
             that does not decode, read to name it (`_frame_content_version`,
@@ -2299,14 +2306,25 @@ _CONFLICT = "publish_conflict"
 
 def _run_warnings(computed: Computed) -> RunWarnings | None:
     """The warnings of `computed` under the overlap policy it evaluated with, or `None` when it
-    raised none."""
+    raised none.
+
+    Raises:
+        RunWarningsRefused: The warnings break a bound of a stored warning row
+            (`recipe_store.run_warnings_breach`), checked here so the run stores nothing.
+    """
     warnings = analysis_warnings(computed.evaluation, computed.roots)
     if not warnings:
         return None
+    dumped = tuple(warning.model_dump(mode="json") for warning in warnings)
+    if (constraint := run_warnings_breach(dumped)) is not None:
+        ref = computed.evaluation.ref
+        raise RunWarningsRefused(
+            spec_id=ref.spec_id, content_version=ref.content_version, constraint=constraint
+        )
     return RunWarnings(
         policy_key=overlap_policy_key(computed.overlapping),
         overlapping_reporters=computed.overlapping,
-        warnings=tuple(warning.model_dump(mode="json") for warning in warnings),
+        warnings=dumped,
     )
 
 

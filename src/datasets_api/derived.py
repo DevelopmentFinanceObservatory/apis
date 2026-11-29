@@ -20,7 +20,7 @@ stored under an `ops_` id and an `ocv_` content version.
 - `citation`: the sources of every root, the root versions' own citations merged, each source
   once;
 - `warnings`: the warnings Analysis runs of the recipe raised under an overlap policy the
-  request serves (`frame_warnings`), empty for a frame stored without a recipe.
+  request serves, one per code (`frame_warnings`), empty for a frame stored without a recipe.
 
 A version with no record refuses `snapshot_not_found`, a revoked one `snapshot_revoked`, and a
 frame past retention `artifact_expired`.
@@ -66,7 +66,7 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     read_servable_version,
 )
-from datasets_api.analysis import resolved_periods
+from datasets_api.analysis import overlap_policy_key, resolved_periods
 from datasets_api.codes_snapshot import ArtifactExpired
 from datasets_api.manifest_models import CitationModel, CitationSource, RetentionModel
 from datasets_api.mint_models import MintOptions
@@ -129,10 +129,6 @@ class DerivedReads:
     fold_max_rows: int
     """`DatasetsBuildSettings.groupby_fold_max_rows`, which bounds the frame1 document a read
     decodes (`render.frame1_decode_max_bytes`)."""
-    serving_policy: frozenset[str]
-    """The overlap policy the request serves: `analysis.overlapping_reporters` of the code index
-    the request reads (`deps.Deps.code_index`), the set an Analysis run of the same request
-    evaluates with and keys its answer on."""
 
 
 def root_rendering(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -264,28 +260,43 @@ class DerivedManifestFacts:
 def frame_warnings(
     rows: Iterable[RunWarnings], *, serving_policy: frozenset[str]
 ) -> list[dict[str, Any]]:
-    """Each warning of a stored run warning row whose `overlapping_reporters` are a subset of
-    `serving_policy`, once, in row order; empty when no row qualifies.
+    """One warning per code from the stored run warning rows whose `overlapping_reporters` are
+    a subset of `serving_policy`: the warning of the row stored under `serving_policy` itself
+    when it holds that code, else that of the newest qualifying row holding it. `rows` come
+    oldest first, as `RecipeReader.read_recipe_with_warnings` reads them, and the codes keep
+    the order they first appear in. Empty when no row qualifies.
+
+    A row holds the text of the latest run under its policy (`recipe_store`), so the row of the
+    serving policy holds what a run under it last answered, and a row of a smaller policy
+    written under an older warning catalogue adds no second entry of the code.
 
     A row warns under every policy holding its own: `reporters_summed` only grows as the
     policy names more reporters (the engine counts a value's reporters the policy names), and a
     root version's own stored warning reads no policy. So a stored answer under
     `serving_policy` and the manifest read under it agree: a run under that policy that warned
     stored a row the rule reads, and when it did not warn, no run under a subset of it warned."""
-    warnings: list[dict[str, Any]] = []
+    serving_key = overlap_policy_key(serving_policy)
+    codes: dict[str, None] = {}
+    own: dict[str, dict[str, Any]] = {}
+    newest: dict[str, dict[str, Any]] = {}
     for row in rows:
         if not row.overlapping_reporters <= serving_policy:
             continue
+        held = own if row.policy_key == serving_key else newest
         for warning in row.warnings:
-            if (held := dict(warning)) not in warnings:
-                warnings.append(held)
-    return warnings
+            code = str(warning["code"])
+            codes.setdefault(code)
+            held[code] = dict(warning)
+    return [own[code] if code in own else newest[code] for code in codes]
 
 
 def read_derived_manifest(
-    *, spec_id: str, content_version: str, reads: DerivedReads
+    *, spec_id: str, content_version: str, reads: DerivedReads, serving_policy: frozenset[str]
 ) -> DerivedManifestFacts:
-    """The facts of the derived frame `{spec_id, content_version}`. See the module docstring.
+    """The facts of the derived frame `{spec_id, content_version}`, its warnings read under
+    `serving_policy` (`frame_warnings`): `analysis.overlapping_reporters` of the code index the
+    request reads (`deps.Deps.code_index`), the set an Analysis run of the same request
+    evaluates with and keys its answer on. See the module docstring.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
@@ -316,7 +327,7 @@ def read_derived_manifest(
         recipe=recipe,
         roots=roots,
         citation=citation,
-        warnings=frame_warnings(rows, serving_policy=reads.serving_policy),
+        warnings=frame_warnings(rows, serving_policy=serving_policy),
     )
 
 

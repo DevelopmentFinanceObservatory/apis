@@ -1,6 +1,7 @@
 -- The warnings an Analysis run of a derived frame raised, keyed by the frame's pair and the
 -- overlap policy the run evaluated under. One row per (subject_id, content_version,
--- policy_key), written once by the run that raised a warning and never updated
+-- policy_key), written by the run that raised a warning and replaced by a later run under
+-- the same policy, so the row holds the latest run's warning text
 -- (`datasets_api.recipe_store.LiveRecipeStore.write_recipe`). A run that raises no warning
 -- writes no row.
 --
@@ -14,7 +15,8 @@
 -- The warnings live here, outside `datasets.frame_recipe.recipe`, so the recipe body is the
 -- first writer's for good and its size is the size checked when it was written
 -- (`publish_models.MAX_RECIPE_BYTES`). The two CHECKs bound what one row holds: between 1 and
--- 16 warnings, in at most 16 KiB of stored JSONB. A row past either is refused, and the
+-- 16 warnings, in at most 16 KiB of JSON text as Postgres prints the JSONB (`warnings::text`),
+-- the measure `recipe_store.run_warnings_breach` takes before anything is stored. A row past either is refused, and the
 -- transaction writing the run's recipe with it rolls back.
 --
 -- `(subject_id, content_version)` FK-references `datasets.frame_recipe`, so a warning row
@@ -36,7 +38,7 @@ CREATE TABLE IF NOT EXISTS datasets.frame_run_warning (
     FOREIGN KEY (subject_id, content_version)
         REFERENCES datasets.frame_recipe (subject_id, content_version),
     CONSTRAINT frame_run_warning_count CHECK (jsonb_array_length(warnings) BETWEEN 1 AND 16),
-    CONSTRAINT frame_run_warning_bytes CHECK (pg_column_size(warnings) <= 16384)
+    CONSTRAINT frame_run_warning_bytes CHECK (octet_length(warnings::text) <= 16384)
 );
 
 UPDATE datasets.frame_recipe SET recipe = recipe - 'warnings' WHERE recipe ? 'warnings';
