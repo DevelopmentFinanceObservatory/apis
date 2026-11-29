@@ -83,6 +83,25 @@ def _frozen(stores: Stores, pair: tuple[str, str]) -> None:
     _store_recipe(stores, *pair, {**recipe, "roots": roots})
 
 
+def _pivot(stores: Stores, pair: tuple[str, str]) -> None:
+    """Give each root a mint option the runner does not read."""
+    recipe = _recipe(stores, pair)
+    roots = [
+        {**root, "options": {**root["options"], "pivot": {"by": "time_period"}}}
+        for root in recipe["roots"]
+    ]
+    _store_recipe(stores, *pair, {**recipe, "roots": roots})
+
+
+def _revoked(stores: Stores, pair: tuple[str, str]) -> None:
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+            "revoked_at) VALUES (%s, %s, 'takedown', %s)",
+            (*pair, stores.now),
+        )
+
+
 def _unchanged(stores: Stores, pair: tuple[str, str]) -> None:
     del stores, pair
 
@@ -94,24 +113,31 @@ _Change = Callable[[Stores, tuple[str, str]], None]
     ("changes", "aged", "expected"),
     [
         ([_unchanged], False, "served"),
-        ([_unchanged], True, "artifact_missing"),
+        # A derived refresh computes the recipe again and reads no stored frame of the pair.
+        ([_unchanged], True, "served"),
+        ([_revoked], False, "artifact_missing"),
         ([_drop_recipe], False, "recipe_missing"),
         ([_at_version_1], False, "recipe_unmigrated"),
         ([_frozen], False, "recipe_frozen"),
+        ([_pivot], False, "recipe_frozen"),
         # Several apply: the first in declaration order wins.
-        ([_drop_recipe], True, "artifact_missing"),
-        ([_frozen, _at_version_1], True, "artifact_missing"),
-        ([_frozen, _at_version_1], False, "recipe_unmigrated"),
+        ([_drop_recipe, _revoked], False, "artifact_missing"),
+        ([_frozen, _at_version_1, _revoked], False, "artifact_missing"),
+        ([_frozen, _at_version_1], False, "recipe_frozen"),
+        ([_pivot, _at_version_1], False, "recipe_frozen"),
     ],
     ids=[
         "served",
         "aged-out",
+        "revoked",
         "no-recipe",
         "version-1",
         "shared-root",
-        "aged-out-over-no-recipe",
-        "aged-out-over-version-1-and-shared",
-        "version-1-over-shared",
+        "unread-option",
+        "revoked-over-no-recipe",
+        "revoked-over-version-1-and-shared",
+        "shared-over-version-1",
+        "unread-option-over-version-1",
     ],
 )
 def test_a_derived_pair_takes_the_first_disposition_that_applies(
@@ -155,20 +181,59 @@ def test_the_declaration_order_is_the_documented_precedence():
     assert [disposition.value for disposition in FrameReferenceDisposition] == [
         "artifact_missing",
         "recipe_missing",
-        "recipe_unmigrated",
         "recipe_frozen",
+        "recipe_unmigrated",
         "served",
     ]
 
 
-@pytest.mark.parametrize(("aged", "expected"), [(False, "served"), (True, "artifact_missing")])
-def test_a_dataset_pair_needs_no_recipe_only_its_frame(aged: bool, expected: str):
+_COLLAPSE_V = "cv_aid_dataset_summed"
+
+
+def _hold_collapse(stores: Stores, dataset: tuple[str, str]) -> tuple[str, str]:
+    """Record a collapse of the dataset version linking the same files."""
+    collapse = (_DATASET, _COLLAPSE_V)
+    _store_version(stores, *collapse, _roles_coverage([]), base=dataset[1])
+    _copy_links(stores, dataset, collapse)
+    return collapse
+
+
+def _unlinked(stores: Stores, pair: tuple[str, str]) -> None:
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "DELETE FROM datasets.version_artifact WHERE subject_id = %s AND content_version = %s",
+            pair,
+        )
+
+
+@pytest.mark.parametrize(
+    ("change", "aged", "expected"),
+    [
+        (None, False, "served"),
+        # A card's load refuses a frame past working retention as expired.
+        (None, True, "artifact_missing"),
+        ("unlinked", False, "artifact_missing"),
+        ("revoked", False, "artifact_missing"),
+        ("base-revoked", False, "artifact_missing"),
+    ],
+    ids=["held", "aged-out", "unlinked", "revoked", "base-revoked"],
+)
+def test_a_dataset_pair_needs_no_recipe_only_a_servable_frame(
+    change: str | None, aged: bool, expected: str
+):
     stores = Stores()
     dataset = _hold_dataset(stores, _derived(stores))
+    pair = _hold_collapse(stores, dataset)
+    if change == "unlinked":
+        _unlinked(stores, pair)
+    elif change == "revoked":
+        _revoked(stores, pair)
+    elif change == "base-revoked":
+        _revoked(stores, dataset)
     now = stores.now + _AGED if aged else stores.now
 
     assert frame_disposition(
-        stores.store, spec_id=dataset[0], content_version=dataset[1], now=now
+        stores.store, spec_id=pair[0], content_version=pair[1], now=now
     ) == FrameReferenceDisposition(expected)
 
 
@@ -551,6 +616,50 @@ def test_a_gs_out_never_overwrites_an_earlier_list(monkeypatch: pytest.MonkeyPat
     assert main(["list-frame-references", "--out", f"gs://working-bucket/{_LIST}"]) == 2
 
     assert gcs.bucket("working-bucket").objects[_LIST] == b"earlier"
+
+
+def test_a_gs_object_holding_the_same_list_stands_as_the_write(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An upload retried after its first attempt landed finds that attempt's object, whose
+    checksum is the list's, so the run succeeds without overwriting it."""
+    stores, presentation, pairs = _rig(current=True)
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _wired(monkeypatch, stores, presentation)
+    gcs = FakeGCSClient()
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+    uri = f"gs://working-bucket/{_LIST}"
+    assert main(["list-frame-references", "--out", uri]) == 0
+    landed = gcs.bucket("working-bucket").objects[_LIST]
+
+    assert main(["list-frame-references", "--out", uri]) == 0
+
+    assert gcs.bucket("working-bucket").objects[_LIST] == landed
+    assert gcs.bucket("working-bucket").upload_log == [_LIST]
+
+
+def test_a_defect_exits_2_with_its_class_and_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    stores, presentation, pairs = _rig(current=True)
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _wired(monkeypatch, stores, presentation)
+
+    def defect(*args: object, **kwargs: object) -> None:
+        raise ZeroDivisionError("a defect")
+
+    monkeypatch.setattr(maintenance, "frame_disposition", defect)
+
+    assert main(["list-frame-references"]) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    failure = json.loads(captured.err)
+    assert (failure["event"], failure["error_type"]) == (
+        "datasets_maintenance_failed",
+        "ZeroDivisionError",
+    )
+    assert "ZeroDivisionError: a defect" in failure["traceback"]
 
 
 def test_a_store_failure_writes_no_gs_object(monkeypatch: pytest.MonkeyPatch):
