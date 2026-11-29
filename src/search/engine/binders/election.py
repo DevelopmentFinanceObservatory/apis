@@ -1,6 +1,7 @@
 """The checks every binder runs to move an election: whether a shape holds the values a
-reply drafted on another (`holds_mentioned_values`), and the reply re-drafted onto the shape
-the house policies elect (`reelect`)."""
+reply drafted on another (`holds_mentioned_values`), whether it states the other's reading
+(`same_reading`), and the reply re-drafted onto the shape the house policies elect
+(`reelect`)."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from search.engine.bind import (
     _without_partly_stated_values,
     covered_leaves,
     reads_bound_values_alike,
+    stated_reading,
 )
 from search.engine.bind_repair import _label_named_in_text
 from search.engine.binders.base import PolicyContractError
@@ -22,6 +24,25 @@ if TYPE_CHECKING:
     from search.engine.binders.house_policy import PolicyChoice
     from search.engine.qualifier_match import QualifierMatch
     from search.engine.shape import ShapeDraft
+
+
+def same_reading(a: ShapeDraft, b: ShapeDraft) -> bool:
+    """Whether `a` and `b` state one population, measured property, statistic type,
+    qualifier and denominator (`stated_reading`)."""
+    return _reading(a) == _reading(b)
+
+
+def _reading(shape: ShapeDraft) -> tuple[object, ...]:
+    """The population, measured property, statistic type, qualifier and denominator
+    `shape` states (`stated_reading`)."""
+    stated = stated_reading(shape)
+    return (
+        stated.population_type,
+        stated.measured_property,
+        stated.stat_type,
+        stated.qualifier,
+        stated.denominator,
+    )
 
 
 def holds_mentioned_values(
@@ -34,6 +55,19 @@ def holds_mentioned_values(
     return holds_drafted_values(chosen, shape, mentioned_drafts(bindings)) and (
         holds_requested_slots(chosen, shape, bindings)
     )
+
+
+def holds_values_on_its_slots(
+    chosen: ShapeDraft, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
+) -> bool:
+    """Whether `shape` holds what `bindings`, drafted on `chosen`, take from the phrase on
+    the properties `shape` keys by: `holds_mentioned_values` less the values named on a
+    property it lacks. Whether the query narrows the measure by such a property is asked
+    of the binder or the decision model (`phase_rank_bind._judge_move`), so DAC2a, which
+    has no CRS flow type, can answer the "ODA" the CRS flow type names."""
+    held = _slot_property_dcids(shape)
+    lacking = [d for d in mentioned_drafts(bindings) if d.property_dcid not in held]
+    return holds_mentioned_values(chosen, shape, [d for d in bindings if d not in lacking])
 
 
 def holds_requested_slots(

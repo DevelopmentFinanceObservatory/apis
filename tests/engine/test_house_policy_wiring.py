@@ -32,7 +32,13 @@ from search.engine.binders.gemini import (
     rated_pool,
     shape_ratings,
 )
-from search.engine.binders.house_policy import PolicyChoice, PolicyPool
+from search.engine.binders.house_policy import (
+    BIND_POLICIES,
+    POLICY_ORDER,
+    PolicyChoice,
+    PolicyName,
+    PolicyPool,
+)
 from search.engine.binders.house_policy import context_of as policy_context_of
 from search.engine.binders.house_policy import shape_facts as policy_shape_facts
 from search.engine.clients.graph import EngineGraphClient
@@ -170,8 +176,10 @@ def _bind(
     *,
     frame: Frame,
     admitted_qualifiers: Sequence[tuple[QualifierMatch, ...]] = (),
+    policies: Sequence[PolicyName] = BIND_POLICIES,
 ) -> BindResult:
-    """The Gemini binder's answer to `reply`, through the engine's house-policy step."""
+    """The Gemini binder's answer to `reply`, through the engine's house-policy step
+    running `policies`, the bind's own by default."""
     qualifiers = list(admitted_qualifiers) or [() for _ in shapes]
     step = _HousePolicyStep(
         shapes=shapes,
@@ -179,6 +187,7 @@ def _bind(
         admitted_qualifiers=qualifiers,
         availability=[],
         code_index=get_index(),
+        policies=policies,
     )
     request = BindRequest(
         variable="aid",
@@ -193,21 +202,43 @@ def _bind(
     return result
 
 
-def test_education_aid_to_uganda_elects_the_crs_shape():
-    """A sector named on aid to a recipient moves Gemini's DAC2a pick to the CRS, the house
-    default for a sector question. The DAC2a draft bound only as its slot's sole option
-    leaves with the shape, and the set-aside shapes leave `also_plausible`."""
+@pytest.mark.parametrize(
+    ("policies", "survivor", "fired"),
+    [
+        pytest.param(BIND_POLICIES, 0, (), id="the-bind-s-own-step-keeps-the-pick"),
+        pytest.param(POLICY_ORDER, 1, ("default_dataset",), id="the-dataset-policy-moves"),
+    ],
+)
+def test_education_aid_to_uganda_elects_the_crs_shape(
+    policies: Sequence[PolicyName], survivor: int, fired: tuple[PolicyName, ...]
+):
+    """A sector named on aid to a recipient makes the CRS the house default for the part.
+    The bind's own step runs no dataset policy (`BIND_POLICIES`), so Gemini's DAC2a pick
+    stands and the move is the step's after the election (`_house_dataset_seat`). The
+    dataset policy, where it runs, moves the pick to the CRS: the DAC2a draft bound only as
+    its slot's sole option leaves with the shape, and the set-aside shapes leave
+    `also_plausible`."""
     shapes = [_DAC2A, _CRS, _DAC1]
     reply = _reply(0, _SOLE_AID_TYPE, also_plausible=[1, 2], rated=(0, 1, 2))
 
-    result = _bind(shapes, reply, frame=_TO_UGANDA, admitted_qualifiers=[(), (_EDUCATION,), ()])
+    result = _bind(
+        shapes,
+        reply,
+        frame=_TO_UGANDA,
+        admitted_qualifiers=[(), (_EDUCATION,), ()],
+        policies=policies,
+    )
 
     assert result.policy_pool == PolicyPool(measuring=(0, 1, 2))
     assert result.policy_choice is not None
-    assert (result.policy_choice.survivor, result.policy_choice.fired) == (1, ("default_dataset",))
-    assert result.output.chosen_shape_index == 1
-    assert result.output.bindings == []
-    assert result.output.also_plausible == []
+    assert (result.policy_choice.survivor, result.policy_choice.fired) == (survivor, fired)
+    assert result.output.chosen_shape_index == survivor
+    if survivor == 1:
+        assert result.output.bindings == []
+        assert result.output.also_plausible == []
+
+
+_US_TO_KENYA = _frame({"United States": ("origin",), "Kenya": ("destination",)})
 
 
 _OUTPUT = _shape("output", population_type="EconomicActivity")
@@ -381,7 +412,8 @@ def test_a_move_to_a_shape_without_a_named_value_is_refused():
 
 def test_a_moved_election_judges_unplaced_on_the_new_shape():
     """A phrase the reply left unplaced on the DAC2a shape is one the CRS shape admits a
-    qualifier for, so after the sector moves the election to the CRS it is no longer
+    qualifier for, so after the sector moves the election to the CRS, with the dataset
+    policy in the step's order (`POLICY_ORDER`), it is no longer
     unplaced, and the answer reports no missing vocabulary for it. A phrase the CRS shape
     admits nothing for stays unplaced."""
     grant = QualifierMatch(
@@ -394,7 +426,11 @@ def test_a_moved_election_judges_unplaced_on_the_new_shape():
     reply = _reply(0, _SOLE_AID_TYPE, unplaced=["grant", "blended"], rated=(0, 1))
 
     result = _bind(
-        [_DAC2A, _CRS], reply, frame=_TO_UGANDA, admitted_qualifiers=[(), (_EDUCATION, grant)]
+        [_DAC2A, _CRS],
+        reply,
+        frame=_TO_UGANDA,
+        admitted_qualifiers=[(), (_EDUCATION, grant)],
+        policies=POLICY_ORDER,
     )
 
     assert result.output.chosen_shape_index == 1
@@ -447,12 +483,17 @@ def _state(
     ],
 )
 def test_a_part_moved_to_the_recipient_dataset_keeps_no_stray_value(
-    evidence: str, elected: int, bindings: list[tuple[str, list[str]]]
+    monkeypatch: pytest.MonkeyPatch,
+    evidence: str,
+    elected: int,
+    bindings: list[tuple[str, list[str]]],
 ):
-    """Aid to a recipient prefers DAC2a. Gemini's CRS pick moves there when its channel
-    draft bound only as a sole option, and the part settles with no stray requirement and
-    no refusal. A channel the phrase names keeps the CRS shape."""
+    """A policy prefers DAC2a, the last pool shape that holds the pick's drafts. Gemini's
+    CRS pick moves there when its channel draft bound only as a sole option, and the part
+    settles with no stray requirement and no refusal. A channel the phrase names keeps the
+    CRS shape."""
     reply = _reply(0, _value("crsChannel", "ChannelA", evidence), rated=(0, 1))
+    monkeypatch.setattr(phase_rank_bind, "apply_house_policies", _elect_last_holding)
     state = _state([_CRS, _DAC2A], llm=_StubLLM(reply), frame=_TO_UGANDA)
 
     assert asyncio.run(_phase_bind(state)) is None
@@ -463,13 +504,55 @@ def test_a_part_moved_to_the_recipient_dataset_keeps_no_stray_value(
     assert not [r for r in state.requirements if r.origin == "stray"]
 
 
-def test_the_menu_rank_never_undoes_a_policy_move(caplog: pytest.LogCaptureFixture):
+_SECTOR = SlotKeyDraft(axis="how", property_dcid="crsPurpose", label="sector")
+
+
+@pytest.mark.parametrize(
+    ("variable", "query_text", "elected"),
+    [
+        pytest.param("aid", None, 0, id="recipient-total-keeps-dac2a"),
+        pytest.param("aid by sector", None, 1, id="sector-breakdown-moves-to-crs"),
+        pytest.param("aid", "aid to Uganda by sector", 1, id="query-breakdown-moves-to-crs"),
+        pytest.param("aid", "aid to Uganda for each sector", 1, id="for-each-moves-to-crs"),
+        pytest.param("aid", "aid to Uganda's private sector", 0, id="no-connective-keeps-dac2a"),
+        pytest.param(
+            "aid", "total aid to Uganda, all sectors combined", 0, id="all-sectors-keeps-dac2a"
+        ),
+    ],
+)
+def test_a_sector_breakdown_makes_aid_to_a_recipient_a_sector_question(
+    variable: str, query_text: str | None, elected: int
+):
+    """Aid to a recipient keeps Jev's DAC2a pick, the recipient default. Naming the CRS
+    shape's sector slot as a breakdown, with no sector code, in the variable or in the raw
+    query extraction read only "aid" from ("aid to Uganda by sector"), makes the part a
+    sector question, so the dataset policy moves the pick to the CRS. A sector noun no
+    breakdown connective governs asks for no breakdown, so the pick stays."""
+    crs = _shape(
+        "crs",
+        _SECTOR,
+        taxonomy={"how:crsPurpose": ["CRSPurpose110"]},
+        datasets=(_HOUSE["sector"],),
+    )
+    state = _state([_DAC2A, crs], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
+    state.variable = variable
+    state.query_text = query_text
+
+    assert asyncio.run(_phase_bind(state)) is None
+
+    assert _elected_index(state) == elected
+
+
+def test_the_menu_rank_never_undoes_a_policy_move(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+):
     """Two shapes the menu states alike are served from the sector and the recipient
-    default. On aid to a recipient the dataset policy moves Gemini's pick to the recipient
-    one, and the menu-rank tie-break, which reads only the policy's survivors, keeps it
-    there. The line reports the election the part answers with."""
+    default. A policy moves Gemini's pick to the second, and the menu-rank tie-break, which
+    reads only the policy's survivors, keeps it there. The line reports the election the
+    part answers with."""
     first = replace(_shape("a", datasets=(_HOUSE["sector"],)), label="aid")
     second = replace(_shape("b", datasets=(_HOUSE["recipient"],)), label="aid")
+    monkeypatch.setattr(phase_rank_bind, "apply_house_policies", _elect_last_holding)
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
     state = _state([first, second], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
 
@@ -479,6 +562,17 @@ def test_the_menu_rank_never_undoes_a_policy_move(caplog: pytest.LogCaptureFixtu
     assert _elected_index(state) == 1
     [decision] = _decisions(caplog)
     assert (decision["chosen"], decision["elected"], decision["answered"]) == (0, 1, 1)
+
+
+def _elect_last_holding(facts, pool, context, *, chosen, holds=None, **kwargs) -> PolicyChoice:
+    """A policy step electing the last pool shape that holds the pick's drafts."""
+    kept = [i for i in pool.measuring if i == chosen or holds is None or holds.get(i)]
+    return PolicyChoice(
+        survivor=kept[-1],
+        fired=("default_dataset",) if kept[-1] != chosen else (),
+        dropped=frozenset(pool.measuring) - {kept[-1]},
+        facts=(),
+    )
 
 
 def _decisions(caplog: pytest.LogCaptureFixture) -> list[dict]:
@@ -656,10 +750,10 @@ def test_each_bind_call_logs_one_bind_decision_line(caplog: pytest.LogCaptureFix
             "binder": "gemini",
             "menu": ["crs", "dac2a"],
             "chosen": 0,
-            "elected": 1,
-            "answered": 1,
+            "elected": 0,
+            "answered": 0,
             "pool": [0, 1],
-            "fired": ["default_dataset"],
+            "fired": [],
             "ratings": [{"index": 0, "rating": 1.0}, {"index": 1, "rating": 1.0}],
             "scores": {},
             "verdicts": [],
@@ -1128,6 +1222,45 @@ def test_a_move_to_a_basis_sibling_holds_it_to_the_drafts_the_policies_judged(_p
     assert [shape.shape_id for shape in state.capped_shapes] == ["pick", "source", "sibling"]
     assert state.bind_result.chosen_shape_index == state.basis_seat == 2
     assert state.basis_siblings == []
+
+
+def test_a_seat_sharing_a_dataset_with_the_pick_moves_with_the_drafts_it_reads(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A shape seated after the election from one of the pick's datasets takes the drafts
+    the move holds as one of another dataset does (`_held_drafts`): the channel drafted on
+    the pick, which it has no slot for, stays behind, and the move keeps the contract."""
+    pick = _shape(
+        "pick", _CHANNEL, taxonomy={"how:crsChannel": ["ChannelA"]}, datasets=(_HOUSE["sector"],)
+    )
+    added = _shape("added", datasets=(_HOUSE["sector"],))
+    state = _state([pick], llm=_StubLLM(None))
+    output = _reply(0, _value("crsChannel", "ChannelA"))
+    request = BindRequest(
+        variable="aid",
+        shapes=[pick],
+        admitted_qualifiers=[()],
+        query_text=None,
+        apply_policies=_HousePolicyStep(
+            shapes=[pick],
+            frame=_NO_PLACE,
+            admitted_qualifiers=[()],
+            availability=[],
+            code_index=get_index(),
+        ),
+    )
+
+    moved = phase_rank_bind._moved_to_seat(
+        state,
+        output,
+        request,
+        phase_rank_bind._HouseCandidate(shape=added, read=((), (), ())),
+        series=None,
+    )
+
+    assert moved.chosen_shape_index == 1
+    assert [shape.shape_id for shape in state.capped_shapes] == ["pick", "added"]
+    assert moved.bindings == []
 
 
 # Bind menus recorded for climate finance questions: one dataset's amounts and attributed

@@ -1,0 +1,126 @@
+"""The house move's questions asked of the decision model on the Gemini route, over an
+injected HTTP transport that makes no network call."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from search.engine.binders import gemini_decision
+from search.engine.binders.gemini_decision import decide
+from search.engine.binders.jev_request import move_questions
+
+_CONTEXT = {
+    "house_table": "'Financial flow disbursements, OECD DAC2a'",
+    "house_reading": "aid type 'official development assistance'",
+}
+_STATE = {"variable_phrase": "aid", "query": "aid to Kenya by sector"}
+_QUESTIONS = move_questions(
+    (("crsPurpose", "sector"), ("crsTypeOfFlow", "flow")), field="query", context=_CONTEXT
+)
+
+
+def _install(monkeypatch: pytest.MonkeyPatch, handler) -> list[httpx.Request]:
+    sent: list[httpx.Request] = []
+
+    def recording(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return handler(request)
+
+    real = httpx.AsyncClient
+
+    def client(**kwargs) -> httpx.AsyncClient:
+        return real(transport=httpx.MockTransport(recording), **kwargs)
+
+    monkeypatch.setattr(gemini_decision.httpx, "AsyncClient", client)
+    monkeypatch.setattr(gemini_decision, "_CLIENTS", gemini_decision.LoopLocal())
+    return sent
+
+
+def _answers(answers: dict[str, float], tokens: int = 2000) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "answers": {
+                qid: {"type": "noul", "noul": p, "confidence": max(p, 1 - p)}
+                for qid, p in answers.items()
+            },
+            "usage": {"total_input_tokens": tokens, "total_output_tokens": 0},
+        },
+    )
+
+
+def _decide(search_settings):
+    settings = search_settings(move_decision_model="gemini-decision-1")
+    return asyncio.run(decide(_STATE, _QUESTIONS, settings=settings))
+
+
+def test_the_request_asks_each_noul_over_one_shared_input(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+) -> None:
+    """One shared input holds the state as JSON, and each ``split|P`` and ``narrow|P``
+    question goes out under an id the API accepts, worded as the Jev request words it."""
+    sent = _install(monkeypatch, lambda _request: httpx.Response(500))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _decide(search_settings)
+
+    (call,) = sent
+    body = json.loads(call.content)
+    assert body["model"] == "models/gemini-decision-1"
+    assert json.loads(body["input"]) == _STATE
+    assert sorted(body["questions"]) == sorted(qid.replace("|", "-") for qid in _QUESTIONS)
+    assert body["questions"]["split-crsPurpose"] == {
+        "type": "noul",
+        "instructions": _QUESTIONS["split|crsPurpose"]["instructions"],
+        "criteria": {
+            "true_description": _QUESTIONS["split|crsPurpose"]["criteria"]["true"],
+            "false_description": _QUESTIONS["split|crsPurpose"]["criteria"]["false"],
+        },
+    }
+
+
+def test_the_answers_come_back_under_their_own_question_ids(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+) -> None:
+    """Each answer comes back under its ``split|P`` or ``narrow|P`` id, with the input
+    tokens the API billed and their list cost at $0.10 a million."""
+    answers = {
+        "split-crsPurpose": 0.9,
+        "narrow-crsPurpose": 0.1,
+        "split-crsTypeOfFlow": 0.2,
+        "narrow-crsTypeOfFlow": 0.3,
+    }
+    sent = _install(monkeypatch, lambda _request: _answers(answers))
+
+    result = _decide(search_settings)
+
+    assert result.nouls == {qid.replace("-", "|", 1): p for qid, p in answers.items()}
+    assert result.input_tokens == 2000
+    assert result.cost_usd == pytest.approx(0.0002)
+    (request,) = sent
+    assert str(request.url) == gemini_decision.DECISIONS_URL
+
+
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [
+        pytest.param(httpx.Response(429, json={}), httpx.HTTPStatusError, id="an-error-status"),
+        pytest.param(_answers({"split-crsPurpose": 0.5}), KeyError, id="an-unanswered-question"),
+    ],
+)
+def test_a_call_that_does_not_answer_every_question_raises(
+    monkeypatch: pytest.MonkeyPatch,
+    search_settings,
+    response: httpx.Response,
+    error: type[Exception],
+) -> None:
+    """An error status or a reply missing a question raises, so the part answers nothing
+    to the move questions (`phase_rank_bind._judge_move`)."""
+    _install(monkeypatch, lambda _request: response)
+
+    with pytest.raises(error):
+        _decide(search_settings)

@@ -378,7 +378,8 @@ def bind_result(
     ``none`` share of ``electq`` as the result's scores. The result is `none_first` when
     it elects a shape though ``electq`` gives ``none`` more than any shape (`_none_first`),
     which the decline rule lets through when a shape measures the phrase above `decline`.
-    Its `stated_words` are the ``unread|`` answers (`stated_words`)."""
+    Its `stated_words` are the ``unread|`` answers (`stated_words`), and its `redraft`
+    drafts any menu shape from the same answers as the election drafts its pick."""
     output, conf = assemble(
         menu, answers, stated_form=stated_form, thresholds=thresholds, populations=populations
     )
@@ -396,6 +397,13 @@ def bind_result(
         )
     else:
         result = BindResult(output=grounded, binder="jev")
+    populations = populations or {}
+
+    def redraft(index: int) -> list[SlotBindingDraft]:
+        drafts = _shape_drafts(menu, answers, index, conf, thresholds, populations.get(index))
+        drafted = _UniversalBindOutput(chosen_shape_index=index, bindings=drafts)
+        return list(ground_bind_output(drafted, menu.request.shapes).bindings)
+
     result = replace(
         result,
         scores={
@@ -405,6 +413,7 @@ def bind_result(
         },
         none_first=output.ask is None and _none_first(answers),
         stated_words=stated_words(menu, answers),
+        redraft=redraft,
     )
     return result, conf
 

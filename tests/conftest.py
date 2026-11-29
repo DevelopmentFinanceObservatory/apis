@@ -215,6 +215,26 @@ def _offline_graph_base(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 
 
 @pytest.fixture(autouse=True)
+def _offline_decision_model(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+    """Answer the house move's questions on the Gemini route (`phase_rank_bind.decide`) at
+    0.1 each in every offline test: no split and no narrowing, so the move to the house
+    rule's dataset stands (`phase_rank_bind._move_verdict`). A test reading the answers
+    patches `decide` itself; tests marked `live` ask the Decisions API."""
+    if request.node.get_closest_marker("live"):
+        return
+    try:
+        from search.engine.binders.gemini_decision import DecisionAnswers
+        from search.engine.region import phase_rank_bind
+    except ImportError:
+        return
+
+    async def decide(state, questions, *, settings) -> DecisionAnswers:
+        return DecisionAnswers(nouls=dict.fromkeys(questions, 0.1), input_tokens=0, ms=0)
+
+    monkeypatch.setattr(phase_rank_bind, "decide", decide)
+
+
+@pytest.fixture(autouse=True)
 def _guard_live_client_construction():
     """Make omitted live-client injections fail at construction in every test.
 

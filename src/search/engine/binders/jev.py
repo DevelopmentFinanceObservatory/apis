@@ -334,6 +334,19 @@ class JevBinder:
         )
         return result, replace(call, inferred=inferred)
 
+    async def judge(
+        self, state: Mapping[str, str], questions: Mapping[str, JevQuestion]
+    ) -> tuple[dict[str, float], JevCall]:
+        """Jev's yes probabilities to `questions`, nouls alone, over `state`, in a request
+        of their own, and the call. The engine asks the house move's questions so
+        (`phase_rank_bind._judge_move`).
+
+        Raises:
+            JevFailure: The request gave no answer.
+        """
+        answers, call = await self._request(dict(state), questions)
+        return dict(answers.nouls), call
+
     async def _request(
         self, state: dict[str, JSONContent], questions: Mapping[str, JevQuestion]
     ) -> tuple[JevAnswers, JevCall]:

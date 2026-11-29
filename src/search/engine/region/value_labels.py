@@ -11,10 +11,11 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from code_index.shared import get_index, get_measure_index
-from code_index.tokens import tokenize
+from code_index.tokens import Token, tokenize
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads
 from search.engine.qualifier_match import token_occurrences
+from search.engine.region.place_spans import Spans, inside_places, place_spans, provider_texts
 from search.render.labels import _humanize_ref
 
 if TYPE_CHECKING:
@@ -55,7 +56,10 @@ def model_only_values(
     is an admitted qualifier match on `prop` or a query record a binding on it covers, and
     supports one value when one of its names (`value_names`) is a run of the variable,
     a dropped qualifier phrase or the single-variable query, so "women" names Female by
-    its synonym. Each source is read separately. A value with no name is the model's. An
+    its synonym. Each source is read separately, and a name of the query naming only
+    some of the words of a place the part names, or all of the words of a provider it
+    names, is the place's word (`place_spans`), in a variable or dropped phrase that is the
+    query's own text as well. A value with no name is the model's. An
     answer that cannot apply a supported value refuses `qualifier_not_bound` on it, and one
     that cannot apply a model-only value discloses it (`unrealisable.unbind_unrealisable`,
     `phase_rank_bind._stray_requirements`)."""
@@ -63,17 +67,28 @@ def model_only_values(
         record.slot == prop and record.disposition == "bound" for record in state.query_qualifiers
     ):
         return ()
-    texts = [state.variable, *state.dropped_qualifier_phrases]
-    if query_text := state.query_text:
-        texts.append(query_text)
-    sources = [tokenize(text) for text in dict.fromkeys(texts)]
+    query_text = state.query_text
+    texts = [
+        state.variable,
+        *state.dropped_qualifier_phrases,
+        *([query_text] if query_text else []),
+    ]
+    query_spans = (
+        place_spans(query_text, places, providers=provider_texts(state))
+        if query_text and (places := state.entity_texts)
+        else ()
+    )
+    sources: list[tuple[tuple[Token, ...], Spans]] = [
+        (tokenize(text), query_spans if text == query_text else ()) for text in dict.fromkeys(texts)
+    ]
     return tuple(
         value
         for value in values
         if not any(
-            token_occurrences(tokens, name)
-            for tokens in sources
+            not inside_places(start, end, places)
+            for tokens, places in sources
             for name in value_names(prop, value, labels.get(value))
+            for start, end in token_occurrences(tokens, name)
         )
     )
 

@@ -688,10 +688,15 @@ class BreakdownSpan:
     words: tuple[str, ...]
 
 
-def breakdown_spans(text: str, *, stops: Iterable[str] = ()) -> tuple[BreakdownSpan, ...]:
+def breakdown_spans(
+    text: str,
+    *,
+    stops: Iterable[str] = (),
+    connectives: Sequence[tuple[str, ...]] = BREAKDOWN_CONNECTIVES,
+) -> tuple[BreakdownSpan, ...]:
     """Each breakdown span of `text`, in text order.
 
-    A span starts after a breakdown connective (`BREAKDOWN_CONNECTIVES`) and runs to the
+    A span starts after one of `connectives` (`BREAKDOWN_CONNECTIVES`) and runs to the
     next connective, a number (a year or a date), an occurrence of one of `stops` (the
     request's entity names) or the end. Its content words are its words less function
     words (`FUNCTION_WORDS`) and filler nouns (`BREAKDOWN_FILLER_NOUNS`). "under-five
@@ -704,7 +709,7 @@ def breakdown_spans(text: str, *, stops: Iterable[str] = ()) -> tuple[BreakdownS
 
     def connective_at(i: int) -> int:
         """The length in words of the connective at token `i`, or 0."""
-        for connective in BREAKDOWN_CONNECTIVES:
+        for connective in connectives:
             if tuple(folded[i : i + len(connective)]) == connective:
                 return len(connective)
         return 0
@@ -1611,9 +1616,14 @@ def qualifier_occurrences(
 
 
 def match_qualifier_readings(
-    query: str, index: CodeIndex, measure_index: MeasureIndex | None = None
+    query: str,
+    index: CodeIndex,
+    measure_index: MeasureIndex | None = None,
+    *,
+    located: bool = False,
 ) -> tuple[QualifierReadings, ...]:
-    """Every span of `query` naming one code row and one measure value, in query order.
+    """Every span of `query` naming one code row and one measure value, in query order,
+    each reading carrying its offsets in `query` when `located`.
 
     A span naming any other mix of rows stays refused. See `QualifierReadings` for how a
     caller chooses between the two readings.
@@ -1624,7 +1634,7 @@ def match_qualifier_readings(
         if len(r.rows) != 2:
             continue
         matches = {
-            isinstance(row, CodeRow): _row_match(r, position, located=False)
+            isinstance(row, CodeRow): _row_match(r, position, located=located)
             for position, row in enumerate(r.rows)
         }
         if len(matches) == 2:

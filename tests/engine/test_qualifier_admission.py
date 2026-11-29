@@ -12,6 +12,7 @@ import json
 import logging
 import time
 from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Literal, cast
 from unittest.mock import patch
 
@@ -61,10 +62,12 @@ from search.engine.region.phase_rank_bind import (
     _force_qualifier_bindings,
     _log_admitted_qualifiers,
     _menu_choices,
+    _read_sources,
     _resolve_query_qualifiers,
     _undeclared_qualifiers,
 )
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.place_spans import provider_texts
 from search.engine.region.qualifier_readings import match_query_readings
 from search.engine.region.state import ResolveState, shape_vocabulary
 from search.engine.retrieval.bound_values import held_codes, shape_for_part
@@ -787,8 +790,9 @@ def test_a_term_naming_codes_no_row_holds_follows_the_coverage_mode(search_setti
     follows the coverage mode. In refuse mode the part refuses `qualifier_not_bound` on
     the phrase, with evidence "unavailable", and offers the CRS ODA answer as its near
     match. In log mode the part answers, warns once that the phrase was not applied, and
-    logs the would-refuse line once."""
-    search_settings(qualifier_coverage=mode)
+    logs the would-refuse line once. No decision model is set, so the part takes no move
+    to DAC2a, the house rule's dataset (`phase_rank_bind._move_verdict`)."""
+    search_settings(qualifier_coverage=mode, move_decision_model="")
     with caplog.at_level(logging.INFO, logger="search.engine.region.phase_election"):
         result, menu = _resolve_two_ended(
             "ODA goods donations from France to Kenya",
@@ -2639,3 +2643,86 @@ def test_a_term_naming_the_elected_measure_is_no_unread_qualifier(
     )
 
     assert [record.text for record in undeclared] == refused
+
+
+@pytest.mark.parametrize(
+    ("query", "places", "providers", "codes"),
+    [
+        pytest.param(
+            "aid to developing countries unspecified",
+            ["developing countries unspecified"],
+            [],
+            set(),
+            id="a-word-of-the-place-reads-no-code",
+        ),
+        pytest.param(
+            "regional aid to least developed countries from Japan",
+            ["least developed countries", "Japan"],
+            ["Japan"],
+            {"DAC2aAidType299"},
+            id="a-code-running-past-the-place-stays",
+        ),
+        pytest.param(
+            "Germany's multilateral contributions to EU institutions",
+            ["Germany", "EU institutions"],
+            ["Germany"],
+            {"DAC1AidType2100", "DAC1AidType2102"},
+            id="a-code-naming-the-whole-place-stays",
+        ),
+        pytest.param(
+            "aid from EU institutions",
+            ["EU institutions"],
+            ["EU institutions"],
+            set(),
+            id="a-provider-naming-a-code-reads-none",
+        ),
+    ],
+)
+def test_a_code_of_the_query_naming_some_of_a_places_words_is_the_places(
+    query: str, places: list[str], providers: list[str], codes: set[str]
+) -> None:
+    """ "Unspecified" names CRS purpose 998, but in "developing countries unspecified" it is
+    a word of the place, and the query reads no code there. DAC2a's "regional aid to least
+    developed countries" runs past the place it holds, and DAC1's "EU institutions" names
+    the whole place, a recipient of Germany's contributions, so both keep their readings,
+    as the query read on its own does. Named as the provider, "aid from EU institutions",
+    the EU institutions give the aid, and their name reads no DAC1 contribution code."""
+    sources = _read_sources(
+        "aid", query_text=query, places=places, providers=providers, vocabularies=()
+    )
+
+    assert {m.code_dcid for m in sources.texts[1].everywhere.matches} == codes
+
+
+@pytest.mark.parametrize(
+    ("words", "codes"),
+    [
+        pytest.param({}, {"DAC1AidType2102"}, id="named-only-by-its-label"),
+        pytest.param(
+            {"EU institutions": "European Union"}, set(), id="named-by-the-request-s-words"
+        ),
+    ],
+)
+def test_a_provider_named_in_the_request_s_own_words_reads_no_code(
+    words: dict[str, str], codes: set[str]
+) -> None:
+    """ "ODA from the European Union" names the EU institutions as the provider in the
+    request's own words (`ResolveState.entity_words`), so "European Union" is the place's
+    word and reads no DAC1 contribution to the EU institutions (`place_spans.provider_texts`).
+    Without those words the query's "European Union" stands outside every place and reads
+    aid type 2102."""
+    state = SimpleNamespace(
+        frame=SimpleNamespace(places=[SimpleNamespace(name="EU institutions", direction="origin")]),
+        entity_words=words,
+    )
+    query = "ODA from the European Union"
+
+    sources = _read_sources(
+        "ODA",
+        query_text=query,
+        places=["EU institutions", *words.values()],
+        providers=provider_texts(state),
+        vocabularies=(),
+    )
+
+    assert {m.code_dcid for m in sources.texts[1].everywhere.matches} & {"DAC1AidType2102"} == codes

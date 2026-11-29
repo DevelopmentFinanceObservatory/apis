@@ -1107,9 +1107,10 @@ class ResolveState:
     # does not read and which join only the house policies' pool. The bind clears them
     # (`phase_rank_bind._phase_bind`).
     basis_siblings: list[ShapeDraft] = field(default_factory=list)
-    # The `capped_shapes` index of the basis sibling the house policies moved the election
-    # to, seated after the binder's menu (`phase_rank_bind._answer_on_basis_sibling`), None
-    # when they moved to none.
+    # The `capped_shapes` index of the shape seated after the binder's menu that the house
+    # policies moved the election to without the binder reading it: a basis sibling
+    # (`phase_rank_bind._answer_on_basis_sibling`) or the derived shape of the house rule's
+    # dataset (`phase_rank_bind._house_dataset_seat`). None when they moved to none.
     basis_seat: int | None = None
     # Every reading of the part, admitted or refused, with the admissible ones the bind
     # menu shows and the ones refused only on a pinned part (`region.admissibility`).

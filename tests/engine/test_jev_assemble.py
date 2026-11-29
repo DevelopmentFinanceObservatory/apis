@@ -74,12 +74,15 @@ def _shape(
     )
 
 
-def _frame(*, donors: Sequence[str] = ()) -> Frame:
+def _frame(*, donors: Sequence[str] = (), recipients: Sequence[str] = ()) -> Frame:
     return door_frame(
         door="parsed",
         variable="aid",
-        entities=list(donors),
-        entity_roles={name: [DoorRole(axis="origin", span=name)] for name in donors},
+        entities=[*donors, *recipients],
+        entity_roles={
+            **{name: [DoorRole(axis="origin", span=name)] for name in donors},
+            **{name: [DoorRole(axis="destination", span=name)] for name in recipients},
+        },
         member_entities=frozenset(),
         pins={},
         date_request=None,
@@ -98,9 +101,10 @@ def _request(
     ties: Sequence[tuple[QualifierTie, ...]] = (),
     availability: Sequence[bool | None] = (),
     donors: Sequence[str] = (),
+    recipients: Sequence[str] = (),
     apply_policies: ApplyPolicies | None = None,
 ) -> BindRequest:
-    frame = _frame(donors=donors)
+    frame = _frame(donors=donors, recipients=recipients)
     step = _HousePolicyStep(
         shapes=shapes,
         frame=frame,
@@ -1518,17 +1522,34 @@ _IMPUTED = replace(
     datasets=("provenance/ONEImputedMultilateralSectors",),
 )
 _DONOR_DEFAULT_AMOUNT = replace(_AMOUNT, datasets=("provenance/OECDDAC1",))
+# One flow amount from the CRS, and from the recipient and donor house defaults.
+_CRS_AMOUNT = replace(
+    _shape(0, population="FinancialFlow", measured="amount", qualifier="Nominal"),
+    datasets=("provenance/OECDCreditorReportingSystem",),
+)
+_RECIPIENT_DEFAULT_AMOUNT = replace(_AMOUNT, datasets=("provenance/OECDDAC2A",))
 # Two measures, the second with data where the first has none.
 _LIFE = replace(_shape(0, measured="lifeExpectancy"), datasets=("provenance/WHO",))
 _HEALTHY_LIFE = replace(_shape(1, measured="healthyLifeExpectancy"), datasets=("provenance/WHO",))
 
 
 @pytest.mark.parametrize(
-    ("shapes", "nouls", "dropped", "availability", "donors", "elected", "pool", "rules"),
+    (
+        "shapes",
+        "nouls",
+        "dropped",
+        "availability",
+        "donors",
+        "recipients",
+        "elected",
+        "pool",
+        "rules",
+    ),
     [
         pytest.param(
             [_GE, _AMOUNT],
             {"mv|grantEquivalent": 0.58},
+            (),
             (),
             (),
             (),
@@ -1543,6 +1564,7 @@ _HEALTHY_LIFE = replace(_shape(1, measured="healthyLifeExpectancy"), datasets=("
             ("total",),
             (),
             (),
+            (),
             1,
             [0, 1],
             ["house: amount_vs_ge"],
@@ -1554,6 +1576,7 @@ _HEALTHY_LIFE = replace(_shape(1, measured="healthyLifeExpectancy"), datasets=("
             ("across all modalities",),
             (),
             (),
+            (),
             0,
             [0, 1],
             [],
@@ -1562,6 +1585,7 @@ _HEALTHY_LIFE = replace(_shape(1, measured="healthyLifeExpectancy"), datasets=("
         pytest.param(
             [_GE, _AMOUNT],
             {"mv|grantEquivalent": 0.95},
+            (),
             (),
             (),
             (),
@@ -1576,6 +1600,7 @@ _HEALTHY_LIFE = replace(_shape(1, measured="healthyLifeExpectancy"), datasets=("
             (),
             (),
             (),
+            (),
             0,
             [0],
             [],
@@ -1586,6 +1611,7 @@ _HEALTHY_LIFE = replace(_shape(1, measured="healthyLifeExpectancy"), datasets=("
             {},
             (),
             (False, True),
+            (),
             (),
             0,
             [0],
@@ -1598,10 +1624,35 @@ _HEALTHY_LIFE = replace(_shape(1, measured="healthyLifeExpectancy"), datasets=("
             (),
             (),
             ("France",),
+            (),
             0,
             [0],
             [],
             id="the-house-default-s-amount-stays-out-beside-an-imputed-lead",
+        ),
+        pytest.param(
+            [_CRS_AMOUNT, _RECIPIENT_DEFAULT_AMOUNT],
+            {},
+            (),
+            (),
+            (),
+            ("Kenya",),
+            0,
+            [0],
+            [],
+            id="the-recipient-house-default-stays-out-of-the-bind-s-pool",
+        ),
+        pytest.param(
+            [_CRS_AMOUNT, _DONOR_DEFAULT_AMOUNT],
+            {},
+            (),
+            (),
+            (),
+            ("Kenya",),
+            0,
+            [0],
+            [],
+            id="another-house-default-stays-out-of-a-recipient-question",
         ),
     ],
 )
@@ -1611,6 +1662,7 @@ def test_the_pool_holds_a_convention_variant_the_election_sets_aside(
     dropped: tuple[str, ...],
     availability: tuple[bool, ...],
     donors: tuple[str, ...],
+    recipients: tuple[str, ...],
     elected: int,
     pool: list[int],
     rules: list,
@@ -1623,11 +1675,21 @@ def test_the_pool_holds_a_convention_variant_the_election_sets_aside(
     keeps grant equivalent. A shape of another reading that the election sets aside stays
     out, and so does another measure that has data where the lead has none, or that the
     house default dataset of a donor question publishes beside an imputed lead, since data
-    at the places and the house default are no convention between measures."""
+    at the places and the house default are no convention between measures. Between two
+    tables of one reading the house default chooses: "bilateral ODA to Kenya" elects the
+    CRS 0.92 to DAC2a's 0.075, and DAC2a, the recipient house default, joins the pool and
+    is elected. DAC1, the donor house default, stays out of a recipient question."""
     answers = _answers({"m|0": 0.86, "m|1": 0.81, **nouls}, elect={0: 0.92, 1: 0.075})
 
     output, conf = _assemble(
-        _request(shapes, dropped=dropped, availability=availability, donors=donors), answers
+        _request(
+            shapes,
+            dropped=dropped,
+            availability=availability,
+            donors=donors,
+            recipients=recipients,
+        ),
+        answers,
     )
 
     assert output.chosen_shape_index == elected

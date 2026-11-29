@@ -7,12 +7,15 @@ import functools
 import json
 import logging
 import re
+import time
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from typing import Literal, NamedTuple
+
+import httpx
 
 from code_index.labels import without_property_suffix
 from code_index.members import ProvenanceScope, eligible_among, is_opt_in
@@ -27,7 +30,9 @@ from code_index.types import (
     MeasureValueRow,
     NotedWord,
     StatedWord,
+    StatVarRow,
 )
+from dfo_platform.timings import PhaseTimings
 from origin_catalogue import current_catalogue
 from search.engine.bind import (
     CandidateMenu,
@@ -44,11 +49,25 @@ from search.engine.bind_repair import (
     _label_named_in_text,
     _label_negated_in_text,
 )
-from search.engine.binders import BindRequest, BindResult, QuantityRequest
+from search.engine.binders import (
+    BindRequest,
+    BindResult,
+    FallbackBinder,
+    JevBinder,
+    QuantityRequest,
+)
 from search.engine.binders.base import PolicyContractError
 from search.engine.binders.code_pinned import binds_on_code, code_pinned_bind
-from search.engine.binders.election import holds_mentioned_values, reelect
+from search.engine.binders.election import (
+    holds_mentioned_values,
+    holds_values_on_its_slots,
+    mentioned_drafts,
+    reelect,
+    same_reading,
+)
+from search.engine.binders.gemini_decision import decide
 from search.engine.binders.house_policy import (
+    BIND_POLICIES,
     POLICY_ORDER,
     Context,
     PolicyChoice,
@@ -61,13 +80,18 @@ from search.engine.binders.house_policy import (
     differ_on_basis,
     shape_facts,
 )
-from search.engine.clients.graph import family_reads, family_ref
+from search.engine.binders.jev import JevFailure
+from search.engine.binders.jev_menu import describe
+from search.engine.binders.jev_request import move_questions
+from search.engine.binders.part_log import elapsed_ms
+from search.engine.clients.graph import DetectedSV, family_reads, family_ref, house_family_rows
 from search.engine.clients.llm import sum_usage
 from search.engine.config import settings
+from search.engine.degraded_reads import DegradedReads, carry, recording_degraded_reads
 from search.engine.departures import qualifier_property
 from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import GraphInfraError, LLMOutputRefused
-from search.engine.events import FrameEvent
+from search.engine.errors import GraphInfraError, LLMOutputRefused, RoleSignatureError
+from search.engine.events import Event, EventSink, FrameEvent
 from search.engine.frame import Frame, SlotDefault, with_recall
 from search.engine.function_words import (
     AMOUNT_WORDS,
@@ -81,6 +105,7 @@ from search.engine.function_words import (
 from search.engine.interpretation import Interpretation, InterpretationSet
 from search.engine.measure_verdict import measure_verdicts
 from search.engine.qualifier_match import (
+    BREAKDOWN_CONNECTIVES,
     BREAKDOWN_FILLER_NOUNS,
     CONNECTIVES,
     UNION_CONNECTIVES,
@@ -139,6 +164,7 @@ from search.engine.region.alternate_guard import (
     shape_measure_class,
 )
 from search.engine.region.availability import (
+    SeriesReader,
     has_data_where_asked,
     menu_read_places,
     read_menu_availability,
@@ -148,6 +174,7 @@ from search.engine.region.codes import AVAILABILITY_PROBE_FAILED, DEGENERATE_BIN
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
+from search.engine.region.phase_intake import _UPSTREAM_FAILURES, _derive_pool
 from search.engine.region.phase_timing import timed_step
 from search.engine.region.place_roles import (
     bind_place_roles,
@@ -159,6 +186,7 @@ from search.engine.region.place_roles import (
     without_open_axis_gaps,
     without_unasked_axes,
 )
+from search.engine.region.place_spans import outside_places, place_spans, provider_texts
 from search.engine.region.qualifier_readings import (
     answer_reads_measure,
     match_query_readings,
@@ -211,6 +239,7 @@ from search.engine.retrieval.bound_values import (
     shape_five_tuple,
     shape_for_part,
     shape_listed_rows,
+    shape_part_datasets,
     shape_population_arcs,
 )
 from search.engine.retrieval.facts import read_constraints, read_five_tuple, read_name
@@ -239,6 +268,7 @@ from search.models import (
 )
 from search.render.labels import _humanize_ref
 from search.scope.basis import entry_measure
+from statvar_members import FiveTuple
 
 logger = logging.getLogger(__name__)
 
@@ -368,7 +398,7 @@ def _quantity_denominators(state: ResolveState, shapes: Sequence[ShapeDraft]) ->
 
 
 async def _read_stated_quantity(
-    state: ResolveState, shapes: Sequence[ShapeDraft]
+    state: ResolveState, shapes: Sequence[ShapeDraft], *, reads: list[_QuantityRead] | None = None
 ) -> RegionResult | None:
     """Read the form and the base the variable phrase states, from its own words, over the
     denominators `shapes` divide by (`binders.Binder.read_quantity`), and record them
@@ -380,7 +410,14 @@ async def _read_stated_quantity(
     usage opens the part's LLM usage (`ResolveState.var_usage`).
 
     A code-pinned part (`ResolveState.code_pinned`) reads nothing. The code fixes the
-    measure, and the one shape is the only reading a form could keep or refuse."""
+    measure, and the one shape is the only reading a form could keep or refuse.
+
+    `reads` holds the reads of the phase's earlier runs (`_phase_prune_and_rank`), and the
+    read joins them. A run after the first reuses an earlier answer to an equal request,
+    and adds a new read's usage to the part's, so each read counts once. Each read records
+    what it swallowed apart, and every run that answers on it carries that record
+    (`degraded_reads.carry`), so a reused answer of a failed read marks the part degraded
+    as the read itself did."""
     if state.code_pinned:
         return None
     denominators = _quantity_denominators(state, shapes)
@@ -392,7 +429,20 @@ async def _read_stated_quantity(
         part=state.variable_index,
         pool=state.pool,
     )
-    quantity, state.var_usage = await state.binder.read_quantity(request, llm=state.llm)
+    earlier = next((read for read in reads or () if read.request == request), None)
+    if earlier is not None:
+        quantity = earlier.quantity
+        carry(earlier.lost)
+    else:
+        lost = DegradedReads()
+        try:
+            with recording_degraded_reads(into=lost):
+                quantity, usage = await state.binder.read_quantity(request, llm=state.llm)
+        finally:
+            carry(lost)
+        state.var_usage = sum_usage(state.var_usage, usage) if reads else usage
+        if reads is not None:
+            reads.append(_QuantityRead(request, quantity, usage, lost))
     if _read_quantity_answer(state, quantity, denominators, shapes):
         return None
     await _record_shape_step(state)
@@ -698,47 +748,37 @@ class _Offer:
     eligible_shapes: list[ShapeDraft]
 
 
-async def _hold_offer(state: ResolveState, offer: _Offer) -> None:
-    """Write `offer` to the part and send its frame."""
-    state.frame = offer.frame
-    state.query_qualifier_matches = offer.matches
-    state.query_qualifier_ties = offer.ties
-    state.variable_matched_qualifier_phrases = offer.matched_phrases
-    state.measure_query_matches = offer.measure_matches
-    state.measure_qualifier_conflict_phrases = offer.measure_conflict_phrases
-    state.unread_price_basis = offer.unread_price_basis
-    state.default_reading = offer.default_reading
-    state.eligible_shapes = offer.eligible_shapes
-    await _send_frame(state, offer.framed_shapes)
+@dataclass(frozen=True, slots=True)
+class _Narrowed:
+    """The shapes the prune's per-shape chain keeps (`_narrowed`): those the family,
+    party and unasked-axis rules leave, in rank order, and collapsed, with the measure
+    matches the collapse read."""
+
+    eligible: list[ShapeDraft]
+    ranked: list[ShapeDraft]
+    collapsed: list[ShapeDraft]
+    measure_matches: tuple[QualifierMatch, ...]
+    measure_conflict_phrases: frozenset[str]
+    unread_price_basis: bool
 
 
-def _read_offer(
-    state: ResolveState,
-    eligible_shapes: Sequence[ShapeDraft],
-    sources: _SourceReadings,
-    reading_owned_phrases: frozenset[str],
-) -> tuple[_Offer, Sequence[ShapeDraft]]:
-    """What the phase reads for `eligible_shapes`, the readings it may offer, and those
-    readings narrowed, ranked and collapsed, ready to seat. Nothing is written to the
-    part (`_hold_offer`). The query-aware measure collapse and bind admission share the
-    eligible shapes' matches and ties."""
-    query_qualifiers = _match_query_qualifiers(
-        sources,
-        qualifiers=state.qualifiers,
-        vocabularies=(shape_vocabulary(s) for s in eligible_shapes),
-    )
-    frame = _completed_frame(state, eligible_shapes, query_qualifiers)
-    framed_shapes = tuple(eligible_shapes)
-    # Measure values are read in every system together, so the measure matches come from
-    # the union of every vocabulary's matches.
-    query_qualifier_matches = merge_lists(query_qualifiers.matches.values())
+def _narrowed(
+    state: ResolveState, eligible_shapes: Sequence[ShapeDraft], query: _QueryQualifiers
+) -> _Narrowed:
+    """`eligible_shapes` narrowed, ranked and collapsed as the prune seats its menu
+    (`_read_offer`), reading `query`, the query read in their vocabularies. The step after
+    the election runs it over the elected shape and the house rule's dataset's
+    (`_kept_beside`). Raises `PartyReadingWithdrawn` as `with_party_reading` does."""
     # Families of one five-tuple and role class are rival readings, and the one reading the
     # most of the query reaches the election; of families reading alike, one with no series
     # at the named places leaves for one with a series there. On a part read with a word
     # naming a party, the shapes binding it are the pool first, or the reading is withdrawn
     # (`with_party_reading`). Then a role-bearing shape publishing on an axis the query
     # does not ask for leaves for one reading as much without it (`without_unasked_axes`).
-    phrases_read = _phrases_reader(state, query_qualifiers)
+    phrases_read = _phrases_reader(state, query)
+    # Measure values are read in every system together, so the measure matches come from
+    # the union of every vocabulary's matches.
+    query_qualifier_matches = merge_lists(query.matches.values())
     eligible_shapes = with_party_reading(state, eligible_shapes, phrases_read)
     eligible_shapes = elect_five_tuple_family(
         eligible_shapes,
@@ -781,6 +821,48 @@ def _read_offer(
         ),
         basis=asked[1] if asked is not None else None,
     )
+    return _Narrowed(
+        eligible=list(eligible_shapes),
+        ranked=ranked_shapes,
+        collapsed=list(collapsed),
+        measure_matches=measure_query_matches,
+        measure_conflict_phrases=measure_qualifier_conflict_phrases,
+        unread_price_basis=unread_price_basis,
+    )
+
+
+async def _hold_offer(state: ResolveState, offer: _Offer) -> None:
+    """Write `offer` to the part and send its frame."""
+    state.frame = offer.frame
+    state.query_qualifier_matches = offer.matches
+    state.query_qualifier_ties = offer.ties
+    state.variable_matched_qualifier_phrases = offer.matched_phrases
+    state.measure_query_matches = offer.measure_matches
+    state.measure_qualifier_conflict_phrases = offer.measure_conflict_phrases
+    state.unread_price_basis = offer.unread_price_basis
+    state.default_reading = offer.default_reading
+    state.eligible_shapes = offer.eligible_shapes
+    await _send_frame(state, offer.framed_shapes)
+
+
+def _read_offer(
+    state: ResolveState,
+    eligible_shapes: Sequence[ShapeDraft],
+    sources: _SourceReadings,
+    reading_owned_phrases: frozenset[str],
+) -> tuple[_Offer, Sequence[ShapeDraft]]:
+    """What the phase reads for `eligible_shapes`, the readings it may offer, and those
+    readings narrowed, ranked and collapsed, ready to seat. Nothing is written to the
+    part (`_hold_offer`). The query-aware measure collapse and bind admission share the
+    eligible shapes' matches and ties."""
+    query_qualifiers = _match_query_qualifiers(
+        sources,
+        qualifiers=state.qualifiers,
+        vocabularies=(shape_vocabulary(s) for s in eligible_shapes),
+    )
+    frame = _completed_frame(state, eligible_shapes, query_qualifiers)
+    framed_shapes = tuple(eligible_shapes)
+    narrowed = _narrowed(state, eligible_shapes, query_qualifiers)
     offer = _Offer(
         frame=frame,
         framed_shapes=framed_shapes,
@@ -790,15 +872,15 @@ def _read_offer(
         matched_phrases=_outside_unit_text(
             query_qualifiers.phrases | reading_owned_phrases, state.unit_text
         ),
-        measure_matches=measure_query_matches,
-        measure_conflict_phrases=measure_qualifier_conflict_phrases,
-        unread_price_basis=unread_price_basis,
+        measure_matches=narrowed.measure_matches,
+        measure_conflict_phrases=narrowed.measure_conflict_phrases,
+        unread_price_basis=narrowed.unread_price_basis,
         default_reading=_default_reading_trace(
-            ranked_shapes, collapsed, applied=not unread_price_basis
+            narrowed.ranked, narrowed.collapsed, applied=not narrowed.unread_price_basis
         ),
-        eligible_shapes=eligible_shapes,
+        eligible_shapes=narrowed.eligible,
     )
-    return offer, collapsed
+    return offer, narrowed.collapsed
 
 
 def _outside_unit_text(phrases: frozenset[str], unit_text: str | None) -> frozenset[str]:
@@ -887,7 +969,239 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     publishes none of the recalled shapes is marked idle on the scope
     (`with_idle_exclusions`) and warns that it removed nothing (`idle_exclusion_warnings`)
     on every later outcome, and no refusal names it.
+
+    A part whose run seats no menu, refusing or with only a not-electable list, and whose
+    recall holds a shape of a five-tuple a house default dataset publishes, the CRS, DAC1
+    or DAC2a, takes the dataset the house rule names for the part over that shape, as an
+    elected shape does (`_house_shapes_without_election`): its shapes are derived and
+    join the recalled ones, and the phase runs again over them from the state the first
+    run started from (`_rewind`). "Bilateral ODA to Kenya excluding bilateral loans"
+    recalls DAC1's donor totals, which publish no recipient, and so binds DAC2a, and "ODA
+    to Kenya excluding the CRS" recalls only CRS flows. A part that seats a menu keeps
+    it, and the bind after its election seats the house rule's dataset
+    (`_house_dataset_seat`).
+
+    Until the first run seats a menu, the events it sends wait (`_HeldEvents`) and the
+    reads it swallows go to a record of its own: both reach the part when the run stands,
+    and neither does when the phase runs again. The derivation's record reaches the part
+    with the shapes it derived. The second run reuses the first run's quantity read where
+    its request is unchanged, and the part's usage counts each read once
+    (`_read_stated_quantity`).
     """
+    query_text = state.query_text
+    saved = _saved(state)
+    held = _HeldEvents(state)
+    quantity_reads: list[_QuantityRead] = []
+    first = DegradedReads()
+    try:
+        with recording_degraded_reads(into=first):
+            result = await _prune_and_rank(
+                state, query_text=query_text, held=held, quantity_reads=quantity_reads
+            )
+        seated = (
+            ([], None)
+            if state.capped_shapes
+            else await _house_shapes_without_election(state, query_text=query_text)
+        )
+    except BaseException:
+        # A pass that raises, such as a party reading withdrawn (`with_party_reading`),
+        # leaves its swallowed reads to the resolution that answers.
+        carry(first)
+        await held.release()
+        raise
+    added, derived = seated
+    if not added:
+        carry(first)
+        await held.release()
+        return result
+    held.drop()
+    usage, found = state.var_usage, state.shapes_found
+    _rewind(state, saved)
+    if derived is not None:
+        carry(derived)
+    state.shapes_found = [*found, *added]
+    state.var_usage = usage
+    return await _prune_and_rank(
+        state, query_text=query_text, held=None, quantity_reads=quantity_reads
+    )
+
+
+class _HeldEvents:
+    """The events a first run of `_phase_prune_and_rank` sends before it seats a menu,
+    which the part receives once the run stands (`release`) and never when the phase runs
+    again (`drop`). A run that seats a menu releases them as it seats it, so its frame
+    reaches the part before the availability read, as it would with nothing held."""
+
+    def __init__(self, state: ResolveState) -> None:
+        self.state = state
+        self.emit = state.emit
+        self.events: list[Event] = []
+        if self.emit is not None:
+            state.emit = self._hold
+
+    async def _hold(self, event: Event) -> None:
+        self.events.append(event)
+
+    async def release(self) -> None:
+        """Send the held events and send every later one as it comes."""
+        self.state.emit = self.emit
+        events, self.events = self.events, []
+        await _send_held(self.emit, events)
+
+    def drop(self) -> None:
+        """Forget the held events and send every later one as it comes."""
+        self.state.emit = self.emit
+        self.events = []
+
+
+@dataclass(frozen=True, slots=True)
+class _QuantityRead:
+    """A quantity read a run of `_phase_prune_and_rank` made: its request, answer and
+    usage, and the reads it swallowed, in a record of its own (`_read_stated_quantity`)."""
+
+    request: QuantityRequest
+    quantity: QuantityOutput
+    usage: dict | None
+    lost: DegradedReads
+
+
+_UNSET = object()
+
+
+def _saved(state: ResolveState) -> dict[str, object]:
+    """Each field of `state` but its timings (`ResolveState.timing`), a list a copy, for
+    `_rewind`. An unset field is `_UNSET`."""
+    saved = {f.name: getattr(state, f.name, _UNSET) for f in fields(state) if f.name != "timing"}
+    return {
+        name: list(value) if isinstance(value, list) else value for name, value in saved.items()
+    }
+
+
+def _rewind(state: ResolveState, saved: Mapping[str, object]) -> None:
+    """Set each field of `state` back to its value in `saved` (`_saved`)."""
+    for name, value in saved.items():
+        if value is _UNSET:
+            if hasattr(state, name):
+                delattr(state, name)
+        else:
+            setattr(state, name, value)
+
+
+async def _send_held(emit: EventSink | None, held: Sequence[Event]) -> None:
+    """Send the events a run of the phase held (`_phase_prune_and_rank`)."""
+    if emit is not None:
+        for event in held:
+            await emit(event)
+
+
+async def _house_shapes_without_election(
+    state: ResolveState, *, query_text: str | None
+) -> tuple[list[ShapeDraft], DegradedReads | None]:
+    """The shapes of the dataset the house rule names for a part that seated no menu, none
+    when the part pins a code or its leading reading, the first shape recall holds, is no
+    house default dataset's (`CodeIndex.house_defaults`): "what share of Kenya's debt is
+    owed to China" leads with a debt series, and DAC1's flows at the tail of its recall
+    seat nothing. Each recalled five-tuple a house default dataset answers is read in
+    recall order through its first recalled shape S, and the first that yields rows gives
+    them (`_house_rows_without_election`): the
+    shapes of each family of S's five-tuple that dataset publishes, less each the measure
+    and role rules refuse (`judge_measure_and_roles`) , so "what share of Kenya's debt is owed to China"
+    runs once. The prune then judges them beside the recalled shapes. The record of the reads the derivation swallowed comes with them,
+    None when nothing was derived (`_derived_house_shapes`)."""
+    if state.code_pinned:
+        return [], None
+    index = get_index()
+    house = frozenset(index.house_defaults().values())
+
+    def five_tuple(shape: ShapeDraft) -> FiveTuple | None:
+        family = shape_family(shape)
+        if family is None or house.isdisjoint(shape_part_datasets(shape, index)):
+            return None
+        return family.five_tuple
+
+    if not state.shapes_found or five_tuple(state.shapes_found[0]) is None:
+        return [], None
+    picks: dict[FiveTuple, ShapeDraft] = {}
+    for shape in state.shapes_found:
+        if (key := five_tuple(shape)) is not None:
+            picks.setdefault(key, shape)
+    for pick in picks.values():
+        rows = _house_rows_without_election(state, pick, query_text=query_text)
+        if not rows:
+            continue
+        derived, lost = await _derived_house_shapes(state, pick, rows)
+        # The derived shapes join the recalled ones and the prune runs again, so its own
+        # rules judge them as they judge a recalled shape.
+        kept = [shape for shape in derived if judge_measure_and_roles(state, [shape])[0].admissible]
+        _log_house_dataset_seat(
+            {
+                "part": state.variable_index,
+                "pass": state.pool,
+                "pick": pick.shape_id,
+                "rows": [row.dcid for row in rows],
+                "derived": [shape.shape_id for shape in derived],
+                "added": [shape.shape_id for shape in kept],
+                "binder": None,
+                "moved": None,
+            }
+        )
+        return kept, lost
+    return [], None
+
+
+def _house_rows_without_election(
+    state: ResolveState, pick: ShapeDraft, *, query_text: str | None
+) -> tuple[StatVarRow, ...]:
+    """The rows `_house_dataset_rows` gives for recalled shape `pick` of a part that seated
+    no menu: the house rule reads the part's words in `pick`'s vocabulary as it reads them
+    on an elected shape, the part's source scope must allow the dataset, and no recalled
+    shape of `pick`'s five-tuple may be answered from it."""
+    vocabulary = shape_vocabulary(pick)
+    read = _match_query_qualifiers(
+        _part_sources(state, [vocabulary], query_text=query_text),
+        qualifiers=state.qualifiers,
+        vocabularies=[vocabulary],
+    )
+    step = _HousePolicyStep(
+        shapes=[pick],
+        frame=state.frame,
+        admitted_qualifiers=[_admit_qualifier_matches([pick], read.matches)],
+        availability=[],
+        code_index=get_index(),
+        basis_entries=state.scope_selection.entries_on("measure_basis"),
+        undirected_axis=state.undirected_axis,
+        named_values=frozenset().union(
+            *(
+                measure_values_named(text, get_measure_index())
+                for text in (state.variable, *state.unclaimed)
+            )
+        ),
+        breakdowns=[
+            _asked_breakdown_properties(state, _slot_properties(pick), query_text=query_text)
+        ],
+    )
+    scope = state.scope
+    return _house_dataset_rows(
+        state,
+        0,
+        step,
+        query_text=query_text,
+        shapes=state.shapes_found,
+        allowed=None if scope is None else scope.allowed,
+    )
+
+
+async def _prune_and_rank(
+    state: ResolveState,
+    *,
+    query_text: str | None,
+    held: _HeldEvents | None,
+    quantity_reads: list[_QuantityRead],
+) -> RegionResult | None:
+    """One run of `_phase_prune_and_rank` over `ResolveState.shapes_found`, `query_text`
+    the raw query (`ResolveState.query_text`). `held` holds the events of a first run,
+    released once it seats a menu, and `quantity_reads` the quantity reads of the
+    phase's runs (`_read_stated_quantity`)."""
     state.scope = with_idle_exclusions(state.scope, state.shapes_found)
     state.warnings.extend(idle_exclusion_warnings(state.scope))
     _log_pool_origins(state.shapes_found)
@@ -908,16 +1222,13 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     # shape's slot properties, reads the text on its own: "ODA" binds the CRS flow type on a
     # CRS shape and the DAC1 aid type on a DAC1 shape, and a DAC1 label such as
     # "multilateral ODA" never hides "ODA" from a CRS shape.
-    sources = _read_sources(
-        state.variable,
-        state.dropped_qualifier_phrases,
-        query_text=state.query_text,
-        vocabularies=(shape_vocabulary(shape) for shape in candidates),
+    # A code of the query naming some of a place's words ("unspecified" in "developing
+    # countries unspecified"), or all of a provider's ("from EU institutions"), is the
+    # place's word (`place_spans`).
+    sources = _part_sources(
+        state, (shape_vocabulary(shape) for shape in candidates), query_text=query_text
     )
-    state.variable_spans_in_every_system = sources.variable.everywhere.spans
-    state.variable_spans_by_vocabulary = {
-        vocabulary: reading.spans for vocabulary, reading in sources.variable.by_vocabulary.items()
-    }
+    _write_variable_spans(state, sources)
     # Retrieval score bounds the menu and orders it. The model chooses among the seated
     # menu.
     #
@@ -951,7 +1262,11 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
         await _read_denominators(state, admissible)
     state.code_pinned = _pins_on_code(state, admissible)
     with timed_step(state, "shape_quantity"):
-        malformed = await _read_stated_quantity(state, admissible) if admissible else None
+        malformed = (
+            await _read_stated_quantity(state, admissible, reads=quantity_reads)
+            if admissible
+            else None
+        )
     if malformed is not None:
         return malformed
     # The question's codes read in each vocabulary the pinned parts are judged in. A reading
@@ -991,7 +1306,11 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     # Spans naming a code and a price basis ("PPP") are read per shape, so the collapse, the
     # guard and bind admission each keep the reading their shape carries.
     query_qualifier_readings, reading_owned_phrases = match_query_readings(
-        state.variable, state.dropped_qualifier_phrases, query_text=state.query_text
+        state.variable,
+        state.dropped_qualifier_phrases,
+        query_text=query_text,
+        places=state.entity_texts,
+        providers=provider_texts(state),
     )
     state.query_qualifier_readings = query_qualifier_readings
     admitted = [i.shape for i in judged if i.admissible]
@@ -1075,6 +1394,8 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
         await _record_shape_step(state)
         return _declined_terminal(state, llm_usage=state.var_usage)
     state.ranked_shapes = list(ranked_shapes)
+    if held is not None:
+        await held.release()
     await _hold_offer(state, offer)
     capped_shapes = [_shape_with_taxonomy(s) for s in menu]
     # The availability read: whether each menu shape has data where the part asks. Derive
@@ -1085,12 +1406,10 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     if places and len(capped_shapes) > 1:
         with timed_step(state, "shape_availability"):
             capped_shapes = await _read_availability(state, capped_shapes, places)
-    state.capped_shapes = capped_shapes
+    _write_menu(state, capped_shapes)
     state.basis_siblings = [_shape_with_taxonomy(s) for s in siblings]
     state.interpretations = replace(
-        state.interpretations,
-        admissible=tuple(Interpretation(shape=shape) for shape in capped_shapes),
-        refused_on_pinned=tuple(refused_on_pinned),
+        state.interpretations, refused_on_pinned=tuple(refused_on_pinned)
     )
     await _record_shape_step(state)
     return None
@@ -1101,7 +1420,9 @@ def _log_pool_origins(shapes: Sequence[ShapeDraft]) -> None:
     direct recall, `closure` when every member is a row recall added for a query phrase no
     recalled family of its five-tuple reads (`clients.graph.with_reading_families`),
     `injected` when every member is another row recall added for its five-tuple
-    (`clients.graph.with_rival_families`), and `derived` otherwise."""
+    (`clients.graph.with_rival_families`) or a row of the house rule's dataset seated on
+    a part with no election (`_house_shapes_without_election`), and `derived`
+    otherwise."""
     origins: dict[str, list[str]] = {"recalled": [], "closure": [], "injected": [], "derived": []}
     for shape in shapes:
         origin = (
@@ -2098,17 +2419,47 @@ def _read_sources(
     dropped_qualifier_phrases: Sequence[str] = (),
     *,
     query_text: str | None = None,
+    places: Iterable[str] = (),
+    providers: Collection[str] = (),
     vocabularies: Iterable[frozenset[str]],
 ) -> _SourceReadings:
     """Read ``variable``, optional ``query_text`` and each dropped phrase separately, so a
-    match cannot span sources, each in every one of `vocabularies`."""
+    match cannot span sources, each in every one of `vocabularies`. The query's reading
+    holds no code naming only some of the words of one of `places`, the part's place names,
+    or all of the words of one of `providers`, those it directs to the origin end
+    (`place_spans.outside_places`)."""
     texts = [variable, *([query_text] if query_text else []), *dropped_qualifier_phrases]
-    return _SourceReadings(
-        texts=read_by_vocabulary(
-            texts, get_index(), get_measure_index(), vocabularies=vocabularies
-        ),
-        owned=1 + bool(query_text),
+    read = read_by_vocabulary(texts, get_index(), get_measure_index(), vocabularies=vocabularies)
+    if query_text:
+        spans = place_spans(query_text, places, providers=providers)
+        read = (read[0], outside_places(read[1], spans), *read[2:])
+    return _SourceReadings(texts=read, owned=1 + bool(query_text))
+
+
+def _part_sources(
+    state: ResolveState, vocabularies: Iterable[frozenset[str]], *, query_text: str | None
+) -> _SourceReadings:
+    """The part's own texts read in every code system and in each of `vocabularies`
+    (`_read_sources`): its variable, the raw query `query_text` with the part's places and
+    providers, and its dropped phrases."""
+    return _read_sources(
+        state.variable,
+        state.dropped_qualifier_phrases,
+        query_text=query_text,
+        places=state.entity_texts,
+        providers=provider_texts(state),
+        vocabularies=vocabularies,
     )
+
+
+def _write_variable_spans(state: ResolveState, sources: _SourceReadings) -> None:
+    """Write the variable's code spans in `sources` to the part: in every code system
+    (`ResolveState.variable_spans_in_every_system`) and in each vocabulary read
+    (`ResolveState.variable_spans_by_vocabulary`)."""
+    state.variable_spans_in_every_system = sources.variable.everywhere.spans
+    state.variable_spans_by_vocabulary = {
+        vocabulary: reading.spans for vocabulary, reading in sources.variable.by_vocabulary.items()
+    }
 
 
 def _in_vocabulary(code_system: str, vocabulary: frozenset[str]) -> bool:
@@ -2369,19 +2720,28 @@ def _each_once(lists: list[list[QualifierTie]]) -> tuple[QualifierTie, ...]:
 
 
 def _shape_qualifiers(
-    state: ResolveState, shape: ShapeDraft
+    state: ResolveState, shape: ShapeDraft, *, query: _QueryQualifiers | None = None
 ) -> tuple[tuple[QualifierMatch, ...], tuple[QualifierTie, ...], tuple[QualifierTie, ...]]:
     """`shape`'s own admitted qualifiers and ties: its vocabulary's matches on the properties
     it declares, the code reading of each two-reading span it reads as the code
     (`reading_for_shape`), then the tie rows it alone holds, promoted; its ties with two or
-    more rows it holds; and its unheld ties (`_ShapeTies.unheld`)."""
+    more rows it holds; and its unheld ties (`_ShapeTies.unheld`). The matches and ties are
+    the part's (`ResolveState.query_qualifier_matches`), or `query`'s where given."""
     reading_codes = tuple(
         readings.code
         for readings in state.query_qualifier_readings
         if reading_for_shape(readings, shape) is readings.code
     )
-    matches = _admit_qualifier_matches([shape], state.query_qualifier_matches, also=reading_codes)
-    ties = _admit_qualifier_ties([shape], state.query_qualifier_ties, holds=state.held_codes_of)
+    matches = _admit_qualifier_matches(
+        [shape],
+        state.query_qualifier_matches if query is None else query.matches,
+        also=reading_codes,
+    )
+    ties = _admit_qualifier_ties(
+        [shape],
+        state.query_qualifier_ties if query is None else query.ties,
+        holds=state.held_codes_of,
+    )
     return matches + ties.promoted, ties.admitted, ties.unheld
 
 
@@ -4618,13 +4978,17 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
     )
     if no_vocabulary_terms:
         code_phrases = {record.text for record in resolved if record.named}
-        for text in (state.variable, state.query_text):
+        # A word of a place's name in the query is the place's (`place_spans`).
+        for text, places in ((state.variable, ()), (state.query_text, state.entity_texts)):
             if text is None:
                 continue
             read = [
-                occurrence
-                for code_phrase in code_phrases
-                for occurrence in _all_normalized_text_ranges(code_phrase, text)
+                *(
+                    occurrence
+                    for code_phrase in code_phrases
+                    for occurrence in _all_normalized_text_ranges(code_phrase, text)
+                ),
+                *((span.start, span.end) for span in place_spans(text, places)),
             ]
             for phrase in match_unsupported_qualifier_phrases(
                 text, terms=no_vocabulary_terms, read=read
@@ -4811,6 +5175,125 @@ def _open_breakdown_slots(
     return _with_opened_slots(bindings, opened)
 
 
+# The connectives that ask for a slot's values side by side where the kind of question a
+# part asks is read: the breakdown connectives and "per" ("aid per sector"). A slot names
+# no base, so "per capita" names none.
+_ASKED_BREAKDOWN_CONNECTIVES = (*BREAKDOWN_CONNECTIVES, ("per",))
+
+
+def _asked_breakdown_properties(
+    state: ResolveState,
+    properties: Iterable[str],
+    *,
+    query_text: str | None,
+) -> frozenset[str]:
+    """The constraint properties among `properties` the part asks for as a breakdown,
+    which make it the kind of question their code systems declare
+    (`_HousePolicyStep.breakdowns`): those one of its breakdown phrases
+    (`_asked_breakdown_words`) names, and names alone, by a word of the property's name
+    (`_property_name_words`). "ODA to Kenya by sector", "aid to Uganda by purpose" and "aid
+    per sector" name the CRS purpose codes. `query_text` is the raw query
+    (`ResolveState.query_text`)."""
+    names = {prop: _property_name_words(prop) for prop in properties}
+    asked: set[str] = set()
+    for words in _asked_breakdown_words(state, query_text=query_text):
+        named = [prop for prop, name in names.items() if any(_has_word(w, name) for w in words)]
+        if len(named) == 1:
+            asked.update(named)
+    return frozenset(asked)
+
+
+def _asked_breakdown_words(state: ResolveState, *, query_text: str | None) -> list[frozenset[str]]:
+    """The content words of each phrase in which the part asks for the values of a slot
+    side by side (`_asked_breakdown_properties`).
+
+    A breakdown span of the variable, a dropped phrase or the raw query `query_text` is one
+    (`qualifier_match.breakdown_spans`), since extraction can leave "by sector" out of
+    every field it fills, and so is the phrase of an operation over a category, "Which
+    sectors got the most aid". A slot noun no breakdown connective governs ("Kenya's
+    private sector", "all sectors combined") is none, and nor is a negated span ("not by
+    sector").
+
+    Spans follow the rule role breakdowns follow (`entry.raw_text._breakdown_under`): an
+    each or every span ("for each sector") asks for the breakdown under any operation, and
+    a "by", "across" or "per" span only where no operation of the part but a rank runs and
+    not over "all" members, since a total over every sector meets "total aid to Uganda
+    across all sectors". An operation over a category asks for it when it ranks, or when
+    its phrase is an each or every phrase, so a sum over the sectors asks for their
+    total. The words are read once for each set of texts, operations and place names a
+    part reads them over (`_breakdown_words`), however many shapes ask."""
+    return list(
+        _breakdown_words(
+            tuple(
+                text
+                for text in (state.variable, *state.dropped_qualifier_phrases, query_text)
+                if text
+            ),
+            tuple((op.verb, op.over, op.phrase) for op in state.operations),
+            tuple(state.entity_texts),
+        )
+    )
+
+
+@functools.lru_cache(maxsize=1024)
+def _breakdown_words(
+    texts: tuple[str, ...],
+    operations: tuple[tuple[str, str | None, str], ...],
+    entities: tuple[str, ...],
+) -> tuple[frozenset[str], ...]:
+    """The words of `_asked_breakdown_words` over `texts`, the operations' verbs, axes and
+    phrases (`operations`) and the place names `entities`."""
+    ranks_only = all(verb == "rank" for verb, _over, _phrase in operations)
+    phrases = [
+        _content_words(phrase)
+        for verb, over, phrase in operations
+        if over == "category" and (verb == "rank" or _names_each(phrase))
+    ]
+    spans = [
+        frozenset(span.words)
+        for text in dict.fromkeys(texts)
+        for span in breakdown_spans(text, stops=entities, connectives=_ASKED_BREAKDOWN_CONNECTIVES)
+        if not _label_negated_in_text(span.phrase, text)
+        and (_names_each(span.phrase) or (ranks_only and "all" not in _folded_words(span.phrase)))
+    ]
+    return (*phrases, *spans)
+
+
+def _property_name_words(prop: str) -> frozenset[str]:
+    """The content words naming constraint property `prop` in a question: its declared
+    plain name (`CodeIndex.slot_plain_names`, or its code system's `plain_name`) and its
+    dcid's own words, so "sector", "CRS" and "purpose" name ``crsPurpose``."""
+    index = get_index()
+    declaration = index.declarations.get(prop)
+    plain = index.slot_plain_names.get(prop) or (declaration.plain_name if declaration else "")
+    return _content_words(plain) | _content_words(_humanize_ref(prop, None))
+
+
+def _slot_properties(shape: ShapeDraft) -> frozenset[str]:
+    """The constraint properties `shape`'s slots key by."""
+    return frozenset(slot.property_dcid for slot in shape.slot_keys if slot.property_dcid)
+
+
+def _content_words(text: str) -> frozenset[str]:
+    """The casefolded words of `text` less function words and filler nouns."""
+    return frozenset(
+        folded
+        for token in word_tokens(text)
+        if (folded := token.text.casefold()) not in FUNCTION_WORDS
+        and folded not in BREAKDOWN_FILLER_NOUNS
+    )
+
+
+def _names_each(phrase: str) -> bool:
+    """Whether `phrase` holds "each" or "every"."""
+    return not {"each", "every"}.isdisjoint(_folded_words(phrase))
+
+
+def _folded_words(phrase: str) -> frozenset[str]:
+    """The casefolded words of `phrase`."""
+    return frozenset(token.text.casefold() for token in word_tokens(phrase))
+
+
 def _slot_vocabulary(
     slot: SlotKeyDraft, shape_draft: ShapeDraft
 ) -> tuple[frozenset[str], frozenset[str]]:
@@ -4948,7 +5431,13 @@ class _HousePolicyStep:
     (`qualifier_match.measure_values_named`), which that policy reads. They are the values
     its variable names and those the query's stretches no reader of the extraction claims
     name (`ResolveState.unclaimed`), so a measure word extraction leaves outside the
-    variable counts as well."""
+    variable counts as well. `breakdowns` holds, by menu index, the slot properties the
+    part asks for as a breakdown of that shape (`_asked_breakdown_properties`), which the
+    context reads as code systems the part names, so "ODA to Kenya by sector" is a sector
+    question as "education aid to Kenya" is. `policies` are the policies the step runs:
+    the bind's own (`house_policy.BIND_POLICIES`), which leave the dataset the house rule
+    names to the step after the election (`_house_dataset_seat`), or every policy for a
+    part pinning a code, which takes no such step."""
 
     shapes: Sequence[ShapeDraft]
     frame: Frame
@@ -4960,6 +5449,8 @@ class _HousePolicyStep:
     siblings: Sequence[ShapeDraft] = ()
     read_sibling: Callable[[ShapeDraft], tuple[_ShapeRead, bool | None]] | None = None
     named_values: frozenset[str] = frozenset()
+    breakdowns: Sequence[frozenset[str]] = ()
+    policies: Sequence[PolicyName] = BIND_POLICIES
     calls: int = 0
     basis_move: _BasisMove | None = None
     sibling_reads: dict[int, tuple[_ShapeRead, bool | None]] = field(
@@ -4980,10 +5471,12 @@ class _HousePolicyStep:
         self.calls += 1
         self.basis_move = None
         pick = pool.measuring[0]
+        drafted = drafts or ()
+        kept = tuple(pool.measuring)
         joined: dict[int, int] = {}
         variants: tuple[int, ...] = ()
         if holds is not None and drafts is not None:
-            joined = self._joining(pool.measuring, holds)
+            joined = self._joining(kept, holds)
             variants = self._basis_variants(pool.measuring)
             holds = {
                 **holds,
@@ -4998,7 +5491,7 @@ class _HousePolicyStep:
                 return None
             return {**values, **{k: values[i] for k, i in joined.items() if i in values}}
 
-        measuring = (*pool.measuring, *variants, *joined)
+        measuring = (*kept, *variants, *joined)
         choice = apply_house_policies(
             self._facts_of(measuring),
             PolicyPool(measuring=measuring, election=beside(pool.election)),
@@ -5007,11 +5500,12 @@ class _HousePolicyStep:
             ratings=beside(ratings),
             holds=holds,
             reported=range(self.menu),
+            policies=self.policies,
         )
         survivor = choice.survivor
         if survivor in joined:
             self.basis_move = _BasisMove(
-                source=joined[survivor], sibling=survivor, pick=pick, drafts=tuple(drafts or ())
+                source=joined[survivor], sibling=survivor, pick=pick, drafts=tuple(drafted)
             )
             survivor = joined[survivor]
         return PolicyChoice(
@@ -5031,11 +5525,16 @@ class _HousePolicyStep:
         return self.shapes[index] if index < self.menu else self.siblings[index - self.menu]
 
     def chooses_on(
-        self, indices: Sequence[int], axis: str, *, policies: Sequence[PolicyName] = POLICY_ORDER
+        self, indices: Sequence[int], axis: str, *, policies: Sequence[PolicyName] | None = None
     ) -> bool:
         """Whether one of `policies` would choose on measure axis `axis` among the menu
         shapes at `indices` (`house_policy.chooses_on`). Not a call of the step."""
-        return chooses_on(self._facts_of(indices), self._context(indices), axis, policies=policies)
+        return chooses_on(
+            self._facts_of(indices),
+            self._context(indices),
+            axis,
+            policies=self.policies if policies is None else policies,
+        )
 
     def _joining(self, pool: Sequence[int], holds: Mapping[int, bool]) -> dict[int, int]:
         """Each sibling that joins `pool`, by pool index, with its source: the first pool
@@ -5098,24 +5597,54 @@ class _HousePolicyStep:
             self._facts.update((f.index, f) for f in facts)
         return tuple(self._facts[i] for i in indices)
 
+    def wanted_dataset(
+        self,
+        index: int,
+        beside: Sequence[str],
+        *,
+        breakdowns: Collection[str] = (),
+        menu: Sequence[int] = (),
+    ) -> str | None:
+        """The dataset the house rule names for the part over the shape at `index` and the
+        menu shapes at `menu` were the datasets `beside` to answer it too, with
+        `breakdowns` the slot properties the part asks for as a breakdown of their shapes
+        (`Context.wanted_dataset`), so a basis convention row, a breakdown of theirs or a
+        code admitted on a menu shape applies as it would with their shapes in the pool.
+        Not a call of the step."""
+        pool = list(dict.fromkeys([index, *menu]))
+        datasets = (*(d for f in self._facts_of(pool) for d in f.datasets), *beside)
+        return self._context_over(
+            pool, tuple(dict.fromkeys(datasets)), breakdowns=breakdowns
+        ).wanted_dataset
+
     def _context(self, pool: Sequence[int]) -> Context:
         """The context over `pool`, which reads the pool as a set."""
         key = frozenset(pool)
         if key not in self._contexts:
-            self._contexts[key] = context_of(
-                self.frame,
-                [self.qualifiers_of(i) for i in range(max(pool) + 1)],
-                pool,
-                wanted_datasets=self.code_index.house_defaults(),
-                case_systems=self.code_index.house_case_systems(),
-                pool_datasets=tuple(
-                    dict.fromkeys(d for f in self._facts_of(pool) for d in f.datasets)
-                ),
-                basis_entries=self.basis_entries,
-                undirected_axis=self.undirected_axis,
-                named_values=self.named_values,
+            self._contexts[key] = self._context_over(
+                pool, tuple(dict.fromkeys(d for f in self._facts_of(pool) for d in f.datasets))
             )
         return self._contexts[key]
+
+    def _context_over(
+        self, pool: Sequence[int], datasets: Sequence[str], *, breakdowns: Collection[str] = ()
+    ) -> Context:
+        """The context over `pool`, answered from `datasets`, with `breakdowns` asked beside
+        those of the pool's shapes (`house_policy.context_of`)."""
+        return context_of(
+            self.frame,
+            [self.qualifiers_of(i) for i in range(max(pool) + 1)],
+            pool,
+            wanted_datasets=self.code_index.house_defaults(),
+            case_systems=self.code_index.house_case_systems(),
+            pool_datasets=datasets,
+            basis_entries=self.basis_entries,
+            undirected_axis=self.undirected_axis,
+            named_values=self.named_values,
+            breakdown_systems=frozenset(breakdowns).union(
+                *(self.breakdowns[i] for i in pool if i < len(self.breakdowns))
+            ),
+        )
 
 
 def _elected_index(state: ResolveState) -> int:
@@ -5282,26 +5811,22 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     menu = state.capped_shapes
     state.basis_seat = None
     await read_held_families([*menu, *state.basis_siblings])
-    per_shape = [_shape_qualifiers(state, shape) for shape in menu]
+    series = series_at_places(state) if names_a_place(state) else None
+    per_shape = _read_bind_menu(state, menu, series=series)
     candidate_menus = [_candidate_menus(state, shape) for shape in menu]
     admitted_qualifiers = [matches for matches, _ties, _unheld in per_shape]
     admitted_ties = [ties for _matches, ties, _unheld in per_shape]
-    state.admitted_qualifiers = merge_lists(admitted_qualifiers)
-    state.admitted_ties = merge_lists(admitted_ties)
     withheld_measure_axes = frozenset(
         axis.axis for axis in get_measure_index().axes if axis.kind == "constraint"
     )
-    series = series_at_places(state) if names_a_place(state) else None
-    availability: list[bool | None] = (
-        [] if series is None else [has_data_where_asked(state, s, series=series) for s in menu]
-    )
-    state.menu_availability = availability
+    availability = state.menu_availability
 
     def read_sibling(shape: ShapeDraft) -> tuple[_ShapeRead, bool | None]:
         available = None if series is None else has_data_where_asked(state, shape, series=series)
         return _shape_qualifiers(state, shape), available
 
     variable = _bind_variable(state, menu)
+    query_text = state.query_text
     policies = _HousePolicyStep(
         shapes=state.capped_shapes,
         frame=state.frame,
@@ -5318,6 +5843,13 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
                 for text in (variable, *state.unclaimed)
             )
         ),
+        breakdowns=[
+            _asked_breakdown_properties(state, _slot_properties(shape), query_text=query_text)
+            for shape in menu
+        ],
+        # A part pinning a code takes no move after its election (`_house_dataset_seat`),
+        # so its own step runs the dataset policy too.
+        policies=POLICY_ORDER if state.code_pinned else BIND_POLICIES,
     )
     request = BindRequest(
         variable=variable,
@@ -5381,9 +5913,20 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
                     f"house policies ran {policies.calls} times on a bind call that "
                     f"{'elects' if elects else 'elects no'} shape"
                 )
-            elif elects and policies.basis_move is not None:
+            elif elects:
                 try:
-                    bind_result = _answer_on_basis_sibling(state, bind_result, policies)
+                    if policies.basis_move is not None:
+                        bind_result = _answer_on_basis_sibling(
+                            state, bind_result, policies, series=series
+                        )
+                    bind_result = await _house_dataset_seat(
+                        state,
+                        bind_result,
+                        request,
+                        policies,
+                        series=series,
+                        query_text=query_text,
+                    )
                 except PolicyContractError as exc:
                     breach = str(exc)
         if breach is None and refusal is None:
@@ -5461,8 +6004,43 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     return None
 
 
+def _write_menu(state: ResolveState, menu: Sequence[ShapeDraft]) -> None:
+    """Seat `menu` on the part: the shapes the bind reads (`ResolveState.capped_shapes`)
+    and the admissible readings. The menu the prune seats takes it (`_prune_and_rank`),
+    and so does the menu holding a shape seated after the binder's (`_seat_after_menu`)."""
+    state.capped_shapes = list(menu)
+    state.interpretations = replace(
+        state.interpretations,
+        admissible=tuple(Interpretation(shape=shape) for shape in menu),
+    )
+
+
+def _read_bind_menu(
+    state: ResolveState, menu: Sequence[ShapeDraft], *, series: SeriesReader | None
+) -> list[_ShapeRead]:
+    """Each shape of `menu`'s admitted qualifiers and ties (`_shape_qualifiers`), written
+    to the part merged, and whether each has data where the part asks
+    (`has_data_where_asked` over `series`), written as `ResolveState.menu_availability`,
+    empty when the part names no place (`series` None). The bind reads its menu so
+    (`_phase_bind`), and so does the menu holding a shape seated after the binder's
+    (`_seat_after_menu`). Returns the reads in menu order."""
+    reads = [_shape_qualifiers(state, shape) for shape in menu]
+    state.admitted_qualifiers = merge_lists(matches for matches, _ties, _unheld in reads)
+    state.admitted_ties = merge_lists(ties for _matches, ties, _unheld in reads)
+    state.menu_availability = (
+        []
+        if series is None
+        else [has_data_where_asked(state, shape, series=series) for shape in menu]
+    )
+    return reads
+
+
 def _answer_on_basis_sibling(
-    state: ResolveState, output: _UniversalBindOutput, step: _HousePolicyStep
+    state: ResolveState,
+    output: _UniversalBindOutput,
+    step: _HousePolicyStep,
+    *,
+    series: SeriesReader | None,
 ) -> _UniversalBindOutput:
     """`output` answering on the basis sibling the house policies elected
     (`_HousePolicyStep.basis_move`), when it still elects the menu shape the sibling joined
@@ -5479,7 +6057,6 @@ def _answer_on_basis_sibling(
     if output.chosen_shape_index != move.source:
         return output
     sibling = step.shape(move.sibling)
-    (qualifiers, ties, _unheld), available = step.sibling_reads[move.sibling]
     shapes = [*step.shapes, *step.siblings]
     moved = reelect(
         output,
@@ -5488,17 +6065,33 @@ def _answer_on_basis_sibling(
         [step.qualifiers_of(i) for i in range(len(shapes))],
         judged=(shapes[move.pick], move.drafts),
     )
-    seat = step.menu
-    state.capped_shapes = [*state.capped_shapes, sibling]
+    seat = _seat_after_menu(state, sibling, source=move.source, series=series)
     state.basis_seat = seat
-    if state.menu_availability:
-        state.menu_availability = [*state.menu_availability, available]
-    state.admitted_qualifiers = merge_lists([state.admitted_qualifiers, qualifiers])
-    state.admitted_ties = merge_lists([state.admitted_ties, ties])
-    state.interpretations = replace(
-        state.interpretations,
-        admissible=(*state.interpretations.admissible, Interpretation(shape=sibling)),
-    )
+    return moved.model_copy(update={"chosen_shape_index": seat})
+
+
+def _seat_after_menu(
+    state: ResolveState,
+    shape: ShapeDraft,
+    *,
+    source: int,
+    series: SeriesReader | None,
+    fired: Sequence[PolicyName] = (),
+) -> int:
+    """Seat `shape`, which the house policies elected in place of the menu shape at
+    `source`, after the binder's menu, and return its seat. The menu with `shape` is
+    seated and read as the binder's was (`_write_menu`, `_read_bind_menu` over `series`),
+    so every field the part keeps per menu shape covers it, and the decision states the
+    move: the seat in the pool and elected, `source` set aside, so the menu rank keeps it
+    (`_elected_index`), and the policies that moved it after the binder's call (`fired`)
+    follow those that ran in it. The basis sibling the policies elect
+    (`_answer_on_basis_sibling`) and the house rule's dataset seated after the election
+    (`_house_dataset_seat`) take it. The query is read in `shape`'s vocabulary before:
+    a basis sibling's by the prune, which ranked it (`_prune_and_rank`), and the house
+    rule's dataset's by the step that derives it (`_menu_reading`)."""
+    seat = len(state.capped_shapes)
+    _write_menu(state, [*state.capped_shapes, shape])
+    _read_bind_menu(state, state.capped_shapes, series=series)
     decision = state.bind_decision
     if decision is not None and decision.policy_pool is not None:
         pool = decision.policy_pool
@@ -5509,17 +6102,716 @@ def _answer_on_basis_sibling(
                 measuring=(*pool.measuring, seat),
                 election=None
                 if election is None
-                else {**election, seat: election.get(move.source, 0.0)},
+                else {**election, seat: election.get(source, 0.0)},
             ),
             policy_choice=None
             if decision.policy_choice is None
             else replace(
                 decision.policy_choice,
                 survivor=seat,
-                dropped=decision.policy_choice.dropped | {move.source},
+                fired=tuple(dict.fromkeys((*decision.policy_choice.fired, *fired))),
+                dropped=decision.policy_choice.dropped | {source},
             ),
         )
-    return moved.model_copy(update={"chosen_shape_index": seat})
+    return seat
+
+
+async def _house_dataset_seat(
+    state: ResolveState,
+    output: _UniversalBindOutput,
+    request: BindRequest,
+    step: _HousePolicyStep,
+    *,
+    series: SeriesReader | None,
+    query_text: str | None,
+) -> _UniversalBindOutput:
+    """`output` answering on a shape D of the dataset the house rule names for the part,
+    the one point where a part changes dataset by the house rule; else `output` as it is.
+
+    The step runs once the binder elects a shape S, and only when S is answered from a
+    house default dataset (`CodeIndex.house_defaults`) and the dataset the house rule names
+    for the part over S (`_HousePolicyStep.wanted_dataset`) is another the part's catalogue
+    scope allows. D is a menu shape of that dataset stating S's five-tuple and reading
+    (`_house_dataset_named`), else a shape of a family of S's five-tuple the dataset
+    publishes (`clients.graph.house_family_rows`), derived in one derivation
+    (`phase_intake._derive_pool`): recall ranks sentences, so "ODA from the United States
+    to Kenya" recalls the CRS flows alone. Every other part, a non-aid one among them,
+    keeps the binder's answer, and the step reads no graph.
+
+    D stands only where the prune would keep it beside S (`_kept_beside`), with data at
+    the part's places, and where it holds the values drafted on S on the slots it keys by
+    (`election.holds_values_on_its_slots`). So "other official flows from Germany to
+    Brazil", whose words DAC2a's codes do not read, keeps the CRS. The part's texts are
+    read in D's vocabulary as the prune reads a menu shape's (`_menu_reading`),
+    and that reading stays only when D takes a seat, so an answer on it refuses as one on
+    a menu shape does.
+
+    The questions on each slot S keys by and D lacks are then asked alone, of Jev on a
+    part Jev bound and of the decision model on any other (`_judge_move`), and the move
+    stands only when every answer is under 0.3 (`_move_verdict`). The election then
+    answers on D: on a menu shape drafted from Jev's own answers where the bind keeps them
+    (`_moved_on_menu`), else with the drafts the move holds re-drafted onto it
+    (`_moved_to_seat`), a derived D taking the seat after the menu (`_seat_after_menu`).
+    Each step that names D logs one ``house_dataset_seat`` line
+    (`_log_house_dataset_seat`), with ``error`` set to ``policy_contract`` when the move
+    breaks the house-policy contract."""
+    if state.code_pinned or state.basis_seat is not None:
+        return output
+    chosen = output.chosen_shape_index
+    menu = state.capped_shapes
+    pick = menu[chosen]
+    on_menu, rows = _house_dataset_named(state, chosen, step, query_text=query_text, shapes=menu)
+    if not on_menu and not rows:
+        return output
+    if on_menu:
+        derived, lost = [menu[i] for i in on_menu], DegradedReads()
+    else:
+        derived, lost = await _derive_house_shapes(state, pick, rows)
+    beside = [shape for shape in derived if same_reading(pick, shape)]
+    # The part reads its texts in the vocabularies of the shapes that may join its menu,
+    # as the prune reads them for the menu it seats, and writes that reading only when one
+    # takes a seat.
+    reading = _menu_reading(state, beside, query_text=query_text) if beside else None
+    standing = None if reading is None else _kept_beside(state, pick, beside, reading.query)
+    if standing is not None and not holds_values_on_its_slots(pick, standing, output.bindings):
+        standing = None
+    record: dict[str, object] = {
+        "part": state.variable_index,
+        "pass": state.pool,
+        "pick": pick.shape_id,
+        "rows": [row.dcid for row in rows],
+        "derived": [shape.shape_id for shape in derived],
+        "standing": None if standing is None else standing.shape_id,
+        "added": None,
+        "verdict": None,
+        "binder": None,
+        "moved": False,
+    }
+    if on_menu:
+        record["menu"] = list(on_menu)
+    candidate = (
+        None
+        if standing is None or reading is None
+        else _HouseCandidate.of(state, standing, reading.query)
+    )
+    judged = (
+        None
+        if candidate is None
+        else await _judge_move(
+            state,
+            pick,
+            candidate,
+            output.bindings,
+            variable=request.variable,
+            query_text=request.query_text,
+            jev=_jev_of(state),
+        )
+    )
+    jev = _jev_of(state)
+    if candidate is not None:
+        record["move_slots"] = [prop for prop, _label in _house_move_slots(pick, candidate.shape)]
+        record["verdict"] = _move_verdict(judged)
+    if judged is not None:
+        record["nouls"] = judged.nouls
+        record["decision"] = judged.call()
+    added = standing if record["verdict"] == "move" else None
+    record["added"] = None if added is None else added.shape_id
+    if added is None or candidate is None or reading is None:
+        _log_house_dataset_seat(record)
+        return output
+    record["binder"] = (
+        jev.name if jev is not None else state.bind_decision.binder if state.bind_decision else None
+    )
+    # The seat reads D's matches as the part keeps them for each menu shape
+    # (`_seat_after_menu`), so the reading is the part's before the move.
+    _write_menu_reading(state, reading)
+    try:
+        if on_menu:
+            moved = _moved_on_menu(state, output, menu.index(added), request)
+        else:
+            moved = _moved_to_seat(state, output, request, candidate, series=series)
+    except PolicyContractError:
+        # A breach refuses the part (`_phase_bind`); its seat line still counts the step.
+        record["error"] = "policy_contract"
+        _log_house_dataset_seat(record)
+        raise
+    record["moved"] = True
+    carry(lost)
+    _log_house_dataset_seat(record)
+    return moved
+
+
+@dataclass(frozen=True, slots=True)
+class _HouseCandidate:
+    """The shape D of the dataset the house rule names for the part that stands beside the
+    elected shape (`_house_dataset_seat`), read once for every use the move makes of it:
+    its admitted qualifiers and ties (`_shape_qualifiers`), which the questions' context
+    (`_house_move_context`) and the move's re-drafting (`_moved_to_seat`) read."""
+
+    shape: ShapeDraft
+    read: _ShapeRead
+
+    @classmethod
+    def of(cls, state: ResolveState, shape: ShapeDraft, query: _QueryQualifiers) -> _HouseCandidate:
+        return cls(shape=shape, read=_shape_qualifiers(state, shape, query=query))
+
+
+def _house_dataset_rows(
+    state: ResolveState,
+    chosen: int,
+    step: _HousePolicyStep,
+    *,
+    query_text: str | None,
+    shapes: Sequence[ShapeDraft],
+    allowed: AbstractSet[str] | None = None,
+) -> tuple[StatVarRow, ...]:
+    """The rows `_house_dataset_named` gives where `shapes` hold no shape of the dataset
+    the house rule names, so the part that seated no menu reads its recall as before
+    (`_house_rows_without_election`)."""
+    _menu, rows = _house_dataset_named(
+        state, chosen, step, query_text=query_text, shapes=shapes, allowed=allowed, menu=False
+    )
+    return rows
+
+
+def _house_dataset_named(
+    state: ResolveState,
+    chosen: int,
+    step: _HousePolicyStep,
+    *,
+    query_text: str | None,
+    shapes: Sequence[ShapeDraft],
+    allowed: AbstractSet[str] | None = None,
+    menu: bool = True,
+) -> tuple[tuple[int, ...], tuple[StatVarRow, ...]]:
+    """Where the house rule names for the part a dataset D other than the elected shape's,
+    D's shapes: the elected shape is the step's shape at `chosen`, answered from a house
+    default dataset (`CodeIndex.house_defaults`), and D is a house default dataset the
+    request's catalogue scope allows (`Catalogue.scope`), and `allowed` where given. With
+    `menu`, the indices of `shapes`, the menu, of the elected shape's five-tuple and
+    reading answered from D, the step's candidates found without a derivation; else, or
+    where the menu holds none, a row of each family of that five-tuple D publishes
+    (`clients.graph.house_family_rows`). A breakdown the part asks of the slots of D's
+    shapes or families counts in the rule as one of a menu shape's does
+    (`_asked_breakdown_properties`), so "ODA to Kenya by sector" names the CRS beside an
+    elected DAC2a. Both empty otherwise (`_house_dataset_seat`)."""
+    index = step.code_index
+    pick = step.shapes[chosen]
+    family = shape_family(pick)
+    if family is None:
+        return (), ()
+    house = tuple(dict.fromkeys(index.house_defaults().values()))
+    own = set(shape_part_datasets(pick, index))
+    if own.isdisjoint(house):
+        return (), ()
+    held: dict[str, list[int]] = {}
+    for i, shape in enumerate(shapes):
+        other = shape_family(shape)
+        if other is None or other.five_tuple != family.five_tuple:
+            continue
+        for dataset in shape_part_datasets(shape, index):
+            held.setdefault(dataset, []).append(i)
+    on_menu = {
+        dataset: [i for i in indices if same_reading(pick, shapes[i])]
+        for dataset, indices in held.items()
+        if menu and dataset in house and dataset not in own
+    }
+    on_menu = {dataset: indices for dataset, indices in on_menu.items() if indices}
+    catalogue = current_catalogue()
+    rows = {
+        dataset: published
+        for dataset in house
+        if dataset not in held
+        and (allowed is None or dataset in allowed)
+        and (
+            published := house_family_rows(
+                family.five_tuple, dataset, catalogue=catalogue, index=index
+            )
+        )
+    }
+    if not rows and not on_menu:
+        return (), ()
+    properties = {
+        prop
+        for published in rows.values()
+        for row in published
+        for prop in index.family_by_dcid[row.dcid].properties
+    }
+    properties |= {
+        prop
+        for indices in on_menu.values()
+        for i in indices
+        for prop in _slot_properties(shapes[i])
+    }
+    wanted = step.wanted_dataset(
+        chosen,
+        tuple(dict.fromkeys([*rows, *on_menu])),
+        breakdowns=_asked_breakdown_properties(state, properties, query_text=query_text),
+        menu=[i for indices in on_menu.values() for i in indices],
+    )
+    if wanted in on_menu:
+        return tuple(on_menu[wanted]), ()
+    return (), rows.get(wanted, ()) if wanted is not None else ()
+
+
+async def _derive_house_shapes(
+    state: ResolveState, pick: ShapeDraft, rows: Sequence[StatVarRow]
+) -> tuple[list[ShapeDraft], DegradedReads]:
+    """The shapes and record of `_derived_house_shapes`, each shape stamped with the
+    datasets the part may answer it from as candidacy stamps a menu shape
+    (`_dataset_candidates`), with its taxonomy."""
+    scope = state.scope
+    shapes, lost = await _derived_house_shapes(state, pick, rows)
+    derived = _dataset_candidates(shapes, scope if scope is not None and scope.named else None)
+    return [_shape_with_taxonomy(shape) for shape in derived], lost
+
+
+async def _derived_house_shapes(
+    state: ResolveState, pick: ShapeDraft, rows: Sequence[StatVarRow]
+) -> tuple[list[ShapeDraft], DegradedReads]:
+    """The shapes the families of the index rows `rows` derive, in one derivation
+    (`phase_intake._derive_pool`), scored as `pick`, with their held families read, none
+    when derivation fails, which it logs; and the reads the derivation swallowed, in a
+    record of its own, which the caller carries to the part only where a derived shape
+    joins its answer (`degraded_reads.carry`), as the UN leg's
+    (`phase_intake._un_shapes`)."""
+    with recording_degraded_reads(detached=True) as lost:
+        return await _derive_held_house_shapes(state, pick, rows), lost
+
+
+async def _derive_held_house_shapes(
+    state: ResolveState, pick: ShapeDraft, rows: Sequence[StatVarRow]
+) -> list[ShapeDraft]:
+    """The shapes of `_derived_house_shapes`, without its record."""
+    candidates = [
+        DetectedSV(
+            dcid=row.dcid,
+            score=pick.representative_score or 0.0,
+            type_of="StatisticalVariable",
+            sentence=None,
+            rival=True,
+        )
+        for row in rows
+    ]
+    try:
+        shapes = await _derive_pool(state, candidates, timings=PhaseTimings())
+    except (RoleSignatureError, *_UPSTREAM_FAILURES) as exc:
+        logger.warning(
+            "part %r: no shape derived for the house default rows %s: %s",
+            state.variable,
+            [row.dcid for row in rows],
+            exc,
+        )
+        return []
+    index = get_index()
+    families = {id(family) for row in rows if (family := index.family_by_dcid.get(row.dcid))}
+    derived = [shape for shape in shapes if id(shape_family(shape)) in families]
+    await read_held_families(derived)
+    return derived
+
+
+def _kept_beside(
+    state: ResolveState,
+    pick: ShapeDraft,
+    beside: Sequence[ShapeDraft],
+    query: _QueryQualifiers,
+) -> ShapeDraft | None:
+    """The first of `beside`, shapes of the house rule's dataset stating `pick`'s reading
+    (`same_reading`), in the menu's rank, that the prune's per-shape chain keeps beside
+    `pick` and that holds a series at the part's places where the coverage reads one
+    (`series_at_places`). The chain is the prune's: the measure and role rules
+    (`judge_measure_and_roles`), the codes the part pins (`judge_pinned_parts`), the open
+    and undirected axes (`without_open_axis_gaps`, `on_undirected_axis`), then the
+    family, party and unasked-axis rules, the rank and the collapse (`_narrowed`), reading
+    `query`, the query read in their vocabularies (`_menu_reading`). The form
+    rule and the score floor do not run: `same_reading` fixes what the form rule reads,
+    and each shape carries `pick`'s score. None when the chain keeps none
+    (`_house_dataset_seat`)."""
+    judged = judge_pinned_parts(
+        state,
+        judge_measure_and_roles(state, [pick, *beside]),
+        state.pinned_part_matches,
+        state.named_measures,
+        verdicts=state.measure_verdicts,
+    )
+    admitted = [i.shape for i in judged if i.admissible]
+    try:
+        narrowed = _narrowed(
+            state, on_undirected_axis(state, without_open_axis_gaps(state, admitted)), query
+        )
+    except PartyReadingWithdrawn:
+        return None
+    kept = {shape.shape_id for shape in narrowed.collapsed}
+    at_places = series_at_places(state)
+    return next(
+        (
+            shape
+            for shape in narrowed.ranked
+            if shape is not pick and shape.shape_id in kept and at_places(shape) is not False
+        ),
+        None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _MenuReading:
+    """The part's texts read in the vocabularies of shapes that may join its menu that the
+    part has not read them in (`_menu_reading`): the variable's spans and the query's
+    matches and ties in each, and the phrases they own. `query` holds the part's own
+    matches and ties beside them, the query read in every vocabulary of the menu with
+    those shapes."""
+
+    spans_by_vocabulary: dict[frozenset[str], tuple[QualifierSpan, ...]]
+    query: _QueryQualifiers
+
+
+def _menu_reading(
+    state: ResolveState, shapes: Sequence[ShapeDraft], *, query_text: str | None
+) -> _MenuReading:
+    """The part's texts read in each vocabulary of `shapes` it has not read them in, as the
+    prune reads them for the menu it seats (`_part_sources`, `_match_query_qualifiers`).
+    Each vocabulary reads the texts on its own, so the vocabularies already read need no
+    re-read. Nothing is written to the part (`_write_menu_reading`)."""
+    unread = [
+        vocabulary
+        for vocabulary in dict.fromkeys(shape_vocabulary(shape) for shape in shapes)
+        if vocabulary not in state.query_qualifier_matches
+        or vocabulary not in state.variable_spans_by_vocabulary
+    ]
+    spans: dict[frozenset[str], tuple[QualifierSpan, ...]] = {}
+    read = _QueryQualifiers(matches={}, ties={}, phrases=frozenset())
+    if unread:
+        sources = _part_sources(state, unread, query_text=query_text)
+        spans = {
+            vocabulary: reading.spans
+            for vocabulary, reading in sources.variable.by_vocabulary.items()
+        }
+        read = _match_query_qualifiers(sources, qualifiers=state.qualifiers, vocabularies=unread)
+    return _MenuReading(
+        spans_by_vocabulary=spans,
+        query=_QueryQualifiers(
+            matches={**state.query_qualifier_matches, **read.matches},
+            ties={**state.query_qualifier_ties, **read.ties},
+            phrases=read.phrases,
+        ),
+    )
+
+
+def _write_menu_reading(state: ResolveState, reading: _MenuReading) -> None:
+    """Write `reading` to the part beside what it read before: the variable's spans, the
+    query's matches and ties in each vocabulary read, and the phrases they own. Every map
+    the part keeps by vocabulary then covers the shape that took a seat, so the refusals of
+    an answer on it read its spans as they read a menu shape's (`_coverage_records`,
+    `_query_records`)."""
+    state.variable_spans_by_vocabulary = {
+        **state.variable_spans_by_vocabulary,
+        **reading.spans_by_vocabulary,
+    }
+    state.query_qualifier_matches = reading.query.matches
+    state.query_qualifier_ties = reading.query.ties
+    state.variable_matched_qualifier_phrases = (
+        state.variable_matched_qualifier_phrases
+        | _outside_unit_text(reading.query.phrases, state.unit_text)
+    )
+
+
+def _jev_of(state: ResolveState) -> JevBinder | None:
+    """The Jev binder that answered the part's bind call, None when another binder did:
+    Gemini, or Gemini as the fallback of a Jev call that failed."""
+    binder = state.binder
+    jev = binder.primary if isinstance(binder, FallbackBinder) else binder
+    decision = state.bind_decision
+    if not isinstance(jev, JevBinder) or decision is None or decision.binder != jev.name:
+        return None
+    return jev
+
+
+def _house_move_slots(pick: ShapeDraft, added: ShapeDraft) -> tuple[tuple[str, str], ...]:
+    """The slots `pick` keys by and `added`, a shape of another dataset, lacks, in
+    `pick`'s slot order: each slot's property dcid and the noun a question names it by
+    (`bind._slot_name`). The house move asks whether the query splits or narrows the
+    measure by each (`_judge_move`), so "ODA to Kenya by sector" on the CRS asks it of the
+    CRS purpose, which DAC2a cannot state."""
+    held = _slot_properties(added)
+    slots: dict[str, str] = {}
+    for slot in pick.slot_keys:
+        prop = slot.property_dcid
+        if prop and slot.axis != "source" and prop not in held:
+            slots.setdefault(prop, _slot_name(slot))
+    return tuple(slots.items())
+
+
+def _house_move_context(
+    state: ResolveState,
+    pick: ShapeDraft,
+    candidate: _HouseCandidate,
+    bindings: Sequence[SlotBindingDraft],
+) -> dict[str, str]:
+    """What the elected shape `pick` and `candidate`'s shape, the house rule's dataset's,
+    state of the part, as the questions on the slots `pick` keys by and that shape lacks
+    read it (`_house_move_slots`): each shape as the bind quotes it (`jev_menu.describe`),
+    and each one's reading of the part's words, the values the binder drafted on `pick`
+    (`bindings`) and the codes each shape's own vocabulary reads in the query
+    (`_shape_qualifiers`, and `_HouseCandidate.read`), with the
+    values the house shape's open slots read by default (`CodeSystemDeclaration.default`). So "ODA" reads as CRS flow type 10 on the CRS and
+    as aid type 206, total ODA, on DAC2a."""
+    index = get_index()
+
+    def label(dcid: str) -> str:
+        row = index.code_by_dcid(dcid)
+        return row.label if row is not None else dcid
+
+    def named(prop: str | None, value_label: str) -> str:
+        declaration = index.declarations.get(prop) if prop else None
+        return f"{declaration.plain_name if declaration else prop} '{value_label}'"
+
+    drafted = [
+        named(draft.property_dcid, label(value))
+        for draft in mentioned_drafts(bindings)
+        for value in draft.value_dcids
+    ]
+    added = candidate.shape
+    read = {
+        shape.shape_id: [named(match.code_system, match.label) for match in matches]
+        for shape, (matches, _ties, _unheld) in (
+            (pick, _shape_qualifiers(state, pick)),
+            (added, candidate.read),
+        )
+    }
+    defaults = [
+        named(prop, label(declaration.default.code))
+        for prop in _slot_properties(added)
+        if (declaration := index.declarations.get(prop)) is not None
+        and declaration.default is not None
+        and declaration.default.when_open
+    ]
+
+    def reading(values: Sequence[str]) -> str:
+        values = list(dict.fromkeys(values))
+        return ", ".join(values) if values else "no value"
+
+    return {
+        "elected_table": describe(pick),
+        "house_table": describe(added),
+        "elected_reading": reading([*drafted, *read[pick.shape_id]]),
+        "house_reading": reading([*read[added.shape_id], *defaults]),
+    }
+
+
+def _held_drafts(added: ShapeDraft, drafts: Sequence[SlotBindingDraft]) -> list[SlotBindingDraft]:
+    """`drafts`, on the elected shape, less each value named on a property `added`, the
+    house rule's dataset's shape the move takes, lacks: a draft on a slot `added` lacks is
+    one the move judged no narrowing, so DAC2a answers "ODA" with its aid type 206 and
+    drops the CRS flow type."""
+    held = _slot_properties(added)
+    lacking = [d for d in mentioned_drafts(drafts) if d.property_dcid not in held]
+    return [d for d in drafts if d not in lacking]
+
+
+def _moved_to_seat(
+    state: ResolveState,
+    output: _UniversalBindOutput,
+    request: BindRequest,
+    candidate: _HouseCandidate,
+    *,
+    series: SeriesReader | None,
+) -> _UniversalBindOutput:
+    """`output` answering on `candidate`'s shape, the house rule's dataset's derived shape,
+    seated after the binder's menu (`_seat_after_menu`), with the drafts the move holds
+    (`_held_drafts`) re-drafted onto it as a policy's move re-drafts them
+    (`election.reelect`). The binder read no word on it (`ResolveState.basis_seat`)."""
+    seat = _seat_after_menu(
+        state,
+        candidate.shape,
+        source=output.chosen_shape_index,
+        series=series,
+        fired=("default_dataset",),
+    )
+    state.basis_seat = seat
+    return reelect(
+        output.model_copy(update={"bindings": _held_drafts(candidate.shape, output.bindings)}),
+        PolicyChoice(survivor=seat, fired=(), dropped=frozenset(), facts=()),
+        state.capped_shapes,
+        [*request.admitted_qualifiers, candidate.read[0]],
+    )
+
+
+def _moved_on_menu(
+    state: ResolveState, output: _UniversalBindOutput, index: int, request: BindRequest
+) -> _UniversalBindOutput:
+    """`output` answering on the menu shape at `index`, the house rule's dataset's shape
+    the menu already holds: drafted from the bind's own answers where its binder keeps
+    them for every menu shape (`BindResult.redraft`, Jev), else with the drafts the move
+    holds (`_held_drafts`) re-drafted onto it (`election.reelect`). The decision states the
+    move as the policies state one: the shape in the pool and elected, the binder's pick
+    set aside, ``default_dataset`` fired."""
+    chosen = output.chosen_shape_index
+    decision = state.bind_decision
+    shapes = request.shapes
+    redraft = decision.redraft if decision is not None else None
+    if redraft is not None:
+        moved = output.model_copy(
+            update={"chosen_shape_index": index, "bindings": list(redraft(index))}
+        )
+    else:
+        moved = reelect(
+            output.model_copy(update={"bindings": _held_drafts(shapes[index], output.bindings)}),
+            PolicyChoice(survivor=index, fired=(), dropped=frozenset(), facts=()),
+            shapes,
+            request.admitted_qualifiers,
+        )
+    if decision is not None and decision.policy_choice is not None:
+        pool = decision.policy_pool
+        state.bind_decision = replace(
+            decision,
+            policy_pool=None
+            if pool is None or index in pool.measuring
+            else replace(pool, measuring=(*pool.measuring, index)),
+            policy_choice=replace(
+                decision.policy_choice,
+                survivor=index,
+                fired=tuple(dict.fromkeys((*decision.policy_choice.fired, "default_dataset"))),
+                dropped=decision.policy_choice.dropped | {chosen},
+            ),
+        )
+    return moved.model_copy(
+        update={
+            "also_plausible": None
+            if output.also_plausible is None
+            else [i for i in output.also_plausible if i != index]
+        }
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _MoveJudgement:
+    """The answers to the house move's questions (`_judge_move`): who answered (``jev`` or
+    the decision model's name), the yes probability by question id (``split|P``,
+    ``narrow|P``), empty when the call failed or no decision model is set, the call's wall
+    time, the input tokens it billed and, for the decision model, its list cost, and the
+    failure's class, None on an answer."""
+
+    judge: str
+    nouls: dict[str, float]
+    ms: int
+    input_tokens: int | None = None
+    usd: float | None = None
+    error: str | None = None
+
+    def call(self) -> dict[str, object]:
+        """The call's record on the ``house_dataset_seat`` line."""
+        record: dict[str, object] = {"judge": self.judge, "ms": self.ms}
+        if self.error is not None:
+            return {**record, "error": self.error}
+        return {**record, "input_tokens": self.input_tokens, "usd": self.usd}
+
+
+MOVE_BELOW = 0.3
+"""The house move stands when every answer to its questions is under this (`_move_verdict`)."""
+MOVE_REFUSED = 0.7
+"""An answer at or over this marks the elected table's reading as one the house table loses
+(`_move_verdict`), a band the ``house_dataset_seat`` line logs."""
+
+
+def _move_verdict(judged: _MoveJudgement | None) -> str:
+    """The house rule's verdict on a move (`_judge_move`): ``move`` when every answer is
+    under `MOVE_BELOW`, so the query neither splits nor narrows the measure by a slot the
+    house rule's table lacks, and when no slot is asked about; ``refuse`` when an answer is
+    at or over `MOVE_REFUSED`; else ``keep``, as when the call answered nothing, which
+    includes a Gemini part with no decision model set. Only ``move`` moves the part."""
+    if judged is None:
+        return "move"
+    if not judged.nouls:
+        return "keep"
+    if all(p < MOVE_BELOW for p in judged.nouls.values()):
+        return "move"
+    return "refuse" if any(p >= MOVE_REFUSED for p in judged.nouls.values()) else "keep"
+
+
+async def _judge_move(
+    state: ResolveState,
+    pick: ShapeDraft,
+    candidate: _HouseCandidate,
+    bindings: Sequence[SlotBindingDraft],
+    *,
+    variable: str,
+    query_text: str | None,
+    jev: JevBinder | None,
+) -> _MoveJudgement | None:
+    """The answers to the ``split|P`` and ``narrow|P`` questions on each slot `pick` keys
+    by and `candidate`'s shape lacks (`_house_move_slots`), asked alone over the bind's
+    variable phrase `variable` and the query `query_text` with the
+    house rule's table and its reading quoted in each question (`_house_move_context`,
+    `jev_request.move_questions`): of Jev on a part Jev bound (`JevBinder.judge`), else of
+    the decision model `SearchSettings.move_decision_model` (`gemini_decision.decide`).
+    None when no such slot exists, so nothing is asked. A call that fails, and a Gemini
+    part with no decision model set, answer nothing (`_MoveJudgement.nouls` empty), and a
+    failure logs a warning."""
+    slots = _house_move_slots(pick, candidate.shape)
+    if not slots:
+        return None
+    query = query_text
+    asked: dict[str, str] = {"variable_phrase": variable}
+    if query is not None:
+        asked["query"] = query
+    questions = move_questions(
+        slots,
+        field="query" if query is not None else "variable_phrase",
+        context=_house_move_context(state, pick, candidate, bindings),
+    )
+    started = time.perf_counter()
+    if jev is not None:
+        try:
+            nouls, call = await jev.judge(asked, questions)
+        except JevFailure as exc:
+            failure = _MoveJudgement(judge=jev.name, nouls={}, ms=exc.call.ms, error=exc.kind)
+        else:
+            return _MoveJudgement(
+                judge=jev.name, nouls=nouls, ms=call.ms, input_tokens=call.input_tokens
+            )
+    else:
+        model = settings().move_decision_model
+        if not model:
+            return _MoveJudgement(judge="-", nouls={}, ms=0, error="no_decision_model")
+        try:
+            answers = await decide(asked, questions, settings=settings())
+        except (httpx.HTTPError, KeyError, ValueError) as exc:
+            failure = _MoveJudgement(
+                judge=model, nouls={}, ms=elapsed_ms(started), error=type(exc).__name__
+            )
+        else:
+            return _MoveJudgement(
+                judge=model,
+                nouls=answers.nouls,
+                ms=answers.ms,
+                input_tokens=answers.input_tokens,
+                usd=answers.cost_usd,
+            )
+    logger.warning(
+        "part %r: the move questions on %s failed (%s)",
+        state.variable,
+        candidate.shape.shape_id,
+        failure.error,
+    )
+    return failure
+
+
+def _log_house_dataset_seat(record: Mapping[str, object]) -> None:
+    """One ``house_dataset_seat`` line and a JSON object: the part and pass, the elected
+    shape (``pick``), the rows whose families were derived (``rows``) or the menu indices
+    of the house rule's dataset's shapes (``menu``), the shapes so found (``derived``), the
+    one standing beside the pick (``standing``) and the one the election moves to
+    (``added``), each None when none does, the slots the questions asked about
+    (``move_slots``, `_house_move_slots`), the answers by question id (``nouls``,
+    ``split|P`` and ``narrow|P``, empty when the call failed or no decision model is set),
+    the call's record (``decision``: who answered, its time, input tokens and cost, or its
+    error), the rule's verdict (``verdict``: ``move``, ``keep`` or ``refuse``,
+    `_move_verdict`, None when no shape stood), the binder, whether the election moved,
+    and ``error`` ``policy_contract`` on a move that broke the house-policy contract
+    (`_house_dataset_seat`). On a part that seated no menu ``pick`` is the recalled shape
+    the rule read, ``added`` the list of shapes joining the recalled ones, and ``moved`` None
+    (`_house_shapes_without_election`)."""
+    logger.info("house_dataset_seat %s", json.dumps(record, separators=(",", ":")))
 
 
 async def _stray_requirements(

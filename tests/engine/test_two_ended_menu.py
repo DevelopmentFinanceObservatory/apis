@@ -28,14 +28,31 @@ a provider-only family beside a recipient-only one, for a query that opens both 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import json
+import logging
+from collections.abc import Mapping, Sequence
+from types import SimpleNamespace
+from typing import Literal
 
+import httpx
 import pytest
 
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
+from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
+from search.engine.binders import GeminiBinder, JevBinder
+from search.engine.binders.base import BindRequest, BindResult
+from search.engine.binders.gemini_decision import DecisionAnswers
+from search.engine.binders.jev import JevCall, JevFailure
+from search.engine.binders.jev_menu import jev_menu
+from search.engine.binders.jev_request import bind_request
+from search.engine.degraded_reads import note_degraded_read
 from search.engine.quantity_read import QuantityOutput
+from search.engine.region import phase_rank_bind
 from search.engine.region.pipeline import resolve_variable
+from search.engine.source_scope import SourceScope
 from search.models import Operation, RoleAxis
 from series_coverage.schema import RoleNames
 from tests.engine._binders import MenuRecordingBinder, elected_reply
@@ -43,6 +60,7 @@ from tests.engine._fake_coverage import FakeCoverageService, build_coverage_inde
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
+from tests.engine._source_scopes import part_scope
 from tests.fixtures import FakeGraph, make_resolver
 from tests.graph_release.support import serving_index
 
@@ -63,9 +81,17 @@ _DAC1_FLOW_SV = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType8863_Nominal"
 _DAC1_MULTILATERAL_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType2000_Nominal"
 _DAC2A_IMPUTED_SV = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
 _DAC2A_ODA_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+# DAC2a's row with the fewest constraints, the row `clients.graph.house_family_rows` gives
+# for DAC2a's family (`phase_rank_bind._house_dataset_seat`).
+_DAC2A_SV = "Amount_FinancialFlow_Disbursement_DAC2aAidType210_Nominal"
 _DEU = "country/DEU"
 _NOR = "country/NOR"
 _JPN = "country/JPN"
+_GHA = "country/GHA"
+_USA = "country/USA"
+_UGA = "country/UGA"
+_IND = "country/IND"
+_UNSPECIFIED = "DACBilateralUnallocated"
 _CRS_COMMITMENT_SV = (
     "Amount_FinancialObligation_Commitment_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSPurposeCode11110_Nominal"
@@ -192,6 +218,7 @@ _NODES = {
     _DAC1_MULTILATERAL_SV: _index_row_node(_DAC1_MULTILATERAL_SV),
     _DAC2A_IMPUTED_SV: _index_row_node(_DAC2A_IMPUTED_SV),
     _DAC2A_ODA_SV: _index_row_node(_DAC2A_ODA_SV),
+    _DAC2A_SV: _index_row_node(_DAC2A_SV),
     _CRS_GRANT_EQUIVALENT_SV: _index_row_node(_CRS_GRANT_EQUIVALENT_SV),
     _SECTORS_SV: _index_row_node(_SECTORS_SV),
     _CRS_COMMITMENT_SV: _index_row_node(_CRS_COMMITMENT_SV),
@@ -204,6 +231,14 @@ _NODES = {
     _DEU: {"label": "Germany", "type": "Country"},
     _NOR: {"label": "Norway", "type": "Country"},
     _JPN: {"label": "Japan", "type": "Country"},
+    _GHA: {"label": "Ghana", "type": "Country"},
+    _USA: {"label": "United States", "type": "Country"},
+    _UGA: {"label": "Uganda", "type": "Country"},
+    _IND: {"label": "India", "type": "Country"},
+    _UNSPECIFIED: {
+        "label": "Developing countries unspecified",
+        "type": "DACRecipientUnallocatedByCountry",
+    },
 }
 
 
@@ -225,10 +260,22 @@ def _resolve(
     recalled: tuple[tuple[str, float], ...] = ((_SUBJECT_SV, 0.9), (_FLOW_SV, 0.8)),
     operations: tuple[Operation, ...] = (),
     open_axes: frozenset[RoleAxis] = frozenset(),
+    query_text: str | None = None,
+    entity_words: dict[str, str] | None = None,
+    source_scope: SourceScope | None = None,
+    binder: MenuRecordingBinder | JevBinder | None = None,
+    binds: int = 1,
+    served: tuple[tuple[str, str, str], ...] = (),
+    emit=None,
 ):
     """Resolve `query` over the `recalled` StatVars and their scores, and return the result
-    with the StatVars of each bind-menu shape."""
-    binder = MenuRecordingBinder()
+    with the StatVars of each bind-menu shape. `query_text` is the raw query the part's
+    codes are also read from, `entity_words` the request's own words for an entity,
+    `source_scope` the sources the part names or excludes, `binder` the binder, the
+    Gemini binder electing the first shape by default, `binds` the bind calls the part
+    makes, `served` the (StatVar, donor, recipient) series the coverage holds beside the
+    by-creditor debt series, and `emit` the part's event sink."""
+    binder = binder or MenuRecordingBinder()
     graph = FakeGraph(
         nodes=_NODES,
         detect={
@@ -244,13 +291,27 @@ def _resolve(
             "Germany": _DEU,
             "Norway": _NOR,
             "Japan": _JPN,
+            "Ghana": _GHA,
+            "United States": _USA,
+            "Uganda": _UGA,
+            "India": _IND,
+            "developing countries unspecified": _UNSPECIFIED,
         },
         obs={},
     )
     coverage = FakeCoverageService(
         build_coverage_index(
-            [(_FLOW_SV, "f1", _CHN, _KEN, [2020, 2021, 2022])],
-            role_names={_FLOW_SV: RoleNames(donor="creditor", recipient="debtor")},
+            [
+                (_FLOW_SV, "f1", _CHN, _KEN, [2020, 2021, 2022]),
+                *(
+                    (sv, f"f{i}", donor, recipient, [2020, 2021, 2022])
+                    for i, (sv, donor, recipient) in enumerate(served, start=2)
+                ),
+            ],
+            role_names={
+                _FLOW_SV: RoleNames(donor="creditor", recipient="debtor"),
+                **{sv: RoleNames(donor="donor", recipient="recipient") for sv, _d, _r in served},
+            },
         )
     )
     result = asyncio.run(
@@ -263,6 +324,9 @@ def _resolve(
             entity_roles=door_roles_for_test_query(query, entities),
             operations=operations,
             open_axes=open_axes,
+            query_text=query_text,
+            entity_words=entity_words,
+            source_scope=source_scope,
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
@@ -271,10 +335,11 @@ def _resolve(
             sdmx=FakeSdmxClient(observations={}),
             base_timing={},
             coverage=coverage.snapshot(),
+            emit=emit,
         )
     )
-    assert len(binder.menus) == 1, binder.menus
-    return result, binder.menus[0]
+    assert len(binder.menus) == binds, binder.menus
+    return result, binder.menus[0] if binder.menus else []
 
 
 def test_a_two_ended_query_elects_the_role_bearing_shape() -> None:
@@ -637,3 +702,1340 @@ def test_a_shape_publishing_on_an_axis_the_query_does_not_ask_for_leaves_the_men
     )
 
     assert menu == expected
+
+
+class _Replying:
+    """Answers the bind call with `reply`."""
+
+    def __init__(self, reply: _UniversalBindOutput) -> None:
+        self.reply = reply
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if schema is QuantityOutput:
+            return NO_QUANTITY
+        return self.reply, None
+
+
+def _picking_reply(
+    request: BindRequest,
+    pick: str | None,
+    others: float = 0.5,
+    bindings: Sequence[SlotBindingDraft] = (),
+) -> _UniversalBindOutput:
+    """A reply electing the shape holding `pick`, the first when None, at 1, drafting
+    `bindings` on it, and rating every other at `others`, by default too far below it to
+    share Gemini's rated pool."""
+    svs = [tuple(shape.sv_arc_facts or ()) for shape in request.shapes]
+    chosen = 0 if pick is None else next(i for i, held in enumerate(svs) if pick in held)
+    return _UniversalBindOutput(
+        chosen_shape_index=chosen,
+        bindings=list(bindings),
+        measuring=[
+            ShapeRating(index=i, rating=1.0 if i == chosen else others) for i in range(len(svs))
+        ],
+    )
+
+
+class _PickingBinder(MenuRecordingBinder):
+    """The Gemini binder over a reply that picks the menu shape holding `pick`, drafting
+    `bindings` on it and rating the others at `others` (`_picking_reply`)."""
+
+    def __init__(
+        self,
+        pick: str | None = None,
+        *,
+        others: float = 0.5,
+        bindings: Sequence[SlotBindingDraft] = (),
+    ) -> None:
+        super().__init__()
+        self.pick = pick
+        self.others = others
+        self.bindings = bindings
+
+    async def bind(self, request: BindRequest, *, llm) -> tuple[BindResult, dict | None]:
+        self.menus.append([tuple(shape.sv_arc_facts or ()) for shape in request.shapes])
+        return await GeminiBinder.bind(
+            self,
+            request,
+            llm=_Replying(_picking_reply(request, self.pick, self.others, self.bindings)),
+        )
+
+
+class _JevDouble(JevBinder):
+    """Jev answering each bind call through the Gemini binder's assembly over a picking
+    reply (`_picking_reply`), with no Jev request: the reply picks the shape holding
+    `pick`, drafts `bindings` on it and rates the others at `others`. Each question of a
+    request of the move questions alone (`judge`), which `judged` records, takes the
+    probability `MOVE_ANSWER`, but those `answers` holds, which take its probability; with
+    `judging` ``raise`` that request fails. `menus` holds the first call's menu, `calls`
+    the menu of every call and `requests` every call's request."""
+
+    MOVE_ANSWER = 0.1
+
+    def __init__(
+        self,
+        pick: str | None = None,
+        *,
+        others: float = 0.5,
+        bindings: Sequence[SlotBindingDraft] = (),
+        answers: Mapping[str, float] | None = None,
+        judging: Literal["answer", "raise"] = "answer",
+    ) -> None:
+        super().__init__()
+        self.answers = dict(answers or {})
+        self.judging = judging
+        self.pick = pick
+        self.others = others
+        self.bindings = bindings
+        self.menus: list[list[tuple[str, ...]]] = []
+        self.calls: list[list[tuple[str, ...]]] = []
+        self.requests: list[BindRequest] = []
+        self.judged: list[tuple[dict, dict]] = []
+
+    async def read_quantity(self, request, *, llm):
+        return NO_QUANTITY
+
+    async def rate_words_stated(self, request, *, llm):
+        return {}, None
+
+    async def bind(self, request: BindRequest, *, llm) -> tuple[BindResult, dict | None]:
+        self.menus.append([tuple(shape.sv_arc_facts or ()) for shape in request.shapes])
+        return await super().bind(request, llm=llm)
+
+    async def elect(self, request: BindRequest) -> tuple[BindResult, JevCall]:
+        self.calls.append([tuple(shape.sv_arc_facts or ()) for shape in request.shapes])
+        self.requests.append(request)
+        reply = _picking_reply(request, self.pick, self.others, self.bindings)
+        result, _usage = await GeminiBinder().bind(request, llm=_Replying(reply))
+        return dataclasses.replace(result, binder=self.name), JevCall(ms=0)
+
+    async def judge(self, state, questions) -> tuple[dict[str, float], JevCall]:
+        self.judged.append((dict(state), dict(questions)))
+        if self.judging == "raise":
+            raise JevFailure("http", "HTTP 503", JevCall(ms=3))
+        return (
+            {q: self.answers.get(q, self.MOVE_ANSWER) for q in questions},
+            JevCall(ms=0, input_tokens=0),
+        )
+
+
+class _Decisions:
+    """The decision model on the Gemini route (`phase_rank_bind.decide`): each question it
+    is asked takes `_JevDouble.MOVE_ANSWER`, but those `answers` holds, which take its
+    probability. `asked` records each call's state and questions."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, float] = {}
+        self.asked: list[tuple[dict, dict]] = []
+
+    async def __call__(self, state, questions, *, settings) -> DecisionAnswers:
+        self.asked.append((dict(state), dict(questions)))
+        return DecisionAnswers(
+            nouls={q: self.answers.get(q, _JevDouble.MOVE_ANSWER) for q in questions},
+            input_tokens=2000,
+            ms=200,
+        )
+
+
+@pytest.fixture(autouse=True)
+def decisions(monkeypatch: pytest.MonkeyPatch) -> _Decisions:
+    """The decision model every Gemini-route part in this module asks (`_Decisions`), so
+    no test reaches the Decisions API."""
+    double = _Decisions()
+    monkeypatch.setattr(phase_rank_bind, "decide", double)
+    return double
+
+
+@pytest.fixture
+def seat(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """What each bind answers with and what the step after it derives: `elected`, the
+    StatVars of the shape each bind call elects once the step has run
+    (`phase_rank_bind._elected_index`), and `derived`, the rows each derivation the step
+    ran was asked for."""
+    seen = SimpleNamespace(elected=[], derived=[])
+    log = phase_rank_bind._log_bind_decision
+    derive = phase_rank_bind._derive_pool
+
+    def logged(state, decision):
+        log(state, decision)
+        if decision is not None and not state.bind_result.ask:
+            elected = state.capped_shapes[phase_rank_bind._elected_index(state)]
+            seen.elected.append(tuple(elected.sv_arc_facts or ()))
+
+    async def derived(state, pool, *, timings):
+        seen.derived.append([candidate.dcid for candidate in pool])
+        return await derive(state, pool, timings=timings)
+
+    monkeypatch.setattr(phase_rank_bind, "_log_bind_decision", logged)
+    monkeypatch.setattr(phase_rank_bind, "_derive_pool", derived)
+    return seen
+
+
+def _datasets(svs: tuple[str, ...]) -> set[str]:
+    rows = {row.dcid: row for row in get_index().statvars}
+    return {provenance for sv in svs for provenance in rows[sv].provenances}
+
+
+_CRS = "provenance/OECDCreditorReportingSystem"
+_DAC1 = "provenance/OECDDAC1"
+_DAC2A = "provenance/OECDDAC2A"
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize(
+    ("query", "entities", "variable", "recalled", "query_text", "elected"),
+    [
+        pytest.param(
+            "ODA from the United States to Kenya",
+            ["United States", "Kenya"],
+            "ODA",
+            _CRS_SV,
+            None,
+            _DAC2A,
+            id="donor-to-recipient-elects-dac2a",
+        ),
+        pytest.param(
+            "ODA in Kenya", ["Kenya"], "ODA", _CRS_SV, None, _DAC2A, id="in-kenya-elects-dac2a"
+        ),
+        pytest.param(
+            "Kenya's ODA receipts",
+            ["Kenya"],
+            "ODA receipts",
+            _CRS_SV,
+            None,
+            _DAC2A,
+            id="receipts-elect-dac2a",
+        ),
+        pytest.param(
+            "total aid in Kenya in 2022",
+            ["Kenya"],
+            "total aid",
+            _CRS_SV,
+            "total aid in Kenya in 2022",
+            _DAC2A,
+            id="total-aid-in-kenya-elects-dac2a",
+        ),
+        pytest.param(
+            "bilateral ODA to Kenya",
+            ["Kenya"],
+            "bilateral ODA",
+            _CRS_SV,
+            None,
+            _DAC2A,
+            id="bilateral-to-a-recipient-elects-dac2a",
+        ),
+        pytest.param(
+            "total aid to Uganda across all sectors",
+            ["Uganda"],
+            "total aid",
+            _CRS_SV,
+            "total aid to Uganda across all sectors",
+            _DAC2A,
+            id="across-all-sectors-elects-dac2a",
+        ),
+        pytest.param(
+            "total aid to Uganda, not by sector",
+            ["Uganda"],
+            "total aid",
+            _CRS_SV,
+            "total aid to Uganda, not by sector",
+            _DAC2A,
+            id="not-by-sector-elects-dac2a",
+        ),
+        pytest.param(
+            "ODA to Kenya by sector",
+            ["Kenya"],
+            "ODA",
+            _DAC2A_SV,
+            "ODA to Kenya by sector",
+            _CRS,
+            id="by-sector-elects-the-crs",
+        ),
+        pytest.param(
+            "aid to Uganda by purpose",
+            ["Uganda"],
+            "aid",
+            _DAC2A_SV,
+            "aid to Uganda by purpose",
+            _CRS,
+            id="by-purpose-elects-the-crs",
+        ),
+        pytest.param(
+            "aid to Uganda per sector",
+            ["Uganda"],
+            "aid",
+            _DAC2A_SV,
+            "aid to Uganda per sector",
+            _CRS,
+            id="per-sector-elects-the-crs",
+        ),
+        pytest.param(
+            "ODA from France", ["France"], "ODA", _CRS_SV, None, _DAC1, id="donor-only-elects-dac1"
+        ),
+    ],
+)
+def test_the_house_rule_s_dataset_is_seated_after_the_election(
+    seat: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    binder: str,
+    query: str,
+    entities: list[str],
+    variable: str,
+    recalled: str,
+    query_text: str | None,
+    elected: str,
+) -> None:
+    """Recall holds one table's flows, the binder elects them, and the house rule names
+    another dataset for the part, which publishes their five-tuple. The step after the
+    election derives that dataset's family once and the house policies elect it: a
+    recipient, named with a direction or none and with no sector ("across all sectors" and
+    "not by sector" ask the total), asks DAC2a's question, a sector or purpose breakdown the
+    CRS's, and a donor alone DAC1's. The answers to the move questions let the election
+    move, and Jev binds once."""
+    if binder == "jev":
+        bound: MenuRecordingBinder | _JevDouble = _JevDouble()
+    else:
+        bound = _PickingBinder()
+
+    _result, menu = _resolve(
+        query,
+        entities,
+        variable=variable,
+        recalled=((recalled, 0.9),),
+        query_text=query_text,
+        binder=bound,
+    )
+
+    assert menu == [(recalled,)]
+    assert len(seat.derived) == 1
+    assert [_datasets(svs) for svs in seat.elected] == [{elected}]
+    if isinstance(bound, _JevDouble):
+        assert len(bound.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "entities", "variable", "recalled", "query_text", "menu", "elected"),
+    [
+        pytest.param(
+            "debt to Kenya",
+            ["Kenya"],
+            "debt",
+            ((_SUBJECT_SV, 0.9), (_CRS_SV, 0.3)),
+            None,
+            [(_SUBJECT_SV,), (_CRS_SV,)],
+            _SUBJECT_SV,
+            id="debt-to-kenya",
+        ),
+        pytest.param(
+            "foreign direct investment to Kenya",
+            ["Kenya"],
+            "foreign direct investment",
+            ((_SUBJECT_SV, 0.9), (_CRS_SV, 0.61)),
+            None,
+            [(_SUBJECT_SV,), (_CRS_SV,)],
+            _SUBJECT_SV,
+            id="fdi-to-kenya",
+        ),
+        pytest.param(
+            "exports from France",
+            ["France"],
+            "exports",
+            ((_SUBJECT_SV, 0.9), (_CRS_SV, 0.61)),
+            None,
+            [(_SUBJECT_SV,), (_CRS_SV,)],
+            _SUBJECT_SV,
+            id="exports-from-france",
+        ),
+        pytest.param(
+            "debt from China to Kenya",
+            ["China", "Kenya"],
+            "debt",
+            ((_SUBJECT_SV, 0.9), (_FLOW_SV, 0.8), (_CRS_SV, 0.61)),
+            None,
+            [(_FLOW_SV,), (_CRS_SV,)],
+            _FLOW_SV,
+            id="debt-from-china-to-kenya",
+        ),
+        pytest.param(
+            "debt of Kenya by sector",
+            ["Kenya"],
+            "debt",
+            ((_SUBJECT_SV, 0.9), (_CRS_SV, 0.61)),
+            "debt of Kenya by sector",
+            [(_SUBJECT_SV,), (_CRS_SV,)],
+            _SUBJECT_SV,
+            id="debt-of-kenya-by-sector",
+        ),
+    ],
+)
+def test_a_non_aid_part_keeps_its_menu_and_election(
+    seat: SimpleNamespace,
+    query: str,
+    entities: list[str],
+    variable: str,
+    recalled: tuple[tuple[str, float], ...],
+    query_text: str | None,
+    menu: list[tuple[str, ...]],
+    elected: str,
+) -> None:
+    """A government debt series leads the recall and the CRS flows sit at its tail. The
+    binder elects the series, which no house default dataset publishes, so the step after
+    the election derives nothing, Jev binds once, and the menu and the election are the
+    ones the part had without the step."""
+    binder = _JevDouble()
+
+    _result, got = _resolve(
+        query,
+        entities,
+        variable=variable,
+        recalled=recalled,
+        query_text=query_text,
+        binder=binder,
+    )
+
+    assert got == menu
+    assert seat.elected == [(elected,)]
+    assert seat.derived == []
+    assert len(binder.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("variable", "recalled", "pick", "scope", "judging", "derived", "elected"),
+    [
+        pytest.param(
+            "ODA",
+            (_CRS_SV,),
+            None,
+            ([], [_DAC2A]),
+            {},
+            0,
+            _CRS,
+            id="a-scope-excluding-dac2a",
+        ),
+        pytest.param("ODA", (_CRS_SV,), None, ([_CRS], []), {}, 0, _CRS, id="a-named-crs"),
+        pytest.param(
+            "ODA",
+            (_CRS_SV, _DAC2A_SV),
+            _CRS_SV,
+            None,
+            {},
+            0,
+            _DAC2A,
+            id="dac2a-on-the-menu",
+        ),
+        pytest.param(
+            "grant equivalent ODA",
+            (_CRS_GRANT_EQUIVALENT_SV,),
+            None,
+            None,
+            {},
+            0,
+            _CRS,
+            id="a-recipient-grant-equivalent",
+        ),
+        pytest.param(
+            "other official flows",
+            (_CRS_SV,),
+            None,
+            None,
+            {},
+            1,
+            _CRS,
+            id="a-phrase-dac2a-does-not-read",
+        ),
+        pytest.param(
+            "ODA",
+            (_CRS_SV,),
+            None,
+            None,
+            {"narrow|crsTypeOfFlow": 0.5},
+            1,
+            _CRS,
+            id="jev-reads-a-narrowing",
+        ),
+        pytest.param("ODA", (_CRS_SV,), None, None, "raise", 1, _CRS, id="a-failed-question-call"),
+    ],
+)
+def test_the_step_after_the_election_keeps_the_answer_it_cannot_move(
+    seat: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+    variable: str,
+    recalled: tuple[str, ...],
+    pick: str | None,
+    scope: tuple[list[str], list[str]] | None,
+    judging: dict[str, float] | Literal["raise"],
+    derived: int,
+    elected: str,
+) -> None:
+    """ "ODA from France to Kenya" elects the CRS flows and the house rule names DAC2a. A
+    scope that leaves DAC2a out, a part naming the CRS, and a menu that already holds
+    DAC2a's shape derive nothing: on that menu the binder's pool admits DAC2a beside the
+    pick and the policies elect it. DAC2a publishes no grant equivalents, so a grant
+    equivalent to a recipient derives nothing either. "Other official flows" reads a CRS
+    flow type no DAC2a code reads, so the family election sets DAC2a's derived shape aside.
+    Jev reading a narrowing of the CRS flow type keeps the CRS, and a request of the move
+    questions that fails keeps the first answer and logs a warning. Jev binds once."""
+    binder = (
+        _JevDouble(pick, judging="raise")
+        if judging == "raise"
+        else _JevDouble(pick, answers=judging)
+    )
+    source_scope = None if scope is None else part_scope(*scope[0], excluded=scope[1])
+
+    with caplog.at_level(logging.WARNING, logger=phase_rank_bind.__name__):
+        _resolve(
+            f"{variable} from France to Kenya",
+            ["France", "Kenya"],
+            variable=variable,
+            recalled=tuple((sv, 0.9) for sv in recalled),
+            source_scope=source_scope,
+            binder=binder,
+        )
+
+    assert len(seat.derived) == derived
+    assert [_datasets(svs) for svs in seat.elected] == [{elected}]
+    assert len(binder.calls) == 1
+    warned = [r.levelno for r in caplog.records if "the move questions on" in r.getMessage()]
+    assert warned == ([logging.WARNING] if judging == "raise" else [])
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize(
+    ("query", "variable", "recalled", "excluded"),
+    [
+        pytest.param(
+            "bilateral ODA to Kenya",
+            "bilateral ODA",
+            (_DAC1_SV,),
+            [],
+            id="bilateral-to-a-recipient",
+        ),
+        pytest.param(
+            "bilateral ODA to Kenya, not including multilateral",
+            "bilateral ODA",
+            (_DAC1_SV,),
+            [],
+            id="bilateral-not-including-multilateral",
+        ),
+        pytest.param(
+            "ODA to Kenya excluding the CRS",
+            "ODA",
+            (_CRS_SV, _DAC1_SV),
+            [_CRS],
+            id="excluding-the-crs",
+        ),
+        pytest.param("ODA to Kenya", "ODA", (_CRS_SV, _DAC1_SV), [_CRS], id="the-crs-excluded"),
+    ],
+)
+def test_a_part_with_no_election_seats_the_house_rule_s_dataset(
+    seat: SimpleNamespace,
+    binder: str,
+    query: str,
+    variable: str,
+    recalled: tuple[str, ...],
+    excluded: list[str],
+) -> None:
+    """Recall holds house default tables' flows and the part seats no menu: DAC1's donor
+    totals publish no recipient, and an excluded CRS leaves them alone. The house rule
+    names DAC2a for a recipient question, so its family of the five-tuple is derived once,
+    joins the recalled shapes, and the part binds and elects it. "Bilateral ODA", a DAC1
+    aid type, reads on DAC2a, whose flows to countries are bilateral."""
+    bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
+
+    _result, menu = _resolve(
+        query,
+        ["Kenya"],
+        variable=variable,
+        recalled=tuple((sv, 0.9) for sv in recalled),
+        query_text=query,
+        source_scope=part_scope(excluded=excluded) if excluded else None,
+        binder=bound,
+    )
+
+    assert [_datasets(svs) for svs in menu] == [{_DAC2A}]
+    assert len(seat.derived) == 1
+    assert [_datasets(svs) for svs in seat.elected] == [{_DAC2A}]
+
+
+@pytest.mark.parametrize(
+    ("query", "entities", "variable", "recalled", "excluded"),
+    [
+        pytest.param(
+            "debt to Kenya", ["Kenya"], "debt", (_CREDITOR_SV,), [], id="no-house-five-tuple"
+        ),
+        pytest.param(
+            "debt to Kenya",
+            ["Kenya"],
+            "debt",
+            (_CREDITOR_SV, _DAC1_SV),
+            [],
+            id="a-house-five-tuple-behind-a-debt-series",
+        ),
+        pytest.param(
+            "bilateral ODA to Kenya",
+            ["Kenya"],
+            "bilateral ODA",
+            (_DAC1_SV,),
+            [_DAC2A],
+            id="the-house-rule-s-dataset-excluded",
+        ),
+    ],
+)
+def test_a_part_with_no_election_the_house_rule_cannot_serve_stays_no_data(
+    seat: SimpleNamespace,
+    query: str,
+    entities: list[str],
+    variable: str,
+    recalled: tuple[str, ...],
+    excluded: list[str],
+) -> None:
+    """A debt series that publishes only creditors refuses "debt to Kenya", and recall
+    holds no five-tuple of a house default dataset, so nothing is derived. Nor is anything
+    where DAC1's donor totals follow the debt series in recall, since the part's leading
+    reading is no house default table's. Recall
+    holding DAC1's donor totals for a recipient question whose scope excludes DAC2a
+    derives nothing either. Each part binds nothing, Jev is never asked, and it answers no
+    data."""
+    binder = _JevDouble()
+
+    result, _menu = _resolve(
+        query,
+        entities,
+        variable=variable,
+        recalled=tuple((sv, 0.9 - 0.1 * i) for i, sv in enumerate(recalled)),
+        source_scope=part_scope(excluded=excluded) if excluded else None,
+        binder=binder,
+        binds=0,
+    )
+
+    assert result.status == "no_data"
+    assert seat.derived == []
+    assert binder.calls == []
+
+
+@pytest.mark.parametrize(
+    ("binder", "recalled", "derived", "calls"),
+    [
+        pytest.param("jev", (_CRS_SV,), 1, 1, id="jev-after-the-election"),
+        pytest.param("gemini", (_CRS_SV,), 1, 0, id="gemini-after-the-election"),
+        pytest.param("gemini", (_CRS_SV, _DAC2A_SV), 0, 0, id="gemini-in-the-band"),
+        pytest.param("jev", (_CRS_SV, _DAC2A_SV), 0, 1, id="jev-in-the-band"),
+    ],
+)
+def test_the_house_rule_s_dataset_takes_no_phrase_the_pick_reads_and_it_cannot(
+    seat: SimpleNamespace,
+    decisions: _Decisions,
+    binder: str,
+    recalled: tuple[str, ...],
+    derived: int,
+    calls: int,
+) -> None:
+    """ "Goods donations" names CRS cooperation modalities J and J01, which no DAC2a code
+    names, so where Jev or the decision model answers that "ODA goods donations from
+    France to Kenya" narrows the measure by the cooperation modality, the part keeps the
+    CRS flows though the house rule names DAC2a for a recipient question: after the
+    election, where Jev is not asked to bind again, and with DAC2a on the menu, rated as
+    well as the CRS."""
+    answers = {"narrow|crsCooperationModality": 0.9}
+    decisions.answers = answers
+    bound: MenuRecordingBinder | _JevDouble = (
+        _JevDouble(_CRS_SV, answers=answers)
+        if binder == "jev"
+        else _PickingBinder(_CRS_SV, others=1.0)
+    )
+
+    _resolve(
+        "ODA goods donations from France to Kenya",
+        ["France", "Kenya"],
+        variable="ODA goods donations",
+        recalled=tuple((sv, 0.9) for sv in recalled),
+        binder=bound,
+    )
+
+    assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
+    assert len(seat.derived) == derived
+    if isinstance(bound, _JevDouble):
+        assert len(bound.calls) == 1
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize(
+    ("query", "variable", "recalled", "operations", "elected"),
+    [
+        pytest.param(
+            "total aid to Uganda across all sectors",
+            "total aid",
+            _CRS_SV,
+            (Operation(verb="aggregate", phrase="across all sectors", over="category"),),
+            _DAC2A,
+            id="a-sum-across-all-sectors-elects-dac2a",
+        ),
+        pytest.param(
+            "aid to Uganda by the private sector",
+            "aid",
+            _DAC2A_SV,
+            (),
+            _CRS,
+            id="the-private-sector-elects-the-crs",
+        ),
+    ],
+)
+def test_the_kind_of_question_follows_the_part_s_operations_and_channels(
+    seat: SimpleNamespace,
+    binder: str,
+    query: str,
+    variable: str,
+    recalled: str,
+    operations: tuple[Operation, ...],
+    elected: str,
+) -> None:
+    """A sum over every sector asks the recipient's total, so the CRS flows recall holds
+    move to DAC2a; an operation over sectors asks for the breakdown only when it ranks or
+    names each sector. "By the private sector" names the CRS's sectors, as a channel of
+    the aid, so DAC2a's recipient total moves to the CRS."""
+    bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
+
+    _resolve(
+        query,
+        ["Uganda"],
+        variable=variable,
+        recalled=((recalled, 0.9),),
+        operations=operations,
+        query_text=query,
+        binder=bound,
+    )
+
+    assert len(seat.derived) == 1
+    assert [_datasets(svs) for svs in seat.elected] == [{elected}]
+
+
+_GRANTS = SlotBindingDraft(
+    axis="how",
+    property_dcid="crsTypeOfFinance",
+    kind="value",
+    value_dcids=["CRSTypeOfFinance110"],
+    evidence="mentioned",
+)
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize(
+    ("query", "entities", "variable", "recalled", "bindings", "refused", "answers"),
+    [
+        pytest.param(
+            "ODA from France to Kenya",
+            ["France", "Kenya"],
+            "ODA",
+            (_CRS_SV,),
+            (_GRANTS,),
+            None,
+            {"narrow|crsTypeOfFinance": 0.9},
+            id="a-value-the-election-drafted",
+        ),
+        pytest.param(
+            "climate ODA to Kenya",
+            ["Kenya"],
+            "climate ODA",
+            (_CRS_SV,),
+            (),
+            "climate",
+            {"narrow|crsPurpose": 0.8},
+            id="a-term-the-crs-has-no-code-for",
+        ),
+        pytest.param(
+            "non-concessional loans from France to India",
+            ["France", "India"],
+            "non-concessional loans",
+            (_CRS_SV,),
+            (),
+            "non-concessional",
+            {"narrow|crsTypeOfFlow": 0.9},
+            id="non-concessional-loans",
+        ),
+        pytest.param(
+            "aid to Kenya by type of flow",
+            ["Kenya"],
+            "aid",
+            (_CRS_SV,),
+            (),
+            None,
+            {"split|crsTypeOfFlow": 0.9},
+            id="by-type-of-flow",
+        ),
+        pytest.param(
+            "ODA to Kenya for each type of flow",
+            ["Kenya"],
+            "ODA",
+            (_CRS_SV,),
+            (),
+            None,
+            {"split|crsTypeOfFlow": 0.9},
+            id="for-each-type-of-flow",
+        ),
+        pytest.param(
+            "climate ODA to Kenya",
+            ["Kenya"],
+            "climate ODA",
+            (_CRS_SV, _DAC2A_SV),
+            (),
+            "climate",
+            {"narrow|crsPurpose": 0.5},
+            id="in-the-band",
+        ),
+    ],
+)
+def test_the_election_moves_only_to_a_table_keeping_what_the_part_asks(
+    seat: SimpleNamespace,
+    decisions: _Decisions,
+    binder: str,
+    query: str,
+    entities: list[str],
+    variable: str,
+    recalled: tuple[str, ...],
+    bindings: tuple[SlotBindingDraft, ...],
+    refused: str | None,
+    answers: dict[str, float],
+) -> None:
+    """The binder elects the CRS flows and the house rule names DAC2a, but an answer of
+    Jev or the decision model at or over 0.3 says the part asks of the CRS what DAC2a
+    lacks (`phase_rank_bind._move_verdict`): a type of finance the election drafted, a
+    term the CRS declares it has no code for, which the CRS refuses on, non-concessional
+    loans, or a breakdown by the CRS's flow type, and an answer in the middle band keeps
+    the CRS too. The election stays on the CRS, Jev is not asked to bind again, and the
+    part answers as it does with no house rule, with DAC2a seated after the election or
+    on the menu, rated as the CRS is."""
+    decisions.answers = answers
+    bound: MenuRecordingBinder | _JevDouble = (
+        _JevDouble(_CRS_SV, others=1.0, bindings=bindings, answers=answers)
+        if binder == "jev"
+        else _PickingBinder(_CRS_SV, others=1.0, bindings=bindings)
+    )
+
+    result, _menu = _resolve(
+        query,
+        entities,
+        variable=variable,
+        recalled=tuple((sv, 0.9) for sv in recalled),
+        query_text=query,
+        binder=bound,
+    )
+
+    assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
+    if isinstance(bound, _JevDouble):
+        assert len(bound.calls) == 1
+    if refused is not None:
+        assert result.no_data_reason == "qualifier_not_bound"
+        assert [q.text for q in result.unbound_qualifiers] == [refused]
+
+
+_ODA = SlotBindingDraft(
+    axis="how",
+    property_dcid="crsTypeOfFlow",
+    kind="value",
+    value_dcids=["CRSTypeOfFlow10"],
+    evidence="mentioned",
+)
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize(
+    "recalled",
+    [
+        pytest.param((_CRS_SV,), id="seated-after-the-election"),
+        pytest.param((_CRS_SV, _DAC2A_SV), id="in-the-band"),
+    ],
+)
+def test_a_value_the_house_dataset_reads_in_its_own_codes_moves_with_the_election(
+    seat: SimpleNamespace, binder: str, recalled: tuple[str, ...]
+) -> None:
+    """The binder drafts the CRS flow type ODA on "ODA" in "ODA from France to Kenya".
+    DAC2a has no flow-type slot, but its aid type 206 reads "ODA", so the value moves with
+    the election to DAC2a (`phase_rank_bind._holds_drafted_reading`), whether recall holds
+    DAC2a, rated as the CRS is, or the step after the election seats it: one check judges
+    the move on both paths."""
+    bound: MenuRecordingBinder | _JevDouble = (
+        _JevDouble(_CRS_SV, others=1.0, bindings=(_ODA,))
+        if binder == "jev"
+        else _PickingBinder(_CRS_SV, others=1.0, bindings=(_ODA,))
+    )
+
+    result, _menu = _resolve(
+        "ODA from France to Kenya",
+        ["France", "Kenya"],
+        variable="ODA",
+        recalled=tuple((sv, 0.9) for sv in recalled),
+        binder=bound,
+        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (_DAC2A_ODA_SV, _FRA, _KEN)),
+    )
+
+    assert [_datasets(svs) for svs in seat.elected] == [{_DAC2A}]
+    assert result.status == "definite"
+
+
+@pytest.mark.parametrize(
+    "rule", ["without_open_axis_gaps", "on_undirected_axis", "without_unasked_axes"]
+)
+def test_a_house_dataset_shape_stands_only_where_the_prune_s_rules_keep_it(
+    monkeypatch: pytest.MonkeyPatch, seat: SimpleNamespace, rule: str
+) -> None:
+    """The step after the election runs the prune's per-shape rules over the elected
+    shape and the house rule's dataset's (`phase_rank_bind._kept_beside`), so a rule the
+    prune would drop DAC2a by keeps the CRS, though the house rule names DAC2a for "ODA
+    from France to Kenya" and the move would keep the reading."""
+    real = getattr(phase_rank_bind, rule)
+
+    def without_dac2a(state, shapes, *args):
+        return [s for s in real(state, shapes, *args) if _DAC2A not in (s.datasets or ())]
+
+    monkeypatch.setattr(phase_rank_bind, rule, without_dac2a)
+
+    _resolve(
+        "ODA from France to Kenya",
+        ["France", "Kenya"],
+        variable="ODA",
+        recalled=((_CRS_SV, 0.9),),
+        binder=_PickingBinder(_CRS_SV, others=1.0, bindings=(_ODA,)),
+        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (_DAC2A_ODA_SV, _FRA, _KEN)),
+    )
+
+    assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize(
+    ("query", "variable", "phrase"),
+    [
+        pytest.param("green ODA from France to Kenya", "green ODA", "green", id="green"),
+        pytest.param(
+            "ODA from France to Kenya through NGOs",
+            "ODA through NGOs",
+            "through NGOs",
+            id="through-ngos",
+        ),
+        pytest.param(
+            "climate-related ODA from France to Kenya",
+            "climate-related ODA",
+            "climate-related",
+            id="climate-related",
+        ),
+    ],
+)
+def test_an_answer_on_the_seated_table_refuses_as_one_on_the_menu(
+    seat: SimpleNamespace, binder: str, query: str, variable: str, phrase: str
+) -> None:
+    """The election moves from the CRS to DAC2a, seated after the menu, and the answer
+    on DAC2a refuses on the words no table reads as an answer on DAC2a elected from the
+    menu does: the seat reads the query in DAC2a's vocabulary as the prune reads a menu
+    shape's (`phase_rank_bind._menu_reading`), so the coverage refusal finds
+    "ODA" read beside the words it leaves unread."""
+    bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
+
+    result, _menu = _resolve(
+        query,
+        ["France", "Kenya"],
+        variable=variable,
+        recalled=((_CRS_SV, 0.9),),
+        query_text=query,
+        binder=bound,
+        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (_DAC2A_ODA_SV, _FRA, _KEN)),
+    )
+
+    assert [_datasets(svs) for svs in seat.elected] == [{_DAC2A}]
+    assert result.no_data_reason == "qualifier_not_bound"
+    assert [(q.text, q.disposition) for q in result.unbound_qualifiers] == [(phrase, "unbound")]
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+def test_the_election_moves_only_to_a_table_with_data_where_the_part_asks(
+    seat: SimpleNamespace, binder: str
+) -> None:
+    """The coverage holds CRS flows from France to Kenya and DAC2a's only to Ghana, so
+    "ODA from France to Kenya" keeps the CRS though the house rule names DAC2a: the family
+    election over the two reads the data at the places (`elect_five_tuple_family`) and
+    sets DAC2a's derived shape aside."""
+    bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
+
+    _resolve(
+        "ODA from France to Kenya",
+        ["France", "Kenya"],
+        variable="ODA",
+        recalled=((_CRS_SV, 0.9),),
+        binder=bound,
+        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _GHA)),
+    )
+
+    assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
+
+
+def test_a_seated_menu_sends_its_frame_before_the_availability_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A part seating a menu of two shapes sends its frame as the menu is seated, before
+    the menu's availability read, since no seat on a part with no election can follow
+    (`phase_rank_bind._HeldEvents`). The read is stubbed to run at the places the part
+    names."""
+    order: list[str] = []
+
+    async def availability(state, shapes, places):
+        order.append("availability")
+        return shapes
+
+    async def emit(event) -> None:
+        order.append(type(event).__name__)
+
+    monkeypatch.setattr(phase_rank_bind, "menu_read_places", lambda *_args: (_KEN,))
+    monkeypatch.setattr(phase_rank_bind, "_read_availability", availability)
+
+    _resolve(
+        "debt from China to Kenya",
+        ["China", "Kenya"],
+        recalled=((_SUBJECT_SV, 0.9), (_FLOW_SV, 0.8), (_CRS_SV, 0.61)),
+        emit=emit,
+    )
+
+    assert order.index("FrameEvent") < order.index("availability")
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize("fails", [False, True], ids=["answered", "failed"])
+def test_a_part_run_again_reads_its_quantity_once(
+    monkeypatch: pytest.MonkeyPatch, binder: str, fails: bool
+) -> None:
+    """ "ODA to Kenya excluding the CRS" seats no menu, so the phase runs again with
+    DAC2a's derived shapes. The second run's quantity request is the first's, so it
+    reuses the first answer, and the part reads the quantity once. A read that failed
+    marks the answer that reuses it degraded, as it marks the run that made it."""
+    bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
+    reads: list[str] = []
+    read_quantity = type(bound).read_quantity
+
+    async def counted(self, request, *, llm):
+        reads.append(request.variable)
+        if fails:
+            note_degraded_read("quantity read")
+            return NO_QUANTITY
+        return await read_quantity(self, request, llm=llm)
+
+    monkeypatch.setattr(type(bound), "read_quantity", counted)
+
+    result, _menu = _resolve(
+        "ODA to Kenya excluding the CRS",
+        ["Kenya"],
+        variable="ODA",
+        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        query_text="ODA to Kenya excluding the CRS",
+        source_scope=part_scope(excluded=[_CRS]),
+        binder=bound,
+    )
+
+    assert len(reads) == 1
+    assert result.degraded is fails
+
+
+@pytest.mark.parametrize(
+    ("query", "variable", "answers", "degraded"),
+    [
+        pytest.param("ODA from France to Kenya", "ODA", {}, True, id="the-move-carries-its-reads"),
+        pytest.param(
+            "climate ODA to Kenya",
+            "climate ODA",
+            {"narrow|crsPurpose": 0.8},
+            False,
+            id="a-refused-move-does-not",
+        ),
+    ],
+)
+def test_the_derivation_s_lost_reads_reach_the_answer_only_with_the_move(
+    monkeypatch: pytest.MonkeyPatch,
+    decisions: _Decisions,
+    query: str,
+    variable: str,
+    answers: dict[str, float],
+    degraded: bool,
+) -> None:
+    """A read the derivation of DAC2a's shape loses marks the answer degraded only where
+    the election moves to that shape: "climate ODA to Kenya", which the decision model
+    reads as narrowing the CRS purpose, stays on the CRS, whose answer stands on no
+    derived read."""
+    decisions.answers = answers
+    derive = phase_rank_bind._derive_pool
+
+    async def losing(state, pool, *, timings):
+        note_degraded_read("house dataset probe")
+        return await derive(state, pool, timings=timings)
+
+    monkeypatch.setattr(phase_rank_bind, "_derive_pool", losing)
+
+    result, _menu = _resolve(
+        query,
+        ["France", "Kenya"] if "France" in query else ["Kenya"],
+        variable=variable,
+        recalled=((_CRS_SV, 0.9),),
+        query_text=query,
+        binder=_PickingBinder(),
+    )
+
+    assert result.degraded is degraded
+
+
+_CRS_SLOTS_DAC2A_LACKS = (
+    ("crsPurpose", "sector"),
+    ("crsTypeOfFinance", "instrument"),
+    ("crsTypeOfFlow", "flow"),
+    ("crsCooperationModality", "modality"),
+)
+
+
+@pytest.mark.parametrize(
+    ("query", "entities", "variable", "answers", "verdict"),
+    [
+        pytest.param(
+            "ODA from France to Kenya",
+            ["France", "Kenya"],
+            "ODA",
+            {},
+            "move",
+            id="a-move-the-answers-allow",
+        ),
+        pytest.param(
+            "climate ODA to Kenya",
+            ["Kenya"],
+            "climate ODA",
+            {"narrow|crsPurpose": 0.8},
+            "refuse",
+            id="a-move-the-answers-refuse",
+        ),
+    ],
+)
+def test_jev_is_asked_alone_whether_the_query_splits_or_narrows_the_pick(
+    caplog: pytest.LogCaptureFixture,
+    query: str,
+    entities: list[str],
+    variable: str,
+    answers: dict[str, float],
+    verdict: str,
+) -> None:
+    """Jev elects the CRS flows and DAC2a's derived shape stands beside them. The bind asks
+    no move question. Jev is asked alone (`JevBinder.judge`), of each slot the CRS keys by
+    and DAC2a lacks, whether the query splits or narrows the measure by it, and the seat
+    line logs the answers by question id with the rule's verdict
+    (`phase_rank_bind._move_verdict`). Where every answer is under 0.3 the election moves
+    to DAC2a; where Jev reads "climate" as narrowing the CRS purpose, the CRS stays. Jev
+    binds once either way."""
+    binder = _JevDouble(_CRS_SV, others=1.0, answers=answers)
+
+    with caplog.at_level(logging.INFO):
+        _resolve(
+            query,
+            entities,
+            variable=variable,
+            recalled=((_CRS_SV, 0.9),),
+            query_text=query,
+            binder=binder,
+        )
+
+    (seated,) = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    asked = {
+        qid: answers.get(qid, _JevDouble.MOVE_ANSWER)
+        for prop, _label in _CRS_SLOTS_DAC2A_LACKS
+        for kind in ("split", "narrow")
+        if (qid := f"{kind}|{prop}")
+    }
+    assert len(binder.calls) == 1
+    (request,) = binder.requests
+    _state, questions = bind_request(jev_menu(request))
+    assert not [qid for qid in questions if qid.startswith(("split|", "narrow|"))]
+    assert seated["verdict"] == verdict
+    assert seated["moved"] is (verdict == "move")
+    assert seated["move_slots"] == [prop for prop, _label in _CRS_SLOTS_DAC2A_LACKS]
+    assert [sorted(questions) for _state, questions in binder.judged] == [sorted(asked)]
+    assert seated["nouls"] == asked
+
+
+@pytest.mark.parametrize("route", ["gemini", "jev"])
+def test_a_house_dataset_shape_on_the_menu_takes_the_move_after_the_election(
+    caplog: pytest.LogCaptureFixture, route: str
+) -> None:
+    """Recall holds the CRS flows and DAC2a's ODA beside them, and the binder elects the
+    CRS for "ODA from France to Kenya". The bind's own policies run no dataset policy, so
+    the pick stands there, and the step after the election finds DAC2a, the recipient
+    house default, on the menu: no derivation runs, and the election moves to the menu
+    shape, as it moves to a derived one."""
+    binder = (
+        _PickingBinder(_CRS_SV, others=1.0)
+        if route == "gemini"
+        else _JevDouble(_CRS_SV, others=1.0)
+    )
+
+    with caplog.at_level(logging.INFO):
+        _result, menu = _resolve(
+            "ODA from France to Kenya",
+            ["France", "Kenya"],
+            variable="ODA",
+            recalled=((_CRS_SV, 0.9), (_DAC2A_ODA_SV, 0.85)),
+            query_text="ODA from France to Kenya",
+            binder=binder,
+        )
+
+    (line,) = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    assert line["rows"] == []
+    assert line["verdict"] == "move"
+    assert line["moved"] is True
+    assert [menu[i] for i in line["menu"]] == [(_DAC2A_ODA_SV,)]
+
+
+_MOVE_IDS = [
+    f"{kind}|{prop}" for prop, _label in _CRS_SLOTS_DAC2A_LACKS for kind in ("split", "narrow")
+]
+
+
+@pytest.mark.parametrize(
+    ("model", "answer", "verdict", "seated"),
+    [
+        pytest.param(
+            "",
+            None,
+            "keep",
+            {"nouls": {}, "decision": {"judge": "-", "ms": 0, "error": "no_decision_model"}},
+            id="no-decision-model",
+        ),
+        pytest.param(
+            "gemini-decision-1",
+            0.2,
+            "move",
+            {
+                "nouls": dict.fromkeys(_MOVE_IDS, 0.2),
+                "decision": {
+                    "judge": "gemini-decision-1",
+                    "ms": 180,
+                    "input_tokens": 1200,
+                    "usd": pytest.approx(0.00012),
+                },
+            },
+            id="an-answered-call",
+        ),
+        pytest.param(
+            "gemini-decision-1",
+            0.5,
+            "keep",
+            {
+                "nouls": dict.fromkeys(_MOVE_IDS, 0.5),
+                "decision": {
+                    "judge": "gemini-decision-1",
+                    "ms": 180,
+                    "input_tokens": 1200,
+                    "usd": pytest.approx(0.00012),
+                },
+            },
+            id="an-answer-in-the-middle-band",
+        ),
+        pytest.param(
+            "gemini-decision-1",
+            0.7,
+            "refuse",
+            {
+                "nouls": dict.fromkeys(_MOVE_IDS, 0.7),
+                "decision": {
+                    "judge": "gemini-decision-1",
+                    "ms": 180,
+                    "input_tokens": 1200,
+                    "usd": pytest.approx(0.00012),
+                },
+            },
+            id="an-answer-at-the-refusal-cut",
+        ),
+        pytest.param(
+            "gemini-decision-1",
+            httpx.ConnectTimeout("slow"),
+            "keep",
+            {"nouls": {}, "decision": {"judge": "gemini-decision-1", "error": "ConnectTimeout"}},
+            id="a-failed-call",
+        ),
+    ],
+)
+def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_narrows_the_pick(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    search_settings,
+    model: str,
+    answer: float | Exception | None,
+    verdict: str,
+    seated: dict[str, object],
+) -> None:
+    """Gemini elects the CRS flows for "ODA from France to Kenya" and the house rule names
+    DAC2a. The decision model answers the move questions on each slot the CRS keys by and
+    DAC2a lacks, alone over the variable phrase and the query, with DAC2a's description
+    and reading quoted in each, and the seat line logs the answers, the call and the
+    rule's verdict (`phase_rank_bind._move_verdict`). Answers all under 0.3 move the
+    election; one at 0.3 or over keeps the CRS, logged as a refusal from 0.7. A failed
+    call and an unset decision model answer nothing and keep the CRS."""
+    search_settings(move_decision_model=model)
+    asked: list[tuple[dict, dict]] = []
+
+    async def decide(state, questions, *, settings) -> DecisionAnswers:
+        asked.append((dict(state), dict(questions)))
+        if isinstance(answer, Exception):
+            raise answer
+        return DecisionAnswers(
+            nouls=dict.fromkeys(questions, answer or 0.0), input_tokens=1200, ms=180
+        )
+
+    monkeypatch.setattr(phase_rank_bind, "decide", decide)
+
+    with caplog.at_level(logging.INFO):
+        _resolve(
+            "ODA from France to Kenya",
+            ["France", "Kenya"],
+            variable="ODA",
+            recalled=((_CRS_SV, 0.9),),
+            query_text="ODA from France to Kenya",
+            binder=_PickingBinder(_CRS_SV, others=1.0),
+        )
+
+    (line,) = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    assert line["verdict"] == verdict
+    assert line["moved"] is (verdict == "move")
+    assert [sorted(questions) for _state, questions in asked] == (
+        [sorted(_MOVE_IDS)] if model else []
+    )
+    assert [sorted(state) for state, _questions in asked] == (
+        [["query", "variable_phrase"]] if model else []
+    )
+    assert all(
+        "DAC2a" in question["instructions"]
+        for _state, questions in asked
+        for question in questions.values()
+    )
+    if isinstance(answer, Exception):
+        line["decision"].pop("ms")
+    assert line["move_slots"] == [prop for prop, _label in _CRS_SLOTS_DAC2A_LACKS]
+    assert {key: line[key] for key in ("nouls", "decision")} == seated
+
+
+def test_a_word_of_a_place_name_in_the_query_reads_no_code() -> None:
+    """ "Unspecified" names CRS purpose 998 ("Unallocated/unspecified"), but inside
+    "Developing countries unspecified", the place the part names, it is the place's word.
+    Read from the raw query it would make the CRS flow read a phrase DAC2a does not, and
+    DAC2a would leave the menu (`elect_five_tuple_family`); read without the place, both
+    tables stay for bind."""
+    _result, menu = _resolve(
+        "aid to developing countries unspecified",
+        ["developing countries unspecified"],
+        variable="aid",
+        recalled=((_CRS_SV, 0.9), (_DAC2A_ODA_SV, 0.85)),
+        query_text="aid to developing countries unspecified",
+    )
+
+    assert sorted(menu) == sorted([(_CRS_SV,), (_DAC2A_ODA_SV,)])

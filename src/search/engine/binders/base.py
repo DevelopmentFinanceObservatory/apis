@@ -10,7 +10,7 @@ read takes one `QuantityRequest`, and the rating one `StatedWordsRequest`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
@@ -132,7 +132,9 @@ class BindResult:
     binder that offers no such rating leaves it False. `stated_words` holds the
     probability, by menu index and nominated word (`BindRequest.nominated_words`), that
     the shape's series states what the word names, for a binder that asks it in the bind;
-    empty for one that does not.
+    empty for one that does not. `redraft` drafts another menu shape, by index, from
+    the answers the bind already holds, with the engine's rules applied, for a binder whose
+    answers cover every menu shape (Jev); None for one whose do not.
     """
 
     output: _UniversalBindOutput
@@ -142,6 +144,7 @@ class BindResult:
     scores: Mapping[str, Sequence[float] | float] = field(default_factory=dict)
     none_first: bool = False
     stated_words: Mapping[tuple[int, str], float] = field(default_factory=dict)
+    redraft: Callable[[int], Sequence[SlotBindingDraft]] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

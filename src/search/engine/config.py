@@ -164,6 +164,12 @@ class SearchSettings(BaseSettings):
     parser_replay_revision: str = ""
     mistral_api_key: SecretStr = Field(default=SecretStr(""), validation_alias="MISTRAL_API_KEY")
 
+    # The Gemini Decisions API model the Gemini route asks the house move's ``split|P`` and
+    # ``narrow|P`` questions (`binders.gemini_decision`), whose answers decide the move
+    # (`region.phase_rank_bind._move_verdict`). Empty asks nothing, and the Gemini route then
+    # takes no move to the house rule's dataset.
+    move_decision_model: str = "gemini-decision-1"
+
     # -- Jev ------------------------------------------------------------
     # TypeSafe's System One model the Jev binder asks (`binders.jev_client`). A versioned id:
     # the `jev-latest` alias moves when a release ships, and the Jev thresholds are fitted
