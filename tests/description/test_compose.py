@@ -1360,6 +1360,16 @@ _PERCENT = SimpleUnit(ref="Percent")
             id="a-sum-whose-step-states-a-unit-that-adds",
         ),
         pytest.param(
+            _after_oda(
+                Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"}),
+                _over("rank", "s3", limit=5, order="descending"),
+            ),
+            1e6,
+            _USD,
+            _ODA_OF,
+            id="a-ranking-of-a-sum-takes-the-frames-unit",
+        ),
+        pytest.param(
             _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"})),
             25.0,
             _PERCENT,
@@ -1486,7 +1496,7 @@ _PERCENT = SimpleUnit(ref="Percent")
         pytest.param(
             _after_oda(_over("growth", start="2015", end="2020")),
             0.042,
-            None,
+            _USD,
             None,
             id="a-relative-change-has-no-name",
         ),
@@ -1607,6 +1617,10 @@ _PER_PERSON = ComposedUnit(
         pytest.param(
             7, SimpleUnit(ref="Person", label="people"), "7 people", id="unit-plural-noun"
         ),
+        pytest.param(7, SimpleUnit(ref="Day", label="DAY"), "7 DAYS", id="unit-upper-case"),
+        pytest.param(
+            7, SimpleUnit(ref="Index", label="Index"), "7 index", id="unit-no-countable-noun"
+        ),
         pytest.param(7, SimpleUnit(ref="Kilogram", label="kg"), "7 kg", id="unit-symbol-stays"),
         pytest.param(
             7,
@@ -1649,48 +1663,61 @@ def test_a_value_reads_in_words(value: float, unit: Unit, words: str | None) -> 
     assert value_words(value, unit, _words()) == words
 
 
-def test_a_summed_count_with_no_unit_names_its_variable() -> None:
+@pytest.mark.parametrize(
+    ("variable", "measured", "denominator", "unit", "lead"),
+    [
+        pytest.param(
+            "Count_Person",
+            "count",
+            None,
+            None,
+            "Population for Nigeria stood at 127 million in 2020.",
+            id="a-count-with-no-unit-names-its-variable",
+        ),
+        pytest.param(
+            "Amount_GrossNationalIncome_PerCapita",
+            "grossNationalIncome",
+            "Count_Person",
+            _USD,
+            None,
+            id="a-ratio-in-money-has-no-name",
+        ),
+    ],
+)
+def test_a_sum_is_named_by_what_the_code_index_lists_its_variable_as(
+    variable: str, measured: str, denominator: str | None, unit: Unit, lead: str | None
+) -> None:
     """A sum of a variable the code index lists as a count, which the engine records with no
-    unit, keeps the name of what it sums."""
+    unit, keeps the name of what it sums. A sum of a ratio stored in money, as GNI per capita
+    is, states no per-capita figure, so it has no name."""
     from code_index.types import StatVarRow
 
     record = _computed_record(
         steps=[
             _retrieve("s1", _POP),
-            Step(id="s2", op="aggregate", input="s1", params={"aggregation": "sum"}, unit=None),
+            Step(id="s2", op="aggregate", input="s1", params={"aggregation": "sum"}, unit=unit),
         ],
         caveats=[],
         inputs=[_POP],
     )
     row = StatVarRow(
-        dcid="Count_Person",
+        dcid=variable,
         population_type="Person",
-        measured_property="count",
+        measured_property=measured,
         stat_type="measuredValue",
         measurement_qualifier=None,
-        measurement_denominator=None,
+        measurement_denominator=denominator,
         observation_properties=(),
         constraint_properties={},
     )
     index = CodeIndex(stamp=_INDEX.stamp, declarations=[], codes=[], statvars=[row])
     words = replace(_words_labelling(_LEAD_WORDS), index=index)
-    series = _reporting(_NGA, "2020", 126_800_000, variable="Count_Person").model_copy(
-        update={"unit": None}
+    series = _reporting(_NGA, "2020", 126_800_000, variable=variable).model_copy(
+        update={"unit": unit}
     )
     card = _describe_card(record, _selection(series, entity_columns=["recipient"]), words)
 
-    assert card["lead"] == "Population for Nigeria stood at 127 million in 2020."
-
-
-def test_only_a_countable_unit_noun_is_pluralised() -> None:
-    from description.steps_text import plural_label
-
-    assert [plural_label(label) for label in ("Year", "person", "DAY", "Index")] == [
-        "Years",
-        "people",
-        "DAYS",
-        "Index",
-    ]
+    assert card["lead"] == lead
 
 
 def test_a_value_per_person_reads_per_person() -> None:

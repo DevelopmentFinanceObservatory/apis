@@ -14,7 +14,9 @@ rules the kit's descriptions README states for `lead`:
   several variables, or of a variable no label names, take the measure's label.
 - The forms need no agreement with the subject's number. One series reporting P reads
   "<Subject> for <series> stood at <value> in <P>.", or "<Subject> stood at <value> in <P>."
-  when no coordinate names the series apart from the subject. Several read "In <P>, <A> had
+  when no coordinate names the series apart from the subject. On a card drawn from a
+  computed version, a series named only by entities in a providing role reads by that
+  role's preposition: "<Subject> from <series> stood at ...". Several read "In <P>, <A> had
   the highest <subject>, at <value>, and <Z> the lowest, at <value>." Both end "; <k> of <n>
   series report <P>" ("reports" for one) when fewer than all <n> drawn series report P.
   When every value is equal, "In <P>, <subject> stood at <value> for each of the <k> series
@@ -76,6 +78,7 @@ from description.steps_text import (
 )
 from description.vocabulary import Vocabulary
 from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_platform.roles import role_key_axis
 from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from unit_words.unit_class import classify_unit, rate_phrase
 
@@ -145,6 +148,7 @@ def lead_sentence(
         at_period=[series for series in reported if _latest(series).period == period],
         selection=selection,
         words=words,
+        computed=computed,
     )
     if sentence is None or len(sentence) > LEAD_MAX_LENGTH:
         words.gap(LEAD_GAP)
@@ -159,6 +163,7 @@ def _worded(
     at_period: Sequence[DrawnSeries],
     selection: SelectionFacts,
     words: Words,
+    computed: bool,
 ) -> str | None:
     """The sentence, or `None` when the rules cannot word it."""
     if any(series.unit != at_period[0].unit for series in at_period):
@@ -187,7 +192,8 @@ def _worded(
         value = _value_of(at_period[0], vocabulary)
         if name is None or value is None:
             return None
-        named = f" for {name}" if name else ""
+        before = _before_name(at_period[0], selection, words, computed=computed)
+        named = f" {before} {name}" if name else ""
         return f"{_capitalised(subject)}{named} stood at {value} in {when}{count}."
     ranked = sorted(at_period, key=lambda series: names(series) or "")
     highest = max(ranked, key=lambda series: _latest(series).value)
@@ -270,6 +276,37 @@ def _names(at_period: Sequence[DrawnSeries], selection: SelectionFacts, words: W
     return name
 
 
+def _naming_columns(
+    series: DrawnSeries, selection: SelectionFacts, varying: frozenset[str]
+) -> list[str]:
+    """The entity columns whose values name `series` when its variable does not, as `_names`
+    picks them: those whose values differ between the drawn series, else every entity column
+    it holds a value in."""
+    held = [
+        column for column in selection.entity_columns if _coordinate(series, column) is not None
+    ]
+    return [column for column in held if column in varying] or held
+
+
+def _before_name(
+    series: DrawnSeries, selection: SelectionFacts, words: Words, *, computed: bool
+) -> str:
+    """The word before the one named series in a lead. A computed card's subject is worded
+    from its inputs and can already name the recipient ("malaria grant disbursements to
+    Kenya"), so an entity in a providing role (`role_key_axis`, by its column) reads by its
+    role's preposition ("from International Development Association"), which "for" would
+    state as a beneficiary. Every other name reads "for"."""
+    if not computed:
+        return "for"
+    varying = _varying_columns(selection.series) if len(selection.series) > 1 else frozenset()
+    if STAT_VAR_COLUMN in varying:
+        return "for"
+    columns = _naming_columns(series, selection, varying)
+    if not columns or any(role_key_axis(column) != "origin" for column in columns):
+        return "for"
+    return words.vocabulary.roles(words.family).noun("origin").preposition
+
+
 def _mid_label(ref: str, words: Words) -> str | None:
     """`ref`'s label as it reads mid-sentence, else `None`."""
     label = words.name(ref)
@@ -334,8 +371,8 @@ def value_words(value: float, unit: Unit, vocabulary: Vocabulary) -> str | None:
     unit's label after it, and a price basis the unit states in brackets at the end. A
     composed unit reads "<numerator value> per <denominator> (<basis>)", the denominator
     "person" when the code index lists its variable as a count of people (`_counts_people`),
-    a currency's singular noun ("per US dollar"), and its label otherwise. A unit no word names leaves the number alone. `None` for a value
-    that has no words (`_number`)."""
+    a currency's singular noun ("per US dollar"), and its label otherwise. A unit no word
+    names leaves the number alone. `None` for a value that has no words (`_number`)."""
     if _number(value) is None:
         return None
     if isinstance(unit, ComposedUnit):

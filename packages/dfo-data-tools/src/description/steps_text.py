@@ -156,7 +156,9 @@ def name_computed_values(
       (`_adds`): `aggregate` and `rank` with `aggregation` `"sum"`, and the `sum` operation.
       A step with no unit adds when the variable it carries is the frame's `frame_variable`
       and the code index lists that variable as a count (`counts`), as `Count_Person`, which
-      the engine records with no unit, is.
+      the engine records with no unit, is. A step that carries a variable the code index
+      lists as a ratio (`_divides`) adds in no unit: GNI per capita is stored in US dollars
+      over `Count_Person`, and a sum of it is no figure per person.
       A mean, maximum or minimum reduces across the parties the step leaves out, so it
       states one party's or a typical party's figure as the whole's; a sum of percentages,
       ratios or years is no figure of either. Any other `aggregation`, of any type, names
@@ -175,22 +177,21 @@ def name_computed_values(
 
     A step's unit is the one its record states (`Step.unit`), which a sum and an absolute
     change share with their input. A step whose record states none takes `frame_unit`, the
-    unit every series of the frame holds, when it is the last step, which writes the frame,
-    and has no known unit otherwise. `frame_variable` is the bare dcid of the variable every
+    unit every series of the frame holds, when it carries the frame's variable
+    (`_carrying_frame_variable`), since each step on that chain keeps its input's unit, and
+    has no known unit otherwise. `frame_variable` is the bare dcid of the variable every
     series of the frame holds, `None` when they hold several or name none."""
     named: dict[str, tuple[str, _Values]] = {}
     name: str | None = None
-    last = steps[-1].id if steps else None
-    counted_steps = (
-        _carrying_frame_variable(steps)
-        if frame_variable is not None and counts(frame_variable, vocabulary)
-        else frozenset()
-    )
+    carrying = _carrying_frame_variable(steps)
+    counted = frame_variable is not None and counts(frame_variable, vocabulary)
+    ratio = frame_variable is not None and _divides(frame_variable, vocabulary)
     for words in _walk(steps, vocabulary, grain=None, family=None, gaps=[]):
         step = words.step
         read = [named.get(ref) for ref in _earlier_inputs(step)]
-        unit = frame_unit if step.unit is MISSING and step.id == last else _held(step.unit)
-        adds = _adds(unit) or (unit is None and step.id in counted_steps)
+        carried = step.id in carrying
+        unit = frame_unit if step.unit is MISSING and carried else _held(step.unit)
+        adds = not (carried and ratio) and (_adds(unit) or (unit is None and carried and counted))
         values = (
             _values(step, [held[1] for held in read if held is not None], adds=adds)
             if None not in read
@@ -226,6 +227,16 @@ def counts(stat_var: str, vocabulary: Vocabulary) -> bool:
         and row.measured_property == "count"
         and row.stat_type in (None, "measuredValue")
         and row.measurement_denominator is None
+    )
+
+
+def _divides(stat_var: str, vocabulary: Vocabulary) -> bool:
+    """Whether the code index lists `stat_var` as a ratio or a statistic of other values: a
+    measurement denominator, as GNI per capita over `Count_Person` has, or a stat type other
+    than a measured value, such as a mean or a growth rate."""
+    row = vocabulary.index.statvar_by_dcid(stat_var)
+    return row is not None and (
+        row.measurement_denominator is not None or row.stat_type not in (None, "measuredValue")
     )
 
 

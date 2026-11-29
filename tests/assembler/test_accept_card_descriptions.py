@@ -1367,7 +1367,7 @@ def test_a_table_over_a_per_period_top_one_lists_the_donors_each_year_kept(
 
 _MALARIA_TO_KENYA = "Malaria grant disbursements to Kenya"
 _TOP_DONOR_LEAD = (
-    "Malaria grant disbursements to Kenya for International Development Association stood at"
+    "Malaria grant disbursements to Kenya from International Development Association stood at"
     " US$939 million in 2022; 1 of 2 series reports 2022."
 )
 
@@ -1401,8 +1401,9 @@ def test_a_computed_card_leads_with_what_its_values_are(
     frame_store, revision_store, release_registry, steps, lead
 ):
     """A card drawn from a computed version names its figure by what its values are, as its
-    title names them: its input's name through a ranking or a sum. Values no name states, such as each donor's rank position under its input's variable,
-    leave the lead a gap; the variable's label does not name them."""
+    title names them: its input's name through a ranking or a sum, and the donor it draws by
+    its role's preposition. Values no name states, such as each donor's rank position under
+    its input's variable, leave the lead a gap; the variable's label does not name them."""
     created = _top_donor_card(
         frame_store,
         revision_store,
