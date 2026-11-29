@@ -143,7 +143,7 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
     where an edge names a node the `nodes` part lacks, or with code `code_index_export_refused`
     where the declared datasets' members do not resolve (`resolve_dataset_members`) or two
     members of one dataset hold the same series (`check_member_series`), carrying the
-    export's code and rows.
+    export's code, rows and count of rows left out.
     """
     empty = [
         name
@@ -162,12 +162,15 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
             listed=declarations.listed_datasets,
             covered=set(facet_provenances.values()),
         )
-        check_member_series(
-            _member_series(platform.series, facet_provenances, datasets), datasets.dataset_of
-        )
+        witnesses, conflicts = _member_series(platform.series, facet_provenances, datasets)
+        check_member_series(witnesses, datasets.dataset_of, conflicts=conflicts)
     except ExportRefused as exc:
         raise PlatformRefusal(
-            "code_index_export_refused", str(exc), detail_code=exc.code, rows=exc.rows
+            "code_index_export_refused",
+            str(exc),
+            detail_code=exc.code,
+            rows=exc.rows,
+            omitted=exc.omitted,
         ) from exc
     return DfoInputs(
         declarations=declarations,
@@ -222,7 +225,11 @@ def build_dfo_parts(inputs: DfoInputs, base_parties: bytes) -> DfoParts:
         document = _code_index_document(inputs, json.loads(base_parties))
     except ExportRefused as exc:
         raise PlatformRefusal(
-            "code_index_export_refused", str(exc), detail_code=exc.code, rows=exc.rows
+            "code_index_export_refused",
+            str(exc),
+            detail_code=exc.code,
+            rows=exc.rows,
+            omitted=exc.omitted,
         ) from exc
     return DfoParts(
         declarations=inputs.declarations.declarations_json(),
@@ -303,41 +310,58 @@ def _facet_provenances(facets: pa.Table) -> dict[str, str]:
     )
 
 
+MEMBER_SERIES_WITNESSES: Final[int] = 100
+"""The shared series keys `_member_series` reads back as witnesses. At least the gate's
+`_EXAMPLES`, so a finding shows as many rows as it holds."""
+
+
 def _member_series(
     series: pa.Table, facet_provenances: Mapping[str, str], datasets: DatasetMembers
-) -> list[tuple[tuple[str, ...], str]]:
-    """Each series key of the platform `series` (variable, entities and extra-entities id) that
-    two member provenances of one dataset hold, with each member provenance whose facets hold
-    it. Only the facets of datasets of several members are read. The platform series carries
+) -> tuple[list[tuple[tuple[str, ...], str]], int]:
+    """The series keys of the platform `series` (variable, entities and extra-entities id) that
+    two member provenances of one dataset hold: some as witnesses, and their count.
+
+    The count is the number of `(dataset, series key)` pairs two members hold. The witnesses are
+    each series key of the first `MEMBER_SERIES_WITNESSES` of those pairs by dictionary code,
+    which is key order in a conformed part, with each member provenance whose facets hold it.
+    Only the facets of datasets of several members are read. The platform series carries
     place-keyed series that the role coverage view leaves out. The count of distinct member
-    provenances per dataset and series key runs in Arrow, and only the rows of a key with more
-    than one become Python values, so a release whose members partition their series builds no
-    list."""
-    shared = {
-        provenance
-        for members in datasets.members.values()
-        if len(members) > 1
-        for provenance in members
-    }
-    facets = [facet for facet, provenance in facet_provenances.items() if provenance in shared]
-    if not facets:
-        return []
+    provenances per dataset and series key runs in Arrow over dictionary codes, and only the
+    witnesses' keys become strings, so a release decodes no series key whether its members
+    partition their series or share all of them."""
+    provenances = sorted(
+        {
+            provenance
+            for members in datasets.members.values()
+            if len(members) > 1
+            for provenance in members
+        }
+    )
+    facet = _dictionary(series["facet_id"])
+    code_of = {provenance: code for code, provenance in enumerate(provenances)}
+    entry_provenance = np.array(
+        [
+            code_of.get(facet_provenances.get(entry, ""), -1)
+            for entry in cast("list[str]", facet.dictionary.to_pylist())
+        ],
+        np.int32,
+    )
+    if not (entry_provenance >= 0).any():
+        return [], 0
+    dataset_ids = sorted({datasets.dataset_of.get(p, p) for p in provenances})
+    provenance_dataset = np.array(
+        [dataset_ids.index(datasets.dataset_of.get(p, p)) for p in provenances], np.int32
+    )
+    slot = entry_provenance[facet.indices.to_numpy(zero_copy_only=False)]
+    held = np.flatnonzero(slot >= 0)
     key = [
         "variable_measured",
         *(name for name in _SERIES_ENTITY_COLUMNS if name in series.column_names),
     ]
-    held = series.filter(
-        pc.is_in(_strings(series["facet_id"]), value_set=pa.array(facets, pa.string()))
-    )
-    facet_values = pa.array(facets, pa.string())
-    slot = pc.index_in(_strings(held["facet_id"]), value_set=facet_values)
-    provenances = [facet_provenances[facet] for facet in facets]
-    columns = {name: _strings(held[name]).fill_null(ABSENT_ENTITY) for name in key}
-    columns["dataset"] = pa.array(
-        [datasets.dataset_of.get(provenance, provenance) for provenance in provenances],
-        pa.string(),
-    ).take(slot)
-    columns["provenance"] = pa.array(provenances, pa.string()).take(slot)
+    dictionaries = {name: _dictionary(series[name]) for name in key}
+    columns = {name: _entity_codes(array).take(held) for name, array in dictionaries.items()}
+    columns["provenance"] = pa.array(slot[held])
+    columns["dataset"] = pa.array(provenance_dataset[slot[held]])
     rows = pa.table(columns)
     group = [*key, "dataset"]
     distinct_provenances: tuple[str, Literal["count_distinct"]] = (
@@ -347,11 +371,40 @@ def _member_series(
     counts = rows.group_by(group, use_threads=False).aggregate((distinct_provenances,))
     conflicts = counts.filter(pc.field("provenance_count_distinct") > 1).select(group)
     if not conflicts.num_rows:
-        return []
-    found = rows.join(conflicts, keys=group, join_type="left semi", use_threads=False)
+        return [], 0
+    order: list[tuple[str, Literal["ascending", "descending"]]] = [
+        (name, "ascending") for name in group
+    ]
+    first = conflicts.sort_by(order).slice(0, MEMBER_SERIES_WITNESSES)
+    found = rows.join(first, keys=group, join_type="left semi", use_threads=False)
     pairs = found.group_by([*key, "provenance"], use_threads=False).aggregate([])
-    values = [cast("list[str]", pairs[name].to_pylist()) for name in [*key, "provenance"]]
-    return [(tuple(row[:-1]), row[-1]) for row in zip(*values, strict=True)]
+    values = [_decoded(pairs[name], dictionaries[name].dictionary) for name in key]
+    values.append(
+        [provenances[code] for code in cast("list[int]", pairs["provenance"].to_pylist())]
+    )
+    witnesses = [(tuple(row[:-1]), row[-1]) for row in zip(*values, strict=True)]
+    return witnesses, conflicts.num_rows
+
+
+def _dictionary(column: pa.ChunkedArray) -> pa.DictionaryArray:
+    """`column` as one dictionary array, its chunks on one dictionary."""
+    if not pa.types.is_dictionary(column.type):
+        column = pc.dictionary_encode(column)
+    return cast("pa.DictionaryArray", column.unify_dictionaries().combine_chunks())
+
+
+def _entity_codes(array: pa.DictionaryArray) -> pa.Array:
+    """The dictionary codes of `array`, a null taking the code of `ABSENT_ENTITY`, or -1 where
+    the dictionary lacks it, so a null and an absent entity name one key."""
+    absent = pc.index(array.dictionary, ABSENT_ENTITY).as_py()
+    return array.indices.fill_null(pa.scalar(absent, array.indices.type))
+
+
+def _decoded(codes: pa.ChunkedArray, dictionary: pa.Array) -> list[str]:
+    """`codes` (`_entity_codes`) as strings of `dictionary`, -1 as `ABSENT_ENTITY`."""
+    entries = pa.concat_arrays([dictionary, pa.array([ABSENT_ENTITY], dictionary.type)])
+    at = codes.to_numpy()
+    return cast("list[str]", entries.take(np.where(at < 0, len(dictionary), at)).to_pylist())
 
 
 def _variable_provenances(inputs: DfoInputs) -> dict[str, tuple[str, ...]]:

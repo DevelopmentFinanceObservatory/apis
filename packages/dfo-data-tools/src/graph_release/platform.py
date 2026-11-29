@@ -37,8 +37,9 @@ _DATASET_TYPE: Final[str] = "Dataset"
 class PlatformRefusal(Exception):
     """A snapshot the builder must not release. `code` names the fault with the gate's code for
     it. A refusal raised for a step's own coded refusal carries that step's code in
-    `detail_code` and its offending rows in `rows`, as `code_index.export.ExportRefused` gives
-    them. Any other refusal leaves `detail_code` `None` and `rows` empty."""
+    `detail_code`, its offending rows in `rows` and the count of those `rows` leaves out in
+    `omitted`, as `code_index.export.ExportRefused` gives them. Any other refusal leaves
+    `detail_code` `None`, `rows` empty and `omitted` zero."""
 
     def __init__(
         self,
@@ -47,11 +48,13 @@ class PlatformRefusal(Exception):
         *,
         detail_code: str | None = None,
         rows: Sequence[tuple[str, ...]] = (),
+        omitted: int = 0,
     ) -> None:
         super().__init__(f"{code}: {message}")
         self.code = code
         self.detail_code = detail_code
         self.rows = tuple(rows)
+        self.omitted = omitted
 
 
 @dataclass(frozen=True)

@@ -184,13 +184,17 @@ def test_a_platform_refusal_is_a_finding_under_its_own_code() -> None:
     assert not result.passed
 
 
-@pytest.mark.parametrize(("count", "omitted"), [(2, None), (7, 2)])
+@pytest.mark.parametrize(("count", "left_out", "omitted"), [(2, 0, None), (7, 0, 2), (7, 40, 42)])
 def test_a_platform_refusal_carries_its_steps_code_and_first_rows_into_the_report(
-    count: int, omitted: int | None
+    count: int, left_out: int, omitted: int | None
 ) -> None:
     rows = tuple((f"P{at}", "origin") for at in range(count))
     refusal = PlatformRefusal(
-        "code_index_export_refused", "x", detail_code="party_kind_unresolved", rows=rows
+        "code_index_export_refused",
+        "x",
+        detail_code="party_kind_unresolved",
+        rows=rows,
+        omitted=left_out,
     )
 
     (finding,) = refused(refusal).summary()["findings"]

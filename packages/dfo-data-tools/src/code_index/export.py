@@ -135,14 +135,21 @@ class ExportRefused(Exception):
     """The graph or the declarations break a rule the code index relies on, so the export
     refuses to build it. The message names the rule and the offending rows. A refusal that
     carries them for a reader also sets `code`, the rule broken, and `rows`, the offending
-    rows as tuples. Any other refusal leaves `code` `None` and `rows` empty."""
+    rows as tuples, with `omitted` counting the offending rows `rows` leaves out. Any other
+    refusal leaves `code` `None`, `rows` empty and `omitted` zero."""
 
     def __init__(
-        self, message: str, *, code: str | None = None, rows: Sequence[tuple[str, ...]] = ()
+        self,
+        message: str,
+        *,
+        code: str | None = None,
+        rows: Sequence[tuple[str, ...]] = (),
+        omitted: int = 0,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.rows = tuple(rows)
+        self.omitted = omitted
 
 
 @dataclass(frozen=True)
@@ -425,13 +432,14 @@ def export_parties(
 
 
 _MESSAGE_ROWS = 5
-"""The rows a refusal's message lists; `ExportRefused.rows` holds them all."""
+"""The rows a refusal's message lists; `ExportRefused.rows` holds the rest."""
 
 
-def _capped(rows: Sequence[tuple[str, ...]]) -> str:
-    """The first `_MESSAGE_ROWS` of `rows`, and how many more there are."""
+def _capped(rows: Sequence[tuple[str, ...]], *, omitted: int = 0) -> str:
+    """The first `_MESSAGE_ROWS` of `rows`, and how many more there are, counting `omitted`
+    rows not in `rows`."""
     shown = repr(list(rows[:_MESSAGE_ROWS]))
-    left = len(rows) - _MESSAGE_ROWS
+    left = max(len(rows) - _MESSAGE_ROWS, 0) + omitted
     return f"{shown} and {left} more" if left > 0 else shown
 
 
@@ -2432,14 +2440,19 @@ def resolve_dataset_members(
 
 
 def check_member_series(
-    series: Iterable[tuple[tuple[str, ...], str]], dataset_of: Mapping[str, str]
+    series: Iterable[tuple[tuple[str, ...], str]],
+    dataset_of: Mapping[str, str],
+    *,
+    conflicts: int,
 ) -> None:
     """Raises `ExportRefused` with code `DATASET_MEMBERS_SHARE_SERIES` where two provenances of
-    one dataset (`dataset_of`) both hold a series, each of `series` a series key (its variable
-    and role entities) and a provenance holding it. Member provenances partition their
+    one dataset (`dataset_of`) both hold a series. `conflicts` counts the `(dataset, series
+    key)` pairs two members hold, and `series` witnesses some of them, each a series key (its
+    variable and role entities) and a provenance holding it. Member provenances partition their
     dataset's series, so a sum over them counts each series once and no ranking has to pick
-    one publisher's figures. The `rows` are each the dataset, the series key and the
-    provenances holding it, sorted."""
+    one publisher's figures. The `rows` are each witnessed dataset, series key and the
+    provenances holding it, sorted, and `omitted` counts the conflicts `series` does not
+    witness."""
     holders: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
     for key, provenance in series:
         holders[dataset_of.get(provenance, provenance), key].add(provenance)
@@ -2448,12 +2461,15 @@ def check_member_series(
         for (dataset, key), provenances in holders.items()
         if len(provenances) > 1
     )
-    if shared:
+    if shared or conflicts:
+        omitted = max(conflicts - len(shared), 0)
         raise ExportRefused(
-            f"member provenances of one dataset hold the same series: {_capped(shared)} "
-            "(dataset, series key, provenances); each series belongs to one member",
+            f"member provenances of one dataset hold the same series: "
+            f"{_capped(shared, omitted=omitted)} (dataset, series key, provenances); each "
+            "series belongs to one member",
             code=DATASET_MEMBERS_SHARE_SERIES,
             rows=shared,
+            omitted=omitted,
         )
 
 
