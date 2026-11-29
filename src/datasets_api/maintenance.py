@@ -311,7 +311,7 @@ the runner recorded states its rendering and is never judged. A root of neither 
 `stat_var_count` and members beyond those the runner writes, stops a real run before it writes
 unless `--allow-unshaped` is given, and so does a recipe whose anchor hoist moves its
 period roots (`periods_moved`), unless `--allow-moved-periods` is given. Both stops count the
-live rows the run would rewrite; the rows it leaves as they are count in
+rows the run would rewrite, live or superseded; the rows it leaves as they are count in
 `unshaped_roots_skipped` and `periods_moved_skipped`. A
 version whose trace counts no observations marks its roots: only its stored frame, which the
 task does not read, names its contributors, and marking is the safe direction. The mark
@@ -400,7 +400,10 @@ roles, for `kind` or a request data-mcp's former replay widened, that it cannot 
 whose rolling roots the engine refuses (`AnchorCause`); and `basis_undetermined`, a pin whose
 roots give no basis or several, or a root whose version cannot tell (`BasisCause`). It counts
 the recipe under the first of them in that order and leaves it whole, except that a recipe
-whose only reason is `basis_undetermined` keeps its pins and takes its other rewrites. Each
+whose only reason is `basis_undetermined` keeps its pins and takes its other rewrites. A
+real run locks each row as planned before it moves the row's cards; a row whose replay key a
+concurrent writer changed since the plan is skipped as `changed_under_run`, its cards and the
+key it would have freed left as they are. Each
 skipped recipe gets one `datasets_recipe_normalise_skipped` line naming its `reason`, every
 applicable reason in `reasons`, the `replay_key` it computes, left out when it computes none,
 the `holder` of a held key, every unresolved root with its cause in `unresolved_roots`, the
@@ -460,7 +463,7 @@ import sys
 import time
 import traceback
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -2326,6 +2329,9 @@ class RecipeSkip(StrEnum):
     # A pin of a constant-price unit without its basis whose roots give no basis or several, or
     # a root whose stored version cannot tell (`_root_bases`).
     BASIS_UNDETERMINED = "basis_undetermined"
+    # A row whose stored replay key changed between the run's plan and its write, which a
+    # concurrent writer moved; the run leaves it, its cards and its key as they are.
+    CHANGED_UNDER_RUN = "changed_under_run"
 
 
 class RootCause(StrEnum):
@@ -2916,7 +2922,8 @@ def run_normalise_recipes(
         _planned(row, root_bases=root_bases, root_roles=root_roles, raw_single=raw_single)
         for row in rows
     ]
-    # The stops count the live rows the run would rewrite; the rest are reported beside them.
+    # The stops count the rows the run would rewrite, live or superseded, since a card can draw
+    # either; the rows it leaves as they are are reported beside them.
     # A recipe whose anchor hoist changes the roots its latest period is taken over holds
     # op-spec literals resolved under the former roots. Where the period over the new roots
     # differs, an exact read (`latest` false) of its frame refuses `literal_differs` and a
@@ -2926,7 +2933,7 @@ def run_normalise_recipes(
     for plan in plans:
         unshaped = sum(_unshaped(root) for root in plan.stored["roots"])
         moved = int(plan.found.anchoring.periods_moved)
-        if plan.live and plan.writes:
+        if plan.writes:
             unshaped_roots += unshaped
             periods_moved += moved
         else:
@@ -3071,58 +3078,91 @@ def run_normalise_recipes(
                     frozen_skipped_cards += heads
                     frozen_skipped_revisions += drawn
             continue
-        if skip is None and superseding:
-            superseded += 1
-        elif skip is None:
-            normalised += 1
-        if roots_of_kind := _kind_roots(stored):
-            kind_roots += roots_of_kind
-            kind_recipes += 1
-        anchor_recipes += found.anchoring.filled
-        anchors_hoisted += found.anchoring.hoisted
-        shared_roots += found.shared
-        judged_roots += found.judged
-        if found.widened:
-            widened_roots += found.widened
-            widened_recipes += 1
         # A recipe left whole skipped above, so the rewrite computed its key.
         assert new_key is not None and new_hash is not None
-        if live and not superseding:
-            claimed[new_key] = f"{spec_id}@{content_version}"
-        if live and new_key != old_key:
-            vacated.add(old_key)
-        if _holds_shared_root(rewritten):
-            frozen_recipes += 1
-            heads, drawn = _drawing(
-                presentation, spec_id=spec_id, content_version=content_version, hash_=old_hash
-            )
-            frozen_cards += heads
-            frozen_revisions += drawn
-        if new_hash != old_hash:
-            revisions += rehash_derived_rendering(
-                presentation,
-                spec_id=spec_id,
-                content_version=content_version,
-                old_hash=old_hash,
-                new_hash=new_hash,
-                dry_run=dry_run,
-            )
         hashes = {"normal_form_hash": new_hash, "replay_key": new_key}
-        if dry_run:
-            with datasets.transaction() as tx:
-                answered = _answers_rewritten(
-                    tx, spec_id=spec_id, content_version=content_version, hashes=hashes
+        with nullcontext(None) if dry_run else datasets.transaction() as tx:
+            # The real run locks the row as planned before anything moves, so a row a
+            # concurrent writer changed since the plan keeps its cards, and the key it would
+            # have freed stays held.
+            if (
+                tx is not None
+                and tx.fetch_one(
+                    "SELECT subject_id FROM datasets.frame_recipe "
+                    "WHERE subject_id = %s AND content_version = %s AND replay_key = %s "
+                    "FOR UPDATE",
+                    (spec_id, content_version, old_key),
                 )
-            answers_rewritten += sum(body is not None for body in answered.values())
-            answers_dropped += sum(body is None for body in answered.values())
-            continue
-        with datasets.transaction() as tx:
-            moved = tx.fetch_one(
+                is None
+            ):
+                if skip is not None:
+                    skipped[skip] -= 1
+                skipped[RecipeSkip.CHANGED_UNDER_RUN] += 1
+                emit(
+                    "datasets_recipe_normalise_skipped",
+                    severity="WARNING",
+                    spec_id=spec_id,
+                    content_version=content_version,
+                    reason=RecipeSkip.CHANGED_UNDER_RUN.value,
+                    reasons=[RecipeSkip.CHANGED_UNDER_RUN.value],
+                )
+                continue
+            if skip is None and superseding:
+                superseded += 1
+            elif skip is None:
+                normalised += 1
+            if roots_of_kind := _kind_roots(stored):
+                kind_roots += roots_of_kind
+                kind_recipes += 1
+            anchor_recipes += found.anchoring.filled
+            anchors_hoisted += found.anchoring.hoisted
+            shared_roots += found.shared
+            judged_roots += found.judged
+            if found.widened:
+                widened_roots += found.widened
+                widened_recipes += 1
+            if live and not superseding:
+                claimed[new_key] = f"{spec_id}@{content_version}"
+            if live and new_key != old_key:
+                vacated.add(old_key)
+            if _holds_shared_root(rewritten):
+                heads, drawn = _drawing(
+                    presentation, spec_id=spec_id, content_version=content_version, hash_=old_hash
+                )
+                # A recipe skipped as `basis_undetermined` keeps its pins for another run, so
+                # its frozen cards count with the skipped.
+                if skip is None:
+                    frozen_recipes += 1
+                    frozen_cards += heads
+                    frozen_revisions += drawn
+                else:
+                    frozen_skipped_recipes += 1
+                    frozen_skipped_cards += heads
+                    frozen_skipped_revisions += drawn
+            # The revisions move before the row commits, so a run stopped between the two
+            # databases leaves the row to the next run, which finds the cards moved.
+            if new_hash != old_hash:
+                revisions += rehash_derived_rendering(
+                    presentation,
+                    spec_id=spec_id,
+                    content_version=content_version,
+                    old_hash=old_hash,
+                    new_hash=new_hash,
+                    dry_run=dry_run,
+                )
+            if tx is None:
+                with datasets.transaction() as read:
+                    answered = _answers_rewritten(
+                        read, spec_id=spec_id, content_version=content_version, hashes=hashes
+                    )
+                answers_rewritten += sum(body is not None for body in answered.values())
+                answers_dropped += sum(body is None for body in answered.values())
+                continue
+            tx.execute(
                 "UPDATE datasets.frame_recipe "
                 "SET normal_form_hash = %s, replay_key = %s, recipe = %s, "
                 "superseded_at = COALESCE(%s, superseded_at) "
-                "WHERE subject_id = %s AND content_version = %s AND replay_key = %s "
-                "RETURNING subject_id",
+                "WHERE subject_id = %s AND content_version = %s AND replay_key = %s",
                 (
                     new_hash,
                     new_key,
@@ -3133,8 +3173,6 @@ def run_normalise_recipes(
                     old_key,
                 ),
             )
-            if moved is None:
-                continue
             # A stored answer's ref names the pair's recipe hashes, so the answers move with
             # the row in its transaction and a cached ref always names a held recipe.
             answered = _answers_rewritten(
@@ -3257,8 +3295,8 @@ def _planned(
 def _in_key_order(plans: Sequence[_Plan]) -> list[_Plan]:
     """`plans` in table order, except that a row whose new replay key another live row holds
     and gives up comes after that row, so the key is free when it is claimed and one run
-    migrates what two would. Rows whose keys form a cycle keep their order, and the first
-    reached finds its key held."""
+    migrates what two would. Rows whose keys form a cycle come in their table order, and each
+    finds its key held."""
     giving_up = {plan.old_key: index for index, plan in enumerate(plans) if plan.moves}
     placed: set[int] = set()
     ordered: list[_Plan] = []
@@ -3270,8 +3308,10 @@ def _in_key_order(plans: Sequence[_Plan]) -> list[_Plan]:
             plan = plans[index]
             holder = giving_up.get(plan.new_key) if plan.live and plan.writes else None
             index = None if holder == index else holder
-        # The chain runs from a row to the holder of its key; the holders go first.
-        for index in reversed(chain):
+        # The chain runs from a row to the holder of its key; the holders go first. A chain
+        # that returns to one of its rows ends in a cycle, whose rows keep their table order.
+        cycle = chain[chain.index(index) :] if index is not None and index in chain else []
+        for index in [*sorted(cycle), *reversed(chain[: len(chain) - len(cycle)])]:
             placed.add(index)
             ordered.append(plans[index])
     return ordered

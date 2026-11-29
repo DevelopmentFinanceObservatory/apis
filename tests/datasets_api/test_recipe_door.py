@@ -260,9 +260,11 @@ def test_put_recipe_is_idempotent_and_readable(deps: _Deps, roots: list[object] 
         "spec_id": _SPEC_ID,
         "content_version": _CONTENT_VERSION,
         "created": True,
+        "normal_form_hash": sent["normal_form_hash"],
+        "replay_key": sent["replay_key"],
     }
     assert second.status_code == 200, second.text
-    assert second.json()["created"] is False
+    assert second.json() == {**first.json(), "created": False}
     assert read.status_code == 200, read.text
     assert read.json() == sent
     assert deps.stored_recipe() == sent

@@ -1174,6 +1174,75 @@ def _is_rolling_step(arguments: Mapping[str, Any]) -> bool:
     )
 
 
+def _working_rolling(node: Mapping[str, Any]) -> bool:
+    """Whether the derived working node `node`, an expanded op-spec or a request step, holds a
+    rolling period."""
+    if "op_spec" in node:
+        return isinstance(node["op_spec"]["parameters"].get(_ROLLING), Mapping)
+    return _is_rolling_step(node["step"].arguments)
+
+
+def _holds_working_rolling(node: Mapping[str, Any]) -> bool:
+    if "root" in node:
+        return False
+    return _working_rolling(node) or any(
+        _holds_working_rolling(child) for child in node["inputs"].values()
+    )
+
+
+def _unanchored_working(node: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The working node `node` with no `anchor_roots` on it or below it."""
+    if "root" in node:
+        return node
+    out = {key: value for key, value in node.items() if key != _ANCHOR_ROOTS}
+    out["inputs"] = {slot: _unanchored_working(child) for slot, child in node["inputs"].items()}
+    return out
+
+
+def _anchors_read(node: Mapping[str, Any], *, top: bool, rolled: bool) -> Mapping[str, Any]:
+    """The working tree `node` keeping the `anchor_roots` the anchor rule reads
+    (`dfo_analysis_engine.rolling.anchor_roots_of`): a top node's own, else along each
+    rolling path the nearest node's below the top. Every other `anchor_roots` is removed."""
+    if "root" in node:
+        return node
+    stated = node.get(_ANCHOR_ROOTS)
+    if stated and (top or rolled or _holds_working_rolling(node)):
+        return {
+            **node,
+            "inputs": {slot: _unanchored_working(child) for slot, child in node["inputs"].items()},
+        }
+    rolled = rolled or _working_rolling(node)
+    out = {key: value for key, value in node.items() if key != _ANCHOR_ROOTS}
+    out["inputs"] = {
+        slot: _anchors_read(child, top=False, rolled=rolled)
+        for slot, child in node["inputs"].items()
+    }
+    return out
+
+
+def _read_anchors_only(
+    working: dict[str, Any], roots: Sequence[PlannedRoot]
+) -> tuple[dict[str, Any], list[PlannedRoot]]:
+    """`working` keeping only the `anchor_roots` the anchor rule reads (`_anchors_read`), and
+    the planned roots it still reaches, renumbered in their planned order, so a root only a
+    dropped anchor named is never resolved and no run waits on its build."""
+    kept = dict(_anchors_read(working, top=True, rolled=False))
+    reached = sorted(set(_roots_under(kept)))
+    if len(reached) == len(roots):
+        return kept, list(roots)
+    renumbered = {old: new for new, old in enumerate(reached)}
+
+    def renumber(node: Mapping[str, Any]) -> dict[str, Any]:
+        if "root" in node:
+            return {**node, "root": renumbered[node["root"]]}
+        out = {**node, "inputs": {slot: renumber(child) for slot, child in node["inputs"].items()}}
+        if _ANCHOR_ROOTS in node:
+            out[_ANCHOR_ROOTS] = [renumber(anchor) for anchor in node[_ANCHOR_ROOTS]]
+        return out
+
+    return renumber(kept), [roots[index] for index in reached]
+
+
 def _states_population(parameters: Mapping[str, Any]) -> bool:
     """Whether `parameters`' rolling overlay states the `population` its latest period is
     counted over, which the runner otherwise fills from the tree (`_fill_populations`)."""
@@ -2783,6 +2852,7 @@ def prepare_analysis(
     """
     with phase("resolve_roots"):
         working, roots = plan_roots(request, source=source, bounds=bounds)
+        working, roots = _read_anchors_only(working, roots)
         resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
         working, resolved = merged_roots(working, resolved, roots)
     latest = request.latest is True
