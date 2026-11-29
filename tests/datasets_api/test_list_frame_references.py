@@ -9,25 +9,30 @@ import io
 import json
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pg8000.exceptions
 import pytest
 from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
+from assembler.ports import FrameRef, FrameUnavailable
 from datasets_api import maintenance
 from datasets_api.maintenance import (
     FrameReferenceDisposition,
-    RecipeBodyUnreadable,
     frame_disposition,
     main,
     run_list_frame_references,
 )
 from presentation_store import provider as presentation_provider
+from presentation_store.frame_store import LiveFrameStore
+from spec_registry.reader import LiveSpecReader
 from tests.artifact_store.conftest import FakeGCSClient
 from tests.presentation_store.conftest import FakePresentationStore
+from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
 
-from ._analysis_doubles import Stores
+from ._analysis_doubles import Stores, source
+from ._verdict_cases import CASES, IDS, VerdictCase, hold, routed
 from .test_normalise_recipes import _analysed, _roles_coverage, _store_recipe, _store_version
 
 _DATASET = "spec_aid_dataset"
@@ -113,8 +118,8 @@ _Change = Callable[[Stores, tuple[str, str]], None]
     ("changes", "aged", "expected"),
     [
         ([_unchanged], False, "served"),
-        # A derived refresh computes the recipe again and reads no stored frame of the pair.
-        ([_unchanged], True, "served"),
+        # The card load refuses a frame past working retention, and a replay computes it again.
+        ([_unchanged], True, "artifact_expired"),
         ([_revoked], False, "artifact_missing"),
         ([_drop_recipe], False, "recipe_missing"),
         ([_at_version_1], False, "recipe_unmigrated"),
@@ -125,6 +130,10 @@ _Change = Callable[[Stores, tuple[str, str]], None]
         ([_frozen, _at_version_1, _revoked], False, "artifact_missing"),
         ([_frozen, _at_version_1], False, "recipe_frozen"),
         ([_pivot, _at_version_1], False, "recipe_frozen"),
+        # A frozen recipe never restores a frame the load refuses.
+        ([_frozen], True, "artifact_missing"),
+        ([_at_version_1], True, "recipe_unmigrated"),
+        ([_drop_recipe], True, "recipe_missing"),
     ],
     ids=[
         "served",
@@ -138,6 +147,9 @@ _Change = Callable[[Stores, tuple[str, str]], None]
         "revoked-over-version-1-and-shared",
         "shared-over-version-1",
         "unread-option-over-version-1",
+        "frozen-and-aged-out",
+        "version-1-over-aged-out",
+        "no-recipe-over-aged-out",
     ],
 )
 def test_a_derived_pair_takes_the_first_disposition_that_applies(
@@ -154,27 +166,24 @@ def test_a_derived_pair_takes_the_first_disposition_that_applies(
     assert disposition == FrameReferenceDisposition(expected)
 
 
-@pytest.mark.parametrize(
-    ("roots", "error_type"),
-    [(None, "KeyError"), (["root"], "AttributeError"), (7, "TypeError")],
-    ids=["no-roots", "root-not-a-mapping", "roots-not-a-list"],
-)
-def test_a_version_2_body_that_is_no_recipe_names_its_pair_and_error(
-    roots: object, error_type: str
-):
+_DISPOSITION_OF_VERDICT = {
+    "replayable": "served",
+    "settleable": "recipe_unmigrated",
+    "frozen": "recipe_frozen",
+}
+
+
+@pytest.mark.parametrize("case", CASES, ids=IDS)
+def test_a_derived_pair_whose_frame_loads_is_listed_by_its_recipes_verdict(case: VerdictCase):
     stores = Stores()
-    pair = _derived(stores)
-    recipe = {key: value for key, value in _recipe(stores, pair).items() if key != "roots"}
-    _store_recipe(stores, *pair, recipe if roots is None else {**recipe, "roots": roots})
+    frame, body = routed(stores, source(stores))
+    hold(stores, frame, case.change(body))
 
-    with pytest.raises(RecipeBodyUnreadable) as unreadable:
-        frame_disposition(stores.store, spec_id=pair[0], content_version=pair[1], now=stores.now)
+    disposition = frame_disposition(
+        stores.store, spec_id=frame.spec_id, content_version=frame.content_version, now=stores.now
+    )
 
-    assert (
-        unreadable.value.spec_id,
-        unreadable.value.content_version,
-        unreadable.value.error_type,
-    ) == (*pair, error_type)
+    assert disposition == FrameReferenceDisposition(_DISPOSITION_OF_VERDICT[case.kind[0]])
 
 
 def test_the_declaration_order_is_the_documented_precedence():
@@ -183,6 +192,7 @@ def test_the_declaration_order_is_the_documented_precedence():
         "recipe_missing",
         "recipe_frozen",
         "recipe_unmigrated",
+        "artifact_expired",
         "served",
     ]
 
@@ -210,9 +220,9 @@ def _unlinked(stores: Stores, pair: tuple[str, str]) -> None:
     ("change", "aged", "expected"),
     [
         (None, False, "served"),
-        # A card's load refuses a frame past working retention as expired.
-        (None, True, "artifact_missing"),
-        ("unlinked", False, "artifact_missing"),
+        # A card's load refuses a frame past working retention, and a refresh renders it again.
+        (None, True, "artifact_expired"),
+        ("unlinked", False, "artifact_expired"),
         ("revoked", False, "artifact_missing"),
         ("base-revoked", False, "artifact_missing"),
     ],
@@ -246,6 +256,82 @@ def test_a_pair_no_version_row_holds_is_missing():
         )
         is FrameReferenceDisposition.ARTIFACT_MISSING
     )
+
+
+def _load_refused(stores: Stores, pair: tuple[str, str], *, now: datetime) -> bool:
+    """Whether Presentation's card load, wired as in production, refuses the pair at `now`."""
+    frames = LiveFrameStore(
+        snapshots=stores.snapshot_reader,
+        artifacts=stores.artifact_store,
+        graph=None,
+        reference_writer=_NoOpReferenceWriter(),
+        allowances=None,
+        spec_reader=LiveSpecReader(store=stores.store),
+        recipe_reader=stores.recipe_store,
+        now=lambda: now,
+    )
+    try:
+        frames.load(frame_ref=FrameRef(spec_id=pair[0], content_version=pair[1]))
+    except FrameUnavailable:
+        return True
+    return False
+
+
+_VERDICTS = {case.id: case for case in CASES}
+
+
+@pytest.mark.parametrize("aged", [False, True], ids=["fresh", "aged-out"])
+@pytest.mark.parametrize(
+    ("kind", "version", "verdict"),
+    [
+        *(("derived", version, case.id) for version in ("held", "revoked") for case in CASES),
+        ("derived", "absent", None),
+        *(("dataset", version, None) for version in ("held", "revoked", "base-revoked", "absent")),
+    ],
+    ids=lambda value: value if isinstance(value, str) else "-",
+)
+def test_the_card_load_refuses_exactly_the_pairs_listed_as_missing_or_expired(
+    monkeypatch: pytest.MonkeyPatch, kind: str, version: str, verdict: str | None, aged: bool
+):
+    """A reference is listed `artifact_missing` or `artifact_expired` exactly when the card
+    load refuses its pair, for both kinds, every version state, frame age and recipe verdict.
+    A `Settleable` recipe is listed `recipe_unmigrated` whatever its frame's age, since the
+    sweep settles it before a refresh can restore the frame."""
+    if kind == "dataset":
+        # The double records a dataset version with no definition or citation, which the
+        # load's manifest read refuses, so a load the stored frame passes ends there.
+        monkeypatch.setattr(
+            LiveFrameStore,
+            "_cached_or_resolved",
+            lambda *_, rendering=None, **__: SimpleNamespace(rendering=rendering),
+        )
+    stores = Stores()
+    frame, body = routed(stores, source(stores))
+    derived = (frame.spec_id, frame.content_version)
+    if verdict is not None:
+        hold(stores, frame, _VERDICTS[verdict].change(body))
+    pair = derived
+    if kind == "dataset":
+        pair = _hold_collapse(stores, _hold_dataset(stores, derived))
+    if version == "absent":
+        pair = _ABSENT if kind == "derived" else (_DATASET, "cv_absent")
+    elif version == "revoked":
+        _revoked(stores, pair)
+    elif version == "base-revoked":
+        _revoked(stores, (_DATASET, _DATASET_V))
+    now = stores.now + _AGED if aged else stores.now
+
+    disposition = frame_disposition(stores.store, spec_id=pair[0], content_version=pair[1], now=now)
+
+    refused = _load_refused(stores, pair, now=now)
+    if verdict is not None and _VERDICTS[verdict].kind[0] == "settleable" and version == "held":
+        assert disposition is FrameReferenceDisposition.RECIPE_UNMIGRATED
+        assert refused is aged
+        return
+    assert refused is (
+        disposition
+        in {FrameReferenceDisposition.ARTIFACT_MISSING, FrameReferenceDisposition.ARTIFACT_EXPIRED}
+    ), disposition
 
 
 def _revision(revision: int, pair: tuple[str, str] | None) -> dict[str, Any]:
@@ -382,6 +468,7 @@ def test_each_card_head_and_live_share_slot_is_listed_once_with_its_disposition(
             "recipe_missing": 0,
             "recipe_unmigrated": 0,
             "recipe_frozen": 0,
+            "artifact_expired": 0,
             "served": 4,
         },
         "references": 5,
@@ -673,37 +760,64 @@ def test_a_store_failure_writes_no_gs_object(monkeypatch: pytest.MonkeyPatch):
     assert gcs.bucket("working-bucket").upload_log == []
 
 
-@pytest.mark.parametrize("uri", ["gs://", "gs://working-bucket", "gs://working-bucket/dir/"])
-def test_a_gs_uri_naming_no_object_is_refused_as_a_setting_error(uri: str):
-    with pytest.raises(SystemExit) as refused:
-        main(["list-frame-references", "--out", uri])
-
-    assert refused.value.code == 2
-
-
-def test_an_unreadable_recipe_body_exits_2_naming_its_pair(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-):
-    stores, presentation, pairs = _rig(current=True)
-    recipe = _recipe(stores, pairs["served"])
-    _store_recipe(stores, *pairs["served"], {**recipe, "roots": ["root"]})
-    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
-    _wired(monkeypatch, stores, presentation)
-
-    assert main(["list-frame-references"]) == 2
-
+def _failure(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    """The one `datasets_maintenance_failed` line a run wrote to stderr, having written nothing
+    to stdout."""
     captured = capsys.readouterr()
     assert captured.out == ""
-    failure = json.loads(captured.err)
-    assert {
-        key: failure[key] for key in ("event", "task", "spec_id", "content_version", "error_type")
-    } == {
-        "event": "datasets_maintenance_failed",
-        "task": "list-frame-references",
-        "spec_id": pairs["served"][0],
-        "content_version": pairs["served"][1],
-        "error_type": "AttributeError",
-    }
+    *_, failure = [json.loads(line) for line in captured.err.splitlines()]
+    assert (failure["event"], failure["task"]) == (
+        "datasets_maintenance_failed",
+        "list-frame-references",
+    )
+    return failure
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--out", "gs://"],
+        ["--out", "gs://working-bucket"],
+        ["--out", "gs://working-bucket/dir/"],
+        ["--accept", "served_later"],
+    ],
+    ids=["no-bucket", "no-object", "a-directory", "unknown-disposition"],
+)
+def test_a_bad_flag_exits_2_with_the_failure_line(
+    capsys: pytest.CaptureFixture[str], flags: list[str]
+):
+    assert main(["list-frame-references", *flags]) == 2
+
+    assert _failure(capsys)["error_type"] == "ValueError"
+
+
+def test_a_local_out_never_overwrites_a_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, capsys: pytest.CaptureFixture[str]
+):
+    stores, presentation, pairs = _rig(current=True)
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _wired(monkeypatch, stores, presentation)
+    out = tmp_path / "references.jsonl"
+    out.write_text("earlier")
+
+    assert main(["list-frame-references", "--out", str(out)]) == 2
+
+    assert out.read_text() == "earlier"
+    assert _failure(capsys)["error_type"] == "FileExistsError"
+
+
+def test_a_recipe_body_that_is_no_recipe_is_listed_frozen_and_the_run_goes_on():
+    stores, presentation, pairs = _rig()
+    malformed = pairs["served"]
+    _store_recipe(stores, *malformed, {**_recipe(stores, malformed), "roots": ["root"]})
+    revisions = presentation.state.component_revisions
+    revisions["cmp_a"] = [_revision(1, malformed)]
+    revisions["cmp_b"] = [_revision(1, pairs["dataset"])]
+
+    code, lines, closing = _references(stores, presentation)
+
+    assert [line["disposition"] for line in lines] == ["recipe_frozen", "served"]
+    assert (code, closing["references"]) == (1, 2)
 
 
 def test_a_missing_database_setting_exits_2(
@@ -742,10 +856,3 @@ def test_a_store_failure_exits_2_and_writes_no_lines(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert json.loads(captured.err)["event"] == "datasets_maintenance_failed"
-
-
-def test_an_unknown_disposition_is_refused_as_a_setting_error():
-    with pytest.raises(SystemExit) as refused:
-        main(["list-frame-references", "--accept", "served_later"])
-
-    assert refused.value.code == 2

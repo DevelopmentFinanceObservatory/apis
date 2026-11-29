@@ -288,6 +288,7 @@ __all__ = [
     "PRESENTATION_PRINCIPAL_PREFIX",
     "DescriptionReader",
     "LiveFrameStore",
+    "drawable_frame",
     "frame_reads_bounded_by",
     "input_versions",
 ]
@@ -427,6 +428,38 @@ def frame_reads_bounded_by(*, timeout_seconds: float) -> Iterator[None]:
         yield
     finally:
         _door_deadline.reset(token)
+
+
+def drawable_frame(stored: ServableVersion, *, now: datetime.datetime) -> StoredArtifactLocation:
+    """The servable stored frame of the version `stored` at `now`
+    (`datasets_api.render.servable_frame_location`), the one `LiveFrameStore.load` reads, for
+    a dataset and an `ops_` version alike. The version is read already, so its revocation is
+    settled.
+
+    Raises:
+        FrameUnavailable: `expired` when no location of the version is servable, as for a
+            version whose working links aged out, and `missing_rendering` when no servable
+            location holds a canonical frame or a frame1 document.
+    """
+    version = stored.version
+    if not stored.servable:
+        raise FrameUnavailable(
+            reason="expired",
+            detail=(
+                f"no servable artifact location for spec_id {version.subject_id!r} "
+                f"content_version {version.content_version!r}"
+            ),
+        )
+    canonical = servable_frame_location(stored.servable, now=now)
+    if canonical is None:
+        raise FrameUnavailable(
+            reason="missing_rendering",
+            detail=(
+                f"no servable stored frame for spec_id {version.subject_id!r} "
+                f"content_version {version.content_version!r}"
+            ),
+        )
+    return canonical
 
 
 def _revoked(*, spec_id: str, content_version: str, reason: str | None) -> FrameUnavailable:
@@ -1753,8 +1786,7 @@ class LiveFrameStore:
         `spec_` row is `unknown`. A missing `ops_` row is `ops_unsupported` until published.
         Revocation of the requested or base version yields `revoked`, under the ref's id and,
         for a ref naming a posted id, its served id too (`_revoked_under`, read here unless the
-        caller passes `revoked_under`). An unservable artifact yields `expired`. A version with
-        neither a canonical frame nor a frame1 document yields `missing_rendering`.
+        caller passes `revoked_under`). The stored frame is the version's `drawable_frame`.
         """
         now = self._now()
         try:
@@ -1793,25 +1825,7 @@ class LiveFrameStore:
                 reason=exc.reason,
             ) from None
 
-        if not stored.servable:
-            raise FrameUnavailable(
-                reason="expired",
-                detail=(
-                    f"no servable artifact location for spec_id {frame_ref.spec_id!r} "
-                    f"content_version {frame_ref.content_version!r}"
-                ),
-            )
-
-        canonical = servable_frame_location(stored.servable, now=now)
-        if canonical is None:
-            raise FrameUnavailable(
-                reason="missing_rendering",
-                detail=(
-                    f"no servable stored frame for spec_id {frame_ref.spec_id!r} "
-                    f"content_version {frame_ref.content_version!r}"
-                ),
-            )
-        return stored, canonical
+        return stored, drawable_frame(stored, now=now)
 
     def _fetch_bytes(self, canonical: StoredArtifactLocation) -> bytes:
         try:
