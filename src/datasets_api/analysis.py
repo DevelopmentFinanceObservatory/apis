@@ -62,10 +62,13 @@ the versions `latest` gives, and takes the period over them by the anchor route'
 (`dfo_analysis_engine.anchor.latest_period`), so a rolling literal the anchor route gave is the
 period the run checks it against. They are the top node's `anchor_roots` in the recipe's tree,
 so the recipe's normal form names them, its `roots` hold them after the tree's own, and a replay
-of the stored recipe takes its period over them again. A rolling tree whose request and roots
-name no `anchor_roots` is given the roots its rolling periods are taken over
-(`recipe_store.derived_anchor_roots`), the roots the engine takes the period over in their absence, so it is
-stored under the recipe of a request naming those roots.
+of the stored recipe takes its period over them again. A recipe names its anchor roots on its
+top node alone, placed by one rule (`recipe_store.canonical_tree`,
+`dfo_analysis_engine.rolling.anchor_roots_of`): a request's `anchor_roots` stand; otherwise each
+rolling path takes the anchor roots of the nearest expanded derived root whose recipe named
+them, else its own rolling roots, the roots the engine takes the period over in their absence,
+so a request naming no `anchor_roots` is stored under the recipe of a request naming those
+roots. Anchor roots below the top are removed.
 
 A derived root is expanded into its stored recipe, so the runner computes the whole chain from
 its root datasets. An expanded node keeps its stored op-spec, rolling overlay and literal
@@ -199,7 +202,8 @@ from datasets_api.publish_models import (
 from datasets_api.recipe_store import (
     AnswerRecord,
     RecipeStore,
-    derived_anchor_roots,
+    canonical_recipe,
+    canonical_tree,
     recipe_hashes,
 )
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
@@ -1870,16 +1874,24 @@ def resolved_periods(tree: Mapping[str, Any], *, rule: str | None) -> tuple[dict
 # --- Recipe and persistence ----------------------------------------------------------------------
 
 
-def _recipe_hashes(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> dict[str, str]:
-    """The `normal_form_hash` and `replay_key` of the recipe of `evaluation` over `roots`
-    (`recipe_store.recipe_hashes`)."""
-    normal_hash, key = recipe_hashes(
+def _recipe_body(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> Mapping[str, Any]:
+    """The `tree`, `roots` and `execution_identity` of the recipe of `evaluation` over
+    `roots`, in the canonical form every stored recipe takes (`recipe_store.canonical_recipe`):
+    the evaluated tree already is, its anchors placed (`_evaluated_tree`) and its roots
+    numbered (`_renumbered`) by the same rule."""
+    return canonical_recipe(
         {
             "tree": evaluation.tree,
-            "roots": [root.record for root in roots],
+            "roots": [dict(root.record) for root in roots],
             "execution_identity": evaluation.execution_identity.canonical_string(),
         }
     )
+
+
+def _recipe_hashes(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> dict[str, str]:
+    """The `normal_form_hash` and `replay_key` of the recipe of `evaluation` over `roots`
+    (`recipe_store.recipe_hashes`)."""
+    normal_hash, key = recipe_hashes(_recipe_body(evaluation, roots))
     return {"normal_form_hash": normal_hash, "replay_key": key}
 
 
@@ -1945,14 +1957,15 @@ def _recipe(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> Recipe:
     Raises:
         AnalysisTooLarge: The recipe passes `MAX_RECIPE_BYTES` with no series listed.
     """
-    hashes = _recipe_hashes(evaluation, roots)
+    body = _recipe_body(evaluation, roots)
+    normal_hash, key = recipe_hashes(body)
     fields: dict[str, Any] = {
         "schema_version": RECIPE_SCHEMA_VERSION,
-        "normal_form_hash": hashes["normal_form_hash"],
-        "replay_key": hashes["replay_key"],
-        "execution_identity": evaluation.execution_identity.canonical_string(),
-        "tree": evaluation.tree,
-        "roots": [dict(root.record) for root in roots],
+        "normal_form_hash": normal_hash,
+        "replay_key": key,
+        "execution_identity": body["execution_identity"],
+        "tree": body["tree"],
+        "roots": list(body["roots"]),
         "anchor": None
         if evaluation.resolved_periods is None
         else RecipeAnchor.model_validate(evaluation.resolved_periods.as_json()),
@@ -2551,9 +2564,13 @@ def _evaluated_tree(
 ) -> Computed:
     """`_evaluated_frames` outside its phase."""
     engine = _Engine(frames=frames, resolved=resolved, codes=codes)
-    tree, order = _renumbered(engine.tree(working), len(resolved))
-    if (anchors := derived_anchor_roots(tree)) is not None:
-        tree[_ANCHOR_ROOTS] = anchors
+    # One rule places a recipe's anchor roots, on its top node (`recipe_store.canonical_tree`),
+    # before the roots are numbered, so a root only a dropped inner anchor read is not kept.
+    translated = engine.tree(working)
+    tree, order = _renumbered(dict(canonical_tree(translated)), len(resolved))
+    if _ANCHOR_ROOTS in tree and _ANCHOR_ROOTS not in translated:
+        # Derived anchor roots are listed in root order, which numbering has just set.
+        tree[_ANCHOR_ROOTS] = sorted(tree[_ANCHOR_ROOTS], key=lambda node: node["root"])
     ordered = [resolved[index] for index in order]
     frames = [frames[index] for index in order]
     _fill_populations(tree, [root.record for root in ordered], frames)

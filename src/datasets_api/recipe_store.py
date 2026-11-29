@@ -7,9 +7,9 @@ compares on a republish. A frame published without a recipe gains one from a lat
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
 and `replay_key` match the stored ones, and changes nothing: the stored body stands, because
 two writers of one frame can differ in display text the hashes leave out. A write whose
-hashes a self-consistent stored body gives once the `anchor_roots` the runner now derives for
-a rolling tree naming none are added (`names_same_recipe`) succeeds the same way: a recipe stored before the
-runner derived them names the same frame, and `maintenance normalise-recipes` rewrites the row
+hashes a self-consistent stored body gives with its anchor roots in canonical form
+(`canonical_recipe`, `names_same_recipe`) succeeds the same way: a recipe stored before the
+runner placed them so names the same frame, and `maintenance normalise-recipes` rewrites the row
 and the card revisions drawing it together. Any other different `normal_form_hash` or
 `replay_key` raises `RecipeDiverges`. A pair with no version row raises
 `RecipeFrameNotStored`, so a recipe and a replay key only ever name a frame this store holds.
@@ -43,14 +43,13 @@ from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
 from dfo_analysis_engine.recipe import (
-    derived_nodes,
     normal_form,
     normal_form_hash,
     replay_key,
     root_identity,
 )
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.rolling import rolling_roots
+from dfo_analysis_engine.rolling import anchor_roots_of
 from dfo_platform import ProblemSpec
 from dfo_platform.problem import Refusal
 from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
@@ -165,13 +164,14 @@ class RecipeReader(Protocol):
 class RecipeStore(RecipeReader, Protocol):
     def write_recipe(self, record: RecipeRecord) -> bool:
         """Store the pair's recipe once and index its replay key. Return `True` only when this
-        call creates the row. A stored recipe that lacks only the anchor roots `record`'s
-        derives, and then hashes as `record` does (`names_same_recipe`), stands as stored, as an identical one does.
+        call creates the row. A stored recipe that hashes as `record` does once in canonical
+        form (`canonical_recipe`, `names_same_recipe`) stands as stored, as an identical one
+        does.
 
         Raises:
             RecipeFrameNotStored: The pair has no version row.
             RecipeDiverges: The pair holds a recipe with another `normal_form_hash` or
-                `replay_key` that differs by more than its derived anchor roots.
+                `replay_key` that differs by more than its canonical form.
             ReplayKeyHeld: Another pair holds `record.replay_key`.
         """
         ...
@@ -196,50 +196,99 @@ class RecipeStore(RecipeReader, Protocol):
 
 
 _ANCHOR_ROOTS = "anchor_roots"
+_PRIMARY_SLOT = "frame_ref"
 _ROLLING = "rolling"
 # The members of a stored recipe body its two hashes fill.
 _HASH_MEMBERS = ("normal_form_hash", "replay_key")
 
 
-def derived_anchor_roots(tree: Mapping[str, Any]) -> list[dict[str, Any]] | None:
-    """The `anchor_roots` the top node of the op-spec `tree` takes when it has a rolling
-    op-spec and no node names them: each root node its rolling periods are taken over
-    (`dfo_analysis_engine.rolling.rolling_roots`), as `{"root": i}` in root order. `None` for a
-    tree naming anchor roots or holding no rolling op-spec.
+def canonical_tree(tree: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The recipe tree `tree` with its anchor roots on its top node alone: the roots its
+    latest period is taken over (`dfo_analysis_engine.rolling.anchor_roots_of`), named there
+    when there are any, and every `anchor_roots` below the top removed. `tree` itself when it
+    is already so.
 
-    The engine takes the latest period over these roots when a tree names none, so a request
-    naming no `anchor_roots` computes the frame a request naming them computes, and the runner
-    stores both under one recipe (`analysis`). `maintenance normalise-recipes` gives a recipe
-    stored without them the same roots (`stored_anchor_roots`).
-
-    Raises:
-        AnalysisRefused: As `rolling_roots` refuses, `op_spec_invalid` for a predicate that is
-            no object.
-    """
-    nodes = list(derived_nodes(tree))
-    if any(_ANCHOR_ROOTS in node for node in nodes) or not any(
-        isinstance(node["op_spec"]["parameters"].get(_ROLLING), Mapping) for node in nodes
-    ):
-        return None
-    return [{"root": node["root"]} for node in rolling_roots(tree)]
-
-
-def stored_anchor_roots(
-    tree: Mapping[str, Any], roots: Sequence[Mapping[str, Any]]
-) -> list[dict[str, Any]] | None:
-    """`derived_anchor_roots` of the stored recipe tree `tree` over its `roots` as the runner
-    stores them: each `{"frame", "root"}` with the frame of its root's record.
+    The runner calls it before it evaluates and hashes a tree, `maintenance normalise-recipes`
+    rewrites every stored tree to it, and the write path compares a stored body under it
+    (`names_same_recipe`), so the three place a recipe's anchors by one rule.
 
     Raises:
-        AnalysisRefused: As `derived_anchor_roots`.
+        AnalysisRefused: As `anchor_roots_of` refuses, `op_spec_invalid` for a predicate that
+            is no object.
     """
-    anchors = derived_anchor_roots(tree)
-    if anchors is None:
-        return None
-    return [
-        {**({"frame": frame} if (frame := roots[node["root"]].get("frame")) else {}), **node}
-        for node in anchors
-    ]
+    if "root" in tree:
+        return tree
+    anchors = anchor_roots_of(tree)
+    canonical = _unanchored(tree)
+    if anchors:
+        canonical[_ANCHOR_ROOTS] = [dict(node) for node in anchors]
+    return tree if canonical == tree else canonical
+
+
+def _unanchored(node: Mapping[str, Any]) -> dict[str, Any]:
+    """The derived node `node` with no `anchor_roots` on it or any node below it."""
+    unanchored = {key: value for key, value in node.items() if key != _ANCHOR_ROOTS}
+    unanchored["inputs"] = {
+        slot: child if "root" in child else _unanchored(child)
+        for slot, child in node["inputs"].items()
+    }
+    return unanchored
+
+
+def canonical_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The recipe `body` in the canonical form the analysis route stores, `body` itself when it
+    already is: its tree's anchor roots on the top node alone (`canonical_tree`), its roots
+    numbered in the order a depth-first walk first reaches them, slots in
+    `recipe.input_slots` order and then the top node's anchor roots, `roots` in that order
+    with any no node reaches left out, and each anchor root naming its root's frame. Anchor
+    roots the top node did not name are listed in root order.
+
+    The route numbers its roots by the same walk before it evaluates (`analysis._renumbered`),
+    so a row the task hoists and the route's own write of its request store one recipe.
+
+    Raises:
+        AnalysisRefused: As `canonical_tree`.
+    """
+    tree = cast("Mapping[str, Any]", body["tree"])
+    roots = cast("Sequence[Mapping[str, Any]]", body["roots"])
+    canonical = canonical_tree(tree)
+    if "root" in canonical:
+        return body
+    order: list[int] = []
+    numbered = _numbered(canonical, order)
+    if _ANCHOR_ROOTS in numbered:
+        anchors = numbered[_ANCHOR_ROOTS]
+        if _ANCHOR_ROOTS not in tree:
+            anchors = sorted(anchors, key=lambda node: node["root"])
+        numbered[_ANCHOR_ROOTS] = [
+            {
+                **({"frame": frame} if (frame := roots[order[node["root"]]].get("frame")) else {}),
+                **node,
+            }
+            for node in anchors
+        ]
+    ordered = [roots[index] for index in order]
+    if numbered == tree and ordered == list(roots):
+        return body
+    return {**body, "tree": numbered, "roots": ordered}
+
+
+def _numbered(node: Mapping[str, Any], order: list[int]) -> dict[str, Any]:
+    """`node` with each root numbered by where a depth-first walk first reaches it, appending
+    each old index to `order` as it is reached."""
+    if "root" in node:
+        if node["root"] not in order:
+            order.append(node["root"])
+        return {**node, "root": order.index(node["root"])}
+    inputs = cast("Mapping[str, Mapping[str, Any]]", node["inputs"])
+    slots = [_PRIMARY_SLOT, *sorted(slot for slot in inputs if slot != _PRIMARY_SLOT)]
+    numbered = {
+        **node,
+        "inputs": {slot: _numbered(inputs[slot], order) for slot in slots if slot in inputs},
+    }
+    if _ANCHOR_ROOTS in node:
+        numbered[_ANCHOR_ROOTS] = [_numbered(root, order) for root in node[_ANCHOR_ROOTS]]
+    return numbered
 
 
 def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
@@ -260,26 +309,12 @@ def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
     return normal_hash, key
 
 
-def _with_derived_anchors(body: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`body` with its rolling tree's derived `anchor_roots` (`stored_anchor_roots`) on its top
-    node when no node names them, as the runner now stores such a tree; `body` itself
-    otherwise, or when the engine refuses to give them."""
-    tree = cast("Mapping[str, Any]", body["tree"])
-    try:
-        anchors = stored_anchor_roots(tree, cast("Sequence[Mapping[str, Any]]", body["roots"]))
-    except AnalysisRefused:
-        return body
-    if anchors is None:
-        return body
-    return {**body, "tree": {**tree, _ANCHOR_ROOTS: anchors}}
-
-
 def names_same_recipe(
     stored: Mapping[str, Any], *, stored_hashes: tuple[str, str], record: RecipeRecord
 ) -> bool:
     """Whether the stored recipe body `stored`, whose row holds `stored_hashes`, is `record`'s
     recipe as the runner now writes it: the body reproduces the row's own hashes, and with the
-    anchor roots the runner now derives (`_with_derived_anchors`) hashes to `record`'s
+    anchors in canonical form (`canonical_recipe`) hashes to `record`'s
     `normal_form_hash` and `replay_key` (`recipe_hashes`). That is the equivalence a repeat
     write already rests on, so display members, `left_out` and root record members the hashes
     leave out do not count, and a row whose hashes its own body does not give stays divergent. A rolling recipe
@@ -288,9 +323,9 @@ def names_same_recipe(
     try:
         if recipe_hashes(stored) != stored_hashes:
             return False
-        canonical = _with_derived_anchors(stored)
+        canonical = canonical_recipe(stored)
         return recipe_hashes(canonical) == (record.normal_form_hash, record.replay_key)
-    except (KeyError, TypeError, AttributeError, ValueError):
+    except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
         # A stored body that is no recipe tree the engine reads names no recipe the write
         # could match, and its write diverges as a differing hash does.
         return False
