@@ -5,14 +5,18 @@ from __future__ import annotations
 import logging
 import random
 import unicodedata
+from collections.abc import Mapping
+from itertools import pairwise
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 
 from dc_sdmx import SdmxObservation
 from dfo_platform.timings import PhaseTimings, collecting
 from materialise.facet_collapse import (
     CollapseCell,
+    FacetRank,
     FacetRankStats,
     collapse_duplicate_identity_facets_table,
     facet_rank,
@@ -425,3 +429,137 @@ def test_keep_mask_refuses_ranks_that_lack_a_facet_of_its_cells():
 
     with pytest.raises(ValueError, match="no rank given"):
         keep_mask(cells, rank_within_series=False, ranks=ranks)
+
+
+# ---------------------------------------------------------------------------
+# Seeded oracle: the table path keeps the rows `keep_mask` keeps over the same
+# table's cells, the per-cell implementation the table path replaced, with its
+# rank fallback, under every ranking mode, at sizes up to 200k rows.
+# ---------------------------------------------------------------------------
+
+_ORACLE_ROLES = ("donor", "recipient")
+_FACET_ID = "facetId"
+_ORACLE_FACET_POOL: tuple[str | None, ...] = (None, "1", "01", "2", "42", "x", "9" * 40)
+_ORACLE_PLACES: tuple[str | None, ...] = (
+    None,
+    "country/KEN",
+    "country/TGO",
+    _CAFE_NFC,
+    _CAFE_NFD,
+)
+_ORACLE_PERIODS: tuple[str | None, ...] = (
+    None,
+    "2015",
+    "2016",
+    "2016-06",
+    "bad",
+    _CAFE_NFC,
+    _CAFE_NFD,
+)
+
+
+def _oracle_cells(table: pa.Table) -> list[CollapseCell]:
+    """One `CollapseCell` per row of `table`, from its Python values, roles in sorted order."""
+    columns = {name: table[name].to_pylist() for name in table.column_names}
+    return [
+        CollapseCell(
+            variable=str(columns["variableMeasured"][index]),
+            role_values=tuple(columns[role][index] for role in sorted(_ORACLE_ROLES)),
+            time_period=columns["TIME_PERIOD"][index],
+            unit=columns["unit"][index],
+            measurement_method=columns["measurementMethod"][index],
+            provenance=columns["provenance"][index],
+            observation_period=columns["observationPeriod"][index],
+            facet_id=columns[_FACET_ID][index],
+        )
+        for index in range(table.num_rows)
+    ]
+
+
+def _oracle_table(rng: random.Random, *, rows: int, chunks: int) -> pa.Table:
+    """A table of `rows` rows over a few facets, drawn from small pools so grain keys repeat,
+    with nulls in every grain column but `variableMeasured`, NFC and NFD spellings of one
+    string, and `OBS_VALUE` holding each row's index. It holds `chunks` record batches."""
+    facets = rng.sample(_ORACLE_FACET_POOL, k=rng.randint(2, 5))
+    places = rng.sample(_ORACLE_PLACES, k=rng.randint(2, len(_ORACLE_PLACES)))
+    columns: dict[str, list[str | None]] = {
+        "variableMeasured": [rng.choice(_VARIABLE_SPELLINGS) for _ in range(rows)],
+        **{role: [rng.choice(places) for _ in range(rows)] for role in _ORACLE_ROLES},
+        "TIME_PERIOD": [rng.choice(_ORACLE_PERIODS) for _ in range(rows)],
+        "unit": [rng.choice(_UNITS) for _ in range(rows)],
+        "measurementMethod": [rng.choice(_METHODS) for _ in range(rows)],
+        "provenance": [rng.choice(_PROVENANCES) for _ in range(rows)],
+        "observationPeriod": [rng.choice((None, None, "P1Y")) for _ in range(rows)],
+        _FACET_ID: [rng.choice(facets) for _ in range(rows)],
+        "OBS_VALUE": [str(index) for index in range(rows)],
+    }
+    table = pa.Table.from_pydict(columns, schema=pa.schema([(n, pa.string()) for n in columns]))
+    bounds = sorted({0, rows, *(rng.randint(0, rows) for _ in range(chunks - 1))})
+    return pa.concat_tables(table.slice(lo, hi - lo) for lo, hi in pairwise(bounds))
+
+
+def _oracle_ranks(rng: random.Random, table: pa.Table) -> dict[str | None, FacetRank]:
+    """Window-scale ranks for the table's facets, with ties broken by id as `facet_rank`
+    does, and sometimes one facet left out to force the fallback to ranks over rows."""
+    facet_ids = set(table[_FACET_ID].to_pylist())
+    if rng.random() < 0.3:
+        facet_ids.discard(rng.choice(sorted(facet_ids, key=str)))
+    return {
+        facet_id: facet_rank(
+            FacetRankStats(
+                facet_id=facet_id,
+                has_period=rng.random() < 0.5,
+                rows=rng.choice((10, 10, 20)),
+                span_years=rng.choice((3, 3, 9)),
+            )
+        )
+        for facet_id in facet_ids
+    }
+
+
+def _assert_table_matches_cell_oracle(
+    table: pa.Table,
+    *,
+    rank_within_series: bool,
+    ranks: Mapping[str | None, FacetRank] | None,
+) -> None:
+    cells = _oracle_cells(table)
+    oracle_ranks = (
+        ranks if ranks is not None and {cell.facet_id for cell in cells} <= ranks.keys() else None
+    )
+    expected = keep_mask(cells, rank_within_series=rank_within_series, ranks=oracle_ranks)
+
+    kept = collapse_duplicate_identity_facets_table(
+        table,
+        declared_roles=_ORACLE_ROLES[::-1],
+        rank_within_series=rank_within_series,
+        ranks=ranks,
+    )
+
+    assert kept["OBS_VALUE"].to_pylist() == [
+        str(index) for index, keep in enumerate(expected) if keep
+    ]
+    assert kept.equals(table.filter(pa.array(expected, pa.bool_())))
+
+
+@pytest.mark.parametrize("mode", ["by_rows", "within_series", "given_ranks"])
+def test_seeded_tables_keep_the_rows_the_cell_oracle_keeps(mode):
+    rng = random.Random(f"facet-collapse-oracle-{mode}")
+    for _ in range(150):
+        table = _oracle_table(rng, rows=rng.randint(2, 300), chunks=rng.randint(1, 4))
+        if pc.count_distinct(table[_FACET_ID], mode="all").as_py() <= 1:
+            continue
+        _assert_table_matches_cell_oracle(
+            table,
+            rank_within_series=mode == "within_series",
+            ranks=_oracle_ranks(rng, table) if mode == "given_ranks" else None,
+        )
+
+
+def test_a_200k_row_table_keeps_the_rows_the_cell_oracle_keeps():
+    """The size a mint's member table reaches, across several record batches. About 3 s,
+    nearly all of it building the table and running the per-cell oracle."""
+    rng = random.Random(20261128)
+    table = _oracle_table(rng, rows=200_000, chunks=5)
+
+    _assert_table_matches_cell_oracle(table, rank_within_series=True, ranks=None)
