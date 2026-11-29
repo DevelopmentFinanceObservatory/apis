@@ -275,7 +275,7 @@ class _Words:
         if isinstance(step_input, str):
             return self.names.get(step_input)
         label = version_label(step_input, self.vocabulary)
-        return _mid_sentence(label) if label is not None else None
+        return mid_sentence(label) if label is not None else None
 
     def variable(self, role: str) -> str | None:
         """The variable the step's input in `role` carries: the version it traces back to
@@ -440,7 +440,7 @@ def _held[T](value: T | MISSING) -> T | None:
     return None if value is MISSING else value
 
 
-def _mid_sentence(label: str) -> str:
+def mid_sentence(label: str) -> str:
     """`label` as it reads inside a sentence: its first word lowered when it is plain Title
     Case ("Gross ODA disbursements" reads "gross ODA disbursements"). An acronym or a
     mixed-case word stays."""
@@ -949,7 +949,7 @@ def _current_unit_label(side: SimpleUnit | VariableSide, vocabulary: Vocabulary)
     return CURRENCY_NOUNS.get(currency) if currency is not None else None
 
 
-def _unit_label(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str | None:
+def unit_label(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str | None:
     """A unit side's words: today's, else the label stored with the step."""
     return _current_unit_label(side, vocabulary) or _held(side.label)
 
@@ -958,18 +958,26 @@ def _unit_words(unit: Unit | None, vocabulary: Vocabulary) -> str | None:
     """A unit as a sentence names it: "US dollars in constant 2023 prices", or "Nigerian naira
     in constant 2024 donor prices" for a conversion that names whose prices deflated it."""
     if isinstance(unit, ComposedUnit):
-        numerator = _unit_label(unit.numerator, vocabulary)
-        denominator = _unit_label(unit.denominator, vocabulary)
+        numerator = unit_label(unit.numerator, vocabulary)
+        denominator = unit_label(unit.denominator, vocabulary)
         return f"{numerator} per {denominator}" if numerator and denominator else None
-    if unit is None or (label := _unit_label(unit, vocabulary)) is None:
+    if unit is None or (label := unit_label(unit, vocabulary)) is None:
         return None
+    basis = price_basis_words(unit)
+    return label if basis is None else f"{label} in {basis}"
+
+
+def price_basis_words(unit: SimpleUnit) -> str | None:
+    """The price basis a unit states: "constant 2023 prices", "constant 2024 donor prices"
+    for a conversion that names whose prices deflated it, "current prices". `None` when the
+    unit states none."""
     prices = _held(unit.prices)
     if prices is None:
-        return label
+        return None
     year = _held(unit.base_year)
     deflated_by = _held(unit.deflation_basis)
     basis = " ".join(str(word) for word in (prices, year, deflated_by) if word is not None)
-    return f"{label} in {basis} prices"
+    return f"{basis} prices"
 
 
 def _set_label(served: _Json, label: str | None, *, current: bool) -> bool:

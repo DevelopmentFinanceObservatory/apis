@@ -22,7 +22,19 @@ Each drawn series carries:
 - its estimated and provisional counts over those valued points, from each point's
   `measurementMethod` and `provenance` cells under the rule a version's record counts by
   (`materialise.statistics.count_statuses`), so a point whose status is unknown makes both
-  counts `null`.
+  counts `null`;
+- its latest reported value: the last valued point the card draws that is no projection
+  (`materialise.method_status.is_projection`), with whether a partial period the version
+  recorded for the row reaches it (`assembler.mint.provenance.drawn_partial_entries`). The
+  points the card draws are the periods its builder drew for the series
+  (`assembler.mint.dispatch.MintedComponent.drawn_periods`), the same the card shows and its
+  export holds, such as an entity-mode bar chart's one shared period. For a stat card they
+  narrow to its headline period (`with_card_description`), so its lead states the headline
+  figure or none. A series the card draws no point of, such as a line chart's series holding
+  no value in its window, has none.
+
+The facts also name the frame's entity-role columns (`assembler.bind.role_columns`), whose
+values name a series as the card's legend does.
 
 A variable is named by its bare dcid, as the description record and the code index name it,
 so the frame's `dcid:` prefix comes off a `stat_var` coordinate and a StatVar unit side.
@@ -31,23 +43,31 @@ so the frame's `dcid:` prefix comes off a `stat_var` coordinate and a StatVar un
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, UNIT_COLUMN, DeflationBasis
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
 from pydantic.experimental.missing_sentinel import MISSING
 
-from assembler.bind import BoundSeries
+from assembler.bind import BoundSeries, role_columns
 from assembler.frame_view import dimension_columns
 from assembler.limits import LABEL_MAX
 from assembler.mint.builders import complete_window
+from assembler.mint.provenance import drawn_partial_entries
 from assembler.ports import ResolvedFrame
 from assembler.resolve import ResolvedSeries
-from description.facts import Coordinate, DrawnSeries, SelectionFacts, Span, StatusCounts
+from description.facts import (
+    Coordinate,
+    DrawnSeries,
+    ReportedValue,
+    SelectionFacts,
+    Span,
+    StatusCounts,
+)
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
 from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.method_status import method_status_classes, reported_provenances
+from materialise.method_status import is_projection, method_status_classes, reported_provenances
 from materialise.statistics import count_statuses
 from materialise.unit_cells import composed_unit_sides
 
@@ -62,6 +82,7 @@ def selection_facts(
     resolved_frame: ResolvedFrame,
     series: Sequence[ResolvedSeries],
     bound_series: Sequence[BoundSeries],
+    drawn_periods: Mapping[str, Collection[str]],
 ) -> SelectionFacts:
     """Returns the selection facts of a card that draws series.
 
@@ -71,6 +92,9 @@ def selection_facts(
         resolved_frame: the frame the card draws from.
         series: the resolved series, in the order the card draws them.
         bound_series: the same series bound over the card's window, in the same order.
+        drawn_periods: the periods the card draws of each bound series, keyed by its id
+            (`MintedComponent.drawn_periods`; a stat card's are narrowed to its headline
+            period). Each series' latest reported value is chosen from these.
 
     Returns:
         The card's window and one `DrawnSeries` per drawn series, in drawing order.
@@ -84,21 +108,25 @@ def selection_facts(
         window=cast("Mapping[str, object] | None", merged_intent.get("window")),
         resolved_frame=resolved_frame,
     )
+    frame_columns = cast("Sequence[str]", resolved_frame.frame["columns"])
     columns = [
         column
-        for column in dimension_columns(
-            columns=cast("Sequence[str]", resolved_frame.frame["columns"])
-        )
+        for column in dimension_columns(columns=frame_columns)
         if column not in (UNIT_COLUMN, PROVENANCE_COLUMN)
     ]
     return SelectionFacts(
         window=Span(start=str(window["start"]), end=str(window["end"])),
         series=[
             _drawn_series(
-                resolved=resolved, bound=bound, columns=columns, labels=resolved_frame.labels
+                resolved=resolved,
+                bound=bound,
+                columns=columns,
+                resolved_frame=resolved_frame,
+                drawn=drawn_periods.get(bound.id, ()),
             )
             for resolved, bound in zip(series, bound_series, strict=True)
         ],
+        entity_columns=list(role_columns(columns=frame_columns)),
     )
 
 
@@ -107,13 +135,15 @@ def _drawn_series(
     resolved: ResolvedSeries,
     bound: BoundSeries,
     columns: Sequence[str],
-    labels: Mapping[str, str],
+    resolved_frame: ResolvedFrame,
+    drawn: Collection[str],
 ) -> DrawnSeries:
     coordinates = dict(resolved.coordinates)
     valued = [
         cast("str", point["period"]) for point in bound.points if point.get("value") is not None
     ]
     unit_cell = resolved.rows[0].get(UNIT_COLUMN) if resolved.rows else None
+    labels = resolved_frame.labels
     return DrawnSeries(
         id=bound.id,
         coordinates=[
@@ -129,7 +159,39 @@ def _drawn_series(
         values=len(valued),
         missing=len(bound.points) - len(valued),
         status=_status(rows=resolved.rows, periods=valued),
+        latest=_latest_reported(
+            bound=bound, drawn=drawn, rows=resolved.rows, resolved_frame=resolved_frame
+        ),
     )
+
+
+def _latest_reported(
+    *,
+    bound: BoundSeries,
+    drawn: Collection[str],
+    rows: Sequence[Mapping[str, object]],
+    resolved_frame: ResolvedFrame,
+) -> ReportedValue | None:
+    """The last valued point of `bound` at a period of `drawn` whose row is no projection,
+    and whether a partial period the version recorded for the row reaches it. `None` when
+    there is none."""
+    rows_by_period = {row[TIME_PERIOD_COLUMN]: row for row in rows}
+    for point in sorted(bound.points, key=lambda point: cast("str", point["period"]), reverse=True):
+        value = point.get("value")
+        if value is None or point["period"] not in drawn:
+            continue
+        row = rows_by_period[point["period"]]
+        if is_projection(
+            cast("str | None", row.get(PROVENANCE_COLUMN)),
+            cast("str | None", row.get(_METHOD_COLUMN)),
+        ):
+            continue
+        return ReportedValue(
+            period=cast("str", point["period"]),
+            value=float(cast("float", value)),
+            partial=bool(drawn_partial_entries(resolved_frame=resolved_frame, rows=[row])),
+        )
+    return None
 
 
 def _status(*, rows: Sequence[Mapping[str, object]], periods: Sequence[str]) -> StatusCounts:

@@ -18,7 +18,14 @@ import datetime
 from collections.abc import Sequence
 from typing import Literal, Self
 
-from pydantic import AwareDatetime, Field, StrictBool, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    Field,
+    FiniteFloat,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 from pydantic.experimental.missing_sentinel import MISSING
 
 from description.steps import ComposedUnit, SimpleUnit, Step, StepId, Unit
@@ -468,12 +475,24 @@ class Coordinate(Stored):
     value: Text | None
 
 
+class ReportedValue(Stored):
+    """A drawn series' latest reported value inside the card's window: the last point with a
+    value that is no projection (`materialise.method_status.is_projection`), its period, and
+    whether a partial period the version recorded for that row's source and variable reaches
+    it (`assembler.mint.provenance.drawn_partial_entries`)."""
+
+    period: Period
+    value: FiniteFloat
+    partial: StrictBool
+
+
 class DrawnSeries(Stored):
     """One series a card draws.
 
     `first_period` and `last_period` bound the values inside the card's window, and are
     `None` when the window holds no value. `values` counts the points with a value and
-    `missing` the points without one.
+    `missing` the points without one. `latest` is the series' latest reported value, `None`
+    when every value in the window is a projection or the window holds none.
     """
 
     id: Text
@@ -485,6 +504,7 @@ class DrawnSeries(Stored):
     values: Count
     missing: Count
     status: StatusCounts
+    latest: ReportedValue | None
 
     @model_validator(mode="after")
     def _periods_follow_values(self) -> Self:
@@ -492,11 +512,16 @@ class DrawnSeries(Stored):
             self.first_period is None
         ) != (self.values == 0):
             raise ValueError("a series with values has a first and last period")
+        if self.latest is not None and self.values == 0:
+            raise ValueError("a series without values has no reported value")
         return self
 
 
 class SelectionFacts(Stored):
-    """What a card draws: its window, and each drawn series."""
+    """What a card draws: its window, each drawn series, and the frame's entity-role columns
+    in frame order (`assembler.bind.role_columns`), whose values name a series as the card's
+    legend does."""
 
     window: Span
     series: list[DrawnSeries]
+    entity_columns: list[Text]

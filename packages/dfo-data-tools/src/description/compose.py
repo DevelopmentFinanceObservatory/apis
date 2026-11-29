@@ -5,7 +5,8 @@ says. `describe_card` describes a card revision drawn from the record's version,
 selection facts of what the card draws. `describe_source_card` describes a source card
 revision from the documents of the sources it lists. All are pure and return JSON-ready wire data in the
 kit's `description.schema.json` shape: five blocks (`about`, `sources`, `freshness`, `steps`,
-`cite`), then `caveats`, `gaps` and `built_from`.
+`cite`), then `caveats`, `gaps` and `built_from`. A card's description also carries `lead`, the
+sentence stating its latest reported figure.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from description.facts import (
     SelectionFacts,
     Span,
 )
+from description.lead_text import lead_sentence
 from description.steps import (
     MAX_CARD_STEPS,
     MAX_SERVED_STEPS,
@@ -148,6 +150,11 @@ def describe_card(
 ) -> dict[str, Any]:
     """The description of a card revision drawn from `record`'s version.
 
+    Its `lead` states the latest reported figure of the series it draws on the frame it is
+    composed for (`description.lead_text.lead_sentence`). It is `null` when the card has none
+    or no measure a label names, and `null` with a gap at `lead` when the rules cannot word
+    the figure it holds.
+
     A card drawn from a computed version credits the sources of the inputs the series it
     draws were computed from (`blocks.drawn_credits`), each traced from its variable back
     through the steps that wrote it. Its `sources` list them ahead of those inputs, and its
@@ -186,17 +193,26 @@ def describe_card(
     selected = _selection_step(record, selection, label=version_title)
     numbered = _numbered(record, card=[selected, *(steps or [])])
     served = _served_steps(record, words, numbered)
+    card_measure = _card_measure(record, words)
     about = {
-        **_card_measure(record, words),
+        **card_measure,
         "drawn": blocks.drawn(record, selection, words),
         "unit": blocks.drawn_unit(selection, words),
     }
     if codes := blocks.source_codes(record, selection.series, vocabulary):
         about["source_codes"] = codes
     drawn_sources = blocks.drawn_sources(record, selection, words, inputs=inputs)
+    measure = card_measure.get("measure")
     description: dict[str, Any] = {
         "describes": {"kind": "card_revision", "component_id": component_id, "revision": revision},
         "title": title,
+        "lead": lead_sentence(
+            measure=measure["label"]
+            if measure is not None and "about.measure.label" not in words.gaps
+            else None,
+            selection=selection,
+            words=words,
+        ),
         "about": about,
         "sources": drawn_sources.entries,
         "freshness": {
