@@ -745,6 +745,7 @@ class Refusal:
         left_ref: str,
         right_ref: str,
         stat_vars: Sequence[str],
+        stat_var_count: int | None = None,
     ) -> Self:
         """Two independently-resolved sides (`compare`'s left/right,
         `share_of`'s numerator/denominator) hold the same `stat_vars` and
@@ -753,14 +754,21 @@ class Refusal:
         slice carries more than one declared value. Here each side is
         internally uniform, and it's the pairing across sides that's unsafe.
         Sides holding different StatVars never raise it.
+
+        `stat_var_count`, when above `len(stat_vars)`, is the number of shared
+        StatVars of which `stat_vars` names the first; the message then names
+        those and counts the rest.
         """
+        named = ", ".join(stat_vars)
+        if stat_var_count is not None and stat_var_count > len(stat_vars):
+            named = f"{named} and {stat_var_count - len(stat_vars)} more StatVars"
         return cls(
             code=RefusalCode.CROSS_FRAME_FACET_MISMATCH,
             message=(
-                f"{left_label} and {right_label} both hold {', '.join(stat_vars)}, but "
+                f"{left_label} and {right_label} both hold {named}, but "
                 f"{left_label} resolved facet {axis!r} to {left_ref!r} and {right_label} to "
                 f"{right_ref!r} -- one measure from two different {axis!r} selections, whose "
-                f"values do not combine. Retry with {', '.join(stat_vars)} read under one "
+                f"values do not combine. Retry with {named} read under one "
                 f"{axis!r} on both sides, {left_ref!r} or {right_ref!r}: with get_data, bind "
                 f"scope.facets {axis!r} to that one ref for both sides' frames."
             ),
@@ -1831,6 +1839,7 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 left_ref=exc.left_ref,
                 right_ref=exc.right_ref,
                 stat_vars=exc.stat_vars,
+                stat_var_count=exc.stat_var_count,
             )
         case CompareNonFiniteResultError():
             return Refusal.non_finite_result(

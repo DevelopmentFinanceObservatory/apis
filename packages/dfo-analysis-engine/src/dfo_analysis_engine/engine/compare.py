@@ -47,11 +47,12 @@ members paired by `on`.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, cast
 
 import pyarrow as pa
+from dfo_client_contract.analysis_summary import NAMED_CAP
 from dfo_frame_grammar import Frame, array_kernel
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
@@ -156,8 +157,7 @@ class CompareUnitUnboundError(Exception):
 
 
 class CompareFacetMismatchError(Exception):
-    """The two slices share at least one `stat_var` (`stat_vars`, sorted)
-    and resolved their own facet selections independently, but they
+    """The two slices share at least one `stat_var` and resolved their own facet selections independently, but they
     disagree on at least one axis -- a `provenance=dcid:P1` left slice
     compared against a `provenance=dcid:P2` right slice, say. Distinct from
     `dfo_analysis_engine.engine.common.FacetHeterogeneousError`, which fires when
@@ -166,18 +166,25 @@ class CompareFacetMismatchError(Exception):
     the pairing across sides that's unsafe -- the same "each side resolves
     independently, the pairing is what's checked" shape
     `CompareUnitMismatchError` already applies to `unit`.
+
+    `stat_vars` names the first `NAMED_CAP` shared StatVars in sorted order
+    and `stat_var_count` counts them all, as the bounded summary names a
+    list, so a refusal over hundreds of shared StatVars stays small.
     """
 
     def __init__(
-        self, *, axis: str, left_ref: str, right_ref: str, stat_vars: Sequence[str]
+        self, *, axis: str, left_ref: str, right_ref: str, stat_vars: Iterable[str]
     ) -> None:
+        shared = sorted(stat_vars)
         self.axis = axis
         self.left_ref = left_ref
         self.right_ref = right_ref
-        self.stat_vars = tuple(stat_vars)
+        self.stat_vars = tuple(shared[:NAMED_CAP])
+        self.stat_var_count = len(shared)
+        more = self.stat_var_count - len(self.stat_vars)
         super().__init__(
-            f"both sides hold {self.stat_vars!r}; left resolved facet {axis!r} to "
-            f"{left_ref!r}, right to {right_ref!r}"
+            f"both sides hold {self.stat_vars!r}{f' and {more} more' if more else ''}; "
+            f"left resolved facet {axis!r} to {left_ref!r}, right to {right_ref!r}"
         )
 
 
@@ -492,7 +499,7 @@ def compare_facets(
                 axis=axis,
                 left_ref=left_ref,
                 right_ref=right_ref,
-                stat_vars=sorted(set(left_stat_vars) & set(right_stat_vars)),
+                stat_vars=set(left_stat_vars) & set(right_stat_vars),
             )
 
         # An axis both sides declare to different values reaches here only

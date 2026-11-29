@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
+from dfo_client_contract.analysis_summary import NAMED_CAP
 from dfo_frame_grammar import Frame
 from frame_fixtures import (
     facet_disjoint_by_reporter_frame,
@@ -27,6 +28,7 @@ from dfo_analysis_engine.engine.compare import (
     ComparisonPeriodsDisjointError,
     run_compare,
 )
+from dfo_analysis_engine.refusal import RefusalCode, refusal_for_engine_error
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 STAT_VAR = "dcid:ops_" + "d" * 32
@@ -321,12 +323,16 @@ def _sourced_frame(reporter: str, provenance: str, stat_vars: Sequence[str]) -> 
     )
 
 
+_MANY_STAT_VARS = [f"dcid:SV{index:03d}" for index in range(300)]
+
+
 @pytest.mark.parametrize(
-    ("frames", "stat_vars"),
+    ("frames", "stat_vars", "stat_var_count"),
     [
         pytest.param(
             lambda: (facet_disjoint_by_reporter_frame(),) * 2,
             ("dcid:OfficialDevelopmentAssistanceNet_Disbursement",),
+            1,
             id="one-frame",
         ),
         pytest.param(
@@ -335,6 +341,7 @@ def _sourced_frame(reporter: str, provenance: str, stat_vars: Sequence[str]) -> 
                 _sourced_frame("dcid:GBR", "dcid:P2", ["dcid:X", "dcid:X"]),
             ),
             ("dcid:X",),
+            1,
             id="two-frames-one-stat-var",
         ),
         pytest.param(
@@ -343,17 +350,31 @@ def _sourced_frame(reporter: str, provenance: str, stat_vars: Sequence[str]) -> 
                 _sourced_frame("dcid:GBR", "dcid:P2", ["dcid:B", "dcid:C"]),
             ),
             ("dcid:B",),
+            1,
             id="two-frames-overlapping-stat-vars",
+        ),
+        pytest.param(
+            lambda: (
+                _sourced_frame("dcid:USA", "dcid:P1", _MANY_STAT_VARS[::-1]),
+                _sourced_frame("dcid:GBR", "dcid:P2", _MANY_STAT_VARS),
+            ),
+            tuple(_MANY_STAT_VARS[:NAMED_CAP]),
+            300,
+            id="two-frames-300-shared-stat-vars",
         ),
     ],
 )
 def test_cross_side_facet_mismatch_refuses_even_though_each_side_resolves_cleanly(
-    frames: Callable[[], tuple[Frame, Frame]], stat_vars: tuple[str, ...]
+    frames: Callable[[], tuple[Frame, Frame]],
+    stat_vars: tuple[str, ...],
+    stat_var_count: int,
 ) -> None:
     """Each side (USA in `provenance=dcid:P1`, GBR in `dcid:P2`) resolves
     cleanly on its own -- nothing about resolving either side alone ever
     sees the other's own facet. Where the sides share a StatVar the pairing
-    itself must still refuse, naming the StatVars both hold."""
+    itself must still refuse, naming the first `NAMED_CAP` StatVars both
+    hold in sorted order and counting them all, so the refusal stays small
+    at hundreds of shared StatVars."""
     left, right = frames()
     with pytest.raises(CompareFacetMismatchError) as exc_info:
         run_compare(
@@ -367,6 +388,12 @@ def test_cross_side_facet_mismatch_refuses_even_though_each_side_resolves_cleanl
     assert exc_info.value.left_ref == "dcid:P1"
     assert exc_info.value.right_ref == "dcid:P2"
     assert exc_info.value.stat_vars == stat_vars
+    assert exc_info.value.stat_var_count == stat_var_count
+    refusal = refusal_for_engine_error("compare", exc_info.value)
+    assert refusal is not None
+    assert refusal.code == RefusalCode.CROSS_FRAME_FACET_MISMATCH
+    unnamed = _MANY_STAT_VARS[NAMED_CAP:] if stat_var_count > NAMED_CAP else []
+    assert not [stat_var for stat_var in unnamed if stat_var in refusal.message]
 
 
 def test_cross_side_facet_difference_between_disjoint_stat_vars_warns_and_compares() -> None:
