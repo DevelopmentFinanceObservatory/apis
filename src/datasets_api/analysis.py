@@ -92,8 +92,10 @@ output digest (`datasets_api.output_digest`) and stores the result: the frame th
 `publish_built_frame`, as its canonical frame and its bare frame-layout Parquet file with the
 step list its description record names (`described_steps`), and its recipe through the recipe
 store, unless the frame file is stored and servable already, in which
-case it writes the recipe alone, which the store keeps once. A rerun of one tree on the same
-roots therefore stores nothing new and answers the same ref. The ref's `artifact.digest` names
+case it writes the recipe alone. The store keeps the recipe's identity and display members as
+first written and takes the run's `warnings` and `left_out` in place of the stored ones
+(`datasets_api.recipe_store`). A rerun of one tree on the same roots therefore stores no new
+frame, refreshes only those run facts, and answers the same ref. The ref's `artifact.digest` names
 the frame file (`render.FRAME_FILE_OPTIONS`), as a dataset ref names the file it was read as. The
 recipe carries `left_out`, every series a step of the tree dropped for a data gap (`left_out_of`), which the derived reads serve
 (`datasets_api.derived`). The 200 body and the recipe carry `warnings`, `reporters_summed` when a
@@ -108,8 +110,9 @@ answer, and records an engine refusal or a cap the computation meets as its outc
 
 A run is prepared (`prepare_analysis`) before any frame is read: its roots resolved and its
 request key (`request_key`) taken, a hash of the working tree as sent, each resolved root's
-record and version (with the base version a sum read), `latest`, the engine's execution
-identity and the answer format (`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200
+record and version (with the base version a sum read), `latest`, the code index's overlapping
+reporters (`overlapping_reporters`), the engine's execution identity and the answer format
+(`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200
 body under that key (`RecipeStore.write_answer`) once its frame is stored, so a later request
 with the same key answers the stored body (`stored_answer`) while the frame file it names is
 still served, reading no frame. A taken-down
@@ -2768,21 +2771,29 @@ def _keyed_tree(node: object) -> object:
 
 
 def request_key(
-    working: Mapping[str, Any], resolved: Sequence[ResolvedRoot], *, latest: bool
+    working: Mapping[str, Any],
+    resolved: Sequence[ResolvedRoot],
+    *,
+    latest: bool,
+    overlapping: frozenset[str],
 ) -> str:
     """The key a run's answer is stored under: the sha256 of the canonical JSON of the working
     tree, each resolved root's record and the version it reads (`ResolvedRoot.version`, with
-    the base version a sum read), `latest`, the execution identity and `ANSWER_FORMAT`. Two
-    requests under one key compute one frame and answer one body, so a body's `derived_roots`
-    names the base each root was read through. A `latest: "stored"` request is keyed with
-    `latest` false, over the versions its roots resolved to, so it shares its key with a pinned
-    request naming them (`prepare_analysis`)."""
+    the base version a sum read), `latest`, the code index's overlapping reporters
+    (`overlapping`, the `overlapping_reporters` the engine's policy reads, sorted), the
+    execution identity and `ANSWER_FORMAT`. Two requests under one key compute one frame and
+    answer one body, so a body's `derived_roots` names the base each root was read through. A
+    release whose code index changes the overlap declaration keys the same tree anew, so its
+    request runs again and stores the run's `warnings` on the recipe. A `latest: "stored"`
+    request is keyed with `latest` false, over the versions its roots resolved to, so it shares
+    its key with a pinned request naming them (`prepare_analysis`)."""
     preimage = {
         "answer_format": ANSWER_FORMAT,
         "tree": _keyed_tree(working),
         "roots": [dict(root.record) for root in resolved],
         "versions": [root.version() for root in resolved],
         "latest": latest,
+        "overlapping_reporters": sorted(overlapping),
         "execution_identity": current_execution_identity().canonical_string(),
     }
     return hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()
@@ -2821,7 +2832,12 @@ def prepare_analysis(
         working, resolved = merged_roots(working, resolved, roots)
     latest = request.latest is True
     with phase("request_key"):
-        key = request_key(working, resolved, latest=latest)
+        key = request_key(
+            working,
+            resolved,
+            latest=latest,
+            overlapping=overlapping_reporters(source.code_index),
+        )
     return PreparedAnalysis(working=working, resolved=tuple(resolved), latest=latest, key=key)
 
 

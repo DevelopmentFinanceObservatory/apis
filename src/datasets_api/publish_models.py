@@ -512,10 +512,11 @@ class Recipe(BaseModel):
 
 class PostedRecipe(Recipe):
     """A recipe a client posts, with its frame (`PublishFrameRequest.recipe`) or alone (`PUT
-    /api/datasets/frames/{spec_id}/{content_version}/recipe`). `warnings` are the output of the
-    run that computes the frame (`analysis.analysis_warnings`). The seams that take a posted
-    recipe hold the frame and its recipe, which is all they can judge, so a posted recipe states
-    no warnings, and one that states any is refused at `warnings`."""
+    /api/datasets/frames/{spec_id}/{content_version}/recipe`). `warnings` and `left_out` are the
+    output of the run that computes the frame (`analysis.analysis_warnings`,
+    `analysis.left_out_of`). The seams that take a posted recipe hold the frame and its recipe,
+    which is all they can judge, so a posted recipe states neither: one that states any warning
+    is refused at `warnings`, and one that states `left_out` at `left_out`."""
 
     warnings: list[WarningModel] = Field(
         default_factory=list,
@@ -523,6 +524,13 @@ class PostedRecipe(Recipe):
         description=(
             "empty: the Datasets warnings of a frame are derived by the run that computes it, "
             "and a posted recipe that states any is refused"
+        ),
+    )
+    left_out: None = Field(
+        default=None,
+        description=(
+            "null: the series a frame's steps dropped for a data gap are derived by the run "
+            "that computes it, and a posted recipe that states them is refused"
         ),
     )
 

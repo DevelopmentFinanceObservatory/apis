@@ -29,6 +29,10 @@ class IndexServingRelease:
         self._service = get_release_service()
         self._release = release_with(code_index)
 
+    def serve(self, code_index: CodeIndex) -> None:
+        """Serve `release_with(code_index)` from the next request on, as a release swap does."""
+        self._release = release_with(code_index)
+
     def snapshot(self) -> Release:
         return self._release
 

@@ -13,7 +13,7 @@ replay key only ever name a frame this store holds. A stored body keeps two rule
   two writers of one frame can differ in display text the hashes leave out.
 - Its run facts, `warnings` and `left_out`, are the latest Analysis run's. A repeat write with
   `computed` true, as an Analysis run makes, replaces the stored run facts with its own, and
-  one with no run facts drops them. A client cannot post `warnings`
+  one with no run facts drops them. A client cannot post `warnings` or `left_out`
   (`publish_models.PostedRecipe`). Both members are functions of the pair and the code index,
   so a frame a client published before any run gains the warnings a run computes, and a
   pair stored before the code index declared an overlap gains `reporters_summed` on its next

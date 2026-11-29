@@ -31,12 +31,14 @@ from datasets_api.warnings import reporters_summed_message
 from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
 from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, source, step
+from ._release_doubles import IndexServingRelease
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_serve_groupby_collapse import (
     _RECIPIENT,
     _SECOND_RECIPIENT,
     _SPLIT,
     _ledger_client,
+    _ledger_code_index,
     _ledger_spec,
     _mint,
 )
@@ -289,6 +291,42 @@ def test_a_served_sum_of_one_stat_var_two_members_file_warns_on_the_body_and_the
     warned = _WARNED if overlapping else []
     assert response.json()["warnings"] == warned
     assert client.get(path).json()["warnings"] == warned
+
+
+def test_a_release_declaring_the_overlap_reruns_a_stored_answer_and_warns() -> None:
+    """A sum answered and stored under a code index declaring no overlap runs again once the
+    release declares it, since the overlap the engine reads is part of the request key: the
+    second 200 body warns, and the run stores the warning on the recipe the manifest reads."""
+    store = FakeVersionRecordDatasetStore()
+    release = IndexServingRelease(_ledger_code_index(replace(_SPLIT, overlapping=False)))
+    client = _ledger_client(
+        declared=_SPLIT,
+        version_store=store,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        release=release,
+    )
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": {"spec_id": spec_id, "content_version": raw["content_version"]}},
+    }
+    first = client.post("/api/datasets/analysis", json={"tree": tree})
+    assert first.status_code == 200, first.text
+    assert first.json()["warnings"] == []
+    (member,) = first.json()["ref"]["members"]
+    path = f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
+    assert client.get(path).json()["warnings"] == []
+
+    release.serve(_ledger_code_index(_SPLIT))
+    second = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert second.status_code == 200, second.text
+    assert second.json()["ref"]["members"] == [member]
+    assert second.json()["warnings"] == _WARNED
+    assert client.get(path).json()["warnings"] == _WARNED
 
 
 _PUBLISHER = "principal-publisher"

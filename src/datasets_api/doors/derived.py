@@ -191,11 +191,12 @@ class DerivedManifest(BaseModel):
     warnings: list[WarningModel] = Field(
         default_factory=list,
         description=(
-            "the warnings the recipe's run raised (`reporters_summed`), as the recipe stores "
-            "them; empty for a recipe that raised none or a frame stored without a recipe. The "
-            "store keeps the first recipe written for a pair, so a frame a client published "
-            "with its recipe first, whose posted recipe states no warnings, keeps them empty "
-            "though an Analysis run of the same tree warns in its own 200 body"
+            "the warnings the latest Analysis run of the recipe raised (`reporters_summed`), "
+            "as the recipe stores them; empty for a recipe that raised none, a frame stored "
+            "without a recipe, or a frame a client published with its recipe before any run, "
+            "since a posted recipe states no warnings. Each Analysis run of the frame's tree "
+            "replaces them with its own, so a frame published first gains the warnings a later "
+            "run raises"
         ),
     )
 

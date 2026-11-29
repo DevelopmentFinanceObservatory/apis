@@ -816,10 +816,11 @@ def _ledger_client(
     recipe_store=None,
     version_lister=None,
     settings=None,
+    release: IndexServingRelease | None = None,
 ):
     """A client serving a release whose code index declares `declared`, as a production
-    request reads its release's index, storing Analysis recipes in `recipe_store`, built with
-    `settings`."""
+    request reads its release's index, or `release` when given, storing Analysis recipes in
+    `recipe_store`, built with `settings`."""
     return _client(
         graph=_ledger_graph(dataset_refreshed=dataset_refreshed, declared=declared),
         sdmx_transport=_ledger_sdmx_transport(declared),
@@ -827,7 +828,9 @@ def _ledger_client(
         if version_store is not None
         else FakeVersionRecordDatasetStore(),
         artifact_store=artifact_store,
-        release=IndexServingRelease(_ledger_code_index(declared, absent_zero=absent_zero)),
+        release=release
+        if release is not None
+        else IndexServingRelease(_ledger_code_index(declared, absent_zero=absent_zero)),
         coverage=_ledger_coverage_service(declared, years=years),
         recipe_store=recipe_store,
         version_lister=version_lister,

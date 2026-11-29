@@ -459,6 +459,8 @@ def test_recipe_routes_refuse_everyone_when_no_principal_is_configured(
                 {"code": "reporters_summed", "severity": "warn", "message": "Several added up."}
             ]
         ),
+        # So are the series a run's steps dropped.
+        _recipe(left_out={"series": [], "complete": True}),
     ],
     ids=[
         "extra-top-level-field",
@@ -477,6 +479,7 @@ def test_recipe_routes_refuse_everyone_when_no_principal_is_configured(
         "left-out-coordinates-name-no-series",
         "missing-tree",
         "posted-warnings",
+        "posted-left-out",
     ],
 )
 def test_an_invalid_recipe_is_refused_on_both_write_routes(
