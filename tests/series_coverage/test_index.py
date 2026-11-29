@@ -2085,16 +2085,21 @@ def test_provenance_years_or_every_series_of_the_provenance_across_mask_words() 
 
 @pytest.mark.parametrize(
     ("bound", "scoped"),
-    [({}, False), ({"recipient": frozenset({KEN})}, False), ({}, True)],
-    ids=["unbound", "bound-recipient", "source-scoped"],
+    [
+        ({}, False),
+        ({"recipient": frozenset({KEN})}, False),
+        ({"recipient": frozenset()}, False),
+        ({}, True),
+    ],
+    ids=["unbound", "bound-recipient", "bound-to-nothing", "source-scoped"],
 )
 def test_series_provenances_names_each_series_filer_whatever_the_scope(
     bound: dict[str, frozenset[str]], scoped: bool
 ) -> None:
     """Each series of the variables under `bound` names its facet's provenance, one row per
-    series and provenance, a facet with no metadata naming none. A source scope leaving
-    `provenance/Other` out hides none of its series, since who files a series is a release
-    fact."""
+    series and provenance, a facet with no metadata naming none, and `filers` names the same
+    provenances. A source scope leaving `provenance/Other` out hides none of its series, since
+    who files a series is a release fact."""
     table, horizon = coverage_table(_YEARS_HELD_ROWS)
     idx = CoverageIndex(
         table,
@@ -2108,14 +2113,19 @@ def test_series_provenances_names_each_series_filer_whatever_the_scope(
         if variable == _WINDOW_SV and recipient in bound.get("recipient", {recipient})
     }
 
-    def read() -> pa.Table:
-        return idx.series_provenances(variables=[_WINDOW_SV, "FixtureStatVar_Unknown"], bound=bound)
+    variables = [_WINDOW_SV, "FixtureStatVar_Unknown"]
+
+    def read() -> tuple[pa.Table, frozenset[str | None]]:
+        return (
+            idx.series_provenances(variables=variables, bound=bound),
+            idx.filers(variables=variables, bound=bound),
+        )
 
     if scoped:
         with bound_catalogue(FakeCatalogue().scoped(frozenset({_CRS_PROVENANCE}))):
-            found = read()
+            found, filers = read()
     else:
-        found = read()
+        found, filers = read()
 
     assert found.column_names == ["variable", "donor", "recipient", "provenance"]
     assert {
@@ -2123,6 +2133,7 @@ def test_series_provenances_names_each_series_filer_whatever_the_scope(
         for row in found.to_pylist()
     } == expected
     assert found.num_rows == len(expected)
+    assert filers == {provenance for *_series, provenance in expected}
 
 
 @pytest.mark.parametrize("packed", [True, False], ids=["packed-keys", "row-matrix"])
