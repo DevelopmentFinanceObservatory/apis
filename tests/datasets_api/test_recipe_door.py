@@ -22,7 +22,7 @@ from datasets_api.doors.publish import (
     write_frame_recipe,
 )
 from datasets_api.publish_models import MAX_RECIPE_BYTES, Recipe
-from datasets_api.recipe_store import LiveRecipeStore, ReplayedFrame
+from datasets_api.recipe_store import LiveRecipeStore, ReplayedFrame, recipe_hashes
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from spec_registry import LiveSpecRegistry
 from tests.artifact_store.conftest import FakeGCSClient
@@ -495,13 +495,105 @@ def test_an_unsupported_recipe_schema_version_is_refused_on_both_write_routes(de
     client = deps.client()
     deps.publish(client)
 
-    put = client.put(_RECIPE_PATH, json=_recipe(schema_version=2), headers=_AUTH_HEADERS)
-    published = deps.publish(client, recipe=_recipe(schema_version=2))
+    put = client.put(_RECIPE_PATH, json=_recipe(schema_version=3), headers=_AUTH_HEADERS)
+    published = deps.publish(client, recipe=_recipe(schema_version=3))
 
     # The platform answers a body's own top-level `schema_version` with its own code.
     assert (put.status_code, put.json()["code"]) == (422, "unsupported_schema_version")
     assert (published.status_code, published.json()["code"]) == (400, "request_invalid")
     assert deps.stored_recipe() is None
+
+
+def _canonical(**overrides: object) -> dict[str, object]:
+    """A recipe in the canonical form, stating schema version 2, under the hashes it gives:
+    a sum over one root the runner recorded. `overrides` replace members before the hashes
+    are taken."""
+    dataset = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32}
+    body: dict[str, object] = {
+        "schema_version": 2,
+        "execution_identity": "engine-3|grammar-1.0.0|reduction-2",
+        "tree": {
+            "op_spec": {
+                "identity_version": 1,
+                "verb": "aggregate",
+                "frame_ref": dataset,
+                "parameters": {"aggregation": "sum"},
+            },
+            "inputs": {"frame_ref": {"root": 0}},
+        },
+        "roots": [
+            {
+                "schema_version": 1,
+                "frame": dataset,
+                "dataset": dataset,
+                "options": {"format": "parquet", "bundle": False, "layout": "frame"},
+                "scope": {},
+            }
+        ],
+        "anchor": None,
+    }
+    body.update(overrides)
+    normal, key = recipe_hashes(body)
+    return {**body, "normal_form_hash": normal, "replay_key": key}
+
+
+@pytest.mark.parametrize(
+    ("body", "faults"),
+    [
+        (_recipe(schema_version=2), ["tree_not_canonical", "root_options_not_canonical"]),
+        (
+            {**_canonical(), "replay_key": "rpk_" + "0" * 32},
+            ["hashes_not_reproduced"],
+        ),
+        (
+            _canonical(
+                roots=[
+                    {
+                        **_canonical()["roots"][0],  # ty: ignore[not-subscriptable]
+                        "options": {
+                            "format": "parquet",
+                            "bundle": False,
+                            "layout": "frame",
+                            "columns": ["b", "a"],
+                        },
+                    }
+                ]
+            ),
+            ["root_options_not_canonical"],
+        ),
+    ],
+    ids=["opaque", "other-hashes", "unsorted-columns"],
+)
+def test_a_schema_version_2_recipe_outside_the_canonical_form_is_refused(
+    deps: _Deps, body: dict[str, object], faults: list[str]
+) -> None:
+    client = deps.client()
+    deps.publish(client)
+
+    put = client.put(_RECIPE_PATH, json=body, headers=_AUTH_HEADERS)
+    published = deps.publish(client, recipe=body)
+
+    for response in (put, published):
+        assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
+        assert all(fault in response.json()["detail"] for fault in faults), response.text
+    assert deps.stored_recipe() is None
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_stored_recipe_is_served_stating_the_schema_version_it_was_written_with(
+    deps: _Deps, version: int
+) -> None:
+    """A canonical recipe stated at version 1 stays at 1: only the writer's own statement,
+    or `normalise-recipes`, sets 2."""
+    client = deps.client()
+    deps.publish(client)
+    body = _canonical(schema_version=version)
+
+    put = client.put(_RECIPE_PATH, json=body, headers=_AUTH_HEADERS)
+
+    assert put.status_code == 200, put.text
+    assert client.get(_RECIPE_PATH, headers=_AUTH_HEADERS).json()["schema_version"] == version
+    assert deps.stored_recipe() == body
 
 
 def test_tree_and_roots_are_stored_as_sent_whatever_their_inner_shape(deps: _Deps) -> None:

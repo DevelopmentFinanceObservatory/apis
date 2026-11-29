@@ -4763,17 +4763,15 @@ def test_load_reads_the_left_out_labels_again_after_a_failed_graph_read():
 
 
 @pytest.mark.parametrize(
-    ("anchor_recorded", "replay_key", "rendering"),
-    [
-        (True, "rpk_" + "2" * 32, {"normal_form_hash": "rnf_" + "1" * 32}),
-        (False, None, None),
-    ],
+    ("anchor_recorded", "replay_key"),
+    [(True, "rpk_" + "2" * 32), (False, None)],
     ids=["null-anchor", "no-recipe"],
 )
 def test_a_derived_frame_without_an_anchor_loads_as_it_does_with_no_recipe_reader(
-    anchor_recorded, replay_key, rendering
+    anchor_recorded, replay_key
 ):
-    """A recipe with a null anchor still names the frame's replay key and its rendering."""
+    """A recipe with a null anchor still names the frame's replay key. A derived frame states
+    no rendering, since its recipe row holds its identity."""
     snapshots, artifacts, frame_ref, _ = _ops_happy_path_fixture()
     recipes = _FakeRecipeReader()
     if anchor_recorded:
@@ -4783,9 +4781,10 @@ def test_a_derived_frame_without_an_anchor_loads_as_it_does_with_no_recipe_reade
         snapshots=snapshots, artifacts=artifacts, graph=_citing_graph(), recipe_reader=recipes
     )
 
-    assert store.load(frame_ref=frame_ref) == replace(
-        plain.load(frame_ref=frame_ref), replay_key=replay_key, rendering=rendering
-    )
+    loaded = store.load(frame_ref=frame_ref)
+
+    assert loaded == replace(plain.load(frame_ref=frame_ref), replay_key=replay_key)
+    assert loaded.rendering is None
 
 
 def test_a_frame_cached_before_its_recipe_was_written_gains_the_anchor_without_a_refetch():

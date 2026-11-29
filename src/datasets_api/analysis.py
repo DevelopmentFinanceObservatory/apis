@@ -208,6 +208,7 @@ from datasets_api.recipe_store import (
     recipe_hashes,
 )
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
+from datasets_api.root_options import ROOT_MINT_OPTIONS, RootRendering
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
@@ -280,40 +281,6 @@ DEFAULT_MAX_JOIN_ROWS = 250_000
 
 
 # --- Request -------------------------------------------------------------------------------------
-
-
-# The mint options a root is read with: the bare frame-layout Parquet, and the rendering.
-ROOT_MINT_OPTIONS = frozenset(
-    {"format", "bundle", "layout", "columns", "without_party_totals", "groupby"}
-)
-
-
-class RootRendering(BaseModel):
-    """How a dataset root's frame is read. `columns` left out takes the enrichment its
-    dataset's roles need (`default_enrichment`); `[]` reads the stored frame
-    alone. `groupby` reads the frame summed as a mint with that `options.groupby` sums it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    without_party_totals: bool = without_party_totals_field()
-    # Input only: folded into `without_party_totals` and left out of every dump, so the root's
-    # identity is the same for either spelling.
-    party_totals: bool | None = party_totals_field()
-    _fold_party_totals = model_validator(mode="before")(fold_party_totals)
-    _refuse_unfolded_party_totals = field_validator(PARTY_TOTALS)(refuse_unfolded_party_totals)
-    columns: tuple[Annotated[str, Field(min_length=1, max_length=200)], ...] | None = Field(
-        default=None, max_length=32
-    )
-    groupby: GroupbyOptions | None = None
-
-    @classmethod
-    def of_options(cls, options: Mapping[str, Any]) -> RootRendering:
-        """The rendering a root record's mint `options` state, `columns` as listed."""
-        return cls(
-            without_party_totals=options.get("without_party_totals") is True,
-            columns=tuple(options.get("columns") or ()),
-            groupby=options.get("groupby"),
-        )
 
 
 class SpecRoot(BaseModel):

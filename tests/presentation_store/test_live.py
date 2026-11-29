@@ -39,10 +39,10 @@ from presentation_store.shares import (
     SlotCheck,
 )
 from presentation_store.store import (
+    DrawnCards,
     LivePresentationStore,
-    count_drawing_heads,
+    count_drawing_cards,
     described_heads,
-    rehash_derived_rendering,
 )
 from presentation_store.store_errors import GeneratedIdCollision
 
@@ -909,81 +909,26 @@ def test_a_replace_waiting_on_the_share_lock_dates_its_revision_and_history_afte
     assert next(e.component_id for e in entries if e.first_served_at <= between) == "cmp_b"
 
 
-def test_rehash_derived_rendering_moves_only_the_revisions_drawing_the_frame(live_store):
-    """`datasets-maintenance normalise-recipes` moves a frame's cards to its recipe's new hash
-    through the jsonb comparisons of `rehash_derived_rendering`."""
+def test_count_drawing_cards_counts_a_frames_heads_and_revisions_by_its_pair(live_store):
+    """`datasets-maintenance normalise-recipes` counts the cards a frozen recipe reaches, each
+    component's head alone, read through `DISTINCT ON` among the pair's components, and every
+    revision drawing the pair, whatever rendering each recorded."""
     _apply()
     suffix = secrets.token_hex(4)
     frame = {"spec_id": f"ops_{suffix}", "content_version": f"ocv_{suffix}"}
-    old, new = f"rnf_old_{suffix}", f"rnf_new_{suffix}"
-    rows = {
-        f"cmp_drawn_{suffix}": (frame, old),
-        f"cmp_other_frame_{suffix}": ({**frame, "content_version": f"ocv_x_{suffix}"}, old),
-        f"cmp_other_hash_{suffix}": (frame, f"rnf_x_{suffix}"),
-    }
-    with live_store.transaction() as tx:
-        for component_id, (frame_ref, normal_hash) in rows.items():
-            _seed_component(tx, component_id)
-            tx.execute(
-                "INSERT INTO presentation.component_revision (component_id, revision, "
-                "stored_intent, resolved_payload, catalog_version, schema_version, "
-                "frame_rendering) VALUES (%s, 1, %s, %s, 'test', 1, %s)",
-                (
-                    component_id,
-                    {"type": "line_chart", "frame_ref": frame_ref},
-                    {},
-                    {"normal_form_hash": normal_hash},
-                ),
-            )
-
-    def rehash(*, dry_run: bool) -> int:
-        return rehash_derived_rendering(
-            live_store,
-            spec_id=frame["spec_id"],
-            content_version=frame["content_version"],
-            old_hash=old,
-            new_hash=new,
-            dry_run=dry_run,
-        )
-
-    def stored() -> dict[str, object]:
-        with live_store.transaction() as tx:
-            found = tx.fetch_all(
-                "SELECT component_id, frame_rendering FROM presentation.component_revision "
-                "WHERE component_id = ANY(%s)",
-                (list(rows),),
-            )
-        return {row["component_id"]: row["frame_rendering"]["normal_form_hash"] for row in found}
-
-    assert rehash(dry_run=True) == 1
-    assert stored()[f"cmp_drawn_{suffix}"] == old
-    assert (rehash(dry_run=False), rehash(dry_run=False)) == (1, 0)
-    assert stored() == {
-        f"cmp_drawn_{suffix}": new,
-        f"cmp_other_frame_{suffix}": old,
-        f"cmp_other_hash_{suffix}": f"rnf_x_{suffix}",
-    }
-
-
-def test_count_drawing_heads_counts_each_components_latest_revision(live_store):
-    """`datasets-maintenance normalise-recipes` counts the cards a frozen recipe reaches by
-    each component's head alone, read through `DISTINCT ON` among the pair's components."""
-    _apply()
-    suffix = secrets.token_hex(4)
-    frame = {"spec_id": f"ops_{suffix}", "content_version": f"ocv_{suffix}"}
-    held = f"rnf_held_{suffix}"
+    other = {**frame, "content_version": f"ocv_x_{suffix}"}
     revisions = {
-        # Both revisions draw the frame under the hash: one head.
-        f"cmp_drawn_{suffix}": [(frame, held), (frame, held)],
-        # The head moved to another hash.
-        f"cmp_moved_{suffix}": [(frame, held), (frame, f"rnf_x_{suffix}")],
-        # Another frame under the same hash.
-        f"cmp_other_{suffix}": [({**frame, "content_version": f"ocv_x_{suffix}"}, held)],
+        # Both revisions draw the frame, under two recorded renderings: one head.
+        f"cmp_drawn_{suffix}": [(frame, {"normal_form_hash": "rnf_a"}), (frame, None)],
+        # The head moved to another frame.
+        f"cmp_moved_{suffix}": [(frame, None), (other, None)],
+        # Another frame alone.
+        f"cmp_other_{suffix}": [(other, None)],
     }
     with live_store.transaction() as tx:
         for component_id, drawn in revisions.items():
             _seed_component(tx, component_id)
-            for revision, (frame_ref, normal_hash) in enumerate(drawn, start=1):
+            for revision, (frame_ref, rendering) in enumerate(drawn, start=1):
                 tx.execute(
                     "INSERT INTO presentation.component_revision (component_id, revision, "
                     "stored_intent, resolved_payload, catalog_version, schema_version, "
@@ -993,18 +938,15 @@ def test_count_drawing_heads_counts_each_components_latest_revision(live_store):
                         revision,
                         {"type": "line_chart", "frame_ref": frame_ref},
                         {},
-                        {"normal_form_hash": normal_hash},
+                        rendering,
                     ),
                 )
 
-    heads = count_drawing_heads(
-        live_store,
-        spec_id=frame["spec_id"],
-        content_version=frame["content_version"],
-        normal_form_hash=held,
+    drawn = count_drawing_cards(
+        live_store, spec_id=frame["spec_id"], content_version=frame["content_version"]
     )
 
-    assert heads == 1
+    assert drawn == DrawnCards(heads=1, revisions=3)
 
 
 def test_described_heads_lists_each_head_carrying_a_description_and_a_frame(live_store):

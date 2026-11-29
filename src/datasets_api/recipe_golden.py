@@ -38,7 +38,6 @@ from datasets_api.analysis import (
     Latest,
     LocatedRoot,
     ResolvedRoot,
-    RootRendering,
     SpecRoot,
     compute_analysis,
     locate_roots,
@@ -48,6 +47,7 @@ from datasets_api.analysis import (
 from datasets_api.derived import root_rendering
 from datasets_api.output_digest import minted_variable_names, stat_vars
 from datasets_api.recipe_replay import StoredRootSource, frame_facts
+from datasets_api.root_options import RootRendering
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.formats import read_canonical_frame, write_canonical_frame
 

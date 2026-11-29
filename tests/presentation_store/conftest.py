@@ -222,40 +222,25 @@ class FakeTransaction:
             )
             return []
 
-        if sql.startswith(
-            (
-                "SELECT component_id FROM presentation.component_revision WHERE frame_rendering",
-                "UPDATE presentation.component_revision SET frame_rendering",
-            )
-        ):
-            # `presentation_store.store.rehash_derived_rendering`.
-            *new, old, pair = (json.loads(cast(str, param)) for param in params)
-            matched = [
-                (component_id, row)
-                for component_id, rows in s.component_revisions.items()
-                for row in rows
-                if row["frame_rendering"] == old and row["stored_intent"].get("frame_ref") == pair
-            ]
-            for _component_id, row in matched:
-                if new:
-                    row["frame_rendering"] = new[0]
-            return [{"component_id": component_id} for component_id, _row in matched]
-
-        if sql.startswith("SELECT count(*) AS heads FROM (SELECT DISTINCT ON (component_id) "):
-            # `presentation_store.store.count_drawing_heads`.
-            drawn, rendering, pair = (json.loads(cast(str, param)) for param in params)
-            heads = [
-                max(rows, key=lambda row: row["revision"])
-                for rows in s.component_revisions.values()
-                if any(row["stored_intent"].get("frame_ref") == drawn for row in rows)
-            ]
+        if sql.startswith("SELECT (SELECT count(*) FROM presentation.component_revision "):
+            # `presentation_store.store.count_drawing_cards`.
+            pair, _, _ = (json.loads(cast(str, param)) for param in params)
             drawing = [
-                head
-                for head in heads
-                if head["frame_rendering"] == rendering
-                and head["stored_intent"].get("frame_ref") == pair
+                rows
+                for rows in s.component_revisions.values()
+                if any(row["stored_intent"].get("frame_ref") == pair for row in rows)
             ]
-            return [{"heads": len(drawing)}]
+            heads = [max(rows, key=lambda row: row["revision"]) for rows in drawing]
+            return [
+                {
+                    "revisions": sum(
+                        row["stored_intent"].get("frame_ref") == pair
+                        for rows in drawing
+                        for row in rows
+                    ),
+                    "heads": sum(head["stored_intent"].get("frame_ref") == pair for head in heads),
+                }
+            ]
 
         if sql.startswith("SELECT DISTINCT ON (component_id) component_id, revision, "):
             # `presentation_store.store.described_heads`.

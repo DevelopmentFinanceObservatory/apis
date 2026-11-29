@@ -428,7 +428,13 @@ class RecipeLeftOut(BaseModel):
 class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = Field(description="recipe schema version; exactly 1")
+    schema_version: Literal[1, 2] = Field(
+        description=(
+            "recipe schema version: 2 for a recipe in the canonical form the analysis route "
+            "stores, which the store refuses for any other recipe "
+            "(`recipe_store.form_faults`), and 1 for a recipe in the form its writer sent"
+        )
+    )
     _validate_schema_version = field_validator("schema_version", mode="before")(
         _require_schema_version_int
     )

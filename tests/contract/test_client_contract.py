@@ -44,8 +44,9 @@ from referencing.jsonschema import DRAFT202012
 from starlette.routing import Match
 
 import dfo_apis.app as dfo_apis_app
-from datasets_api.analysis import RootRendering, _RefRendering
+from datasets_api.analysis import _RefRendering
 from datasets_api.mint_models import MintOptions
+from datasets_api.root_options import RootRendering
 from dfo_platform.app import Surface
 from dfo_platform.roles import ROLE_AXES
 

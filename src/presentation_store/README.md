@@ -148,7 +148,7 @@ A share id with no row, or a taken-down one, raises `ShareNotFound` from every m
 2. Retrieves raw frame bytes from `ArtifactStore`, caching results in memory up to 64 MB.
 3. Computes the `StructuralView` with `assembler.frame_view.compute_structural_view`.
 4. Resolves display labels for `stat_var`, `entity`, and `provenance` IDs through `GraphReader.node_arcs_many`, capped at 300 references per call.
-5. States the frame's rendering as `ResolvedFrame.rendering`. A dataset frame's comes from its version record and linked files on every load, and a derived frame's is its recipe `normal_form_hash`. A write stores it on the revision as `frame_rendering`.
+5. States the frame's rendering as `ResolvedFrame.rendering`. A dataset frame's comes from its version record and linked files on every load, and a derived frame has none, since its recipe row holds its identity. A write stores it on the revision as `frame_rendering`.
 
 `pin(frame_ref, component_id)`:
 

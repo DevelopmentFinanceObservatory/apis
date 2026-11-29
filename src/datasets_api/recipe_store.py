@@ -2,15 +2,25 @@
 
 A recipe is the op-spec tree analysis-mcp ran to produce an `ops_`/`ocv_` frame. It lives in
 `datasets.frame_recipe`, keyed by the frame's pair, outside the version lineage the publish door
-compares on a republish. A frame published without a recipe gains one from a later write.
+compares on a republish. A frame published without a recipe gains one from a later write. The
+row's `normal_form_hash` and `replay_key` columns hold the frame's identity: the render door
+compares them across frames, and a cached answer naming other hashes is a miss.
+
+A recipe states its form in `schema_version`. 2 (`RECIPE_FORM`) is the canonical form the
+analysis route writes: its anchor roots and roots as `canonical_recipe` places them, its root
+options as the route writes them, no legacy `kind` column, every mint-record copy judged and
+every constant-price unit pin naming its deflation basis (`form_faults`). `write_recipe` stores
+a body stating 2 only when it is in that form and gives the hashes it is written under, and
+refuses any other with `RecipeFormRefused`. A body stating 1 is stored in the form its writer
+sent. `maintenance normalise-recipes` brings each version 1 row to the canonical form and
+writes 2 on it.
 
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
 and `replay_key` match the stored ones, and changes nothing: the stored body stands, because
 two writers of one frame can differ in display text the hashes leave out. A write whose
-hashes a self-consistent stored body gives with its anchor roots in canonical form
-(`canonical_recipe`, `names_same_recipe`) succeeds the same way: a recipe stored before the
-runner placed them so names the same frame, and `maintenance normalise-recipes` rewrites the row
-and the card revisions drawing it together. Any other different `normal_form_hash` or
+hashes a self-consistent stored body gives in canonical form, or the other way round
+(`canonical_recipe`, `names_same_recipe`), succeeds the same way, so a canonical write meets
+a version 1 row before the sweep rewrites it. Any other different `normal_form_hash` or
 `replay_key` raises `RecipeDiverges`. A pair with no version row raises
 `RecipeFrameNotStored`, so a recipe and a replay key only ever name a frame this store holds.
 
@@ -36,13 +46,25 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, Protocol, cast
+
+from dfo_frame_grammar.grammar import (
+    ComposedUnit,
+    FrameError,
+    UnitCell,
+    UnitRequest,
+    unit_cell_from_json,
+)
 
 from dataset_store import DatasetStore, Transaction
 from datasets_api.refusals import classify_datasets_refusal
+from datasets_api.root_options import stated_options
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
 from dfo_analysis_engine.recipe import (
+    RECIPE_SCHEMA_VERSION,
+    derived_nodes,
     normal_form,
     normal_form_hash,
     replay_key,
@@ -169,6 +191,24 @@ class ReplayKeyHeld(RecipeRefusal):
         )
 
 
+class RecipeFormRefused(RecipeRefusal):
+    """A recipe stating `schema_version` 2 that is not in the canonical form or does not give
+    the hashes it sends (`form_faults`). Maps to `request_invalid` (400), naming each fault."""
+
+    code = "request_invalid"
+
+    def __init__(self, *, spec_id: str, content_version: str, faults: Sequence[FormFault]) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        self.faults = tuple(faults)
+        super().__init__(
+            f"the recipe for spec_id {spec_id!r} content_version {content_version!r} states "
+            f"schema_version {RECIPE_FORM}, which a recipe states only in the canonical form "
+            f"and with the hashes it gives itself; it holds {', '.join(self.faults)}. Send it "
+            "in that form, or with schema_version 1"
+        )
+
+
 class RecipeReader(Protocol):
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         """Return the pair's stored recipe, or `None` when it holds none."""
@@ -178,11 +218,13 @@ class RecipeReader(Protocol):
 class RecipeStore(RecipeReader, Protocol):
     def write_recipe(self, record: RecipeRecord) -> RecipeWritten:
         """Store the pair's recipe once and index its replay key. Return whether this call
-        creates the row and the hashes the row holds. A stored recipe that hashes as `record` does once in canonical
-        form (`canonical_recipe`, `names_same_recipe`) stands as stored, as an identical one
-        does.
+        creates the row and the hashes the row holds. A stored recipe that hashes as `record`
+        does once in canonical form (`canonical_recipe`, `names_same_recipe`) stands as
+        stored, as an identical one does.
 
         Raises:
+            RecipeFormRefused: `record`'s body states `RECIPE_FORM` outside the canonical form
+                or under hashes it does not give.
             RecipeFrameNotStored: The pair has no version row.
             RecipeDiverges: The pair holds a recipe with another `normal_form_hash` or
                 `replay_key` that differs by more than its canonical form.
@@ -349,6 +391,146 @@ def names_same_recipe(
         return False
 
 
+RECIPE_FORM = RECIPE_SCHEMA_VERSION
+"""The `schema_version` of a recipe in the canonical form: its tree's anchor roots and roots
+as `canonical_recipe` places them, each root's options as `root_options.stated_options` writes
+them and naming no `LEGACY_KIND_COLUMN`, each mint-record copy judged (`RENDERING_SHARED`), and
+no unit pin at constant prices without its deflation basis. The analysis route writes every
+recipe so, `write_recipe` refuses a recipe stating it in any other form, and `maintenance
+normalise-recipes` writes it on each row it brings to that form. A row stating 1 is in the
+form its writer sent, which the store takes as given. The hashes read a recipe's `tree`,
+`roots` and `execution_identity` alone, so the version moves neither."""
+
+LEGACY_KIND_COLUMN = "kind"
+"""The column token for every party role's kind that recipes recorded before the mint door read
+the kinds as `default_enrichment.KIND_COLUMNS`. The door refuses it as `column_unknown`."""
+
+MINT_RECORD_KEY = "stat_var_count"
+"""The member every root a recipe copied from a data-mcp mint record carries
+(`common.materialisation.mint_record.MintRecord`, which dumps it even when `None`). The
+analysis route's runner records its roots itself (`analysis_roots._root`) and writes none."""
+
+RENDERING_SHARED = "rendering_shared"
+"""The root record member `maintenance normalise-recipes` writes on each mint-record copy it
+judges: true when the root's recorded options may be another request's, false otherwise. It
+describes the root's reading, so the normal form, which reads a root's `spec_id` and `options`
+alone, leaves it out."""
+
+PIN_SLOTS: Mapping[str, str | None] = {
+    "unit": None,
+    "left_unit": "frame_ref",
+    "right_unit": "right_frame_ref",
+    "numerator_unit": "frame_ref",
+    "denominator_unit": "denominator_frame_ref",
+}
+"""The frame slot whose roots feed each op-spec parameter that pins a unit
+(`dfo_analysis_engine.op_spec.PinnedUnit`), `None` for every slot. A slot left unset falls back
+to `frame_ref`, which is then a second slice of the same frame."""
+
+
+class FormFault(StrEnum):
+    """How a recipe falls short of the canonical form (`form_faults`)."""
+
+    # Its anchor roots or root order differ from `canonical_recipe`'s, or the engine cannot
+    # place them.
+    TREE = "tree_not_canonical"
+    # A root's options differ from `root_options.stated_options`, or are no object.
+    ROOT_OPTIONS = "root_options_not_canonical"
+    # A root's `options.columns` name `LEGACY_KIND_COLUMN`.
+    KIND_COLUMN = "kind_column"
+    # A mint-record copy (it carries `MINT_RECORD_KEY`) holds no boolean `RENDERING_SHARED`.
+    UNJUDGED_COPY = "mint_copy_unjudged"
+    # A unit pin (`PIN_SLOTS`) has a constant-price side naming no deflation basis.
+    PIN_WITHOUT_BASIS = "pin_without_basis"
+    # The recipe's own hashes (`recipe_hashes`) are not the ones it is written under.
+    HASHES = "hashes_not_reproduced"
+
+
+def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
+    """How the recipe `body` falls short of the canonical form `RECIPE_FORM` names, in
+    `FormFault` order, empty when it is in that form. The test reads `body` alone."""
+    found: set[FormFault] = set()
+    try:
+        if canonical_recipe(body) != body:
+            found.add(FormFault.TREE)
+    except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
+        found.add(FormFault.TREE)
+    roots = body.get("roots")
+    for root in roots if isinstance(roots, list) else ():
+        options = root.get("options") if isinstance(root, Mapping) else None
+        if not isinstance(options, Mapping):
+            found.add(FormFault.ROOT_OPTIONS)
+            continue
+        if stated_options(options) != options:
+            found.add(FormFault.ROOT_OPTIONS)
+        columns = options.get("columns")
+        if isinstance(columns, list) and LEGACY_KIND_COLUMN in columns:
+            found.add(FormFault.KIND_COLUMN)
+        if MINT_RECORD_KEY in root and not isinstance(root.get(RENDERING_SHARED), bool):
+            found.add(FormFault.UNJUDGED_COPY)
+    tree = body.get("tree")
+    try:
+        if isinstance(tree, Mapping) and pins_without_basis(tree):
+            found.add(FormFault.PIN_WITHOUT_BASIS)
+    except (KeyError, TypeError, AttributeError):
+        # A tree the walk cannot read is no tree the engine reads either.
+        found.add(FormFault.TREE)
+    return [fault for fault in FormFault if fault in found]
+
+
+def pins_without_basis(tree: Mapping[str, Any]) -> list[str]:
+    """The op-spec parameters of `tree` that pin a unit (`PIN_SLOTS`) with a constant-price
+    side naming no deflation basis, in walk order. A pin that is no unit cell is left to the
+    engine, which refuses it."""
+    named: list[str] = []
+    if "root" in tree:
+        return named
+    for node in derived_nodes(tree):
+        parameters = node["op_spec"].get("parameters") or {}
+        for name in sorted(PIN_SLOTS.keys() & parameters.keys()):
+            try:
+                cell = unit_cell_from_json(parameters[name])
+            except FrameError:
+                continue
+            if cell is not None and constant_without_basis(cell):
+                named.append(name)
+    return named
+
+
+def constant_without_basis(cell: UnitCell) -> bool:
+    """Whether `cell`, or a side of it when composed, is a converted unit at constant prices
+    that names no deflation basis."""
+    sides = (cell.numerator, cell.denominator) if isinstance(cell, ComposedUnit) else (cell,)
+    return any(side_without_basis(side) for side in sides)
+
+
+def side_without_basis(side: object) -> bool:
+    """Whether `side` is a converted unit at constant prices that names no deflation basis."""
+    return (
+        isinstance(side, UnitRequest) and side.prices == "constant" and side.deflation_basis is None
+    )
+
+
+def _refused_form(record: RecipeRecord) -> RecipeFormRefused | None:
+    """The refusal of `record` when its body states `RECIPE_FORM` but holds a `FormFault` or
+    is written under hashes it does not give, `None` for any other record."""
+    body = cast("Mapping[str, Any]", record.body)
+    if body.get("schema_version") != RECIPE_FORM:
+        return None
+    faults = form_faults(body)
+    try:
+        hashes = recipe_hashes(body)
+    except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
+        hashes = None
+    if hashes != (record.normal_form_hash, record.replay_key):
+        faults.append(FormFault.HASHES)
+    if not faults:
+        return None
+    return RecipeFormRefused(
+        spec_id=record.spec_id, content_version=record.content_version, faults=faults
+    )
+
+
 def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> RecipeWritten:
     """Insert `record`, or compare it with the row that kept the insert out.
 
@@ -423,6 +605,8 @@ class LiveRecipeStore:
         self._now = now
 
     def write_recipe(self, record: RecipeRecord) -> RecipeWritten:
+        if (refused := _refused_form(record)) is not None:
+            raise refused
         recorded_at = self._now()
         failure: str | None = None
         sqlstate: str | None = None

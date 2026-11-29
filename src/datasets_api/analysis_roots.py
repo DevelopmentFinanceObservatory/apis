@@ -118,7 +118,6 @@ from datasets_api.analysis import (
     ResolvedRoot,
     RootExpired,
     RootNotStored,
-    RootRendering,
     SpecRoot,
     StoredHead,
     recorded_dataset_root,
@@ -158,6 +157,7 @@ from datasets_api.render import (
     servable_frame_location,
 )
 from datasets_api.render_ahead import mark_recorded_read, mark_root_read, read_recently
+from datasets_api.root_options import BASE_OPTIONS, mint_options
 from datasets_api.store_errors import (
     read_stored_frame,
     stored_frame_distinct,
@@ -177,8 +177,6 @@ from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
 
-# The bare frame-layout Parquet data-mcp mints a frame with.
-_BASE_OPTIONS: Mapping[str, Any] = {"format": "parquet", "bundle": False, "layout": "frame"}
 _RESERVED_COLUMNS = frozenset(
     {"stat_var", "time_period", "value", "unit", "measurementMethod", "provenance", "status"}
 )
@@ -256,28 +254,6 @@ def frame_ref_under(
         preimage["render_format"] = render_format
     digest = hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]
     return FrameRef(spec_id=spec_id, content_version=f"cv_{digest}")
-
-
-def mint_options(rendering: RootRendering) -> dict[str, Any]:
-    """The mint `options` a root of `rendering` is read with. A rendering that leaves `columns`
-    to the default asks for `enrichment: "default"` in their place, which `record_options`
-    resolves against the version read, as the mint resolves it.
-
-    `columns` are sorted and each listed once, the order `frame_ref_for` names the frame by, so
-    the frame pair, the frame-layout file, the record and the recipe's normal form all see one
-    order, and two roots that list the same columns in another order are one root. `groupby.by`
-    is sorted for the same reason."""
-    options: dict[str, Any] = dict(_BASE_OPTIONS)
-    if rendering.columns is None:
-        options["enrichment"] = "default"
-    elif rendering.columns:
-        options["columns"] = sorted(set(rendering.columns))
-    if rendering.without_party_totals:
-        options["without_party_totals"] = True
-    if rendering.groupby is not None:
-        groupby = rendering.groupby.model_dump(mode="json", exclude_none=True)
-        options["groupby"] = {**groupby, "by": sorted(groupby["by"])}
-    return options
 
 
 def record_options(options: Mapping[str, Any], *, coverage: CoverageModel) -> dict[str, Any]:
@@ -1178,7 +1154,7 @@ class LiveRootSource:
         deps = self._deps
         spec_id, content_version = root.spec_id, root.content_version
         manifest = stored
-        if options.keys() - _BASE_OPTIONS.keys():
+        if options.keys() - BASE_OPTIONS.keys():
             mint = MintOptions.model_validate(options)
             coverage_snapshot = deps.coverage.snapshot()
             recorded = self._recorded_rendering(
@@ -1802,7 +1778,6 @@ __all__ = [
     "LiveRootSource",
     "frame_from_frame_layout",
     "frame_ref_for",
-    "mint_options",
     "newest_spec_version",
     "record_options",
     "requests_kinds",

@@ -185,6 +185,37 @@ def test_the_manifest_lists_what_every_step_of_the_chain_left_out(
     assert body["left_out_complete"] is True
 
 
+@pytest.mark.parametrize("stored", [2, 1], ids=["route-written", "unswept"])
+def test_the_manifest_states_the_stored_recipes_schema_version(
+    monkeypatch: pytest.MonkeyPatch, stored: int
+) -> None:
+    """The route writes version 2; a row stated at version 1, as one written before the
+    canonical form, is served at 1, as the recipe door serves it."""
+    stores = Stores()
+    member = _stored(stores)
+    pair = (member["spec"]["spec_id"], member["content_version"])
+    if stored == 1:
+        with stores.store.transaction() as tx:
+            row = tx.fetch_one(
+                "SELECT recipe FROM datasets.frame_recipe "
+                "WHERE subject_id = %s AND content_version = %s",
+                pair,
+            )
+            assert row is not None
+            assert row["recipe"]["schema_version"] == 2  # ty: ignore[not-subscriptable]
+            tx.execute(
+                "UPDATE datasets.frame_recipe SET recipe = %s "
+                "WHERE subject_id = %s AND content_version = %s",
+                ({**row["recipe"], "schema_version": 1}, *pair),  # ty: ignore[invalid-argument-type]
+            )
+
+    with _client(stores, monkeypatch) as client:
+        manifest = client.get(_path(member))
+
+    assert manifest.status_code == 200, manifest.text
+    assert manifest.json()["recipe"]["schema_version"] == stored
+
+
 def test_a_derived_root_alone_recomputes_its_recipe_under_its_own_ids(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
