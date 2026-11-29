@@ -262,17 +262,43 @@ def _anchored(parameters: Mapping[str, Any], *, period: str, latest: bool) -> di
         AnalysisRefused: `rolling_anchor_unresolved`, with detail `literal_differs`
             for a literal that is not the period at its offset, or
             `literal_unshiftable` for an offset that moves the period off the calendar;
-            `op_spec_invalid` for a rolling entry or predicate list that does not parse.
+            `op_spec_invalid` for a rolling entry or predicate list that does not parse,
+            an overlay entry naming a parameter `parameters` does not hold, or a rolling
+            threshold without its `op`, `column` or `value`.
     """
     anchored = copy.deepcopy(dict(parameters))
     try:
-        places = list(rolling_places(anchored))
+        places = [
+            (holder, key, reference, _place(anchored, holder, key))
+            for holder, key, reference in rolling_places(anchored)
+        ]
     except ParameterInvalid as exc:
         raise refused_parameter(exc) from exc
-    for holder, key, reference in places:
-        place = key if holder is anchored else f"the {holder['op']} threshold on {holder['column']}"
+    for holder, key, reference, place in places:
         _anchor(holder, key, reference, place=place, period=period, latest=latest)
     return anchored
+
+
+def _place(parameters: Mapping[str, Any], holder: Mapping[str, Any], key: str) -> str:
+    """How a refusal names the literal at `holder[key]`: the parameter's name, or the
+    threshold holding it.
+
+    Raises:
+        ParameterInvalid: `holder` holds no `key`, or a threshold lacks `op` or `column`.
+    """
+    if holder is parameters:
+        if key not in holder:
+            raise ParameterInvalid(
+                f"rolling.{key}", ValueError("must name a parameter the op-spec states")
+            )
+        return key
+    index = next(at for at, predicate in enumerate(parameters["predicates"]) if predicate is holder)
+    missing = [name for name in ("op", "column", key) if name not in holder]
+    if missing:
+        raise ParameterInvalid(
+            f"predicates.{index}", ValueError(f"a rolling threshold must state {missing}")
+        )
+    return f"the {holder['op']} threshold on {holder['column']}"
 
 
 def _anchor(

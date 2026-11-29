@@ -12,8 +12,9 @@ import pytest
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.doors.publish import publish_built_frame
 from datasets_api.maintenance import run_record_recipe_golden
-from datasets_api.recipe_golden import cases, recorded_facts, replay_case
+from datasets_api.recipe_golden import FixtureRootSource, cases, recorded_facts, replay_case
 from datasets_api.recipe_replay import StoredRootSource
+from datasets_api.recipe_store import StoredRecipeInvalid
 from dfo_analysis_engine.frame_ref import FrameRef
 
 from ._analysis_doubles import (
@@ -149,3 +150,13 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
         "bytes",
     )
     assert recorded["skipped_by"] == {"not_held": 0, "past_max_bytes": 0, "over_ceiling": 1}
+
+
+def test_a_case_whose_recipe_does_not_parse_refuses_naming_it(tmp_path: Path) -> None:
+    pair = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
+    body = {**pair, "recipe": {"tree": {"op_spec": {"verb": "growth"}, "inputs": {}}}}
+
+    with pytest.raises(StoredRecipeInvalid) as raised:
+        FixtureRootSource(case=tmp_path, body=body).recipe(**pair)
+
+    assert raised.value.at == "tree.op_spec.parameters"

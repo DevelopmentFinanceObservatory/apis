@@ -180,13 +180,14 @@ class RelativeYear(BaseModel):
         return RollingRef(anchor="latest", offset=self.offset, rule=ANCHOR_RULE)
 
 
-# A `RelativeYear` as a tool lists it.
+# A `RelativeYear` as a tool lists it: the model's schema without its titles.
 _RELATIVE_YEAR_SCHEMA = {
     "type": "object",
     "properties": {
-        "anchor": {"const": "latest"},
+        "anchor": {"const": "latest", "type": "string"},
         "offset": {
             "type": "integer",
+            "minimum": MIN_ROLLING_OFFSET,
             "maximum": 0,
             "description": _RELATIVE_OFFSET_DESCRIPTION,
         },
@@ -1079,8 +1080,10 @@ class FilterOpSpec(_OpSpecBase):
 
     A rolling threshold carries its own `RollingRef`. `rolling` holds the
     populations the latest period is taken over (`FilterRolling`), and is set
-    exactly when a threshold is rolling. Every rolling threshold of one filter
-    stands for the same latest period.
+    exactly when a threshold is rolling. A `RelativeYear` threshold follows the
+    latest period too, so `rolling` may stand beside one; `calls.call_verb`
+    refuses it as a relative year the analysis door did not fill. Every rolling
+    threshold of one filter stands for the same latest period.
     """
 
     verb: Literal[Verb.FILTER] = Verb.FILTER
@@ -1095,7 +1098,12 @@ class FilterOpSpec(_OpSpecBase):
             if isinstance(predicate, OrderedThresholdPredicate)
             and (anchor := predicate.implied_anchor()) is not None
         }
-        if self.rolling is not None and not anchors:
+        relative = any(
+            isinstance(predicate, OrderedThresholdPredicate)
+            and isinstance(predicate.value, RelativeYear)
+            for predicate in self.predicates
+        )
+        if self.rolling is not None and not anchors and not relative:
             raise ValueError("rolling is set, but no predicate is rolling")
         if self.rolling is None and anchors:
             raise ValueError("a predicate is rolling, but rolling states no population")

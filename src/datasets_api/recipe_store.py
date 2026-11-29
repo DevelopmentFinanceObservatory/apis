@@ -26,7 +26,8 @@ for it.
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 
 The store keeps `tree` as sent, whatever its shape. A reader that walks the tree's rolling
-entries reads the recipe through `read_checked_recipe`, which parses every entry first
+entries reads the recipe through `read_checked_recipe` (or, holding the body already,
+`check_stored_recipe`), which parses every entry first
 (`dfo_analysis_engine.recipe.check_rolling_entries`) and raises `StoredRecipeInvalid`
 naming the first that does not parse. The analysis runner's root sources and the derived
 manifest read through it.
@@ -214,13 +215,23 @@ def read_checked_recipe(
     of its tree parsed.
 
     Raises:
-        StoredRecipeInvalid: An entry, or a predicate list, does not parse.
+        StoredRecipeInvalid: As `check_stored_recipe`.
     """
     record = reader.read_recipe(spec_id=spec_id, content_version=content_version)
-    if record is None:
-        return None
+    if record is not None:
+        check_stored_recipe(record.body, spec_id=spec_id, content_version=content_version)
+    return record
+
+
+def check_stored_recipe(body: Mapping[str, object], *, spec_id: str, content_version: str) -> None:
+    """Parse every rolling entry of the tree of `body`, the recipe stored for the pair.
+
+    Raises:
+        StoredRecipeInvalid: A node, predicate or entry of the tree does not parse
+            (`check_rolling_entries`).
+    """
     try:
-        check_rolling_entries(record.body.get("tree"))
+        check_rolling_entries(body.get("tree"))
     except ParameterInvalid as exc:
         logger.error(
             "stored recipe of %s %s does not parse at %s: %s",
@@ -232,7 +243,6 @@ def read_checked_recipe(
         raise StoredRecipeInvalid(
             spec_id=spec_id, content_version=content_version, at=exc.at
         ) from exc
-    return record
 
 
 def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> bool:

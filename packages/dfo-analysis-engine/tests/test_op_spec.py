@@ -15,7 +15,6 @@ from dfo_analysis_engine.calls import build_op_spec
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import build_op_spec_preimage, op_spec_hash_for
 from dfo_analysis_engine.op_spec import (
-    _RELATIVE_YEAR_SCHEMA,
     MIN_ROLLING_OFFSET,
     AggregateOpSpec,
     CategoryMatchPredicate,
@@ -849,7 +848,9 @@ def test_a_relative_threshold_beside_rolling_is_refused_as_already_following_the
     with pytest.raises(ValidationError) as raised:
         _filter(_threshold(value=RELATIVE, rolling=LATEST), rolling=_rolling())
 
-    assert "a relative year already follows the latest period" in str(raised.value)
+    assert [(error["type"], error["loc"]) for error in raised.value.errors()] == [
+        ("value_error", ("predicates", 0, "ordered_threshold"))
+    ]
 
 
 def test_a_relative_year_lifts_into_the_rolling_reference_of_the_frame_grammars_rule() -> None:
@@ -858,17 +859,19 @@ def test_a_relative_year_lifts_into_the_rolling_reference_of_the_frame_grammars_
     )
 
 
-def test_a_listed_relative_year_is_the_models_schema_without_its_lower_bound() -> None:
-    """A tool lists `RelativeYear` with no titles, no description, no `type` beside the
-    anchor's `const` and no `offset` minimum, which no caller needs; every other part is
-    the model's own."""
-    schema = RelativeYear.model_json_schema()
-    schema.pop("title")
-    schema.pop("description")
-    for name, field in schema["properties"].items():
-        field.pop("title")
-        if name == "anchor":
-            field.pop("type")
-    assert schema["properties"]["offset"].pop("minimum") == MIN_ROLLING_OFFSET
+def test_a_window_bound_lists_a_relative_year_as_the_model_reads_one() -> None:
+    schema = GrowthOpSpec.model_json_schema()
+    (relative,) = [
+        branch for branch in schema["properties"]["window_start"]["anyOf"] if "properties" in branch
+    ]
+    offset = relative["properties"]["offset"]
 
-    assert schema == _RELATIVE_YEAR_SCHEMA
+    assert relative["required"] == ["anchor", "offset"]
+    assert relative["additionalProperties"] is False
+    assert relative["properties"]["anchor"] == {"const": "latest", "type": "string"}
+    assert (offset["type"], offset["minimum"], offset["maximum"]) == (
+        "integer",
+        MIN_ROLLING_OFFSET,
+        0,
+    )
+    assert offset["description"] == RelativeYear.model_fields["offset"].description

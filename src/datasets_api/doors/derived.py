@@ -532,7 +532,9 @@ def build_derived_door(*, deps: DepsCell) -> DoorContribution:
                 SnapshotRevoked(id="ops_exemplar", content_version="ocv_exemplar", reason=None),
                 ArtifactExpired(id="ops_exemplar", content_version="ocv_exemplar"),
                 StoredRecipeInvalid(
-                    spec_id="ops_exemplar", content_version="ocv_exemplar", at="rolling.window_end"
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    at="tree.op_spec.parameters.rolling.window_end",
                 ),
                 DerivedBackpressure(),
             )

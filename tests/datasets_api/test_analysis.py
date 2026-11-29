@@ -1284,20 +1284,14 @@ def test_a_rolling_argument_the_engines_models_refuse_names_where(tree: dict, at
 
 
 @pytest.mark.parametrize(
-    ("entry", "detail"),
+    ("entry", "error"),
     [
-        pytest.param(
-            "latest", "rolling.window_end: must be a rolling reference object", id="non-object"
-        ),
-        pytest.param(
-            _ROLLING_LATEST,
-            "rolling.window_end: must be unset, since window_end is relative",
-            id="a-rolling-reference",
-        ),
+        pytest.param("latest", TypeError, id="non-object"),
+        pytest.param(_ROLLING_LATEST, ValueError, id="a-rolling-reference"),
     ],
 )
-def test_an_overlay_entry_beside_a_relative_bound_names_its_location_once(
-    entry: object, detail: str
+def test_an_overlay_entry_beside_a_relative_bound_is_refused_at_the_entry(
+    entry: object, error: type[Exception]
 ) -> None:
     tree = _growth_with(
         window_start=_A_YEAR_BACK, window_end=_LATEST, rolling={"window_end": entry}
@@ -1306,7 +1300,10 @@ def test_an_overlay_entry_beside_a_relative_bound_names_its_location_once(
     with pytest.raises(AnalysisRefused) as raised:
         _run(Stores(), tree)
 
-    assert raised.value.refusal.fix == {"detail": detail}
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+    invalid = raised.value.__cause__
+    assert isinstance(invalid, ParameterInvalid) and invalid.at == "rolling.window_end"
+    assert type(invalid.error) is error
 
 
 def test_a_stored_recipe_whose_rolling_entry_does_not_parse_refuses_naming_it() -> None:

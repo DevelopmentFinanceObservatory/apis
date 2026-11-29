@@ -1093,7 +1093,9 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
                 AnalysisTooLarge(ceiling_kind="analysis_nodes", count=65, cap=64),
                 AnalysisStoreDiverges(spec_id="ops_exemplar", content_version="ocv_exemplar"),
                 StoredRecipeInvalid(
-                    spec_id="ops_exemplar", content_version="ocv_exemplar", at="rolling.window_end"
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    at="tree.op_spec.parameters.rolling.window_end",
                 ),
                 AnalysisBackpressure(),
                 CallerOverShare(stage="keying", share=10),
