@@ -1312,8 +1312,8 @@ def absence_reads_zero_over(
     `absent_member_reads_zero` does. Search's `Slot.summable` reads absence through this
     function, so it marks a sum summable only where the Datasets collapse of the same frame
     reads every missing row as zero (`datasets_api.groupby.ReporterCheck`). Under a dataset
-    that reports overlapping accounts, no `members` reads not summable: each filer holds every
-    year, and at least one does."""
+    that reports overlapping accounts, empty `members` reads not summable, since the sum needs
+    at least one filer and each filer must hold every year."""
     if not absent_member_reads_zero(index, dataset):
         return False
     if not reports_overlapping_accounts(index, dataset):

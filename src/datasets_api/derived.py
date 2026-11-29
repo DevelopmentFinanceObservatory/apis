@@ -15,7 +15,8 @@ stored under an `ops_` id and an `ocv_` content version.
   coordinates, its step (verb and node index), the step input it came from, the reason and its
   rows, as the latest Analysis run of the frame recorded them (`analysis.left_out_of`), with
   `left_out_complete`. Both are null for a recipe stored without them, as one a client
-  published before any run, and `recipe` is null, with no roots, for a frame published without a recipe;
+  published before any run, and `recipe` is null, with no roots, for a frame published
+  without a recipe;
 - `citation`: the sources of every root, the root versions' own citations merged, each source
   once.
 

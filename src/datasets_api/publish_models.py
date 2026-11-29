@@ -479,8 +479,8 @@ class Recipe(BaseModel):
         default_factory=list,
         description=(
             "the Datasets warnings of the frame the recipe computes, as the latest Analysis run "
-            "of the frame raised them: `reporters_summed` when a value adds the rows of two or more "
-            "reporting organisations whose accounts overlap; empty when it raised none"
+            "of the frame raised them: `reporters_summed` when a value adds the rows of two or "
+            "more reporting organisations whose accounts overlap; empty when it raised none"
         ),
     )
 
@@ -515,7 +515,7 @@ class PostedRecipe(Recipe):
     /api/datasets/frames/{spec_id}/{content_version}/recipe`). `warnings` and `left_out` are the
     output of the run that computes the frame (`analysis.analysis_warnings`,
     `analysis.left_out_of`). The seams that take a posted recipe hold the frame and its recipe,
-    which is all they can judge, so a posted recipe states neither: one that states any warning
+    which is all they can judge, so a posted recipe states neither. One that states any warning
     is refused at `warnings`, and one that states `left_out` at `left_out`."""
 
     warnings: list[WarningModel] = Field(

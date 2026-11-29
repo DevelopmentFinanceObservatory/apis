@@ -327,8 +327,8 @@ def _member_series(
     Only the facets of datasets of several members are read. The platform series carries
     place-keyed series that the role coverage view leaves out. The count of distinct member
     provenances per dataset and series key runs in Arrow over dictionary codes, and only the
-    witnesses' keys become strings, so a release decodes no series key whether its members
-    partition their series or share all of them."""
+    witnesses' keys become strings, so a release decodes at most `MEMBER_SERIES_WITNESSES`
+    keys whether its members partition their series or share all of them."""
     provenances = sorted(
         {
             provenance
@@ -393,8 +393,8 @@ def _member_series(
 def _dictionary(column: pa.ChunkedArray) -> pa.DictionaryArray:
     """`column` as one dictionary array, its chunks on one dictionary, whose dictionary holds
     each value once and no null, and whose indices are signed. A column that arrives otherwise
-    is decoded and encoded again, so a code names one string for any series table; a conformed
-    part is already so and is not decoded."""
+    is decoded and encoded again, so a code names one string for any series table. A conformed
+    part already has this form and is not decoded."""
     if not pa.types.is_dictionary(column.type):
         column = pc.dictionary_encode(column)
     array = cast("pa.DictionaryArray", column.unify_dictionaries().combine_chunks())

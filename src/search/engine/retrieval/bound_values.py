@@ -2518,7 +2518,8 @@ def apply_slot_summability(
     Such a dataset reads not summable with no `years`, `coverage` or `stat_vars`, and where
     the collapse refuses whatever the years: a series a facet naming no provenance files,
     and a StatVar the coverage holds with no role names. A plan with no admitted filer
-    reads not summable too: each filer holds every year, and at least one does.
+    reads not summable too, since the sum needs at least one filer and each filer must hold
+    every year.
     False for every other slot: one with no property, one on a code system not declared
     summable, and every slot of a family with no elected dataset or with a dataset that
     declares no absence reading, where a member with no rows refuses the sum.
