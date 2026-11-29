@@ -21,7 +21,8 @@ records whether the driver failure meant a dead connection so the presentation p
 `count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
 normalise-recipes`.
 `described_heads` lists the head revisions that carry a description, for
-`datasets-maintenance remint-card-descriptions`.
+`datasets-maintenance remint-card-descriptions`, and `frame_heads` the head revisions that draw a
+frame, for `datasets-maintenance list-frame-references`.
 """
 
 from __future__ import annotations
@@ -57,9 +58,11 @@ from presentation_store.store_errors import (
 __all__ = [
     "DescribedHead",
     "DrawnCards",
+    "FrameHead",
     "LivePresentationStore",
     "count_drawing_cards",
     "described_heads",
+    "frame_heads",
 ]
 
 _REVISION_COLUMNS = (
@@ -472,6 +475,47 @@ def described_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[De
     """Each component's head revision that carries a description and draws a frame, in
     component id order, read `page_size` components to a transaction. A head without a
     description, such as a note or a card minted before descriptions, is left out."""
+    for row in _head_rows(store, page_size=page_size):
+        frame_ref = cast("Mapping[str, str] | None", row["frame_ref"])
+        if row["described"] and frame_ref is not None:
+            yield DescribedHead(
+                component_id=cast(str, row["component_id"]),
+                revision=cast(int, row["revision"]),
+                spec_id=frame_ref["spec_id"],
+                content_version=frame_ref["content_version"],
+                created_at=cast(datetime, row["created_at"]),
+            )
+
+
+@dataclass(frozen=True)
+class FrameHead:
+    """A component's head revision, its latest, and the frame it draws (`stored_intent ->
+    'frame_ref'`)."""
+
+    component_id: str
+    revision: int
+    spec_id: str
+    content_version: str
+
+
+def frame_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[FrameHead]:
+    """Each component's head revision that draws a frame, in component id order, read
+    `page_size` components to a transaction. A head that draws none, such as a note, is left
+    out, and so is every earlier revision, whatever it draws."""
+    for row in _head_rows(store, page_size=page_size):
+        frame_ref = cast("Mapping[str, str] | None", row["frame_ref"])
+        if frame_ref is not None:
+            yield FrameHead(
+                component_id=cast(str, row["component_id"]),
+                revision=cast(int, row["revision"]),
+                spec_id=frame_ref["spec_id"],
+                content_version=frame_ref["content_version"],
+            )
+
+
+def _head_rows(store: DatasetStore, *, page_size: int) -> Iterator[Mapping[str, object]]:
+    """Each component's head revision, in component id order, `page_size` components to a
+    transaction, with its `frame_ref`, `created_at` and whether it carries a description."""
     after = ""
     while True:
         with store.transaction() as tx:
@@ -483,16 +527,7 @@ def described_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[De
                 "ORDER BY component_id, revision DESC LIMIT %s",
                 (after, page_size),
             )
-        for row in rows:
-            frame_ref = cast("Mapping[str, str] | None", row["frame_ref"])
-            if row["described"] and frame_ref is not None:
-                yield DescribedHead(
-                    component_id=cast(str, row["component_id"]),
-                    revision=cast(int, row["revision"]),
-                    spec_id=frame_ref["spec_id"],
-                    content_version=frame_ref["content_version"],
-                    created_at=cast(datetime, row["created_at"]),
-                )
+        yield from rows
         if len(rows) < page_size:
             return
         after = cast(str, rows[-1]["component_id"])

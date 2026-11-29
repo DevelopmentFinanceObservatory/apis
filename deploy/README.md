@@ -189,7 +189,14 @@ A stored recipe states its form in `schema_version`. Version 2 is the canonical 
 
 data-mcp before the release that reads `schema_version` refuses any recipe stating a version other than 1 as `recipe_invalid`, and that release replays version 2 alone and refuses version 1 as `recipe_not_migrated`, retryable. So data-mcp moves first, then this release, then the sweep, and between the data-mcp release and the sweep every card replay refuses `recipe_not_migrated`. This release's analysis route refuses the same way for any derived root, bare or nested, whose recipe states version 1, with `retry_mode` `retry_after_delay` and `Retry-After` 3600. A computation that stores nothing, as `verify` and `diff-recipes` run, still reads a version 1 row, except one holding a root that states a scope, which no run reads before the sweep clears it. A version 1 row the owner accepts as never replaying, with `--accept` below, refuses `recipe_frozen` (422, `do_not_retry`) instead, and its cards keep the frame they last drew. Run the steps per environment, dev before prod.
 
-1. Deploy the data-mcp release that publishes a recipe for each derived frame published without one. Run `datasets-maintenance list-frame-references --accept recipe_unmigrated` and publish the missing recipes it lists, so every frame a card draws holds a recipe before the sweep reads them.
+1. Deploy the data-mcp release that publishes a recipe for each derived frame published without one. Point the maintenance job alone at this release's image (`gcloud run jobs update`, as in step 2) and list every card and live share slot drawing a frame, accepting the version 1 recipes the sweep will migrate:
+
+   ```sh
+   gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+     --wait --args=list-frame-references,--accept=recipe_unmigrated
+   ```
+
+   It writes one JSON line per reference with its `disposition`, then a `totals` line, to the execution's logs, and one `datasets_frame_references_listed` summary line. Publish a recipe for each `recipe_missing` line, so every frame a card draws holds a recipe before the sweep reads them, and run it again until it exits 0. An `artifact_missing` line names a frame no tier holds: its card or share slot cannot refresh whatever the sweep does, so settle it with its owner or accept it with `--accept=artifact_missing`.
 
 1. Point the datasets migration job and the maintenance job alone at this release's image, leaving the services as they are, apply the migrations, and survey, dry run and settle. The sweep writes each row's pre-image to `datasets.frame_recipe_preimage` (`0052_frame_recipe_preimage.sql`), which the dry run writes and rolls back too, so the table must exist before the dry run. The migration only adds that table, and an image older than it runs unchanged beside it. The survey and the dry run write nothing, the dry run being the sweep's own transaction rolled back. `--runner-since` is when the analysis route first wrote a recipe in the environment, the creation time of the first revision of the apis service that served `POST /api/datasets/analysis`, with its UTC offset:
 
@@ -215,7 +222,14 @@ data-mcp before the release that reads `schema_version` refuses any recipe stati
 
    The `datasets_recipes_normalised` line names the run's `run_id`; keep it, since it is what `restore-recipes` takes. The run exits 1 while it leaves any `settleable` row, and 0 once every row it leaves is frozen. `SELECT count(*) FROM datasets.frame_recipe WHERE recipe ->> 'schema_version' IS DISTINCT FROM '2'` must then equal the rows its skip lines name. A count above it means a writer stored version 1 rows after the run, and a second run picks them up. A row the analysis route stored with the same replay key while the sweep ran is listed as `replay_key_held` naming that row, and a second run retires it beside the route's row. A request whose recipe write finds its replay key taken by a row the sweep moved looks for the replay once more and answers that row.
 
-1. Run `datasets-maintenance list-frame-references` with no `--accept`. It must exit 0 apart from the frozen rows the owner accepted.
+1. List the references again with no `--accept`:
+
+   ```sh
+   gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+     --wait --args=list-frame-references
+   ```
+
+   It exits 0 when every reference is `served`. A `recipe_unmigrated` line names a row the sweep left at version 1; a `recipe_frozen` line names a card or share slot on a recipe holding a root marked `rendering_shared` true, which data-mcp refuses to replay. Once the owner accepts the frozen rows left, `--accept=recipe_frozen` passes them, and any other disposition still fails the run.
 
 Rolling back is safe before step 3. From step 3 the analysis route writes every new recipe at version 2, and the sweep brings the rest there, its pins carrying `deflation_basis`. Roll the services back only to an image that reads schema version 2 recipes and whose frame grammar is 1.2.0 or later. Once this release's route has written a version 2 row, data-mcp and the dfo-ai harness cannot roll back below the dfo-ai release that reads `schema_version` and replays version 2, since an earlier release refuses those rows as `recipe_invalid`. `restore-recipes` undoes the sweep's rewrites and accept marks only: it puts back the rows a sweep run wrote or marked and leaves every row the route wrote at version 2, so it lowers neither floor once the route has written.
 

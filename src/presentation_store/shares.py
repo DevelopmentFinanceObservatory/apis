@@ -63,7 +63,7 @@ website import both apply through `payload_refusal`.
 
 `live_share_frames` lists the slots of each live share's latest revision that name a frame, for
 `datasets-maintenance normalise-recipes --accept`, which counts the live slots drawing each
-accepted frame.
+accepted frame, and for `datasets-maintenance list-frame-references`.
 """
 
 from __future__ import annotations
@@ -89,6 +89,7 @@ __all__ = [
     "MAX_SHARE_PAYLOAD_BYTES",
     "Freshness",
     "ImportedShare",
+    "LiveShareFrame",
     "LiveShareStore",
     "PriorShareCreate",
     "Renderings",
@@ -108,6 +109,7 @@ __all__ = [
     "ShareWriteTokenInUse",
     "SlotCheck",
     "SlotStanding",
+    "live_share_frames",
     "payload_refusal",
 ]
 
