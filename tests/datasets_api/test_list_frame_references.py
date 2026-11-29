@@ -9,7 +9,6 @@ import io
 import json
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pg8000.exceptions
@@ -55,8 +54,25 @@ def _hold_dataset(stores: Stores, derived: tuple[str, str]) -> tuple[str, str]:
     """Record a dataset version linking the derived frame's stored files, so a tier holds its
     frame."""
     _store_version(stores, _DATASET, _DATASET_V, _roles_coverage([]))
+    _readable_manifest(stores, (_DATASET, _DATASET_V))
     _copy_links(stores, derived, (_DATASET, _DATASET_V))
     return _DATASET, _DATASET_V
+
+
+def _readable_manifest(stores: Stores, pair: tuple[str, str]) -> None:
+    """Give the dataset version `pair` the definition and citation a mint records, so the
+    card load reads its manifest."""
+    definition = {
+        "schema_version": 1,
+        "spec_id": pair[0],
+        "identity": {"identity_version": "spec1"},
+    }
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET definition = %s, citation = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (json.dumps(definition), json.dumps({"text": "", "sources": []}), *pair),
+        )
 
 
 def _recipe(stores: Stores, pair: tuple[str, str]) -> dict[str, Any]:
@@ -204,6 +220,7 @@ def _hold_collapse(stores: Stores, dataset: tuple[str, str]) -> tuple[str, str]:
     """Record a collapse of the dataset version linking the same files."""
     collapse = (_DATASET, _COLLAPSE_V)
     _store_version(stores, *collapse, _roles_coverage([]), base=dataset[1])
+    _readable_manifest(stores, collapse)
     _copy_links(stores, dataset, collapse)
     return collapse
 
@@ -247,15 +264,21 @@ def test_a_dataset_pair_needs_no_recipe_only_a_servable_frame(
     ) == FrameReferenceDisposition(expected)
 
 
-def test_a_pair_no_version_row_holds_is_missing():
+@pytest.mark.parametrize(
+    ("pair", "expected"),
+    [
+        # A publish from the bucket restores an unpublished derived frame with its recipe.
+        (_ABSENT, "recipe_missing"),
+        ((_DATASET, _DATASET_V), "artifact_missing"),
+    ],
+    ids=["derived", "dataset"],
+)
+def test_a_pair_no_version_row_holds(pair: tuple[str, str], expected: str):
     stores = Stores()
 
-    assert (
-        frame_disposition(
-            stores.store, spec_id=_ABSENT[0], content_version=_ABSENT[1], now=stores.now
-        )
-        is FrameReferenceDisposition.ARTIFACT_MISSING
-    )
+    assert frame_disposition(
+        stores.store, spec_id=pair[0], content_version=pair[1], now=stores.now
+    ) == FrameReferenceDisposition(expected)
 
 
 def _load_refused(stores: Stores, pair: tuple[str, str], *, now: datetime) -> bool:
@@ -291,20 +314,13 @@ _VERDICTS = {case.id: case for case in CASES}
     ids=lambda value: value if isinstance(value, str) else "-",
 )
 def test_the_card_load_refuses_exactly_the_pairs_listed_as_missing_or_expired(
-    monkeypatch: pytest.MonkeyPatch, kind: str, version: str, verdict: str | None, aged: bool
+    kind: str, version: str, verdict: str | None, aged: bool
 ):
     """A reference is listed `artifact_missing` or `artifact_expired` exactly when the card
-    load refuses its pair, for both kinds, every version state, frame age and recipe verdict.
-    A `Settleable` recipe is listed `recipe_unmigrated` whatever its frame's age, since the
-    sweep settles it before a refresh can restore the frame."""
-    if kind == "dataset":
-        # The double records a dataset version with no definition or citation, which the
-        # load's manifest read refuses, so a load the stored frame passes ends there.
-        monkeypatch.setattr(
-            LiveFrameStore,
-            "_cached_or_resolved",
-            lambda *_, rendering=None, **__: SimpleNamespace(rendering=rendering),
-        )
+    load refuses its pair, for both kinds, every version state, frame age and recipe verdict,
+    the load running whole. A `Settleable` recipe is listed `recipe_unmigrated` whatever its
+    frame's age, since the sweep settles it before a refresh can restore the frame, and an
+    unpublished derived pair `recipe_missing`, which a publish restores."""
     stores = Stores()
     frame, body = routed(stores, source(stores))
     derived = (frame.spec_id, frame.content_version)
@@ -324,6 +340,10 @@ def test_the_card_load_refuses_exactly_the_pairs_listed_as_missing_or_expired(
     disposition = frame_disposition(stores.store, spec_id=pair[0], content_version=pair[1], now=now)
 
     refused = _load_refused(stores, pair, now=now)
+    if kind == "derived" and version == "absent":
+        # The load refuses an unpublished derived frame until a publish restores it.
+        assert (disposition, refused) == (FrameReferenceDisposition.RECIPE_MISSING, True)
+        return
     if verdict is not None and _VERDICTS[verdict].kind[0] == "settleable" and version == "held":
         assert disposition is FrameReferenceDisposition.RECIPE_UNMIGRATED
         assert refused is aged
@@ -443,7 +463,7 @@ def test_each_card_head_and_live_share_slot_is_listed_once_with_its_disposition(
             "id": "cmp_d",
             "revision": 1,
             **pair("absent"),
-            "disposition": "artifact_missing",
+            "disposition": "recipe_missing",
         },
         {
             "kind": "share",
@@ -464,8 +484,8 @@ def test_each_card_head_and_live_share_slot_is_listed_once_with_its_disposition(
     ]
     assert closing == {
         "totals": {
-            "artifact_missing": 1,
-            "recipe_missing": 0,
+            "artifact_missing": 0,
+            "recipe_missing": 1,
             "recipe_unmigrated": 0,
             "recipe_frozen": 0,
             "artifact_expired": 0,
