@@ -2891,9 +2891,11 @@ def run_normalise_recipes(
     unshaped_roots = sum(
         _unshaped(root) for row in rows for root in cast(Mapping[str, Any], row["recipe"])["roots"]
     )
-    # A recipe whose anchor hoist changes the roots its latest period is taken over names a
-    # frame computed under another period, which a rerun of its request diverges from under
-    # the same pair until the pair names its resolved periods.
+    # A recipe whose anchor hoist changes the roots its latest period is taken over holds
+    # op-spec literals resolved under the former roots. Where the period over the new roots
+    # differs, an exact read (`latest` false) of its frame refuses `literal_differs` and a
+    # refresh on newer data computes the new period under a new pair, so the owner reads the
+    # count before allowing the run.
     periods_moved = sum(
         _with_anchor_roots(cast(Mapping[str, Any], row["recipe"])).periods_moved for row in rows
     )
@@ -2901,8 +2903,8 @@ def run_normalise_recipes(
     moved_stop = bool(periods_moved) and not allow_moved_periods
     if not dry_run and (unshaped_stop or moved_stop):
         # A root of neither record shape passes for a runner root downstream, and a moved
-        # period leaves the card's frame under another period, so the run stops until the
-        # cause is understood or overridden.
+        # period changes what a card's reads answer, so the run stops until the count is
+        # understood or overridden.
         emit(
             "datasets_recipes_normalise_refused",
             severity="ERROR",
