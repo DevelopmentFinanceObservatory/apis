@@ -3,7 +3,8 @@
 `describe_steps` serves each stored step as its JSON plus `text`, one sentence worded by its
 operation's template and clipped to `LONG_TEXT_MAX_LENGTH`, since a template copies posted
 strings such as a source step's description. `name_computed` names what a step list computes, such as "gross ODA
-disbursements per gross national income". `left_out_of` words what one step left out, for a
+disbursements per gross national income", and `name_computed_values` what its values are,
+when a name says so. `left_out_of` words what one step left out, for a
 caveat that points at it. `bound_entities` lists the entities a step's sides hold, whose
 labels the vocabulary must hold for a sentence to name them. All are pure and read only the
 steps and the vocabulary.
@@ -31,7 +32,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from pydantic.experimental.missing_sentinel import MISSING
 
@@ -126,6 +127,89 @@ def name_computed(steps: Sequence[Step], vocabulary: Vocabulary) -> str | None:
     for words in _walk(steps, vocabulary, grain=None, family=None, gaps=[]):
         name = _output_name(words)
     return name
+
+
+type _Values = Literal["kept", "derived"]
+"""What a named step's values are: of the kind of the variable its input retrieved
+(`"kept"`), or a quantity derived from its inputs' values (`"derived"`)."""
+
+
+def name_computed_values(steps: Sequence[Step], vocabulary: Vocabulary) -> str | None:
+    """The name of what the last step's values are, as `name_computed` words it, or `None`
+    when no name says what they are.
+
+    A step's values are named by its output's name (`_output_name`) when each earlier step
+    it reads is named, by the rule of its operation (`_values`):
+
+    - `retrieve` keeps its variable's kind, and `select` and `filter` keep their input's.
+    - `aggregate`, and `rank` except per period without a `limit`, keep their input's kind
+      when they sum, or name no reduction, over an input of kept kind. A mean, maximum or
+      minimum reduces across the parties the step leaves out, so it states one party's or a
+      typical party's figure as the whole's; a sum of percentages or ratios is no figure of
+      either; and a rank per period without a `limit` writes each entity's rank position
+      under its input's variable.
+    - `sum` keeps the kind of its two inputs when both are of kept kind.
+    - `quotient` and `share` derive the quantity their name states ("gross ODA disbursements
+      per gross national income").
+    - `growth` with `change: "absolute"` over an input of kept kind derives a change in that
+      input's unit. A relative change, the engine's default, is a fraction of the start
+      value with no unit, and an absolute change of a share or ratio is in points.
+
+    `compare`, whose output drops the role columns that tell its sides apart, `join`, whose
+    frame holds two inputs' values side by side, and every other operation name no values."""
+    named: dict[str, tuple[str, _Values]] = {}
+    name: str | None = None
+    for words in _walk(steps, vocabulary, grain=None, family=None, gaps=[]):
+        step = words.step
+        read = [named.get(ref) for ref in _earlier_inputs(step)]
+        values = (
+            _values(step, [held[1] for held in read if held is not None])
+            if None not in read
+            else None
+        )
+        name = _output_name(words) if values is not None else None
+        if name is not None and values is not None:
+            named[step.id] = (name, values)
+    return name
+
+
+_SUMS: Final = frozenset({None, "sum"})
+"""The `aggregation` of an `aggregate` or `rank` that keeps its input's kind: a sum, or none
+named, which the engine reads as a sum."""
+
+
+def _values(step: Step, inputs: Sequence[_Values]) -> _Values | None:
+    """What `step`'s values are, given what the values of the earlier steps it reads are,
+    by the rule `name_computed_values` states; `None` when no name says."""
+    params = _params(step)
+    kept = all(one == "kept" for one in inputs)
+    match step.op:
+        case "retrieve":
+            return "kept"
+        case "select" | "filter":
+            return inputs[0] if inputs else "kept"
+        case "aggregate":
+            return "kept" if kept and params.get("aggregation") in _SUMS else None
+        case "rank":
+            positions = params.get("per_period") is True and not isinstance(
+                params.get("limit"), int
+            )
+            summed = kept and params.get("aggregation") in _SUMS
+            return "kept" if summed and not positions else None
+        case "sum":
+            return "kept" if kept else None
+        case "quotient" | "share":
+            return "derived"
+        case "growth":
+            return "derived" if kept and params.get("change") == "absolute" else None
+        case _:
+            return None
+
+
+def _earlier_inputs(step: Step) -> list[str]:
+    """The ids of the earlier steps `step` reads."""
+    held = [step.input, *_inputs(step).values()]
+    return [ref for ref in held if isinstance(ref, str)]
 
 
 @dataclass(frozen=True, slots=True)

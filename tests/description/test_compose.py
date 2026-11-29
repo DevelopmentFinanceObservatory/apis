@@ -52,7 +52,9 @@ from tests.description.test_accept_compose import (
     _INDEX,
     _MEASURES,
     _ODA,
+    _PER_USD_CELL,
     _SECTOR,
+    _USD,
     _WORKED_DIMENSIONS,
     _checked,
     _computed_record,
@@ -1300,14 +1302,173 @@ def test_a_figure_the_rules_cannot_word_leaves_the_lead_a_gap(
     assert "lead" in card["gaps"]
 
 
-def test_a_card_with_no_measure_has_no_lead() -> None:
-    """A card drawn from a computed version carries no measure, so nothing names its figure."""
+def _after_oda(*steps: Step) -> DescriptionRecord:
+    """A computed version's record: gross ODA disbursements retrieved as `s1`, gross national
+    income as `s2`, then `steps`."""
+    return _computed_record(
+        steps=[_retrieve("s1", _ODA), _retrieve("s2", _GNI), *steps],
+        caveats=[],
+        inputs=[_ODA, _GNI],
+    )
+
+
+def _over(op: str, step_input: str = "s1", **params: Any) -> Step:
+    """Step `s4` applying `op` with `params` to the output of `step_input`."""
+    return Step(id="s4", op=op, input=step_input, params=params)
+
+
+_TOP_PER_YEAR = Step(
+    id="s3",
+    op="rank",
+    input="s1",
+    params={"aggregation": "sum", "limit": 1, "order": "descending", "per_period": True},
+)
+_POSITIONS = _TOP_PER_YEAR.model_copy(update={"params": {"per_period": True}})
+_SHARE = Step(id="s3", op="share", inputs={"numerator": "s1", "denominator": "s2"})
+_ODA_OF = "Gross ODA disbursements for Nigeria stood at US$1 million (current prices) in 2020."
+_PERCENT = SimpleUnit(ref="Percent")
+
+
+@pytest.mark.parametrize(
+    ("record", "value", "unit", "lead"),
+    [
+        pytest.param(_after_oda(_TOP_PER_YEAR), 1e6, _USD, _ODA_OF, id="a-top-one-per-year"),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"})),
+            1e6,
+            _USD,
+            _ODA_OF,
+            id="a-sum",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="sum", inputs={"left": "s1", "right": "s2"})),
+            1e6,
+            _USD,
+            "Gross ODA disbursements plus gross national income for Nigeria stood at US$1"
+            " million (current prices) in 2020.",
+            id="a-sum-of-two-retrievals",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "mean"})),
+            1e6,
+            _USD,
+            None,
+            id="a-mean-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(
+                Step(
+                    id="s3",
+                    op="rank",
+                    input="s1",
+                    params={"aggregation": "mean", "per_period": False},
+                )
+            ),
+            1e6,
+            _USD,
+            None,
+            id="a-rank-of-means-has-no-name",
+        ),
+        pytest.param(
+            _quotient_record(),
+            0.042,
+            _PER_USD_CELL,
+            "Gross ODA disbursements per gross national income for Nigeria stood at US$0.042"
+            " per US dollars in 2020.",
+            id="a-quotient-states-its-own-name",
+        ),
+        pytest.param(
+            _after_oda(_SHARE),
+            4.2,
+            _PERCENT,
+            "Gross ODA disbursements as a share of gross national income for Nigeria stood at"
+            " 4.2% in 2020.",
+            id="a-share-states-its-own-name",
+        ),
+        pytest.param(
+            _after_oda(_SHARE, _over("aggregate", "s3", aggregation="sum")),
+            4.2,
+            _PERCENT,
+            None,
+            id="a-sum-of-shares-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(_over("growth", change="absolute", start="2015", end="2020")),
+            1e6,
+            _USD,
+            "Change in gross ODA disbursements for Nigeria stood at US$1 million (current"
+            " prices) in 2020.",
+            id="an-absolute-change-states-its-own-name",
+        ),
+        pytest.param(
+            _after_oda(_over("growth", start="2015", end="2020")),
+            0.042,
+            None,
+            None,
+            id="a-relative-change-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(_SHARE, _over("growth", "s3", change="absolute", start="2015", end="2020")),
+            1.5,
+            _PERCENT,
+            None,
+            id="an-absolute-change-of-a-share-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(
+                Step(
+                    id="s3",
+                    op="compare",
+                    inputs={"left": "s1", "right": "s2"},
+                    sides={side: {"recipient": f"dcid:{_NGA}"} for side in ("left", "right")},
+                )
+            ),
+            1e6,
+            _USD,
+            None,
+            id="a-comparison-has-no-name",
+        ),
+        pytest.param(_after_oda(_POSITIONS), 3, None, None, id="rank-positions-have-no-name"),
+        pytest.param(
+            _after_oda(_POSITIONS, _over("filter", "s3")),
+            3,
+            None,
+            None,
+            id="a-filter-of-rank-positions-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(
+                _POSITIONS,
+                Step(id="s4", op="share", inputs={"numerator": "s3", "denominator": "s3"}),
+            ),
+            50.0,
+            _PERCENT,
+            None,
+            id="a-share-of-rank-positions-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="join", inputs={"left": "s1", "right": "s2"})),
+            1e6,
+            _USD,
+            None,
+            id="a-join-has-no-name",
+        ),
+    ],
+)
+def test_a_computed_card_leads_with_what_its_values_are(
+    record: DescriptionRecord, value: float, unit: Unit, lead: str | None
+) -> None:
+    """A card drawn from a computed version has no measure, so its lead names its figure by
+    what its values are, worded from the steps as its title is. Values no name states leave
+    the lead a gap rather than taking the label of the variable the series hold."""
+    series = _reporting(_NGA, "2020", value).model_copy(update={"unit": unit})
     card = _describe_card(
-        _quotient_record(), _selection(_reporting(_NGA, "2020", 1e6), entity_columns=["recipient"])
+        record, _selection(series, entity_columns=["recipient"]), _words_labelling(_LEAD_WORDS)
     )
 
     assert "measure" not in card["about"]
-    assert card["lead"] is None
+    assert card["lead"] == lead
+    assert ("lead" in card["gaps"]) is (lead is None)
 
 
 _PER_PERSON = ComposedUnit(

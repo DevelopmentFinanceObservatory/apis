@@ -26,10 +26,19 @@ rules the kit's descriptions README states for `lead`:
   each, and all of them when none differ. Series reporting P that share a name add, in brackets, the labels of the facets
   that tell them apart: their source, then any other facet such as the measurement method.
 
-The lead is `None` without a gap when the card has no measure or no drawn series reports a
-value. It is `None` with a gap at `lead` when the frame holds a figure the rules cannot
-word: the series reporting P hold different units, a series the sentence names has a
-coordinate or facet no label names, the two named series still share a name, a value it
+A card drawn from a computed version has no measure. Its subject is the name of what its
+values are, worded from the steps its title is named from
+(`description.steps_text.name_computed_values`): the input's name through steps that keep
+the kind of its values, such as a top donor ranking or a sum across donors, and the derived
+name of a quotient, share or absolute change ("gross ODA disbursements per gross national
+income"). Steps whose values no name states give it none: a mean, maximum or minimum, a sum
+of derived values, rank positions, a relative change, a comparison and a join.
+
+The lead is `None` without a gap when no drawn series reports a value, or when a card drawn
+from a dataset version has no measure. It is `None` with a gap at `lead` when a card drawn
+from a computed version has no subject, or the frame holds a figure the rules cannot word:
+the series reporting P hold different units, a series the sentence names has a coordinate
+or facet no label names, the two named series still share a name, a value it
 states has no words (`value_words`), or the sentence passes `LEAD_MAX_LENGTH`.
 
 `value_words` writes a value with its unit. From a million it is scaled to million, billion
@@ -94,25 +103,36 @@ type _Names = Callable[[DrawnSeries], str | None]
 coordinate or facet no label names would name it."""
 
 
-def lead_sentence(*, measure: str | None, selection: SelectionFacts, words: Words) -> str | None:
+def lead_sentence(
+    *, measure: str | None, selection: SelectionFacts, words: Words, computed: bool = False
+) -> str | None:
     """The lead of a card drawing `selection`, by the rules the module docstring states.
 
     Args:
         measure: the label of the card's measure (`about.measure.label`), `None` for a card
-            with none.
+            with none. For a card drawn from a computed version, the name of what its values
+            are (`description.steps_text.name_computed_values`), `None` when no name says.
         selection: what the card draws.
         words: the description's words, which label each series and collect the gap a lead
             the rules cannot word leaves.
+        computed: whether the card draws from a computed version. Its subject is then
+            `measure` whatever variable its series hold, since a computed step can write
+            values of another kind under its input's variable, and a `None` measure leaves
+            the lead a gap.
 
     Returns:
         One sentence, or `None`.
     """
     reported = [series for series in selection.series if series.latest is not None]
-    if measure is None or not reported:
+    if not reported:
+        return None
+    if measure is None:
+        if computed:
+            words.gap(LEAD_GAP)
         return None
     period = max((_latest(series).period for series in reported), key=_period_rank)
     sentence = _worded(
-        subject=_subject(selection, words) or measure,
+        subject=measure if computed else _subject(selection, words) or measure,
         period=period,
         at_period=[series for series in reported if _latest(series).period == period],
         selection=selection,
