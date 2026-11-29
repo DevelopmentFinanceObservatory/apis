@@ -5,6 +5,7 @@ partial entries a collapse and a composite keep (`manifest.collapsed_incomplete_
 
 from __future__ import annotations
 
+import random
 from collections.abc import Mapping
 from dataclasses import replace
 from types import SimpleNamespace
@@ -13,10 +14,11 @@ from typing import cast
 import pytest
 
 from datasets_api.manifest import collapsed_incomplete_after, incomplete_after
+from dfo_analysis_engine.sums import summed_total
 from materialise import MaterialisationResult
 from materialise.frame_build import build_frame
 from materialise.generation import elected_entities
-from materialise.reported_share import YearTotalsFold
+from materialise.reported_share import YearTotalsFold, reported_share
 from materialise.statistics import (
     SeriesFigures,
     SeriesStatisticsSink,
@@ -339,3 +341,57 @@ def test_the_entities_a_latest_election_counts_follow_its_opt_in(
         )
 
     assert len(counted) == donors
+
+
+# Three addends whose correctly rounded sum differs from a running sum's, and three whose
+# running sum leaves the float range though their sum does not.
+_ROUNDING = (5.926880003233989e17, 1.4414813738793696e17, -3.6632918424475025e-20)
+_OVERFLOWING = (1e308, 1e308, -1e308)
+
+
+def _drawn(rng: random.Random) -> float:
+    return rng.choice(
+        [
+            rng.uniform(-1e6, 1e6) * 10.0 ** rng.randint(-30, 30),
+            rng.choice((5e-324, -5e-324, 2.2250738585072014e-308, 0.0, -0.0, 1e308, -1e308)),
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "values_2025",
+    [
+        pytest.param(_ROUNDING, id="rounding"),
+        pytest.param(_OVERFLOWING, id="overflowing"),
+        *(
+            pytest.param(tuple(_drawn(random.Random(seed)) for _ in range(9)), id=f"seed-{seed}")
+            for seed in range(4)
+        ),
+    ],
+)
+def test_a_value_share_totals_each_year_by_the_one_sum_rule(
+    values_2025: tuple[float, ...],
+) -> None:
+    """A year's value folds over several tables and two variables of one provenance, and
+    its total is `summed_total` of every value, rounded once, whatever the split."""
+    recipients = [f"R{index}" for index in range(len(values_2025))]
+    rows_2025 = [
+        _row(_AID if index % 2 else _DEBT, recipient, 2025, value)
+        for index, (recipient, value) in enumerate(zip(recipients, values_2025, strict=True))
+    ]
+    rows_2024 = [_row(_AID, "MWI", 2024, 3.0), _row(_DEBT, "MWI", 2024, 4.0)]
+    fold = YearTotalsFold()
+    tables = [rows_2024, *(rows_2025[start : start + 2] for start in range(0, len(rows_2025), 2))]
+    for rows in tables:
+        fold.add(build_frame(role_keys=("recipient",), rows=rows).table)
+
+    totals = list(fold.totals.values())
+    assert len(totals) == 2
+    figure = reported_share(totals, year=2025)
+
+    expected = summed_total(values_2025) / summed_total((3.0, 4.0))
+    if summed_total(values_2025) < 0:
+        assert figure is None
+    else:
+        assert figure is not None
+        assert repr(figure.share) == repr(expected)

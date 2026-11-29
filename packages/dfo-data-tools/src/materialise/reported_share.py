@@ -7,7 +7,9 @@ and the year before, unconverted and before its window and held-back cuts
 (`fold_observations`), into `YearTotals` per `(provenance, stat_var)` pair and calendar year:
 
 - `value` basis: the summed value at the year over the summed value at the year before, each
-  over every series holding that year. It is 0 or more, and above 1 when the year already
+  over every series holding that year and totalled by the one sum rule
+  (`dfo_analysis_engine.sums.summed_total`), exactly over every read and pair it folds and
+  rounded once. It is 0 or more, and above 1 when the year already
   exceeds the year before. A year before that sums to zero or below, or a year that sums
   below zero (net flows can), states no share. Used when every folded row states one
   currency unit with no denominator, whose values add (`dfo_spec_kit.units.parse_unit` reads
@@ -44,6 +46,7 @@ from dfo_frame_grammar import (
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
 from dc_sdmx.results import VALUE_COLUMN as RAW_VALUE_COLUMN
+from dfo_analysis_engine.sums import ExactTotal
 from dfo_platform.columns import PROVENANCE_COLUMN
 from materialise.columnar import distinct_combinations, observed_values
 from materialise.held_back import source_of
@@ -84,13 +87,14 @@ class ReportedShareFigure:
 @dataclass
 class YearTotals:
     """One `(provenance, stat_var)` pair's sums per calendar year. `series[y]` counts the
-    series holding `y`; `value[y]` is the summed value at `y` over those series. `additive`
+    series holding `y`; `value[y]` is the exact sum of the values at `y` over those series
+    (`ExactTotal`), which `reported_share` rounds once. `additive`
     is false once a row states a unit other than a currency, and `units` holds the currency
     units the rows state. `capped` is true when the mint let some of the pair's rows go
     uncounted past its row ceiling, so the sums are short and state no share."""
 
     series: dict[int, int] = field(default_factory=dict)
-    value: dict[int, float] = field(default_factory=dict)
+    value: dict[int, ExactTotal] = field(default_factory=dict)
     additive: bool = True
     units: set[str] = field(default_factory=set)
     capped: bool = False
@@ -100,7 +104,7 @@ class YearTotals:
         for year, count in other.series.items():
             self.series[year] = self.series.get(year, 0) + count
         for year, total in other.value.items():
-            self.value[year] = self.value.get(year, 0.0) + total
+            self.value.setdefault(year, ExactTotal()).merge(total)
         self.additive = self.additive and other.additive
         self.units |= other.units
         self.capped = self.capped or other.capped
@@ -118,8 +122,8 @@ def reported_share(totals: Sequence[YearTotals], *, year: int) -> ReportedShareF
     if held.capped or not held.series.get(against):
         return None
     if held.additive and len(held.units) <= 1:
-        before = held.value.get(against, 0.0)
-        reported = held.value.get(year, 0.0)
+        before = held.value.get(against, ExactTotal()).total()
+        reported = held.value.get(year, ExactTotal()).total()
         if before <= 0 or reported < 0:
             return None
         return ReportedShareFigure(basis="value", share=reported / before, against=against)
@@ -151,14 +155,8 @@ class YearTotalsFold:
         row_pairs, pairs = distinct_combinations([_provenances(table), table[STAT_VAR_COLUMN]])
         series_pairs = _series_pairs(codes, row_pairs)
         years = pc.cast(table[TIME_PERIOD_COLUMN], pa.int64())
-        rows = pa.table(
-            {
-                "series": codes,
-                "year": years,
-                "value": pc.cast(table[VALUE_COLUMN], pa.float64()),
-            }
-        )
-        rows = rows.group_by(["series", "year"], use_threads=False).aggregate((("value", "sum"),))
+        rows = pa.table({"series": codes, "year": years})
+        rows = rows.group_by(["series", "year"], use_threads=False).aggregate(())
         rows = rows.append_column("pair", series_pairs.take(rows["series"]))
         for pair in _ints(pc.unique(rows["pair"])):
             self.totals.setdefault(cast(Pair, pairs[pair]), YearTotals())
@@ -170,15 +168,10 @@ class YearTotalsFold:
         ):
             held = self.totals[cast(Pair, pairs[pair])]
             held.series[year] = held.series.get(year, 0) + count
-        sums = rows.group_by(["pair", "year"], use_threads=False).aggregate((("value_sum", "sum"),))
-        for pair, year, total in zip(
-            _ints(sums["pair"]),
-            _ints(sums["year"]),
-            cast("list[float]", sums["value_sum_sum"].to_pylist()),
-            strict=True,
-        ):
+        values = pc.cast(table[VALUE_COLUMN], pa.float64()).combine_chunks()
+        for (pair, year), total in _exact_totals(row_pairs, years, values).items():
             held = self.totals[cast(Pair, pairs[pair])]
-            held.value[year] = held.value.get(year, 0.0) + total
+            held.value.setdefault(year, ExactTotal()).merge(total)
         for pair, (adds, units) in _additive_pairs(table, row_pairs).items():
             held = self.totals[cast(Pair, pairs[pair])]
             held.additive = held.additive and adds
@@ -244,6 +237,83 @@ def _unit_refs(units: pa.ChunkedArray) -> pa.StructArray:
     )
     refs = pc.if_else(absent, pa.scalar(None, pa.string()), refs)
     return pa.StructArray.from_arrays([refs], names=["ref"], mask=absent)
+
+
+_SIGN_BIT: Final = pa.scalar(-(1 << 63), pa.int64())
+_MAGNITUDE_BITS: Final = pa.scalar((1 << 63) - 1, pa.int64())
+_FRACTION_BITS: Final = 52
+_EXPONENT_FIELD: Final = 0x7FF
+_HALF_BITS: Final = 26
+_EXPONENT_BIAS: Final = 1023
+
+
+def _exact_totals(
+    pairs: pa.Array, years: pa.Array | pa.ChunkedArray, values: pa.Array
+) -> dict[tuple[int, int], ExactTotal]:
+    """The exact sum of `values` per `(pair, year)`, read from each double's bits with Arrow
+    kernels. A finite double is a sign, an integer below `2**53` and a power of two at least
+    `2**-1074`. Each integer is split in two halves below `2**27`, so the
+    halves' int64 sums per `(pair, year, exponent)` stay exact for up to `2**36` rows, and
+    only those sums, a few per group, are read as Python integers."""
+    bits = values.view(pa.int64())
+    magnitude = array_kernel("bit_wise_and", bits, _MAGNITUDE_BITS)
+    field_ = array_kernel("shift_right", magnitude, pa.scalar(_FRACTION_BITS, pa.int64()))
+    fraction = array_kernel(
+        "bit_wise_and", magnitude, pa.scalar((1 << _FRACTION_BITS) - 1, pa.int64())
+    )
+    normal = array_kernel("greater", field_, pa.scalar(0, pa.int64()))
+    mantissa = array_kernel(
+        "if_else",
+        normal,
+        array_kernel("bit_wise_or", fraction, pa.scalar(1 << _FRACTION_BITS, pa.int64())),
+        fraction,
+    )
+    exponent = array_kernel(
+        "subtract",
+        array_kernel("max_element_wise", field_, pa.scalar(1, pa.int64())),
+        pa.scalar(_FRACTION_BITS + _EXPONENT_BIAS, pa.int64()),
+    )
+    negative = array_kernel("less", bits, pa.scalar(0, pa.int64()))
+
+    def signed(half: pa.Array) -> pa.Array:
+        return array_kernel("if_else", negative, array_kernel("negate", half), half)
+
+    high = signed(array_kernel("shift_right", mantissa, pa.scalar(_HALF_BITS, pa.int64())))
+    low = signed(
+        array_kernel("bit_wise_and", mantissa, pa.scalar((1 << _HALF_BITS) - 1, pa.int64()))
+    )
+    finite = array_kernel("not_equal", field_, pa.scalar(_EXPONENT_FIELD, pa.int64()))
+    years = pc.cast(years, pa.int64())
+    totals: dict[tuple[int, int], ExactTotal] = {}
+    parts = (
+        pa.table({"pair": pairs, "year": years, "exponent": exponent, "high": high, "low": low})
+        .filter(finite)
+        .group_by(["pair", "year", "exponent"], use_threads=False)
+        .aggregate((("high", "sum"), ("low", "sum")))
+    )
+    for pair, year, power, high_sum, low_sum in zip(
+        _ints(parts["pair"]),
+        _ints(parts["year"]),
+        _ints(parts["exponent"]),
+        _ints(parts["high_sum"]),
+        _ints(parts["low_sum"]),
+        strict=True,
+    ):
+        totals.setdefault((pair, year), ExactTotal()).add_scaled(
+            (high_sum << _HALF_BITS) + low_sum, power
+        )
+    if not pc.all(finite).as_py():
+        unusual = pa.table({"pair": pairs, "year": years, "value": values}).filter(
+            array_kernel("invert", finite)
+        )
+        for pair, year, value in zip(
+            _ints(unusual["pair"]),
+            _ints(unusual["year"]),
+            cast("list[float]", unusual["value"].to_pylist()),
+            strict=True,
+        ):
+            totals.setdefault((pair, year), ExactTotal()).add(value)
+    return totals
 
 
 def _ints(column: pa.Array | pa.ChunkedArray) -> list[int]:

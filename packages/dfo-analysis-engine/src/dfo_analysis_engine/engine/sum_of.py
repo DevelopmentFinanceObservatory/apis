@@ -23,7 +23,7 @@ since the sum of two variables is a third. `left_stat_vars` and
 `right_stat_vars` keep what each side measured, for the digest's label.
 
 Each period's value is one IEEE-754 addition, which is already correctly
-rounded for two operands, so `math.fsum` would return the same double. Two
+rounded for two operands, so `sums.summed_total` would return the same double. Two
 finite doubles of large magnitude can still add to an infinite result, so
 `run_sum_of` checks each sum the way `compare` checks its delta.
 """

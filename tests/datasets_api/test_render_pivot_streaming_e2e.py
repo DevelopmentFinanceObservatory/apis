@@ -270,8 +270,7 @@ _GROUPBY_COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit", "pr
 # fixture): every resolved StatVar contributes a row for it, so the
 # population check raises no `missing_members` refusal. In `row_sort_key`
 # order (stat_var first, then role columns, then time_period): every
-# `SV_A` row precedes every `SV_B` row, which precedes every `SV_C` row --
-# `groupby_sum_chunks` requires non-decreasing order.
+# `SV_A` row precedes every `SV_B` row, which precedes every `SV_C` row.
 _GROUPBY_ROWS = (
     ("dcid:SV_A", "country/KEN", "2022", 10.0, "USD", "p1"),
     ("dcid:SV_B", "country/KEN", "2022", 5.0, "USD", "p1"),

@@ -38,7 +38,7 @@ the two-distinct-StatVars shape this engine is built for.
 
 `join` performs no reduction of its own -- every emitted `value` is copied
 verbatim from an already-finite input cell (`Frame.build` guarantees that at
-construction) -- so this engine never calls `math.fsum`: single-op verbs
+construction) -- so this engine never calls `sums.summed_total`: single-op verbs
 need no reduction, and this one carries no non-finite refusal. Each
 emitted `unit` is copied the same way, from the matched row, which after
 narrowing declares its side's resolved unit (a ref, a converted

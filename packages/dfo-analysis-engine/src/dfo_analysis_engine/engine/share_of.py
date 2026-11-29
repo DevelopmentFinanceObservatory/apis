@@ -5,7 +5,7 @@ A "slice" is `frame_ref` (or `denominator_frame_ref`) plus an `entity`
 binding, the same `{role_column: value}` narrowing shape
 `dfo_analysis_engine.engine.compare` uses. The one place `share_of` diverges from
 `compare`: an `entity` binding that leaves more than one row per period on a
-side is not ambiguous here, it is summed -- `math.fsum` is used for any
+side is not ambiguous here, it is summed -- `sums.summed_total` totals any
 summed side -- because a share's denominator is very often a
 deliberate total ("USA's ODA as a share of *all* DAC donors' ODA" binds
 nothing on the denominator side, summing every donor's own row per period).

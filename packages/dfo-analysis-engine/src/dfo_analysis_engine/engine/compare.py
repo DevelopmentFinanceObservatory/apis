@@ -14,7 +14,7 @@ different `entity` bindings is two slices of one frame; two different
 `(left_frame, right_frame)`, so there is one code path.
 
 `delta` (right value minus left value) is a single subtraction, never a
-reduction over rows, so `math.fsum` is never used here. Every result row
+reduction over rows, so `sums.summed_total` is never used here. Every result row
 carries the caller-supplied `stat_var`, the operation's own ref
 (`dcid:<op_spec_hash>`, which `calls.call_verb` passes in), because a difference
 of two variables is a third variable, as `dfo_analysis_engine.engine.sum_of` treats a sum.

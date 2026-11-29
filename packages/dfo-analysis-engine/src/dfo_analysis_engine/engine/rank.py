@@ -439,12 +439,7 @@ def _reduced_cell_value(
         if len(values) > 1:
             raise RankAmbiguousEntityError(rank_by=rank_by, available=available)
         return values[0]
-    try:
-        reduced, _ = _reduce(values, period_codes, aggregation=aggregation)
-    except OverflowError as exc:
-        raise NonFiniteAggregateResultError(
-            group_key=entity_key_map, aggregation=aggregation
-        ) from exc
+    reduced, _ = _reduce(values, period_codes, aggregation=aggregation)
     if not math.isfinite(reduced):
         raise NonFiniteAggregateResultError(group_key=entity_key_map, aggregation=aggregation)
     return reduced

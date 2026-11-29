@@ -235,8 +235,13 @@ from materialise.formats import (
     write_parquet,
 )
 from materialise.frame_build import ParquetFrameChunks, build_frame, unit_cell_for_rebuild
-from materialise.groupby_codes import CodesCollapse, FoldDeadlinePassed, collapse_codes
-from materialise.groupby_columnar import GroupedTable, rows_table
+from materialise.groupby_codes import (
+    CodesCollapse,
+    FoldDeadlinePassed,
+    GroupedTable,
+    collapse_codes,
+    rows_table,
+)
 from materialise.profile import OutputProfile, PivotFeasibility
 from materialise.projection import (
     LongProjection,
@@ -1068,7 +1073,7 @@ def collapse_frame(
 ) -> Frame:
     """The grammar frame of a collapse's output `collapsed`: every column but `left_out`, with
     `stat_var_ref` in `stat_var` on every row, keyed by `role_columns`. An Arrow table, which
-    the streamed fold gives when its sums need no row fold, is built column by column
+    the streamed fold gives (`groupby_codes.collapse_codes`), is built column by column
     (`build_frame_from_arrow`). A table of tuple rows is built row by row (`Frame.build`), with
     each `UnitRequest` cell unwrapped to the JSON `Frame.build` accepts. Both builders normalise
     and sort each cell alike, so the frames, their bytes and their hashes are equal

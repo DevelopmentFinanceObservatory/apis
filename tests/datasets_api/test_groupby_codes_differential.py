@@ -15,6 +15,8 @@ from __future__ import annotations
 import dataclasses
 import math
 import random
+import struct
+import sys
 from collections.abc import Callable, Iterable, Sequence
 from typing import cast
 
@@ -28,7 +30,14 @@ from code_index.types import PartyRow, StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import ReshapeResult, _RenderReads, _reshape
+from dfo_analysis_engine import sums
+from dfo_analysis_engine.engine import aggregate, two_sided
+from dfo_analysis_engine.engine import common as engine_common
+from dfo_analysis_engine.engine.aggregate import run_aggregate
+from dfo_analysis_engine.engine.common import pooled_parties
+from dfo_analysis_engine.engine.two_sided import sum_side
 from materialise import groupby_codes
+from materialise import reshape as reshape_module
 from materialise.enrichment import EnrichmentLookup
 from materialise.errors import (
     MaterialisationError,
@@ -591,15 +600,15 @@ _ROUNDING = (5.926880003233989e17, 1.4414813738793696e17, -3.6632918424475025e-2
 _OVERFLOWING = (1e308, 1e308, -1e308)
 
 
-@pytest.mark.parametrize(
-    "stage",
-    [
-        pytest.param(
-            options(["crsPurpose", "time_period"], levels={"crsPurpose": 0}), id="stat-var-stage"
-        ),
-        pytest.param(options(["crsTypeOfFinance", "time_period"]), id="sector-stage"),
-    ],
-)
+_STAGES = [
+    pytest.param(
+        options(["crsPurpose", "time_period"], levels={"crsPurpose": 0}), id="stat-var-stage"
+    ),
+    pytest.param(options(["crsTypeOfFinance", "time_period"]), id="sector-stage"),
+]
+
+
+@pytest.mark.parametrize("stage", _STAGES)
 @pytest.mark.parametrize("values", [_ROUNDING, _OVERFLOWING], ids=["rounding", "overflowing"])
 def test_a_total_of_three_values_is_their_correctly_rounded_sum(
     stage: MintOptions, values: tuple[float, ...]
@@ -626,3 +635,119 @@ def test_a_total_of_three_values_is_their_correctly_rounded_sum(
     assert whole[0] == "served"
     value = whole[2].index("value")
     assert [row[value] for row in whole[3]] == [math.fsum(sorted(values))]
+
+
+def _flipped(value: float) -> float:
+    """`value` with the last bit of its significand flipped."""
+    (bits,) = struct.unpack("<q", struct.pack("<d", value))
+    return struct.unpack("<d", struct.pack("<q", bits ^ 1))[0]
+
+
+def _collapsed_totals(stage: MintOptions) -> Callable[[], list[list[float]]]:
+    """The totals of a groupby collapse of one cell of three values at `stage`, read whole
+    (the row engine) and as frame slices (the codes kernel)."""
+
+    def run() -> list[list[float]]:
+        members = tuple(
+            (f"SV_{purpose}_110_10", value)
+            for purpose, value in zip(("100", "101", "102"), _ROUNDING, strict=True)
+        )
+        totals = []
+        for path in both(
+            _one_cell(members),
+            mint=stage,
+            index=code_index(absent_zero=True),
+            resolved=tuple(f"dcid:{dcid}" for dcid, _ in members),
+            entity_columns=_ROLES,
+            slice_rows=1,
+        ):
+            assert path[0] == "served"
+            value = path[2].index("value")
+            totals.append([row[value] for row in path[3]])
+        return totals
+
+    return run
+
+
+def _three_donors() -> Frame:
+    return Frame.build(
+        role_keys=["donor"],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                "donor": f"dcid:Donor{index}",
+                "time_period": "2020",
+                "value": value,
+                "unit": _USD,
+            }
+            for index, value in enumerate(_ROUNDING)
+        ],
+    )
+
+
+def _aggregated() -> list[list[float]]:
+    result = run_aggregate(_three_donors(), group_by=(), aggregation="sum")
+    return [[summary.value for summary in result.group_summaries]]
+
+
+def _summed_side() -> list[list[float]]:
+    side = sum_side(_three_donors(), side="numerator", entity={}, by=(), pinned_unit=None)
+    return [list(side.by_key[()].values())]
+
+
+def _pooled_private_value() -> list[list[float]]:
+    table = pa.table(
+        {
+            "financingProvider": [f"dcid:Provider{index}" for index in range(3)],
+            "financingProvider_party_class": ["private"] * 3,
+            "time_period": ["2020"] * 3,
+            "value": list(_ROUNDING),
+        }
+    )
+    return [[pooled.private_value for pooled in pooled_parties(table, ["financingProvider"])]]
+
+
+@pytest.mark.parametrize(
+    "fold",
+    [
+        *(
+            pytest.param(_collapsed_totals(stage.values[0]), id=f"collapse-{stage.id}")
+            for stage in _STAGES
+        ),
+        pytest.param(_aggregated, id="aggregate-and-rank-reduce"),
+        pytest.param(_summed_side, id="share-and-quotient-side"),
+        pytest.param(_pooled_private_value, id="pooled-private-value"),
+    ],
+)
+def test_every_fold_totals_three_values_by_summed_total(
+    monkeypatch: pytest.MonkeyPatch, fold: Callable[[], list[list[float]]]
+):
+    """With `summed_total` moved off `math.fsum` by one bit for three or more values, in every
+    module that holds it, each fold serves the moved total: the row engine, the codes kernel,
+    and the analysis verbs' sums. So none totals a group of three by a rule of its own."""
+    rule = sums.summed_total
+
+    def moved(values: Sequence[float]) -> float:
+        total = rule(values)
+        return _flipped(total) if len(values) >= 3 else total
+
+    holders = [
+        module
+        for module in list(sys.modules.values())
+        if getattr(module, "summed_total", None) is rule
+    ]
+    for module in holders:
+        monkeypatch.setattr(module, "summed_total", moved)
+    assert {
+        reshape_module,
+        groupby_codes,
+        sums,
+        aggregate,
+        two_sided,
+        engine_common,
+    } <= set(holders)
+
+    totals = fold()
+
+    assert totals
+    assert all(path == [_flipped(math.fsum(_ROUNDING))] for path in totals)

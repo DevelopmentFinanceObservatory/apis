@@ -562,6 +562,26 @@ def test_non_finite_result_refuses() -> None:
     assert not math.isfinite(near_max + near_max)  # sanity: this really does overflow
 
 
+@pytest.mark.parametrize(("aggregation", "expected"), [("sum", 1e308), ("mean", 1e308 / 3)])
+def test_a_sum_whose_running_total_overflows_on_the_way_is_its_exact_total(
+    aggregation: str, expected: float
+) -> None:
+    """`math.fsum` raises on 1e308 + 1e308 before -1e308 arrives, though the exact total is
+    finite. The group serves it, as a groupby collapse of the same cells does
+    (`sums.summed_total`)."""
+    frame = _frame(
+        [
+            _row(year="2020", value=1e308),
+            _row(year="2021", value=1e308),
+            _row(year="2022", value=-1e308),
+        ]
+    )
+
+    result = run_aggregate(frame, group_by=(), aggregation=aggregation)
+
+    assert [summary.value for summary in result.group_summaries] == [expected]
+
+
 # A composed unit ---------------------------------------------------------------
 
 

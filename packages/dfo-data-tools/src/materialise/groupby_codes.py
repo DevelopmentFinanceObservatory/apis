@@ -19,7 +19,7 @@ Refusals are the row engine's own. A stage finds the first check that fires, in
 only those groups' rows and refuses them through `reshape.groupby_sum`, which raises the error
 it raises over the whole table (`_refuse_through_row_engine`).
 
-Every total is the one the whole-table row engine gives (`reshape.summed_total`): the
+Every total is the one the whole-table row engine gives (`dfo_analysis_engine.sums.summed_total`): the
 correctly rounded sum of the group's values, `math.fsum`, which no order of the rows changes,
 for three or more, and plain addition from zero for one or two, done here by Arrow's add.
 """
@@ -46,6 +46,7 @@ from dfo_frame_grammar import (
     widen_frame_table,
 )
 
+from dfo_analysis_engine.sums import summed_total
 from materialise.codes import MaterialisationWarning
 from materialise.errors import MaterialisationUsageError
 from materialise.formats import canonical_frame_rows
@@ -65,7 +66,6 @@ from materialise.reshape import (
     enrichment_unavailable_warning,
     groupby_sum,
     lookup_cell,
-    summed_total,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -181,6 +181,19 @@ class _Stage:
     summable_axes: frozenset[str]
     reads_zero: bool
     first: bool
+
+
+type GroupedTable = pa.Table | Table
+"""A groupby result: an Arrow table from `collapse_codes` (`CodesCollapse.table`), or a
+`reshape.Table` where the row engine gave it."""
+
+
+def rows_table(table: GroupedTable) -> Table:
+    """`table` as a `reshape.Table`, its cells as `Frame.rows` gives them
+    (`formats.canonical_frame_rows`)."""
+    if isinstance(table, Table):
+        return table
+    return Table(columns=tuple(table.column_names), rows=tuple(canonical_frame_rows(table)))
 
 
 class CodesCollapse:
@@ -674,8 +687,6 @@ def _stage(
         axis=axis,
         classification=classification,
         summable_axes=summable_axes,
-        hierarchy=None,
-        missing_declared_as_zero=reads_zero,
         value_column=_VALUE_COLUMN,
         expected_population=population,
     )
@@ -1114,7 +1125,7 @@ def _totals(
     sizes: pa.Array,
     representative: pa.Array,
 ) -> tuple[pa.Array, pa.Array | None]:
-    """Each group's total, `reshape.summed_total` of its values: Arrow's add from `0` for one
+    """Each group's total, `summed_total` of its values: Arrow's add from `0` for one
     or two, and `math.fsum` for three or more (`_python_sums`). Returns the totals and, where
     a value is null, which groups hold one, whose totals are then null: no sum adds them."""
     held_null: pa.Array | None = None
@@ -1173,7 +1184,7 @@ def _value_texts(values: pa.Array) -> pa.Array:
 
 
 def _python_sums(ordered: pa.Array, sizes: list[int]) -> pa.Array:
-    """`reshape.summed_total` of each run of `sizes` consecutive values of `ordered`, a run
+    """`summed_total` of each run of `sizes` consecutive values of `ordered`, a run
     holding a null summed as NaN. Values are read in batches of whole runs, so a batch's
     Python floats are all the sums hold at once."""
     sums: list[float] = []

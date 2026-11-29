@@ -37,7 +37,6 @@ from materialise.reshape import (
     decode_columns,
     enrich_columns,
     groupby_sum,
-    groupby_sum_chunks,
     parse_column_tokens,
     pivot,
     select_columns,
@@ -169,13 +168,12 @@ class TestContinuedSeries:
 
         assert result.rows == expected
 
-    @pytest.mark.parametrize("streaming", [False, True], ids=["whole-table", "streaming"])
-    def test_a_total_containing_an_estimate_is_an_estimate(self, streaming):
+    def test_a_total_containing_an_estimate_is_an_estimate(self):
         """2025 sums France's reported value with Kenya's estimate, so its total takes the
         estimated method. Every other year keeps its one method."""
         table = Table(columns=_BASE_COLUMNS, rows=self._ROWS)
 
-        result = _groupby(table, streaming=streaming)
+        result = _groupby(table)
 
         assert [(row[1], row[2], row[4]) for row in result.rows] == [
             ("2024", 5.0, None),
@@ -183,7 +181,6 @@ class TestContinuedSeries:
             ("2026", 9.0, "Estimated"),
         ]
 
-    @pytest.mark.parametrize("streaming", [False, True], ids=["whole-table", "streaming"])
     @pytest.mark.parametrize(
         ("methods", "column"),
         [
@@ -200,7 +197,7 @@ class TestContinuedSeries:
             ),
         ],
     )
-    def test_other_method_mixes_still_refuse(self, streaming, methods, column):
+    def test_other_method_mixes_still_refuse(self, methods, column):
         places = ("country/FRA", "country/KEN", "country/ZWE")
         table = Table(
             columns=_BASE_COLUMNS,
@@ -211,12 +208,11 @@ class TestContinuedSeries:
         )
 
         with pytest.raises(RollupNotSummableError) as excinfo:
-            _groupby(table, streaming=streaming)
+            _groupby(table)
 
         assert excinfo.value.precondition == "facet_homogeneity"
 
-    @pytest.mark.parametrize("streaming", [False, True], ids=["whole-table", "streaming"])
-    def test_a_unit_mix_beside_an_estimate_still_refuses(self, streaming):
+    def test_a_unit_mix_beside_an_estimate_still_refuses(self):
         table = Table(
             columns=_BASE_COLUMNS,
             rows=(
@@ -226,22 +222,17 @@ class TestContinuedSeries:
         )
 
         with pytest.raises(RollupNotSummableError) as excinfo:
-            _groupby(table, streaming=streaming)
+            _groupby(table)
 
         assert excinfo.value.precondition == "facet_homogeneity"
 
 
-def _groupby(table: Table, *, streaming: bool) -> Table:
-    """`groupby_sum` over `entity`, whole-table or through its streaming twin."""
-    classification = classify_columns(table.columns)
-    if not streaming:
-        return groupby_sum(
-            table, axis="entity", classification=classification, summable_axes=frozenset({"entity"})
-        )
-    return groupby_sum_chunks(
-        iter([table]),
+def _groupby(table: Table) -> Table:
+    """`groupby_sum` over `entity`."""
+    return groupby_sum(
+        table,
         axis="entity",
-        classification=classification,
+        classification=classify_columns(table.columns),
         summable_axes=frozenset({"entity"}),
     )
 

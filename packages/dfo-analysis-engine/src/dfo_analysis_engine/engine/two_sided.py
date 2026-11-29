@@ -45,6 +45,7 @@ from dfo_analysis_engine.engine.common import (
     validate_entity_columns,
     without_party_totals,
 )
+from dfo_analysis_engine.sums import summed_total
 
 type Side = Literal["numerator", "denominator"]
 # One key's own `by` values, in `numerator_by`'s order; `()` for an un-keyed
@@ -146,7 +147,7 @@ def sum_side(
     numerator_by: Sequence[str] = (),
 ) -> SideSums:
     """Narrow `frame` to `entity`'s own rows, resolve unit/facets over
-    exactly that slice, then sum (`math.fsum`) every remaining row sharing
+    exactly that slice, then sum (`sums.summed_total`) every remaining row sharing
     both `by`'s own key values and a `time_period` -- one summed value per
     (key, period), never a per-row value, so more than one matching row in
     one cell is a deliberate total, not an ambiguity. `by=()` computes one
@@ -209,16 +210,13 @@ def sum_side(
     for key, by_period in by_key_and_period.items():
         summed_periods: dict[str, float] = {}
         for period, values in by_period.items():
-            try:
-                # `math.fsum` raises `OverflowError` for a sum whose exact
-                # value exceeds the finite double range, rather than
-                # returning `inf` the way naive `+` accumulation would --
-                # the same guard `aggregate.run_aggregate` and
-                # `rank.run_rank` already apply to their own `math.fsum`
-                # reduction.
-                summed_periods[period] = math.fsum(values)
-            except OverflowError as exc:
-                raise NonFiniteCellError(time_period=period, reason="overflow") from exc
+            # A sum whose exact value exceeds the finite double range is
+            # `inf` or `-inf` (`sums.summed_total`), refused as
+            # `aggregate.run_aggregate` and `rank.run_rank` refuse their own.
+            total = summed_total(values)
+            if not math.isfinite(total):
+                raise NonFiniteCellError(time_period=period, reason="overflow")
+            summed_periods[period] = total
         summed[key] = summed_periods
 
     entities: dict[tuple[str, ...], dict[str, int]] = {}

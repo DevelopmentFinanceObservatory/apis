@@ -23,7 +23,7 @@ from datasets_api.render import RenderedDefinition, render_and_store
 from materialise.content_version import mint_version, stream_frame_sha256
 from materialise.enrichment import EnrichmentLookup
 from materialise.formats import canonical_frame_rows
-from materialise.groupby_columnar import GroupedTable, rows_table
+from materialise.groupby_codes import GroupedTable, rows_table
 
 from ._artifact_doubles import FakeArtifactStore
 from ._graph_doubles import FakeMintGraphReader

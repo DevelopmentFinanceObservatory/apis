@@ -90,7 +90,7 @@ checker reads the file linked under that format's key (`recipe_replay.StoredRoot
 
 SUM_RULE = "fsum"
 """The rule a summing rendering adds its cells by: the correctly rounded sum of each cell's
-values (`materialise.reshape.summed_total`). It salts the link key of every rendering whose
+values (`dfo_analysis_engine.sums.summed_total`). It salts the link key of every rendering whose
 options sum (`sums`), in any layout (`version_store.rendering_key`), and joins the stamp a
 derived version's summing links record (`link_stamp`), so a file or recorded sum added under
 another rule matches no request and the next request renders it again. It also names an

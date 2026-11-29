@@ -98,6 +98,7 @@ from dfo_analysis_engine.place_type import (
     type_column,
     whole_column,
 )
+from dfo_analysis_engine.sums import summed_total
 
 # The closed set of reasons a narrowing step drops rows: `narrow_and_resolve`'s
 # unit narrowing (`unit_unbound`, `unit_not_selected`) and entity narrowing
@@ -694,10 +695,8 @@ def pooled_parties(table: pa.Table, roles: Iterable[str]) -> tuple[PooledParties
         if private is not None:
             private_count = count_distinct(private, role) if private.num_rows else 0
             private_total_count = _total_count(private, role)
-            try:
-                private_value = math.fsum(private.column(VALUE_COLUMN).to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
-            except OverflowError:
-                private_value = None
+            total = float(summed_total(private.column(VALUE_COLUMN).to_pylist()))  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+            private_value = total if math.isfinite(total) else None
         pooled.append(
             PooledParties(
                 role=role,

@@ -1,10 +1,11 @@
 """The `aggregate` engine: group-by reduction over a frame's Arrow table.
 
 Rows are grouped with `dfo_analysis_engine.engine.columnar.group_rows`, and each
-group's values are reduced in Python. `math.fsum` is used
-for every additive reduction -- a plain running `+=` accumulates IEEE-754
-rounding error across a group's rows, and `fsum` is exact (correctly-rounded
-to the nearest representable double) regardless of accumulation order, which
+group's values are reduced in Python. Every additive reduction is
+`sums.summed_total`, the rule `materialise`'s groupby folds total by -- a plain
+running `+=` accumulates IEEE-754 rounding error across a group's rows, and the
+rule's sum is correctly rounded to the nearest representable double whatever
+the accumulation order, which
 is what makes the input-order-perturbation test in dfo-ai's `test_aggregate_tool.py`
 meaningful: shuffle the input rows before `Frame.build` and the result must
 still be bit-identical.
@@ -95,6 +96,7 @@ from dfo_analysis_engine.engine.common import (
     without_party_totals,
 )
 from dfo_analysis_engine.place_type import UNTYPED
+from dfo_analysis_engine.sums import summed_total
 from dfo_analysis_engine.time_grain import span_label
 
 # The closed aggregation vocabulary. `AggregateOpSpec.aggregation` is
@@ -325,8 +327,8 @@ class NonFiniteAggregateResultError(Exception):
 def _reduce[Period: (str, int)](
     values: Sequence[float], periods: Sequence[Period], *, aggregation: str
 ) -> tuple[float, Period | None]:
-    """The reduction `run_aggregate` and `run_rank` both apply: `sum` (via
-    `math.fsum`), `mean` (that same sum divided by the member count), or the
+    """The reduction `run_aggregate` and `run_rank` both apply: `sum`
+    (`sums.summed_total`), `mean` (that same sum divided by the member count), or the
     `max`/`min` member's own value, each value paired by position with
     `periods`. Returns the reduced value paired with a period. For
     `max`/`min` that period is the member that supplied the value, the
@@ -337,14 +339,13 @@ def _reduce[Period: (str, int)](
     `periods` holds either the periods themselves or their `GroupMembers`
     codes, which order as the periods do. `values` and `periods` are the
     same length and never empty. Both
-    callers build them from one group's own member rows. This function may
-    raise `OverflowError`, the same as a bare `math.fsum` call, for a sum
-    whose exact value exceeds the finite double range. The caller converts
-    that, and any non-finite result, to its own typed refusal carrying its
-    own group or entity context.
+    callers build them from one group's own member rows. A sum whose exact
+    value exceeds the finite double range is `inf` or `-inf`, and the caller
+    converts any non-finite result to its own typed refusal carrying its own
+    group or entity context.
     """
     if aggregation in ("sum", "mean"):
-        result = math.fsum(values)
+        result = summed_total(values)
         if aggregation == "mean":
             result = result / len(values)
         return result, None
@@ -622,12 +623,7 @@ def reduce_aggregate(
     for group in range(groups.count):
         group_key_map = {column: values[group] for column, values in keys.items()}
         values, period_codes = members.of(group)
-        try:
-            result_value, value_code = _reduce(values, period_codes, aggregation=aggregation)
-        except OverflowError as exc:
-            raise NonFiniteAggregateResultError(
-                group_key=group_key_map, aggregation=aggregation
-            ) from exc
+        result_value, value_code = _reduce(values, period_codes, aggregation=aggregation)
         if not math.isfinite(result_value):
             raise NonFiniteAggregateResultError(group_key=group_key_map, aggregation=aggregation)
 

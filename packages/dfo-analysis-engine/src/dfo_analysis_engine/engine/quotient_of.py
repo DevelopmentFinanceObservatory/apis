@@ -3,7 +3,7 @@ period, in the unit the two sides compose.
 
 Each side is summed as `share_of` sums it (`dfo_analysis_engine.engine.two_sided.
 sum_side`): `frame_ref` (or `denominator_frame_ref`) narrowed by an `entity`
-binding, unit and facets resolved over that slice, then one `math.fsum` per
+binding, unit and facets resolved over that slice, then one `sums.summed_total` per
 (key, period). `numerator_by` and `denominator_by` key the sum and pair the
 sides by column name as they do for `share_of`; an empty `denominator_by` is
 one pooled denominator every numerator key divides by.
