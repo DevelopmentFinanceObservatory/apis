@@ -162,7 +162,7 @@ def build_recipe_door(
         content_version: Annotated[OcvContentVersion, Path()],
         body: PostedRecipe,
     ) -> JSONResponse:
-        created, server_timing = await run(
+        written, server_timing = await run(
             write_frame_recipe,
             recipe_store=deps.get().recipe_store,
             spec_id=spec_id,
@@ -170,7 +170,7 @@ def build_recipe_door(
             recipe=body,
         )
         response = RecipeWriteResponse(
-            spec_id=spec_id, content_version=content_version, created=created
+            spec_id=spec_id, content_version=content_version, created=written.created
         )
         return JSONResponse(
             response.model_dump(mode="json"), headers={"Server-Timing": server_timing}

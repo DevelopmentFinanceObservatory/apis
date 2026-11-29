@@ -303,12 +303,16 @@ its groupby (`_names_its_groupby`). Before data-mcp named a groupby in a pair, a
 unsummed request over a version one StatVar contributes to reached one pair, and the recipe
 copied the first request's record; data-mcp's replay refuses a marked root once its version's
 renderings differ, and refuses every root marked true, so the dry run counts the recipes
-holding one (`frozen_recipes`), the cards whose latest revision draws them (`frozen_cards`),
-and every revision drawing them (`frozen_revisions`). A root
+rewritten or already canonical that hold one after the run (`frozen_recipes`), the cards whose
+latest revision draws them (`frozen_cards`) and every revision drawing them
+(`frozen_revisions`), and the same for skipped recipes that take their marks
+(`frozen_skipped_recipes`, `frozen_skipped_cards`, `frozen_skipped_revisions`). A root
 the runner recorded states its rendering and is never judged. A root of neither shape, with no
 `stat_var_count` and members beyond those the runner writes, stops a real run before it writes
 unless `--allow-unshaped` is given, and so does a recipe whose anchor hoist moves its
-period roots (`periods_moved`), unless `--allow-moved-periods` is given. A
+period roots (`periods_moved`), unless `--allow-moved-periods` is given. Both stops count the
+live rows the run would rewrite; the rows it leaves as they are count in
+`unshaped_roots_skipped` and `periods_moved_skipped`. A
 version whose trace counts no observations marks its roots: only its stored frame, which the
 task does not read, names its contributors, and marking is the safe direction. The mark
 describes the root's reading, which the normal form does not read, so it moves no hash.
@@ -2628,11 +2632,19 @@ def _root_key(root: Mapping[str, Any]) -> str:
 def _former_period_roots(tree: Mapping[str, Any]) -> set[int]:
     """The roots the engine took `tree`'s latest period over before it read the top node's
     anchor roots alone: those every node names, else the rolling roots."""
-    named = [root for node in derived_nodes(tree) for root in node.get(_ANCHOR_ROOTS, ())]
+    nodes = list(derived_nodes(tree))
+    # A tree with no rolling op-spec takes no period, as `anchor_roots_of` reads it, so its
+    # predicates are never read here.
+    if not any(
+        isinstance(node["op_spec"].get("parameters", {}).get(_ROLLING), Mapping) for node in nodes
+    ):
+        return set()
+    named = [root for node in nodes for root in node.get(_ANCHOR_ROOTS, ())]
     return {node["root"] for node in named or rolling_roots(tree)}
 
 
 _ANCHOR_ROOTS = "anchor_roots"
+_ROLLING = "rolling"
 
 
 RENDERING_SHARED = "rendering_shared"
@@ -2853,7 +2865,9 @@ def run_normalise_recipes(
     and skip counts add up to its `recipes`. A recipe it would change is checked against its stored hashes,
     and its new replay key against the other recipe rows and the keys the run has given
     earlier live recipes, in both modes, a key an earlier live recipe of the run has moved off
-    (`vacated`) held by none, so a dry run predicts the run; a superseded row is not
+    (`vacated`) held by none, so a dry run predicts the run. Every row's rewrite is planned
+    first (`_planned`), and a row whose new key a moving live row holds is rewritten after
+    that row (`_in_key_order`), so one run migrates what two would; a superseded row is not
     checked and claims no key, since the key's unique index covers live rows alone. Its skip
     line names every
     applicable reason in `reasons` and counts it under the first in `RecipeSkip` order. A
@@ -2873,11 +2887,17 @@ def run_normalise_recipes(
     mint-record copies it writes `RENDERING_SHARED` on, or with `dry_run` would,
     `shared_roots` those it marks true, and `unshaped_roots` the roots read that are neither a
     mint-record copy nor a runner record (`_unshaped`). `frozen_cards` counts the components
-    whose latest revision draws a recipe holding a root data-mcp's replay refuses, and
-    `frozen_revisions` every revision drawing one.
+    whose latest revision draws a recipe, rewritten or already canonical, holding a root
+    data-mcp's replay refuses, `frozen_revisions` every revision drawing one, and the
+    `frozen_skipped_*` counts the same over skipped recipes. `answers_rewritten` counts the
+    stored analysis answers whose ref the run moves to a rewritten row's hashes, and
+    `answers_dropped` those whose ref names the pair in no member it can rewrite.
 
     The revisions move first, in the Presentation database, then the recipe row, in the
-    Datasets one, so a run stopped between the two leaves the recipe to the next run. With
+    Datasets one, with the stored analysis answers naming its pair in the same transaction,
+    so a cached ref always names the hashes its pair holds (`analysis.stored_answer` treats
+    any other as a miss). A run stopped between the two databases leaves the recipe to the
+    next run. With
     `dry_run` it counts and changes nothing."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store.store import rehash_derived_rendering
@@ -2888,17 +2908,30 @@ def run_normalise_recipes(
             "superseded_at FROM datasets.frame_recipe "
             "ORDER BY recorded_at, subject_id, content_version"
         )
-    unshaped_roots = sum(
-        _unshaped(root) for row in rows for root in cast(Mapping[str, Any], row["recipe"])["roots"]
-    )
+    snapshots = LiveSnapshotReader(store=datasets)
+    root_bases = cache(partial(_root_bases, snapshots))
+    root_roles = cache(partial(_root_roles, snapshots))
+    raw_single = cache(partial(_raw_single, snapshots))
+    plans = [
+        _planned(row, root_bases=root_bases, root_roles=root_roles, raw_single=raw_single)
+        for row in rows
+    ]
+    # The stops count the live rows the run would rewrite; the rest are reported beside them.
     # A recipe whose anchor hoist changes the roots its latest period is taken over holds
     # op-spec literals resolved under the former roots. Where the period over the new roots
     # differs, an exact read (`latest` false) of its frame refuses `literal_differs` and a
     # refresh on newer data computes the new period under a new pair, so the owner reads the
     # count before allowing the run.
-    periods_moved = sum(
-        _with_anchor_roots(cast(Mapping[str, Any], row["recipe"])).periods_moved for row in rows
-    )
+    unshaped_roots = unshaped_roots_skipped = periods_moved = periods_moved_skipped = 0
+    for plan in plans:
+        unshaped = sum(_unshaped(root) for root in plan.stored["roots"])
+        moved = int(plan.found.anchoring.periods_moved)
+        if plan.live and plan.writes:
+            unshaped_roots += unshaped
+            periods_moved += moved
+        else:
+            unshaped_roots_skipped += unshaped
+            periods_moved_skipped += moved
     unshaped_stop = bool(unshaped_roots) and not allow_unshaped
     moved_stop = bool(periods_moved) and not allow_moved_periods
     if not dry_run and (unshaped_stop or moved_stop):
@@ -2910,49 +2943,39 @@ def run_normalise_recipes(
             severity="ERROR",
             recipes=len(rows),
             unshaped_roots=unshaped_roots,
+            unshaped_roots_skipped=unshaped_roots_skipped,
             periods_moved=periods_moved,
+            periods_moved_skipped=periods_moved_skipped,
         )
         return 1
-    snapshots = LiveSnapshotReader(store=datasets)
-    root_bases = cache(partial(_root_bases, snapshots))
-    root_roles = cache(partial(_root_roles, snapshots))
-    raw_single = cache(partial(_raw_single, snapshots))
     normalised = superseded = unchanged = revisions = kind_roots = kind_recipes = 0
     anchor_recipes = 0
     widened_roots = widened_recipes = 0
     noncanonical_roots = shared_roots = judged_roots = unmarked_recipes = 0
     frozen_recipes = frozen_cards = frozen_revisions = anchors_hoisted = 0
+    frozen_skipped_recipes = frozen_skipped_cards = frozen_skipped_revisions = 0
+    answers_rewritten = answers_dropped = 0
     # The replay key each live recipe the run rewrites takes, to the recipe's pair, and the keys
     # those recipes held before, which the run has freed: a dry run, which writes no key, reads
     # a row still holding a freed key, which the real run has already moved.
     claimed: dict[str, str] = {}
     vacated: set[str] = set()
     skipped: dict[RecipeSkip, int] = dict.fromkeys(RecipeSkip, 0)
-    for row in rows:
-        spec_id, content_version = str(row["subject_id"]), str(row["content_version"])
-        stored = cast(Mapping[str, Any], row["recipe"])
-        old_hash, old_key = str(row["normal_form_hash"]), str(row["replay_key"])
-        # The replay key's unique index covers live rows alone, so a superseded row holds a key
-        # beside any other row's and claims none.
-        live = row["superseded_at"] is None
-        found = _normalised_recipe(
-            stored, root_bases=root_bases, root_roles=root_roles, raw_single=raw_single
-        )
+    for plan in _in_key_order(plans):
+        spec_id, content_version = plan.spec_id, plan.content_version
+        stored, found, live = plan.stored, plan.found, plan.live
+        old_hash, old_key = plan.old_hash, plan.old_key
         rewritten, undetermined = found.recipe, found.undetermined
-        whole = bool(found.unresolved) or found.anchor_cause is not None
         reasons: list[RecipeSkip] = []
-        new_key: str | None = None
+        new_key = plan.new_key
+        new_hash = plan.new_hash
         holder: str | None = None
         # Another live row stores this recipe already, as the route writes a request it finds
         # under no replay key: this row is retired beside it.
         superseding = False
-        if (rewritten is not None or undetermined is not None or whole) and recipe_hashes(
-            stored
-        ) != (old_hash, old_key):
+        if plan.unreproducible:
             reasons.append(RecipeSkip.UNREPRODUCIBLE)
-        if rewritten is not None and not whole:
-            new_hash, new_key = recipe_hashes(rewritten)
-        if new_key is not None and live:
+        if new_key is not None and new_hash is not None and live:
             with datasets.transaction() as tx:
                 held = tx.fetch_one(
                     "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
@@ -3034,12 +3057,19 @@ def run_normalise_recipes(
                     )
             final = marks if marks is not None else stored
             if _holds_shared_root(final):
-                frozen_recipes += 1
                 heads, drawn = _drawing(
                     presentation, spec_id=spec_id, content_version=content_version, hash_=old_hash
                 )
-                frozen_cards += heads
-                frozen_revisions += drawn
+                # An unchanged recipe is canonical after the run; a skipped one waits for
+                # another, so its frozen cards are counted apart.
+                if skip is None:
+                    frozen_recipes += 1
+                    frozen_cards += heads
+                    frozen_revisions += drawn
+                else:
+                    frozen_skipped_recipes += 1
+                    frozen_skipped_cards += heads
+                    frozen_skipped_revisions += drawn
             continue
         if skip is None and superseding:
             superseded += 1
@@ -3056,7 +3086,7 @@ def run_normalise_recipes(
             widened_roots += found.widened
             widened_recipes += 1
         # A recipe left whole skipped above, so the rewrite computed its key.
-        assert new_key is not None
+        assert new_key is not None and new_hash is not None
         if live and not superseding:
             claimed[new_key] = f"{spec_id}@{content_version}"
         if live and new_key != old_key:
@@ -3077,24 +3107,52 @@ def run_normalise_recipes(
                 new_hash=new_hash,
                 dry_run=dry_run,
             )
+        hashes = {"normal_form_hash": new_hash, "replay_key": new_key}
         if dry_run:
+            with datasets.transaction() as tx:
+                answered = _answers_rewritten(
+                    tx, spec_id=spec_id, content_version=content_version, hashes=hashes
+                )
+            answers_rewritten += sum(body is not None for body in answered.values())
+            answers_dropped += sum(body is None for body in answered.values())
             continue
         with datasets.transaction() as tx:
-            tx.execute(
+            moved = tx.fetch_one(
                 "UPDATE datasets.frame_recipe "
                 "SET normal_form_hash = %s, replay_key = %s, recipe = %s, "
                 "superseded_at = COALESCE(%s, superseded_at) "
-                "WHERE subject_id = %s AND content_version = %s AND replay_key = %s",
+                "WHERE subject_id = %s AND content_version = %s AND replay_key = %s "
+                "RETURNING subject_id",
                 (
                     new_hash,
                     new_key,
-                    {**rewritten, "normal_form_hash": new_hash, "replay_key": new_key},
+                    {**rewritten, **hashes},
                     now() if superseding else None,
                     spec_id,
                     content_version,
                     old_key,
                 ),
             )
+            if moved is None:
+                continue
+            # A stored answer's ref names the pair's recipe hashes, so the answers move with
+            # the row in its transaction and a cached ref always names a held recipe.
+            answered = _answers_rewritten(
+                tx, spec_id=spec_id, content_version=content_version, hashes=hashes
+            )
+            for request_key, body in answered.items():
+                if body is None:
+                    tx.execute(
+                        "DELETE FROM datasets.analysis_answer WHERE request_key = %s",
+                        (request_key,),
+                    )
+                    answers_dropped += 1
+                else:
+                    tx.execute(
+                        "UPDATE datasets.analysis_answer SET body = %s WHERE request_key = %s",
+                        (body, request_key),
+                    )
+                    answers_rewritten += 1
     emit(
         "datasets_recipes_normalised",
         severity="WARNING" if any(skipped.values()) else "INFO",
@@ -3116,12 +3174,158 @@ def run_normalise_recipes(
         frozen_recipes=frozen_recipes,
         frozen_cards=frozen_cards,
         frozen_revisions=frozen_revisions,
+        frozen_skipped_recipes=frozen_skipped_recipes,
+        frozen_skipped_cards=frozen_skipped_cards,
+        frozen_skipped_revisions=frozen_skipped_revisions,
+        periods_moved_skipped=periods_moved_skipped,
+        unshaped_roots_skipped=unshaped_roots_skipped,
         anchors_hoisted=anchors_hoisted,
+        answers_rewritten=answers_rewritten,
+        answers_dropped=answers_dropped,
         periods_moved=periods_moved,
         unshaped_roots=unshaped_roots,
         **{reason.value: count for reason, count in skipped.items()},
     )
     return sum(skipped.values())
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """A stored recipe row and what the rewrite makes of it, before any row is written:
+    `found`, the rewrite; `whole`, a rewrite left whole for an unresolved root or anchors;
+    `unreproducible`, stored hashes its recipe does not give; `new_hash` and `new_key`, the
+    hashes of the rewrite where one is computed; and `writes`, whether the run rewrites it
+    unless its new key is held."""
+
+    spec_id: str
+    content_version: str
+    stored: Mapping[str, Any]
+    old_hash: str
+    old_key: str
+    live: bool
+    found: _Normalised
+    whole: bool
+    unreproducible: bool
+    new_hash: str | None
+    new_key: str | None
+
+    @property
+    def writes(self) -> bool:
+        return self.new_key is not None and not self.unreproducible
+
+    @property
+    def moves(self) -> bool:
+        """Whether the row gives up its replay key for another."""
+        return self.live and self.writes and self.new_key != self.old_key
+
+
+def _planned(
+    row: Mapping[str, Any],
+    *,
+    root_bases: _RootBases,
+    root_roles: _RootRoles,
+    raw_single: _RawSingle,
+) -> _Plan:
+    """`row` and its rewrite (`_normalised_recipe`)."""
+    stored = cast(Mapping[str, Any], row["recipe"])
+    old_hash, old_key = str(row["normal_form_hash"]), str(row["replay_key"])
+    found = _normalised_recipe(
+        stored, root_bases=root_bases, root_roles=root_roles, raw_single=raw_single
+    )
+    whole = bool(found.unresolved) or found.anchor_cause is not None
+    changes = found.recipe is not None or found.undetermined is not None or whole
+    new_hash = new_key = None
+    if found.recipe is not None and not whole:
+        new_hash, new_key = recipe_hashes(found.recipe)
+    return _Plan(
+        spec_id=str(row["subject_id"]),
+        content_version=str(row["content_version"]),
+        stored=stored,
+        old_hash=old_hash,
+        old_key=old_key,
+        # The replay key's unique index covers live rows alone, so a superseded row holds a
+        # key beside any other row's and claims none.
+        live=row["superseded_at"] is None,
+        found=found,
+        whole=whole,
+        unreproducible=changes and recipe_hashes(stored) != (old_hash, old_key),
+        new_hash=new_hash,
+        new_key=new_key,
+    )
+
+
+def _in_key_order(plans: Sequence[_Plan]) -> list[_Plan]:
+    """`plans` in table order, except that a row whose new replay key another live row holds
+    and gives up comes after that row, so the key is free when it is claimed and one run
+    migrates what two would. Rows whose keys form a cycle keep their order, and the first
+    reached finds its key held."""
+    giving_up = {plan.old_key: index for index, plan in enumerate(plans) if plan.moves}
+    placed: set[int] = set()
+    ordered: list[_Plan] = []
+    for start in range(len(plans)):
+        chain: list[int] = []
+        index: int | None = start
+        while index is not None and index not in placed and index not in chain:
+            chain.append(index)
+            plan = plans[index]
+            holder = giving_up.get(plan.new_key) if plan.live and plan.writes else None
+            index = None if holder == index else holder
+        # The chain runs from a row to the holder of its key; the holders go first.
+        for index in reversed(chain):
+            placed.add(index)
+            ordered.append(plans[index])
+    return ordered
+
+
+def _answers_rewritten(
+    tx: Transaction, *, spec_id: str, content_version: str, hashes: Mapping[str, str]
+) -> dict[str, dict[str, Any] | None]:
+    """Each stored analysis answer naming the pair `spec_id`, `content_version`, by request
+    key, as its body with every ref member naming the pair given the recipe `hashes`, or
+    `None` for a body whose ref names the pair in no member it can rewrite, which is dropped
+    so the next request computes it again."""
+    rows = tx.fetch_all(
+        "SELECT request_key, body FROM datasets.analysis_answer "
+        "WHERE subject_id = %s AND content_version = %s",
+        (spec_id, content_version),
+    )
+    answered: dict[str, dict[str, Any] | None] = {}
+    for row in rows:
+        body = row["body"]
+        answered[str(row["request_key"])] = _answer_with_hashes(
+            body, spec_id=spec_id, content_version=content_version, hashes=hashes
+        )
+    return answered
+
+
+def _answer_with_hashes(
+    body: object, *, spec_id: str, content_version: str, hashes: Mapping[str, str]
+) -> dict[str, Any] | None:
+    """`body` with each ref member naming the pair given the recipe `hashes`, `None` when no
+    member names it in the shape `AnalysisResult.ref` writes."""
+    if not isinstance(body, Mapping):
+        return None
+    answer = cast(Mapping[str, Any], body)
+    ref = answer.get("ref")
+    if not isinstance(ref, Mapping) or not isinstance(ref.get("members"), list):
+        return None
+    rewritten: list[Any] = []
+    named = False
+    for member in cast(list[Any], ref["members"]):
+        spec = member.get("spec") if isinstance(member, Mapping) else None
+        if (
+            isinstance(spec, Mapping)
+            and spec.get("spec_id") == spec_id
+            and member.get("content_version") == content_version
+            and isinstance(spec.get("recipe"), Mapping)
+        ):
+            rewritten.append({**member, "spec": {**spec, "recipe": dict(hashes)}})
+            named = True
+        else:
+            rewritten.append(member)
+    if not named:
+        return None
+    return {**answer, "ref": {**cast(Mapping[str, Any], ref), "members": rewritten}}
 
 
 def _stores_recipe(row: Mapping[str, Any], *, hashes: tuple[str, str]) -> bool:

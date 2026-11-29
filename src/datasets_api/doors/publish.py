@@ -184,6 +184,7 @@ from datasets_api.recipe_store import (
     RecipeDiverges,
     RecipeRecord,
     RecipeStore,
+    RecipeWritten,
     ReplayKeyHeld,
 )
 from datasets_api.refusals import classify_datasets_refusal
@@ -433,6 +434,8 @@ class PublishResult:
     content_version: str
     artifact_digest: str
     created: bool
+    # The recipe write's outcome, `None` when the publish carried no recipe.
+    recipe: RecipeWritten | None = None
 
 
 def frame_lineage(
@@ -453,9 +456,10 @@ def _stored_input_content_versions(stored: StoredVersion) -> Sequence[str] | Non
 
 def write_frame_recipe(
     *, recipe_store: RecipeStore, spec_id: str, content_version: str, recipe: Recipe
-) -> bool:
-    """Store `recipe` for the frame and index its replay key. Return `True` when this call
-    creates the row, `False` when the frame already holds a matching recipe.
+) -> RecipeWritten:
+    """Store `recipe` for the frame and index its replay key. Return whether this call creates
+    the row and the hashes the row holds, which for a frame already holding a matching recipe
+    are the stored row's (`RecipeStore.write_recipe`).
     """
     return recipe_store.write_recipe(
         RecipeRecord(
@@ -703,11 +707,11 @@ def publish_built_frame(
         if stored_lineage is None or list(stored_lineage) != list(requested.input_content_versions):
             raise PublishLineageDiverge(spec_id=spec_id, content_version=content_version)
 
-    def _store_recipe() -> None:
+    def _store_recipe() -> RecipeWritten | None:
         if recipe is None or recipe_store is None:
-            return
+            return None
         with phase("recipe"):
-            write_frame_recipe(
+            return write_frame_recipe(
                 recipe_store=recipe_store,
                 spec_id=spec_id,
                 content_version=content_version,
@@ -740,12 +744,13 @@ def publish_built_frame(
                     for artifact in (canonical, frame_file)
                 ]
             linked_digest = linked[-1]
-            _store_recipe()
+            written = _store_recipe()
             return PublishResult(
                 spec_id=spec_id,
                 content_version=content_version,
                 artifact_digest=linked_digest,
                 created=False,
+                recipe=written,
             )
 
     with phase("record"):
@@ -773,13 +778,14 @@ def publish_built_frame(
     )
     if linked_digest is None:
         raise PublishRecordMissing(spec_id=spec_id, content_version=content_version)
-    _store_recipe()
+    written = _store_recipe()
 
     return PublishResult(
         spec_id=spec_id,
         content_version=content_version,
         artifact_digest=linked_digest,
         created=created,
+        recipe=written,
     )
 
 

@@ -202,6 +202,7 @@ from datasets_api.publish_models import (
 from datasets_api.recipe_store import (
     AnswerRecord,
     RecipeStore,
+    RecipeWritten,
     canonical_recipe,
     canonical_tree,
     recipe_hashes,
@@ -2199,7 +2200,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
                 artifact_digest=artifact_digest,
                 frame_content_version=frame_content_version,
                 created=False,
-                recipe=_held_hashes(stores, ref, recipe, written=written),
+                recipe=_held_hashes(recipe, written),
             )
         published = publish_built_frame(
             frame=evaluation.frame,
@@ -2234,27 +2235,18 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
         artifact_digest=published.artifact_digest,
         frame_content_version=frame_content_version,
         created=published.created,
-        recipe=_held_hashes(stores, ref, recipe, written=published.created),
+        recipe=_held_hashes(recipe, published.recipe),
     )
 
 
-def _held_hashes(
-    stores: AnalysisStores, ref: FrameRef, recipe: Recipe, *, written: bool
-) -> dict[str, str]:
-    """The `normal_form_hash` and `replay_key` the recipe stored at `ref` holds: `recipe`'s own
-    when this run wrote it, else the stored row's, which the store keeps where it holds a recipe
-    that names the same computation under other hashes (`recipe_store.names_same_recipe`), so a
-    ref names the hashes a replay finds."""
-    stored = (
-        None
-        if written
-        else stores.recipe_store.read_recipe(
-            spec_id=ref.spec_id, content_version=ref.content_version
-        )
-    )
-    if stored is None:
+def _held_hashes(recipe: Recipe, written: RecipeWritten | None) -> dict[str, str]:
+    """The `normal_form_hash` and `replay_key` the recipe stored at the answered pair holds:
+    those its write returned, which are the stored row's where the store keeps a recipe that
+    names the same computation under other hashes (`recipe_store.names_same_recipe`), so a
+    ref names the hashes a replay finds; `recipe`'s own for a publish that wrote none."""
+    if written is None:
         return {"normal_form_hash": recipe.normal_form_hash, "replay_key": recipe.replay_key}
-    return {"normal_form_hash": stored.normal_form_hash, "replay_key": stored.replay_key}
+    return {"normal_form_hash": written.normal_form_hash, "replay_key": written.replay_key}
 
 
 _CONFLICT = "publish_conflict"
@@ -2818,7 +2810,8 @@ def stored_answer(
     on_hit: Callable[[str, str, StoredArtifactLocation], None] | None = None,
 ) -> dict[str, Any] | None:
     """The body stored under `prepared`'s key while its frame file is still served at the
-    digest the body's ref names, else `None`. With `summary` false the body is read without
+    digest the body's ref names and its ref names the recipe hashes the pair holds, else
+    `None`. With `summary` false the body is read without
     its `summary` (`RecipeStore.read_answer`). A hit calls `on_hit` with the pair the body
     names and its frame file's location, which the door hands to the renewal of a file near
     the end of its working-tier retention (`operations.renewal.renew_if_expiring`). The read,
@@ -2835,8 +2828,12 @@ def stored_answer(
             stores, FrameRef(spec_id=stored.spec_id, content_version=stored.content_version)
         )
         body: dict[str, Any] = dict(stored.body)
-        digest = body["ref"]["members"][0]["artifact"]["digest"]
-        if held is None or held.artifact_digest != digest:
+        member = body["ref"]["members"][0]
+        if held is None or held.artifact_digest != member["artifact"]["digest"]:
+            return None
+        # A body naming recipe hashes its pair no longer holds, as after a rewrite that moved
+        # them, would hand out a ref no replay finds, so it is a miss whatever wrote it.
+        if stored.recipe is None or dict(member["spec"]["recipe"]) != dict(stored.recipe):
             return None
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
