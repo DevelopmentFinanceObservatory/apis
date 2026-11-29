@@ -1161,6 +1161,30 @@ def test_an_unchanged_recipe_counts_the_roots_whose_requests_the_route_writes_ot
     assert _kind_summary(capsys)["noncanonical_roots"] == 1
 
 
+@pytest.mark.parametrize(
+    "columns",
+    [
+        ["financingRecipient_type", "party_class", "party_kind", "party_whole"],
+        # Kind tokens beyond a bare `party_kind`, though not all three.
+        ["financingRecipient_type", "party_class", "party_kind"],
+    ],
+    ids=["all-kinds", "kind-and-class"],
+)
+def test_a_modern_flow_request_stays_though_it_lacks_flow_enrichment_columns(
+    capsys: pytest.CaptureFixture[str], columns: list[str]
+):
+    """A flow root's request in none of the legacy shapes replays as recorded, so the run
+    leaves it and its recipe's normal form alone."""
+    stores = Stores()
+    _kind_recipe(stores, [_legacy_root(_FLOW, columns)])
+    before = _stored(stores)
+
+    assert _run(stores) == 0
+    summary = _kind_summary(capsys)
+    assert (summary["unchanged"], summary["widened_roots"]) == (1, 0)
+    assert _stored(stores) == before
+
+
 def test_a_non_flow_root_recorded_with_no_columns_stays(capsys: pytest.CaptureFixture[str]):
     """A root reading a version whose frame holds no flow party role with no columns reads its
     stored frame, as data-mcp's former replay sent it."""

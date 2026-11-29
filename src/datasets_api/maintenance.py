@@ -297,12 +297,14 @@ version's stored coverage holds include a flow party role, and none otherwise, a
 version's default enrichment reads them (`default_enrichment.kind_columns`). A flow root,
 one whose version's roles take those columns, gets the request data-mcp's former replay sent
 for it (`data_mcp.frame_materialisation.replayed_mint_options`), since data-mcp now replays a
-recorded request as it is: a root recorded with no columns, with `{role}_type` columns or kind
-tokens but not every flow enrichment column, or with a bare `party_kind` keeps its other
-columns and gains each type column of `financingProvider` and `financingRecipient` and the
+recorded request as it is: a root recorded with no columns, with the `kind` token, with a bare
+`party_kind` from before the class and whole tokens, or with `{role}_type` columns and no kind
+token keeps its other columns and gains each type column of `financingProvider` and `financingRecipient` and the
 three kind columns, and a party-totals cut asking for kinds alone reads the three kind
-columns. Without the kind columns the runner's pooling verbs refuse `place_levels_mixed`. A
-root on any other version keeps its columns, `kind` aside. Each root's options are then
+columns. Without the kind columns the runner's pooling verbs refuse `place_levels_mixed`. Any
+other flow request, one naming all three kind columns among them, stays as recorded, since
+rewriting a request that replays would move its recipe's normal form. A root on any other
+version keeps its columns, `kind` aside. Each root's options are then
 written as the analysis route writes a request (`analysis_roots.mint_options`
 of `analysis.RootRendering.of_options`): columns sorted, listed once and dropped when empty,
 and `groupby.by` sorted. Options the route's request cannot say, a member outside
@@ -2375,16 +2377,19 @@ _KIND_TOKENS = frozenset({LEGACY_KIND_COLUMN, *KIND_COLUMNS})
 
 
 def _legacy_flow_selection(options: Mapping[str, Any]) -> bool:
-    """Whether `options` hold a request data-mcp's former replay widened on a flow root
-    (`data_mcp.frame_materialisation.replayed_mint_options`): no columns, or a selection
-    naming a party kind token or a flow enrichment column without every flow enrichment column,
-    or the legacy `kind` token."""
+    """Whether `options` hold a legacy request data-mcp's former replay widened on a flow root
+    (`data_mcp.frame_materialisation.replayed_mint_options`): no columns, the legacy `kind`
+    token, a bare `party_kind` from before the class and whole tokens, or `{role}_type`
+    columns of a flow party role with no kind token. A modern request, one naming every kind
+    column or none of these shapes, stays as recorded, since rewriting it would move the
+    normal form of a recipe that replays as it is."""
     columns = set(options.get("columns") or ())
-    if LEGACY_KIND_COLUMN in columns:
+    if not columns or LEGACY_KIND_COLUMN in columns:
         return True
-    if columns and columns.isdisjoint(_KIND_TOKENS | set(_FLOW_ENRICHMENT_COLUMNS)):
-        return False
-    return not set(_FLOW_ENRICHMENT_COLUMNS) <= columns
+    if "party_kind" in columns and columns.isdisjoint({"party_class", "party_whole"}):
+        return True
+    types = {type_column(role) for role in PARTY_ROLES}
+    return not columns.isdisjoint(types) and columns.isdisjoint(_KIND_TOKENS)
 
 
 def _upgraded_columns(options: Mapping[str, Any], *, roles: Collection[str]) -> list[str]:
@@ -2416,9 +2421,10 @@ def _with_canonical_roots(
     A root holding a request data-mcp's former replay widened (`_legacy_flow_selection`) takes
     the columns that replay sent for it (`_upgraded_columns`), decided by the roles its
     version's stored coverage holds, as a default enrichment of that version reads them: the
-    legacy `kind` token gives way, and a flow root recorded with no columns, with `{role}_type`
-    columns but not every kind column, or with a bare `party_kind`, gains the flow enrichment,
-    since data-mcp now replays a recorded request as it is. A root's request is its `options`;
+    legacy `kind` token gives way, and a flow root recorded with no columns, with a bare
+    `party_kind`, or with `{role}_type` columns and no kind token gains the flow enrichment,
+    since data-mcp now replays a recorded request as it is. Any other request is modern and
+    keeps its columns. A root's request is its `options`;
     its reading, the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`,
     and its `scope` stay as stored, since only a mint reads a version again and the normal form
     reads only `spec_id` and `options`. Any other root whose options the route's request cannot
