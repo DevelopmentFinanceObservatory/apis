@@ -324,8 +324,9 @@ runner's pooling verbs refuse `place_levels_mixed`. A flow request that already 
 columns, or names none of those tokens, stays as recorded, since rewriting a request that
 replays would move its recipe's normal form. A root on any other version keeps its columns,
 `kind` aside. A root whose version cannot say its roles is rewritten as any other root when
-its rewrite is the same on every role set it may hold (no flow side, one, or both), and
-skipped otherwise. Each root's options are then
+its rewrite is the same on every role set it may hold: no flow side, or any of the flow party
+roles the mint door admits, the axis labels and every graph role the spec kit places on an
+axis. A root whose rewrite depends on any of them is skipped. Each root's options are then
 written as the analysis route writes a request (`analysis_roots.mint_options`
 of `analysis.RootRendering.of_options`): columns sorted, listed once and dropped when empty,
 and `groupby.by` sorted. Options the route's request cannot say, a member outside
@@ -355,12 +356,15 @@ adds none. Such a pin equals no rebuilt root's cell, so without the basis the re
 
 For each recipe it changes, it recomputes `normal_form_hash` and `replay_key` as the analysis
 route does, moves the card revisions drawing that frame from the old hash to the new one in the
-Presentation database (`presentation_store.store.rehash_derived_rendering`), then rewrites the
-recipe row. Each database commits on its own, revisions first, so a run stopped between them
+Presentation database (`presentation_store.store.rehash_derived_rendering`) when the hash
+moves, then rewrites the recipe row. The `rendering_shared` marks move no hash, so they are
+written apart from these rewrites: a recipe skipped for its rewrite still takes its marks under
+its stored hashes, and a recipe its marks alone change counts as `unchanged`. Each database commits on its own, revisions first, so a run stopped between them
 leaves the recipe to the next run. A recipe it would change is checked first against its stored
 hashes, and, when the row is live, its new replay key against the other live recipe rows and
-the keys the run has given earlier live recipes, in both modes, so a dry run predicts the run.
-A superseded row is not checked and claims no key, since the key's unique index covers live
+the keys the run has given earlier live recipes, in both modes. A row holding a key an earlier
+live recipe of the run has moved off does not hold it, as the real run has already moved it, so
+a dry run predicts the run. A superseded row is not checked and claims no key, since the key's unique index covers live
 rows alone. It skips the recipe for each
 reason (`RecipeSkip`) that applies: `unreproducible`, its stored hashes not reproduced by the
 stored recipe; `replay_key_held`, its new replay key held by another frame's recipe or given
@@ -574,7 +578,7 @@ from datasets_api.warning_backfill import (
 )
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
-from dfo_analysis_engine.place_type import PARTY_ROLES, type_column
+from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.recipe import (
     normal_form,
     normal_form_hash,
@@ -583,6 +587,7 @@ from dfo_analysis_engine.recipe import (
 )
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_platform.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
+from dfo_platform.roles import AXIS_LABELS, ROLE_AXES
 from dfo_platform.store_errors import extract_sqlstate, store_failure_is_permanent
 from graph_release.context import bound_served_release
 from graph_release.service import get_release_service
@@ -2449,12 +2454,14 @@ def _upgraded_columns(options: Mapping[str, Any], *, roles: Collection[str]) -> 
 
 
 # The role sets a version whose roles the run cannot read may hold, for the outcome of its
-# rewrite: none on a flow axis, or one or both of the flow sides the mint writes
-# (`dfo_analysis_engine.place_type.PARTY_ROLES`).
+# rewrite: none on a flow axis, or any one of the flow party roles the mint door admits
+# (`materialise.enrichment.is_party_role`): the axis labels and every graph role the spec kit
+# places on an axis (`dfo_platform.roles.ROLE_AXES`), a closed set. The rewrite adds each held
+# party role's type column and the kind columns, so a set of several adds what its members add
+# alone, and the single roles cover every set.
 _UNREAD_ROLE_SETS: tuple[tuple[str, ...], ...] = (
     (),
-    *((role,) for role in sorted(PARTY_ROLES)),
-    tuple(sorted(PARTY_ROLES)),
+    *((role,) for role in sorted({*AXIS_LABELS, *ROLE_AXES})),
 )
 
 
@@ -2765,7 +2772,8 @@ def run_normalise_recipes(
     Each recipe takes one outcome, so the summary's `normalised`, `unchanged` and skip counts
     add up to its `recipes`. A recipe it would change is checked against its stored hashes,
     and its new replay key against the other recipe rows and the keys the run has given
-    earlier live recipes, in both modes, so a dry run predicts the run; a superseded row is not
+    earlier live recipes, in both modes, a key an earlier live recipe of the run has moved off
+    (`vacated`) held by none, so a dry run predicts the run; a superseded row is not
     checked and claims no key, since the key's unique index covers live rows alone. Its skip
     line names every
     applicable reason in `reasons` and counts it under the first in `RecipeSkip` order. A
@@ -2802,8 +2810,11 @@ def run_normalise_recipes(
     normalised = unchanged = revisions = kind_roots = kind_recipes = anchor_recipes = 0
     widened_roots = widened_recipes = 0
     noncanonical_roots = shared_roots = judged_roots = unshaped_roots = 0
-    # The replay key each live recipe the run rewrites takes, to the recipe's pair.
+    # The replay key each live recipe the run rewrites takes, to the recipe's pair, and the keys
+    # those recipes held before, which the run has freed: a dry run, which writes no key, reads
+    # a row still holding a freed key, which the real run has already moved.
     claimed: dict[str, str] = {}
+    vacated: set[str] = set()
     skipped: dict[RecipeSkip, int] = dict.fromkeys(RecipeSkip, 0)
     for row in rows:
         spec_id, content_version = str(row["subject_id"]), str(row["content_version"])
@@ -2835,7 +2846,7 @@ def run_normalise_recipes(
                     "AND NOT (subject_id = %s AND content_version = %s)",
                     (new_key, spec_id, content_version),
                 )
-            if held is not None:
+            if held is not None and new_key not in vacated:
                 holder = f"{held['subject_id']}@{held['content_version']}"
             else:
                 holder = claimed.get(new_key)
@@ -2881,12 +2892,21 @@ def run_normalise_recipes(
                     }
                 ),
             )
-            if skip is not RecipeSkip.BASIS_UNDETERMINED:
-                continue
-        if rewritten is None:
+        if rewritten is None or (skip is not None and skip is not RecipeSkip.BASIS_UNDETERMINED):
             if skip is None:
                 unchanged += 1
                 noncanonical_roots += _noncanonical_roots(stored)
+            if found.marked is not None:
+                shared_roots += found.shared
+                judged_roots += found.judged
+                if not dry_run:
+                    _write_marks(
+                        datasets,
+                        spec_id=spec_id,
+                        content_version=content_version,
+                        replay_key=old_key,
+                        recipe=found.marked,
+                    )
             continue
         if skip is None:
             normalised += 1
@@ -2903,14 +2923,17 @@ def run_normalise_recipes(
         assert new_key is not None
         if live:
             claimed[new_key] = f"{spec_id}@{content_version}"
-        revisions += rehash_derived_rendering(
-            presentation,
-            spec_id=spec_id,
-            content_version=content_version,
-            old_hash=old_hash,
-            new_hash=new_hash,
-            dry_run=dry_run,
-        )
+            if new_key != old_key:
+                vacated.add(old_key)
+        if new_hash != old_hash:
+            revisions += rehash_derived_rendering(
+                presentation,
+                spec_id=spec_id,
+                content_version=content_version,
+                old_hash=old_hash,
+                new_hash=new_hash,
+                dry_run=dry_run,
+            )
         if dry_run:
             continue
         with datasets.transaction() as tx:
@@ -2947,6 +2970,24 @@ def run_normalise_recipes(
         **{reason.value: count for reason, count in skipped.items()},
     )
     return sum(skipped.values())
+
+
+def _write_marks(
+    datasets: DatasetStore,
+    *,
+    spec_id: str,
+    content_version: str,
+    replay_key: str,
+    recipe: Mapping[str, Any],
+) -> None:
+    """Store `recipe`, the stored recipe of the pair with its judged roots' marks, under the
+    hashes the row holds: the marks are out of the normal form, so they move neither hash."""
+    with datasets.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "WHERE subject_id = %s AND content_version = %s AND replay_key = %s",
+            (dict(recipe), spec_id, content_version, replay_key),
+        )
 
 
 def _normalise_recipes(dry_run: bool) -> int:
@@ -2996,7 +3037,8 @@ class _Normalised:
     version's roles that it cannot rewrite, with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
     none, `anchored` whether `recipe` gives it them, and `widened` how many roots naming no
     `kind` it gives the flow enrichment, `shared` how many roots it marks `RENDERING_SHARED`
-    true, and `judged` how many roots it writes `RENDERING_SHARED` on."""
+    true, `judged` how many roots it writes `RENDERING_SHARED` on, and `marked` the stored
+    recipe with those marks alone, `None` when it judges none. `recipe` holds the marks too."""
 
     recipe: dict[str, Any] | None
     undetermined: _BasisUndetermined | None
@@ -3006,6 +3048,7 @@ class _Normalised:
     widened: int
     shared: int
     judged: int
+    marked: dict[str, Any] | None
 
 
 def _normalised_recipe(
@@ -3015,20 +3058,22 @@ def _normalised_recipe(
     root_roles: _RootRoles,
     raw_single: _RawSingle,
 ) -> _Normalised:
-    """`recipe` with each root whose options may be another request's marked
-    (`_with_rendering_marks`), read from its options as stored, then each root's request
-    rewritten as the analysis route writes it (`_with_canonical_roots`), its rolling tree given
-    `anchor_roots` when it names none (`_with_anchor_roots`), and each pin of a constant-price
-    unit without its basis given its roots' basis (`_basis_pinned`). The pin rewrite applies on
-    its own, so a recipe whose pins stay as they are takes the other rewrites."""
+    """`recipe` with each mint-record copy judged (`_with_rendering_marks`), read from its
+    options as stored, then each root's request rewritten as the analysis route writes it
+    (`_with_canonical_roots`), its rolling tree given `anchor_roots` when it names none
+    (`_with_anchor_roots`), and each pin of a constant-price unit without its basis given its
+    roots' basis (`_basis_pinned`). The pin rewrite applies on its own, so a recipe whose pins
+    stay as they are takes the other rewrites. The marks move no hash, so they are kept apart
+    (`_Normalised.marked`) and written whether or not the other rewrites are."""
     recipe, shared, judged = _with_rendering_marks(recipe, raw_single=raw_single)
+    marked = dict(recipe) if judged else None
     rooted, unresolved, widened = _with_canonical_roots(recipe, root_roles=root_roles)
     rewritten: dict[str, Any] = dict(recipe) if rooted is None else rooted
     tree, anchor_cause = _with_anchor_roots(rewritten["tree"], roots=rewritten["roots"])
     anchored = tree is not rewritten["tree"]
     if anchored:
         rewritten = {**rewritten, "tree": tree}
-    changed = rewritten if rooted is not None or anchored or judged else None
+    changed = rewritten if rooted is not None or anchored else None
     try:
         pinned = _basis_pinned(tree, roots=rewritten["roots"], root_bases=root_bases)
     except _BasisUndetermined as undetermined:
@@ -3041,6 +3086,7 @@ def _normalised_recipe(
             widened=widened,
             shared=shared,
             judged=judged,
+            marked=marked,
         )
     if pinned is not tree:
         changed = {**rewritten, "tree": pinned}
@@ -3053,6 +3099,7 @@ def _normalised_recipe(
         widened=widened,
         shared=shared,
         judged=judged,
+        marked=marked,
     )
 
 

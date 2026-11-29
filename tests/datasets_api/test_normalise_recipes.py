@@ -6,8 +6,10 @@ Presentation store fake."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
+from collections.abc import Mapping
 from typing import Any, get_args
 
 import pytest
@@ -22,7 +24,7 @@ from dfo_analysis_engine.recipe import normal_form, normal_form_hash, replay_key
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from tests.presentation_store.conftest import FakePresentationStore
 
-from ._analysis_doubles import AID, AID_V1, Stores, dataset, source, step
+from ._analysis_doubles import AID, AID_V1, AID_V2, Stores, dataset, source, step
 
 # Every flow enrichment column, out of order: a flow root's request the run only sorts.
 _COLUMNS = [
@@ -105,8 +107,17 @@ def _store_recipe(stores: Stores, spec_id: str, content_version: str, recipe: di
         )
 
 
+def _hold_aid(stores: Stores) -> None:
+    """Record the aid versions the doubles serve, holding both flow sides as `_COLUMNS` names
+    them, so the run reads the roles their roots' flow columns follow."""
+    for content_version in (AID_V1, AID_V2):
+        if stores.snapshot_reader.read_version(AID, content_version) is None:
+            _store_version(stores, AID, content_version, _roles_coverage(_ROLES[_FLOW]))
+
+
 def _analysed(stores: Stores, tree: dict[str, Any] = _SUMMED) -> dict[str, Any]:
-    """The recipe row the analysis route stores for `tree`."""
+    """The recipe row the analysis route stores for `tree`, its aid versions recorded."""
+    _hold_aid(stores)
     run_analysis(
         AnalysisRequest.model_validate({"tree": tree}),
         source=source(stores),
@@ -363,13 +374,15 @@ def _store_root(stores: Stores, spec_id: str) -> None:
             "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
             "schema_version, immutable_body, recorded_at, prepared_at, definition, coverage, "
             "citation, trace, warnings, series_conversions) "
-            "VALUES (%s, 'spec', %s, 1, '{}', %s, %s, %s, '{}', '{}', '{}', '[]', %s)",
+            "VALUES (%s, 'spec', %s, 1, '{}', %s, %s, %s, %s, '{}', '{}', '[]', %s)",
             (
                 spec_id,
                 _CV,
                 "2026-01-01T00:00:00+00:00",
                 "2026-01-01T00:00:00+00:00",
                 json.dumps({"identity": {"facets": unit}}),
+                # Both flow sides, so the run reads the roles a flow root's columns follow.
+                json.dumps(_roles_coverage(_ROLES[_FLOW])),
                 None if series is None else json.dumps(series),
             ),
         )
@@ -413,7 +426,7 @@ def _pinned(
         "roots": [
             {
                 "dataset": {"spec_id": spec_id, "content_version": _CV},
-                "options": options or {"columns": sorted(_COLUMNS)},
+                "options": options or {"columns": ["observationAbout_type"]},
             }
             for spec_id in roots
         ],
@@ -720,6 +733,22 @@ _ROLES = {
     _AXES: ["destination", "origin", "years"],
 }
 _KINDS = ["party_class", "party_kind", "party_whole"]
+# The type column of each flow party role: the axis labels and the graph roles placed on them.
+_EVERY_PARTY_TYPE = [
+    f"{role}_type"
+    for role in (
+        "creditor",
+        "debtor",
+        "destination",
+        "financingProvider",
+        "financingRecipient",
+        "origin",
+        "provider",
+        "recipient",
+        "source",
+        "target",
+    )
+]
 
 
 def _store_version(
@@ -889,8 +918,13 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
             [{**_FRAME_LAYOUT, "columns": ["destination_type", "origin_type", *_KINDS]}],
             0,
         ),
-        # A version that cannot say its roles, whose rewrite is the sort on any it may hold.
-        ([_legacy_root(_NO_COVERAGE, _COLUMNS)], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 0),
+        # A version that cannot say its roles, whose rewrite is the sort on any it may hold:
+        # its columns hold the type column of every flow party role the mint door admits.
+        (
+            [_legacy_root(_NO_COVERAGE, [*reversed(_EVERY_PARTY_TYPE), *_KINDS])],
+            [{**_FRAME_LAYOUT, "columns": sorted([*_EVERY_PARTY_TYPE, *_KINDS])}],
+            0,
+        ),
         # A cut asking for kinds alone reads the three kind columns.
         (
             [_legacy_root(_FLOW, ["party_kind"], without_party_totals=True)],
@@ -1034,6 +1068,7 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
     stores = Stores()
     # The aid frame's sides are `financingRecipient` and `origin`.
     request = ["party_whole", "origin_type", "party_kind", "financingRecipient_type", "party_class"]
+    _store_version(stores, AID, AID_V1, _roles_coverage(["financingRecipient", "origin", "years"]))
     analysed = _analysed(stores, _summed({"columns": request}))
     (root,) = analysed["recipe"]["roots"]
     legacy = {
@@ -1048,7 +1083,6 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
         analysed["content_version"],
         {**old, "normal_form_hash": normal, "replay_key": key},
     )
-    _store_version(stores, AID, AID_V1, _roles_coverage(["financingRecipient", "origin", "years"]))
 
     assert _run(stores) == 0
     (row,) = _stored(stores)
@@ -1069,6 +1103,9 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
             [(_UNHELD, "roles_unread"), (_NO_COVERAGE, "roles_unread")],
             None,
         ),
+        # Both data-mcp sides' type and kind columns: a version spelling its sides `origin`
+        # and `destination` would gain their type columns.
+        ([_legacy_root(_NO_COVERAGE, _COLUMNS)], None, [(_NO_COVERAGE, "roles_unread")], None),
         # A request the route's request cannot say.
         (
             [_legacy_root(_FLOW, ["kind"], format="csv")],
@@ -1084,7 +1121,7 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
             "root_unread",
         ),
     ],
-    ids=["roles-unread", "rendering-unparsed", "with-undetermined-pin"],
+    ids=["roles-unread", "axis-sides-unread", "rendering-unparsed", "with-undetermined-pin"],
 )
 def test_a_kind_root_it_cannot_rewrite_is_reported_and_left_as_it_is(
     capsys: pytest.CaptureFixture[str],
@@ -1308,7 +1345,9 @@ _RANKED = step(
 
 
 def _routed(stores: Stores, request: dict[str, Any]) -> dict[str, Any]:
-    """The recipe row the analysis route stores for `request`, alone in the store."""
+    """The recipe row the analysis route stores for `request`, alone in the store, its aid
+    versions recorded."""
+    _hold_aid(stores)
     with stores.store.transaction() as tx:
         tx.execute("DELETE FROM datasets.frame_recipe", ())
     run_analysis(
@@ -1671,3 +1710,98 @@ def test_data_mcps_sorted_name_is_the_analysis_routes_name_with_no_render_format
         )
         == under.model_dump()
     )
+
+
+def test_a_skipped_recipe_still_takes_its_marks_under_its_stored_hashes(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A mark moves no hash, so a recipe the run skips for its rewrite still has its mint-record
+    copies judged, and keeps its stored hashes and its cards."""
+    stores = Stores()
+    old = _kind_recipe(stores, [_mint_copy(), _legacy_root(_UNHELD, ["kind"])])
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
+    ]
+    cards = json.dumps(presentation.state.component_revisions, sort_keys=True)
+
+    assert _run(stores, presentation) == 1
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert {key: summary[key] for key in ("root_unresolved", "normalised", "judged_roots")} == {
+        "root_unresolved": 1,
+        "normalised": 0,
+        "judged_roots": 1,
+    }
+    (row,) = _stored(stores)
+    marked, unheld = row["recipe"]["roots"]
+    assert marked == {**_mint_copy(), "rendering_shared": True}
+    assert unheld == old["roots"][1]
+    assert (row["normal_form_hash"], row["replay_key"]) == (
+        old["normal_form_hash"],
+        old["replay_key"],
+    )
+    assert json.dumps(presentation.state.component_revisions, sort_keys=True) == cards
+
+
+def test_a_recipe_its_marks_alone_change_counts_unchanged_and_moves_no_card(
+    capsys: pytest.CaptureFixture[str],
+):
+    stores = Stores()
+    root = _mint_copy(groupby={"by": ["origin", "time_period"], "op": "sum"})
+    old = _kind_recipe(stores, [root])
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
+    ]
+    cards = json.dumps(presentation.state.component_revisions, sort_keys=True)
+
+    assert _run(stores, presentation) == 0
+    assert _shared_summary(capsys) == {
+        "normalised": 0,
+        "unchanged": 1,
+        "shared_roots": 1,
+        "judged_roots": 1,
+        "unshaped_roots": 0,
+    }
+    (row,) = _stored(stores)
+    assert row["recipe"] == {**old, "roots": [{**root, "rendering_shared": True}]}
+    assert json.dumps(presentation.state.component_revisions, sort_keys=True) == cards
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_key_an_earlier_rewrite_frees_is_free_on_the_dry_run_too(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, dry_run: bool
+):
+    """When an earlier recipe moves from K1 to K2 and a later one's rewrite takes K1, the real
+    run finds K1 free, so the dry run, whose store still holds K1 on the earlier row, ignores
+    that holder."""
+    stores = Stores()
+    first = _kind_recipe(
+        stores, [_legacy_root(_PLACE, ["observationAbout_type"])], pair=("ops_a", "ocv_a")
+    )
+    second = _kind_recipe(
+        stores, [_legacy_root(_PLACE, ["observationAbout_label"])], pair=("ops_b", "ocv_b")
+    )
+    body = {key: value for key, value in first.items() if key not in _HASHES}
+    # The earlier recipe moves to a key of its own; the later one's rewrite is the earlier
+    # recipe as stored, under its key K1.
+    rewrites = {
+        first["replay_key"]: {**body, "execution_identity": "engine-2"},
+        second["replay_key"]: body,
+    }
+    real = maintenance._normalised_recipe
+
+    def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
+        return dataclasses.replace(real(recipe, **kwargs), recipe=rewrites[recipe["replay_key"]])
+
+    monkeypatch.setattr(maintenance, "_normalised_recipe", scripted)
+
+    assert _run(stores, dry_run=dry_run) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert (summary["normalised"], summary["replay_key_held"]) == (2, 0)
+    if not dry_run:
+        rows = {row["subject_id"]: row for row in _stored(stores)}
+        assert rows["ops_b"]["replay_key"] == first["replay_key"]
+        assert rows["ops_a"]["replay_key"] != first["replay_key"]
