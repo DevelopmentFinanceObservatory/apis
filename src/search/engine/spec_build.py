@@ -13,10 +13,12 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from code_index.labels import (
     PRICE_BASIS_AXIS,
     PRICES_BY_QUALIFIER,
+    bound_code_label,
     compose_measure_label,
+    identity_bound_refs,
 )
 from code_index.shared import get_index, get_measure_index
-from code_index.types import PartyRow
+from code_index.types import PartitionLabelMatch, PartyRow
 from description.blocks import ranked_values
 from dfo_platform.roles import role_key_axis
 from materialise.enrichment import party_split
@@ -850,9 +852,10 @@ def _measure_alternatives(
     differs only in price basis is published with axis "unit" and labelled by its prices; the rest are the measure menu, axis "what" (see
     ``_menu_siblings``). The main label is `measure_label_for_partition`'s. Each
     alternative carries its own identity definition so resubmission can recover that
-    measure family. A unit option's definition binds no unit request
-    (`_without_unit_request`), so it serves the basis its qualifier names. ``served_rows``
-    counts the rows a resubmit of a sibling's identity would serve
+    measure family. Each label reads the code its identity binds alone on a system whose
+    bound code names the measure (`partition_bound_code_label`). A unit option's definition
+    binds no unit request (`_without_unit_request`), so it serves the basis its qualifier
+    names. ``served_rows`` counts the rows a resubmit of a sibling's identity would serve
     (`option_coverage.measure_served_counter`), and omits a sibling it counts none for.
     """
     from search.models import (
@@ -879,6 +882,9 @@ def _measure_alternatives(
         )
         if sibling.label is None:
             continue
+        sibling_label = partition_bound_code_label(
+            sibling.label, sibling_partition, sibling.identity
+        )
         counted = served_rows(sibling.identity) if served_rows is not None else None
         if counted is not None and counted.rows == 0:
             continue
@@ -886,7 +892,7 @@ def _measure_alternatives(
             SpecAlternativeMeasure(
                 definition=SpecDefinition(spec_id=sibling.spec_id, identity=sibling.identity),
                 label=(
-                    compose_measure_label(sibling.label, values)
+                    compose_measure_label(sibling_label, values)
                     if basis is None
                     else price_basis_option_label(PRICES_BY_QUALIFIER[basis])
                 ),
@@ -896,7 +902,7 @@ def _measure_alternatives(
                 served_rows_exact=counted.exact if counted is not None else None,
             )
         )
-    return alternatives, measure_label_for_partition(partition)
+    return alternatives, measure_label_for_partition(partition, identity=identity)
 
 
 def _without_unit_request(identity: BaseIdentity) -> BaseIdentity:
@@ -924,13 +930,17 @@ class MeasureLabel(NamedTuple):
 NO_MEASURE_LABEL = MeasureLabel(None, [], ())
 
 
-def measure_label_for_partition(partition: MeasurePartition | None) -> MeasureLabel:
+def measure_label_for_partition(
+    partition: MeasurePartition | None, *, identity: BaseIdentity | None = None
+) -> MeasureLabel:
     """Return the partition's composed label, or `NO_MEASURE_LABEL` without one.
 
     The label names no price basis (``compose_measure_label``), whatever unit the request
     asks for, and the byline's unit token states it. The axes list every partition axis
     with a value, the price-basis axis included, so no how clause repeats the native
     value. The named values are the matched label's `MeasurePartitionLabel.named_values`.
+    Where `identity` binds a code that names the measure (`partition_bound_code_label`),
+    the label is that code's short name and names the code alone.
     """
     if partition is None:
         return NO_MEASURE_LABEL
@@ -938,10 +948,27 @@ def measure_label_for_partition(partition: MeasurePartition | None) -> MeasureLa
     partition_match = label_for_partition(partition, measure_index.partition_labels)
     if partition_match is None:
         return NO_MEASURE_LABEL
+    if identity is not None:
+        partition_match = partition_bound_code_label(partition_match, partition, identity)
     return MeasureLabel(
         compose_measure_label(partition_match, measure_index.values),
         [axis for axis, value in partition.values if value is not None],
         partition_match.named_values,
+    )
+
+
+def partition_bound_code_label(
+    match: PartitionLabelMatch, partition: MeasurePartition, identity: BaseIdentity
+) -> PartitionLabelMatch:
+    """`match` named by the code `identity` binds alone on a system whose bound code names
+    the measure, where a member of `partition` holds it (`code_index.labels.bound_code_label`).
+    The measure-alternative fold (`region.candidate_measure_fold`) names its siblings by it
+    too."""
+    return bound_code_label(
+        match,
+        identity_bound_refs(identity.model_dump(mode="json", exclude_none=True)),
+        index=get_index(),
+        members=partition.members,
     )
 
 

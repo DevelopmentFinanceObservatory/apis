@@ -1153,7 +1153,9 @@ async def _repair_bindings(state: ResolveState) -> RegionResult | None:
     # measure vote, so a default code published at one basis elects that basis. A reply's
     # value above the default that neither an admitted qualifier nor a menu choice names
     # gives way to the default where it fires ("total aid" read as official and private
-    # flows binds total ODA).
+    # flows binds total ODA). Where a `when_named` word fires it on a system whose bound code
+    # names the measure, an unnamed reply value beside the default gives way too ("IATI
+    # disbursements" read as expenditure binds type 3).
     bindings, fired_defaults = apply_declared_defaults(
         bindings,
         state.shape_draft,
@@ -1168,8 +1170,9 @@ async def _repair_bindings(state: ResolveState) -> RegionResult | None:
             match.code_dcid for match in (*state.admitted_qualifiers, *state.menu_choices)
         ),
     )
+    # A default word joined to a named code adds its code and fires no default.
+    state.bindings = with_sampled_claims(bindings, claims)
     if fired_defaults:
-        state.bindings = with_sampled_claims(bindings, claims)
         state.defaulted_properties = frozenset(
             fired.entry.property_dcid
             for fired in fired_defaults
@@ -1177,7 +1180,7 @@ async def _repair_bindings(state: ResolveState) -> RegionResult | None:
         )
         # A default on a slot the query names by its plain name ("top 5 aid flows") warns,
         # and answers each dropped phrase that asked for no more than that slot. A default
-        # that replaced the reply's broader value names that value, and any other default
+        # that replaced a reply's value above or beside it names that value, and any other default
         # that declares a note states it, whenever it fires. Each default's statements are
         # kept under its property, so unbinding it takes them back (`ResolveState.forget_bound`).
         texts = [

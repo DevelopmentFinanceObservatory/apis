@@ -648,6 +648,12 @@ def bind_slot_value(index: CodeIndex, query: FamilyQuery, prop: str, value: str)
     return replace(query, slots={**query.slots, prop: binding})
 
 
+def five_tuple_rows(index: CodeIndex, five_tuple: FiveTuple) -> tuple[StatVarRow, ...]:
+    """The rows of `index` on `five_tuple`, in index order, whatever their slots and
+    datasets."""
+    return _five_tuple_rows(index).rows.get(five_tuple, ())
+
+
 def _five_tuple_rows(index: CodeIndex) -> _FiveTupleRows:
     key = id(index)
     cached = _five_tuple_rows_cache.get(key)
@@ -1418,6 +1424,7 @@ __all__ = [
     "family_declares_roles",
     "family_for_five_tuple",
     "family_query_digest",
+    "five_tuple_rows",
     "identity_family_query",
     "index_covers_slot_keys",
     "index_decides",

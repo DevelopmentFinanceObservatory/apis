@@ -99,10 +99,13 @@ class DeclaredDefault:
     `code` names a code in this system. `when_bound_under` lists dcids in
     other systems whose subtrees trigger the default. `when_named` lists
     lowercase whole words that trigger it case-insensitively. `when_open` fires it on every
-    open slot, with no other trigger. A default fires only for an open slot, and the
+    open slot, with no other trigger. A default fires on an open slot or on a reply value
+    above it that the question does not name. On a system whose bound code names the measure
+    (`CodeSystemDeclaration.bound_code_names_measure`), a default that a `when_named` word
+    fires also replaces the reply's one value beside it that the question does not name. The
     scoping code must belong to a different system than `code`. All other
-    `apply_declared_defaults` conditions apply. Both trigger lists default to empty
-    tuples where unspecified.
+    `apply_declared_defaults` conditions apply. Both trigger lists default to empty tuples
+    where unspecified.
 
     `note` is the sentence an answer states whenever the default fires. A default that
     fires on an open slot carries one, since the query holds no word that names the slot;
@@ -133,6 +136,18 @@ def invalid_when_named_entry(when_named: Sequence[str]) -> int | None:
     )
 
 
+def misplaced_when_open(defaults: Sequence[DeclaredDefault]) -> int | None:
+    """Return the index of the first default that fires on every open slot
+    (`DeclaredDefault.when_open`) but is not the last of `defaults`, whose later entries
+    could then never fire. Return `None` when there is none.
+    The loader and exporter share this check.
+    """
+    return next(
+        (index for index, default in enumerate(defaults[:-1]) if default.when_open),
+        None,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class CodeSystemDeclaration:
     """Rules declared by one code system.
@@ -141,8 +156,10 @@ class CodeSystemDeclaration:
     says parent-coded records differ from child-coded records. CRS assigns
     one code per transaction per axis, so those populations are disjoint.
     `summable` says sibling values can reconstruct a parent total. `absent_reading`
-    defines how missing constraints read, `plain_name` supplies the axis
-    noun, and `default` defines an open-slot default or is `None`.
+    defines how missing constraints read, and `plain_name` supplies the axis
+    noun. `defaults` lists the system's open-slot defaults in the order they are tried; the
+    first that fires on a slot binds it, and a default that fires on every open slot
+    (`DeclaredDefault.when_open`) comes last.
 
     `enum_dcid` is the system's graph id, the enumeration its codes are `typeOf`
     (`CRSPurposeCodeEnum` for `crsPurpose`). Every exported declaration carries
@@ -155,6 +172,11 @@ class CodeSystemDeclaration:
     `house_case` is the kind of question (`HouseDefaultCase`) a part is when one of the
     system's codes is admitted on a shape of its pool: `sector` for the CRS purpose codes.
     `None` for a system whose codes say nothing of the kind.
+
+    `bound_code_names_measure` says a code of the system bound alone names the measure
+    better than the measure partition's label does. IATI's transaction types share one gross
+    disbursement partition, and an answer binding expenditure (type 4) is expenditure. The
+    answer's measure label is then the code's short name (`CodeRow.short_name`).
     """
 
     code_system: str
@@ -163,17 +185,18 @@ class CodeSystemDeclaration:
     summable: bool
     absent_reading: AbsentReading
     plain_name: str
-    default: DeclaredDefault | None = None
+    defaults: tuple[DeclaredDefault, ...] = ()
     enum_dcid: str | None = None
     no_vocabulary_terms: tuple[str, ...] = ()
     house_case: HouseDefaultCase | None = None
+    bound_code_names_measure: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class ShapeSlotDefault:
     """The value an open constraint slot takes on every shape of one `populationType`.
 
-    A code system declares defaults for its own slots (`CodeSystemDeclaration.default`).
+    A code system declares defaults for its own slots (`CodeSystemDeclaration.defaults`).
     This declares one for a graph property no code system of the index carries.
     """
 
