@@ -6,8 +6,12 @@ compares on a republish. A frame published without a recipe gains one from a lat
 
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
 and `replay_key` match the stored ones, and changes nothing: the stored body stands, because
-two writers of one frame can differ in display text the hashes leave out. A different
-`normal_form_hash` or `replay_key` raises `RecipeDiverges`. A pair with no version row raises
+two writers of one frame can differ in display text the hashes leave out. A write whose
+recipe is the stored one with only the `anchor_roots` the runner now derives for a rolling tree
+naming none (`differs_by_derived_anchors`) succeeds the same way: a recipe stored before the
+runner derived them names the same frame, and `maintenance normalise-recipes` rewrites the row
+and the card revisions drawing it together. Any other different `normal_form_hash` or
+`replay_key` raises `RecipeDiverges`. A pair with no version row raises
 `RecipeFrameNotStored`, so a recipe and a replay key only ever name a frame this store holds.
 
 `replay_key` hashes the recipe's normal form, its root dataset versions, and the execution
@@ -29,15 +33,18 @@ Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from dataset_store import DatasetStore, Transaction
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
+from dfo_analysis_engine.recipe import derived_nodes
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.rolling import rolling_roots
 from dfo_platform import ProblemSpec
 from dfo_platform.problem import Refusal
 from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
@@ -152,12 +159,13 @@ class RecipeReader(Protocol):
 class RecipeStore(RecipeReader, Protocol):
     def write_recipe(self, record: RecipeRecord) -> bool:
         """Store the pair's recipe once and index its replay key. Return `True` only when this
-        call creates the row.
+        call creates the row. A stored recipe that lacks only the anchor roots `record`'s
+        derives (`differs_by_derived_anchors`) stands as stored, as an identical one does.
 
         Raises:
             RecipeFrameNotStored: The pair has no version row.
             RecipeDiverges: The pair holds a recipe with another `normal_form_hash` or
-                `replay_key`.
+                `replay_key` that differs by more than its derived anchor roots.
             ReplayKeyHeld: Another pair holds `record.replay_key`.
         """
         ...
@@ -179,6 +187,85 @@ class RecipeStore(RecipeReader, Protocol):
     def write_answer(self, record: AnswerRecord) -> None:
         """Store `record` under its request key, replacing the key's row."""
         ...
+
+
+_ANCHOR_ROOTS = "anchor_roots"
+_ROLLING = "rolling"
+# The members of a stored recipe body its two hashes fill.
+_HASH_MEMBERS = ("normal_form_hash", "replay_key")
+
+
+def derived_anchor_roots(tree: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    """The `anchor_roots` the top node of the op-spec `tree` takes when it has a rolling
+    op-spec and no node names them: each root node its rolling periods are taken over
+    (`dfo_analysis_engine.rolling.rolling_roots`), as `{"root": i}` in root order. `None` for a
+    tree naming anchor roots or holding no rolling op-spec.
+
+    The engine takes the latest period over these roots when a tree names none, so a request
+    naming no `anchor_roots` computes the frame a request naming them computes, and the runner
+    stores both under one recipe (`analysis`). `maintenance normalise-recipes` gives a recipe
+    stored without them the same roots (`stored_anchor_roots`).
+
+    Raises:
+        AnalysisRefused: As `rolling_roots` refuses, `op_spec_invalid` for a predicate that is
+            no object.
+    """
+    nodes = list(derived_nodes(tree))
+    if any(_ANCHOR_ROOTS in node for node in nodes) or not any(
+        isinstance(node["op_spec"]["parameters"].get(_ROLLING), Mapping) for node in nodes
+    ):
+        return None
+    return [{"root": node["root"]} for node in rolling_roots(tree)]
+
+
+def stored_anchor_roots(
+    tree: Mapping[str, Any], roots: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]] | None:
+    """`derived_anchor_roots` of the stored recipe tree `tree` over its `roots` as the runner
+    stores them: each `{"frame", "root"}` with the frame of its root's record.
+
+    Raises:
+        AnalysisRefused: As `derived_anchor_roots`.
+    """
+    anchors = derived_anchor_roots(tree)
+    if anchors is None:
+        return None
+    return [
+        {**({"frame": frame} if (frame := roots[node["root"]].get("frame")) else {}), **node}
+        for node in anchors
+    ]
+
+
+def differs_by_derived_anchors(stored: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    """Whether the recipe body `new` is the stored body `stored` with the `anchor_roots` the
+    runner now derives for it and nothing else: no node of `stored`'s tree names anchor roots,
+    `new`'s top node names exactly `stored_anchor_roots` of `stored`, and the two bodies are
+    equal, their hashes aside, once those are removed from `new`'s top node.
+
+    A rolling recipe stored before the runner gave a tree naming no `anchor_roots` its rolling
+    roots names the same frame as the one the runner now computes, so a write of the new one
+    under the stored pair is the same recipe until `maintenance normalise-recipes` rewrites the
+    row and its cards together."""
+    stored_tree, new_tree = stored.get("tree"), new.get("tree")
+    if not isinstance(stored_tree, Mapping) or not isinstance(new_tree, Mapping):
+        return False
+    anchors = new_tree.get(_ANCHOR_ROOTS)
+    if anchors is None:
+        return False
+    try:
+        derived = stored_anchor_roots(
+            stored_tree, cast("Sequence[Mapping[str, Any]]", stored["roots"])
+        )
+    except AnalysisRefused:
+        return False
+    if derived is None or anchors != derived:
+        return False
+    unanchored = {key: value for key, value in new_tree.items() if key != _ANCHOR_ROOTS}
+
+    def body(recipe: Mapping[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in recipe.items() if key not in _HASH_MEMBERS}
+
+    return body({**new, "tree": unanchored}) == body(stored)
 
 
 def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> bool:
@@ -207,7 +294,7 @@ def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetim
     if inserted is not None:
         return True
     stored = tx.fetch_one(
-        "SELECT normal_form_hash, replay_key FROM datasets.frame_recipe "
+        "SELECT normal_form_hash, replay_key, recipe FROM datasets.frame_recipe "
         "WHERE subject_id = %s AND content_version = %s",
         pair,
     )
@@ -227,7 +314,12 @@ def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetim
             holder_spec_id=cast(str, holder["subject_id"]),
             holder_content_version=cast(str, holder["content_version"]),
         )
-    for field in ("normal_form_hash", "replay_key"):
+    differs = any(stored[field] != getattr(record, field) for field in _HASH_MEMBERS)
+    if differs and differs_by_derived_anchors(
+        cast("Mapping[str, Any]", stored["recipe"]), record.body
+    ):
+        return False
+    for field in _HASH_MEMBERS:
         if stored[field] != getattr(record, field):
             raise RecipeDiverges(
                 spec_id=record.spec_id, content_version=record.content_version, field=field
