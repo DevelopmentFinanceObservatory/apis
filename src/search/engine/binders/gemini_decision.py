@@ -135,7 +135,7 @@ def _answers(reply: object, ids: Sequence[str]) -> tuple[dict[str, float], int]:
         if isinstance(noul, bool) or not isinstance(noul, int | float) or not 0 <= noul <= 1:
             raise ValueError(f"decision reply answers {qid!r} with no probability")
         nouls[qid] = float(noul)
-    usage = reply.get("usage", {})
+    usage = reply.get("usage") or {}
     tokens = usage.get("total_input_tokens", 0) if isinstance(usage, dict) else None
     if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
         raise ValueError("decision reply bills no whole number of input tokens")

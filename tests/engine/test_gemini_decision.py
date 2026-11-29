@@ -160,3 +160,18 @@ def test_a_call_over_its_ceiling_raises_a_timeout(
 
     with pytest.raises(TimeoutError):
         _decide(search_settings)
+
+
+def test_a_reply_with_null_usage_bills_no_tokens(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+) -> None:
+    """A reply whose ``usage`` is null answers every question and bills no tokens."""
+    answers = {qid.replace("|", "-"): {"noul": 0.1} for qid in _QUESTIONS}
+    _install(
+        monkeypatch, lambda _request: httpx.Response(200, json={"answers": answers, "usage": None})
+    )
+
+    result = _decide(search_settings)
+
+    assert result.nouls == dict.fromkeys(_QUESTIONS, 0.1)
+    assert result.input_tokens == 0

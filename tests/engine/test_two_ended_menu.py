@@ -2035,13 +2035,17 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     if isinstance(answer, Exception):
         line["decision"].pop("ms")
     assert line["move_slots"] == [prop for prop, _label in _CRS_SLOTS_DAC2A_LACKS]
-    # The question call's tokens join the part's usage; a failed call counts as sent.
+    # A failed call leaves the answer without the move's answers, so no cache stores it.
+    assert result.degraded is isinstance(answer, Exception)
+    # The question call's tokens join the part's usage under the decision model's own
+    # keys; a call that failed after sending counts as sent, one that never connected as
+    # nothing.
     assert result.llm_usage == (
         None
-        if not model
+        if not model or isinstance(answer, httpx.ConnectTimeout)
         else {"uncounted_calls": 1}
         if isinstance(answer, Exception)
-        else {"input_tokens": 1200, "output_tokens": 0, "cached_tokens": 0}
+        else {"decision_input_tokens": 1200, "decision_output_tokens": 0}
     )
     assert {key: line[key] for key in ("nouls", "decision")} == seated
 
@@ -2209,3 +2213,139 @@ def test_a_part_with_no_election_reads_the_next_five_tuple_where_the_first_deriv
     assert len(calls) == 2
     assert lines[0]["added"] == []
     assert [_datasets(svs) for svs in menu] == [{_DAC2A}]
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+def test_a_part_excluding_the_house_rule_s_dataset_keeps_its_election(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, binder: str
+) -> None:
+    """ "ODA from the United States to Kenya, not from DAC2a" recalls the CRS flows alone,
+    and the house rule names DAC2a for the recipient. The part excludes DAC2a, so the step
+    after the election derives none of its shapes, asks nothing and answers on the CRS. The
+    part's own scope decides, as on a request of several parts whose catalogue allows
+    every dataset: here the catalogue reads no scope."""
+    catalogue = phase_rank_bind.current_catalogue
+
+    class _Unscoped:
+        def __init__(self, inner) -> None:
+            self._inner = inner
+
+        scope = None
+
+        def __getattr__(self, name: str):
+            return getattr(self._inner, name)
+
+    monkeypatch.setattr(phase_rank_bind, "current_catalogue", lambda: _Unscoped(catalogue()))
+    bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
+    query = "ODA from the United States to Kenya, not from DAC2a"
+
+    with caplog.at_level(logging.INFO):
+        _result, menu = _resolve(
+            query,
+            ["United States", "Kenya"],
+            variable="ODA",
+            recalled=((_CRS_SV, 0.9),),
+            query_text=query,
+            source_scope=part_scope(excluded=[_DAC2A]),
+            binder=bound,
+        )
+
+    assert not [r for r in caplog.records if r.getMessage().startswith("house_dataset_seat ")]
+    assert [_datasets(svs) for svs in menu] == [{_CRS}]
+
+
+def test_a_house_dataset_shape_of_another_reading_on_the_menu_leaves_its_dataset_to_derive(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The binder elects the CRS flows for "ODA from France to Kenya" beside a DAC2a menu
+    shape of their five-tuple that states another reading, here marked so
+    (`election.same_reading`). That shape cannot take the move, and DAC2a holds no shape of
+    the pick's reading on the menu, so the step derives DAC2a's family as it does with no
+    DAC2a shape on the menu."""
+    reading = phase_rank_bind.same_reading
+    other: list[int] = []
+
+    def same(a, b) -> bool:
+        if _DAC2A_ODA_SV in (b.sv_arc_facts or ()) and not other:
+            other.append(id(b))
+        return id(b) not in other and reading(a, b)
+
+    monkeypatch.setattr(phase_rank_bind, "same_reading", same)
+
+    with caplog.at_level(logging.INFO):
+        _resolve(
+            "ODA from France to Kenya",
+            ["France", "Kenya"],
+            variable="ODA",
+            recalled=((_CRS_SV, 0.9), (_DAC2A_ODA_SV, 0.85)),
+            query_text="ODA from France to Kenya",
+            binder=_PickingBinder(_CRS_SV, others=1.0),
+        )
+
+    (line,) = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    assert line["rows"] == [_DAC2A_SV]
+    assert "menu" not in line
+
+
+def test_a_part_whose_derived_shapes_seat_no_menu_answers_the_first_run_s_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the CRS excluded, "ODA to Kenya, imputed multilateral" recalls DAC1's donor
+    totals, which seat no menu, and derives DAC2a, which the second prune refuses: DAC2a
+    does not hold aid type 106. The part then answers as it does with nothing derived, the
+    first run's refusal, and not a refusal of the shapes it derived."""
+
+    def resolve():
+        return _resolve(
+            "ODA to Kenya, imputed multilateral",
+            ["Kenya"],
+            variable="ODA",
+            recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+            query_text="ODA to Kenya, imputed multilateral",
+            source_scope=part_scope(excluded=[_CRS]),
+            binder=_PickingBinder(),
+            binds=0,
+        )[0]
+
+    derived = resolve()
+    with monkeypatch.context() as patched:
+
+        async def nothing(state, *, query_text):
+            return [], None
+
+        patched.setattr(phase_rank_bind, "_house_shapes_without_election", nothing)
+        first = resolve()
+
+    assert (derived.status, derived.no_data_reason) == (first.status, first.no_data_reason)
+    assert [w.code for w in derived.warnings] == [w.code for w in first.warnings]
+    # DAC2a reads "imputed" as its aid type 106; DAC1's donor totals read nothing of it.
+    assert derived.admitted_qualifier_phrases == first.admitted_qualifier_phrases == frozenset()
+
+
+def test_a_failed_derivation_of_the_house_rule_s_dataset_marks_the_answer_degraded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The graph fails the derivation of DAC2a's shape for "ODA from France to Kenya", so
+    the part answers on the CRS without the dataset the house rule names, and no cache
+    stores the answer."""
+
+    async def failing(state, pool, *, timings):
+        raise TimeoutError("graph")
+
+    monkeypatch.setattr(phase_rank_bind, "_derive_pool", failing)
+
+    result, menu = _resolve(
+        "ODA from France to Kenya",
+        ["France", "Kenya"],
+        variable="ODA",
+        recalled=((_CRS_SV, 0.9),),
+        query_text="ODA from France to Kenya",
+        binder=_PickingBinder(),
+    )
+
+    assert [_datasets(svs) for svs in menu] == [{_CRS}]
+    assert result.degraded is True

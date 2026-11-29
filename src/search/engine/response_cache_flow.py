@@ -337,6 +337,7 @@ class CacheScope:
                 binder=binder.name,
                 model=binder.model,
                 engine_model=config.settings().engine_model,
+                move_decision_model=config.settings().move_decision_model,
                 seed=seed,
                 today=today,
                 graph_generation=self._stamp.key,

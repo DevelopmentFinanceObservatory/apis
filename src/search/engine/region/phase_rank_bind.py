@@ -87,7 +87,12 @@ from search.engine.binders.part_log import elapsed_ms
 from search.engine.clients.graph import DetectedSV, family_reads, family_ref, house_family_rows
 from search.engine.clients.llm import UNCOUNTED_CALLS, sum_usage
 from search.engine.config import settings
-from search.engine.degraded_reads import DegradedReads, carry, recording_degraded_reads
+from search.engine.degraded_reads import (
+    DegradedReads,
+    carry,
+    note_degraded_read,
+    recording_degraded_reads,
+)
 from search.engine.departures import qualifier_property
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.errors import GraphInfraError, LLMOutputRefused, RoleSignatureError
@@ -983,8 +988,9 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
 
     Until the first run seats a menu, the events it sends wait (`_HeldEvents`) and the
     reads it swallows go to a record of its own: both reach the part when the run stands,
-    and neither does when the phase runs again. The derivation's record reaches the part
-    only where a shape it derived takes a seat on the second run's menu. The second run reuses the first run's quantity read where
+    and neither does when the phase runs again. A second run that seats no menu leaves the
+    part with the first run's refusal, its events and its reads. The derivation's record
+    reaches the part only where a shape it derived takes a seat on the second run's menu. The second run reuses the first run's quantity read where
     its request is unchanged, and the part's usage counts each read once
     (`_read_stated_quantity`).
     """
@@ -1014,14 +1020,35 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
         carry(first)
         await held.release()
         return result
+    refused, first_events = result, list(held.events)
     held.drop()
+    first_state = _saved(state)
     usage, found = state.var_usage, state.shapes_found
     _rewind(state, saved)
     state.shapes_found = [*found, *added]
     state.var_usage = usage
-    result = await _prune_and_rank(
-        state, query_text=query_text, held=None, quantity_reads=quantity_reads
-    )
+    again = _HeldEvents(state)
+    second = DegradedReads()
+    try:
+        with recording_degraded_reads(into=second):
+            result = await _prune_and_rank(
+                state, query_text=query_text, held=again, quantity_reads=quantity_reads
+            )
+    except BaseException:
+        carry(second)
+        await again.release()
+        raise
+    if not state.capped_shapes:
+        # The derived shapes seated no menu either, so the part answers as the first run
+        # did: its state, refusal, events and swallowed reads, with the usage of both runs.
+        again.drop()
+        usage = state.var_usage
+        _rewind(state, first_state)
+        state.var_usage = usage
+        carry(first)
+        await _send_held(state.emit, first_events)
+        return refused
+    carry(second)
     # The derivation's swallowed reads reach the part only where a derived shape takes a
     # seat on the menu the second run seats.
     seated_ids = {shape.shape_id for shape in state.capped_shapes}
@@ -6168,7 +6195,15 @@ async def _house_dataset_seat(
     chosen = output.chosen_shape_index
     menu = state.capped_shapes
     pick = menu[chosen]
-    on_menu, rows = _house_dataset_named(state, chosen, step, query_text=query_text, shapes=menu)
+    scope = state.scope
+    on_menu, rows = _house_dataset_named(
+        state,
+        chosen,
+        step,
+        query_text=query_text,
+        shapes=menu,
+        allowed=None if scope is None else scope.allowed,
+    )
     if not on_menu and not rows:
         return output
     if on_menu:
@@ -6313,19 +6348,21 @@ def _house_dataset_named(
     own = set(shape_part_datasets(pick, index))
     if own.isdisjoint(house):
         return (), ()
+    # A dataset holds the pick's reading where one of `shapes` of its five-tuple states it;
+    # a shape of another reading, a grant equivalent beside a flow, leaves the dataset to
+    # derive.
     held: dict[str, list[int]] = {}
     for i, shape in enumerate(shapes):
         other = shape_family(shape)
-        if other is None or other.five_tuple != family.five_tuple:
+        if other is None or other.five_tuple != family.five_tuple or not same_reading(pick, shape):
             continue
         for dataset in shape_part_datasets(shape, index):
             held.setdefault(dataset, []).append(i)
     on_menu = {
-        dataset: [i for i in indices if same_reading(pick, shapes[i])]
+        dataset: indices
         for dataset, indices in held.items()
         if menu and dataset in house and dataset not in own
     }
-    on_menu = {dataset: indices for dataset, indices in on_menu.items() if indices}
     catalogue = current_catalogue()
     rows = {
         dataset: published
@@ -6371,7 +6408,11 @@ async def _derive_house_shapes(
     (`_dataset_candidates`), with its taxonomy."""
     scope = state.scope
     shapes, lost = await _derived_house_shapes(state, pick, rows)
-    derived = _dataset_candidates(shapes, scope if scope is not None and scope.named else None)
+    # A derived shape of a dataset the part excludes leaves as the prune's exclusion
+    # filter takes a recalled one.
+    excludes = scope is not None and any(m.polarity == "exclude" for m in scope.mentions)
+    applied = scope if scope is not None and (scope.named or excludes) else None
+    derived = _dataset_candidates(shapes, applied)
     return [_shape_with_taxonomy(shape) for shape in derived], lost
 
 
@@ -6380,18 +6421,26 @@ async def _derived_house_shapes(
 ) -> tuple[list[ShapeDraft], DegradedReads]:
     """The shapes the families of the index rows `rows` derive, in one derivation
     (`phase_intake._derive_pool`), scored as `pick`, with their held families read, none
-    when derivation fails, which it logs; and the reads the derivation swallowed, in a
+    when derivation fails, which it logs and notes as a lost read of the part's
+    (`note_degraded_read`); and the reads the derivation swallowed, in a
     record of its own, which the caller carries to the part only where a derived shape
     joins its answer (`degraded_reads.carry`), as the UN leg's
     (`phase_intake._un_shapes`)."""
     with recording_degraded_reads(detached=True) as lost:
-        return await _derive_held_house_shapes(state, pick, rows), lost
+        derived = await _derive_held_house_shapes(state, pick, rows)
+    if derived is None:
+        # The part answers without the house rule's dataset it could not derive, so no
+        # cache stores the answer (`note_degraded_read`), as for a lost read of its own.
+        note_degraded_read("house dataset derivation")
+        return [], lost
+    return derived, lost
 
 
 async def _derive_held_house_shapes(
     state: ResolveState, pick: ShapeDraft, rows: Sequence[StatVarRow]
-) -> list[ShapeDraft]:
-    """The shapes of `_derived_house_shapes`, without its record."""
+) -> list[ShapeDraft] | None:
+    """The shapes of `_derived_house_shapes`, without its record; None when the derivation
+    fails."""
     candidates = [
         DetectedSV(
             dcid=row.dcid,
@@ -6411,7 +6460,7 @@ async def _derive_held_house_shapes(
             [row.dcid for row in rows],
             exc,
         )
-        return []
+        return None
     index = get_index()
     families = {id(family) for row in rows if (family := index.family_by_dcid.get(row.dcid))}
     derived = [shape for shape in shapes if id(shape_family(shape)) in families]
@@ -6718,19 +6767,22 @@ class _MoveJudgement:
     usd: float | None = None
     error: str | None = None
     output_tokens: int = 0
+    sent: bool = True
 
     def usage(self) -> dict[str, int] | None:
         """The call's token usage as the part's usage counts it (`ResolveState.var_usage`):
-        Jev's tokens under ``jev_input_tokens``, the decision model's, a Gemini API call,
-        under ``input_tokens``, and a sent call that billed no tokens it reported as one of
-        `UNCOUNTED_CALLS`. None when no call was sent."""
-        if self.error == "no_decision_model":
+        Jev's tokens under ``jev_input_tokens`` and ``jev_output_tokens``, the decision
+        model's under ``decision_input_tokens`` and ``decision_output_tokens``, apart from
+        the Gemini counts, and a sent call that reported no tokens as one of
+        `UNCOUNTED_CALLS`. None when no request went out: no decision model set, or a
+        failure before sending (`sent`)."""
+        if not self.sent:
             return None
         if self.input_tokens is None:
             return {UNCOUNTED_CALLS: 1}
         if self.judge == "jev":
             return {"jev_input_tokens": self.input_tokens, "jev_output_tokens": self.output_tokens}
-        return {"input_tokens": self.input_tokens, "output_tokens": 0, "cached_tokens": 0}
+        return {"decision_input_tokens": self.input_tokens, "decision_output_tokens": 0}
 
     def call(self) -> dict[str, object]:
         """The call's record on the ``house_dataset_seat`` line."""
@@ -6739,6 +6791,10 @@ class _MoveJudgement:
             return {**record, "error": self.error}
         return {**record, "input_tokens": self.input_tokens, "usd": self.usd}
 
+
+_JEV_UNSENT = frozenset({"breaker_open", "no_key", "invalid_request", "slot_wait", "too_large"})
+"""The Jev failure kinds raised before a request went out (`jev_client`), which bill and
+count nothing (`_MoveJudgement.usage`)."""
 
 MOVE_BELOW = 0.3
 """The house move stands when every answer to its questions is under this (`_move_verdict`)."""
@@ -6798,7 +6854,13 @@ async def _judge_move(
         try:
             nouls, call = await jev.judge(asked, questions)
         except JevFailure as exc:
-            failure = _MoveJudgement(judge=jev.name, nouls={}, ms=exc.call.ms, error=exc.kind)
+            failure = _MoveJudgement(
+                judge=jev.name,
+                nouls={},
+                ms=exc.call.ms,
+                error=exc.kind,
+                sent=exc.kind not in _JEV_UNSENT,
+            )
         else:
             return _MoveJudgement(
                 judge=jev.name,
@@ -6810,12 +6872,16 @@ async def _judge_move(
     else:
         model = settings().move_decision_model
         if not model:
-            return _MoveJudgement(judge="-", nouls={}, ms=0, error="no_decision_model")
+            return _MoveJudgement(judge="-", nouls={}, ms=0, error="no_decision_model", sent=False)
         try:
             answers = await decide(asked, questions, settings=settings())
         except (httpx.HTTPError, TimeoutError, ValueError) as exc:
             failure = _MoveJudgement(
-                judge=model, nouls={}, ms=elapsed_ms(started), error=type(exc).__name__
+                judge=model,
+                nouls={},
+                ms=elapsed_ms(started),
+                error=type(exc).__name__,
+                sent=not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout),
             )
         else:
             return _MoveJudgement(
@@ -6831,6 +6897,10 @@ async def _judge_move(
         candidate.shape.shape_id,
         failure.error,
     )
+    # The part keeps S without the answers the move asked for, so no cache stores it
+    # (`note_degraded_read`). A Gemini part with no decision model set asks nothing and
+    # notes nothing.
+    note_degraded_read("house move questions")
     return failure
 
 
