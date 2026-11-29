@@ -4,7 +4,7 @@ snapshots, deletes and reads shares.
 `POST /api/presentation/shares` takes `{cards: [{component_id, revision}], latest, title?, kind?,
 payload?, write_token?}`. `latest` has no default. True makes a live share, which follows new
 data, and false a snapshot, which keeps the versions its cards drew. `kind` defaults to `card`.
-A `card` share takes 1 to 24 cards, a `canvas` or `conversation` share 0 to 24, and a `search`
+A `card` share takes exactly one card, a `canvas` or `conversation` share 0 to 24, and a `search`
 share none, and a `conversation` share is a snapshot. A live share holds at most
 `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on create and on replace
 (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
@@ -400,7 +400,7 @@ _EXEMPLAR_FRAME = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "
 
 # How many cards each kind takes, on create and on replace.
 _KIND_CARDS: Mapping[str, tuple[int, int]] = {
-    "card": (1, MAX_SHARE_CARDS),
+    "card": (1, 1),
     "canvas": (0, MAX_SHARE_CARDS),
     "search": (0, 0),
     "conversation": (0, MAX_SHARE_CARDS),
@@ -413,8 +413,13 @@ def _card_count_refusal(kind: str, count: int) -> str | None:
     least, most = _KIND_CARDS[kind]
     if least <= count <= most:
         return None
-    wanted = "none" if most == 0 else f"{least} to {most}"
-    return f"a {kind} share takes {wanted} cards, not {count}"
+    if most == 0:
+        wanted = "no cards"
+    elif least == most:
+        wanted = f"exactly {least} card" + ("" if least == 1 else "s")
+    else:
+        wanted = f"{least} to {most} cards"
+    return f"a {kind} share takes {wanted}, not {count}"
 
 
 def _holds_non_finite(value: JsonValue) -> bool:
@@ -446,7 +451,7 @@ class ShareCardsBody(BaseModel):
     cards: list[ShareCardBody] = Field(
         max_length=MAX_SHARE_CARDS,
         description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes at least one, a canvas or conversation share any number, a search share none",
+        "share takes exactly one, a canvas or conversation share any number, a search share none",
     )
 
 
@@ -460,7 +465,7 @@ class CreateShareBody(BaseModel):
         default_factory=list,
         max_length=MAX_SHARE_CARDS,
         description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes at least one, a canvas or conversation share any number, a search share none",
+        "share takes exactly one, a canvas or conversation share any number, a search share none",
     )
     latest: StrictBool = Field(
         description="true for a live share that follows new data and takes replacements, "
