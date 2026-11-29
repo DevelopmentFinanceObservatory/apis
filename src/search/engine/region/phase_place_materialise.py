@@ -747,7 +747,9 @@ def _plan_status(state: ResolveState) -> StatusPlan:
     judges it), each with D read on its own assignment
     (`availability.has_data_where_asked`), whether bind nominated it, and whether the
     registry pairs it with the elected shape. The guard runs first, so `sole` means P is
-    the only admissible reading with data. The measure axes the question leaves open for
+    the only admissible reading with data. Its shape-level checks judge every reading, and
+    its member checks, which settle the reply on the alternate, judge only the readings a
+    plan over the shape-level menu names (`_members_admitted`). The measure axes the question leaves open for
     the elected shape are read here
     (`_open_axes`) and kept as `state.open_measure_axes`, which the rule and the guard both
     read. A base the question states that the quantity read
@@ -765,8 +767,8 @@ def _plan_status(state: ResolveState) -> StatusPlan:
         and i not in state.direction_rivals
         and i not in state.breakdown_rivals
     )
-    inadmissible = judge.inadmissible(bindable)
-    bindable = [(i, shape) for i, shape in bindable if i not in inadmissible]
+    refused = judge.shape_inadmissible(bindable)
+    bindable = [(i, shape) for i, shape in bindable if i not in refused]
     twins = set(judge.twin_alternates(bindable))
     nominated = set(state.bind_result.also_plausible or ())
     series = series_at_places(state)
@@ -782,11 +784,16 @@ def _plan_status(state: ResolveState) -> StatusPlan:
         )
         for i, shape in bindable
     ]
-    plan = plan_status(
-        state.shape_draft,
+    base_unmatched = state.named_denominator is not None and state.named_denominator.ref is None
+    menu = _members_admitted(
+        judge,
         menu,
-        axes=state.open_measure_axes,
-        base_unmatched=state.named_denominator is not None and state.named_denominator.ref is None,
+        plan_status(
+            state.shape_draft, menu, axes=state.open_measure_axes, base_unmatched=base_unmatched
+        ),
+    )
+    plan = plan_status(
+        state.shape_draft, menu, axes=state.open_measure_axes, base_unmatched=base_unmatched
     )
     if not state.direction_rivals and not state.breakdown_rivals:
         return plan
@@ -798,6 +805,35 @@ def _plan_status(state: ResolveState) -> StatusPlan:
         *(Alternative(index=i, basis="breakdown") for i in state.breakdown_rivals),
     )
     return dataclasses.replace(plan, rivals=(*asked, *plan.rivals), sole=False)
+
+
+def _members_admitted(
+    judge: AlternateJudge, menu: Sequence[MenuReading], plan: StatusPlan
+) -> list[MenuReading]:
+    """`menu`, the readings the shape-level checks admit, less those the alternate guard
+    refuses on their members (`AlternateJudge.inadmissible`), judging only the readings
+    the status rule's `plan` over `menu` names, so no other alternate is settled
+    (`_derived_reading`). Each list of the plan filters readings one by one, so the plan
+    over the result names what a plan over the fully judged menu names. `StatusPlan.sole`
+    reads every present reading: where none the plan names passes, the other present
+    readings are judged until one does."""
+    named = {
+        *(alternative.index for alternative in plan.rivals),
+        *plan.twins,
+        *plan.equivalents,
+        *plan.stand_ins,
+        *plan.riders,
+    }
+    refused = set(judge.inadmissible([(r.index, r.shape) for r in menu if r.index in named]))
+    if not any(r.has_data is not False for r in menu if r.index in named - refused):
+        for reading in menu:
+            if reading.index in named or reading.has_data is False:
+                continue
+            if judge.inadmissible([(reading.index, reading.shape)]):
+                refused.add(reading.index)
+            else:
+                break
+    return [reading for reading in menu if reading.index not in refused]
 
 
 def _too_many_places(state: ResolveState, exc: PlaceSetTooLargeError) -> RegionResult:
@@ -1264,10 +1300,10 @@ def _plan_admission(state: ResolveState) -> _AdmissionPlan:
     """
     chosen = state.elected_index
     budget = max(0, settings().max_candidates - 1)
-    bindable = [(i, state.capped_shapes[i]) for i in state.alternate_place_roles]
+    offered = _offered(state)
+    bindable = [(i, state.capped_shapes[i]) for i in offered if i in state.alternate_place_roles]
     judge = _guard_judge(state, elected_has_data=state.elected_has_data)
     inadmissible = {**state.unbindable_alternates, **judge.inadmissible(bindable)}
-    offered = _offered(state)
     eligible = [
         i
         for i in offered

@@ -691,6 +691,28 @@ class AlternateJudge:
         return self._verdicts[key][1]
 
     def _judge(self, alternate: ShapeDraft) -> _Verdict:
+        shape_level = self._shape_verdict(alternate)
+        if shape_level is not None:
+            return shape_level
+        same_family = _family(alternate) == _family(self.elected)
+        reading = self._derive(alternate)
+        if reading is None:
+            members, named = self.members(alternate)[0], self.named
+        else:
+            members, named = self.selected_members(reading), reading.named
+        failures = [
+            self._member_refusal(member, same_family=same_family, named=named) for member in members
+        ]
+        passing = tuple(m for m, failure in zip(members, failures, strict=True) if failure is None)
+        if passing:
+            return _Verdict(None, passing)
+        return _Verdict(min(f for f in failures if f is not None)[2], ())
+
+    def _shape_verdict(self, alternate: ShapeDraft) -> _Verdict | None:
+        """The verdict the shape-level checks give `alternate` with no member judged and
+        nothing derived: a registry twin that serves the quantity passes through its twin
+        members, and an alternate a shape-level check refuses is refused. `None` where the
+        members decide."""
         quantity = self._quantity_refusal(alternate)
         # A twin that serves the quantity passes for diversion through its twin members
         # alone, so its representative and its offered series are the registered encoding of
@@ -714,18 +736,7 @@ class AlternateJudge:
         ]
         if refusals:
             return _Verdict(min(refusals)[2], ())
-        reading = self._derive(alternate)
-        if reading is None:
-            members, named = self.members(alternate)[0], self.named
-        else:
-            members, named = self.selected_members(reading), reading.named
-        failures = [
-            self._member_refusal(member, same_family=same_family, named=named) for member in members
-        ]
-        passing = tuple(m for m, failure in zip(members, failures, strict=True) if failure is None)
-        if passing:
-            return _Verdict(None, passing)
-        return _Verdict(min(f for f in failures if f is not None)[2], ())
+        return None
 
     def _quantity_refusal(self, alternate: ShapeDraft) -> _Refusal | None:
         """The materialise gate's rule (`quantity.serves_quantity`), as a pin: the
@@ -975,6 +986,17 @@ class AlternateJudge:
         if list(narrowed) == list(facts):
             return alternate
         return narrowed_to(alternate, narrowed)
+
+    def shape_inadmissible(self, alternates: Sequence[tuple[int, ShapeDraft]]) -> dict[int, str]:
+        """The alternate indices the shape-level checks refuse, mapped to their reasons,
+        with no member judged and no reading derived (`_shape_verdict`). An alternate they
+        pass may still fail on its members (`inadmissible`)."""
+        return {
+            index: verdict.reason
+            for index, alternate in alternates
+            if (verdict := self._shape_verdict(alternate)) is not None
+            and verdict.reason is not None
+        }
 
     def inadmissible(self, alternates: Sequence[tuple[int, ShapeDraft]]) -> dict[int, str]:
         """Refused alternate indices mapped to their reasons (`inadmissible_reason`)."""

@@ -633,8 +633,9 @@ def _settle_reply(
     shape admits, with the codes the model chose from a phrase's candidate menu, are
     forced into the bindings (`_force_qualifier_bindings`). A slot still left ``unbound``,
     and not asked for in full, binds the one value of it the variable phrase names by its
-    label (`_with_named_values`), as text-recognised: "greenhouse gas emissions" binds
-    `emittedThing` to GreenhouseGas whatever the reply drafted for it.
+    label or through a measure noun it names (`_with_named_values`), as text-recognised:
+    "greenhouse gas emissions" binds `emittedThing` to GreenhouseGas whatever the reply
+    drafted for it, and "GDP" binds ``activitySource`` to GrossDomesticProduction.
     """
     bindings = _with_every_slot_drafted(without_dataset_drafts(drafts), shape_draft)
     bindings, applied_dropped = validate_requested_all_bindings(
@@ -729,7 +730,9 @@ def _settle_reply(
         bindings = read.bindings
         text_recognized = read.text_recognized
         grouped = read.grouped
-    bindings, named = _with_named_values(bindings, shape_draft, state.variable)
+    bindings, named = _with_named_values(
+        bindings, shape_draft, state.variable, state.named_measures
+    )
     return _SettledReply(
         bindings=with_sampled_claims(bindings, claims),
         applied_dropped_qualifier_phrases=applied_dropped,

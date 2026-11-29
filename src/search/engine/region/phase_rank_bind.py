@@ -5702,17 +5702,72 @@ def _named_value_bindings(shape: ShapeDraft, variable: str) -> list[SlotBindingD
     return bindings
 
 
+# The five-tuple keys a measure noun must share with a shape for its constraint values to
+# bind there: a noun of another population or measured property names another measure.
+_NOUN_SHAPE_KEYS = (("populationType", "pop_type_dcid"), ("measuredProperty", "meas_prop_dcid"))
+
+
+def _noun_value_bindings(
+    shape: ShapeDraft, nouns: Sequence[NamedMeasure]
+) -> list[SlotBindingDraft]:
+    """A binding for each slot of `shape` on which the measure nouns the variable phrase
+    names (`ResolveState.named_measures`) name one value some member of `shape` holds and
+    not every member does: "GDP" binds ``activitySource`` to GrossDomesticProduction on a
+    real-value economic-activity shape whose members also hold gross value added. A noun
+    names a value on `shape` only where its population type and measured property, as far
+    as it states them, are the shape's, so "GDP" names nothing on a shape of gross
+    national income's population. A slot on which the applicable nouns name two held
+    values, and a measure axis's slot (`MeasureIndex.axes`), bind nothing."""
+    pairs = [
+        pair
+        for name in nouns
+        for noun in name.alternatives
+        if all(
+            value == getattr(shape, attribute)
+            for key, attribute in _NOUN_SHAPE_KEYS
+            for axis, value in noun.axis_values
+            if axis == key
+        )
+        for pair in noun.axis_values
+    ]
+    if not pairs:
+        return []
+    population = shape_population_arcs(shape)
+    measure_axes = {axis.axis for axis in get_measure_index().axes}
+    bindings: list[SlotBindingDraft] = []
+    for slot in shape.slot_keys:
+        prop = slot.property_dcid
+        if prop is None or prop in measure_axes:
+            continue
+        held = [read_constraints(member).get(prop) for member in population.values()]
+        if len(set(held)) == 1:
+            continue
+        named = sorted({value for axis, value in pairs if axis == prop and value in held})
+        if len(named) == 1:
+            bindings.append(
+                SlotBindingDraft(
+                    axis=slot.axis, property_dcid=prop, kind="value", value_dcids=named
+                )
+            )
+    return bindings
+
+
 def _with_named_values(
-    bindings: list[SlotBindingDraft], shape: ShapeDraft, variable: str
+    bindings: list[SlotBindingDraft],
+    shape: ShapeDraft,
+    variable: str,
+    nouns: Sequence[NamedMeasure] = (),
 ) -> tuple[list[SlotBindingDraft], frozenset[str]]:
     """`bindings` with each slot they leave ``unbound`` bound to the one value of it the
-    variable phrase names (`_named_value_bindings`), and the properties so bound. A slot
-    drafted ``requested_all``, by the reply or by a stated breakdown or operation
+    variable phrase names, by a value's label (`_named_value_bindings`) or through a
+    measure noun among `nouns` (`_noun_value_bindings`), and the properties so bound. A
+    label the phrase names wins a slot a noun also names. A slot drafted
+    ``requested_all``, by the reply or by a stated breakdown or operation
     (`_open_breakdown_slots`, `_open_operation_slots`), stays open, and so does every slot
     when the named values match no member together with the values `bindings` hold."""
     named = {
         b.property_dcid: b
-        for b in _named_value_bindings(shape, variable)
+        for b in (*_noun_value_bindings(shape, nouns), *_named_value_bindings(shape, variable))
         if b.property_dcid is not None
     }
     result = [

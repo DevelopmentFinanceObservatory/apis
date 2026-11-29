@@ -1,5 +1,6 @@
 """A slot the bind leaves open binds the one value the variable phrase names by its label
-(`phase_rank_bind._with_named_values`), whatever the binder drafted for it."""
+or through a measure noun it names (`phase_rank_bind._with_named_values`), whatever the
+binder drafted for it."""
 
 from __future__ import annotations
 
@@ -7,7 +8,9 @@ from dataclasses import replace
 
 import pytest
 
+from code_index.types import MeasurePartitionLabel
 from search.engine.bind import SlotBindingDraft
+from search.engine.qualifier_match import NamedMeasure
 from search.engine.region.phase_election import _install_reply, _settle_reply
 from search.engine.region.phase_rank_bind import _with_named_values
 from search.engine.shape import ShapeDraft, SlotKeyDraft
@@ -218,3 +221,102 @@ def test_settlement_binds_the_gas_a_reply_left_open():
         ("emissionSource", "unbound", []),
     ]
     assert state.text_recognized_properties == {"emittedThing"}
+
+
+_ACTIVITY = SlotKeyDraft(axis="what", property_dcid="activitySource", label="activitySource")
+
+# Real-value economic activity as "global GDP" recalls it: gross domestic product beside
+# gross value added, one member each.
+_REAL_ACTIVITY = ShapeDraft(
+    shape_id="real_activity",
+    label="Real gross domestic product by economic activity",
+    pop_type_dcid="EconomicActivity",
+    meas_prop_dcid="amount",
+    stat_type_dcid="measuredValue",
+    meas_qual_dcid="RealValue",
+    meas_denom_dcid=None,
+    slot_keys=(_ACTIVITY,),
+    sv_arc_facts={
+        "Amount_EconomicActivity_GrossDomesticProduction_RealValue": _member(
+            "Real gross domestic product by economic activity",
+            activitySource="GrossDomesticProduction",
+        ),
+        "Amount_EconomicActivity_GrossValueAdded_RealValue": _member(
+            "Amount of Economic Activity (Real Value): Gross Value Added",
+            activitySource="GrossValueAdded",
+        ),
+    },
+    slot_taxonomy={"what:activitySource": ["GrossDomesticProduction", "GrossValueAdded"]},
+    value_labels={
+        "GrossDomesticProduction": "Gross Domestic Production",
+        "GrossValueAdded": "Gross Value Added",
+    },
+)
+
+
+def _noun(label: str, *pairs: tuple[str, str]) -> MeasurePartitionLabel:
+    return MeasurePartitionLabel(axis_values=pairs, label=label)
+
+
+_GDP = _noun(
+    "GDP",
+    ("populationType", "EconomicActivity"),
+    ("measuredProperty", "amount"),
+    ("activitySource", "GrossDomesticProduction"),
+)
+_GVA = _noun(
+    "GVA",
+    ("populationType", "EconomicActivity"),
+    ("measuredProperty", "amount"),
+    ("activitySource", "GrossValueAdded"),
+)
+# GDP as another population declares it, as WEO's economic production does.
+_OTHER_GDP = _noun(
+    "GDP",
+    ("populationType", "EconomicProduction"),
+    ("measuredProperty", "amount"),
+    ("activitySource", "GrossDomesticProduction"),
+)
+
+
+def _named(*nouns: MeasurePartitionLabel) -> tuple[NamedMeasure, ...]:
+    return (NamedMeasure(nouns, ((7, 10),)),)
+
+
+@pytest.mark.parametrize(
+    ("nouns", "drafted", "bound"),
+    [
+        pytest.param(
+            _named(_GDP, _OTHER_GDP),
+            [_open(_ACTIVITY)],
+            {"activitySource": ["GrossDomesticProduction"]},
+            id="the-noun-names-one-held-value",
+        ),
+        pytest.param(_named(_OTHER_GDP), [_open(_ACTIVITY)], {}, id="another-population"),
+        pytest.param(
+            (*_named(_GDP), *_named(_GVA)), [_open(_ACTIVITY)], {}, id="two-held-values-named"
+        ),
+        pytest.param(
+            _named(_GDP),
+            [_open(_ACTIVITY, evidence="requested_all", requested_all_phrase="by activity")],
+            {},
+            id="asked-in-full",
+        ),
+        pytest.param(
+            _named(_GDP),
+            [_value(_ACTIVITY, "GrossValueAdded")],
+            {"activitySource": ["GrossValueAdded"]},
+            id="reply-bound-another-value",
+        ),
+    ],
+)
+def test_an_open_slot_binds_the_value_a_named_measure_noun_declares(nouns, drafted, bound):
+    """ "global GDP" names the noun GDP, whose declaration holds ``activitySource`` at
+    GrossDomesticProduction, so a real-value economic-activity shape that also holds gross
+    value added binds GDP alone, as text-recognised. A noun of another population, nouns
+    naming two held values, a slot asked for in full and a value the reply bound leave the
+    bindings as they were."""
+    result, named = _with_named_values(drafted, _REAL_ACTIVITY, "global GDP", nouns)
+
+    assert {b.property_dcid: b.value_dcids for b in result if b.value_dcids} == bound
+    assert named == {b.property_dcid for b in result if b.value_dcids and b not in drafted}

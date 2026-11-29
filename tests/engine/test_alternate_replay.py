@@ -8,11 +8,14 @@ from collections.abc import Callable
 
 import pytest
 
+from search.engine.bind import SlotBindingDraft
+from search.engine.quantity_read import QuantityOutput
 from tests.engine import test_aid_dataset_bind_e2e as aid
 from tests.engine import test_candidate_provenance as provenance
 from tests.engine import test_zero_observation_election as zero_observation
-from tests.engine._alternate_replay import Answer, assert_alternates_replay
-from tests.engine._binders import ReplyBinder
+from tests.engine._alternate_replay import Answer, assert_alternates_replay, bound_slots
+from tests.engine._binders import ReplyBinder, elected_reply
+from tests.engine._quantity import NO_QUANTITY
 
 # The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
 from tests.engine.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)
@@ -21,15 +24,22 @@ from tests.engine.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixt
 )
 
 
-def _aid_to_kenya(variable: str, *members: str) -> Callable[[], Answer]:
-    """`variable` to Kenya, electing the shape of the first of `members` and nominating the
-    second's."""
+def _aid_to_kenya(
+    variable: str, *members: str, drafted: tuple[SlotBindingDraft, ...] = ()
+) -> Callable[[], Answer]:
+    """`variable` to Kenya, electing the shape of the first of `members` with the reply
+    drafting `drafted`, and nominating the second's."""
     return lambda: aid._resolve_scripted(
         f"{variable} to Kenya",
-        aid._ScriptedLLM(variable, also_plausible=[1]),
+        aid._ScriptedLLM(variable, drafted=drafted, also_plausible=[1]),
         graph=aid._graph(variable, members=members),
         binder=ReplyBinder(),
     )
+
+
+# Official development assistance, a flow the financial-obligation alternate holds and its
+# first recalled member, at flow 30, does not.
+_ODA = "CRSTypeOfFlow10"
 
 
 # An adult literacy rate spelled with an upper-case gender value, beside the adult female
@@ -111,3 +121,44 @@ def test_an_alternate_mints_the_identity_electing_it_mints(
     monkeypatch: pytest.MonkeyPatch, resolve: Callable[[], Answer]
 ):
     assert assert_alternates_replay(monkeypatch, resolve)
+
+
+class _FlowDraftingLLM:
+    """Elect the CRS grant-equivalent shape with the reply drafting `flow` on
+    ``crsTypeOfFlow``, and nominate the financial-obligation shape."""
+
+    def __init__(self, flow: str) -> None:
+        self._flow = flow
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if schema is QuantityOutput:
+            return NO_QUANTITY
+        return elected_reply(
+            0,
+            bindings=[
+                SlotBindingDraft(
+                    axis="what",
+                    property_dcid="crsTypeOfFlow",
+                    kind="value",
+                    value_dcids=[self._flow],
+                )
+            ],
+            also_plausible=[1],
+        ), None
+
+
+def test_a_flow_type_the_reply_drafts_on_the_elected_shape_reaches_the_alternate(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A flow type the reply drafts on the CRS shape (``crsTypeOfFlow=10``), beside a
+    question whose words name no flow, reaches the financial-obligation alternate, which
+    declares the slot, as a reply electing that shape binds it, in place of the flow its
+    first recalled member states."""
+    specs = assert_alternates_replay(
+        monkeypatch,
+        lambda: provenance._run(
+            provenance._NEUTRAL_QUERY, _FlowDraftingLLM(_ODA), binder=ReplyBinder()
+        ),
+    )
+    (spec,) = specs.values()
+    assert bound_slots(spec)["crsTypeOfFlow"] == {"state": "value", "ref": _ODA}

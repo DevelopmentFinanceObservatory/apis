@@ -117,11 +117,11 @@ def _observed(
 
 def assert_alternates_replay(
     monkeypatch: pytest.MonkeyPatch, resolve: Callable[[], Answer]
-) -> list[int]:
+) -> dict[int, Spec]:
     """Assert that each alternate `resolve` offers that settles the reply on its own shape
-    mints the identity the same question electing it mints, and return their capped-shape
-    indices. `resolve` runs the question with a fresh model double each call. The question
-    must offer at least one such alternate."""
+    mints the identity the same question electing it mints, and return each such
+    alternate's Spec by capped-shape index. `resolve` runs the question with a fresh model
+    double each call. The question must offer at least one such alternate."""
     first, _response = _observed(monkeypatch, resolve)
     state = first.state
     assert state is not None, "the question elects no shape"
@@ -141,4 +141,4 @@ def assert_alternates_replay(
         alternate = first.specs[index]
         assert bound_slots(elected) == bound_slots(alternate), index
         assert elected.spec_id == alternate.spec_id, index
-    return derived
+    return {index: first.specs[index] for index in derived}
