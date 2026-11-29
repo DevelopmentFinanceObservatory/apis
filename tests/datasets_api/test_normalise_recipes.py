@@ -864,11 +864,18 @@ def _kind_summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     }
 
 
-def _run(stores: Stores, presentation: Any = None, *, dry_run: bool = False) -> int:
+def _run(
+    stores: Stores,
+    presentation: Any = None,
+    *,
+    dry_run: bool = False,
+    allow_moved_periods: bool = False,
+) -> int:
     return run_normalise_recipes(
         datasets=stores.store,
         presentation=FakePresentationStore() if presentation is None else presentation,
         dry_run=dry_run,
+        allow_moved_periods=allow_moved_periods,
     )
 
 
@@ -2301,7 +2308,7 @@ def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_rout
         _revision(*pair, legacy["normal_form_hash"], 1)
     ]
 
-    assert _run(stores, presentation) == 0
+    assert _run(stores, presentation, allow_moved_periods=True) == 0
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
@@ -2432,3 +2439,34 @@ def test_a_root_missing_its_options_or_frame_names_no_groupby(missing: str):
     del root[missing]
 
     assert maintenance._names_its_groupby(root) is False
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "stopped", "allowed"])
+def test_a_real_run_stops_before_writing_while_a_hoist_moves_a_period(
+    capsys: pytest.CaptureFixture[str], mode: str
+):
+    """A hoist that changes the roots a tree's latest period is taken over leaves its stored
+    frame under another period, which a rerun of its request diverges from under the same
+    pair. The dry run counts it, and a real run refuses before it writes anything unless the
+    override is given."""
+    stores = Stores()
+    _hold_aid(stores)
+    routed = _routed_after(stores, _ROUTE_WRITES["rolling-over-derived-rolling"])
+    legacy = _inner_anchored(routed, [0])
+    _store_recipe(stores, routed["subject_id"], routed["content_version"], legacy)
+    before = _stored(stores)
+
+    skipped = _run(stores, dry_run=mode == "dry-run", allow_moved_periods=mode == "allowed")
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    events = {line["event"]: line for line in lines}
+    if mode == "stopped":
+        assert skipped == 1
+        refused = events["datasets_recipes_normalise_refused"]
+        assert (refused["periods_moved"], refused["unshaped_roots"]) == (1, 0)
+        assert "datasets_recipes_normalised" not in events
+        assert _stored(stores) == before
+        return
+    assert skipped == 0
+    assert events["datasets_recipes_normalised"]["periods_moved"] == 1
+    assert (_stored(stores) == before) is (mode == "dry-run")
