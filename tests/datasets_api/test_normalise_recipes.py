@@ -15,6 +15,7 @@ import rfc8785
 
 from datasets_api import analysis, maintenance
 from datasets_api.analysis import AnalysisRequest, run_analysis
+from datasets_api.analysis_roots import frame_ref_under
 from datasets_api.maintenance import main, run_normalise_recipes
 from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
 from dfo_analysis_engine.recipe import normal_form, normal_form_hash, replay_key, root_identity
@@ -722,21 +723,31 @@ _KINDS = ["party_class", "party_kind", "party_whole"]
 
 
 def _store_version(
-    stores: Stores, spec_id: str, content_version: str, coverage: dict[str, Any]
+    stores: Stores,
+    spec_id: str,
+    content_version: str,
+    coverage: dict[str, Any],
+    *,
+    trace: dict[str, Any] | None = None,
+    base: str | None = None,
 ) -> None:
-    """Record the version `{spec_id, content_version}` with `coverage` and no file."""
+    """Record the version `{spec_id, content_version}` with `coverage`, `trace` and no file,
+    a collapse of `base` when one is given."""
     with stores.store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
             "schema_version, immutable_body, recorded_at, prepared_at, definition, coverage, "
-            "citation, trace, warnings) "
-            "VALUES (%s, 'spec', %s, 1, '{}', %s, %s, '{}', %s, '{}', '{}', '[]')",
+            "citation, trace, warnings, base_content_version, frame_summed) "
+            "VALUES (%s, 'spec', %s, 1, '{}', %s, %s, '{}', %s, '{}', %s, '[]', %s, %s)",
             (
                 spec_id,
                 content_version,
                 "2026-01-01T00:00:00+00:00",
                 "2026-01-01T00:00:00+00:00",
                 json.dumps(coverage),
+                json.dumps(trace or {}),
+                base,
+                None if base is None else True,
             ),
         )
 
@@ -1412,3 +1423,242 @@ def test_a_rolling_tree_whose_rolling_roots_the_engine_refuses_is_left_as_it_is(
         "cause": None,
     }
     assert _stored(stores) == before
+
+
+# Roots whose recorded options may be another request's (`maintenance._rendering_shared`).
+
+_SHARED = "spec_" + "7" * 32
+_SUM_BY = {"by": ["time_period", "origin"], "op": "sum"}
+_LONG_BY = {"by": ["time_period", "e", "d", "c", "b"], "op": "sum"}
+
+
+def _trace(*counts: int | None) -> dict[str, Any]:
+    return {
+        "resolved_stat_vars": [
+            {"ref": f"dcid:sv{index}", "observation_count": count}
+            for index, count in enumerate(counts)
+        ]
+    }
+
+
+def _mint_copy(
+    *, count: int | None = 1, groupby: dict[str, Any] | None = _SUM_BY, **members: Any
+) -> dict[str, Any]:
+    """A root a recipe copied from a data-mcp mint record of the `_CV` version of `_SHARED`,
+    held under the version's own pair, as before data-mcp named a groupby."""
+    options = {**_FRAME_LAYOUT, "columns": ["observationAbout_type"]}
+    if groupby is not None:
+        options["groupby"] = groupby
+    dataset = {"spec_id": _SHARED, "content_version": _CV}
+    return {
+        "schema_version": 1,
+        "frame": dict(dataset),
+        "dataset": dataset,
+        "options": options,
+        "scope": {},
+        "stat_var_count": count,
+    } | members
+
+
+def _named(root: dict[str, Any], *, by: list[str], digest: str | None = None) -> dict[str, Any]:
+    """`root` with its frame held under the pair data-mcp names its options by, `by` as the
+    order of the groupby's axes, with `digest` as the preimage's `artifact_digest`."""
+    options = root["options"]
+    preimage = {
+        "columns": sorted(options["columns"]),
+        "content_version": _CV,
+        "groupby": {**options["groupby"], "by": by},
+    }
+    if digest is not None:
+        preimage["artifact_digest"] = digest
+    name = hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]
+    return {**root, "frame": {"spec_id": _SHARED, "content_version": f"cv_{name}"}}
+
+
+def _shared_summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    return {
+        key: summary[key] for key in ("normalised", "unchanged", "shared_roots", "unshaped_roots")
+    }
+
+
+@pytest.mark.parametrize(
+    ("root", "trace", "base", "shared"),
+    [
+        (_mint_copy(), _trace(5), None, True),
+        # A record written before the count was kept.
+        (_mint_copy(count=None), _trace(5), None, True),
+        (_mint_copy(count=2), _trace(5), None, False),
+        # A trace that counts nothing, which only the stored frame could resolve.
+        (_mint_copy(), _trace(None, None), None, True),
+        # A StatVar the trace resolved with no observations does not contribute.
+        (_mint_copy(), _trace(5, 0), None, True),
+        (_mint_copy(), _trace(5, 3), None, False),
+        # A collapse of a raw version.
+        (_mint_copy(), _trace(5), "cv_" + "b" * 32, False),
+        # A pair that names the groupby, in the sorted order, the recorded order, or with
+        # the file's digest.
+        (_named(_mint_copy(), by=["origin", "time_period"]), _trace(5), None, False),
+        (_named(_mint_copy(), by=["time_period", "origin"]), _trace(5), None, False),
+        # A `by` too long for every order, named in its recorded one.
+        (_named(_mint_copy(groupby=_LONG_BY), by=_LONG_BY["by"]), _trace(5), None, False),
+        (
+            _named(
+                _mint_copy(artifact_digest="8" * 64), by=["origin", "time_period"], digest="8" * 64
+            ),
+            _trace(5),
+            None,
+            False,
+        ),
+        # A pair named without the groupby, by its columns alone.
+        (
+            _mint_copy(frame={"spec_id": _SHARED, "content_version": "cv_" + "a" * 32}),
+            _trace(5),
+            None,
+            True,
+        ),
+        # A record holding no groupby: the sibling's may have.
+        (_mint_copy(groupby=None), _trace(5), None, True),
+    ],
+    ids=[
+        "single",
+        "count-unkept",
+        "count-two",
+        "trace-uncounted",
+        "empty-second",
+        "two-contributing",
+        "derived-version",
+        "pair-names-sorted-by",
+        "pair-names-recorded-by",
+        "pair-names-recorded-long-by",
+        "pair-names-digest",
+        "pair-misses",
+        "no-groupby",
+    ],
+)
+def test_a_mint_copy_whose_rendering_its_pair_may_share_is_marked(
+    capsys: pytest.CaptureFixture[str],
+    root: dict[str, Any],
+    trace: dict[str, Any],
+    base: str | None,
+    shared: bool,
+):
+    stores = Stores()
+    if base is not None:
+        _store_version(stores, _SHARED, base, _roles_coverage(_ROLES[_PLACE]), trace=trace)
+    _store_version(stores, _SHARED, _CV, _roles_coverage(_ROLES[_PLACE]), trace=trace, base=base)
+    _kind_recipe(stores, [root])
+
+    assert _run(stores) == 0
+    (row,) = _stored(stores)
+    (stored,) = row["recipe"]["roots"]
+    reading = {key: value for key, value in root.items() if key != "options"}
+    # The run also sorts the groupby's `by`, which the mark reads as recorded.
+    assert {key: value for key, value in stored.items() if key != "options"} == (
+        {**reading, "rendering_shared": True} if shared else reading
+    )
+    assert _shared_summary(capsys)["shared_roots"] == int(shared)
+    # The mark is a reading fact, which the normal form leaves out.
+    unmarked = [{key: value for key, value in stored.items() if key != "rendering_shared"}]
+    assert (row["normal_form_hash"], row["replay_key"]) == _hashes(
+        {**row["recipe"], "roots": unmarked}
+    )
+
+
+def test_a_mint_copy_whose_version_is_not_held_is_marked(capsys: pytest.CaptureFixture[str]):
+    stores = Stores()
+    _kind_recipe(stores, [_mint_copy()])
+
+    assert _run(stores, dry_run=True) == 0
+    assert _shared_summary(capsys) == {
+        "normalised": 1,
+        "unchanged": 0,
+        "shared_roots": 1,
+        "unshaped_roots": 0,
+    }
+
+
+def test_a_runner_root_is_never_marked_and_a_root_of_neither_shape_is_counted(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A root the runner recorded states its rendering, whatever its version holds; a root
+    with a file digest and no count is neither shape, and is counted, not marked."""
+    stores = Stores()
+    sorted_by = {"by": ["origin", "time_period"], "op": "sum"}
+    copy = _mint_copy(groupby=sorted_by)
+    runner = {key: value for key, value in copy.items() if key != "stat_var_count"}
+    unshaped = {**runner, "artifact_digest": "8" * 64}
+    _kind_recipe(stores, [runner, unshaped])
+    before = _stored(stores)
+
+    assert _run(stores) == 0
+    assert _shared_summary(capsys) == {
+        "normalised": 0,
+        "unchanged": 1,
+        "shared_roots": 0,
+        "unshaped_roots": 1,
+    }
+    assert _stored(stores) == before
+
+
+def test_the_mark_reads_the_options_as_recorded_so_a_second_run_changes_nothing(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A flow root whose pair names its groupby under the legacy `kind` columns keeps no mark
+    once the run rewrites those columns, and a second run, reading the rewritten columns,
+    decides as the first; a marked root stays marked."""
+    stores = Stores()
+    _store_version(stores, _SHARED, _CV, _roles_coverage(_ROLES[_FLOW]), trace=_trace(5))
+    named = _named(
+        {**_mint_copy(), "options": {**_mint_copy()["options"], "columns": ["kind"]}},
+        by=["origin", "time_period"],
+    )
+    _kind_recipe(stores, [named], pair=("ops_named", "ocv_named"))
+    _kind_recipe(stores, [_mint_copy()], pair=("ops_shared", "ocv_shared"))
+
+    assert _run(stores) == 0
+    assert _shared_summary(capsys)["shared_roots"] == 1
+    rows = {row["subject_id"]: row for row in _stored(stores)}
+    (rewritten,) = rows["ops_named"]["recipe"]["roots"]
+    assert "rendering_shared" not in rewritten
+    assert "kind" not in rewritten["options"]["columns"]
+    assert rows["ops_shared"]["recipe"]["roots"][0]["rendering_shared"] is True
+    after = _stored(stores)
+
+    assert _run(stores) == 0
+    assert _shared_summary(capsys) == {
+        "normalised": 0,
+        "unchanged": 2,
+        "shared_roots": 0,
+        "unshaped_roots": 0,
+    }
+    assert _stored(stores) == after
+
+
+def test_data_mcps_sorted_name_is_the_analysis_routes_name_with_no_render_format():
+    """The pair the mark matches a groupby against is `frame_ref_under` with no render format
+    when `by` is sorted and the preimage names no file."""
+    columns = ["financingRecipient_type", "party_kind"]
+    under = frame_ref_under(
+        spec_id=_SHARED,
+        content_version=_CV,
+        columns=columns,
+        groupby=_SUM_BY,
+        without_party_totals=True,
+        enrichment_stamp="stamp",
+        render_format=None,
+    )
+
+    assert (
+        maintenance._data_mcp_frame(
+            spec_id=_SHARED,
+            content_version=_CV,
+            columns=columns,
+            groupby={**_SUM_BY, "by": sorted(_SUM_BY["by"])},
+            without_party_totals=True,
+            enrichment_stamp="stamp",
+            artifact_digest=None,
+        )
+        == under.model_dump()
+    )
