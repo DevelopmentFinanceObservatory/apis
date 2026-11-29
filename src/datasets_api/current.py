@@ -110,7 +110,6 @@ from datasets_api.capabilities import build_capabilities
 from datasets_api.codes_materialise import ExcludedByRegistry
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.default_enrichment import coverage_roles, resolve_enrichment
-from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.snapshot import (
     read_snapshot_currency,
     read_snapshot_manifest,
@@ -1061,7 +1060,6 @@ def _render_stored_rendering(
     frame: StoredFrame | None = None,
     plan: StoredRenderPlan | None = None,
     recorded_cut: PartyTotalsCut | None = None,
-    permit_wait_seconds: float | None = None,
 ) -> Manifest | None:
     """Render a missing request format from the version's stored frame (`_render_frame`, with
     `recorded_cut`), under exactly one materialise permit from the frame read to the end of the
@@ -1069,8 +1067,7 @@ def _render_stored_rendering(
 
     With `frame` `None` this takes the permit: it reads the servable stored frame
     (`servable_frame_location`) inside a `bounded_materialise_slot`, and returns `None` for a
-    missing frame location or missing or corrupt frame bytes. The wait for the permit is
-    `permit_wait_seconds`, by default `materialise_wait_seconds`. A full semaphore raises
+    missing frame location or missing or corrupt frame bytes. A full semaphore raises
     retryable `MintBackpressure` (503) once the wait runs out or once a swap replaced the
     request's bound release (`bounded_materialise_slot`).
 
@@ -1138,11 +1135,7 @@ def _render_stored_rendering(
     # mint's materialisation.
     with bounded_materialise_slot(
         deps.materialise_semaphore,
-        wait_seconds=(
-            deps.settings.materialise_wait_seconds
-            if permit_wait_seconds is None
-            else permit_wait_seconds
-        ),
+        wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
         return _render_located_frame(
@@ -1322,65 +1315,6 @@ def render_unstored(
     )
 
 
-def _awaits_move_facts(manifest: Manifest, *, options: MintOptions) -> bool:
-    """Whether a file of `options` listed in `manifest` states move facts
-    (`render.states_move_facts`) and its link stores no read of them under the serving index
-    (`ArtifactEntryModel.move_facts_stamp`)."""
-    return states_move_facts(options) and any(
-        artifact.move_facts_stamp is None
-        for artifact in manifest.artifacts
-        if not is_statistics_rendering(artifact.rendering)
-    )
-
-
-def _with_read_move_facts(
-    manifest: Manifest,
-    *,
-    subject_id: str,
-    content_version: str,
-    options: MintOptions,
-    deps: DefinitionDeps,
-    trace_id: str | None,
-    coverage_snapshot: CoverageSnapshot,
-    frame: StoredFrame | None,
-    plan: StoredRenderPlan | None,
-    recorded_cut: PartyTotalsCut | None,
-) -> Manifest:
-    """`manifest`, a stored version listing the file of `options`, rendered again from the
-    stored frame (`_render_stored_rendering`) so its link stores the file's move facts, when a
-    materialise permit is free at once or `frame` is one the caller holds a permit for.
-    `manifest` as it stands when none is free, the stored frame cannot render, or the render
-    fails, which is logged: the linked file serves either way."""
-    # The render lists its file before the version's stored statistics, as for a file the
-    # version does not link.
-    statistics = [a for a in manifest.artifacts if is_statistics_rendering(a.rendering)]
-    try:
-        rendered = _render_stored_rendering(
-            subject_id=subject_id,
-            content_version=content_version,
-            options=resolve_enrichment(options, coverage=manifest.coverage),
-            manifest=manifest.model_copy(update={"artifacts": statistics}),
-            deps=deps,
-            trace_id=trace_id,
-            coverage_snapshot=coverage_snapshot,
-            frame=frame,
-            plan=plan,
-            recorded_cut=recorded_cut,
-            permit_wait_seconds=0.0,
-        )
-    except MintBackpressure:
-        return manifest
-    except Exception:
-        # The facts are a refill: the linked file answers whatever this render meets.
-        logger.exception(
-            "move facts refill failed subject_id=%s content_version=%s",
-            subject_id,
-            content_version,
-        )
-        return manifest
-    return manifest if rendered is None else rendered
-
-
 def head_rendering(
     *,
     subject_id: str,
@@ -1394,21 +1328,11 @@ def head_rendering(
     plan: StoredRenderPlan | None = None,
     revoked_under: Sequence[str] = (),
     recorded_cut: PartyTotalsCut | None = None,
-    hand_off_unread_facts: bool = False,
 ) -> Manifest | None:
     """Load the stored version, narrowed to the rendering `options` names. `options` `None`
     loads the version without its artifacts. `revoked_under` is `load_stored`'s. Options asking
     for the default enrichment resolve against the version this one read returns
     (`resolve_enrichment`).
-
-    A linked file that states move facts (`render.states_move_facts`) whose link stores no
-    read of them under the serving index (`ArtifactEntryModel.move_facts_stamp`), as one whose
-    render skipped them for want of time or a permit, is rendered again from the stored frame
-    when `render` and a materialise permit is free at once (`_with_read_move_facts`). The
-    render reads the facts of the same bytes, which their link then stores
-    (`version_store._insert_artifact`). With no permit free the stored version answers as it
-    stands. Without `render` the stored version answers too, or `None` with
-    `hand_off_unread_facts`, so a caller that renders nothing hands the call to one that does.
 
     A rendering not linked to the version renders from the stored frame when `render`
     (`_render_stored_rendering`). Return `None`
@@ -1442,25 +1366,8 @@ def head_rendering(
     )
     # The snapshot loader retains `series-statistics/1` even when the requested rendering is
     # absent, so test for a non-statistics artifact.
-    if options is None:
+    if options is None or any(not is_statistics_rendering(a.rendering) for a in manifest.artifacts):
         return manifest
-    if any(not is_statistics_rendering(a.rendering) for a in manifest.artifacts):
-        if not _awaits_move_facts(manifest, options=options):
-            return manifest
-        if not render:
-            return None if hand_off_unread_facts else manifest
-        return _with_read_move_facts(
-            manifest,
-            subject_id=subject_id,
-            content_version=content_version,
-            options=options,
-            deps=deps,
-            trace_id=trace_id,
-            coverage_snapshot=coverage_snapshot,
-            frame=frame,
-            plan=plan,
-            recorded_cut=recorded_cut,
-        )
     if not render:
         return None
     return _render_stored_rendering(
@@ -1682,9 +1589,6 @@ def _serve_head(
             coverage_snapshot=coverage_snapshot,
             render=render,
             revoked_under=revoked_under,
-            # A head served without a render hands a file whose facts await one to the work
-            # executor's serve, which renders them (`head_rendering`).
-            hand_off_unread_facts=not render,
         )
     if manifest is None:
         return _UNSERVABLE

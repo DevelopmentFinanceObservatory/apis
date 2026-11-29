@@ -816,7 +816,26 @@ def test_a_frame_layout_render_reads_no_names():
     assert graph.deadlines == []
     assert rendered.labels_complete
     assert _unavailable(rendered) == []
+    # A read that found none: the link stores it under the index, for good.
     assert rendered.artifact.move_facts is None
+    assert rendered.artifact.move_facts_stamp is not None
+
+
+def test_a_failed_type_read_defers_the_move_facts():
+    """A type read that fails before the facts' deadline leaves the file with no facts and no
+    stamp, so its link stores no read and a later render of the same bytes reads them."""
+    graph = _FailingGraph(GraphReadError("graph unavailable"), answers=1)
+
+    rendered, _body = _render(
+        MintOptions(
+            format="parquet", bundle=False, layout="frame", columns=["financingRecipient_type"]
+        ),
+        graph=graph,
+        deadline=time.monotonic() + 60.0,
+    )
+
+    assert len(graph.deadlines) == 2
+    assert (rendered.artifact.move_facts, rendered.artifact.move_facts_stamp) == (None, None)
 
 
 def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_its_cells(

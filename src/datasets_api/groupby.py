@@ -724,12 +724,22 @@ def refuse_frameless_sum(
     decoded_code_systems: Sequence[str],
     declarations: Mapping[str, CodeSystemDeclaration],
     lookup: Mapping[str, Mapping[str, str]],
+    components: bool = False,
 ) -> None:
-    """Raise `RollupNotSummableError` (`rollup_not_summable`, `unsummed_axis_values`) for a sum
-    written as a frame-layout file that is no grammar frame (`yields_grammar_frame`): an axis no
-    sum collapses holds several values across the resolved members in `lookup`, so the sum
-    keeps them apart and its rows hold no `stat_var`. A frame-layout file holds a frame, the one
-    an analysis root reads, so such a root is read unsummed (`analysis_roots`)."""
+    """Raise `RollupNotSummableError` (`rollup_not_summable`) for a sum written as a
+    frame-layout file that is no grammar frame (`yields_grammar_frame`, with `components`), so
+    the two agree by construction: `unsummed_axis_values` when an axis no sum collapses holds
+    several values across the resolved members in `lookup`, so the sum keeps them apart and
+    its rows hold no `stat_var`, and `no_summable_axis` when the frame decodes no summable
+    axis and adds no composite's components. A frame-layout file holds a frame, the one an
+    analysis root reads, so such a root is read unsummed (`analysis_roots`)."""
+    if yields_grammar_frame(
+        decoded_code_systems=decoded_code_systems,
+        declarations=declarations,
+        lookup=lookup,
+        components=components,
+    ):
+        return
     for code_system in unsummed_axes(
         decoded_code_systems=decoded_code_systems, declarations=declarations
     ):
@@ -741,6 +751,12 @@ def refuse_frameless_sum(
                 axis=code_system,
                 precondition="unsummed_axis_values",
             )
+    raise RollupNotSummableError(
+        "groupby refused for a frame-layout file: this frame decodes no declared-summable "
+        "axis to collapse its StatVars over, so the sum is no grammar frame",
+        axis=_STAT_VAR_COLUMN,
+        precondition="no_summable_axis",
+    )
 
 
 def refuse_groupby_stat_vars(

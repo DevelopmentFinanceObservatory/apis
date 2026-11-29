@@ -23,9 +23,11 @@ when its enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when the 
 graph field and its render read no name (`RootViewUnread`), so its mint reads no graph, when
 its frame holds more than `MOVE_FACTS_MAX_CELLS` cells, or when its facts find no facts' fold
 permit free or their deadline passed at one of its checks (`render.move_facts_deadline`),
-which log `MOVE_FACTS_SKIPPED_MARKER`. The last two are deferred (`MoveFactsTap.deferred`):
-the link stores no read of the facts, so a later serve of the file renders it to read them
-(`current.head_rendering`).
+which log `MOVE_FACTS_SKIPPED_MARKER`. A failed enrichment read, a busy permit and a passed
+deadline are deferred (`MoveFactsTap.deferred`): the link stores no read of the facts, so the
+file states none under the serving index until a render of the same bytes reads them, as a
+later mint of the version does (`version_store._insert_artifact`). A serve renders nothing
+to read them. Every other outcome is a read, facts or none, stored with the index's stamp.
 
 A root holding two or more StatVars is read summed (`analysis_roots.implied_groupby`, `{"by":
 ["time_period"], "op": "sum"}`), which writes one row per group of the other columns under the
@@ -243,7 +245,7 @@ class MoveFactsTap:
         entity_columns: Sequence[str],
         default_enrichment_alone: bool,
         enrich: Callable[[pa.Table, float], pa.Table | None],
-        summed_read: Callable[[float], CodesCollapse | None] | None,
+        summed_read: Callable[[float, int], CodesCollapse | None] | None,
         clock: Callable[[], float],
     ) -> None:
         self._code_index = code_index
@@ -320,7 +322,8 @@ class MoveFactsTap:
         one the summed read's fold and the type read stop at. `None` when the file holds
         no row or states none (see the module docstring), or reading them failed, which is
         logged. `deferred` is then set when they were skipped for want of a facts' fold
-        permit or of time, which a later render of the file may have, so its link stores no
+        permit, of time or of an enrichment read that failed, which a later render of the file
+        may have, so its link stores no
         settled none (`ArtifactEntryModel.stored_move_facts`)."""
         if not self._rows or not self._read_by_roots:
             return None
@@ -339,7 +342,7 @@ class MoveFactsTap:
         if self._summed_read is not None and len(self._stat_vars) >= 2:
             folded: CodesCollapse | None = None
             try:
-                folded = self._summed_read(deadline)
+                folded = self._summed_read(deadline, len(self._stat_vars))
             except RollupNotSummableError as refused:
                 summed_read = SummedRead(
                     refusal=refused.precondition, stat_vars=len(self._stat_vars)
@@ -391,6 +394,8 @@ class MoveFactsTap:
                 MOVE_FACTS_FAILED_MARKER,
                 self._subject_id,
             )
+            # The graph may answer a later read, as it may give a later one time.
+            self.deferred = True
             return None
         frame = frame_from_frame_layout_table(
             cells.append_column(

@@ -755,9 +755,9 @@ def _reshape_groupby_collapse(
     roll-up's missing ancestor), StatVar collision and, for a spliced composite's components,
     a StatVar no one component serves or a cell holding rows of two components
     (`groupby.SpliceCheck.refuse_structure`), so they refuse as the same render without a
-    selection does. A sum written as a frame-layout file (`frame_layout`) that adds no
-    composite's components refuses `unsummed_axis_values` after the decode-gap check when it is
-    no grammar frame (`groupby.refuse_frameless_sum`). A splice's own missing-member check
+    selection does. A sum written as a frame-layout file (`frame_layout`) refuses after the
+    decode-gap check when it is no grammar frame, with `components` as
+    `groupby.yields_grammar_frame` reads it (`groupby.refuse_frameless_sum`). A splice's own missing-member check
     (`groupby.SpliceCheck.refuse_missing`) runs after the `stat_var` fold's preconditions, on
     the whole-table and streamed paths alike. Then only the rows whose `stat_var_<axis>` cell is
     a selected code reach the folds (`_selected_table_rows`), so a fold precondition
@@ -795,11 +795,12 @@ def _reshape_groupby_collapse(
             refs=decode_lookup.keys(),
             code_systems=decoded_code_systems,
         )
-        if frame_layout and not components:
+        if frame_layout:
             refuse_frameless_sum(
                 decoded_code_systems=decoded_code_systems,
                 declarations=code_index.declarations,
                 lookup=decode_lookup,
+                components=components,
             )
 
     splice = (
@@ -3120,12 +3121,15 @@ def check_summed_read(
     fold_max_rows: int,
     frame_rows: int | None,
     deadline: float | None,
+    stat_vars: int | None = None,
 ) -> CodesCollapse | None:
     """Runs the checks of the summed read an analysis root makes of the frame `frame_chunks`
     passes over (`_SUMMED_READ`), as `_reshape_stream` runs them for a render of that groupby,
     and returns the fold of a sum that passes them. It builds no output. `None`
     when the frame holds no row, or the groupby sums no `stat_var` and the frame's StatVars
-    with rows number one at most. The read takes one of the facts' own fold permits
+    with rows number one at most: `stat_vars` of them when the caller counted them, as the tap
+    does over the file's rows, else as a second pass of the frame counts them. The read takes
+    one of the facts' own fold permits
     (`_facts_fold_permits`) when one is free, so it never delays a collapse and never waits,
     and ends by `deadline`: its fold stops within one slice or one stage of it.
 
@@ -3155,15 +3159,17 @@ def check_summed_read(
     if not sums:
         # The passthrough path's checks (`_reshape_stream`).
         refuse_unknown_by_axes(by=groupby.by, declarations=code_index.declarations)
-        stat_vars: set[str] = set()
-        for chunk in rest_of_frame_chunks:
-            column = cast(_FrameSlice, chunk).table.column(_STAT_VAR_COLUMN)
-            stat_vars.update(cast("list[str]", pc.unique(column).drop_null().to_pylist()))
+        if stat_vars is None:
+            held: set[str] = set()
+            for chunk in rest_of_frame_chunks:
+                column = cast(_FrameSlice, chunk).table.column(_STAT_VAR_COLUMN)
+                held.update(cast("list[str]", pc.unique(column).drop_null().to_pylist()))
+            stat_vars = len(held)
         refuse_no_summable_axis(
             by=groupby.by,
             decoded_code_systems=_decoded_code_systems(decode_plan),
             declarations=code_index.declarations,
-            contributors=len(stat_vars),
+            contributors=stat_vars,
         )
         return None
     if frame_rows is not None:
@@ -3615,8 +3621,9 @@ def render_and_store(
         chunks_for_writer = streamed.chunks_for_writer
         stated_rows = _known_frame_rows(frame_chunks, stated=frame_rows, cut=cut)
 
-        def summed_read(facts_deadline: float) -> CodesCollapse | None:
-            # The read an analysis root of several StatVars makes, over a fresh pass.
+        def summed_read(facts_deadline: float, stat_vars: int) -> CodesCollapse | None:
+            # The read an analysis root of several StatVars makes, over a fresh pass. The tap
+            # counted the StatVars the file holds, so a read that sums nothing reads no more.
             assert code_index is not None
             return check_summed_read(
                 frame_chunks(),
@@ -3628,6 +3635,7 @@ def render_and_store(
                 fold_max_rows=groupby_fold_max_rows,
                 frame_rows=stated_rows,
                 deadline=facts_deadline,
+                stat_vars=stat_vars,
             )
 
         def root_enrichment(cells: pa.Table, facts_deadline: float) -> pa.Table | None:
@@ -3836,8 +3844,9 @@ def render_and_store(
         with phase("move_facts"):
             facts_deadline = move_facts_deadline(deadline, subject_id=subject_id)
             facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
-            # Facts skipped for want of time or a permit carry no stamp, so the link stores
-            # none and a later render of its bytes reads them (`current.head_rendering`).
+            # Facts skipped for want of time, a permit or a graph read carry no stamp, so the
+            # link stores none and a later render of its bytes reads them
+            # (`version_store._insert_artifact`).
             deferred = facts_deadline is None or tap.deferred
             artifact = artifact.model_copy(
                 update={

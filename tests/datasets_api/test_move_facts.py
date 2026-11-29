@@ -317,7 +317,7 @@ def _tap(
         entity_columns=("recipient",),
         default_enrichment_alone=True,
         enrich=lambda cells, _deadline: cells,
-        summed_read=(lambda _deadline: None) if summed else None,
+        summed_read=(lambda _deadline, _stat_vars: None) if summed else None,
         clock=time.monotonic,
     )
 
@@ -459,6 +459,41 @@ def test_summed_read_states_the_refusal_the_summed_read_makes(case: str) -> None
     if expected != "index_gap":
         assert facts is not None and facts.summed_read is not None
         assert facts.summed_read.refusal == expected
+
+
+@pytest.mark.parametrize("counted", [False, True], ids=["frame_counts", "tap_counts"])
+def test_a_summed_read_that_sums_nothing_reads_no_more_of_a_frame_whose_stat_vars_it_was_given(
+    monkeypatch: pytest.MonkeyPatch, counted: bool
+) -> None:
+    """A read whose probe finds no axis to sum refuses from the StatVar count. Given the count
+    the tap read from the file, it reads the frame no further than its first slice."""
+    monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", 2)
+    index, stat_vars, provenance_refs, _refusal = _CASES["no_summable_axis"]
+    rows = _rows(stat_vars)
+    pass_over = frame_chunks_of(_COLUMNS, [[row] for row in rows])
+    read: list[Frame] = []
+
+    def counting() -> Any:
+        for chunk in pass_over():
+            read.append(chunk)
+            yield chunk
+
+    with pytest.raises(RollupNotSummableError) as refused:
+        render.check_summed_read(
+            counting(),
+            code_index=index,
+            entity_columns=("recipient",),
+            resolved_stat_var_refs=tuple(f"dcid:{stat_var}" for stat_var in stat_vars),
+            provenance_refs=provenance_refs,
+            subject_id="spec_move_facts",
+            fold_max_rows=2_000_000,
+            frame_rows=None,
+            deadline=None,
+            stat_vars=len(stat_vars) if counted else None,
+        )
+
+    assert refused.value.precondition == "no_summable_axis"
+    assert len(read) == (2 if counted else len(rows))
 
 
 def _holding_every(permits: Any) -> int:
@@ -1031,33 +1066,29 @@ def test_a_re_served_frame_file_states_the_move_facts_its_link_stores(
     assert served["move_facts"] == minted["move_facts"]
 
 
-def test_a_later_serve_reads_the_facts_a_render_skipped_for_want_of_time(
+def test_a_link_whose_facts_were_deferred_is_served_without_a_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A render left too little time skips the facts and its link stores none. The next serve
-    of the linked file renders it again from the stored frame and its link stores the facts
-    of the same bytes, which a serve after it states with no render."""
+    """A render left too little time skips the facts and its link stores no read of them. A
+    serve of the linked file states what the link holds and renders nothing, however often."""
     rig = _Rig("fetched", monkeypatch, dataset="flow")
     with monkeypatch.context() as short:
         short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
         skipped = _DATASETS["flow"].mint(rig.client, _FRAME)
     assert "move_facts" not in skipped
+    renders: list[object] = []
 
-    filled = _DATASETS["flow"].mint(rig.client, _FRAME)
+    def recorded(**kwargs: Any) -> RenderedDefinition:
+        renders.append(kwargs["options"])
+        return render_and_store(**kwargs)
 
-    def refuse(**_kwargs: Any) -> None:
-        raise AssertionError("a linked file whose link stores its facts is served without a render")
+    monkeypatch.setattr(current, "render_and_store", recorded)
+    monkeypatch.setattr(serve, "render_and_store", recorded)
+    served = [_DATASETS["flow"].mint(rig.client, _FRAME) for _ in range(2)]
 
-    monkeypatch.setattr(current, "render_and_store", refuse)
-    monkeypatch.setattr(serve, "render_and_store", refuse)
-    monkeypatch.setattr(render, "render_and_store", refuse)
-    served = _DATASETS["flow"].mint(rig.client, _FRAME)
-
-    assert filled["move_facts"]["roles"][0]["column"] == "financingProvider"
-    assert served["move_facts"] == filled["move_facts"]
-    assert [a["artifact_digest"] for a in filled["artifacts"]] == [
-        a["artifact_digest"] for a in skipped["artifacts"]
-    ]
+    assert renders == []
+    assert ["move_facts" in manifest for manifest in served] == [False, False]
+    assert [manifest["artifacts"] for manifest in served] == [skipped["artifacts"]] * 2
 
 
 def test_a_link_storing_that_its_file_states_no_facts_is_served_without_a_render(

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import pyarrow as pa
 import pytest
+from dfo_frame_grammar import build_frame_from_arrow
+from dfo_frame_grammar.grammar import FrameError
 
 from datasets_api.frame_layout import frame_from_frame_layout_table
 from dfo_analysis_engine.calls import admit, build_op_spec, call_verb
@@ -48,6 +50,16 @@ def test_an_empty_enrichment_cell_reads_as_a_role_cell(
     places = frame.table.column("recipient").to_pylist()
     cells = frame.table.column(column).to_pylist()
     assert dict(zip(places, cells, strict=True)) == dict(zip(_PLACES, read, strict=True))
+
+
+@pytest.mark.parametrize("cell", ["", None], ids=["empty", "null"])
+def test_the_grammar_refuses_every_cell_the_reader_fills(cell: str | None) -> None:
+    """The reader fills only cells the grammar refuses, empty and null alike, so no frame a
+    file read as before the fill reads otherwise under the same pair."""
+    table = _table(recipient_label=["Kenya", cell])
+
+    with pytest.raises(FrameError):
+        build_frame_from_arrow(table, role_keys=["recipient", "recipient_label"])
 
 
 def test_a_root_with_a_label_its_render_left_empty_is_read() -> None:

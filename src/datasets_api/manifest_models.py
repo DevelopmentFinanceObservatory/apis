@@ -752,7 +752,7 @@ class ArtifactEntryModel(BaseModel):
     # the code index they were read under (`move_facts.facts_stamp`). The manifest states
     # them (`Manifest.move_facts`). A stamp beside no facts says the file states none under
     # that index; no stamp says they were not read, or were skipped for want of time or a
-    # permit (`move_facts.MoveFactsTap.deferred`).
+    # permit, or because their enrichment read failed (`move_facts.MoveFactsTap.deferred`).
     move_facts: MoveFactsModel | None = Field(default=None, exclude=True)
     move_facts_stamp: str | None = Field(default=None, exclude=True)
 
