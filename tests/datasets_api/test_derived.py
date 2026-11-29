@@ -212,7 +212,7 @@ def test_the_manifest_of_a_recipe_whose_rolling_entry_does_not_parse_refuses_nam
     with pytest.raises(StoredRecipeInvalid) as raised:
         read_derived_manifest(**pair, reads=reads)
 
-    assert raised.value.at == "rolling.window_start"
+    assert raised.value.at == "tree.op_spec.parameters.rolling.window_start"
 
 
 def test_a_derived_root_alone_recomputes_its_recipe_under_its_own_ids(

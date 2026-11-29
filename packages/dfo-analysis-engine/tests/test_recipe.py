@@ -272,6 +272,23 @@ _GROWTH = _growth("2014", "2024", {"window_start": _TEN_BACK, "window_end": _LAT
             id="input-not-an-object",
         ),
         pytest.param(
+            _node("filter", {"predicates": ["gte"]}),
+            "tree.op_spec.parameters.predicates.0",
+            id="predicate-not-an-object",
+        ),
+        pytest.param(
+            {
+                **_GROWTH,
+                "inputs": {
+                    "frame_ref": _without(
+                        _GROWTH, "op_spec", "parameters", "rolling", "window_start", "rule"
+                    )
+                },
+            },
+            "tree.inputs.frame_ref.op_spec.parameters.rolling.window_start",
+            id="nested-entry-without-rule",
+        ),
+        pytest.param(
             {**_GROWTH, "inputs": {"frame_ref": _without(_GROWTH, "op_spec")}},
             "tree.inputs.frame_ref.op_spec",
             id="nested-node-without-op-spec",

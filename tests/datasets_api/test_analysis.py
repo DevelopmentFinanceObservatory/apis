@@ -1319,7 +1319,10 @@ def test_a_stored_recipe_whose_rolling_entry_does_not_parse_refuses_naming_it() 
     with pytest.raises(StoredRecipeInvalid) as raised:
         _run(stores, ref.model_dump())
 
-    assert (raised.value.spec_id, raised.value.at) == (ref.spec_id, "rolling.window_start")
+    assert (raised.value.spec_id, raised.value.at) == (
+        ref.spec_id,
+        "tree.op_spec.parameters.rolling.window_start",
+    )
 
 
 @pytest.mark.parametrize(
@@ -1351,7 +1354,7 @@ def test_a_root_source_refuses_a_stored_recipe_whose_rolling_entry_does_not_pars
     with pytest.raises(StoredRecipeInvalid) as raised:
         root_source(stores).recipe(spec_id=ref.spec_id, content_version=ref.content_version)
 
-    assert raised.value.at == "rolling.window_start"
+    assert raised.value.at == "tree.op_spec.parameters.rolling.window_start"
 
 
 def test_null_predicates_beside_a_rolling_window_refuse_op_spec_invalid() -> None:

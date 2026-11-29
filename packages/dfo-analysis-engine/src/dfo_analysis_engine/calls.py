@@ -49,7 +49,7 @@ import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any, assert_never, cast
+from typing import TYPE_CHECKING, Any, assert_never, cast
 
 import rfc8785
 from dfo_frame_grammar import Frame
@@ -62,7 +62,6 @@ from dfo_frame_grammar.grammar import (
     parse_time_period,
 )
 from pydantic import ValidationError
-from pydantic_core import ErrorDetails
 
 from dfo_analysis_engine.artifact import Exclusion, Interval, Observation, Time
 from dfo_analysis_engine.call_steps import call_step
@@ -127,6 +126,9 @@ from dfo_analysis_engine.refusal import (
 from dfo_analysis_engine.result import VerbResult, observed_shape
 from dfo_analysis_engine.steps import Step
 from dfo_analysis_engine.time_grain import TimeGrain, distinct_time_grains, is_interval, time_grain
+
+if TYPE_CHECKING:
+    from pydantic_core import ErrorDetails
 
 __all__ = [
     "DEFAULT_COVERAGE_FLOOR",

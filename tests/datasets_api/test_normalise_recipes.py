@@ -263,8 +263,16 @@ def test_a_recipe_it_cannot_normalise_safely_is_reported_and_left_as_it_is(
                     "rolling": {"window_end": {"anchor": "latest", "offset": 0}},
                 },
             },
-            "rolling.window_end",
+            "tree.op_spec.parameters.rolling.window_end",
             id="rolling-entry-without-rule",
+        ),
+        pytest.param(
+            lambda op_spec: {
+                **op_spec,
+                "parameters": {**op_spec["parameters"], "predicates": ["gte"]},
+            },
+            "tree.op_spec.parameters.predicates.0",
+            id="predicate-not-an-object",
         ),
         pytest.param(
             lambda op_spec: {key: op_spec[key] for key in op_spec if key != "parameters"},

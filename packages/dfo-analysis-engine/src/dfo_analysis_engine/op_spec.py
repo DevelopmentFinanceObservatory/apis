@@ -411,8 +411,10 @@ def check_relative_bound(name: str, literal: object, ref: RollingRef | None) -> 
 
 
 def _window_order(start: str | RelativeYear | None, end: str | RelativeYear | None) -> int | None:
-    """How many years `end` lies after `start`, `None` when that is unknown here:
-    a bound is unset, or one is a year and the other relative."""
+    """How many periods `end` lies after `start`: years between two calendar
+    years, and periods at the frame's grain between two relative bounds. `None`
+    when that is unknown here: a bound is unset, or one is a year and the other
+    relative."""
     if isinstance(start, RelativeYear) and isinstance(end, RelativeYear):
         return end.offset - start.offset
     if isinstance(start, str) and isinstance(end, str):

@@ -93,6 +93,8 @@ def record_case(
         FrameUnavailable: A root cannot be read.
         AnalysisTooLarge: `analysis_root_rows`, for roots past the root-row cap.
         OverCeilingError: `bytes`, for a root stored as a frame1 document past the decode bound.
+        StoredRecipeInvalid: The recipe, or a derived root's, does not parse
+            (`recipe_store.read_checked_recipe`).
     """
     recipe = source.recipe(spec_id=spec_id, content_version=content_version)
     output = source.stored_output(spec_id=spec_id, content_version=content_version)

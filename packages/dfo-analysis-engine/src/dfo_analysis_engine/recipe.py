@@ -307,14 +307,16 @@ def _predicates(parameters: Mapping[str, Any]) -> Iterator[tuple[int, Any]]:
 def check_rolling_entries(tree: object) -> None:
     """Parse every rolling entry of a stored recipe's `tree` (`rolling_places`), so a
     corrupt one is found once, when the recipe is read, before anything walks it.
-    The walk reads each node's `op_spec.parameters` and `inputs`, so a node short of
-    them is refused at its path, `tree` for the top node and `tree.inputs.data` for
-    the node in its `data` slot.
+    The walk reads each node's `op_spec.parameters`, its predicates and its
+    `inputs`, so a fault is refused at its path under the node's: `tree` for the top
+    node, `tree.inputs.frame_ref` for the node in its `frame_ref` slot, and
+    `tree.op_spec.parameters.rolling.window_start` for an entry of the top node.
 
     Raises:
         ParameterInvalid: a node that is not an object or lacks an object at
-            `op_spec`, `op_spec.parameters` or `inputs`, or an entry or predicate
-            list that does not parse; `RollingRefInvalid` for a rolling entry.
+            `op_spec`, `op_spec.parameters` or `inputs`, a predicate list or
+            predicate that is not an object, or an entry that does not parse;
+            `RollingRefInvalid` for a rolling entry.
     """
     _check_node(tree, at="tree")
 
@@ -325,9 +327,17 @@ def _check_node(node: object, *, at: str) -> None:
     if "root" in node:
         return
     op_spec = _object_at(node.get("op_spec"), at=f"{at}.op_spec")
-    parameters = _object_at(op_spec.get("parameters"), at=f"{at}.op_spec.parameters")
-    for _ in rolling_places(parameters):
-        pass
+    within = f"{at}.op_spec.parameters"
+    parameters = _object_at(op_spec.get("parameters"), at=within)
+    try:
+        predicates = parameters.get("predicates")
+        if isinstance(predicates, Sequence) and not isinstance(predicates, str | bytes):
+            for index, predicate in enumerate(predicates):
+                _object_at(predicate, at=f"predicates.{index}")
+        for _ in rolling_places(parameters):
+            pass
+    except ParameterInvalid as exc:
+        raise type(exc)(f"{within}.{exc.at}", exc.error) from exc
     inputs = _object_at(node.get("inputs"), at=f"{at}.inputs")
     for slot, child in inputs.items():
         _check_node(child, at=f"{at}.inputs.{slot}")

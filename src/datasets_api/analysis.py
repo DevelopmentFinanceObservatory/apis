@@ -3109,6 +3109,8 @@ def verify_analysis(
         FrameUnavailable: A derived root holds no stored recipe, or names a rendering this
             runner does not read.
         SnapshotRevoked: The pair compared with is taken down.
+        StoredRecipeInvalid: A derived root's stored recipe does not parse
+            (`recipe_store.read_checked_recipe`).
     """
     identity = asdict(current_execution_identity())
     named = (

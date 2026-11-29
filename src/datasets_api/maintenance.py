@@ -442,8 +442,8 @@ from datasets_api.operations.worker_app import _live_deps_factory
 from datasets_api.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
 from datasets_api.party_totals import PartyTotalsCut, cut_frame
 from datasets_api.recipe_golden import DEFAULT_MAX_BYTES, CaseOutcome, record_case
-from datasets_api.recipe_replay import ReplayOutcome, StoredRootSource, replay_recipe
-from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.recipe_replay import Replay, ReplayOutcome, StoredRootSource, replay_recipe
+from datasets_api.recipe_store import LiveRecipeStore, StoredRecipeInvalid, read_checked_recipe
 from datasets_api.reconciliation import sweep
 from datasets_api.recorded_rendering import (
     derived_version_sums,
@@ -2096,27 +2096,37 @@ def run_diff_recipes(
     *, store: DatasetStore, artifact_store: ArtifactStore, report: TextIO, now: Clock = utc_now
 ) -> int:
     """Replay every stored recipe, write each one that is not equal to `report` and emit the
-    counts. Return how many differ."""
+    counts. Return how many differ or do not parse (`ReplayOutcome.RECIPE_INVALID`)."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
     fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
     recipes = LiveRecipeStore(store=store)
     for spec_id, content_version in stored_recipe_pairs(store):
-        record = recipes.read_recipe(spec_id=spec_id, content_version=content_version)
-        if record is None:
-            continue
-        replay = replay_recipe(
-            spec_id=spec_id,
-            content_version=content_version,
-            recipe=record.body,
-            source=_replay_source(
-                store, artifact_store=artifact_store, now=now, fold_max_rows=fold_max_rows
-            ),
-        )
+        try:
+            record = read_checked_recipe(recipes, spec_id=spec_id, content_version=content_version)
+        except StoredRecipeInvalid as invalid:
+            replay = Replay(
+                spec_id=spec_id,
+                content_version=content_version,
+                family="other",
+                outcome=ReplayOutcome.RECIPE_INVALID,
+                detail=str(invalid),
+            )
+        else:
+            if record is None:
+                continue
+            replay = replay_recipe(
+                spec_id=spec_id,
+                content_version=content_version,
+                recipe=record.body,
+                source=_replay_source(
+                    store, artifact_store=artifact_store, now=now, fold_max_rows=fold_max_rows
+                ),
+            )
         counts[replay.family][replay.outcome] += 1
         if replay.outcome is not ReplayOutcome.EQUAL:
             report.write(json.dumps(replay.as_json(), sort_keys=True) + "\n")
     totals = {outcome: sum(by[outcome] for by in counts.values()) for outcome in ReplayOutcome}
-    differs = totals[ReplayOutcome.DIFFERS]
+    differs = totals[ReplayOutcome.DIFFERS] + totals[ReplayOutcome.RECIPE_INVALID]
     emit(
         "datasets_recipes_diffed",
         severity="ERROR" if differs else "INFO",

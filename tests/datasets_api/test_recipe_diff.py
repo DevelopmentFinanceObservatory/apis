@@ -51,6 +51,7 @@ from ._analysis_doubles import (
     population_frame,
     source,
     step,
+    strip_rolling_rule,
 )
 from ._frame_doubles import link_frame1_only
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
@@ -138,6 +139,37 @@ def test_a_root_whose_stored_frame_changed_differs(capsys: pytest.CaptureFixture
     assert line["outcome"] == "differs" and line["family"] == "other"
     assert line["stored"]["output_digest"] != line["computed"]["output_digest"]
     assert _counts(capsys)["severity"] == "ERROR"
+
+
+def test_a_recipe_whose_rolling_entry_does_not_parse_is_recorded_by_name(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    stores = Stores()
+    tree = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["destination"],
+        window_start={"anchor": "latest", "offset": -1},
+        window_end={"anchor": "latest", "offset": 0},
+    )
+    ref = run_analysis(
+        AnalysisRequest.model_validate({"tree": tree}),
+        source=source(stores),
+        stores=stores.analysis(),
+    ).evaluation.ref
+    strip_rolling_rule(stores, spec_id=ref.spec_id, content_version=ref.content_version)
+
+    differs, lines = _diff(stores)
+
+    assert differs == 1
+    (line,) = lines
+    assert (line["spec_id"], line["outcome"], line["family"]) == (
+        ref.spec_id,
+        "recipe_invalid",
+        "other",
+    )
+    counts = _counts(capsys)
+    assert (counts["recipe_invalid"], counts["severity"]) == (1, "ERROR")
 
 
 def test_a_root_no_longer_stored_is_unreadable(capsys: pytest.CaptureFixture[str]) -> None:
