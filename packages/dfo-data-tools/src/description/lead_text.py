@@ -29,10 +29,12 @@ rules the kit's descriptions README states for `lead`:
 A card drawn from a computed version has no measure. Its subject is the name of what its
 values are, worded from the steps its title is named from
 (`description.steps_text.name_computed_values`): the input's name through steps that keep
-the kind of its values, such as a top donor ranking or a sum across donors, and the derived
-name of a quotient, share or absolute change ("gross ODA disbursements per gross national
-income"). Steps whose values no name states give it none: a mean, maximum or minimum, a sum
-of derived values, rank positions, a relative change, a comparison and a join.
+the kind of its values, such as a top donor ranking or a sum across donors in money or a
+count, and the derived name of a quotient, share or absolute change in money or a count
+("gross ODA disbursements per gross national income"). Steps whose values no name states
+give it none: a mean, maximum or minimum, a sum or absolute change in a unit that does not
+add (a percentage, a rate, years) or of derived values, rank positions, a relative change,
+a comparison and a join.
 
 The lead is `None` without a gap when no drawn series reports a value, or when a card drawn
 from a dataset version has no measure. It is `None` with a gap at `lead` when a card drawn
@@ -65,7 +67,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 from description.blocks import Words
 from description.facts import DrawnSeries, ReportedValue, SelectionFacts
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
-from description.steps_text import mid_sentence, price_basis_words, unit_label
+from description.steps_text import mid_sentence, plural_label, price_basis_words, unit_label
 from description.vocabulary import Vocabulary
 from dfo_platform.columns import PROVENANCE_COLUMN
 from unit_words.currency_nouns import CURRENCY_NOUNS
@@ -365,7 +367,11 @@ def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
     if ref is not None and isinstance(rate := parse_unit(ref), Rate):
         return f"{_words(value)} {rate_phrase(rate)}"
     label = unit_label(unit, vocabulary)
-    return f"{_words(value)} {mid_sentence(label)}" if label is not None else _words(value)
+    number = _words(value)
+    if label is None:
+        return number
+    word = mid_sentence(label)
+    return f"{number} {word if number in ('1', '-1') else plural_label(word)}"
 
 
 def _registry_basis(unit: SimpleUnit) -> str | None:

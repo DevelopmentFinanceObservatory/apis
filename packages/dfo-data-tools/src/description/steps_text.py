@@ -34,6 +34,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
+from dfo_spec_kit.units import Count, Money, UnpricedMoney, parse_unit
 from pydantic.experimental.missing_sentinel import MISSING
 
 from description.facts import ComposedVariable
@@ -134,7 +135,9 @@ type _Values = Literal["kept", "derived"]
 (`"kept"`), or a quantity derived from its inputs' values (`"derived"`)."""
 
 
-def name_computed_values(steps: Sequence[Step], vocabulary: Vocabulary) -> str | None:
+def name_computed_values(
+    steps: Sequence[Step], vocabulary: Vocabulary, *, frame_unit: Unit = None
+) -> str | None:
     """The name of what the last step's values are, as `name_computed` words it, or `None`
     when no name says what they are.
 
@@ -142,28 +145,36 @@ def name_computed_values(steps: Sequence[Step], vocabulary: Vocabulary) -> str |
     it reads is named, by the rule of its operation (`_values`):
 
     - `retrieve` keeps its variable's kind, and `select` and `filter` keep their input's.
-    - `aggregate`, and `rank` except per period without a `limit`, keep their input's kind
-      when they sum, or name no reduction, over an input of kept kind. A mean, maximum or
+    - A sum keeps its inputs' kind when every input is of kept kind and its unit adds
+      (`_adds`): `aggregate`, and `rank` except per period without a `limit`, when their
+      `aggregation` is `"sum"` or absent, and the `sum` operation. A mean, maximum or
       minimum reduces across the parties the step leaves out, so it states one party's or a
-      typical party's figure as the whole's; a sum of percentages or ratios is no figure of
-      either; and a rank per period without a `limit` writes each entity's rank position
-      under its input's variable.
-    - `sum` keeps the kind of its two inputs when both are of kept kind.
+      typical party's figure as the whole's; a sum of percentages, ratios or years is no
+      figure of either; and a rank per period without a `limit` writes each entity's rank
+      position under its input's variable. Any other `aggregation`, of any type, names
+      nothing.
     - `quotient` and `share` derive the quantity their name states ("gross ODA disbursements
       per gross national income").
-    - `growth` with `change: "absolute"` over an input of kept kind derives a change in that
-      input's unit. A relative change, the engine's default, is a fraction of the start
-      value with no unit, and an absolute change of a share or ratio is in points.
+    - `growth` with `change: "absolute"` over an input of kept kind whose unit adds derives
+      a change in that unit. A relative change, the engine's default, is a fraction of the
+      start value with no unit, and an absolute change of a percentage or ratio is in points.
 
     `compare`, whose output drops the role columns that tell its sides apart, `join`, whose
-    frame holds two inputs' values side by side, and every other operation name no values."""
+    frame holds two inputs' values side by side, and every other operation name no values.
+
+    A step's unit is the one its record states (`Step.unit`), which a sum and an absolute
+    change share with their input. A step whose record states none takes `frame_unit`, the
+    unit every series of the frame holds, when it is the last step, which writes the frame,
+    and has no known unit otherwise."""
     named: dict[str, tuple[str, _Values]] = {}
     name: str | None = None
+    last = steps[-1].id if steps else None
     for words in _walk(steps, vocabulary, grain=None, family=None, gaps=[]):
         step = words.step
         read = [named.get(ref) for ref in _earlier_inputs(step)]
+        unit = frame_unit if step.unit is MISSING and step.id == last else _held(step.unit)
         values = (
-            _values(step, [held[1] for held in read if held is not None])
+            _values(step, [held[1] for held in read if held is not None], adds=_adds(unit))
             if None not in read
             else None
         )
@@ -173,35 +184,50 @@ def name_computed_values(steps: Sequence[Step], vocabulary: Vocabulary) -> str |
     return name
 
 
-_SUMS: Final = frozenset({None, "sum"})
-"""The `aggregation` of an `aggregate` or `rank` that keeps its input's kind: a sum, or none
-named, which the engine reads as a sum."""
+def _sums(params: Mapping[str, object]) -> bool:
+    """Whether an `aggregate` or `rank` sums: its `aggregation` is `"sum"`, or absent, which
+    the engine reads as a sum. A value of any other type sums nothing."""
+    aggregation = params.get("aggregation")
+    return aggregation is None or (isinstance(aggregation, str) and aggregation == "sum")
 
 
-def _values(step: Step, inputs: Sequence[_Values]) -> _Values | None:
-    """What `step`'s values are, given what the values of the earlier steps it reads are,
-    by the rule `name_computed_values` states; `None` when no name says."""
+def _adds(unit: Unit) -> bool:
+    """Whether values in `unit` add to a figure in that unit: money and counts, as the unit
+    registry reads a unit's ref (`dfo_spec_kit.units.parse_unit`) or as a converted unit
+    names its currency. A percentage, a rate, a composed unit, any other ref and no unit do
+    not."""
+    if not isinstance(unit, SimpleUnit):
+        return False
+    if _held(unit.currency) is not None:
+        return True
+    ref = _held(unit.ref)
+    return ref is not None and isinstance(parse_unit(ref), Money | UnpricedMoney | Count)
+
+
+def _values(step: Step, inputs: Sequence[_Values], *, adds: bool) -> _Values | None:
+    """What `step`'s values are, given what the values of the earlier steps it reads are and
+    whether its unit adds, by the rule `name_computed_values` states; `None` when no name
+    says."""
     params = _params(step)
-    kept = all(one == "kept" for one in inputs)
+    summable = adds and all(one == "kept" for one in inputs)
     match step.op:
         case "retrieve":
             return "kept"
         case "select" | "filter":
             return inputs[0] if inputs else "kept"
         case "aggregate":
-            return "kept" if kept and params.get("aggregation") in _SUMS else None
+            return "kept" if summable and _sums(params) else None
         case "rank":
             positions = params.get("per_period") is True and not isinstance(
                 params.get("limit"), int
             )
-            summed = kept and params.get("aggregation") in _SUMS
-            return "kept" if summed and not positions else None
+            return "kept" if summable and _sums(params) and not positions else None
         case "sum":
-            return "kept" if kept else None
+            return "kept" if summable else None
         case "quotient" | "share":
             return "derived"
         case "growth":
-            return "derived" if kept and params.get("change") == "absolute" else None
+            return "derived" if summable and params.get("change") == "absolute" else None
         case _:
             return None
 
@@ -532,6 +558,29 @@ def mid_sentence(label: str) -> str:
     if len(first) > 1 and first[0].isupper() and first[1:].islower():
         return f"{first.lower()}{space}{rest}"
     return label
+
+
+_UNCOUNTED_LABEL = re.compile(r"\(| per | of | in | and |/|,")
+
+
+def plural_label(label: str) -> str:
+    """A unit label's plural, for the number before it ("year" gives "years"): the last word
+    takes "s" ("es" after s, x, z, ch or sh; "ies" after a consonant and y). The label stays
+    as it is when it already ends in "s" ("kilowatt hours"), holds a phrase (a bracket,
+    "per", "of", "in", "and", "/" or ",") whose head the last word may not be, or ends in a
+    word that is no plain lower-case noun (an acronym or a number)."""
+    if _UNCOUNTED_LABEL.search(label):
+        return label
+    head, space, last = label.rpartition(" ")
+    if not last.isalpha() or not last.islower() or last.endswith("s"):
+        return label
+    if last.endswith(("x", "z", "ch", "sh")):
+        last += "es"
+    elif last.endswith("y") and len(last) > 1 and last[-2] not in "aeiou":
+        last = f"{last[:-1]}ies"
+    else:
+        last += "s"
+    return f"{head}{space}{last}"
 
 
 def counted(count: int, singular: str, plural: str) -> str:

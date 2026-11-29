@@ -1349,6 +1349,48 @@ _PERCENT = SimpleUnit(ref="Percent")
             id="a-sum-of-two-retrievals",
         ),
         pytest.param(
+            _after_oda(
+                Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"}, unit=_USD),
+                _over("filter", "s3"),
+            ),
+            1e6,
+            _USD,
+            _ODA_OF,
+            id="a-sum-whose-step-states-a-unit-that-adds",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"})),
+            25.0,
+            _PERCENT,
+            None,
+            id="a-sum-of-percentages-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"})),
+            63.8,
+            SimpleUnit(ref="Year", label="Year"),
+            None,
+            id="a-sum-of-years-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": ["sum"]})),
+            1e6,
+            _USD,
+            None,
+            id="an-aggregation-that-is-no-string-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(
+                _TOP_PER_YEAR.model_copy(
+                    update={"params": {"aggregation": ["sum"], "limit": 1, "per_period": True}}
+                )
+            ),
+            1e6,
+            _USD,
+            None,
+            id="a-rank-whose-aggregation-is-no-string-has-no-name",
+        ),
+        pytest.param(
             _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "mean"})),
             1e6,
             _USD,
@@ -1399,6 +1441,13 @@ _PERCENT = SimpleUnit(ref="Percent")
             "Change in gross ODA disbursements for Nigeria stood at US$1 million (current"
             " prices) in 2020.",
             id="an-absolute-change-states-its-own-name",
+        ),
+        pytest.param(
+            _after_oda(_over("growth", change="absolute", start="2015", end="2020")),
+            5.0,
+            _PERCENT,
+            None,
+            id="an-absolute-change-of-a-percentage-has-no-name",
         ),
         pytest.param(
             _after_oda(_over("growth", start="2015", end="2020")),
@@ -1512,6 +1561,26 @@ _PER_PERSON = ComposedUnit(
             SimpleUnit(ref="KilowattHour", label="Kilowatt hours"),
             "12,340 kilowatt hours",
             id="labelled-unit",
+        ),
+        pytest.param(63.8, SimpleUnit(ref="Year", label="Year"), "63.8 years", id="unit-plural"),
+        pytest.param(1, SimpleUnit(ref="Year", label="Year"), "1 year", id="unit-singular"),
+        pytest.param(
+            1_234_567, SimpleUnit(ref="Year", label="Year"), "1.23 million years", id="unit-large"
+        ),
+        pytest.param(
+            1.04, SimpleUnit(ref="Year", label="Year"), "1.04 years", id="unit-only-one-is-singular"
+        ),
+        pytest.param(
+            7, SimpleUnit(ref="Index", label="Index"), "7 indexes", id="unit-plural-after-x"
+        ),
+        pytest.param(
+            7, SimpleUnit(ref="Dependency", label="Dependency"), "7 dependencies", id="unit-ies"
+        ),
+        pytest.param(
+            7,
+            SimpleUnit(ref="TonneOilEq", label="Tonnes of oil equivalent"),
+            "7 tonnes of oil equivalent",
+            id="unit-phrase-stays",
         ),
         pytest.param(
             2_100,

@@ -210,7 +210,7 @@ def describe_card(
         "describes": {"kind": "card_revision", "component_id": component_id, "revision": revision},
         "title": title,
         "lead": lead_sentence(
-            measure=_lead_subject(record, measure, words),
+            measure=_lead_subject(record, selection, measure, words),
             selection=selection,
             words=words,
             computed=record.computed is not None,
@@ -353,11 +353,20 @@ def _card_measure(record: DescriptionRecord, words: Words) -> Wire:
     }
 
 
-def _lead_subject(record: DescriptionRecord, measure: Wire | None, words: Words) -> str | None:
+def _lead_subject(
+    record: DescriptionRecord, selection: SelectionFacts, measure: Wire | None, words: Words
+) -> str | None:
     """What a card's lead names its figure by: a dataset card's measure label where a label
-    names it, a computed card's name of what its values are."""
+    names it, a computed card's name of what its values are, judged with the unit every
+    series it draws holds, `None` when they hold several."""
     if record.computed is not None:
-        return name_computed_values(record.steps, words.vocabulary) if record.steps else None
+        if not record.steps:
+            return None
+        units = [series.unit for series in selection.series]
+        shared = len({_unit_identity(unit) for unit in units}) == 1
+        return name_computed_values(
+            record.steps, words.vocabulary, frame_unit=units[0] if shared else None
+        )
     if measure is None or "about.measure.label" in words.gaps:
         return None
     return measure["label"]
