@@ -299,7 +299,8 @@ options are then written as the analysis route writes a request (`analysis_roots
 of `analysis.RootRendering.of_options`): columns sorted, listed once and dropped when empty,
 and `groupby.by` sorted. Options the route's request cannot say, a member outside
 `analysis.ROOT_MINT_OPTIONS`, a file other than the frame-layout Parquet file or a rendering
-`RootRendering` refuses, stay as they are on a root naming no `kind`.
+`RootRendering` refuses, keep their other members on a root naming no `kind`, its columns
+sorted and listed once and its `groupby.by` sorted.
 
 A tree with a rolling op-spec and no node naming `anchor_roots` gets them on its top node: the
 roots its rolling periods are taken over (`dfo_analysis_engine.rolling.rolling_roots`), each
@@ -323,8 +324,10 @@ route does, moves the card revisions drawing that frame from the old hash to the
 Presentation database (`presentation_store.store.rehash_derived_rendering`), then rewrites the
 recipe row. Each database commits on its own, revisions first, so a run stopped between them
 leaves the recipe to the next run. A recipe it would change is checked first against its stored
-hashes, and its new replay key against the other recipe rows and the keys the run has given
-earlier recipes, in both modes, so a dry run predicts the run. It skips the recipe for each
+hashes, and, when the row is live, its new replay key against the other live recipe rows and
+the keys the run has given earlier live recipes, in both modes, so a dry run predicts the run.
+A superseded row is not checked and claims no key, since the key's unique index covers live
+rows alone. It skips the recipe for each
 reason (`RecipeSkip`) that applies: `unreproducible`, its stored hashes not reproduced by the
 stored recipe; `replay_key_held`, its new replay key held by another frame's recipe or given
 to an earlier recipe in the run; `root_unresolved`, a `kind` root it cannot rewrite
@@ -339,8 +342,8 @@ the `holder` of a held key, every unresolved root with its cause in `unresolved_
 `anchor_cause`, and an undetermined pin's `parameter`, `roots` and `cause`. It writes one
 `datasets_recipes_normalised` line with the counts, `kind_roots`, `kind_recipes`,
 `anchor_recipes` and `noncanonical_roots` among them, the last counting the roots of unchanged
-recipes whose options differ from the route's request, which should be none, and exits 1 when
-it skipped any. `--dry-run` counts and changes nothing, and a second run changes nothing.
+recipes whose options the route's request can say but differ from it, zero when the rewrite
+misses none, and exits 1 when it skipped any. `--dry-run` counts and changes nothing, and a second run changes nothing.
 `diff-recipes` reports a recipe whose `kind` it rewrote as `roots_unreadable`, since its stored
 frame was computed from a rendering the door has retired. Once a pin carries `deflation_basis`,
 an image from before the basis refuses the recipe, since its frame grammar
@@ -2361,7 +2364,8 @@ def _with_canonical_roots(
     root's request is its `options`; its reading, the `dataset` version, `frame`, any
     `enrichment_stamp` and `artifact_digest`, and its `scope` stay as stored, since only a mint
     reads a version again and the normal form reads only `spec_id` and `options`. A root
-    naming no `kind` whose options the route's request cannot say is left as it is."""
+    naming no `kind` whose options the route's request cannot say has its columns sorted and
+    listed once and its `groupby.by` sorted, its other members as stored (`_sorted_options`)."""
     roots: list[Mapping[str, Any]] = []
     unresolved: list[tuple[str, RootCause]] = []
     for root in recipe["roots"]:
@@ -2391,7 +2395,9 @@ def _with_canonical_roots(
                 continue
         else:
             canonical = _canonical_options(options)
-        if canonical is None or canonical == options:
+            if canonical is None:
+                canonical = _sorted_options(options)
+        if canonical == options:
             roots.append(root)
         else:
             roots.append({**root, "options": canonical})
@@ -2400,11 +2406,25 @@ def _with_canonical_roots(
     return {**recipe, "roots": roots}, unresolved
 
 
+def _sorted_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    """`options` with `columns` sorted and listed once and `groupby.by` sorted, as
+    `analysis_roots.mint_options` writes them, for options the route's request cannot say."""
+    rewritten = dict(options)
+    if isinstance(columns := rewritten.get("columns"), list):
+        rewritten["columns"] = sorted({str(column) for column in columns})
+    if isinstance(groupby := rewritten.get("groupby"), Mapping) and isinstance(
+        groupby.get("by"), list
+    ):
+        rewritten["groupby"] = {**groupby, "by": sorted(groupby["by"])}
+    return rewritten
+
+
 def _noncanonical_roots(recipe: Mapping[str, Any]) -> int:
-    """How many of `recipe`'s roots hold options other than the analysis route's request for
-    them (`_canonical_options`)."""
+    """How many of `recipe`'s roots hold options the route's request can say
+    (`_canonical_options`) but that differ from it."""
     return sum(
-        _canonical_options(options := root.get("options", {})) != options
+        (canonical := _canonical_options(options := root.get("options", {}))) is not None
+        and canonical != options
         for root in recipe["roots"]
     )
 
@@ -2468,7 +2488,9 @@ def run_normalise_recipes(
     Each recipe takes one outcome, so the summary's `normalised`, `unchanged` and skip counts
     add up to its `recipes`. A recipe it would change is checked against its stored hashes,
     and its new replay key against the other recipe rows and the keys the run has given
-    earlier recipes, in both modes, so a dry run predicts the run. Its skip line names every
+    earlier live recipes, in both modes, so a dry run predicts the run; a superseded row is not
+    checked and claims no key, since the key's unique index covers live rows alone. Its skip
+    line names every
     applicable reason in `reasons` and counts it under the first in `RecipeSkip` order. A
     recipe skipped for any reason but `basis_undetermined` is left whole. One whose only
     reason is `basis_undetermined` keeps its pins and takes its other rewrites, under the
@@ -2477,8 +2499,8 @@ def run_normalise_recipes(
     `replay_key` is left out when the recipe computes no new one. The summary's `kind_roots`
     and `kind_recipes` count the roots and recipes whose `kind` the run rewrites,
     `anchor_recipes` the recipes it gives `anchor_roots`, or with `dry_run` would, and
-    `noncanonical_roots` the roots of unchanged recipes whose options still differ from the
-    route's request, which a run leaves only where the route's request cannot say them.
+    `noncanonical_roots` the roots of unchanged recipes whose options the route's request can
+    say but differ from it, zero when the rewrite misses none.
 
     The revisions move first, in the Presentation database, then the recipe row, in the
     Datasets one, so a run stopped between the two leaves the recipe to the next run. With
@@ -2488,21 +2510,25 @@ def run_normalise_recipes(
 
     with datasets.transaction() as tx:
         rows = tx.fetch_all(
-            "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
-            "FROM datasets.frame_recipe ORDER BY recorded_at, subject_id, content_version"
+            "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe, "
+            "superseded_at FROM datasets.frame_recipe "
+            "ORDER BY recorded_at, subject_id, content_version"
         )
     snapshots = LiveSnapshotReader(store=datasets)
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
     normalised = unchanged = revisions = kind_roots = kind_recipes = anchor_recipes = 0
     noncanonical_roots = 0
-    # The replay key each recipe the run rewrites takes, to the recipe's pair.
+    # The replay key each live recipe the run rewrites takes, to the recipe's pair.
     claimed: dict[str, str] = {}
     skipped: dict[RecipeSkip, int] = dict.fromkeys(RecipeSkip, 0)
     for row in rows:
         spec_id, content_version = str(row["subject_id"]), str(row["content_version"])
         stored = cast(Mapping[str, Any], row["recipe"])
         old_hash, old_key = str(row["normal_form_hash"]), str(row["replay_key"])
+        # The replay key's unique index covers live rows alone, so a superseded row holds a key
+        # beside any other row's and claims none.
+        live = row["superseded_at"] is None
         found = _normalised_recipe(stored, root_bases=root_bases, root_roles=root_roles)
         rewritten, undetermined = found.recipe, found.undetermined
         whole = bool(found.unresolved) or found.anchor_cause is not None
@@ -2515,6 +2541,7 @@ def run_normalise_recipes(
             reasons.append(RecipeSkip.UNREPRODUCIBLE)
         if rewritten is not None and not whole:
             new_hash, new_key = _recipe_hashes(rewritten)
+        if new_key is not None and live:
             with datasets.transaction() as tx:
                 held = tx.fetch_one(
                     "SELECT subject_id, content_version FROM datasets.frame_recipe "
@@ -2583,7 +2610,8 @@ def run_normalise_recipes(
         anchor_recipes += found.anchored
         # A recipe left whole skipped above, so the rewrite computed its key.
         assert new_key is not None
-        claimed[new_key] = f"{spec_id}@{content_version}"
+        if live:
+            claimed[new_key] = f"{spec_id}@{content_version}"
         revisions += rehash_derived_rendering(
             presentation,
             spec_id=spec_id,
