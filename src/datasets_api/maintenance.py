@@ -336,11 +336,12 @@ their `groupby.by` sorted, unless the `kind` or flow rewrite changes the root's 
 the recipe is skipped.
 
 A tree with a rolling op-spec and no node naming `anchor_roots` gets them on its top node: the
-roots its rolling periods are taken over (`analysis.derived_anchor_roots`), each
+roots its rolling periods are taken over (`recipe_store.derived_anchor_roots`), each
 `{"frame", "root"}`, as the analysis route stores a request whose `anchor_roots` name those
 roots, which is how data-mcp calls every rolling step. The route gives a rolling request naming
 none the same roots by the same function, so a request without them run after the task stores
-the rewritten recipe. Without them a replay's request names another normal form under the same
+the rewritten recipe. Until then, and for a recipe the task skips, the route accepts the
+anchorless row as stored (`recipe_store.differs_by_derived_anchors`). Without them a replay's request names another normal form under the same
 frame pair, which the route refuses. A unit an op-spec pins
 in `unit`, `left_unit`, `right_unit`, `numerator_unit` or `denominator_unit`
 (`dfo_analysis_engine.op_spec.PinnedUnit`) with a constant-price side and no basis gets the
@@ -496,7 +497,6 @@ from datasets_api.analysis import (
     AnalysisTooLarge,
     FrameUnavailable,
     RootRendering,
-    derived_anchor_roots,
 )
 from datasets_api.analysis_roots import mint_options, recorded_contributors, requests_kinds
 from datasets_api.config import (
@@ -539,7 +539,7 @@ from datasets_api.recipe_replay import (
     StoredRootSource,
     replay_recipe,
 )
-from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.recipe_store import LiveRecipeStore, stored_anchor_roots
 from datasets_api.reconciliation import sweep
 from datasets_api.recorded_rendering import (
     derived_version_sums,
@@ -2558,21 +2558,16 @@ def _with_anchor_roots(
     tree: Mapping[str, Any], *, roots: Sequence[Mapping[str, Any]]
 ) -> tuple[Mapping[str, Any], AnchorCause | None]:
     """`tree` with its top node naming the `anchor_roots` the analysis route gives a rolling
-    tree naming none (`analysis.derived_anchor_roots`), each `{"frame", "root"}` with the frame
-    of its record in `roots`, as the route stores them. `tree` itself when it names anchor
-    roots or holds no rolling op-spec, or, with the cause, when the engine refuses to give
-    them."""
+    tree naming none, each with the frame of its record in `roots`, as the route stores them
+    (`recipe_store.stored_anchor_roots`). `tree` itself when it names anchor roots or holds no
+    rolling op-spec, or, with the cause, when the engine refuses to give them."""
     try:
-        anchors = derived_anchor_roots(tree)
+        anchors = stored_anchor_roots(tree, roots)
     except AnalysisRefused:
         return tree, AnchorCause.ROLLING_ROOTS_REFUSED
     if anchors is None:
         return tree, None
-    framed = [
-        {**({"frame": frame} if (frame := roots[node["root"]].get("frame")) else {}), **node}
-        for node in anchors
-    ]
-    return {**tree, _ANCHOR_ROOTS: framed}, None
+    return {**tree, _ANCHOR_ROOTS: anchors}, None
 
 
 _ANCHOR_ROOTS = "anchor_roots"

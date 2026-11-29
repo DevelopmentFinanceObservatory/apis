@@ -15,7 +15,7 @@ from typing import Any, get_args
 import pytest
 import rfc8785
 
-from datasets_api import analysis, maintenance
+from datasets_api import maintenance, recipe_store
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.analysis_roots import frame_ref_under
 from datasets_api.maintenance import main, run_normalise_recipes
@@ -1438,6 +1438,61 @@ def test_a_rolling_tree_naming_no_anchor_roots_gets_the_routes_anchor_roots(
     assert _stored(stores) == [row]
 
 
+def test_the_route_accepts_a_stored_rolling_recipe_lacking_only_its_derived_anchor_roots():
+    """A rolling recipe stored before the route gave a tree naming no `anchor_roots` its
+    rolling roots names the frame the route now computes, so the same request runs against it
+    and leaves the row as stored, for `normalise-recipes` to rewrite with its cards."""
+    stores = Stores()
+    bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
+    assert "anchor_roots" not in bare["recipe"]["tree"]
+
+    run_analysis(
+        AnalysisRequest.model_validate({"tree": _RANKED}),
+        source=source(stores),
+        stores=stores.analysis(),
+    )
+
+    assert _stored(stores) == [bare]
+
+
+@pytest.mark.parametrize("stored", ["other-anchors", "other-member", "new-other-anchors"])
+def test_a_stored_recipe_differing_by_more_than_its_derived_anchor_roots_diverges(stored: str):
+    stores = Stores()
+    anchored = _routed(stores, {"tree": _RANKED})
+    recipe = {key: value for key, value in anchored["recipe"].items() if key not in _HASHES}
+    tree = recipe["tree"]
+    body = anchored["recipe"]
+    if stored == "new-other-anchors":
+        # The stored recipe lacks only the derived anchors; the write names others.
+        recipe["tree"] = {key: value for key, value in tree.items() if key != "anchor_roots"}
+        doubled = [*tree["anchor_roots"], *tree["anchor_roots"]]
+        body = {**body, "tree": {**tree, "anchor_roots": doubled}}
+    elif stored == "other-anchors":
+        # Anchors a request named itself, though not the ones the route derives.
+        recipe["tree"] = {**tree, "anchor_roots": [*tree["anchor_roots"], *tree["anchor_roots"]]}
+    else:
+        unanchored = {key: value for key, value in tree.items() if key != "anchor_roots"}
+        recipe |= {"tree": unanchored, "execution_identity": "engine-0"}
+    normal, key = _hashes(recipe)
+    _store_recipe(
+        stores,
+        anchored["subject_id"],
+        anchored["content_version"],
+        {**recipe, "normal_form_hash": normal, "replay_key": key},
+    )
+
+    with pytest.raises(recipe_store.RecipeDiverges):
+        stores.recipe_store.write_recipe(
+            recipe_store.RecipeRecord(
+                spec_id=anchored["subject_id"],
+                content_version=anchored["content_version"],
+                normal_form_hash=anchored["normal_form_hash"],
+                replay_key=anchored["replay_key"],
+                body=body,
+            )
+        )
+
+
 def test_a_rolling_tree_whose_rolling_roots_the_engine_refuses_is_left_as_it_is(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
@@ -1448,7 +1503,7 @@ def test_a_rolling_tree_whose_rolling_roots_the_engine_refuses_is_left_as_it_is(
     def refused(tree: object) -> list[Any]:
         raise AnalysisRefused(Refusal.op_spec_invalid(detail="a predicate must be an object"))
 
-    monkeypatch.setattr(analysis, "rolling_roots", refused)
+    monkeypatch.setattr(recipe_store, "rolling_roots", refused)
 
     skipped = _run(stores)
 
