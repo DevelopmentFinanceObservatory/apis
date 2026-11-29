@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 import httpx
 import pytest
@@ -40,11 +40,11 @@ from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.errors import FamilyNotResolvableError, GraphReadFailure
+from search.engine.errors import FamilyNotResolvableError
 from search.engine.place import ConsultedPresence
 from search.engine.quantity import QuantityRequirement
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import phase_place_materialise, pipeline
+from search.engine.region import phase_place_materialise
 from search.engine.region import state as region_state
 from search.engine.region.alternate_guard import offered_alternates, query_pins
 from search.engine.region.arcs import standard_bindings_from_arcs
@@ -62,7 +62,6 @@ from search.engine.region.phase_place_materialise import (
     _lacks_presence,
     _read_taker_stat_vars,
     _sibling_shapes_of,
-    record_unevaluated,
 )
 from search.engine.region.phase_rank_bind import (
     _family_constraints,
@@ -77,7 +76,6 @@ from search.engine.region.place_context import PlaceContext, place_context
 from search.engine.region.place_roles import PlaceAssignment
 from search.engine.region.sentence_events import _member_count
 from search.engine.region.state import (
-    AlternateUnevaluatedReason,
     EngineOptions,
     ResolveState,
     _elected_stat_vars,
@@ -1467,41 +1465,22 @@ def test_a_request_reads_each_held_family_once_however_it_alternates(
     assert len(decoded) == sum(sizes)
 
 
-@pytest.mark.parametrize(
-    ("failure", "pass_failure", "reason"),
-    [
-        pytest.param(TimeoutError("deadline"), None, "timed_out", id="timed-out"),
-        pytest.param(
-            GraphReadFailure("unavailable", upstream_status=503),
-            None,
-            "upstream_error",
-            id="upstream-error",
-        ),
-        # After the pass's optional presence read failed, no other is tried.
-        pytest.param(None, "no_capacity", "no_capacity", id="after-a-failed-read"),
-    ],
-)
-def test_an_alternate_whose_presence_read_after_unbinding_fails_is_unevaluated(
+def test_an_alternate_whose_bindings_no_member_holds_together_is_dropped_unread(
     sent: list[httpx.Request],
     client: LiveGraphClient,
     bind_catalogue,
     monkeypatch: pytest.MonkeyPatch,
-    failure: Exception | None,
-    pass_failure: str | None,
-    reason: str,
 ) -> None:
-    """An alternate binds values that match no member together, so they are unbound and it
-    is read again (`_alternate_bound_past_its_recall`). The presence read its new bindings
-    need does not complete, so the alternate is left unevaluated for that reason, where it
-    would read as found empty, and the request records it (`record_unevaluated`): the pass
-    states `alternates_unevaluated` and is not cached."""
+    """An alternate binds values that match no member together
+    (`_alternate_bound_past_its_recall`). Its bindings are those a question electing it
+    binds, and it has no way to state the departure an unbinding would make, so it is
+    dropped: no candidate, and no presence read for bindings it does not answer under."""
     alternate = _alternate_bound_past_its_recall(client, bind_catalogue)
     shape = alternate.shape
     known = _presence_of([_BONDS])
 
-    def read_default_presence(**_kwargs: object) -> ConsultedPresence:
-        assert failure is not None, "no presence read is tried after the pass's failed"
-        raise failure
+    def read_default_presence(**_kwargs: object) -> NoReturn:
+        raise AssertionError("no presence read is made for a dropped alternate")
 
     monkeypatch.setattr(region_state, "read_default_presence", read_default_presence)
 
@@ -1509,67 +1488,6 @@ def test_an_alternate_whose_presence_read_after_unbinding_fails_is_unevaluated(
         [alternate],
         places=[place_context(shape, subject_place_roles(), stat_vars=[_BONDS], presence=known)],
         presence=known,
-        presence_failure=cast("AlternateUnevaluatedReason | None", pass_failure),
-        named_place_dcids=[],
-        graph=client,
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-        date_request=None,
-        coverage=empty_coverage_snapshot(),
-        selection=ScopeState(),
-        operations=(),
-    )
-    state = SimpleNamespace(
-        capped_shapes=[shape],
-        alternates_presence_failure=None,
-        unevaluated_alternates={},
-    )
-    record_unevaluated(
-        cast("ResolveState", state),
-        {index: why for index, (unread, why) in enumerate(read.unevaluated) if unread is alternate},
-    )
-
-    assert (read.candidates, read.unevaluated) == ([], ((alternate, reason),))
-    assert state.unevaluated_alternates == {0: reason}
-    stated = pipeline._stating_unevaluated(
-        pipeline.RegionResult(
-            variable_text="external debt",
-            status="no_data",
-            specs=(),
-            no_data_reason="no_observations",
-            warnings=(),
-            timing_by_step={},
-        ),
-        cast("ResolveState", state),
-    )
-    assert stated.alternates_left_out
-
-
-def test_after_one_alternate_s_top_up_fails_no_other_is_tried(
-    sent: list[httpx.Request],
-    client: LiveGraphClient,
-    bind_catalogue,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Two alternates each need a presence read after unbinding
-    (`_alternate_bound_past_its_recall`). The first read times out, so the call tries no
-    other, as a pass tries no other optional presence read after one failed, and both
-    alternates are unevaluated for the timeout."""
-    first = _alternate_bound_past_its_recall(client, bind_catalogue)
-    second = dataclasses.replace(first, bindings=list(first.bindings))
-    known = _presence_of([_BONDS])
-    reads: list[object] = []
-
-    def read_default_presence(**_kwargs: object) -> ConsultedPresence:
-        reads.append(_kwargs["stat_vars"])
-        raise TimeoutError("deadline")
-
-    monkeypatch.setattr(region_state, "read_default_presence", read_default_presence)
-    place = place_context(first.shape, subject_place_roles(), stat_vars=[_BONDS], presence=known)
-
-    read = _materialise_alt_shapes(
-        [first, second],
-        places=[place, place],
-        presence=known,
         named_place_dcids=[],
         graph=client,
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1579,46 +1497,7 @@ def test_after_one_alternate_s_top_up_fails_no_other_is_tried(
         operations=(),
     )
 
-    assert len(reads) == 1
-    assert read.unevaluated == ((first, "timed_out"), (second, "timed_out"))
-
-
-def test_an_offered_alternate_on_a_countries_fallback_is_a_lost_read(
-    sent: list[httpx.Request],
-    client: LiveGraphClient,
-    bind_catalogue,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The alternate's presence read after unbinding gives the member it now answers through
-    a countries fallback for this request only (`_alternate_bound_past_its_recall`). The
-    answer offering the alternate stays out of the cache, whichever pass holds it."""
-    alternate = _alternate_bound_past_its_recall(client, bind_catalogue)
-    shape = alternate.shape
-    known = _presence_of([_BONDS])
-
-    def read_default_presence(*, stat_vars, known, **_kwargs: object) -> ConsultedPresence:
-        return _presence_of([*raw_presence(known).scopes, *stat_vars], unsettled=stat_vars)
-
-    monkeypatch.setattr(region_state, "read_default_presence", read_default_presence)
-    place = place_context(shape, subject_place_roles(), stat_vars=[_BONDS], presence=known)
-
-    read = _materialise_alt_shapes(
-        [alternate],
-        places=[place],
-        presence=known,
-        named_place_dcids=[],
-        graph=client,
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-        date_request=None,
-        coverage=empty_coverage_snapshot(),
-        selection=ScopeState(),
-        operations=(),
-    )
-
-    # The alternate's reading consulted its top-up's countries fallback into its own record,
-    # which admission carries (`candidate_admission`).
-    assert [record.unsettled for record in read.consulted] == [{_IMF_GG}]
-    assert read.presence is not None and _BONDS not in raw_presence(read.presence).unsettled
+    assert (read.candidates, read.blocking) == ([], None)
 
 
 def test_each_default_scope_taker_is_elected_once_off_the_event_loop(

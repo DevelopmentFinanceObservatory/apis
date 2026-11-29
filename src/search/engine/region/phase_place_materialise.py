@@ -554,26 +554,48 @@ async def _settle_breakdown(state: ResolveState) -> None:
     decision = state.breakdown
     if not isinstance(decision, Candidates):
         return
-    shape = state.shape_draft
     coverage = await _breakdown_coverage(state, decision)
-    rank = _breakdown_rank(decision, shape, coverage, requested_window(state.date_request))
-    signatures = sorted(decision.signatures, key=rank)[: settings().max_candidates]
-    state.breakdown_truncated = len(signatures) < len(decision.signatures)
-    copies = [
-        (
-            narrowed_to_breakdown(shape, decision.bound | signature),
-            _breakdown_bindings(state.bindings, shape, signature),
-        )
-        for signature in signatures
-    ]
-    (elected, bindings), *others = copies
+    copies = breakdown_copies(
+        decision,
+        state.shape_draft,
+        state.bindings,
+        coverage,
+        requested_window(state.date_request),
+    )
+    state.breakdown_truncated = len(copies) < len(decision.signatures)
+    (elected, bindings, signature), *others = copies
     state.shape_draft = state.capped_shapes[state.elected_index] = elected
     state.bindings = bindings
     if not others:
-        state.breakdown = Narrow(decision.bound | signatures[0], lone_signature=True)
-    for copy, copy_bindings in others:
+        state.breakdown = Narrow(decision.bound | signature, lone_signature=True)
+    for copy, copy_bindings, _signature in others:
         state.breakdown_rivals[len(state.capped_shapes)] = copy_bindings
         state.capped_shapes.append(copy)
+
+
+def breakdown_copies(
+    decision: Candidates,
+    shape: ShapeDraft,
+    bindings: Sequence[SlotBindingDraft],
+    coverage: Mapping[str, ReadingCoverage],
+    window: TimeWindow | None,
+) -> list[tuple[ShapeDraft, list[SlotBindingDraft], frozenset[str]]]:
+    """The copies of `shape` a `Candidates` breakdown `decision` offers, in rank order
+    (`_breakdown_rank` on `coverage` and `window`) and capped at `max_candidates`: each
+    narrowed to the bound properties and its signature
+    (`phase_election.narrowed_to_breakdown`), bound as `bindings` with the signature's
+    slots open (`_breakdown_bindings`), with the signature. The elected shape installs the
+    first (`_settle_breakdown`), and so does an alternate (`_walk_plan`)."""
+    rank = _breakdown_rank(decision, shape, coverage, window)
+    signatures = sorted(decision.signatures, key=rank)[: settings().max_candidates]
+    return [
+        (
+            narrowed_to_breakdown(shape, decision.bound | signature),
+            _breakdown_bindings(bindings, shape, signature),
+            signature,
+        )
+        for signature in signatures
+    ]
 
 
 async def _breakdown_coverage(
@@ -1245,7 +1267,7 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
     reply on its shape (`phase_election.settle_shape`), writing nothing to `state`. The
     shape is the menu's as recalled (`state.capped_shapes`), so its sole options, partition
     values and breakdown read the whole population a question electing it reads. The
-    drafts are the reply's as the binder answered (`ResolveState.reply_drafts`) and its
+    drafts are the reply's as the binder wrote them (`ResolveState.reply_drafts`) and its
     stray drafts (`ResolveState.stray_drafts`), on the properties the shape declares
     (`_alternate_drafts`). The places are the alternate's own (`_alternate_binder`). No rule
     of an earlier settling reads as engine-authored, as on the elected shape's first
@@ -1267,31 +1289,21 @@ def _alternate_drafts(state: ResolveState, shape: ShapeDraft) -> list[SlotBindin
     """The reply's drafts as the binder answered, then its stray drafts, on the properties
     `shape` declares, grounded on `shape` as a reply electing it is (`bind.grounded_drafts`):
     what a reply electing `shape` would leave it. A drafted value no taxonomy value of the
-    shape equals, and the index knows no code for, leaves its slot to the engine. A set
-    grounding on the elected shape narrowed is drafted whole again
-    (`SlotBindingDraft.narrowed_out`), so `shape` narrows it to what its own members hold."""
+    shape equals, and the index knows no code for, leaves its slot to the engine. The
+    drafts are taken before any grounding on the elected shape, so no rule of that grounding
+    reaches `shape`. A stray draft on a property the drafts already hold is the same draft."""
     declared = {slot.property_dcid for slot in shape.slot_keys if slot.property_dcid}
+    drafted = {draft.property_dcid for draft in state.reply_drafts}
     return grounded_drafts(
         [
-            _as_drafted(draft)
-            for draft in (*state.reply_drafts, *state.stray_drafts)
+            draft
+            for draft in (
+                *state.reply_drafts,
+                *(d for d in state.stray_drafts if d.property_dcid not in drafted),
+            )
             if draft.property_dcid in declared
         ],
         shape,
-    )
-
-
-def _as_drafted(draft: SlotBindingDraft) -> SlotBindingDraft:
-    """`draft` with the values grounding narrowed out of its set restored
-    (`SlotBindingDraft.narrowed_out`)."""
-    if not draft.narrowed_out:
-        return draft
-    return draft.model_copy(
-        update={
-            "kind": "set",
-            "value_dcids": [*draft.value_dcids, *draft.narrowed_out],
-            "narrowed_out": (),
-        }
     )
 
 
@@ -1334,7 +1346,10 @@ def _walk_plan(
 
     Any other alternate walks under the bindings the election's pipeline settles the reply
     on its shape (`_alternate_settled`), and under the places that settling binds, a whole
-    total included where its bindings hold the total's series. Its shape is the settled one,
+    total included where its bindings hold the total's series. A family with no total the
+    settling offers as a breakdown walks as its first-ranked copy (`breakdown_copies`), as
+    the elected shape does; the ranking reads the coverage the shape carries and makes no
+    read of its own. Its shape is the settled one,
     naming the dataset the part is served from and narrowed to the slots its identity
     carries, standing for the members it is offered through (`_with_population`). A
     settling that refuses (`SettledShape.refusal`), or whose places refuse to bind, drops
@@ -1361,9 +1376,21 @@ def _walk_plan(
     if not isinstance(repair.place_roles, PlaceAssignment):
         return None
     strays = frozenset(d.property_dcid for d in state.stray_drafts if d.property_dcid)
+    walked = _with_population(repair.settled.shape, shape, state.capped_shapes[index])
+    bindings = repair.settled.bindings
+    if isinstance(decision := repair.settled.breakdown, Candidates):
+        # As the elected shape installs the first-ranked copy of a family with no total
+        # (`_settle_breakdown`), ranked on the coverage the shape carries.
+        walked, bindings, _signature = breakdown_copies(
+            decision,
+            walked,
+            bindings,
+            walked.named_place_coverage or walked.member_coverage or {},
+            requested_window(state.date_request),
+        )[0]
     return _WalkPlan(
-        _with_population(repair.settled.shape, shape, state.capped_shapes[index]),
-        repair.settled.bindings,
+        walked,
+        bindings,
         repair.place_roles,
         text_recognized=settled.reply.text_recognized_properties,
         grouped=settled.reply.grouped_properties,
@@ -1571,26 +1598,6 @@ def merge_presence(state: ResolveState, presence: ConsultedPresence | None) -> N
         return
     known = state.default_presence
     state.default_presence = presence if known is None else known.merged(presence)
-
-
-def record_unevaluated(
-    state: ResolveState, unread: Mapping[int, AlternateUnevaluatedReason]
-) -> None:
-    """Record the capped-shape indices in `unread` as left unevaluated by a presence read that
-    did not complete, each with the reason, as `_read_alternates_presence` records its own:
-    the pass states them (`alternates_unevaluated`), tries no other optional presence read,
-    and its result stays out of the response cache."""
-    if not unread:
-        return
-    if state.alternates_presence_failure is None:
-        state.alternates_presence_failure = next(iter(unread.values()))
-    state.unevaluated_alternates.update(unread)
-    logger.warning(
-        "a presence read after unbinding did not complete; shapes %r are left unevaluated; "
-        "trace_id=%s",
-        [state.capped_shapes[i].shape_id for i in unread],
-        get_trace_id(),
-    )
 
 
 async def _await_alternates_presence(
@@ -2183,27 +2190,13 @@ async def _reelect_zero_observation_sibling(
             for (i, _, _), record in zip(members, _scope_read.consulted, strict=True)
         )
     )
-    for _scope_read in _scope_results:
-        merge_presence(state, _scope_read.presence)
-        record_unevaluated(
-            state,
-            {
-                i: reason
-                for i in _walked
-                for alternate, reason in _scope_read.unevaluated
-                if _walked[i].alternate is alternate
-            },
-        )
     # The role-class election can replace a sibling's shape, so its group key, which the
     # election leaves unchanged, maps a result back to its menu index.
     _index_by_group = {_shape_group_key(_walked[i].shape): i for i in _walked}
-    # An over-cap sibling, or one whose presence read after unbinding did not complete, is
-    # unevaluated. Keep the elected no-observations result rather than treating that sibling
-    # as disproven or surfacing a cap refusal. It stands whatever the stand-ins read.
-    if any(
-        _scope_read.blocking is not None or _scope_read.unevaluated
-        for _scope_read in _scope_results
-    ):
+    # An over-cap sibling is unevaluated. Keep the elected no-observations result rather
+    # than treating that sibling as disproven or surfacing a cap refusal. It stands whatever
+    # the stand-ins read.
+    if any(_scope_read.blocking is not None for _scope_read in _scope_results):
         _carry_readings(readings, compared=())
         return mat_result
     _with_data = {

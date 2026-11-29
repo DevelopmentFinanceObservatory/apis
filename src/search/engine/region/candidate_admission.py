@@ -20,8 +20,6 @@ from search.engine.region.phase_place_materialise import (
     _read_alternates_presence,
     _unsettled_places,
     _walked_alternates,
-    merge_presence,
-    record_unevaluated,
 )
 from search.engine.region.state import AlternateUnevaluatedReason, ResolveState
 from search.engine.retrieval.retrieve import Materialised
@@ -117,7 +115,6 @@ async def _materialise_candidates(
             places=places,
             over_bound=refused,
             presence=state.default_presence,
-            presence_failure=state.alternates_presence_failure,
             named_place_dcids=state.standard_place_dcids,
             graph=state.graph,
             sdmx=state.sdmx,
@@ -127,20 +124,9 @@ async def _materialise_candidates(
             selection=state.scope_selection,
             operations=state.operations,
         )
-        merge_presence(state, read.presence)
         # Every alternate the admission reads shapes the offer.
         for record in read.consulted:
             carry(record)
-        # An alternate whose presence read after unbinding did not complete is unevaluated,
-        # as one the read above left without presence is.
-        dropped = {
-            i: reason
-            for i in unread
-            for alternate, reason in read.unevaluated
-            if walked[i].alternate is alternate
-        }
-        record_unevaluated(state, dropped)
-        unevaluated = {**unevaluated, **dropped}
         over_bound = frozenset(
             i for i in unread if any(walked[i].alternate is alternate for alternate in refused)
         )
@@ -191,9 +177,7 @@ async def admit_alternates(state: ResolveState) -> _AlternatesAdmission:
 
     When that read does not complete, for want of a worker, on a source failure or on a
     timeout, the alternates it would cover are unevaluated and the elected answer is served
-    with `alternates_unevaluated`. So is an alternate whose values matched no member together
-    and whose presence read under the relaxed bindings does not complete
-    (`candidates._presence_after_unbinding`).
+    with `alternates_unevaluated`.
 
     An alternate whose places exceed the bound on the places a Spec binds is dropped unread
     and is not listed as rejected.

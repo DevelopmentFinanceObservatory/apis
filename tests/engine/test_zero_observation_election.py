@@ -7,7 +7,6 @@ count as a variant.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import threading
 
 import pytest
@@ -19,10 +18,8 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_collapse,
     phase_answer,
-    phase_place_materialise,
     resolve_variable,
 )
-from search.engine.region.candidates import _AlternatesRead
 from search.engine.region.codes import (
     ELECTED_SHAPE_NO_DATA,
     MEMBERSHIP_UNVERIFIED,
@@ -354,35 +351,6 @@ def test_single_sibling_reelection_names_the_stand_in_specs_shape_label(
         "elected": [stand_in.resolved.shape.label],
     }
     assert stand_in.resolved.shape.label == "Estimated mortality event count"
-
-
-def test_a_sibling_beside_an_unevaluated_sibling_keeps_the_elected_no_data_answer(
-    monkeypatch,
-) -> None:
-    """The estimated count holds data at Kenya, as in
-    `test_single_sibling_within_margin_reelects_to_definite`, but another sibling's presence
-    read after unbinding times out, so it is unevaluated rather than disproven. The
-    estimated count is not installed in the elected shape's place: the elected no-data
-    answer stands, as it does beside an over-cap sibling."""
-    materialise = phase_place_materialise._materialise_alt_shapes
-
-    def beside_a_timed_out_sibling(alternates, **kwargs) -> _AlternatesRead:
-        read = materialise(alternates, **kwargs)
-        timed_out = dataclasses.replace(alternates[0], bindings=[])
-        return read._replace(unevaluated=(*read.unevaluated, (timed_out, "timed_out")))
-
-    monkeypatch.setattr(
-        phase_place_materialise, "_materialise_alt_shapes", beside_a_timed_out_sibling
-    )
-
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
-        scores=[0.90, 0.85],
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
-    )
-
-    assert result.status == "no_data", result
-    assert ELECTED_SHAPE_NO_DATA not in [w.code for w in result.warnings]
 
 
 def test_two_siblings_within_margin_become_candidates():

@@ -14,7 +14,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
 from materialise.errors import DatasetDisagreementError
 from materialise.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
@@ -22,7 +21,7 @@ from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings
 from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
-from search.engine.errors import FamilyNotResolvableError, GraphInfraError, RoleSignatureError
+from search.engine.errors import FamilyNotResolvableError, RoleSignatureError
 from search.engine.extract import DateRequest
 from search.engine.place import ConsultedPresence
 from search.engine.region.arcs import standard_bindings_from_arcs
@@ -46,10 +45,7 @@ from search.engine.region.place_context import (
 from search.engine.region.reading import ElectedReads, ElectionFacts, ReadBinding, ReadingDecision
 from search.engine.region.result import RegionResult
 from search.engine.region.state import (
-    AlternateUnevaluatedReason,
     ResolveState,
-    presence_covering,
-    presence_lacking,
     presence_stat_vars,
 )
 from search.engine.retrieval.bound_values import (
@@ -392,15 +388,11 @@ def elect_alternate(
 
 
 class _AlternatesRead(NamedTuple):
-    """What `_materialise_alt_shapes` read: the candidates with data, an `UnsupportedDraft`
-    that blocks candidate collapse, the presence read over (`presence` as given, topped up
-    for alternates whose bindings unbinding relaxed), and each alternate left unevaluated
-    because that top-up did not complete, with the reason."""
+    """What `_materialise_alt_shapes` read: the candidates with data and an
+    `UnsupportedDraft` that blocks candidate collapse."""
 
     candidates: list[_Candidate]
     blocking: UnsupportedDraft | None
-    presence: ConsultedPresence | None
-    unevaluated: tuple[tuple[_Alternate, AlternateUnevaluatedReason], ...]
     # Each alternate's own record of the scopes its reading consulted and the reads it lost,
     # in `alternates` order. The caller carries those of the readings its rule compared
     # (`degraded_reads.carry`).
@@ -421,7 +413,6 @@ def _materialise_alt_shapes(
     selection: ScopeState,
     operations: Sequence[Operation],
     over_bound: list[_Alternate] | None = None,
-    presence_failure: AlternateUnevaluatedReason | None = None,
 ) -> _AlternatesRead:
     """Materialise alternates (`walk_alternate`), each in its own place context.
 
@@ -446,12 +437,10 @@ def _materialise_alt_shapes(
     without data are dropped, and so is one whose member the mint refuses because only a
     dataset the code index does not record for it publishes its observations
     (`DatasetDisagreementError`). An ``UnsupportedDraft`` blocks candidate collapse because
-    the alternate is unevaluated. Values that match no member together are unbound and the
-    alternate read again over ``presence`` topped up for its new bindings
-    (`_presence_after_unbinding`); an alternate whose top-up does not complete, or that needs
-    one after the pass's optional presence read failed (``presence_failure``) or after an
-    earlier alternate's top-up in this call did, is unevaluated. The result carries the presence read over, which the caller merges into
-    the request's (`_AlternatesRead`).
+    the alternate is unevaluated. An alternate whose bindings no member holds together
+    (`BoundValuesUnrealisable`) is dropped: its bindings are those a question electing it
+    binds (`phase_election.settle_shape`), and it has no way to state the departure an
+    unbinding would make.
 
     Batched observation-facet requests warm the cache before the loop, avoiding up to
     ``max_candidates - 1`` sequential reads. A role-bearing shape resolves from coverage
@@ -518,13 +507,10 @@ def _materialise_alt_shapes(
         )
 
     results: list[_Candidate] = []
-    unevaluated: list[tuple[_Alternate, AlternateUnevaluatedReason]] = []
     facts = ElectionFacts(coverage=coverage, operations=operations)
     for alternate, unsettled, record in readable:
         with recording_degraded_reads(into=record):
             bindings = list(alternate.bindings)
-            # The presence the alternate is read over, the last topped up after unbinding.
-            presences = [presence]
 
             def read(
                 read_at: PlaceContext,
@@ -532,7 +518,6 @@ def _materialise_alt_shapes(
                 read_binding: ReadBinding,
                 alternate: _Alternate = alternate,
                 bindings: list[SlotBindingDraft] = bindings,
-                presences: list[ConsultedPresence | None] = presences,
             ) -> Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft:
                 return materialise(
                     alternate.shape,
@@ -543,7 +528,7 @@ def _materialise_alt_shapes(
                     date_request=date_request,
                     deadline=deadline,
                     place_dcids=read_at.probe_places,
-                    default_presence=read_at.presence_for(presences[-1]),
+                    default_presence=read_at.presence_for(presence),
                     discover_scope=True,
                     open_axes=read_at.roles.open_axes,
                     coverage=coverage,
@@ -560,34 +545,7 @@ def _materialise_alt_shapes(
                 read=read,
             )
             try:
-                # The alternate's values come from its representative StatVar, none from the
-                # request, so values that match no member together are unbound silently, a
-                # minimal set per round (`BoundValuesUnrealisable.relaxation`).
-                while True:
-                    place, result = settle_sets(unsettled, reads)
-                    if not isinstance(result, BoundValuesUnrealisable):
-                        break
-                    bindings[:] = without_values(bindings, result.relaxation())
-                    scoped = place.presence_for(presences[-1])
-                    if scoped is not None:
-                        covering = _presence_after_unbinding(
-                            scoped,
-                            alternate.shape,
-                            bindings,
-                            place,
-                            graph=graph,
-                            sdmx=sdmx,
-                            deadline=deadline,
-                            failure=presence_failure,
-                        )
-                        if not isinstance(covering, ConsultedPresence):
-                            unevaluated.append((alternate, covering))
-                            # The call tries no other optional presence read after one failed.
-                            presence_failure = presence_failure or covering
-                            break
-                        # Later alternates read over what this one added.
-                        presence = covering
-                        presences.append(covering)
+                place, result = settle_sets(unsettled, reads)
             except PlaceSetTooLargeError as exc:
                 _drop_over_bound(alternate, exc, over_bound)
                 continue
@@ -607,14 +565,19 @@ def _materialise_alt_shapes(
                 )
                 continue
             if isinstance(result, BoundValuesUnrealisable):
-                # Its presence read under the relaxed bindings failed (`_presence_after_unbinding`).
+                # The bindings come from the request, as a question electing the alternate
+                # binds them, and no member holds them together. An election would unbind
+                # some and state the departure; an alternate states none, so it is dropped.
+                logger.info(
+                    "alternate %r dropped: no member holds its bindings together",
+                    alternate.shape.shape_id,
+                )
                 continue
             if isinstance(result, UnsupportedDraft):
-                return _AlternatesRead(results, result, presence, tuple(unevaluated), consulted)
+                return _AlternatesRead(results, result, consulted)
             if isinstance(result, Materialised) and result.has_data:
                 if alternate.unverified:
                     result = dataclasses.replace(result, membership_unverified=True)
-                # A query-read property that unbinding relaxed is no longer the text's.
                 held = {b.property_dcid for b in bindings if b.value_dcids}
                 results.append(
                     _Candidate(
@@ -629,42 +592,7 @@ def _materialise_alt_shapes(
                         grouped=alternate.grouped & held,
                     )
                 )
-    return _AlternatesRead(results, None, presence, tuple(unevaluated), consulted)
-
-
-def _presence_after_unbinding(
-    presence: ConsultedPresence,
-    shape: ShapeDraft,
-    bindings: Sequence[SlotBindingDraft],
-    place: PlaceContext,
-    *,
-    graph: EngineGraphClient,
-    sdmx: EngineSdmxClient,
-    deadline: float | None,
-    failure: AlternateUnevaluatedReason | None,
-) -> ConsultedPresence | AlternateUnevaluatedReason:
-    """`presence` topped up with what the resolve of an alternate's `shape` under `bindings`,
-    which unbinding relaxed, reads at its own default scope (`presence_covering`), or why
-    that read did not complete, as `phase_place_materialise._await_alternates_presence`
-    words it: the alternate is then unevaluated and the elected answer stands. After an
-    optional presence read of the pass failed (`failure`), no other is tried, as
-    `phase_place_materialise._read_alternates_presence` rules, and an alternate that needs
-    one is unevaluated for that failure."""
-    role_keys = entity_role_keys(place.roles.resolved_entities, open_axes=place.roles.open_axes)
-    if failure is not None and presence_lacking(presence, shape, bindings, role_keys):
-        return failure
-    try:
-        return presence_covering(
-            presence, shape, bindings, role_keys, graph=graph, sdmx=sdmx, deadline=deadline
-        )
-    except (TimeoutError, GraphDeadlineExceededError):
-        logger.warning("alternate %r unevaluated: its presence read timed out", shape.shape_id)
-        return "timed_out"
-    except (GraphInfraError, GraphReadError, GraphCapExceededError):
-        logger.warning(
-            "alternate %r unevaluated: its presence read failed", shape.shape_id, exc_info=True
-        )
-        return "upstream_error"
+    return _AlternatesRead(results, None, consulted)
 
 
 def _drop_over_bound(

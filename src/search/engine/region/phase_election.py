@@ -14,7 +14,7 @@ from typing import Literal, NamedTuple
 from code_index.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
 from code_index.shared import get_index, get_measure_index
 from code_index.types import BroadReading, MeasureAxis
-from search.engine.bind import SlotBindingDraft, validate_requested_all_bindings
+from search.engine.bind import SlotBindingDraft, grounded_drafts, validate_requested_all_bindings
 from search.engine.bind_repair import (
     FiredDefault,
     apply_broad_readings,
@@ -179,11 +179,13 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
 def _elect(state: ResolveState) -> None:
     """Elect the highest-ranked of the menu shapes stated as the reading the model chose
     (`_elected_index`), so every later reader of the election sees one index, and keep the
-    reply's drafts as the binder answered (`ResolveState.reply_drafts`), which vetting
+    reply's drafts as the binder wrote them, before any grounding on a shape
+    (`ResolveState.reply_drafts`, `bind._UniversalBindOutput.drafted`), which vetting
     settles in their place on `ResolveState.bind_result`."""
     state.elected_index = _elected_index(state)
     state.shape_draft = state.capped_shapes[state.elected_index]
-    state.reply_drafts = tuple(state.bind_result.bindings)
+    drafted = state.bind_result.drafted
+    state.reply_drafts = tuple(state.bind_result.bindings if drafted is None else drafted)
 
 
 def _place_binder(state: ResolveState) -> Callable[[ShapeDraft], PlacedRoles]:
@@ -750,8 +752,9 @@ def _require_narrowed_out(state: ResolveState) -> None:
     which binds the rest of the set, departs ``measure_not_applied`` under the value's
     label. "male and female literacy rate" on a reading whose members hold Female alone
     binds Female and departs "Male"."""
-    labels = (state.shape_draft.value_labels or {}) if state.shape_draft is not None else {}
-    for draft in state.reply_drafts:
+    shape = state.capped_shapes[state.elected_index]
+    labels = shape.value_labels or {}
+    for draft in grounded_drafts(list(state.reply_drafts), shape):
         prop = draft.property_dcid
         if prop is None:
             continue

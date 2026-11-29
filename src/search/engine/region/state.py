@@ -1248,8 +1248,10 @@ class ResolveState:
     menu_choices: tuple[QualifierMatch, ...] = ()
     # Bind assigns this before any reader; `cast(None)` avoids an invalid sentinel or Optional checks.
     bind_result: _UniversalBindOutput = field(default=cast(_UniversalBindOutput, None))
-    # The elected reply's drafts as the binder answered, which vetting settles in their place
-    # on `bind_result` (`phase_election._elect`). Empty before election.
+    # The elected reply's drafts as the binder wrote them, before any grounding on a shape
+    # (`bind._UniversalBindOutput.drafted`), which vetting settles in their place on
+    # `bind_result` (`phase_election._elect`). Each alternate grounds them on its own shape.
+    # Empty before election.
     reply_drafts: tuple[SlotBindingDraft, ...] = ()
     # The reply's drafts that bind a value on a property the shape it elects has no slot
     # for, as drafted (`bind.split_stray_bindings`). Bind records a requirement for each

@@ -258,6 +258,12 @@ class _UniversalBindOutput(BaseModel):
             "measures it. Empty when ask is set."
         ),
     )
+    # The reply's drafts as the binder wrote them, stamped as the reply's and with the source
+    # axis left to the engine, before any grounding on a shape (`ground_bind_output`). Each
+    # alternate grounds these on its own shape (`grounded_drafts`), as a reply electing it
+    # does. None for an output no grounding saw. Left out of the schema the model fills and
+    # of every dump.
+    drafted: SkipJsonSchema[list[SlotBindingDraft] | None] = Field(default=None, exclude=True)
 
 
 # The header line of the bind prompt's DROPPED QUALIFIERS block. `promptlab.bindmenu` parses it.
@@ -1160,9 +1166,10 @@ def ground_bind_output(
     bindings = _without_source_values(
         [draft.model_copy(update={"drafted_by": "reply"}) for draft in output.bindings]
     )
+    drafted = bindings
     if 0 <= output.chosen_shape_index < len(shapes):
         bindings = grounded_drafts(bindings, shapes[output.chosen_shape_index])
-    return output.model_copy(update={"bindings": bindings})
+    return output.model_copy(update={"bindings": bindings, "drafted": drafted})
 
 
 def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list[SlotBindingDraft]:
