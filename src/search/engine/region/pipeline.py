@@ -291,9 +291,11 @@ async def resolve_variable(
     a further pass resolves the part again within the datasets that declare
     `default_after_others` and publish those years, on the time left before the deadline,
     and its answer stands when it is definite, undoubted, reads the same measure, applies
-    what our pass's reading bound and departs from the question in no way that answers
-    another (`_default_after_others`). Only the reading without party words runs that
-    pass. A part whose UN leg failed or was late and that
+    what the question named in our pass's reading and departs from the question in no way
+    that answers another (`_default_after_others`). The pass reads the part as the reading
+    that starts it does, and it runs once per part: a party reading's pass can bind the
+    party within that dataset, and the reading without party words after a party reading
+    that started it or was withdrawn runs none. A part whose UN leg failed or was late and that
     the UN pass could have changed carries `un_system_unavailable`, which keeps the
     response out of the response cache. With `SEARCH_UN_ON_FIRST_MENU`, a part holding no
     strong shape of its own waits for the UN leg and its menu also holds the UN pool's
@@ -328,6 +330,8 @@ async def resolve_variable(
     )
 
     exclusions = exclusions or PartExclusions()
+    # Whether a reading of the part has started the default-after-others pass.
+    default_pass = _DefaultPassStarted()
 
     def new_state(
         *,
@@ -460,10 +464,12 @@ async def resolve_variable(
                                 party_words_off=True,
                             ),
                         )
-                        # A party reading stands only when it answers (`binds_each_party`),
-                        # and the pass runs only on a no-data answer, so it runs on the
-                        # reading without party words alone, the one no reading replaces.
-                        if party_words_off:
+                        # The pass reads the part as this reading does, so a party reading's
+                        # pass can bind the party within the later dataset. It runs once per
+                        # part: a reading without party words after a party reading that
+                        # started it, or was withdrawn, runs none, since its answer would
+                        # drop the party.
+                        if not default_pass.started:
                             enter_phase("default_after_others")
                             result = await _default_after_others(
                                 result,
@@ -474,10 +480,11 @@ async def resolve_variable(
                                     emit=None,
                                     deadline=bound,
                                     timing={},
-                                    party_words_off=True,
+                                    party_words_off=party_words_off,
                                     scope=scope,
                                     recall_detection=None,
                                 ),
+                                started=default_pass,
                             )
                     finally:
                         if state.un_leg is not None:
@@ -566,6 +573,7 @@ async def resolve_variable(
                 )
             except PartyReadingWithdrawn as withdrawn:
                 carried, no_data = withdrawn.lost, False
+                default_pass.party_withdrawn = True
             else:
                 if binds_each_party(first, named):
                     if emit is not None:
@@ -781,6 +789,16 @@ def _stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionRes
     return dataclasses.replace(result, warnings=(*result.warnings, warning))
 
 
+@dataclasses.dataclass(slots=True)
+class _DefaultPassStarted:
+    """Whether a reading of the part started the pass `_default_after_others` runs, which
+    runs once per part whatever readings resolve it, and whether the part's party reading
+    was withdrawn (`PartyReadingWithdrawn`), after which no reading runs it."""
+
+    started: bool = False
+    party_withdrawn: bool = False
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _DefaultAfterOthers:
     """The plan of the pass `_default_after_others` runs: the scope it reads the part
@@ -887,6 +905,7 @@ async def _default_after_others(
     first: ResolveState,
     deadline: float | None,
     scoped_state: Callable[[SourceScope, float | None], ResolveState],
+    started: _DefaultPassStarted,
 ) -> RegionResult:
     """`result`, the answer that stands after our pass and the UN pass (`_fill_gap`), or the
     answer of a pass reading the part within the datasets that publish the years after our
@@ -902,8 +921,8 @@ async def _default_after_others(
     its pick (`BindResult.none_first`), its elected shape names its datasets, and the
     members its bindings elect share the measure values of those our pass's bindings
     elect, such as flow type and netting basis (`coverage_series.elected_measure_values`);
-    either side's values being unknown keeps `result`. It also binds every property our
-    pass's bindings bind and its shape declares to the same codes, and carries no departure
+    either side's values being unknown keeps `result`. It also binds every property the
+    question named in our pass's bindings and its shape declares to the same codes, and carries no departure
     in `REFUSING_DEPARTURES` (`_defaulted_fact`). A standing answer carries
     `dataset_defaulted` (`departures.dataset_defaulted`) among its unwarned departures
     (`RegionResult.inferred_facts`), naming both datasets by their index labels and the
@@ -914,7 +933,11 @@ async def _default_after_others(
     dropped one hands on its lost and cut reads as cut alone, so no cache stores the part
     and the part is not degraded by an answer it does not show. A pass that fails upstream
     (`_UPSTREAM_FAILURES`) leaves `result` standing and the part degraded, so no cache
-    stores it. A party reading the pass withdraws (`PartyReadingWithdrawn`) and a refusal
+    stores it. The pass marks `started` once it starts, whatever its answer, so a later
+    reading of the part runs none. A part whose party reading was withdrawn runs none
+    (`_DefaultPassStarted.party_withdrawn`): the reading without party words would answer
+    for every party of the later dataset, dropping the one the question names, so our
+    pass's no data stands. A party reading the pass withdraws (`PartyReadingWithdrawn`) and a refusal
     of the whole request (`_REQUEST_REFUSALS`) in the pass leave `result` standing, since
     `result` answered the question before any such dataset existed, and any other failure,
     in the plan, the pass or the check of its answer, is a defect, logged, that leaves it
@@ -929,10 +952,14 @@ async def _default_after_others(
     if isinstance(plan, str):
         _log_default_after_others(first, result, outcome=f"skipped:{plan}")
         return result
+    if started.party_withdrawn:
+        _log_default_after_others(first, result, outcome="skipped:party_withdrawn")
+        return result
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     if bound is not None and time.monotonic() >= bound:
         _log_default_after_others(first, result, outcome="skipped:deadline")
         return result
+    started.started = True
     state = scoped_state(plan.scope, bound)
     reads = DegradedReads()
     second: RegionResult | None = None
@@ -1001,8 +1028,8 @@ def _defaulted_fact(
     the pass's log line names.
 
     `second` stands when it is `definite`, undoubted, shares our pass's measure values,
-    applies every binding of our pass's reading on a property its own shape declares
-    (`_applies_bindings`), and carries no departure that answers another question
+    applies every binding the question named in our pass's reading on a property its own
+    shape declares (`_applies_bindings`), and carries no departure that answers another question
     (`REFUSING_DEPARTURES`, read by `_refusing_departures`)."""
     if second.status != "definite":
         return None, f"kept:{second.status}/{second.no_data_reason}"
@@ -1013,7 +1040,7 @@ def _defaulted_fact(
     if ours is None or theirs is None or ours.values != theirs.values:
         return None, "kept:measure_differs"
     elected = state.shape_draft
-    if elected is None or not _applies_bindings(first.bindings, state.bindings, elected):
+    if elected is None or not _applies_bindings(first, state.bindings, elected):
         return None, "kept:binding_dropped"
     if departed := _refusing_departures(second):
         return None, f"kept:departed:{','.join(departed)}"
@@ -1029,11 +1056,15 @@ def _defaulted_fact(
 
 
 def _applies_bindings(
-    ours: Sequence[SlotBindingDraft], theirs: Sequence[SlotBindingDraft], shape: ShapeDraft
+    first: ResolveState, theirs: Sequence[SlotBindingDraft], shape: ShapeDraft
 ) -> bool:
-    """Whether `theirs` binds every property `ours` binds to a value or a set, and `shape`
-    declares, to the same codes. "Tobacco use control disbursements" binds the CRS purpose
-    12320; an answer leaving that purpose open, or binding another, reads another question."""
+    """Whether `theirs` binds every property our pass's reading (`first`) binds to a value
+    or a set on the question's words (`ResolveState.question_named_properties`), and
+    `shape` declares, to the same codes. "Tobacco use control disbursements" binds the CRS
+    purpose 12320; an answer leaving that purpose open, or binding another, reads another
+    question. A value the engine bound, such as a CRS family's sole purpose, names nothing
+    the question asked, so an answer leaving it open still answers the question."""
+    named = first.question_named_properties()
     declared = {key.property_dcid for key in shape.slot_keys if key.property_dcid is not None}
     bound = {
         binding.property_dcid: frozenset(binding.value_dcids)
@@ -1042,9 +1073,9 @@ def _applies_bindings(
     }
     return all(
         bound.get(binding.property_dcid) == frozenset(binding.value_dcids)
-        for binding in ours
+        for binding in first.bindings
         if binding.kind in ("value", "set")
-        and binding.property_dcid is not None
+        and binding.property_dcid in named
         and binding.property_dcid in declared
     )
 

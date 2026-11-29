@@ -51,7 +51,7 @@ from search.engine.enrichment import late_departures, part_sources
 from search.engine.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from search.engine.events import ObservationsEvent
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
-from search.engine.region import phase_rank_bind
+from search.engine.region import phase_intake, phase_rank_bind, place_roles
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.codes import OBSERVATIONS_NO_POINTS
 from search.engine.region.result import RegionResult
@@ -993,6 +993,55 @@ def test_an_iati_answer_dropping_the_purpose_leaves_the_crs_no_data_standing(
 
 
 @pytest.mark.usefixtures("listing")
+@pytest.mark.parametrize(
+    ("drafted_by", "evidence", "outcome"),
+    [
+        ("reply", "sole_option", "answered"),
+        ("engine", "sole_option", "answered"),
+        ("reply", "mentioned", "kept:binding_dropped"),
+    ],
+    ids=["reply-sole-option", "engine-sole-option", "reply-mentioned"],
+)
+def test_only_a_binding_the_question_named_holds_the_crs_no_data(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    drafted_by: str,
+    evidence: str,
+    outcome: str,
+):
+    """Our pass for "disbursements to Kenya in 2026" binds the CRS purpose 12320, which
+    IATI's answer does not bind. Bound as the slot's sole option, the question named no
+    purpose, so IATI's answer stands. Drafted by the reply as mentioned, the question named
+    it, and the CRS's no data stands."""
+    run_phases = pipeline_module._run_phases
+    purpose = SlotBindingDraft(
+        axis="how",
+        property_dcid="crsPurpose",
+        kind="value",
+        value_dcids=["CRSPurposeCode12320"],
+        evidence=evidence,
+        drafted_by=drafted_by,
+    )
+
+    async def binding_a_purpose(state: ResolveState):
+        result = await run_phases(state)
+        if state.scope is None:
+            kept = [b for b in state.bindings if b.property_dcid != purpose.property_dcid]
+            state.bindings = [*kept, purpose]
+        return result
+
+    monkeypatch.setattr(pipeline_module, "_run_phases", binding_a_purpose)
+
+    with caplog.at_level(logging.INFO, logger=pipeline_module.__name__):
+        response = _kenya_2026()
+
+    (line,) = [m for m in caplog.messages if m.startswith("default_after_others ")]
+    assert f" outcome={outcome} " in line
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart if outcome == "answered" else NoDataPart), part
+
+
+@pytest.mark.usefixtures("listing")
 def test_an_iati_answer_departing_from_the_question_leaves_the_crs_no_data_standing(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -1016,21 +1065,57 @@ def test_an_iati_answer_departing_from_the_question_leaves_the_crs_no_data_stand
 
 
 @pytest.mark.usefixtures("listing")
-def test_a_party_word_part_runs_one_second_pass(monkeypatch: pytest.MonkeyPatch):
-    """A part stating a party word is read with it first, and that reading is withdrawn when
-    it does not bind the party. The second pass runs on the reading without party words
-    alone, so "disbursements to Kenya in 2026" stating the FCDO's word runs it once and
-    answers from IATI."""
+def test_a_withdrawn_party_reading_leaves_the_crs_no_data_standing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """A party word naming the FCDO, which IATI alone holds, withdraws the party reading of
+    "disbursements to Kenya in 2026": no CRS shape binds the party. The reading without
+    party words then runs no second pass, whose answer for every IATI publisher would drop
+    the party, and the CRS's no data stands."""
+    fcdo = PartyWord(word="fcdo", measured_property="amount", axis="origin", party=_FCDO_PARTY)
+    for module in (pipeline_module, phase_intake, place_roles):
+        monkeypatch.setattr(
+            module, "stated_party_words", lambda state: () if state.party_words_off else (fcdo,)
+        )
+    recalls = _recalls(monkeypatch)
+    graph = _graph("disbursements", _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS)
+    graph._nodes[_FCDO_PARTY] = {"label": "FCDO", "type": "GovernmentAgency"}
+    llm = _DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
+
+    with caplog.at_level(logging.DEBUG, logger=pipeline_module.__name__):
+        response = _resolve("disbursements to Kenya in 2026", llm, graph)
+
+    assert recalls == [None, None]
+    (line,) = [m for m in caplog.messages if m.startswith("default_after_others ")]
+    assert " outcome=skipped:party_withdrawn " in line
+    _no_observations(response)
+
+
+@pytest.mark.usefixtures("listing")
+def test_a_party_reading_runs_the_parts_one_second_pass(monkeypatch: pytest.MonkeyPatch):
+    """A part stating a party word is read with it first, and the second pass reads the part
+    as that reading does. Here IATI's answer on the party reading binds no party, so that
+    reading gives way, and the reading without party words runs no second pass of its own,
+    whose answer for every IATI publisher would drop the party the question named. The
+    CRS's no data stands for "disbursements to Kenya in 2026" stating the FCDO's word."""
     fcdo = PartyWord(word="fcdo", measured_property="amount", axis="origin", party=_FCDO_PARTY)
     monkeypatch.setattr(pipeline_module, "stated_party_words", lambda state: (fcdo,))
     recalls = _recalls(monkeypatch)
+    run_phases = pipeline_module._run_phases
+    readings: list[bool] = []
+
+    async def reading(state: ResolveState):
+        if state.scope is not None and state.scope.named:
+            readings.append(state.party_words_off)
+        return await run_phases(state)
+
+    monkeypatch.setattr(pipeline_module, "_run_phases", reading)
 
     response = _kenya_2026()
 
     assert [scope.allowed for scope in recalls if scope is not None] == [{_IATI}]
-    (part,) = response.parts
-    assert isinstance(part, DefinitePart), part
-    assert "dataset_defaulted" in [departure.code for departure in part.departures]
+    assert readings == [False]
+    _no_observations(response)
 
 
 @pytest.mark.usefixtures("listing")

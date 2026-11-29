@@ -840,11 +840,13 @@ class SlotDefaultDisclosure:
     `slot_defaulted` warnings, the normalised dropped phrases it answers, whose
     entry-level warning those replace, and the broad reading it is, if any
     (`bind_repair.apply_broad_readings`), whose broader value applies the words of its
-    narrow one (`phase_rank_bind.judge_value_requirements`)."""
+    narrow one (`phase_rank_bind.judge_value_requirements`), and whether a `when_named`
+    word the question states fired it (`bind_repair.FiredDefault.trigger`)."""
 
     warnings: tuple[Warning, ...] = ()
     phrases: frozenset[str] = frozenset()
     reading: BroadReading | None = None
+    fired_on_word: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1569,6 +1571,38 @@ class ResolveState:
         defaults to ODA); the part's `slot_defaulted` warning replaces their entry-level
         one."""
         return frozenset().union(*(default.phrases for default in self.slot_defaults.values()))
+
+    def question_named_properties(self) -> frozenset[str]:
+        """The properties whose value or set binding the question named, by the provenance
+        `spec_build` marks: a query code (`text_recognized_properties`), a value bound for
+        a stretch the request leaves out (`require_named_exclusion`), a declared default a
+        `when_named` word fired (`SlotDefaultDisclosure.fired_on_word`), and a value the bind
+        reply drafted as mentioned on a slot no measure election or default took. A sole
+        option, a measure election, a pin and a default that fired on an open slot or a
+        bound scope are the engine's, which the question did not name."""
+        excluded = {
+            requirement.rule.property_dcid
+            for requirement in self.requirements
+            if requirement.origin == "exclusion"
+            and isinstance(requirement.rule, CodeRule)
+            and requirement.rule.excluded is None
+        }
+        named: set[str] = set()
+        for binding in self.bindings:
+            prop = binding.property_dcid
+            if prop is None or binding.kind not in ("value", "set"):
+                continue
+            if prop in self.text_recognized_properties or prop in excluded:
+                named.add(prop)
+            elif prop in self.measure_elected_properties:
+                continue
+            elif prop in self.defaulted_properties:
+                default = self.slot_defaults.get(prop)
+                if default is not None and default.fired_on_word:
+                    named.add(prop)
+            elif binding.drafted_by == "reply" and binding.evidence == "mentioned":
+                named.add(prop)
+        return frozenset(named)
 
     def forget_bound(self, properties: AbstractSet[str]) -> None:
         """Drop what the engine derived from binding `properties`, once they are unbound:
