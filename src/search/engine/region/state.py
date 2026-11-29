@@ -1256,6 +1256,13 @@ class ResolveState:
     menu_choices: tuple[QualifierMatch, ...] = ()
     # Bind assigns this before any reader; `cast(None)` avoids an invalid sentinel or Optional checks.
     bind_result: _UniversalBindOutput = field(default=cast(_UniversalBindOutput, None))
+    # The elected reply's drafts as the binder answered, which vetting settles in their place
+    # on `bind_result` (`phase_election._elect`). Empty before election.
+    reply_drafts: tuple[SlotBindingDraft, ...] = ()
+    # The reply's drafts that bind a value on a property the shape it elects has no slot
+    # for, as drafted (`bind.split_stray_bindings`). Bind records a requirement for each
+    # (`stray_requirements`). Empty before bind and where the reply drafts none.
+    stray_drafts: tuple[SlotBindingDraft, ...] = ()
     # The binder's whole answer to the bind call (`binders.BindResult`): its reply before
     # `split_stray_bindings`, with what the engine reads beside it. `None` before bind.
     bind_decision: BindResult | None = None
@@ -1267,7 +1274,7 @@ class ResolveState:
     menu_availability: list[bool | None] = field(default_factory=list)
     # The capped-shape index of the shape in play: at election, the first shape the menu
     # states as the reading the model chose (`bind.rank_elected`,
-    # `phase_election._vet_election`), and the winner's once re-election installs a
+    # `phase_election._elect`), and the winner's once re-election installs a
     # stand-in (`phase_place_materialise._install_shape`). Every reader of which menu
     # reading is P reads it; `bind_result.chosen_shape_index` stays the model's answer.
     # -1 before election.
@@ -1374,7 +1381,7 @@ class ResolveState:
     # shape in play, when it has one, is taken from it. `None` until a shape needs one.
     default_presence: ConsultedPresence | None = None
     # The elected shape's assignment of the query's place sets, or its refusal, taken once
-    # by binding repair (`phase_election._bind_query_places`): with a whole total only where
+    # by binding repair (`phase_election._settle_query_places`): with a whole total only where
     # the bindings settled under its role keys hold the total's series, and those are the
     # bindings installed. Place binding (`phase_place_materialise._phase_place_bindings`)
     # reads it. `None` before repair.

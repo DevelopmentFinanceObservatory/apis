@@ -5389,6 +5389,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         if breach is None and refusal is None:
             bind_result, stray = split_stray_bindings(bind_result, state.capped_shapes)
             state.bind_result = bind_result
+            state.stray_drafts = stray
             if stray:
                 state.stray_requirements = await _stray_requirements(state, stray)
     finally:

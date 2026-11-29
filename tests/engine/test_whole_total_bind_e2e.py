@@ -18,6 +18,7 @@ donors' total in DAC2a, and from France in the CRS.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 from types import SimpleNamespace
 from typing import Any, cast
@@ -40,6 +41,7 @@ from search.engine.region import (
     phase_place_materialise,
     place_roles,
 )
+from search.engine.region import pipeline as pipeline_module
 from search.engine.region import trailing as trailing_module
 from search.engine.region.place_roles import query_role_axes
 from search.engine.region.place_set import PlaceNode, PlaceSet
@@ -49,6 +51,7 @@ from search.engine.region.whole_totals import covers_unpublished
 from search.engine.retrieval.bound_values import declared_datasets
 from search.engine.retrieval.whole_reading import YearsAsked, whole_reading
 from search.engine.role_text import DoorRole
+from search.engine.shape import ShapeDraft
 from search.models import (
     CandidatesPart,
     ChoiceOrigin,
@@ -1270,6 +1273,64 @@ def test_the_election_names_its_dataset_from_the_named_places_alone(
     assert read_under[0] == frozenset({"destination"})
 
 
+def _field_copies(state: ResolveState) -> dict[str, Any]:
+    """A deep copy of each field of `state` that compares by value, and the value itself
+    where it compares by identity alone, as a client does, or cannot be copied."""
+    copies: dict[str, Any] = {}
+    for item in dataclasses.fields(state):
+        value = getattr(state, item.name)
+        try:
+            by_value = type(value).__eq__ is not object.__eq__
+            copies[item.name] = copy.deepcopy(value) if by_value else value
+        except (TypeError, copy.Error):
+            copies[item.name] = value
+    return copies
+
+
+def test_settling_the_elected_shape_writes_nothing_to_the_state(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The election's binding pipeline reads the part's state and writes nothing to it
+    (`settle_shape`), on a part whose places bind the official donors' total once binding
+    repair settles them. Every field holds what it held before, save the held codes read
+    once per shape (`ResolveState.held_codes_of`), and installing the result answers as the
+    election does."""
+    _coverage(monkeypatch)
+    changed: list[set[str]] = []
+
+    async def settle(state: ResolveState) -> Any:
+        await phase_election.read_held_families(state.capped_shapes)
+        phase_election._elect(state)
+        before = _field_copies(state)
+        settled = phase_election.settle_shape(
+            state,
+            state.shape_draft,
+            state.bind_result.bindings,
+            phase_election._place_binder(state),
+        )
+        after = _field_copies(state)
+        changed.append({name for name in before if before[name] != after[name]})
+        assert settled.repair is not None
+        assert isinstance(settled.repair.place_roles, place_roles.PlaceAssignment)
+        assert settled.repair.place_roles.whole is not None
+        return phase_election._install(state, settled)
+
+    monkeypatch.setattr(
+        pipeline_module,
+        "_PHASES",
+        tuple(
+            settle if phase is phase_election._phase_settle else phase
+            for phase in pipeline_module._PHASES
+        ),
+    )
+
+    answer = _part(_resolve({"entities": [_TO_ETHIOPIA], "time": "2021", "variable": _VARIABLE}))
+
+    (fields,) = changed
+    assert fields <= {"shape_held_codes"}
+    assert _origin(answer.spec) == [_OFFICIAL]
+
+
 @pytest.mark.parametrize(
     ("official", "origin"),
     [
@@ -1737,20 +1798,22 @@ def test_binding_repair_judges_a_whole_total_on_the_bindings_without_their_sampl
     """The settled bindings carry the claim back to its slot, and the total is judged on
     them read without it, so the donor side binds the total its answer reads."""
     settled = SimpleNamespace(served=True, shape=None, bindings=[_SAMPLED_CLAIM])
-    monkeypatch.setattr(phase_election, "bind_place_roles", lambda *_args: _NAMED)
     monkeypatch.setattr(phase_election, "whole_total_candidates", lambda *_args: [_WHOLE])
     monkeypatch.setattr(phase_election, "_settle_role_bindings", lambda *_a, **_k: settled)
     monkeypatch.setattr(phase_election, "series_reach", _reaches_only_open)
-    monkeypatch.setattr(phase_election, "_install_settled", lambda *_a, **_k: None)
-    monkeypatch.setattr(phase_election, "_part_basis", lambda *_args: None)
     state = SimpleNamespace(shape_draft=None, query_place_roles=None, date_request=None)
     open_slot = SlotBindingDraft(axis="how", property_dcid="dac2aAidType", kind="unbound")
 
-    phase_election._bind_query_places(
-        cast(ResolveState, state), [open_slot], {"dac2aAidType": _SAMPLED_CLAIM}
+    place_roles, _settled = phase_election._settle_query_places(
+        cast(ResolveState, state),
+        cast(ShapeDraft, None),
+        _NAMED,
+        [open_slot],
+        {"dac2aAidType": _SAMPLED_CLAIM},
+        None,
     )
 
-    assert state.query_place_roles is _WHOLE
+    assert place_roles is _WHOLE
 
 
 def test_a_direction_settled_after_repair_judges_its_whole_total_without_sampled_claims(

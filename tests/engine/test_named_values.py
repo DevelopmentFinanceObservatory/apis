@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 
 from search.engine.bind import SlotBindingDraft
-from search.engine.region.phase_election import _settle_bindings
+from search.engine.region.phase_election import _install_reply, _settle_reply
 from search.engine.region.phase_rank_bind import _with_named_values
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.engine.test_qualifier_guard import _state
@@ -211,7 +211,7 @@ def test_settlement_binds_the_gas_a_reply_left_open():
     )
     state.capped_shapes = [_EMISSIONS]
 
-    _settle_bindings(state, _EMISSIONS)
+    _install_reply(state, _settle_reply(state, _EMISSIONS, state.bind_result.bindings))
 
     assert [(b.property_dcid, b.kind, b.value_dcids) for b in state.bind_result.bindings] == [
         ("emittedThing", "value", ["GreenhouseGas"]),
