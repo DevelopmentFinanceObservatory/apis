@@ -2,7 +2,8 @@
 and `ocv_` content version, as a format 2 ref's member names it.
 
 - `GET /api/datasets/derived/{ops_id}/{ocv}` answers `DerivedManifest` (`derived.read_derived_manifest`):
-  the frame's retention, its recipe, its roots with their renderings and the group totals
+  the frame's retention, its recipe, with the owner's `frozen` mark on a version 1 recipe
+  accepted as never computed again, its roots with their renderings and the group totals
   each root's read left out (`party_totals_left_out`, absent when none), the citation of their
   sources, the periods its rolling steps resolved to, and `left_out`, every series a step of
   the recipe dropped for a data gap.
@@ -144,6 +145,15 @@ class DerivedRecipe(BaseModel):
     execution_identity: str
     tree: dict[str, JsonValue] = Field(description="the recipe's op-spec tree")
     roots: list[JsonValue] = Field(description="how the recipe read each root dataset")
+    frozen: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=(
+            "on a schema version 1 recipe its owner accepted as never computed again, the "
+            "reason the migration left it at that version; the analysis route then refuses to "
+            "compute it again with recipe_frozen. Absent on every other recipe"
+        ),
+    )
 
 
 class DerivedManifestRoot(BaseModel):

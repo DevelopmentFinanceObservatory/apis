@@ -403,9 +403,13 @@ verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): the analysis ro
 compute it again with `recipe_frozen`, and the run's exit status leaves it out. Every later run
 still tries the row, and one that brings it to the canonical form, as once a `--basis` settles
 its pin, writes version 2 without the mark. An `--accept` naming a pair that holds no version 1
-row, such as a version 2 row (`pair_not_held`), a pair named twice (`pair_repeated`), or a row
-the run would write (`row_normalised`) stops the run before it writes, listed in
-`accepts_refused` on the same refused line, and the task exits 2.
+row, such as a version 2 row (`pair_not_held`), or a pair named twice (`pair_repeated`), stops
+the run before it writes, listed in `accepts_refused` on the same refused line, and the task
+exits 2. The accepts are judged once the run's write set is settled, so a row it planned to
+write but left, as `replay_key_held`, takes its mark, and one naming a row it wrote
+(`row_normalised`) rolls the whole transaction back, so the run writes nothing, with the same
+line and exit status. `--survey` beside an `--accept`, which it would not apply, refuses each
+as `survey_reads` on that line and exits 2.
 
 The run reads the rows and every version record the rewrites read, then opens its transaction
 and locks each row it would write. A row it finds at version 2 by then was written by another
@@ -431,8 +435,8 @@ class of what reading it raised in `error` and passes over; and `replay_key_held
 held by another live row it may not stand beside, or by a row still waiting when a pass changes
 nothing. Each such row gets one `datasets_recipe_normalise_skipped` line naming its pair,
 `reason`, every reason in `reasons`, what settles it in `settle`, its `verdict` as the run
-leaves it (`replay_verdict`: `settleable`, or `frozen` with the reason in `frozen` and an
-owner's mark in `accepted`), and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
+leaves it (`replay_verdict`: `settleable`, or `frozen` with the reason in `frozen`), the
+owner's mark it holds in `accepted`, whichever rule its verdict follows, and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
 `anchor_cause`, `pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the
 `unread_roots` whose version cannot tell, its `cause` and the `candidate_bases` a `--basis` may
 give it, `faults` and `error`, with `replay_key` where the rewrite computes one. A row a reason
@@ -450,10 +454,11 @@ one (`frozen_cards`) and every revision drawing one (`frozen_revisions`), read f
 Presentation database by frame pair (`presentation_store.store.count_drawing_cards`) before the
 Datasets transaction opens, and null, with the class of the failure in `presentation_error`,
 when that database cannot answer; `periods_moved` and `periods_moved_skipped`; over the rows it
-leaves, `left_settleable`, `left_frozen` and `accepted`, those it marked for an `--accept`; and
-`run_id`, the run's id, null on a dry run. It exits 1 when it leaves any `settleable` row, one
-an operator may still settle, and 0 when every row it leaves is frozen: a root the runner does
-not read, a root marked `rendering_shared`, a body the runner cannot walk, or the owner's mark.
+leaves, `left_settleable`, `left_frozen` and `accepted`, those holding the owner's mark as the
+run leaves them, written by it for an `--accept` or by an earlier run; and `run_id`, the run's
+id, null on a dry run. It exits 1 when it leaves any `settleable` row, one an operator may still
+settle, and 0 when every row it leaves is frozen: a root the runner does not read, a root marked
+`rendering_shared`, a body the runner cannot walk, or the owner's mark.
 In the savepoint of each rewrite the run writes the row's pre-image to
 `datasets.frame_recipe_preimage`: the run's `run_id` and `run_at`, the pair, the
 `schema_version` the old body states, the old body, hashes and `superseded_at` copied from the
@@ -586,7 +591,12 @@ from dataset_store.store import LiveDatasetStore
 from dataset_store.warning_formats import rewrite_old_formats
 from datasets_api.admission import MaterialisePermits
 from datasets_api.allowance import LiveAllowanceLedger
-from datasets_api.analysis import AnalysisTooLarge, FrameUnavailable
+from datasets_api.analysis import (
+    AnalysisTooLarge,
+    FrameUnavailable,
+    RecipeFrozen,
+    RecipeNotMigrated,
+)
 from datasets_api.analysis_roots import recorded_contributors, requests_kinds
 from datasets_api.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
@@ -662,7 +672,6 @@ from datasets_api.render import (
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
 from datasets_api.replay_verdict import (
     Frozen,
-    FrozenReason,
     Replayable,
     Settleable,
     replay_verdict,
@@ -2373,7 +2382,8 @@ def run_record_recipe_golden(
                 origin=origin,
                 max_bytes=max_bytes,
             )
-        except FrameUnavailable:
+        except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated):
+            # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
             outcome = CaseOutcome.NOT_HELD
         except (AnalysisTooLarge, OverCeilingError) as bounded:
             emit(
@@ -2491,7 +2501,7 @@ class BasisCause(StrEnum):
 
 
 class FlagRefusal(StrEnum):
-    """Why `normalise-recipes` refuses a `--basis` or `--shared` before it writes."""
+    """Why `normalise-recipes` refuses a `--basis`, `--shared` or `--accept` before it writes."""
 
     # The pair holds no recipe at schema version 1.
     PAIR_NOT_HELD = "pair_not_held"
@@ -2511,6 +2521,8 @@ class FlagRefusal(StrEnum):
     SHARED_UNNEEDED = "shared_unneeded"
     # The run brings the pair's row to the canonical form, so `--accept` leaves no row to mark.
     ROW_NORMALISED = "row_normalised"
+    # `--survey` reads and writes nothing, so an `--accept` beside it marks no row.
+    SURVEY_READS = "survey_reads"
 
 
 type _RootRoles = Callable[[str, str], tuple[str, ...] | None]
@@ -2983,8 +2995,9 @@ def run_normalise_recipes(
     leaves `Frozen`, whose roots the runner does not read or whose owner accepted it, is not
     counted. `accepts` names, by `spec_id@content_version`, each row the owner accepts as never
     replaying: the run writes `recipe_store.FROZEN_MARK` on it, holding its first skip reason,
-    when the run leaves it at version 1. An `--accept` naming a row the run would write, or a
-    pair holding no version 1 row, stops the run before it writes and raises `AcceptRefused`.
+    when the run leaves it at version 1, judged once its write set is settled. An `--accept`
+    naming a pair holding no version 1 row, or a pair twice, stops the run before it writes, and
+    one naming a row the run wrote rolls its transaction back whole; both raise `AcceptRefused`.
     `runner_since` is when the analysis route first wrote a recipe: a row recorded before it
     whose roots carry no `stat_var_count` is a data-mcp row from before the count. `bases`
     gives the deflation basis of a pin whose roots cannot give it, by its row's
@@ -3104,6 +3117,16 @@ def run_normalise_recipes(
                 raise _RolledBack(swept)
     except _RolledBack as rolled:
         swept = rolled.swept
+    except _AcceptsRefused as normalised:
+        # The transaction rolled back whole, so the run wrote nothing.
+        emit(
+            "datasets_recipes_normalise_refused",
+            severity="ERROR",
+            dry_run=dry_run,
+            recipes=len(unswept),
+            accepts_refused=normalised.refused,
+        )
+        raise AcceptRefused from None
     except _SweptElsewhere as elsewhere:
         # Another run wrote a row this one planned; this run's transaction rolled back whole.
         emit(
@@ -3442,45 +3465,63 @@ class AcceptRefused(Exception):
 
 
 def _accepts_refused(accepts: Sequence[str], plans: Sequence[_Plan]) -> list[dict[str, str]]:
-    """Each `--accept` the run refuses, with its `FlagRefusal`: one naming a pair more than
-    once, a pair that holds no recipe at schema version 1, and one whose row the run writes at
-    `RECIPE_FORM`, which leaves no row to mark."""
-    by_pair = {plan.pair: plan for plan in plans}
+    """Each `--accept` the run refuses before its transaction, with its `FlagRefusal`: one
+    naming a pair more than once, and a pair that holds no recipe at schema version 1. One whose
+    row the run writes is refused once the write set is settled (`_AcceptsRefused`), since a
+    row the run plans to write may still be left, as `replay_key_held`."""
+    held = {plan.pair for plan in plans}
     repeated = _repeated([(pair, None) for pair in accepts])
     refused: list[dict[str, str]] = []
     for pair in accepts:
-        plan = by_pair.get(pair)
         if pair in repeated:
             reason = FlagRefusal.PAIR_REPEATED
-        elif plan is None:
+        elif pair not in held:
             reason = FlagRefusal.PAIR_NOT_HELD
-        elif plan.upgraded is not None:
-            reason = FlagRefusal.ROW_NORMALISED
         else:
             continue
         refused.append({"pair": pair, "reason": reason.value})
     return refused
 
 
+class _AcceptsRefused(Exception):
+    """An `--accept` names a row the run's transaction wrote at `RECIPE_FORM`, which leaves no
+    row to mark (`FlagRefusal.ROW_NORMALISED`): the transaction rolls back whole, carrying each
+    such `--accept` as `_accepts_refused` lists one."""
+
+    def __init__(self, refused: list[dict[str, str]]) -> None:
+        super().__init__("row_normalised")
+        self.refused = refused
+
+
 @dataclass(frozen=True)
 class _Skip:
     """A row the run leaves at schema version 1, its reasons in `RecipeSkip` order, the holder
-    of the key it would take, and `accepted`, the mark the run wrote on it for an `--accept`
+    of the key it would take, and `written`, the mark the run wrote on it for an `--accept`
     (`recipe_store.FROZEN_MARK`), else `None`."""
 
     plan: _Plan
     reasons: tuple[RecipeSkip, ...]
     holder: str | None = None
-    accepted: str | None = None
+    written: str | None = None
+
+    @property
+    def body(self) -> Mapping[str, Any]:
+        """The row's recipe as the run leaves it, the mark it wrote included."""
+        body = self.plan.stored
+        return body if self.written is None else {**body, FROZEN_MARK: self.written}
+
+    @property
+    def accepted(self) -> str | None:
+        """The owner's mark the row holds as the run leaves it, written by this run or an
+        earlier one, else `None`. A mark that is no string leaves the body unreadable."""
+        mark = self.body.get(FROZEN_MARK)
+        return mark if isinstance(mark, str) else None
 
     @property
     def verdict(self) -> Settleable | Frozen:
         """The verdict of the row as the run leaves it (`replay_verdict.replay_verdict`), the
         mark it wrote included. A row left at version 1 is never `Replayable`."""
-        body = self.plan.stored
-        if self.accepted is not None:
-            body = {**body, FROZEN_MARK: self.accepted}
-        verdict = replay_verdict(body)
+        verdict = replay_verdict(self.body)
         assert not isinstance(verdict, Replayable)
         return verdict
 
@@ -3550,13 +3591,10 @@ def _upgrade_rows(
 
     Raises:
         _SweptElsewhere: A row it would write or mark is no longer at schema version 1.
+        _AcceptsRefused: `accepts` names a row it wrote.
     """
     order = {plan.pair: index for index, plan in enumerate(plans)}
-    skips = [
-        _accepted(tx, plan) if plan.pair in accepts else _Skip(plan, plan.reasons)
-        for plan in plans
-        if plan.upgraded is None
-    ]
+    skips = [_Skip(plan, plan.reasons) for plan in plans if plan.upgraded is None]
     pending = [plan for plan in plans if plan.upgraded is not None]
     live: dict[str, bool] = {}
     for plan in pending:
@@ -3607,18 +3645,29 @@ def _upgrade_rows(
         for plan, holder in _in_passes(pending, upgrade)
     )
     written.sort(key=lambda item: order[item[0].pair])
+    # The accepts are judged once the write set is settled, so a row the run planned to write
+    # but left, as `replay_key_held`, takes its mark.
+    if normalised := [
+        {"pair": plan.pair, "reason": FlagRefusal.ROW_NORMALISED.value}
+        for plan, _ in written
+        if plan.pair in accepts
+    ]:
+        raise _AcceptsRefused(normalised)
+    skips = [_accepted(tx, skip) if skip.plan.pair in accepts else skip for skip in skips]
     skips.sort(key=lambda skip: order[skip.plan.pair])
     return _Swept(written=written, skips=skips)
 
 
-def _accepted(tx: Transaction, plan: _Plan) -> _Skip:
-    """Write the owner's mark (`recipe_store.FROZEN_MARK`) on `plan`'s row, which the run
-    leaves at schema version 1, holding its first skip reason, and return its skip. The mark is
-    written on the row as locked, so the body keeps whatever else it holds.
+def _accepted(tx: Transaction, skip: _Skip) -> _Skip:
+    """Write the owner's mark (`recipe_store.FROZEN_MARK`) on `skip`'s row, which the run
+    leaves at schema version 1, holding its first skip reason, and return the skip with the
+    mark it wrote. The mark is written on the row as locked, so the body keeps whatever else it
+    holds.
 
     Raises:
         _SweptElsewhere: The row is no longer at schema version 1.
     """
+    plan = skip.plan
     row = tx.fetch_one(
         "SELECT recipe FROM datasets.frame_recipe "
         "WHERE subject_id = %s AND content_version = %s FOR UPDATE",
@@ -3626,7 +3675,7 @@ def _accepted(tx: Transaction, plan: _Plan) -> _Skip:
     )
     if row is None or _form_of(row["recipe"]) == RECIPE_FORM:
         raise _SweptElsewhere(plan.pair)
-    mark = plan.reasons[0].value
+    mark = skip.reasons[0].value
     tx.execute(
         "UPDATE datasets.frame_recipe SET recipe = %s "
         "WHERE subject_id = %s AND content_version = %s",
@@ -3636,7 +3685,7 @@ def _accepted(tx: Transaction, plan: _Plan) -> _Skip:
             plan.content_version,
         ),
     )
-    return _Skip(plan, plan.reasons, accepted=mark)
+    return replace(skip, written=mark)
 
 
 def _is_current_twin(held: Mapping[str, Any], upgraded: Mapping[str, Any]) -> bool:
@@ -3775,8 +3824,9 @@ def _emit_skip(skip: _Skip) -> None:
     verdict = skip.verdict
     if isinstance(verdict, Frozen):
         detail["frozen"] = verdict.reason.value
-        if verdict.reason is FrozenReason.ACCEPTED:
-            detail["accepted"] = verdict.accepted
+    # The mark the row holds, whichever rule its verdict follows, as the summary counts it.
+    if skip.accepted is not None:
+        detail["accepted"] = skip.accepted
     emit(
         "datasets_recipe_normalise_skipped",
         severity="WARNING",
@@ -3995,6 +4045,16 @@ def _normalise_recipes(
     shared: Sequence[tuple[str, bool]] = (),
     accept: Sequence[str] = (),
 ) -> int:
+    if survey and accept:
+        emit(
+            "datasets_recipes_normalise_refused",
+            severity="ERROR",
+            dry_run=dry_run,
+            accepts_refused=[
+                {"pair": pair, "reason": FlagRefusal.SURVEY_READS.value} for pair in accept
+            ],
+        )
+        return 2
     datasets = LiveDatasetStore(connections=shared_pool())
     try:
         if survey:

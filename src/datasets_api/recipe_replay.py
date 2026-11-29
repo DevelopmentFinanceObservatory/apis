@@ -28,8 +28,10 @@ reports the stored frame's `cv_` alone. Its `Replay.outcome` is one of:
 - `differs`: either differs, or the runner refuses or fails on a recipe whose roots and stored
   frame it read, an output past the rows the publish door stores (`analysis_output_rows`)
   included, since the stored output, published under that cap, holds fewer;
-- `roots_unreadable`: a root version or its frame is no longer held, or the recipe reads a
-  root with options the runner does not read;
+- `roots_unreadable`: a root version or its frame is no longer held, the recipe reads a root
+  with options the runner does not read, or its verdict refuses a run storing nothing
+  (`replay_verdict.recorded_roots`: a body the runner does not walk, or a root stating a scope
+  `normalise-recipes` has not cleared);
 - `over_ceiling`: the runner refuses past a bound before anything is compared, a tree past the
   node cap (`analysis_nodes`), roots past the root-row cap (`analysis_root_rows`), or a root
   stored as a frame1 document past the decode bound (`bytes`), its `detail` naming the ceiling
@@ -70,6 +72,8 @@ from datasets_api.analysis import (
     FrameUnavailable,
     Latest,
     LocatedRoot,
+    RecipeFrozen,
+    RecipeNotMigrated,
     ResolvedRoot,
     RootExpired,
     RootNotStored,
@@ -89,7 +93,7 @@ from datasets_api.render import (
     refuse_frame1_past_decode_bound,
     stored_frame_location,
 )
-from datasets_api.replay_verdict import Frozen, recorded_roots
+from datasets_api.replay_verdict import recorded_roots
 from datasets_api.store_errors import read_stored_frame
 from datasets_api.version_store import rendering_key_under
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT
@@ -140,7 +144,7 @@ class StoredRootSource:
             return None
         body = cast("Mapping[str, Any]", record.body)
         roots = recorded_roots(body)
-        if not isinstance(roots, Frozen):
+        if isinstance(roots, tuple):
             self._records.extend(zip(roots, body["roots"], strict=True))
         return body
 
@@ -416,7 +420,8 @@ def replay_recipe(
     request = AnalysisRequest(tree=DerivedRoot(spec_id=spec_id, content_version=content_version))
     try:
         computed = compute_analysis(request, source=source)
-    except FrameUnavailable as unreadable:
+    except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated) as unreadable:
+        # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
         return replay(outcome=ReplayOutcome.ROOTS_UNREADABLE, stored=stored, detail=str(unreadable))
     except (AnalysisTooLarge, OverCeilingError) as bounded:
         return replay(

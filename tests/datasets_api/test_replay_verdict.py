@@ -5,20 +5,29 @@ and the `normalise-recipes` sweep (`_verdict_cases.CASES`)."""
 from __future__ import annotations
 
 import copy
+import io
 import json
 import random
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from datasets_api.analysis import (
+    RECIPE_SETTLE_RETRY_AFTER_S,
     AnalysisRequest,
+    RecipeFrozen,
     RecipeNotMigrated,
+    RootRenderingUnreadable,
     compute_analysis,
     run_analysis,
 )
-from datasets_api.maintenance import run_normalise_recipes
+from datasets_api.maintenance import (
+    run_diff_recipes,
+    run_normalise_recipes,
+    run_record_recipe_golden,
+)
 from datasets_api.replay_verdict import (
     Frozen,
     FrozenReason,
@@ -65,9 +74,17 @@ def _with_root(**members: Any) -> dict[str, Any]:
             Frozen(FrozenReason.ACCEPTED, accepted="unreproducible"),
         ),
         ({**_BODY, "frozen": 5}, Frozen(FrozenReason.BODY_UNREADABLE)),
-        (_with_root(options=5), Frozen(FrozenReason.ROOT_NOT_READ)),
-        (_with_root(options="pivot"), Frozen(FrozenReason.ROOT_NOT_READ)),
-        (_with_root(options={**BASE_OPTIONS, "columns": "ab"}), Frozen(FrozenReason.ROOT_NOT_READ)),
+        (_with_root(options=5), Frozen(FrozenReason.ROOT_NOT_READ, root=0)),
+        (_with_root(options="pivot"), Frozen(FrozenReason.ROOT_NOT_READ, root=0)),
+        (
+            _with_root(options={**BASE_OPTIONS, "columns": "ab"}),
+            Frozen(FrozenReason.ROOT_NOT_READ, root=0),
+        ),
+        # The verdict names the first root it does not read.
+        (
+            {**_BODY, "roots": [_BODY["roots"][0], {**_BODY["roots"][0], "options": 5}]},
+            Frozen(FrozenReason.ROOT_NOT_READ, root=1),
+        ),
         (
             {**_BODY, "tree": {**_BODY["tree"], "inputs": {"frame_ref": {"root": 1}}}},
             Frozen(FrozenReason.BODY_UNREADABLE),
@@ -84,14 +101,15 @@ def _with_root(**members: Any) -> dict[str, Any]:
         # A root the runner does not read outranks a shared one, and a shared one the mark.
         (
             {**_with_root(options=5, rendering_shared=True), "frozen": "unreproducible"},
-            Frozen(FrozenReason.ROOT_NOT_READ),
+            Frozen(FrozenReason.ROOT_NOT_READ, root=0),
         ),
         (
             {**_with_root(rendering_shared=True), "frozen": "unreproducible"},
-            Frozen(FrozenReason.RENDERING_SHARED),
+            Frozen(FrozenReason.RENDERING_SHARED, root=0),
         ),
-        # A scope leaves the verdict to the form, which a version 2 row holds without it.
+        # A version 1 scope waits for the sweep to prove and clear it; the form holds none.
         ({**_with_root(scope={"window": {"kind": "all"}}), "schema_version": 1}, Settleable()),
+        (_with_root(scope={"window": {"kind": "all"}}), Frozen(FrozenReason.ROOT_NOT_READ, root=0)),
     ],
     ids=[
         "canonical",
@@ -101,6 +119,7 @@ def _with_root(**members: Any) -> dict[str, Any]:
         "options-a-number",
         "options-a-string",
         "columns-a-string",
+        "second-root-unread",
         "root-index-past-roots",
         "root-index-a-boolean",
         "roots-an-object",
@@ -108,6 +127,7 @@ def _with_root(**members: Any) -> dict[str, Any]:
         "unread-before-shared",
         "shared-before-accepted",
         "scoped-version-1",
+        "scoped-version-2",
     ],
 )
 def test_a_body_takes_the_verdict_of_the_first_rule_it_matches(body: object, verdict: Any) -> None:
@@ -125,14 +145,67 @@ def test_a_body_takes_the_verdict_of_the_first_rule_it_matches(body: object, ver
         ({**BASE_OPTIONS, "pivot": {"index": "time_period", "columns": "stat_var"}}, None),
         ({**BASE_OPTIONS, "groupby": {"axis": "x"}}, None),
         ({**BASE_OPTIONS, "format": "csv"}, None),
-        ({"columns": ["a"]}, None),
+        ({"format": "csv"}, None),
+        # A frame-layout member left out reads as the bare frame-layout Parquet's.
+        ({"columns": ["a"]}, RootRendering(columns=("a",))),
+        ({"layout": "frame"}, RootRendering(columns=())),
+        ({}, RootRendering(columns=())),
+        (None, RootRendering(columns=())),
     ],
-    ids=["frame-layout", "summed", "pivot", "groupby-unparsed", "csv", "no-frame-layout"],
+    ids=[
+        "frame-layout",
+        "summed",
+        "pivot",
+        "groupby-unparsed",
+        "csv",
+        "csv-alone",
+        "no-frame-layout",
+        "some-frame-layout",
+        "empty",
+        "null",
+    ],
 )
 def test_a_root_record_states_a_rendering_only_in_options_the_runner_reads(
-    options: dict[str, Any], rendering: RootRendering | None
+    options: dict[str, Any] | None, rendering: RootRendering | None
 ) -> None:
     assert record_rendering({"dataset": _PAIR, "options": options}) == rendering
+
+
+def test_a_root_record_with_no_options_reads_the_bare_frame_layout() -> None:
+    assert record_rendering({"dataset": _PAIR}) == RootRendering(columns=())
+
+
+@pytest.mark.parametrize(
+    ("body", "roots"),
+    [
+        (
+            {**_BODY, "schema_version": 1},
+            (DatasetRoot(**_PAIR, rendering=RootRendering(columns=())),),
+        ),
+        (
+            {**_with_root(rendering_shared=True), "frozen": "unreproducible"},
+            (DatasetRoot(**_PAIR, rendering=RootRendering(columns=())),),
+        ),
+        ({**_with_root(scope={"window": {"kind": "all"}}), "schema_version": 1}, Settleable()),
+        (
+            {
+                **_with_root(scope={"window": {"kind": "all"}}),
+                "schema_version": 1,
+                "frozen": "scope_unverified",
+            },
+            Frozen(FrozenReason.ACCEPTED, accepted="scope_unverified"),
+        ),
+        (_with_root(options="pivot"), Frozen(FrozenReason.ROOT_NOT_READ, root=0)),
+    ],
+    ids=["version-1", "shared-accepted", "scoped", "scoped-accepted", "unread"],
+)
+def test_a_run_storing_nothing_reads_every_root_it_reads_and_none_scoped(
+    body: object, roots: object
+) -> None:
+    """`recorded_roots` reads the roots of any recipe whose roots rules 1 and 2 read, and
+    answers a body holding a scoped root with its verdict, so no run reads a scope the sweep
+    has not cleared."""
+    assert recorded_roots(body) == roots
 
 
 def _json(rng: random.Random, depth: int) -> object:
@@ -183,7 +256,7 @@ def test_the_verdict_is_total_over_any_json_value() -> None:
         verdict = replay_verdict(body)
         assert isinstance(verdict, Replayable | Settleable | Frozen), body
         roots = recorded_roots(body)
-        assert isinstance(roots, tuple | Frozen), body
+        assert isinstance(roots, tuple | Settleable | Frozen), body
         if isinstance(verdict, Replayable):
             assert verdict.roots == roots
 
@@ -222,8 +295,51 @@ def test_a_bare_replay_answers_by_its_recipes_verdict(
         case.code,
     ), replayed.text
     assert problem["retryable"] is (case.code == "recipe_not_migrated")
-    if case.code == "recipe_frozen":
-        assert (problem["retry_mode"], problem["fix"]) == ("do_not_retry", {})
+    advice = (problem["retry_mode"], problem["fix"])
+    if case.code == "recipe_not_migrated":
+        assert advice == ("retry_after_delay", {})
+        assert replayed.headers["retry-after"] == str(RECIPE_SETTLE_RETRY_AFTER_S)
+    else:
+        # A refusal no version clears names no `latest` fix.
+        assert advice == ("do_not_retry", {})
+    if case.code == "rendering_not_recorded":
+        # The refusal names the root the recipe cannot read, never the derived pair.
+        with pytest.raises(RootRenderingUnreadable) as raised:
+            run_analysis(
+                AnalysisRequest.model_validate({"tree": pair, "latest": False}),
+                source=roots,
+                stores=stores.analysis(),
+            )
+        assert (raised.value.spec_id, raised.value.content_version) == (AID, AID_V1)
+
+
+_REFUSED_UNSTORED = {
+    "recipe_not_migrated": RecipeNotMigrated,
+    "recipe_frozen": RecipeFrozen,
+    "rendering_not_recorded": RootRenderingUnreadable,
+}
+
+
+@pytest.mark.parametrize("case", CASES, ids=IDS)
+def test_a_computation_storing_nothing_reads_a_recipe_its_verdict_lets_it(
+    case: VerdictCase,
+) -> None:
+    """A computation that stores nothing, as `diff-recipes` and `verify` run, reads the roots of
+    any recipe whose roots the runner reads, and refuses one holding a scoped root by its
+    verdict, as a run that stores its answer does."""
+    stores = Stores()
+    roots = source(stores)
+    frame, body = routed(stores, roots)
+    hold(stores, frame, case.change(body))
+    pair = {"spec_id": frame.spec_id, "content_version": frame.content_version}
+    request = AnalysisRequest.model_validate({"tree": pair, "latest": False})
+
+    if case.computed is None:
+        assert compute_analysis(request, source=roots).output_digest
+        return
+    with pytest.raises(_REFUSED_UNSTORED[case.computed]) as raised:
+        compute_analysis(request, source=roots)
+    assert raised.value.code == case.computed
 
 
 @pytest.mark.parametrize("case", CASES, ids=IDS)
@@ -255,6 +371,45 @@ def test_the_sweep_lists_a_row_it_leaves_with_its_verdict_and_exits_by_it(
     kind, reason = case.kind
     assert (skip["verdict"], skip.get("frozen")) == (kind, reason)
     assert exit_status == int(kind == "settleable")
+
+
+@pytest.mark.parametrize(
+    "case", [case for case in CASES if case.computed is not None], ids=lambda case: case.id
+)
+def test_the_maintenance_replays_list_a_recipe_its_verdict_refuses_and_carry_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: VerdictCase
+) -> None:
+    """`diff-recipes` reports a recipe a computation storing nothing refuses by its verdict as
+    `roots_unreadable`, and `record-recipe-golden` skips it as `not_held`; neither stops."""
+    stores = Stores()
+    frame, body = routed(stores, source(stores))
+    hold(stores, frame, case.change(body))
+
+    report = io.StringIO()
+    differs = run_diff_recipes(
+        store=stores.store,
+        artifact_store=stores.artifact_store,
+        report=report,
+        now=lambda: stores.now,
+    )
+    run_record_recipe_golden(
+        store=stores.store,
+        artifact_store=stores.artifact_store,
+        out=tmp_path,
+        limit=50,
+        max_bytes=2_000_000,
+        origin="test",
+        now=lambda: stores.now,
+    )
+
+    (line,) = [json.loads(line) for line in report.getvalue().splitlines()]
+    assert (differs, line["outcome"]) == (0, "roots_unreadable")
+    (recorded,) = [
+        json.loads(line)
+        for line in capsys.readouterr().out.splitlines()
+        if "datasets_recipe_golden_recorded" in line
+    ]
+    assert (recorded["written"], recorded["skipped_by"]["not_held"]) == (0, 1)
 
 
 def _over(frame: FrameRef) -> dict[str, Any]:

@@ -718,8 +718,9 @@ def test_a_derived_root_without_a_stored_recipe_refuses() -> None:
     missing = {"spec_id": "ops_" + "c" * 32, "content_version": "ocv_" + "d" * 32}
 
     with pytest.raises(RootRecipeMissing) as raised:
-        _run(stores, step("rank", missing, rank_by=["destination"]))
-    assert raised.value.fix["latest"] is True
+        _run(stores, step("rank", missing, rank_by=["destination"]), latest=True)
+    # No version of its roots gives the frame a recipe, so `latest` is no fix.
+    assert (raised.value.fix, raised.value.retry_mode.value) == ({}, "do_not_retry")
 
 
 def test_rolling_window_bounds_take_the_latest_period_and_their_populations() -> None:

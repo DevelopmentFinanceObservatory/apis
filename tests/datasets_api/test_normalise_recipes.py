@@ -493,7 +493,7 @@ def _pinned(
         "roots": [
             {
                 "dataset": {"spec_id": spec_id, "content_version": _CV},
-                "options": options or {**_FRAME_LAYOUT, "columns": ["observationAbout_type"]},
+                "options": options or {"columns": ["observationAbout_type"]},
             }
             for spec_id in roots
         ],
@@ -1381,23 +1381,39 @@ def test_twins_that_normalise_to_one_replay_key_keep_the_first_and_retire_the_se
     )
 
 
-@pytest.mark.parametrize(
-    "options",
-    [
-        # No frame-layout members.
-        {"columns": ["b", "a", "a"], "groupby": {"by": ["time_period", "origin"], "op": "sum"}},
-        # A member outside the route's request.
-        {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["b", "a", "a"]},
-    ],
-    ids=["no-frame-layout", "outside-member"],
-)
-def test_options_the_routes_request_cannot_say_leave_the_row_frozen_at_version_1(
-    capsys: pytest.CaptureFixture[str], options: dict[str, Any]
+def test_options_naming_no_frame_layout_file_are_sorted_and_kept(
+    capsys: pytest.CaptureFixture[str],
 ):
-    """A root whose options the route's request cannot say, naming no frame-layout file or a
-    member outside the route's request, states a rendering the runner does not read
-    (`root_options.record_rendering`), so the rewrite reaches no canonical form and the row
-    stays as stored, frozen (`root_not_read`), which leaves the exit status alone."""
+    """A root naming no `kind` whose options state no frame-layout member, which the runner
+    reads as the bare frame-layout Parquet (`root_options.record_rendering`), has its columns
+    sorted and listed once and `groupby.by` sorted, every other member as stored."""
+    options = {
+        "columns": ["b", "a", "a"],
+        "groupby": {"by": ["time_period", "origin"], "op": "sum"},
+    }
+    stores = Stores()
+    root = {**_legacy_root(_PLACE, []), "options": options}
+    old = _kind_recipe(stores, [root])
+    expected = {
+        **options,
+        "columns": ["a", "b"],
+        "groupby": {"by": ["origin", "time_period"], "op": "sum"},
+    }
+
+    assert _run(stores) == 0
+    assert _kind_summary(capsys)["normalised"] == 1
+    (row,) = _stored(stores)
+    assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": expected}]})
+
+
+def test_options_outside_the_routes_request_leave_the_row_frozen_at_version_1(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A root whose options name a member outside the route's request states a rendering the
+    runner does not read (`root_options.record_rendering`), so the rewrite reaches no canonical
+    form and the row stays as stored, frozen (`root_not_read`), which leaves the exit status
+    alone."""
+    options = {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["b", "a", "a"]}
     stores = Stores()
     root = {**_legacy_root(_PLACE, []), "options": options}
     old = _kind_recipe(stores, [root])
@@ -3052,7 +3068,7 @@ def test_an_anchor_root_the_rule_does_not_read_is_never_resolved():
         "schema_version": 1,
         "frame": population,
         "dataset": population,
-        "options": dict(_FRAME_LAYOUT),
+        "options": {},
         "scope": {},
     }
     recipe["roots"] = [*recipe["roots"], shadowed]
@@ -3715,6 +3731,73 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
     monkeypatch.setattr("presentation_store.provider.close_shared_pool", lambda: None)
     argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}"]
     assert main([*argv, f"--accept={named[0]}"]) == 2
+
+
+def test_an_accept_is_judged_once_the_write_set_is_settled(capsys: pytest.CaptureFixture[str]):
+    """A row the run plans to write but leaves, its new replay key held by a version 2 row
+    that does not reproduce its hashes, takes the owner's mark, and the run exits 0."""
+    stores = Stores()
+    analysed = _analysed(stores)
+    old = {**_unsorted(analysed["recipe"]), "schema_version": 1}
+    _store_recipe(stores, "ops_earlier", "ocv_earlier", old)
+    holder = {**analysed["recipe"], "execution_identity": "engine-other"}
+    _store_recipe(stores, analysed["subject_id"], analysed["content_version"], holder)
+
+    assert _run(stores, accepts=["ops_earlier@ocv_earlier"]) == 0
+
+    lines = _lines(capsys)
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert {key: skip[key] for key in ("reason", "verdict", "frozen", "accepted")} == {
+        "reason": "replay_key_held",
+        "verdict": "frozen",
+        "frozen": "accepted",
+        "accepted": "replay_key_held",
+    }
+    assert (summary["accepted"], summary["left_settleable"]) == (1, 0)
+    rows = {row["subject_id"]: row["recipe"] for row in _stored(stores)}
+    assert rows["ops_earlier"] == {**old, "frozen": "replay_key_held"}
+
+
+def test_a_skip_line_names_the_mark_the_summary_counts(capsys: pytest.CaptureFixture[str]):
+    """An accepted row whose verdict an earlier rule decides, here a root the runner does not
+    read, still names the mark it holds on its line, as the summary counts it, in the run that
+    writes the mark and in a later one."""
+    options = {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["a"]}
+    stores = Stores()
+    _kind_recipe(stores, [{**_legacy_root(_PLACE, []), "options": options}])
+    (row,) = _stored(stores)
+    pair = f"{row['subject_id']}@{row['content_version']}"
+
+    for accepts in ([pair], []):
+        assert _run(stores, accepts=accepts) == 0
+        lines = _lines(capsys)
+        (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+        (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+        assert (skip["frozen"], skip["accepted"], summary["accepted"]) == (
+            "root_not_read",
+            "form_unreached",
+            1,
+        )
+
+
+def test_a_survey_refuses_an_accept_it_would_not_apply_and_exits_2(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    """`--survey` writes nothing, so an `--accept` beside it is refused before any store is
+    read, and the task exits 2."""
+
+    def unreached() -> None:
+        pytest.fail("a refused survey opens no pool")
+
+    monkeypatch.setattr("datasets_api.maintenance.shared_pool", unreached)
+    argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}", "--survey"]
+
+    assert main([*argv, f"--accept={_ACCEPTED}"]) == 2
+
+    (refused,) = _lines(capsys)
+    assert refused["event"] == "datasets_recipes_normalise_refused"
+    assert refused["accepts_refused"] == [{"pair": _ACCEPTED, "reason": "survey_reads"}]
 
 
 def _scoped_identity() -> tuple[dict[str, Any], dict[str, Any]]:

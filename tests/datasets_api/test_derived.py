@@ -185,15 +185,23 @@ def test_the_manifest_lists_what_every_step_of_the_chain_left_out(
     assert body["left_out_complete"] is True
 
 
-@pytest.mark.parametrize("stored", [2, 1], ids=["route-written", "unswept"])
+@pytest.mark.parametrize(
+    ("stored", "frozen"),
+    [(2, None), (1, None), (1, "basis_undetermined")],
+    ids=["route-written", "unswept", "accepted"],
+)
 def test_the_manifest_states_the_stored_recipes_schema_version(
-    monkeypatch: pytest.MonkeyPatch, stored: int
+    monkeypatch: pytest.MonkeyPatch, stored: int, frozen: str | None
 ) -> None:
     """The route writes version 2; a row stated at version 1, as one written before the
-    canonical form, is served at 1, as the recipe door serves it."""
+    canonical form, is served at 1, as the recipe door serves it. A version 1 row the owner
+    accepted as frozen serves its mark (`recipe_store.FROZEN_MARK`), so a reader of the
+    manifest's recipe tells it from a row the sweep may still settle; any other row serves
+    none."""
     stores = Stores()
     member = _stored(stores)
     pair = (member["spec"]["spec_id"], member["content_version"])
+    marked = {} if frozen is None else {"frozen": frozen}
     if stored == 1:
         with stores.store.transaction() as tx:
             row = tx.fetch_one(
@@ -206,14 +214,18 @@ def test_the_manifest_states_the_stored_recipes_schema_version(
             tx.execute(
                 "UPDATE datasets.frame_recipe SET recipe = %s "
                 "WHERE subject_id = %s AND content_version = %s",
-                ({**row["recipe"], "schema_version": 1}, *pair),  # ty: ignore[invalid-argument-type]
+                ({**row["recipe"], "schema_version": 1, **marked}, *pair),  # ty: ignore[invalid-argument-type]
             )
 
     with _client(stores, monkeypatch) as client:
         manifest = client.get(_path(member))
 
     assert manifest.status_code == 200, manifest.text
-    assert manifest.json()["recipe"]["schema_version"] == stored
+    recipe = manifest.json()["recipe"]
+    assert (recipe["schema_version"], recipe.get("frozen", "absent")) == (
+        stored,
+        frozen or "absent",
+    )
 
 
 def test_a_derived_root_alone_recomputes_its_recipe_under_its_own_ids(
