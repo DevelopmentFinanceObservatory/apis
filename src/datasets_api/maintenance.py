@@ -427,13 +427,33 @@ true, which data-mcp's replay refuses (`frozen_recipes`), the cards whose latest
 one (`frozen_cards`) and every revision drawing one (`frozen_revisions`), read from the
 Presentation database by frame pair (`presentation_store.store.count_drawing_cards`) before the
 Datasets transaction opens, and null, with the class of the failure in `presentation_error`,
-when that database cannot answer; and `periods_moved` and `periods_moved_skipped`. It exits 1 when it left any row at version 1.
-`--dry-run` runs the same transaction and rolls it back, so its lines are the real run's, and a
-second real run reads only the rows the first left. `diff-recipes` reports a recipe whose `kind`
+when that database cannot answer; `periods_moved` and `periods_moved_skipped`; and `run_id`, the
+run's id, null on a dry run. It exits 1 when it left any row at version 1. In the savepoint of
+each rewrite the run writes the row's pre-image to `datasets.frame_recipe_preimage`: the run's
+`run_id` and `run_at`, the pair, the `schema_version` the old body states, the old body, hashes
+and `superseded_at` copied from the row, and the columns the rewrite writes, under `swept_`. A
+rewrite that rolls back leaves no pre-image, nor does a transaction that fails.
+`--dry-run` runs the same transaction and rolls it back, so its lines are the real run's, its
+pre-images go with it, and a second real run reads only the rows the first left. `diff-recipes` reports a recipe whose `kind`
 it rewrote as `roots_unreadable`, since its stored frame was computed from a rendering the door
 has retired. Once a pin carries `deflation_basis`, an image from before the basis refuses the
 recipe, since its frame grammar knows no such member. It reads the runtime database settings of
 both stores.
+
+`restore-recipes --run RUN_ID [--pair SPEC_ID@CONTENT_VERSION] [--force]` runs by hand to undo
+a `normalise-recipes` run, every row it rewrote or the one row `--pair` names, in one Datasets
+transaction. It locks each row and puts back the `recipe`, `normal_form_hash`, `replay_key` and
+`superseded_at` the run found, copied in the database from the pre-image, so the row and its
+hashes are byte for byte the ones the run read. It restores a row whose live columns are the ones
+the run wrote, leaves one already holding the ones it found (`already_restored`), so a second
+restore changes nothing, and refuses any other row as `changed_since_run` unless `--force` is
+given, which restores it too (`forced`). A row whose old replay key another live row holds is
+refused as `replay_key_held` naming that row, and the rest are restored. It writes one
+`datasets_recipe_restore_refused` line per refused row and one `datasets_recipes_restored` line
+counting `preimages`, `restored`, `forced`, `already_restored` and `refused`, and exits 1 when it
+refuses any row. A run id and pair holding no pre-image get one
+`datasets_recipes_restore_refused` line (`preimage_not_held`) and exit 1. It reads the runtime
+database settings `sweep` reads.
 
 `take-down-share SHARE_ID` runs by hand to take a share down for its owner, as for the ids the
 website's `share_cleanup` table holds. It takes the share down as the owner's delete with its
@@ -485,6 +505,7 @@ from functools import cache, partial
 from itertools import permutations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO, cast, get_args
+from uuid import uuid4
 
 import pg8000.exceptions
 import pyarrow as pa
@@ -2888,7 +2909,10 @@ def run_normalise_recipes(
     null when the Presentation database cannot answer. `periods_moved` counts the rows the run
     would write whose hoist changes the roots their latest period is taken over, which stop the
     run, dry or real, before it writes unless `allow_moved_periods`, and
-    `periods_moved_skipped` those it leaves. `current` counts the rows already at version 2, which the run does not read."""
+    `periods_moved_skipped` those it leaves. `current` counts the rows already at version 2, which the run does not read.
+
+    Each rewrite writes its row's pre-image under the run's `run_id`, which the summary names
+    and `run_restore_recipes` reads, and a dry run names none."""
     with datasets.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe, "
@@ -2952,9 +2976,10 @@ def run_normalise_recipes(
         )
         return 1
     drawn, presentation_error = _drawing_cards(presentation, plans)
+    run = _Run(run_id=uuid4().hex, run_at=now())
     try:
         with datasets.transaction() as tx:
-            swept = _upgrade_rows(tx, plans, now=now)
+            swept = _upgrade_rows(tx, plans, run=run, now=now)
             if dry_run:
                 raise _RolledBack(swept)
     except _RolledBack as rolled:
@@ -3016,6 +3041,8 @@ def run_normalise_recipes(
         "datasets_recipes_normalised",
         severity="WARNING" if swept.skips else "INFO",
         dry_run=dry_run,
+        # The id `restore-recipes --run` takes; a dry run keeps no pre-image to restore.
+        run_id=None if dry_run else run.run_id,
         recipes=len(unswept),
         current=len(rows) - len(unswept),
         **outcomes,
@@ -3305,6 +3332,15 @@ class _RolledBack(Exception):
         self.swept = swept
 
 
+@dataclass(frozen=True)
+class _Run:
+    """The id and start of one run of `normalise-recipes`, which each pre-image it writes
+    carries."""
+
+    run_id: str
+    run_at: datetime
+
+
 class _SweptElsewhere(Exception):
     """A row the run planned holds schema version 2, or no longer exists, when the run locks
     it: another run wrote it."""
@@ -3314,9 +3350,10 @@ class _SweptElsewhere(Exception):
         self.pair = pair
 
 
-def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, now: Clock) -> _Swept:
+def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Clock) -> _Swept:
     """Write each planned row that holds no skip reason in `tx`, as `run_normalise_recipes`
-    describes, and return what it wrote and left.
+    describes, with its pre-image under `run` (`_write_upgrade`), and return what it wrote and
+    left.
 
     Raises:
         _SweptElsewhere: A row it would write is no longer at schema version 1.
@@ -3357,7 +3394,7 @@ def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, now: Clock) -> _Sw
             )
             holder = None if held is None else f"{held['subject_id']}@{held['content_version']}"
             if held is None or _is_current_twin(held, upgraded):
-                taker = _write_upgrade(tx, plan, superseding=held is not None, now=now)
+                taker = _write_upgrade(tx, plan, superseding=held is not None, run=run, now=now)
                 if taker is None:
                     written.append((plan, held is not None))
                 else:
@@ -3410,19 +3447,47 @@ class _KeyTaken:
 
 
 def _write_upgrade(
-    tx: Transaction, plan: _Plan, *, superseding: bool, now: Clock
+    tx: Transaction, plan: _Plan, *, superseding: bool, run: _Run, now: Clock
 ) -> _KeyTaken | None:
-    """Write `plan`'s upgraded body and hashes on its row, retiring it when `superseding`, and
-    return `None`; or, when a live row has taken its new replay key since the run looked,
-    leave `plan`'s row as it was and name that row (`_KeyTaken`).
+    """Write `plan`'s upgraded body and hashes on its row, retiring it when `superseding`, with
+    the row's pre-image under `run`, and return `None`; or, when a live row has taken its new
+    replay key since the run looked, leave `plan`'s row as it was and name that row
+    (`_KeyTaken`).
 
-    The route keeps writing while the run does, and a row it inserts after the run's holder
-    check, or commits while the update waits on it, trips the key's unique index. The update
-    runs under a savepoint, so that refusal rolls back this row alone and the run carries on.
+    The pre-image (`datasets.frame_recipe_preimage`) copies the row's old body, hashes and
+    `superseded_at` in the database, so `restore-recipes` puts back what the row held, and
+    records what the rewrite writes, so a restore can tell a row changed since. The route keeps
+    writing while the run does, and a row it inserts after the run's holder check, or commits
+    while the update waits on it, trips the key's unique index. Both statements run under a
+    savepoint, so that refusal rolls back this row and its pre-image alone and the run carries
+    on.
     """
     upgraded = cast(dict[str, Any], plan.upgraded)
+    retired_at = now() if superseding else None
+    pair = (plan.spec_id, plan.content_version)
+    stated = _form_of(plan.stored)
     tx.execute("SAVEPOINT recipe_upgrade", ())
     try:
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe_preimage "
+            "(run_id, run_at, subject_id, content_version, schema_version, recipe, "
+            "normal_form_hash, replay_key, superseded_at, swept_recipe, swept_normal_form_hash, "
+            "swept_replay_key, swept_superseded_at) "
+            "SELECT %s, %s, subject_id, content_version, CAST(%s AS integer), recipe, "
+            "normal_form_hash, replay_key, superseded_at, %s, %s, %s, "
+            "COALESCE(superseded_at, %s) "
+            "FROM datasets.frame_recipe WHERE subject_id = %s AND content_version = %s",
+            (
+                run.run_id,
+                run.run_at,
+                stated if type(stated) is int else None,
+                upgraded,
+                upgraded["normal_form_hash"],
+                upgraded["replay_key"],
+                retired_at,
+                *pair,
+            ),
+        )
         tx.execute(
             "UPDATE datasets.frame_recipe "
             "SET normal_form_hash = %s, replay_key = %s, recipe = %s, "
@@ -3432,9 +3497,8 @@ def _write_upgrade(
                 upgraded["normal_form_hash"],
                 upgraded["replay_key"],
                 upgraded,
-                now() if superseding else None,
-                plan.spec_id,
-                plan.content_version,
+                retired_at,
+                *pair,
             ),
         )
     except Exception as exc:
@@ -3538,6 +3602,149 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
     return 0
 
 
+class RestoreRefusal(StrEnum):
+    """Why `restore-recipes` leaves a swept row as it is."""
+
+    # The row's live columns are neither what the run wrote nor what it found, and no `--force`
+    # was given.
+    CHANGED = "changed_since_run"
+    # Another live row holds the replay key the row held before the run.
+    KEY_HELD = "replay_key_held"
+
+
+_RECIPE_COLUMNS = ("recipe", "normal_form_hash", "replay_key", "superseded_at")
+"""The `datasets.frame_recipe` columns `normalise-recipes` rewrites and a restore puts back."""
+
+
+def run_restore_recipes(
+    *,
+    datasets: DatasetStore,
+    run_id: str,
+    pair: tuple[str, str] | None = None,
+    force: bool = False,
+) -> int:
+    """Put back each row run `run_id` of `normalise-recipes` rewrote, or the one row of `pair`,
+    from its pre-image (`datasets.frame_recipe_preimage`), in one Datasets transaction, and
+    return how many rows it refuses.
+
+    It locks each row and compares its live `recipe`, hashes and `superseded_at` with the
+    pre-image. A row holding what the run wrote takes back what the run found, copied in the
+    database from the pre-image, so the row and its hashes are the ones the run read. A row
+    already holding what the run found is left (`already_restored`), so a second restore
+    changes nothing. Any other row changed since the run and is refused as `changed_since_run`
+    unless `force`, which restores it too (`forced`). A row whose old replay key another live
+    row holds is refused as `replay_key_held`, naming that row, under a savepoint, so the rest
+    are restored; a later restore takes it once the holder has moved off the key.
+
+    It writes one `datasets_recipe_restore_refused` line per refused row and one
+    `datasets_recipes_restored` line with `preimages`, `restored`, `forced`, `already_restored`
+    and `refused`. With no pre-image for `run_id` and `pair` it writes one
+    `datasets_recipes_restore_refused` line and returns 1."""
+    selected = "" if pair is None else " AND subject_id = %s AND content_version = %s"
+    refused: list[tuple[tuple[str, str], RestoreRefusal, str | None]] = []
+    restored = forced = already = 0
+    with datasets.transaction() as tx:
+        images = tx.fetch_all(
+            "SELECT subject_id, content_version, recipe, normal_form_hash, replay_key, "
+            "superseded_at, swept_recipe, swept_normal_form_hash, swept_replay_key, "
+            "swept_superseded_at FROM datasets.frame_recipe_preimage WHERE run_id = %s"
+            f"{selected} ORDER BY subject_id, content_version",
+            (run_id, *(pair or ())),
+        )
+        for image in images:
+            held = (cast(str, image["subject_id"]), cast(str, image["content_version"]))
+            live = tx.fetch_one(
+                "SELECT recipe, normal_form_hash, replay_key, superseded_at "
+                "FROM datasets.frame_recipe WHERE subject_id = %s AND content_version = %s "
+                "FOR UPDATE",
+                held,
+            )
+            # The pre-image's foreign key holds the row, and recipe rows are never deleted.
+            assert live is not None
+            now_held = [live[column] for column in _RECIPE_COLUMNS]
+            if now_held == [image[column] for column in _RECIPE_COLUMNS]:
+                already += 1
+                continue
+            changed = now_held != [image[f"swept_{column}"] for column in _RECIPE_COLUMNS]
+            if changed and not force:
+                refused.append((held, RestoreRefusal.CHANGED, None))
+                continue
+            taken = _restore_row(tx, run_id=run_id, pair=held, replay_key=image["replay_key"])
+            if taken is not None:
+                refused.append((held, RestoreRefusal.KEY_HELD, taken.holder))
+                continue
+            restored += 1
+            forced += changed
+    target = None if pair is None else "@".join(pair)
+    if not images:
+        emit(
+            "datasets_recipes_restore_refused",
+            severity="ERROR",
+            run_id=run_id,
+            pair=target,
+            reason="preimage_not_held",
+        )
+        return 1
+    for (spec_id, content_version), reason, holder in refused:
+        emit(
+            "datasets_recipe_restore_refused",
+            severity="WARNING",
+            run_id=run_id,
+            spec_id=spec_id,
+            content_version=content_version,
+            reason=reason.value,
+            **({} if holder is None else {"holder": holder}),
+        )
+    emit(
+        "datasets_recipes_restored",
+        severity="WARNING" if refused else "INFO",
+        run_id=run_id,
+        pair=target,
+        force=force,
+        preimages=len(images),
+        restored=restored,
+        forced=forced,
+        already_restored=already,
+        refused=len(refused),
+    )
+    return len(refused)
+
+
+def _restore_row(
+    tx: Transaction, *, run_id: str, pair: tuple[str, str], replay_key: object
+) -> _KeyTaken | None:
+    """Put the pre-image `run_id` holds for `pair` back on its row and return `None`; or, when
+    another live row holds the row's old `replay_key`, leave the row as it is and name that row
+    (`_KeyTaken`). The columns are copied from the pre-image in the database, so the restored
+    body is the stored one, byte for byte."""
+    tx.execute("SAVEPOINT recipe_restore", ())
+    try:
+        tx.execute(
+            "UPDATE datasets.frame_recipe "
+            "SET (recipe, normal_form_hash, replay_key, superseded_at) = "
+            "(SELECT recipe, normal_form_hash, replay_key, superseded_at "
+            "FROM datasets.frame_recipe_preimage "
+            "WHERE run_id = %s AND subject_id = %s AND content_version = %s) "
+            "WHERE subject_id = %s AND content_version = %s",
+            (run_id, *pair, *pair),
+        )
+    except Exception as exc:
+        if extract_sqlstate(exc) != _UNIQUE_VIOLATION:
+            raise
+        tx.execute("ROLLBACK TO SAVEPOINT recipe_restore", ())
+        holder = tx.fetch_one(
+            "SELECT subject_id, content_version FROM datasets.frame_recipe "
+            "WHERE replay_key = %s AND superseded_at IS NULL "
+            "AND NOT (subject_id = %s AND content_version = %s)",
+            (replay_key, *pair),
+        )
+        return _KeyTaken(
+            None if holder is None else f"{holder['subject_id']}@{holder['content_version']}"
+        )
+    tx.execute("RELEASE SAVEPOINT recipe_restore", ())
+    return None
+
+
 def _normalise_recipes(
     dry_run: bool,
     *,
@@ -3570,6 +3777,23 @@ def _normalise_recipes(
     finally:
         close_shared_pool()
     return 1 if skipped else 0
+
+
+def _restore_recipes(run_id: str, *, pair: tuple[str, str] | None, force: bool) -> int:
+    datasets = LiveDatasetStore(connections=shared_pool())
+    try:
+        refused = run_restore_recipes(datasets=datasets, run_id=run_id, pair=pair, force=force)
+    finally:
+        close_shared_pool()
+    return 1 if refused else 0
+
+
+def _pair_flag(value: str) -> tuple[str, str]:
+    """A `--pair SPEC_ID@CONTENT_VERSION` flag."""
+    spec_id, _, content_version = value.partition("@")
+    if not spec_id or not content_version:
+        raise argparse.ArgumentTypeError(f"{value!r} is not SPEC_ID@CONTENT_VERSION")
+    return spec_id, content_version
 
 
 def _runner_since(value: str) -> datetime:
@@ -4180,6 +4404,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     normalise.set_defaults(run=_normalise_recipes)
+    restore = tasks.add_parser(
+        "restore-recipes",
+        help=(
+            "put back the recipe rows one normalise-recipes run rewrote, or one of them, from "
+            "the pre-images it wrote"
+        ),
+    )
+    restore.add_argument(
+        "--run",
+        dest="run_id",
+        required=True,
+        help="the run_id of the datasets_recipes_normalised line of the run to restore",
+    )
+    restore.add_argument(
+        "--pair",
+        type=_pair_flag,
+        default=None,
+        metavar="SPEC_ID@CONTENT_VERSION",
+        help="restore this row of the run alone",
+    )
+    restore.add_argument(
+        "--force",
+        action="store_true",
+        help="restore a row though it changed since the run",
+    )
+    restore.set_defaults(run=_restore_recipes)
     tasks.add_parser(
         "render-ahead",
         help="render from each dataset's head the sums and cuts analysis roots read recently",

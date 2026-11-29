@@ -3125,9 +3125,12 @@ def test_a_row_another_run_swept_after_this_one_planned_stops_this_run_whole(
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
-    """The run's lines, the `dry_run` flag left out."""
+    """The run's lines, the `dry_run` flag and the `run_id`, null on a dry run, left out."""
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    return [{key: value for key, value in line.items() if key != "dry_run"} for line in lines]
+    return [
+        {key: value for key, value in line.items() if key not in ("dry_run", "run_id")}
+        for line in lines
+    ]
 
 
 def test_a_dry_run_writes_the_lines_the_real_run_writes(capsys: pytest.CaptureFixture[str]):
