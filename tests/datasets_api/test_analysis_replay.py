@@ -153,6 +153,25 @@ def test_a_selection_outside_a_narrowed_rolling_replay_refuses_as_invalid(
     assert refused.json()["code"] == "request_invalid"
 
 
+def test_a_selection_column_no_rolling_path_carries_refuses_op_spec_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A misspelt column narrows no series, so the replay refuses it in place of counting
+    every series."""
+    stores = Stores()
+    roots = rolling_roots(stores)
+    frame = rolling_frame(stores, roots)
+
+    with _client(stores, roots, monkeypatch) as client:
+        refused = client.post(
+            _PATH, json=narrowed_request(frame, selection={"financingRecipeint": [KENYA]})
+        )
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "op_spec_invalid"
+    assert "financingRecipeint" in refused.json()["detail"]
+
+
 def test_a_selection_over_a_recipe_that_does_not_roll_refuses_op_spec_invalid(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -173,9 +192,8 @@ def test_a_selection_over_a_recipe_that_does_not_roll_refuses_op_spec_invalid(
     assert refused.json()["code"] == "op_spec_invalid"
 
 
-def test_a_request_without_selection_keeps_the_key_it_had_before_selection() -> None:
-    """The key's preimage gains `selection` only when a request states one, so every stored
-    answer keyed before it still answers."""
+def test_a_request_without_selection_is_keyed_by_its_other_members() -> None:
+    """The key's preimage holds `selection` only when a request states one."""
     stores = Stores()
     roots = rolling_roots(stores)
     frame = rolling_frame(stores, roots)

@@ -141,6 +141,7 @@ import copy
 import hashlib
 import json
 import logging
+import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -2030,8 +2031,9 @@ def _fill_populations(
     to the values `selection` keeps on each column (`AnalysisRequest.selection`).
 
     Raises:
-        AnalysisRefused: `op_spec_invalid`, for populations the tree cannot give, or a
-            `selection` over a tree with no rolling overlay left to fill.
+        AnalysisRefused: `op_spec_invalid`, for populations the tree cannot give, a
+            `selection` over a tree with no rolling overlay left to fill, or a `selection`
+            column no rolling path's roots carry.
     """
     missing = [
         node["op_spec"]["parameters"][_ROLLING]
@@ -2059,8 +2061,35 @@ def _fill_populations(
         raise AnalysisRefused(
             EngineRefusal.op_spec_invalid(detail=f"rolling.population: {exc}")
         ) from exc
+    bound = _bound_columns(populations)
+    # The engine names a bound column in NFC (`dfo_analysis_engine.rolling.canonical_bindings`).
+    if unbound := [
+        column for column in selection or {} if unicodedata.normalize("NFC", column) not in bound
+    ]:
+        raise AnalysisRefused(
+            EngineRefusal.op_spec_invalid(
+                detail=f"selection: no rolling path's roots carry {', '.join(unbound)}"
+            )
+        )
     for overlay in missing:
         overlay["population"] = populations
+
+
+def _bound_columns(populations: object) -> set[str]:
+    """The columns some population of `populations` binds, a pairing's sides included. A
+    `selection` column binds on every path whose roots carry it
+    (`dfo_analysis_engine.rolling.anchor_populations`), so a column outside this set is one no
+    rolling path's roots carry."""
+    bound: set[str] = set()
+    if isinstance(populations, Mapping):
+        if isinstance(bindings := populations.get("bindings"), Mapping):
+            bound.update(str(column) for column in bindings)
+        for value in populations.values():
+            bound |= _bound_columns(value)
+    elif isinstance(populations, list | tuple):
+        for value in populations:
+            bound |= _bound_columns(value)
+    return bound
 
 
 _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
@@ -3061,8 +3090,7 @@ def request_key(
     names the base each root was read through. A `latest: "stored"` request is keyed with
     `latest` false, over the versions its roots resolved to, so it shares its key with a pinned
     request naming them (`prepare_analysis`). A request's `selection` enters the preimage only
-    when it states one, so the key of every request without it is the one it had before
-    `selection` existed."""
+    when it states one, so a request without it has the key its other members give."""
     preimage: dict[str, Any] = {
         "answer_format": ANSWER_FORMAT,
         "tree": _keyed_tree(working),
