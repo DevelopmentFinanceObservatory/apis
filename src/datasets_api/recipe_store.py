@@ -5,10 +5,19 @@ A recipe is the op-spec tree analysis-mcp ran to produce an `ops_`/`ocv_` frame.
 compares on a republish. A frame published without a recipe gains one from a later write.
 
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
-and `replay_key` match the stored ones, and changes nothing: the stored body stands, because
-two writers of one frame can differ in display text the hashes leave out. A different
-`normal_form_hash` or `replay_key` raises `RecipeDiverges`. A pair with no version row raises
-`RecipeFrameNotStored`, so a recipe and a replay key only ever name a frame this store holds.
+and `replay_key` match the stored ones. A different `normal_form_hash` or `replay_key` raises
+`RecipeDiverges`. A pair with no version row raises `RecipeFrameNotStored`, so a recipe and a
+replay key only ever name a frame this store holds. A stored body keeps two rules:
+
+- Its identity and display members are the first writer's. A repeat write leaves them, because
+  two writers of one frame can differ in display text the hashes leave out.
+- Its run facts, `warnings` and `left_out`, are the latest Analysis run's. A repeat write with
+  `computed` true, as an Analysis run makes, replaces the stored run facts with its own, and
+  one with no run facts drops them. A client cannot post `warnings`
+  (`publish_models.PostedRecipe`). Both members are functions of the pair and the code index,
+  so a frame a client published before any run gains the warnings a run computes, and a
+  pair stored before the code index declared an overlap gains `reporters_summed` on its next
+  run.
 
 `replay_key` hashes the recipe's normal form, its root dataset versions, and the execution
 identity. Two instances replaying one card mint the same frame pair, so one key names one
@@ -43,6 +52,9 @@ from dfo_platform.problem import Refusal
 from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
 
 logger = logging.getLogger(__name__)
+
+_RUN_MEMBERS = ("warnings", "left_out")
+"""The recipe members an Analysis run computes and a client cannot post."""
 
 
 @dataclass(frozen=True)
@@ -150,9 +162,10 @@ class RecipeReader(Protocol):
 
 
 class RecipeStore(RecipeReader, Protocol):
-    def write_recipe(self, record: RecipeRecord) -> bool:
+    def write_recipe(self, record: RecipeRecord, *, computed: bool = False) -> bool:
         """Store the pair's recipe once and index its replay key. Return `True` only when this
-        call creates the row.
+        call creates the row. With `computed` true, a write matching the stored recipe replaces
+        its run facts, `warnings` and `left_out`, with the record's own.
 
         Raises:
             RecipeFrameNotStored: The pair has no version row.
@@ -181,8 +194,11 @@ class RecipeStore(RecipeReader, Protocol):
         ...
 
 
-def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> bool:
-    """Insert `record`, or compare it with the row that kept the insert out.
+def _write_recipe(
+    tx: Transaction, record: RecipeRecord, *, recorded_at: datetime, computed: bool
+) -> bool:
+    """Insert `record`, or compare it with the row that kept the insert out, and with `computed`
+    true replace that row's run facts with the record's.
 
     `ON CONFLICT DO NOTHING` covers both the pair's primary key and the unique replay key, and
     waits for a concurrent inserter to commit. Each read after it runs as its own statement, so
@@ -232,6 +248,14 @@ def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetim
             raise RecipeDiverges(
                 spec_id=record.spec_id, content_version=record.content_version, field=field
             )
+    if computed:
+        run_facts = {name: record.body[name] for name in _RUN_MEMBERS if name in record.body}
+        tx.execute(
+            "UPDATE datasets.frame_recipe "
+            "SET recipe = (recipe - 'warnings' - 'left_out') || %s::jsonb "
+            "WHERE subject_id = %s AND content_version = %s",
+            (run_facts, *pair),
+        )
     return False
 
 
@@ -240,7 +264,7 @@ class LiveRecipeStore:
         self._store = store
         self._now = now
 
-    def write_recipe(self, record: RecipeRecord) -> bool:
+    def write_recipe(self, record: RecipeRecord, *, computed: bool = False) -> bool:
         recorded_at = self._now()
         failure: str | None = None
         sqlstate: str | None = None
@@ -248,7 +272,7 @@ class LiveRecipeStore:
         created = False
         try:
             with self._store.transaction() as tx:
-                created = _write_recipe(tx, record, recorded_at=recorded_at)
+                created = _write_recipe(tx, record, recorded_at=recorded_at, computed=computed)
         except RecipeRefusal as exc:
             refusal = exc
         except Exception as exc:

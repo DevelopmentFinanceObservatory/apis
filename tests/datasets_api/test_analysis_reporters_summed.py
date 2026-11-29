@@ -21,6 +21,7 @@ from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 
 from datasets_api.analysis import AnalysisRequest, ResolvedRoot, run_analysis
 from datasets_api.analysis_roots import LiveRootSource, root_reporters_summed
+from datasets_api.config import DatasetsBuildSettings
 from datasets_api.derived import DerivedReads, manifest_body, read_derived_manifest
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
@@ -288,3 +289,76 @@ def test_a_served_sum_of_one_stat_var_two_members_file_warns_on_the_body_and_the
     warned = _WARNED if overlapping else []
     assert response.json()["warnings"] == warned
     assert client.get(path).json()["warnings"] == warned
+
+
+_PUBLISHER = "principal-publisher"
+_AUTH = {"x-dfo-principal": _PUBLISHER}
+
+
+def _split_rig(store: FakeVersionRecordDatasetStore) -> tuple[Any, dict[str, Any]]:
+    """A client over `_SPLIT` whose publish and recipe doors take `_PUBLISHER`, and the
+    analysis tree summing its one StatVar over both members' rows."""
+    client = _ledger_client(
+        declared=_SPLIT,
+        version_store=store,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        settings=DatasetsBuildSettings(first_party_principal=_PUBLISHER),
+    )
+    spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    root = {"spec_id": spec_id, "content_version": raw["content_version"]}
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": root},
+    }
+    return client, tree
+
+
+def test_a_run_of_a_frame_a_client_published_first_gives_its_recipe_the_runs_warnings() -> None:
+    """A client publishes the frame of a warned sum with its recipe before any run, and a
+    posted recipe states no warnings. The next run of the sum stores its warning on that
+    recipe, and a later client write of the recipe leaves it."""
+    learned, tree = _split_rig(FakeVersionRecordDatasetStore())
+    answered = learned.post("/api/datasets/analysis", json={"tree": tree})
+    assert answered.status_code == 200, answered.text
+    (member,) = answered.json()["ref"]["members"]
+    spec_id, content_version = member["spec"]["spec_id"], member["content_version"]
+    frames = f"/api/datasets/frames/{spec_id}/{content_version}"
+    derived = f"/api/datasets/derived/{spec_id}/{content_version}"
+    recipe = learned.get(f"{frames}/recipe", headers=_AUTH).json()
+    served = learned.get(f"{derived}/file?format=parquet&bundle=false&layout=frame")
+    # A publish may not state `status`, which the door reserves.
+    rows = [
+        {column: cell for column, cell in row.items() if column != "status"}
+        for row in pq.read_table(io.BytesIO(served.content)).to_pylist()
+    ]
+    posted = {k: v for k, v in recipe.items() if k not in ("warnings", "left_out")}
+
+    client, tree = _split_rig(FakeVersionRecordDatasetStore())
+    published = client.post(
+        "/api/datasets/frames/publish",
+        json={
+            "spec_id": spec_id,
+            "content_version": content_version,
+            "role_keys": [],
+            "rows": rows,
+            "input_content_versions": [tree["inputs"]["data"]["content_version"]],
+            "recipe": posted,
+        },
+        headers=_AUTH,
+    )
+    assert published.status_code == 200, published.text
+    assert client.get(derived).json()["warnings"] == []
+
+    rerun = client.post("/api/datasets/analysis", json={"tree": tree})
+
+    assert rerun.status_code == 200, rerun.text
+    assert rerun.json()["ref"]["members"] == [member]
+    manifest = client.get(derived).json()
+    assert manifest["warnings"] == _WARNED
+    assert (manifest["left_out"], manifest["left_out_complete"]) == ([], True)
+    put = client.put(f"{frames}/recipe", json=posted, headers=_AUTH)
+    assert put.status_code == 200, put.text
+    assert client.get(derived).json()["warnings"] == _WARNED

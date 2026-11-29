@@ -452,10 +452,17 @@ def _stored_input_content_versions(stored: StoredVersion) -> Sequence[str] | Non
 
 
 def write_frame_recipe(
-    *, recipe_store: RecipeStore, spec_id: str, content_version: str, recipe: Recipe
+    *,
+    recipe_store: RecipeStore,
+    spec_id: str,
+    content_version: str,
+    recipe: Recipe,
+    computed: bool = False,
 ) -> bool:
     """Store `recipe` for the frame and index its replay key. Return `True` when this call
-    creates the row, `False` when the frame already holds a matching recipe.
+    creates the row, `False` when the frame already holds a matching recipe. `computed` marks
+    a recipe an Analysis run computed, whose run facts replace the stored ones
+    (`RecipeStore.write_recipe`).
     """
     return recipe_store.write_recipe(
         RecipeRecord(
@@ -464,7 +471,8 @@ def write_frame_recipe(
             normal_form_hash=recipe.normal_form_hash,
             replay_key=recipe.replay_key,
             body=recipe.stored_body(),
-        )
+        ),
+        computed=computed,
     )
 
 
@@ -577,6 +585,7 @@ def publish_built_frame(
     ceiling: int = PUBLISH_MAX_ROWS,
     recipe: Recipe | None = None,
     recipe_store: RecipeStore | None = None,
+    recipe_computed: bool = False,
     steps: Sequence[Step] | None = None,
     enrichment: EnrichmentLookup | None = None,
     file_enrichment: EnrichmentLookup,
@@ -586,6 +595,8 @@ def publish_built_frame(
     """`publish_frame` for a frame already built, as the analysis runner holds one
     (`datasets_api.analysis`). Every check after the build is `publish_frame`'s: the row
     ceiling, the shared unit key, the recipe store, then the store, record and verify steps.
+    `recipe_computed` is `write_frame_recipe`'s `computed`, true for a recipe the analysis
+    runner computed.
 
     Raises:
         StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
@@ -712,6 +723,7 @@ def publish_built_frame(
                 spec_id=spec_id,
                 content_version=content_version,
                 recipe=recipe,
+                computed=recipe_computed,
             )
 
     with phase("check"):

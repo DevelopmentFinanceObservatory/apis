@@ -2195,8 +2195,9 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     names: the frame at `evaluation.ref` when its file is servable, else the servable frame a
     recipe of the same replay key is stored under (`_replayed`), else the evaluated frame
     published at `evaluation.ref`. A frame stored already gains the recipe, which the store
-    keeps once. A held frame is reused only when its content matches the evaluated frame's:
-    at `evaluation.ref` its frame `cv_`. Root frames whose cells a render format rewrites are
+    keeps once, with this run's warnings and left-out series in place of the stored ones. A
+    held frame is reused only when its content matches the evaluated frame's: at
+    `evaluation.ref` its frame `cv_`. Root frames whose cells a render format rewrites are
     named apart (`analysis_roots.frame_ref_for`), so a held frame of another `cv_` at the
     run's own pair is a fault, refused loudly.
 
@@ -2237,6 +2238,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
                 spec_id=ref.spec_id,
                 content_version=ref.content_version,
                 recipe=recipe,
+                computed=True,
             )
             return _StoredFrame(
                 ref=ref,
@@ -2257,6 +2259,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
             trace_id=trace_id,
             recipe=recipe,
             recipe_store=stores.recipe_store,
+            recipe_computed=True,
             steps=described_steps(evaluation, roots),
             enrichment=stores.enrichment,
             file_enrichment=stores.enrichment,

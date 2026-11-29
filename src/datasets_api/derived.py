@@ -13,9 +13,9 @@ stored under an `ops_` id and an `ocv_` content version.
   resolved to (`analysis.resolved_periods`), and `anchor`, the recipe's rolling anchor;
 - `left_out`: every series a step of the recipe dropped for a data gap, each naming its
   coordinates, its step (verb and node index), the step input it came from, the reason and its
-  rows, as the run that stored the recipe recorded them (`analysis.left_out_of`), with
+  rows, as the latest Analysis run of the frame recorded them (`analysis.left_out_of`), with
   `left_out_complete`. Both are null for a recipe stored without them, as one a client
-  published, and `recipe` is null, with no roots, for a frame published without a recipe;
+  published before any run, and `recipe` is null, with no roots, for a frame published without a recipe;
 - `citation`: the sources of every root, the root versions' own citations merged, each source
   once.
 

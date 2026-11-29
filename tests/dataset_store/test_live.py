@@ -1119,6 +1119,51 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
     assert recipes.read_recipe(spec_id=old, content_version="ocv1") == record(old)
 
 
+def test_a_computed_recipe_write_replaces_only_the_run_facts(live_store):
+    """A repeat write from an Analysis run replaces the stored `warnings` and `left_out` with
+    its own and keeps the first writer's other members. A client's repeat write changes
+    nothing, and a run that raised none drops them."""
+    subject_id = f"ops_{uuid4().hex}"
+    with live_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record "
+            "(subject_id, subject_kind, content_version, schema_version, immutable_body, "
+            "recorded_at) VALUES (%s, %s, %s, %s, %s, now())",
+            (subject_id, "spec", "ocv1", 1, {"prepared_at": "2026-01-01T00:00:00Z"}),
+        )
+    recipes = LiveRecipeStore(store=live_store)
+    replay_key = f"rpk_{uuid4().hex}"
+    warned = {"code": "reporters_summed", "severity": "warn", "message": "Summed.", "note": None}
+    left_out = {"series": [], "complete": True}
+
+    def write(body: dict, *, computed: bool) -> dict:
+        record = RecipeRecord(
+            spec_id=subject_id,
+            content_version="ocv1",
+            normal_form_hash="rnf_" + "0" * 32,
+            replay_key=replay_key,
+            body={"replay_key": replay_key, **body},
+        )
+        recipes.write_recipe(record, computed=computed)
+        stored = recipes.read_recipe(spec_id=subject_id, content_version="ocv1")
+        assert stored is not None
+        return dict(stored.body)
+
+    assert write({"tree": "posted"}, computed=False) == {"replay_key": replay_key, "tree": "posted"}
+    run = {"tree": "computed", "warnings": [warned], "left_out": left_out}
+    assert write(run, computed=True) == {
+        "replay_key": replay_key,
+        "tree": "posted",
+        "warnings": [warned],
+        "left_out": left_out,
+    }
+    assert write({"tree": "posted"}, computed=False)["warnings"] == [warned]
+    assert write({"tree": "computed"}, computed=True) == {
+        "replay_key": replay_key,
+        "tree": "posted",
+    }
+
+
 def test_subject_head_table_exists_after_migration(live_store):
     # migrations.yml applies every pending migration (including
     # 0009_subject_head.sql) before running this file, mirroring

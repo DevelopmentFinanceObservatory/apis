@@ -471,15 +471,15 @@ class Recipe(BaseModel):
     left_out: RecipeLeftOut | None = Field(
         default=None,
         description=(
-            "the series each step dropped for a data gap, as the run that stored the recipe "
-            "computed them; null for a recipe stored without them"
+            "the series each step dropped for a data gap, as the latest Analysis run of the "
+            "frame computed them; null for a recipe stored without them"
         ),
     )
     warnings: list[WarningModel] = Field(
         default_factory=list,
         description=(
-            "the Datasets warnings of the frame the recipe computes, as the run that stored it "
-            "raised them: `reporters_summed` when a value adds the rows of two or more "
+            "the Datasets warnings of the frame the recipe computes, as the latest Analysis run "
+            "of the frame raised them: `reporters_summed` when a value adds the rows of two or more "
             "reporting organisations whose accounts overlap; empty when it raised none"
         ),
     )
