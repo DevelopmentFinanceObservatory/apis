@@ -295,6 +295,15 @@ def test_a_stored_recipe_with_warnings_reads_back_as_stored(deps: _Deps) -> None
     assert "warnings" not in Recipe.model_validate(_recipe()).stored_body()
 
 
+@pytest.mark.parametrize("version", [True, 1.0, 2.0, "2", 3])
+def test_a_recipe_states_its_schema_version_as_the_integer_1_or_2(version: object) -> None:
+    """A boolean or float would coerce to a version under `Literal[1, 2]`, so it is refused."""
+    assert Recipe.model_validate(_recipe(schema_version=2)).schema_version == 2
+    with pytest.raises(ValidationError) as refused:
+        Recipe.model_validate(_recipe(schema_version=version))
+    assert [error["loc"] for error in refused.value.errors()] == [("schema_version",)]
+
+
 def test_a_left_out_series_validates_with_and_without_a_label(deps: _Deps) -> None:
     client = deps.client()
     deps.publish(client)

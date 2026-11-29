@@ -24,6 +24,7 @@ from datasets_api import analysis, analysis_roots, publish_models
 from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisPending,
+    AnalysisRecipeInvalid,
     AnalysisRequest,
     AnalysisStoreDiverges,
     AnalysisTooLarge,
@@ -41,7 +42,7 @@ from datasets_api.analysis import (
 from datasets_api.doors.analysis import classify_analysis_exception
 from datasets_api.manifest_models import ArtifactEntryModel
 from datasets_api.output_digest import output_digest
-from datasets_api.recipe_store import ReplayedFrame
+from datasets_api.recipe_store import RecipeFormRefused, ReplayedFrame
 from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.evaluate import RootFrame, evaluate
@@ -585,6 +586,67 @@ def test_a_replayed_frame_of_another_output_is_not_reused(monkeypatch: pytest.Mo
     assert moved.frame_content_version == apart_cvs[0] != first.frame_content_version
     recipes = stores.analysis().recipe_store
     assert recipes.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(_ELSEWHERE))
+
+
+@pytest.mark.parametrize("held_file", ["servable", "aged_out"])
+def test_a_replay_key_taken_after_the_run_looked_answers_the_row_that_took_it(
+    monkeypatch: pytest.MonkeyPatch, held_file: str
+) -> None:
+    """`normalise-recipes` can move a row onto a replay key after a run looked for it. The
+    run's recipe write then finds the key held, so the run looks once more: it answers the
+    row that took the key, or, where that row's frame file aged out, takes the key itself."""
+    stores = Stores()
+    stored = _run(stores, _PER_PERSON).evaluation.ref
+    if held_file == "aged_out":
+        with stores.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.artifact_location SET stored_at = %s",
+                ("2020-01-01T00:00:00+00:00",),
+            )
+    _computed_under(monkeypatch, _ELSEWHERE)
+    read_replay = stores.recipe_store.read_replay
+    looks: list[str] = []
+
+    def looked_before_the_sweep(*, replay_key: str) -> ReplayedFrame | None:
+        looks.append(replay_key)
+        return None if len(looks) == 1 else read_replay(replay_key=replay_key)
+
+    monkeypatch.setattr(stores.recipe_store, "read_replay", looked_before_the_sweep)
+
+    raced = _run(stores, _PER_PERSON)
+
+    assert len(looks) == 2
+    answered = stored if held_file == "servable" else _ELSEWHERE
+    assert raced.evaluation.ref == answered
+    if held_file == "servable":
+        assert not raced.created
+    assert read_replay(replay_key=looks[0]) == ReplayedFrame(**pair(answered))
+
+
+def test_a_recipe_the_store_refuses_from_the_runner_answers_500_logged_with_its_faults(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The runner writes its recipes in the canonical form, so the store refusing one is a
+    fault of the runner: a 500 logged with the faults, and no version written."""
+    built = analysis._recipe
+
+    def unhashed(*args, **kwargs) -> publish_models.Recipe:
+        return built(*args, **kwargs).model_copy(update={"replay_key": "rpk_" + "0" * 32})
+
+    monkeypatch.setattr(analysis, "_recipe", unhashed)
+    stores = Stores()
+
+    with caplog.at_level(logging.ERROR), pytest.raises(AnalysisRecipeInvalid) as raised:
+        _run(stores, _PER_PERSON)
+
+    spec = classify_analysis_exception(raised.value)
+    assert spec is not None
+    assert (spec.status, spec.code) == (500, "internal_error")
+    assert isinstance(raised.value.__cause__, RecipeFormRefused)
+    (record,) = [r for r in caplog.records if r.name == "datasets_api.analysis"]
+    faults = ",".join(raised.value.__cause__.faults)
+    assert faults and f"faults={faults}" in record.getMessage()
+    assert stores.version_count() == 0
 
 
 @pytest.mark.parametrize("computed", [None, _ELSEWHERE], ids=["own_pair", "replayed_pair"])
