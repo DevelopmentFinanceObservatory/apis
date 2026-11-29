@@ -354,7 +354,8 @@ dfo-analysis-engine = { workspace = true }
 # Its client contract states the
 # bounded analysis summary (`dfo_client_contract.analysis_summary`: `bound_summary`,
 # `SUMMARY_TABLE`, list cap 20, named cap 5, period cap 100), which the analysis
-# engine applies. Its frame-grammar
+# engine applies, with `same_stat_var_cell_count` on compare, sum_of and their paired
+# forms. Its frame-grammar
 # hashes canonical frame bytes a column at a time, with bytes and digests identical to
 # the per-row path, and exports the canonical slice bound, 16,384 rows
 # (`CANONICAL_SLICE_ROWS`), which `materialise.formats.write_frame1` slices by.

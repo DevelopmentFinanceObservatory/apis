@@ -4,15 +4,16 @@ builds the `$expand` objects a vector's full summary holds in place of long valu
 
 The recorded cases (`bounded_summary_cases`) are named with dashes for underscores; the
 rest hold ties at the cut, period axes past `PERIOD_CAP`, the reviewer's 20 keys by
-10,957 days, a rank leaving out 1,000 party totals, and keys long enough to pass
-`SUMMARY_MAX_BYTES`.
+10,957 days, a rank leaving out 1,000 party totals, keys long enough to pass
+`SUMMARY_MAX_BYTES`, and two-sided calls whose cells pair one StatVar with itself in
+every cell, in none, or in some (`same_stat_var_cell_count`).
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import random
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from bounded_summary_cases import CASES, GNI, ODA, PAIRED_CASES, USD
@@ -211,6 +212,89 @@ def _aggregate_over_budget() -> tuple[dict[str, Frame], dict[str, Any]]:
     return {"frame_ref": _frame(rows)}, {"group_by": ["reporter"], "aggregation": "sum"}
 
 
+def _donor_frame(cells: Mapping[tuple[str, str], str], years: Sequence[str]) -> Frame:
+    """A frame by donor and recipient: each (donor, recipient) of `cells` reports its
+    StatVar in each of `years`."""
+    rows = [
+        {
+            "stat_var": stat_var,
+            _PROVIDER: f"country/{donor}",
+            _RECIPIENT: f"country/{recipient}",
+            "time_period": year,
+            "value": float(10 * at + len(recipient) + ord(donor[0])),
+            "unit": USD,
+        }
+        for (donor, recipient), stat_var in cells.items()
+        for at, year in enumerate(years)
+    ]
+    return _frame(rows, _PROVIDER, _RECIPIENT)
+
+
+def _donor_pair(
+    left: Mapping[str, str], right: Mapping[str, str], years: Sequence[str]
+) -> tuple[dict[str, Frame], dict[str, Any]]:
+    """GBR's StatVar by recipient (`left`) against FRA's (`right`), both sides read from
+    one frame and paired by recipient."""
+    cells = {
+        **{("GBR", recipient): stat_var for recipient, stat_var in left.items()},
+        **{("FRA", recipient): stat_var for recipient, stat_var in right.items()},
+    }
+    both = _donor_frame(cells, years)
+    return {"frame_ref": both, "right_frame_ref": both}, {
+        "on": {_RECIPIENT: _RECIPIENT},
+        "left_entity": {_PROVIDER: "country/GBR"},
+        "right_entity": {_PROVIDER: "country/FRA"},
+    }
+
+
+def _paired_compare_same_stat_vars() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """25 recipients, each with its own StatVar on both sides, over three years."""
+    stat_vars = {f"C{i:02d}": f"dcid:Sv{i:02d}" for i in range(25)}
+    return _donor_pair(stat_vars, stat_vars, ("2020", "2021", "2022"))
+
+
+def _paired_compare_crossed_stat_vars() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """Both sides hold StatVars A and B, KEN's and TZA's crossed."""
+    return _donor_pair(
+        {"KEN": "dcid:SvA", "TZA": "dcid:SvB"},
+        {"KEN": "dcid:SvB", "TZA": "dcid:SvA"},
+        ("2021", "2022"),
+    )
+
+
+def _paired_sum_of_some_stat_vars() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """Three recipients over two years, UGA's StatVar differing between the sides."""
+    return _donor_pair(
+        {"KEN": "dcid:SvA", "TZA": "dcid:SvA", "UGA": "dcid:SvA"},
+        {"KEN": "dcid:SvA", "TZA": "dcid:SvA", "UGA": "dcid:SvB"},
+        ("2021", "2022"),
+    )
+
+
+def _compare_stat_var_changes() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """Ten years, the right side's StatVar changing from `ODA` to `GNI` after five."""
+    axis = [str(2000 + at) for at in range(10)]
+    left = _frame([_row(_reporter(0), year, 100.0 + at) for at, year in enumerate(axis)])
+    right = _frame(
+        [
+            _row(_reporter(1), year, 90.0 + at, stat_var=ODA if at < 5 else GNI)
+            for at, year in enumerate(axis)
+        ]
+    )
+    return {"frame_ref": left, "right_frame_ref": right}, {}
+
+
+def _sum_of_two_donors() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """GBR's and FRA's one series each in one frame, summed over four years."""
+    both = _donor_frame(
+        {("GBR", "KEN"): ODA, ("FRA", "KEN"): ODA}, ("2019", "2020", "2021", "2022")
+    )
+    return {"frame_ref": both, "right_frame_ref": both}, {
+        "left_entity": {_PROVIDER: "country/GBR"},
+        "right_entity": {_PROVIDER: "country/FRA"},
+    }
+
+
 VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     **{name.replace("_", "-"): case for name, case in {**CASES, **PAIRED_CASES}.items()},
     "aggregate-ties": ("aggregate", _aggregate_ties),
@@ -231,6 +315,11 @@ VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
         "rank",
         _provider_totals(21, lambda i: f"dcid:T{i:02d}" + "x" * 220_000),
     ),
+    "paired-compare-same-stat-vars": ("compare", _paired_compare_same_stat_vars),
+    "paired-compare-crossed-stat-vars": ("compare", _paired_compare_crossed_stat_vars),
+    "paired-sum-of-some-stat-vars": ("sum_of", _paired_sum_of_some_stat_vars),
+    "compare-stat-var-changes": ("compare", _compare_stat_var_changes),
+    "sum-of-two-donors": ("sum_of", _sum_of_two_donors),
 }
 
 

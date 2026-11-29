@@ -50,7 +50,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
-from dfo_analysis_engine.engine.columnar import distinct, repeated
+from dfo_analysis_engine.engine.columnar import distinct, equal_rows, repeated
 from dfo_analysis_engine.engine.common import (
     Exclusions,
     FacetSelection,
@@ -148,7 +148,8 @@ class PairedResult:
     every period some member shares with its partner, and a side's coverage
     fraction the (member, period) cells it shares over those it holds.
     `unit` is the result's unit, and `left_resolved_unit` and
-    `right_resolved_unit` each side's. Every field a single-series `compare`
+    `right_resolved_unit` each side's. `same_stat_var_cell_count` is how many
+    `cells` carry one StatVar on both sides. Every field a single-series `compare`
     (`CompareResult`) or `sum_of` (`SumOfResult`) result names is named
     alike here, but for those it keeps per period, which a paired result
     keeps per member: `cells` and the `*_only_periods` below.
@@ -166,6 +167,7 @@ class PairedResult:
     data_side: SliceSide
     left_stat_vars: tuple[str, ...]
     right_stat_vars: tuple[str, ...]
+    same_stat_var_cell_count: int
     left_entities: Mapping[str, str]
     right_entities: Mapping[str, str]
     unit: UnitCell | None
@@ -413,8 +415,9 @@ def _run_paired(
             exclusions, members, reason="period_unmatched", side=side, cells=outside
         )
 
+    left_rows, right_rows = left.taken(kept), right.taken(kept)
     data = left if data_side == "left" else right
-    data_rows = data.taken(kept)
+    data_rows = left_rows if data_side == "left" else right_rows
     count = len(cells)
     output_frame = frame_keeping_role_types(
         {
@@ -433,8 +436,9 @@ def _run_paired(
         frame=output_frame,
         stat_var=stat_var,
         data_side=data_side,
-        left_stat_vars=tuple(distinct(left.taken(kept), STAT_VAR_COLUMN)),
-        right_stat_vars=tuple(distinct(right.taken(kept), STAT_VAR_COLUMN)),
+        left_stat_vars=tuple(distinct(left_rows, STAT_VAR_COLUMN)),
+        right_stat_vars=tuple(distinct(right_rows, STAT_VAR_COLUMN)),
+        same_stat_var_cell_count=equal_rows(left_rows, right_rows, STAT_VAR_COLUMN),
         left_entities=held_entities(left_frame, left_slice.table, entity=left_entity),
         right_entities=held_entities(right_frame, right_slice.table, entity=right_entity),
         unit=left_slice.unit,

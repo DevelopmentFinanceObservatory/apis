@@ -19,6 +19,7 @@ from dfo_frame_grammar import (
     UnitCodes,
     array_kernel,
     build_frame_from_arrow,
+    call_kernel,
     scalar_kernel,
     unit_codes,
 )
@@ -154,6 +155,13 @@ def distinct(table: pa.Table, column: str) -> list[str]:
 def count_distinct(table: pa.Table, column: str) -> int:
     """How many distinct values `column` holds in `table`."""
     return cast("int", scalar_kernel("count_distinct", table.column(column)).as_py())
+
+
+def equal_rows(left: pa.Table, right: pa.Table, column: str) -> int:
+    """How many rows of `left` and `right`, two tables of one length aligned row by row,
+    hold the same value in `column`, a non-null column."""
+    equal = call_kernel("equal", left.column(column), right.column(column))
+    return cast("int", scalar_kernel("sum", equal, min_count=0).as_py())
 
 
 def in_periods(table: pa.Table, periods: Iterable[str]) -> pa.Array:

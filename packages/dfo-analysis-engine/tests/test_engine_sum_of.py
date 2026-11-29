@@ -128,6 +128,11 @@ def test_two_slices_of_one_frame() -> None:
     ]
     assert result.facet_selections == ()
     assert result.warnings == ()
+    assert result.same_stat_var_cell_count == len(result.period_sums)
+    assert (result.left_entities, result.right_entities) == (
+        {"reporter": "dcid:USA"},
+        {"reporter": "dcid:GBR"},
+    )
 
 
 @pytest.mark.parametrize(

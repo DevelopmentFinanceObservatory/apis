@@ -63,6 +63,7 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.engine.columnar import (
     distinct,
+    equal_rows,
     frame_from_columns,
     in_periods,
     keys_unique,
@@ -209,15 +210,17 @@ class CompareResult:
     and render the digest -- the frame is here for the store write and
     replay; the digest itself renders from `period_comparisons`, never
     `frame.rows`. `stat_var` labels every result row; `left_stat_vars` and
-    `right_stat_vars` keep what each side measured, and `left_entities` and
-    `right_entities` the entities each side holds (`held_entities`), for the
-    step's `sides` and the digest's label.
+    `right_stat_vars` keep what each side measured, `same_stat_var_cell_count`
+    how many intersected periods carry one StatVar on both sides, and
+    `left_entities` and `right_entities` the entities each side holds
+    (`held_entities`), for the step's `sides` and the digest's label.
     """
 
     frame: Frame
     stat_var: str
     left_stat_vars: tuple[str, ...]
     right_stat_vars: tuple[str, ...]
+    same_stat_var_cell_count: int
     left_entities: Mapping[str, str]
     right_entities: Mapping[str, str]
     left_resolved_unit: UnitCell | None
@@ -601,6 +604,7 @@ def run_compare(
         stat_var=stat_var,
         left_stat_vars=tuple(distinct(left_matched, STAT_VAR_COLUMN)),
         right_stat_vars=tuple(distinct(right_matched, STAT_VAR_COLUMN)),
+        same_stat_var_cell_count=equal_rows(left_matched, right_matched, STAT_VAR_COLUMN),
         left_entities=held_entities(left_frame, left.table, entity=left_entity),
         right_entities=held_entities(right_frame, right.table, entity=right_entity),
         left_resolved_unit=left.unit,

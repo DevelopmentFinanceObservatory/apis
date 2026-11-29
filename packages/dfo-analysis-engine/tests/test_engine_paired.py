@@ -200,6 +200,46 @@ def test_a_column_both_sides_name_alike_pairs_with_itself() -> None:
     assert _rows(result) == [("country/KEN", "2022", 320.0)]
 
 
+def _measured(stat_vars: dict[str, str], value: float) -> Frame:
+    """Each recipient of `stat_vars` reporting its own StatVar in 2022 and 2023."""
+    return Frame.build(
+        role_keys=["destination"],
+        rows=[
+            {
+                "stat_var": stat_var,
+                "destination": place,
+                "time_period": year,
+                "value": value,
+                "unit": _USD,
+            }
+            for place, stat_var in stat_vars.items()
+            for year in ("2022", "2023")
+        ],
+    )
+
+
+@pytest.mark.parametrize("run", [_sum, _compare], ids=["sum_of", "compare"])
+@pytest.mark.parametrize(
+    ("other", "same"),
+    [
+        pytest.param({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 4, id="every-cell"),
+        pytest.param({"country/KEN": "dcid:B", "country/TZA": "dcid:A"}, 0, id="crossed"),
+        pytest.param({"country/KEN": "dcid:A", "country/TZA": "dcid:A"}, 2, id="some"),
+    ],
+)
+def test_the_same_stat_var_count_counts_the_cells_both_sides_measure_alike(
+    run: Callable[..., PairedResult], other: dict[str, str], same: int
+) -> None:
+    """Crossed members hold equal StatVar sets on both sides and pair no cell with
+    itself, so the count reads each cell's two rows."""
+    data = _measured({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 10.0)
+
+    result = run(data, _measured(other, 1.0), on={"destination": "destination"})
+
+    assert len(result.cells) == 4
+    assert result.same_stat_var_cell_count == same
+
+
 _PER_HEAD = {"numerator": _USD, "denominator": {"stat_var": "dcid:Count_Person"}}
 
 

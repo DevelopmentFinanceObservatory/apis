@@ -197,6 +197,35 @@ def test_two_slices_of_one_frame_compares_two_entities() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("left", "right", "same"),
+    [
+        pytest.param(("dcid:A", "dcid:A"), ("dcid:A", "dcid:A"), 2, id="every-period"),
+        pytest.param(("dcid:A", "dcid:B"), ("dcid:B", "dcid:A"), 0, id="crossed"),
+        pytest.param(("dcid:A", "dcid:A", "dcid:A"), ("dcid:A", "dcid:B", "dcid:B"), 1, id="some"),
+    ],
+)
+def test_the_same_stat_var_count_counts_the_periods_both_sides_measure_alike(
+    left: tuple[str, ...], right: tuple[str, ...], same: int
+) -> None:
+    """Crossed StatVars hold equal sets on both sides and pair no period with itself."""
+    years = [str(2020 + at) for at in range(len(left))]
+    result = run_compare(
+        _frame([_row(year=year, stat_var=sv) for year, sv in zip(years, left, strict=True)]),
+        _frame(
+            [
+                _row(reporter="dcid:GBR", year=year, stat_var=sv)
+                for year, sv in zip(years, right, strict=True)
+            ]
+        ),
+        stat_var=STAT_VAR,
+        left_entity={},
+        right_entity={},
+    )
+
+    assert result.same_stat_var_cell_count == same
+
+
 def test_each_side_holds_the_entity_columns_its_slice_holds_one_value_in() -> None:
     """Two retrievals compared unbound: each side holds the entity columns
     with one value across its rows, and leaves out a column with several."""
