@@ -1790,6 +1790,32 @@ def test_a_lone_reading_of_a_drafted_set_discloses_the_value_it_leaves_out():
     assert sum(w.code == "query_qualifier_dropped" for w in result.warnings) == 1
 
 
+def test_a_drafted_set_the_elected_reading_holds_part_of_binds_that_part_and_departs_the_rest():
+    """ "male and female literacy rate in Bangladesh" elects the adult female literacy rate,
+    whose gender slot holds Female alone, and the reply drafts Female and Male there.
+    Grounding narrows the set to Female (`bind.grounded_drafts`), so the elected reading
+    binds Female, makes no closest match, and departs "Male" (`measure_not_applied`)."""
+    result = _resolve_stray_gender(
+        _ADULT_FEMALE_LITERACY_SV,
+        [_LITERACY_NO_GENDER_SV, _ESTIMATED_LITERACY_UNSEXED_SV],
+        ["Female", "Male"],
+        "male and female literacy rate",
+    )
+
+    (elected,) = [
+        spec
+        for spec in result.specs
+        if [m.ref.ref for m in spec.resolved.members] == [_ADULT_FEMALE_LITERACY_SV]
+    ]
+    assert {
+        slot.property: slot.binding.model_dump(mode="json")
+        for slot in elected.definition.identity.slots
+    }["gender"] == {"state": "value", "ref": "Female"}
+    departed = [(fact.code, fact.asked) for fact in result.departure_facts.values()]
+    assert ("measure_not_applied", "Male") in departed
+    assert all(code != "closest_match" for code, _asked in departed)
+
+
 @pytest.mark.parametrize(
     ("basis", "answers"),
     [
@@ -1953,8 +1979,9 @@ _YOUTH_BY_SEX = [_YOUTH_FEMALE_BY_SEX, _YOUTH_MALE_BY_SEX]
 def test_a_drafted_set_reaches_readings_whose_families_hold_each_value(others, members, departed):
     """ "male and female literacy rate in Bangladesh" drafts Female and Male on an unsexed
     elected reading and nominates adult and youth literacy. Each nominee binds its gender
-    slot to the drafted values its members hold (`candidates._with_stray_values`), so it is
-    represented and read with exactly those members: a family of a Female and a Male member
+    slot to the drafted values its members hold, as a reply electing it grounds them
+    (`bind.grounded_drafts`), so it is read with exactly those members: a family of a
+    Female and a Male member
     serves both sexes, a family's total, which holds no sex, is pinned out and never read,
     and a family holding only Female serves it and departs "Male" once."""
     result = _resolve_by_sex(others, ["Female", "Male"])

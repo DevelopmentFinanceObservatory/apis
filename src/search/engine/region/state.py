@@ -164,6 +164,9 @@ if TYPE_CHECKING:
     # `candidates` imports this module.
     from search.engine.region.candidates import _Alternate, _Candidate
 
+    # `phase_election` imports this module.
+    from search.engine.region.phase_election import SettledShape
+
     # Shares the same runtime cycle, so this import is type-checking only.
     from search.engine.region.place_options import PlaceOptionsPool
     from search.engine.region.reading import ReadingDecision
@@ -845,17 +848,6 @@ class SlotDefaultDisclosure:
     reading: BroadReading | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class QueryReads:
-    """The bindings a part's query reads on a shape's slots, by property
-    (`phase_election.query_read_bindings`), and the sector properties among them that bound
-    a concept's declared grouping. An alternate binds these, and its Spec marks them
-    `text_recognized`, or `declared_grouping` where `grouped`, as the elected Spec does."""
-
-    bindings: Mapping[str, SlotBindingDraft] = field(default_factory=dict)
-    grouped: frozenset[str] = frozenset()
-
-
 @dataclass(slots=True, kw_only=True)
 class ResolveState:
     """Per-variable state for the stages extracted out of resolve_variable.
@@ -1449,16 +1441,19 @@ class ResolveState:
     # it is not started while that pool is busy (`_submit_alternates_read`).
     alternates_listing: Future[ConsultedPresence] | None = None
     # The walks of the alternates and re-election siblings, started beside the elected
-    # shape's walk and materialisation and keyed by alternate and representative
-    # (`phase_place_materialise._start_alternate_walks`). A walk from a superseded plan stays
-    # here until the pass ends. A walk still queued when its pass ends is cancelled, and a
-    # running one finishes with its result dropped (`pipeline._cancel_queued_reads`).
+    # shape's walk and materialisation and keyed by alternate, members, place role keys and
+    # derived bindings (`phase_place_materialise._start_alternate_walks`, `_walk_key`). A
+    # walk from a superseded plan stays here until the pass ends. A walk still queued when
+    # its pass ends is cancelled, and a running one finishes with its result dropped
+    # (`pipeline._cancel_queued_reads`).
     alternate_walks: dict[tuple[object, ...], Future[_Alternate | None]] = field(
         default_factory=dict
     )
-    # The assignment each alternate is walked under, keyed by the walk key of the
-    # alternate as bound (`phase_place_materialise._walk_plan`).
-    alternate_walk_plans: dict[tuple[object, ...], PlaceAssignment] = field(default_factory=dict)
+    # Each alternate's bindings as the election's pipeline settles the reply on its shape
+    # (`phase_election.settle_shape`), by capped-shape index, settled once per pass
+    # (`phase_place_materialise._alternate_settled`). Each pass, ours and the UN pass, holds
+    # a state of its own, so the index alone keys it.
+    alternate_settles: dict[int, SettledShape] = field(default_factory=dict)
     # The alternate guard's judges of the elected shape this pass, one per set of pins
     # (`phase_place_materialise._guard_judge`), so admission, re-election and the walks read
     # each alternate's members once.

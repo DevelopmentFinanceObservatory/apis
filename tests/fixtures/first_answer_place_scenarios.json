@@ -940,8 +940,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -955,7 +954,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -2745,8 +2744,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -2760,7 +2758,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -3347,7 +3345,6 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
        "measurementQualifier": "AtlasMethod",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
@@ -3362,8 +3359,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -3377,7 +3373,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -3874,8 +3870,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -3889,7 +3884,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -4257,8 +4252,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -4272,7 +4266,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -5276,8 +5270,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -5291,7 +5284,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -6325,7 +6318,6 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "economicActivityType": "GrossNationalIncome",
        "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
@@ -31059,8 +31051,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "economicActivityType": "GrossNationalIncome",
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "AtlasMethod",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -31074,7 +31065,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "AtlasMethod",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -31255,14 +31246,6 @@
        "GrossNationalIncome",
        "activitySource",
        "economicActivityType"
-      ]
-     }
-    ],
-    [
-     "FakeGraph.node_labels_batch",
-     {
-      "dcids": [
-       "GrossNationalIncome"
       ]
      }
     ],
@@ -31469,8 +31452,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "AtlasMethod",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -31484,7 +31466,6 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "economicActivityType": "GrossNationalIncome",
        "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
@@ -31499,7 +31480,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "AtlasMethod",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -32294,14 +32275,6 @@
      "FakeGraph.node_labels_batch",
      {
       "dcids": [
-       "GrossNationalIncome"
-      ]
-     }
-    ],
-    [
-     "FakeGraph.node_labels_batch",
-     {
-      "dcids": [
        "country/GHA",
        "country/USA"
       ]
@@ -32501,8 +32474,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "AtlasMethod",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -32516,7 +32488,6 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "economicActivityType": "GrossNationalIncome",
        "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
@@ -32531,7 +32502,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "AtlasMethod",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -33508,8 +33479,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "AtlasMethod",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -33523,7 +33493,6 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "economicActivityType": "GrossNationalIncome",
        "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
@@ -33538,7 +33507,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "AtlasMethod",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -37501,8 +37470,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -37516,7 +37484,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -38435,8 +38403,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -38450,7 +38417,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -39310,7 +39277,6 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
        "measurementQualifier": "AtlasMethod",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
@@ -39325,8 +39291,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -39340,7 +39305,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -39737,7 +39702,6 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
        "measurementQualifier": "AtlasMethod",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
@@ -39752,8 +39716,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "activitySource": "GrossNationalIncome",
-       "measurementQualifier": "PurchasingPowerParity",
+       "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -39767,7 +39730,7 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "measurementQualifier": "CurrentPricesScenario",
+       "measurementQualifier": "PurchasingPowerParity",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"
       },
@@ -40693,7 +40656,6 @@
       "dcid": "amount",
       "deadline": "set",
       "filters": {
-       "economicActivityType": "GrossNationalIncome",
        "measurementQualifier": "CurrentPricesScenario",
        "populationType": "EconomicActivity",
        "statType": "measuredValue"

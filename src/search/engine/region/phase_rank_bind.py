@@ -150,12 +150,12 @@ from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
 from search.engine.region.phase_timing import timed_step
 from search.engine.region.place_roles import (
-    bind_place_roles,
     held_party_words,
     names_a_place,
     on_undirected_axis,
     part_states,
     parties_of_kind,
+    placed_roles,
     without_open_axis_gaps,
     without_unasked_axes,
 )
@@ -3108,14 +3108,14 @@ def _candidate_menus(state: ResolveState, shape: ShapeDraft) -> tuple[CandidateM
     offers no flow type but ODA itself. "population policies and reproductive health" holds
     the phrase "population policies", which "and" joins to 130.
 
-    A shape the query's places do not bind to (`bind_place_roles` refuses) has no menu. It
+    A shape the query's places do not bind to (`placed_roles` refuses) has no menu. It
     refuses whatever the model binds on it, and a menu would lift it in the model's
     election: on "how much do African countries spend on their own health care?" the CRS
     flow shape, which takes "African countries" in no role, would offer "general
     government and civil society support" for "domestic general government health", and
     the model would elect it over the expenditure series that answers.
     """
-    if isinstance(bind_place_roles(state, shape), str):
+    if isinstance(placed_roles(state, shape).assignment, str):
         return ()
     index = get_index()
     variable = state.variable

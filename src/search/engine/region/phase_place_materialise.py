@@ -22,7 +22,7 @@ from code_index.shared import get_index
 from dfo_platform.executor import submit_with_context
 from dfo_platform.trace import get_trace_id
 from materialise.roles import RoleAxis, axis_for_role
-from search.engine.bind import SlotBindingDraft, sole_option_properties
+from search.engine.bind import SlotBindingDraft, grounded_drafts, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient, force_full_facets
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
@@ -50,6 +50,7 @@ from search.engine.quantity import (
 )
 from search.engine.reading_coverage import ReadingCoverage, holds_in
 from search.engine.region.alternate_guard import AlternateJudge, query_pins
+from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.availability import (
     _shape_group_key,
     has_data_where_asked,
@@ -62,8 +63,8 @@ from search.engine.region.candidates import (
     _AlternatesRead,
     _Candidate,
     _materialise_alt_shapes,
+    _served_alternate,
     alternate_representative,
-    settle_alternate,
     walk_alternate,
 )
 from search.engine.region.codes import (
@@ -95,10 +96,13 @@ from search.engine.region.observations.dispatch import _attach_observations
 from search.engine.region.observations.entities import _observation_entities
 from search.engine.region.observations.fetch import _build_observations
 from search.engine.region.phase_election import (
+    BindingProvenance,
+    SettledShape,
     _settle_served_dataset,
+    binding_provenance,
     narrowed_to_breakdown,
-    query_read_bindings,
     sampled_claims,
+    settle_shape,
     without_sampled_claims,
 )
 from search.engine.region.phase_intake import not_admitted_entity
@@ -124,6 +128,7 @@ from search.engine.region.place_context import (
 )
 from search.engine.region.place_roles import (
     PlaceAssignment,
+    PlacedRoles,
     PlaceRoleRefusal,
     bind_alternate_place_roles,
     bound_after_election,
@@ -131,6 +136,7 @@ from search.engine.region.place_roles import (
     first_spellings,
     holds_whole_total,
     names_a_place,
+    placed_roles,
     request_named_groups,
     undirected_place_name,
     whole_total_candidates,
@@ -141,7 +147,6 @@ from search.engine.region.requirements import record_reading, settle_answer, str
 from search.engine.region.result import FacetAxisFilter, RegionResult
 from search.engine.region.state import (
     AlternateUnevaluatedReason,
-    QueryReads,
     ResolveState,
     TakerStatVars,
     for_shape,
@@ -161,6 +166,7 @@ from search.engine.region.unrealisable import unbind_unrealisable
 from search.engine.retrieval.bound_values import (
     RoleKeys,
     bound_values_from_bindings,
+    canonical_pin_bindings,
     elected_role_class_shape,
     entity_role_keys,
     narrowed_to,
@@ -664,9 +670,10 @@ def _plan_alternates(state: ResolveState) -> _AdmissionPlan:
     (`_plan_admission`), and start the walk of each alternate and stand-in the plan names
     (`_start_alternate_walks`). Makes no request of its own.
 
-    An alternate is walked at the representative it takes beside an elected shape with data,
-    the case in which admission offers it; a stand-in at the one it takes beside an elected
-    shape without data, the only case in which rule 1 runs."""
+    A registry twin is walked at the StatVar it is offered as beside an elected shape with
+    data, the case in which admission offers it; a stand-in twin at the one it is offered as
+    beside an elected shape without data, the only case in which rule 1 runs
+    (`_walk_plan`)."""
     state.alternate_place_roles, state.unbindable_alternates = _bind_alternates(
         state,
         [
@@ -1105,8 +1112,9 @@ def _place_role_keys(state: ResolveState) -> Callable[[ShapeDraft], RoleKeys]:
 
 def _offered_shapes(state: ResolveState, shapes: Mapping[int, ShapeDraft]) -> dict[int, ShapeDraft]:
     """Each alternate or sibling narrowed to the members the guard offers it through, those
-    matching the elected reading first (`AlternateJudge.offered`), so its
-    representative and its walk start from a member that reads as the elected quantity."""
+    matching the elected reading first (`AlternateJudge.offered`), so its walk reads only
+    members that read as the elected quantity, and a registry twin is offered as one of
+    them (`_walk_plan`)."""
     judge = _guard_judge(state, elected_has_data=False)
     return {index: judge.offered(shape) for index, shape in shapes.items()}
 
@@ -1185,7 +1193,7 @@ def _plan_admission(state: ResolveState) -> _AdmissionPlan:
 
 @dataclass(frozen=True)
 class _WalkedAlternate:
-    """An alternate as the role-class election returned it (`elect_alternate`), with the
+    """An alternate as the role-class election returned it (`walk_alternate`), with the
     query's places assigned to that shape (`place_roles.bound_after_election`)."""
 
     alternate: _Alternate
@@ -1196,120 +1204,191 @@ class _WalkedAlternate:
         return self.alternate.shape
 
 
-_WalkKey = tuple[
-    int, tuple[str, ...], tuple[object, ...], str, tuple[object, ...], tuple[object, ...]
-]
+@dataclass(frozen=True)
+class _WalkPlan:
+    """What the walk of an alternate reads (`_walk_plan`): the shape it walks, its
+    bindings, the assignment of the query's places it is walked under, and what rides on the
+    alternate the walk returns (`candidates._Alternate`)."""
+
+    shape: ShapeDraft
+    bindings: list[SlotBindingDraft]
+    roles: PlaceAssignment
+    text_recognized: frozenset[str] = frozenset()
+    grouped: frozenset[str] = frozenset()
+    provenance: Mapping[str, BindingProvenance] = dataclasses.field(default_factory=dict)
 
 
-def _walk_key(
-    state: ResolveState, index: int, shape: ShapeDraft, rep_sv: str, roles: PlaceAssignment
-) -> _WalkKey:
+_WalkKey = tuple[int, tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[object, ...]]
+
+
+def _walk_key(index: int, plan: _WalkPlan) -> _WalkKey:
     """The memo key of a walk: everything `walk_alternate` reads from the request. That is
-    the alternate, by capped-shape index, its members and the role keys `roles` assigns its
-    places under, the representative its bindings come from, and the values the bind
-    drafted on slots the elected reading lacks, which it binds where its members hold them
-    (`candidates._with_stray_values`), and the codes the query reads on its slots
-    (`phase_election.query_read_bindings`). The dataset it names is
-    its shape's (`ShapeDraft.named_dataset`), or the one the part's source scope leaves
-    serving under those bindings, whatever bindings the shape in play holds. The scope is
-    the leg's, fixed once vetting runs."""
-    role_keys = roles.role_keys
-    places = (tuple(sorted(role_keys.bound)), tuple(sorted(role_keys.open)))
-    strays = tuple(
-        sorted((prop, tuple(sorted(values))) for prop, values in _strays_by_property(state).items())
+    the alternate, by capped-shape index, the members it is walked through, the role keys
+    its places bind under, and its bindings (`_walk_plan`). The shape it walks follows from
+    the alternate and its bindings, and the scope is the leg's, fixed once vetting runs."""
+    role_keys = plan.roles.role_keys
+    bindings = tuple(
+        (b.axis, b.property_dcid, b.kind, tuple(b.value_dcids), b.evidence, b.sampled)
+        for b in plan.bindings
     )
-    reads = tuple(
-        (prop, read.kind, tuple(read.value_dcids))
-        for prop, read in sorted(_query_reads(state, index, shape).bindings.items())
+    return (
+        index,
+        tuple(plan.shape.sv_arc_facts or {}),
+        tuple(sorted(role_keys.bound)),
+        tuple(sorted(role_keys.open)),
+        bindings,
     )
-    return (index, tuple(shape.sv_arc_facts or {}), places, rep_sv, strays, reads)
 
 
-def _strays_by_property(state: ResolveState) -> dict[str, frozenset[str]]:
-    """The values the bind drafted on slots the elected reading lacks
-    (`requirements.stray_values`), by property."""
-    by_prop: dict[str, set[str]] = {}
-    for prop, value in stray_values(state.requirements):
-        by_prop.setdefault(prop, set()).add(value)
-    return {prop: frozenset(values) for prop, values in by_prop.items()}
+def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
+    """The bindings of the alternate at `index` as the election's pipeline settles the
+    reply on its shape (`phase_election.settle_shape`), writing nothing to `state`. The
+    shape is the menu's as recalled (`state.capped_shapes`), so its sole options, partition
+    values and breakdown read the whole population a question electing it reads. The
+    drafts are the reply's as the binder answered (`ResolveState.reply_drafts`) and its
+    stray drafts (`ResolveState.stray_drafts`), on the properties the shape declares
+    (`_alternate_drafts`). The places are the alternate's own (`_alternate_binder`). No rule
+    of an earlier settling reads as engine-authored, as on the elected shape's first
+    settling. Settled once per pass (`ResolveState.alternate_settles`)."""
+    settled = state.alternate_settles.get(index)
+    if settled is None:
+        shape = state.capped_shapes[index]
+        settled = state.alternate_settles[index] = settle_shape(
+            state,
+            shape,
+            _alternate_drafts(state, shape),
+            _alternate_binder(state, index),
+            engine_authored_properties=frozenset(),
+        )
+    return settled
 
 
-def _query_reads(state: ResolveState, index: int, shape: ShapeDraft) -> QueryReads:
-    """The codes the query reads on the slots of the alternate at `index`, offered as
-    `shape` (`phase_election.query_read_bindings`). A breakdown of the elected shape walks
-    under its own bindings (`ResolveState.breakdown_rivals`), so it reads none."""
-    if index in state.breakdown_rivals:
-        return QueryReads()
-    return query_read_bindings(state, shape)
+def _alternate_drafts(state: ResolveState, shape: ShapeDraft) -> list[SlotBindingDraft]:
+    """The reply's drafts as the binder answered, then its stray drafts, on the properties
+    `shape` declares, grounded on `shape` as a reply electing it is (`bind.grounded_drafts`):
+    what a reply electing `shape` would leave it. A drafted value no taxonomy value of the
+    shape equals, and the index knows no code for, leaves its slot to the engine. A set
+    grounding on the elected shape narrowed is drafted whole again
+    (`SlotBindingDraft.narrowed_out`), so `shape` narrows it to what its own members hold."""
+    declared = {slot.property_dcid for slot in shape.slot_keys if slot.property_dcid}
+    return grounded_drafts(
+        [
+            _as_drafted(draft)
+            for draft in (*state.reply_drafts, *state.stray_drafts)
+            if draft.property_dcid in declared
+        ],
+        shape,
+    )
 
 
-def _walk_args(
-    state: ResolveState, index: int, shape: ShapeDraft, rep_sv: str, roles: PlaceAssignment
-) -> dict:
-    return {
-        "shape": shape,
-        "role_keys": roles.role_keys,
-        "rep_sv": rep_sv,
-        "graph": state.graph,
-        "deadline": state.deadline,
-        "role_class_walks": state.role_class_walks,
-        "scope": state.scope,
-        "stray_values": _strays_by_property(state),
-        "query_reads": _query_reads(state, index, shape),
-        "bindings": state.breakdown_rivals.get(index),
-    }
+def _as_drafted(draft: SlotBindingDraft) -> SlotBindingDraft:
+    """`draft` with the values grounding narrowed out of its set restored
+    (`SlotBindingDraft.narrowed_out`)."""
+    if not draft.narrowed_out:
+        return draft
+    return draft.model_copy(
+        update={
+            "kind": "set",
+            "value_dcids": [*draft.value_dcids, *draft.narrowed_out],
+            "narrowed_out": (),
+        }
+    )
+
+
+def _alternate_binder(state: ResolveState, index: int) -> Callable[[ShapeDraft], PlacedRoles]:
+    """The assignment of the query's places to the alternate at `index`: a direction rival's
+    own (`ResolveState.direction_rivals`), else the query's places assigned to the shape,
+    writing nothing (`place_roles.placed_roles`)."""
+    rival = state.direction_rivals.get(index)
+    if rival is not None:
+        return lambda _shape: PlacedRoles(rival)
+    return lambda shape: placed_roles(state, shape)
+
+
+def _with_population(settled: ShapeDraft, offered: ShapeDraft, recalled: ShapeDraft) -> ShapeDraft:
+    """`settled`, the shape an alternate's settling leaves (`_alternate_settled`), standing
+    for the members it is offered through (`offered`, `_offered_shapes`) where those narrow
+    `recalled`, the menu's shape. A shape spanning a ratio family's classes is walked whole,
+    and the walk elects its class (`bound_values.elected_role_class_shape`)."""
+    if offered is recalled or spans_ratio_twins(recalled):
+        return settled
+    return dataclasses.replace(
+        settled,
+        sv_arc_facts=offered.sv_arc_facts,
+        held_family=offered.held_family,
+        walk_seeds=offered.walk_seeds,
+    )
 
 
 def _walk_plan(
     state: ResolveState, index: int, shape: ShapeDraft, *, elected_has_data: bool
-) -> tuple[str, PlaceAssignment] | None:
-    """The representative the alternate at `index`, offered as `shape`, takes under
-    `elected_has_data` (`alternate_representative`), and the assignment of the query's
-    places it is walked under (`_walk_assignment`). `None` when it has no representative.
-    The assignment is judged once per walk key of the alternate as bound
-    (`state.alternate_walk_plans`), so the walk's start and its await read one judgement."""
-    rep_sv = alternate_representative(
-        shape,
-        elected_bindings=state.bindings,
-        elected_has_data=elected_has_data,
-        stray_values=_strays_by_property(state),
-    )
-    if rep_sv is None:
+) -> _WalkPlan | None:
+    """What the walk of the alternate at `index`, offered as `shape`, reads, or `None` when
+    it has no bindings to walk under.
+
+    A breakdown of the elected shape walks under its own bindings
+    (`ResolveState.breakdown_rivals`), and a registry twin of the elected reading under
+    those of the StatVar it is offered as, its identity (`alternate_representative`, under
+    `elected_has_data`). Each judges the whole totals its places offer under those bindings
+    (`_judged_assignment`).
+
+    Any other alternate walks under the bindings the election's pipeline settles the reply
+    on its shape (`_alternate_settled`), and under the places that settling binds, a whole
+    total included where its bindings hold the total's series. Its shape is the settled one,
+    naming the dataset the part is served from and narrowed to the slots its identity
+    carries, standing for the members it is offered through (`_with_population`). A
+    settling that refuses (`SettledShape.refusal`), or whose places refuse to bind, drops
+    the alternate."""
+    if index in state.breakdown_rivals:
+        bindings = list(state.breakdown_rivals[index])
+        return _WalkPlan(shape, bindings, _judged_assignment(state, index, shape, bindings))
+    if index in state.status_plan.twins:
+        rep_sv = alternate_representative(
+            shape, elected_bindings=state.bindings, elected_has_data=elected_has_data
+        )
+        if rep_sv is None:
+            return None
+        bindings = standard_bindings_from_arcs(shape=shape, rep_sv_dcid=rep_sv)
+        return _WalkPlan(shape, bindings, _judged_assignment(state, index, shape, bindings))
+    settled = _alternate_settled(state, index)
+    if (refusal := settled.refusal) is not None:
+        logger.info(
+            "alternate %r dropped: its settled bindings refuse (%s)", shape.shape_id, refusal
+        )
         return None
-    key = _walk_key(state, index, shape, rep_sv, state.alternate_place_roles[index])
-    roles = state.alternate_walk_plans.get(key)
-    if roles is None:
-        roles = state.alternate_walk_plans[key] = _walk_assignment(state, index, shape, rep_sv)
-    return rep_sv, roles
+    repair = settled.repair
+    assert repair is not None and repair.settled is not None  # set wherever none refuses
+    if not isinstance(repair.place_roles, PlaceAssignment):
+        return None
+    strays = frozenset(d.property_dcid for d in state.stray_drafts if d.property_dcid)
+    return _WalkPlan(
+        _with_population(repair.settled.shape, shape, state.capped_shapes[index]),
+        repair.settled.bindings,
+        repair.place_roles,
+        text_recognized=settled.reply.text_recognized_properties,
+        grouped=settled.reply.grouped_properties,
+        provenance=binding_provenance(settled, stray_properties=strays),
+    )
 
 
-def _walk_assignment(
-    state: ResolveState, index: int, shape: ShapeDraft, rep_sv: str
+def _judged_assignment(
+    state: ResolveState, index: int, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> PlaceAssignment:
-    """The assignment the alternate at `index`, offered as `shape`, is walked under at
-    `rep_sv`: its places with the first whole total its shape offers on a side they leave
-    unnamed (`place_roles.whole_total_candidates`) whose series the alternate's own
-    bindings under that total's role keys hold (`candidates.settle_alternate`,
-    `place_roles.holds_whole_total`), else its places as bound
-    (`state.alternate_place_roles`). The bindings are those before the walk, as binding
-    repair judges the elected shape's total on its bindings before its role class is
-    elected, so each alternate is walked once, whatever the shape in play binds."""
+    """The assignment the alternate at `index`, offered as `shape` and walked under
+    `bindings` of its own, is walked under: its places with the first whole total its shape
+    offers on a side they leave unnamed (`place_roles.whole_total_candidates`) whose series
+    those bindings, named and in canonical form under that total's role keys, hold
+    (`candidates._served_alternate`, `place_roles.holds_whole_total`), else its places as
+    bound (`state.alternate_place_roles`). A breakdown copy's bindings keep the elected
+    shape's sampled claims, which select no series until the walk confirms them."""
     placed = state.alternate_place_roles[index]
     for whole in whole_total_candidates(state, state.capped_shapes[index], placed):
-        settled = settle_alternate(
-            shape,
-            whole.role_keys,
-            rep_sv,
-            scope=state.scope,
-            stray_values=_strays_by_property(state),
-            query_reads=_query_reads(state, index, shape),
-            bindings=state.breakdown_rivals.get(index),
-        )
-        # A breakdown copy's bindings keep the elected shape's sampled claims, which select no
-        # series until the walk confirms them.
-        if settled is not None and holds_whole_total(
-            state, settled.shape, whole, without_sampled_claims(settled.bindings)
-        ):
+        served = _served_alternate(shape, whole.role_keys, bindings, scope=state.scope)
+        if served is None:
+            continue
+        served_shape, served_bindings = served
+        pinned = canonical_pin_bindings(served_shape, served_bindings, whole.role_keys)
+        if holds_whole_total(state, served_shape, whole, without_sampled_claims(pinned)):
             return whole
     return placed
 
@@ -1318,55 +1397,63 @@ def _start_alternate_walks(
     state: ResolveState, shapes: Mapping[int, ShapeDraft], *, elected_has_data: bool
 ) -> None:
     """Start the walk of each of `shapes`, by capped-shape index and narrowed to the members
-    it is offered through (`_offered_shapes`), at the representative and under the
-    assignment it is walked under (`_walk_plan`), on `_WALK_POOL`, and keep each in
-    `state.alternate_walks` under its `_walk_key`. A walk already kept is not started
-    again. With no walks to run (`state.role_class_walks` is `None`) the election makes no
-    request, so nothing is started and `_walk` elects in place."""
+    it is offered through (`_offered_shapes`), under the bindings and the assignment it is
+    walked under (`_walk_plan`), on `_WALK_POOL`, and keep each in `state.alternate_walks`
+    under its `_walk_key`. A walk already kept is not started again. With no walks to run
+    (`state.role_class_walks` is `None`) the election makes no request, so nothing is
+    started and `_walk` elects in place."""
     if state.role_class_walks is None:
         return
     for index, shape in _offered_shapes(state, shapes).items():
         plan = _walk_plan(state, index, shape, elected_has_data=elected_has_data)
         if plan is None:
             continue
-        rep_sv, roles = plan
-        key = _walk_key(state, index, shape, rep_sv, roles)
+        key = _walk_key(index, plan)
         if key in state.alternate_walks:
             continue
-        state.alternate_walks[key] = _submit_walk(state, index, shape, rep_sv, roles)
+        state.alternate_walks[key] = _submit_walk(state, plan)
 
 
-def _submit_walk(
-    state: ResolveState, index: int, shape: ShapeDraft, rep_sv: str, roles: PlaceAssignment
-) -> Future:
-    """Queue the walk of the alternate at `index`, offered as `shape`, at `rep_sv` under
-    `roles` on `_WALK_POOL` (`walk_alternate`)."""
-    return submit_with_context(
-        _WALK_POOL, walk_alternate, **_walk_args(state, index, shape, rep_sv, roles)
-    )
+def _walk_args(state: ResolveState, plan: _WalkPlan) -> dict:
+    return {
+        "shape": plan.shape,
+        "role_keys": plan.roles.role_keys,
+        "bindings": plan.bindings,
+        "graph": state.graph,
+        "deadline": state.deadline,
+        "role_class_walks": state.role_class_walks,
+        "scope": state.scope,
+        "text_recognized": plan.text_recognized,
+        "grouped": plan.grouped,
+        "provenance": plan.provenance,
+    }
+
+
+def _submit_walk(state: ResolveState, plan: _WalkPlan) -> Future:
+    """Queue the walk `plan` names on `_WALK_POOL` (`walk_alternate`)."""
+    return submit_with_context(_WALK_POOL, walk_alternate, **_walk_args(state, plan))
 
 
 async def _walk(
     state: ResolveState, index: int, shape: ShapeDraft, *, elected_has_data: bool
 ) -> tuple[_Alternate, PlaceAssignment] | None:
     """The walk of the alternate at `index`, offered as `shape`, with the assignment of the
-    query's places it answers under (`_walk_plan`), or `None` when it has no representative
-    or the walk drops it. The walk is the one `_start_alternate_walks` started, awaited
-    however long it waits in `_WALK_POOL`'s queue, else one queued there now. With no walks
-    to run the election makes no request and runs in place."""
+    query's places it answers under (`_walk_plan`), or `None` when it has no bindings to
+    walk under or the walk drops it. The walk is the one `_start_alternate_walks` started,
+    awaited however long it waits in `_WALK_POOL`'s queue, else one queued there now. With
+    no walks to run the election makes no request and runs in place."""
     plan = _walk_plan(state, index, shape, elected_has_data=elected_has_data)
     if plan is None:
         return None
-    rep_sv, roles = plan
     if state.role_class_walks is None:
-        alternate = walk_alternate(**_walk_args(state, index, shape, rep_sv, roles))
+        alternate = walk_alternate(**_walk_args(state, plan))
     else:
-        key = _walk_key(state, index, shape, rep_sv, roles)
+        key = _walk_key(index, plan)
         started = state.alternate_walks.get(key)
         if started is None:
-            started = state.alternate_walks[key] = _submit_walk(state, index, shape, rep_sv, roles)
+            started = state.alternate_walks[key] = _submit_walk(state, plan)
         alternate = await asyncio.wrap_future(started)
-    return None if alternate is None else (alternate, roles)
+    return None if alternate is None else (alternate, plan.roles)
 
 
 async def _walked_alternates(

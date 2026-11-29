@@ -30,6 +30,11 @@ from search.engine.region.codes import OBSERVATIONS_NOTHING_TO_PROBE
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.materialise_step import Departed
 from search.engine.region.named_source import with_named_source
+from search.engine.region.phase_election import (
+    BindingProvenance,
+    sampled_claims,
+    without_sampled_claims,
+)
 from search.engine.region.place_context import (
     PlaceContext,
     UnsettledPlace,
@@ -42,7 +47,6 @@ from search.engine.region.reading import ElectedReads, ElectionFacts, ReadBindin
 from search.engine.region.result import RegionResult
 from search.engine.region.state import (
     AlternateUnevaluatedReason,
-    QueryReads,
     ResolveState,
     presence_covering,
     presence_lacking,
@@ -53,7 +57,6 @@ from search.engine.retrieval.bound_values import (
     RoleClassWalks,
     RoleKeys,
     WalkedMembers,
-    applies_value,
     canonical_pin_bindings,
     elected_role_class_shape,
     entity_role_keys,
@@ -63,6 +66,7 @@ from search.engine.retrieval.bound_values import (
     shape_member_facts,
     shape_population_arcs,
     shape_query,
+    sole_shared_value,
     without_values,
 )
 from search.engine.retrieval.facts import read_constraints
@@ -75,6 +79,7 @@ from search.engine.retrieval.retrieve import (
     UnsupportedDraft,
     materialise,
 )
+from search.engine.retrieval.role_resolve import unrealisable_bound_values
 from search.engine.retrieval.standard import FacetBatch, facets_at_own_places
 from search.engine.shape import ShapeDraft, is_role_bearing
 from search.engine.source_scope import SourceScope
@@ -126,10 +131,11 @@ class _Candidate:
     reading that names a composite was read within the composite's population, and the
     candidate's Spec is minted as that composite (`candidate_grounding._candidate_answer`).
 
-    `text_recognized` and `grouped` are the properties an alternate binds as the query reads
-    them (`_Alternate`) that still hold values, which its Spec marks as the elected Spec
-    marks `ResolveState.text_recognized_properties` and `ResolveState.grouped_properties`.
-    The elected shape reads those from the state and leaves both empty."""
+    `text_recognized` and `grouped` are the properties an alternate binds as the query's
+    text reads them (`_Alternate`) that still hold values, which its Spec marks as the
+    elected Spec marks `ResolveState.text_recognized_properties` and
+    `ResolveState.grouped_properties`. The elected shape reads those from the state and
+    leaves both empty."""
 
     shape: ShapeDraft
     bindings: list[SlotBindingDraft]
@@ -174,11 +180,17 @@ def _prewarm_places(
 @dataclass(frozen=True)
 class _Alternate:
     """An alternate ready to materialise: its shape narrowed to the role class its entities
-    elect, its constraint bindings (`walk_alternate`), whether the mint's walk
-    left its members unsettled (`MembershipAuthority.settled`), and what the mint states of
-    the members it settled (`MembershipResolution.walked`), and the properties it binds as
-    the query reads them (`QueryReads`), with those among them that bound a sector
-    concept's grouping."""
+    elect, its constraint bindings (`walk_alternate`), whether the mint's walk left its
+    members unsettled (`MembershipAuthority.settled`), and what the mint states of the
+    members it settled (`MembershipResolution.walked`).
+
+    An alternate other than a registry twin or a breakdown of the elected shape takes the
+    bindings the election's pipeline settles the reply on its shape
+    (`phase_election.settle_shape`), so its identity is the one a question electing it
+    mints. `text_recognized` and `grouped` are the properties that settling binds as the
+    query's text reads them, with those that bound a sector concept's grouping, and
+    `provenance` says where each of its bindings came from
+    (`phase_election.binding_provenance`). A twin or a breakdown carries none."""
 
     shape: ShapeDraft
     bindings: list[SlotBindingDraft]
@@ -186,47 +198,21 @@ class _Alternate:
     walked: WalkedMembers | None = None
     text_recognized: frozenset[str] = frozenset()
     grouped: frozenset[str] = frozenset()
-
-
-def _stray_holdings(
-    shape: ShapeDraft, stray_values: Mapping[str, frozenset[str]]
-) -> dict[str, tuple[frozenset[str], list[str]]]:
-    """For each property the bind drafted values on for a slot the elected reading lacks
-    (`stray_values`), when some member of `shape` holds one: the member values that apply a
-    drafted value, and the drafted values they apply, sorted (`applies_value`). With no
-    value drafted it reads no member."""
-    if not stray_values:
-        return {}
-    members = [read_constraints(arcs) for arcs in shape_population_arcs(shape).values()]
-    holdings: dict[str, tuple[frozenset[str], list[str]]] = {}
-    for prop, drafted in stray_values.items():
-        held = {value for member in members if (value := member.get(prop)) is not None}
-        applied = sorted(v for v in drafted if any(applies_value(v, value) for value in held))
-        if applied:
-            holding = frozenset(h for h in held if any(applies_value(v, h) for v in applied))
-            holdings[prop] = (holding, applied)
-    return holdings
+    provenance: Mapping[str, BindingProvenance] = field(default_factory=dict)
 
 
 def alternate_representative(
-    shape: ShapeDraft,
-    *,
-    elected_bindings: list[SlotBindingDraft],
-    elected_has_data: bool,
-    stray_values: Mapping[str, frozenset[str]] | None = None,
+    shape: ShapeDraft, *, elected_bindings: list[SlotBindingDraft], elected_has_data: bool
 ) -> str | None:
-    """The StatVar an alternate derives its constraint bindings from, or `None` when it has
-    none.
+    """The StatVar a registry twin of the elected reading is offered as, whose constraint
+    bindings are the twin's (`elect_alternate`), or `None` when it has none.
 
     The shape arrives narrowed to the members the alternate guard offers it through, those
     matching the elected reading first (`alternate_guard.offered_alternates`), so its first
-    member reads as the elected quantity. With elected data, a standard alternate needs a
-    representative matching the elected bound values or a bare member. A role-bearing shape
-    uses its first member because its constraint axes describe flows, and so does any shape
-    when the elected shape has no data. On a property the bind drafted values on for a slot
-    the elected reading lacks (`stray_values`), the member values that apply them count as
-    bound, so a family holding one member per drafted value has a representative among
-    them."""
+    member reads as the elected quantity. With elected data, a standard twin needs a
+    member matching the elected bound values or a bare member. A role-bearing shape uses
+    its first member because its constraint axes describe flows, and so does any shape
+    when the elected shape has no data."""
     if is_role_bearing(shape) or not elected_has_data:
         return next(iter(shape_population_arcs(shape)), None)
     elected_bound_values: dict[str, list[str]] = {
@@ -234,113 +220,63 @@ def alternate_representative(
         for b in elected_bindings
         if b.property_dcid and b.kind in ("value", "set") and b.value_dcids
     }
-    for prop, (held, _drafted) in _stray_holdings(shape, stray_values or {}).items():
-        elected_bound_values[prop] = sorted(held)
     return shape_agreement_representative(shape, elected_bound_values)
-
-
-def _with_stray_values(
-    bindings: list[SlotBindingDraft],
-    shape: ShapeDraft,
-    stray_values: Mapping[str, frozenset[str]],
-) -> list[SlotBindingDraft]:
-    """`bindings` with each slot on a property the bind drafted values on for a slot the
-    elected reading lacks bound to the drafted values `shape`'s members apply: a set when
-    they apply several, a value when one (`_stray_holdings`). The alternate then selects and
-    reads exactly the members the question asks for."""
-    holdings = _stray_holdings(shape, stray_values)
-    return [
-        binding.model_copy(
-            update={
-                "kind": "set" if len(drafted) > 1 else "value",
-                "value_dcids": drafted,
-            }
-        )
-        if (drafted := holdings.get(binding.property_dcid or "", (None, None))[1])
-        else binding
-        for binding in bindings
-    ]
-
-
-def _with_query_reads(
-    bindings: list[SlotBindingDraft], query_reads: Mapping[str, SlotBindingDraft]
-) -> list[SlotBindingDraft]:
-    """`bindings` with each slot on a property the part's query reads bound as the query
-    reads it (`query_reads`, `phase_election.query_read_bindings`), and each such property
-    `bindings` lack appended."""
-    if not query_reads:
-        return bindings
-    held = {binding.property_dcid for binding in bindings}
-    return [query_reads.get(binding.property_dcid or "", binding) for binding in bindings] + [
-        read for prop, read in query_reads.items() if prop not in held
-    ]
 
 
 def walk_alternate(
     shape: ShapeDraft,
     role_keys: RoleKeys,
-    rep_sv: str,
+    bindings: Sequence[SlotBindingDraft],
     *,
     graph: EngineGraphClient,
     deadline: float | None = None,
     role_class_walks: RoleClassWalks | None = None,
     scope: SourceScope | None = None,
-    stray_values: Mapping[str, frozenset[str]] | None = None,
-    query_reads: QueryReads | None = None,
-    bindings: Sequence[SlotBindingDraft] | None = None,
+    text_recognized: frozenset[str] = frozenset(),
+    grouped: frozenset[str] = frozenset(),
+    provenance: Mapping[str, BindingProvenance] | None = None,
 ) -> _Alternate | None:
-    """Give an alternate the constraint bindings of `rep_sv` and narrow it to the role class
-    its entities elect, or return `None` when the mint refuses its identity or no table the
-    part may answer the alternate from holds a row for those bindings
-    (`bound_values.PartNotServed`), so an alternate is never served from a table outside
-    the part's source scope or from a table of another family.
+    """Narrow an alternate bound as `bindings` to the role class its entities elect, or
+    return `None` when the mint refuses its identity, when no table the part may answer the
+    alternate from holds a row for those bindings (`bound_values.PartNotServed`), so an
+    alternate is never served from a table outside the part's source scope or from a table
+    of another family, or when no member of a role-bearing family it reads whole holds the
+    bindings together (`role_resolve.unrealisable_bound_values`): the alternate has no way
+    to state the departure an unbinding would make. `text_recognized`, `grouped` and
+    `provenance` ride on the result (`_Alternate`).
 
-    The chosen shape alone receives model bindings. An alternate derives constraint bindings
-    from its representative StatVar (`alternate_representative`), except on a property the
-    bind drafted values on for a slot the elected reading lacks (`stray_values`), which it
-    binds to the drafted values its members apply (`_with_stray_values`), and on a property
-    the part's query reads (`query_reads`), which it binds as the query reads it, as an
-    election of its shape does (`_with_query_reads`): beside "education aid", an alternate
-    whose representative states basic education binds education. Those properties are
-    text-recognised on the alternate (`_Alternate.text_recognized`). A breakdown of
-    the elected shape (`ResolveState.breakdown_rivals`) passes its own `bindings` instead.
     The alternate names the dataset its shape names (`with_named_source`), as the chosen
-    shape does, so its identity is the one a question electing it mints. When the shape names none, the alternate names the
-    dataset the part, under the source scope `scope`, is served from under those
-    bindings and its role keys, where its unnamed identity would resolve to another at the
-    mint (`part_source`), as the elected shape is named under the model's bindings. Its
-    bindings on the invariants
-    of the dataset its family elects take their canonical form as the chosen shape's do
-    (`canonical_pin_bindings`), so its slots state what its canonical identity binds.
+    shape does, so its identity is the one a question electing it mints. When the shape
+    names none, the alternate names the dataset the part, under the source scope `scope`,
+    is served from under those bindings and its role keys, where its unnamed identity would
+    resolve to another at the mint (`part_source`), as the elected shape is named under the
+    model's bindings. Its bindings on the invariants of the dataset its family elects take
+    their canonical form as the chosen shape's do (`canonical_pin_bindings`), so its slots
+    state what its canonical identity binds.
 
     ``role_keys`` are the keys the alternate's own identity binds the query's places under
     and the axes it leaves open (`PlaceAssignment.role_keys`). They elect one role class
     among its members (``elected_role_class_shape``), settled by the mint's walk when
     ``role_class_walks`` is given, whether or not the alternate declares a flow role, as the
-    elected shape's is. The election reads no place, so it runs before the places settle. An
-    alternate whose members the walk does not settle is marked `unverified`, and its result
-    carries ``membership_unverified``. A walk that meets role sets the election cannot
-    order, or a member at fault, drops the alternate, as the mint refuses its identity. The
-    walk can change the roles the shape declares, so the caller assigns the returned
-    shape's places (`place_roles.bound_after_election`) and settles them after this call.
+    elected shape's is. The walk reads each slot a recall sample alone claimed open, and the
+    family it settles confirms the claim, which then binds, or refutes it, which leaves the
+    slot open (`_judged_claims`). The election reads no place, so it runs before the places
+    settle. An alternate whose members the walk does not settle is marked `unverified`, and
+    its result carries ``membership_unverified``. A walk that meets role sets the election
+    cannot order, or a member at fault, drops the alternate, as the mint refuses its
+    identity. The walk can change the roles the shape declares, so the caller assigns the
+    returned shape's places (`place_roles.bound_after_election`) and settles them after
+    this call.
     """
-    bindings_given = bindings is not None
-    served = _served_alternate(
-        shape,
-        role_keys,
-        rep_sv,
-        scope=scope,
-        stray_values=stray_values or {},
-        query_reads=query_reads.bindings if query_reads is not None else {},
-        bindings=bindings,
-    )
+    served = _served_alternate(shape, role_keys, bindings, scope=scope)
     if served is None:
         return None
-    shape, bindings = served
+    shape, served_bindings = served
+    open_claims = without_sampled_claims(served_bindings)
     try:
         resolution = elected_role_class_shape(
             shape,
-            shape_query(shape, bindings, role_keys.bound, open_role_keys=role_keys.open),
+            shape_query(shape, open_claims, role_keys.bound, open_role_keys=role_keys.open),
             walks=role_class_walks,
             arcs_graph=graph,
             deadline=deadline,
@@ -348,90 +284,74 @@ def walk_alternate(
     except (RoleSignatureError, FamilyNotResolvableError):
         return None
     elected = resolution.value
-    canonical = canonical_pin_bindings(elected, bindings, role_keys)
-    text_recognized, grouped = _read_provenance(query_reads, bindings_given=bindings_given)
+    if (
+        resolution.no_member
+        and is_role_bearing(elected)
+        and unrealisable_bound_values(
+            elected,
+            shape_query(elected, open_claims, role_keys.bound, open_role_keys=role_keys.open),
+            served_bindings,
+        )
+        is not None
+    ):
+        logger.info("alternate %r dropped: no member holds its bindings together", elected.shape_id)
+        return None
+    judged, walked = _judged_claims(elected, served_bindings, resolution.walked, role_keys)
     return _Alternate(
         elected,
-        canonical,
+        canonical_pin_bindings(elected, judged, role_keys),
         not resolution.authority.settled,
-        resolution.walked,
+        walked,
         text_recognized=text_recognized,
         grouped=grouped,
+        provenance=provenance or {},
     )
 
 
-def settle_alternate(
+def _judged_claims(
     shape: ShapeDraft,
+    bindings: list[SlotBindingDraft],
+    walked: WalkedMembers | None,
     role_keys: RoleKeys,
-    rep_sv: str,
-    *,
-    scope: SourceScope | None = None,
-    stray_values: Mapping[str, frozenset[str]] | None = None,
-    query_reads: QueryReads | None = None,
-    bindings: Sequence[SlotBindingDraft] | None = None,
-) -> _Alternate | None:
-    """The alternate `walk_alternate` walks, before its walk: `shape` naming the dataset it
-    is served from, with the constraint bindings of `rep_sv` under the query's reads, or the `bindings` a breakdown
-    of the elected shape passes, in canonical form under `role_keys`. `None` where
-    `walk_alternate` drops it because no table serves those bindings. Binding repair settles the elected shape's bindings this way before its role
-    class is elected, and an alternate's whole total is judged on these, as the elected
-    shape's is (`phase_place_materialise._walk_assignment`)."""
-    served = _served_alternate(
-        shape,
-        role_keys,
-        rep_sv,
-        scope=scope,
-        stray_values=stray_values or {},
-        query_reads=query_reads.bindings if query_reads is not None else {},
-        bindings=bindings,
+) -> tuple[list[SlotBindingDraft], WalkedMembers | None]:
+    """`bindings` with each claim a recall sample alone backs (`phase_election.sampled_claims`)
+    judged on the family the walk settled (`shape`'s members), as the elected shape's are
+    (`phase_place_materialise._judge_sampled_claims`): a claim every member asserts binds,
+    no longer marked sampled, and keys the walk to the query binding it
+    (`WalkedMembers.binding`); any other leaves its slot open. With no family settled
+    (`walked` is None) every claim stands on its sample."""
+    claims = sampled_claims(bindings)
+    if not claims or walked is None:
+        return bindings, walked
+    constraints = [read_constraints(arcs) for arcs in (shape.sv_arc_facts or {}).values()]
+    confirmed = {
+        prop for prop, value in claims.items() if sole_shared_value(constraints, prop) == value
+    }
+    judged = without_values(
+        [
+            b.model_copy(update={"sampled": False}) if b.property_dcid in confirmed else b
+            for b in bindings
+        ],
+        claims.keys() - confirmed,
     )
-    if served is None:
-        return None
-    shape, served_bindings = served
-    text_recognized, grouped = _read_provenance(query_reads, bindings_given=bindings is not None)
-    return _Alternate(
-        shape,
-        canonical_pin_bindings(shape, served_bindings, role_keys),
-        text_recognized=text_recognized,
-        grouped=grouped,
-    )
-
-
-def _read_provenance(
-    query_reads: QueryReads | None, *, bindings_given: bool
-) -> tuple[frozenset[str], frozenset[str]]:
-    """The properties an alternate binds as the query reads them (`_with_query_reads`),
-    and those among them that bound a sector concept's grouping: none where a breakdown
-    passes its own bindings."""
-    if query_reads is None or bindings_given:
-        return frozenset(), frozenset()
-    return frozenset(query_reads.bindings), query_reads.grouped
+    if confirmed:
+        query = shape_query(shape, judged, role_keys.bound, open_role_keys=role_keys.open)
+        for prop in confirmed:
+            walked = walked.binding(prop, query.slots[prop])
+    return judged, walked
 
 
 def _served_alternate(
     shape: ShapeDraft,
     role_keys: RoleKeys,
-    rep_sv: str,
+    bindings: Sequence[SlotBindingDraft],
     *,
     scope: SourceScope | None,
-    stray_values: Mapping[str, frozenset[str]],
-    query_reads: Mapping[str, SlotBindingDraft],
-    bindings: Sequence[SlotBindingDraft] | None,
 ) -> tuple[ShapeDraft, list[SlotBindingDraft]] | None:
-    """`shape` naming the dataset the part is served from under the alternate's bindings
+    """`shape` naming the dataset the part is served from under `bindings`
     (`part_source`), with those bindings naming it, or `None` when no table serves them
-    (`bound_values.PartNotServed`). The bindings are `bindings` where given, else those of
-    `rep_sv` with the drafted `stray_values` its members apply (`_with_stray_values`) and
-    the query's reads (`_with_query_reads`)."""
-    if bindings is None:
-        bindings = _with_query_reads(
-            _with_stray_values(
-                standard_bindings_from_arcs(shape=shape, rep_sv_dcid=rep_sv), shape, stray_values
-            ),
-            query_reads,
-        )
-    else:
-        bindings = list(bindings)
+    (`bound_values.PartNotServed`)."""
+    bindings = list(bindings)
     try:
         source = part_source(shape, bindings, lambda: role_keys, scope=scope)
     except PartNotServed:
@@ -450,9 +370,11 @@ def elect_alternate(
     graph: EngineGraphClient,
     deadline: float | None = None,
     role_class_walks: RoleClassWalks | None = None,
+    scope: SourceScope | None = None,
 ) -> _Alternate | None:
-    """`walk_alternate` at the alternate's representative (`alternate_representative`), or
-    `None` when it has none."""
+    """`walk_alternate` under the constraint bindings of the StatVar an alternate is
+    offered as (`alternate_representative`), the binding of a registry twin of the elected
+    reading, or `None` when it has none."""
     rep_sv = alternate_representative(
         shape, elected_bindings=elected_bindings, elected_has_data=elected_has_data
     )
@@ -461,10 +383,11 @@ def elect_alternate(
     return walk_alternate(
         shape,
         role_keys,
-        rep_sv,
+        standard_bindings_from_arcs(shape=shape, rep_sv_dcid=rep_sv),
         graph=graph,
         deadline=deadline,
         role_class_walks=role_class_walks,
+        scope=scope,
     )
 
 
@@ -500,7 +423,7 @@ def _materialise_alt_shapes(
     over_bound: list[_Alternate] | None = None,
     presence_failure: AlternateUnevaluatedReason | None = None,
 ) -> _AlternatesRead:
-    """Materialise alternates (`elect_alternate`), each in its own place context.
+    """Materialise alternates (`walk_alternate`), each in its own place context.
 
     Each read elects its provider reading first, at the place it tries, under the part's
     provider entries `selection` and `operations`, and reads the composite the reading names

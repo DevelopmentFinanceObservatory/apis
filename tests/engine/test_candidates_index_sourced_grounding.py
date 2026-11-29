@@ -35,10 +35,12 @@ _RECALLED_SV = (
 )
 _EXTRA_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
-    "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
+    "CRSCooperationModalityB01_CRSPurposeCode12110_Nominal"
 )
 _PROP_PURPOSE = "crsPurpose"
-_EXTRA_PURPOSE = "CRSPurposeCode51010"
+# The purpose the reply drafts, which the alternate binds as a question electing it does,
+# so its members hold it too.
+_EXTRA_PURPOSE = "CRSPurposeCode12110"
 
 # Alternate FinancialObligation/amount shape.
 _POP_TYPE_2 = "FinancialObligation"
@@ -109,7 +111,7 @@ _NODES = {
         constraint_props=list(_real_row(_RECALLED_SV).constraint_properties),
     ),
     _EXTRA_SV: {"label": "test index-only sibling 1", "type": "StatisticalVariable"},
-    _EXTRA_PURPOSE: {"label": "CRS purpose 51010"},
+    _EXTRA_PURPOSE: {"label": "CRS purpose 12110"},
     _RECALLED_SV2: _sv_node(
         _RECALLED_SV2,
         pop_type=_POP_TYPE_2,
@@ -180,7 +182,9 @@ def _run(*, binder: Binder | None = None):
 
 
 def test_alternate_shapes_index_only_winner_renders_its_slot_values_on_the_wire():
-    """The alternate's index-only StatVar must carry all four bound slot values."""
+    """The alternate's index-only StatVar carries each slot value its candidate binds: the
+    purpose the reply drafts and the obligation type, with modality and finance type left
+    open, as a question electing the alternate leaves them."""
     result = _run(binder=ReplyBinder())
     assert result.status == "candidates"
     assert len(result.specs) == 2
@@ -191,5 +195,8 @@ def test_alternate_shapes_index_only_winner_renders_its_slot_values_on_the_wire(
     )
     stat_var = next(sv for sv in alt_spec.resolved.members if sv.ref.ref == _EXTRA_SV2)
     rendered = {sv.key.property.ref: sv.value.ref.ref for sv in stat_var.slot_values}
-    expected = {p: _recalled2_row.constraint_properties[p] for p in _SHAPE2_BOUND_PROPS}
+    expected = {
+        p: _recalled2_row.constraint_properties[p]
+        for p in (_PROP_PURPOSE, "financialObligationType")
+    }
     assert rendered == expected

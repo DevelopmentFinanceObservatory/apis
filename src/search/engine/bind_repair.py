@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from code_index.query import CodeIndex
 from code_index.tokens import tokenize, word_tokens
@@ -251,14 +251,24 @@ def declared_default_words_named(text: str, *, index: CodeIndex) -> tuple[tuple[
     )
 
 
+type DefaultTrigger = Literal["when_named", "when_bound_under", "when_open"]
+"""What fired a declared default (`apply_declared_defaults`): a ``when_named`` word of the
+variable or the query text, a query-derived binding under a ``when_bound_under`` scope, or
+the slot being open under a ``when_open`` default. A word that names the default is read
+first, then a binding under its scope, so a ``when_open`` default the text also names
+fired by its word."""
+
+
 @dataclass(frozen=True, slots=True)
 class FiredDefault:
     """A slot a declared default fired on (`apply_declared_defaults`): the slot's entry
-    before the default, and the reply's values the default replaced
-    (`_above_default_unnamed`), empty where the slot was open."""
+    before the default, the reply's values the default replaced
+    (`_above_default_unnamed`), empty where the slot was open, and the trigger that fired
+    it (`DefaultTrigger`)."""
 
     entry: SlotBindingDraft
     replaced: tuple[str, ...] = ()
+    trigger: DefaultTrigger = "when_open"
 
 
 def apply_declared_defaults(
@@ -310,7 +320,7 @@ def apply_declared_defaults(
     """
     bindings = list(bindings)
 
-    fire: dict[int, tuple[str, tuple[str, ...]]] = {}
+    fire: dict[int, tuple[str, tuple[str, ...], DefaultTrigger]] = {}
     for code_system, declaration in index.declarations.items():
         default = declaration.default
         if default is None:
@@ -340,27 +350,29 @@ def apply_declared_defaults(
         scoping_dcids = frozenset(
             dcid for scope in default.when_bound_under for dcid in index.descendants(scope)
         )
-        triggered = (
-            default.when_open
-            or _some_binding_triggers_default(bindings, scoping_dcids, engine_authored_properties)
-            or any(
-                _names_trigger_word(default.when_named, text)
-                for text in (variable, query_text)
-                if text is not None
-            )
-        )
-        if not triggered:
+        trigger: DefaultTrigger
+        if any(
+            _names_trigger_word(default.when_named, text)
+            for text in (variable, query_text)
+            if text is not None
+        ):
+            trigger = "when_named"
+        elif _some_binding_triggers_default(bindings, scoping_dcids, engine_authored_properties):
+            trigger = "when_bound_under"
+        elif default.when_open:
+            trigger = "when_open"
+        else:
             continue
-        fire[target_index] = default.code, replaces
+        fire[target_index] = default.code, replaces, trigger
 
     if not fire:
         return bindings, []
 
     result = list(bindings)
     defaulted: list[FiredDefault] = []
-    for i, (code, replaces) in fire.items():
+    for i, (code, replaces, trigger) in fire.items():
         binding = result[i]
-        defaulted.append(FiredDefault(entry=binding, replaced=replaces))
+        defaulted.append(FiredDefault(entry=binding, replaced=replaces, trigger=trigger))
         if not replaces:
             result[i] = binding.model_copy(update={"kind": "value", "value_dcids": [code]})
             continue

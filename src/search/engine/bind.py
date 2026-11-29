@@ -145,6 +145,10 @@ class SlotBindingDraft(BaseModel):
     # family backs and for every draft the validator did not judge. Left out of the schema
     # and of every dump, as `drafted_by` is.
     sampled: SkipJsonSchema[bool] = Field(default=False, exclude=True)
+    # The values of a drafted set the shape it was grounded on holds none of, removed from
+    # it (`bind.grounded_drafts`): the answer departs ``measure_not_applied`` for each. Left
+    # out of the schema and of every dump, as `drafted_by` is.
+    narrowed_out: SkipJsonSchema[tuple[str, ...]] = Field(default=(), exclude=True)
 
     @model_validator(mode="after")
     def _names_its_values(self) -> SlotBindingDraft:
@@ -1157,9 +1161,46 @@ def ground_bind_output(
         [draft.model_copy(update={"drafted_by": "reply"}) for draft in output.bindings]
     )
     if 0 <= output.chosen_shape_index < len(shapes):
-        chosen = shapes[output.chosen_shape_index]
-        bindings = _without_partly_stated_values(_grounded_in_taxonomy(bindings, chosen), chosen)
+        bindings = grounded_drafts(bindings, shapes[output.chosen_shape_index])
     return output.model_copy(update={"bindings": bindings})
+
+
+def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list[SlotBindingDraft]:
+    """A reply's drafts grounded on `shape`, the shape it elects: each value in the slot's
+    taxonomy (`_grounded_in_taxonomy`), each drafted set narrowed to the values the shape
+    holds (`_narrowed_to_held`), and each value the shape's datasets state on only some of
+    the series that hold it unbound (`_without_partly_stated_values`)."""
+    return _without_partly_stated_values(
+        _narrowed_to_held(_grounded_in_taxonomy(bindings, shape), shape), shape
+    )
+
+
+def _narrowed_to_held(
+    bindings: list[SlotBindingDraft], shape: ShapeDraft
+) -> list[SlotBindingDraft]:
+    """The drafts with each set of two or more values narrowed to those some value of the
+    slot's taxonomy on `shape` applies (`bound_values.applies_value`), where at least one
+    is and not all are. The removed values ride on the draft (`SlotBindingDraft.narrowed_out`),
+    and the answer departs for each. "male and female literacy rate" drafts Female and Male
+    on a gender slot whose members hold Female alone, and binds Female. A single value, a
+    set no taxonomy value applies, and a slot with no taxonomy entry stay as written: the
+    unrealisable rules judge those (`region.unrealisable`)."""
+    taxonomy = shape.slot_taxonomy or {}
+    narrowed: list[SlotBindingDraft] = []
+    for draft in bindings:
+        options = taxonomy.get(f"{draft.axis}:{draft.property_dcid}")
+        if draft.kind in ("value", "set") and len(draft.value_dcids) > 1 and options:
+            held = [v for v in draft.value_dcids if any(applies_value(v, o) for o in options)]
+            if held and len(held) < len(draft.value_dcids):
+                draft = draft.model_copy(
+                    update={
+                        "kind": "set" if len(held) > 1 else "value",
+                        "value_dcids": held,
+                        "narrowed_out": tuple(v for v in draft.value_dcids if v not in held),
+                    }
+                )
+        narrowed.append(draft)
+    return narrowed
 
 
 def slot_label(slot_key_draft: SlotKeyDraft) -> str:

@@ -1848,10 +1848,15 @@ def test_an_alternate_judges_its_whole_total_without_the_sampled_claims_its_bind
 ):
     """A breakdown copy of the elected shape keeps its sampled claim, and the alternate
     binds the total its bindings hold read without it."""
-    settled = SimpleNamespace(shape=None, bindings=[_SAMPLED_CLAIM])
     monkeypatch.setattr(phase_place_materialise, "whole_total_candidates", lambda *_args: [_WHOLE])
-    monkeypatch.setattr(phase_place_materialise, "settle_alternate", lambda *_a, **_k: settled)
-    monkeypatch.setattr(phase_place_materialise, "_strays_by_property", lambda _state: {})
+    monkeypatch.setattr(
+        phase_place_materialise,
+        "_served_alternate",
+        lambda shape, _keys, bindings, **_k: (shape, list(bindings)),
+    )
+    monkeypatch.setattr(
+        phase_place_materialise, "canonical_pin_bindings", lambda _shape, bindings, _keys: bindings
+    )
     monkeypatch.setattr(phase_place_materialise, "holds_whole_total", _holds_only_open)
     state = SimpleNamespace(
         alternate_place_roles={1: _NAMED},
@@ -1860,8 +1865,8 @@ def test_an_alternate_judges_its_whole_total_without_the_sampled_claims_its_bind
         breakdown_rivals={1: [_SAMPLED_CLAIM]},
     )
 
-    walked = phase_place_materialise._walk_assignment(
-        cast(ResolveState, state), 1, cast(Any, None), "rep"
+    walked = phase_place_materialise._judged_assignment(
+        cast(ResolveState, state), 1, cast(Any, None), [_SAMPLED_CLAIM]
     )
 
     assert walked is _WHOLE
@@ -2046,7 +2051,7 @@ def test_a_recipients_reading_under_total_oda_states_the_total_beside_its_recipi
 
 
 # DAC2a's gross imputed multilateral aid, a shape of its own beside the official
-# development assistance member's, whose representative binds another aid type.
+# development assistance member's, whose one member binds another aid type.
 _DAC2A_ATTRIBUTED = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
 
 
@@ -2055,53 +2060,41 @@ _UNNAMED_PART = {"time": "2021", "variable": "aid"}
 
 
 @pytest.mark.parametrize(
-    ("part", "series", "grounded"),
+    ("part", "series", "elected"),
     [
         pytest.param(
             _ETH_PART,
             [(_DAC2A_ATTRIBUTED, _OFFICIAL, _ETH)],
-            [
-                (_DAC2A_MEMBER, {"destination": [_ETH]}),
-                (_DAC2A_ATTRIBUTED, {"destination": [_ETH], "origin": [_OFFICIAL]}),
-            ],
+            {"destination": [_ETH]},
             id="total-held-for-the-alternate",
         ),
         pytest.param(
             _ETH_PART,
             [(_DAC2A_MEMBER, _OFFICIAL, _ETH)],
-            [
-                (_DAC2A_MEMBER, {"destination": [_ETH], "origin": [_OFFICIAL]}),
-                (_DAC2A_ATTRIBUTED, {"destination": [_ETH]}),
-            ],
+            {"destination": [_ETH], "origin": [_OFFICIAL]},
             id="total-held-for-the-elected",
         ),
         pytest.param(
             _UNNAMED_PART,
             [(_DAC2A_MEMBER, _OFFICIAL, _FRA), (_DAC2A_ATTRIBUTED, _FRA, _ALL_RECIPIENTS)],
-            [
-                (_DAC2A_MEMBER, {"origin": [_OFFICIAL]}),
-                (_DAC2A_ATTRIBUTED, {"destination": [_ALL_RECIPIENTS]}),
-            ],
+            {"origin": [_OFFICIAL]},
             id="second-total-held-for-the-alternate",
         ),
     ],
 )
-def test_an_alternate_of_another_shape_judges_the_total_under_its_own_bindings(
+def test_an_alternate_no_member_of_which_holds_the_drafted_aid_type_is_dropped(
     monkeypatch: pytest.MonkeyPatch,
     part: dict[str, Any],
     series: list[tuple[str, str, str]],
-    grounded: list[tuple[str, dict[str, list[str]]]],
+    elected: dict[str, list[str]],
 ):
     """The bind elects DAC2a's official development assistance shape for "aid to Ethiopia",
-    binding that aid type, and nominates its imputed multilateral aid shape beside it, whose
-    representative binds another. Coverage holds the official donors' total
-    to Ethiopia for one of the two variables alone, so the reading whose own bindings elect
-    that variable binds the total, and the other leaves its donors unnamed. A part naming
-    neither side offers the donors' total, then the recipients' one: where the alternate's
-    variable holds no series at the donors' total, it walks on to the recipients' total
-    beside the elected reading's donors' total. The answer folds the alternate into the
-    elected reading's measure alternatives, so each reading is read as the candidates
-    ground it."""
+    drafting that aid type, and nominates its imputed multilateral aid shape beside it. The
+    alternate settles the reply on its own shape as a question electing it does
+    (`phase_election.settle_shape`), so it binds official development assistance too, which
+    no member of its family holds, and it is dropped with no departure to state, wherever
+    coverage holds a total for it: the candidates ground the elected reading alone, which
+    answers under the total its own bindings hold."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -2113,38 +2106,89 @@ def test_an_alternate_of_another_shape_judges_the_total_under_its_own_bindings(
         role_names=dict.fromkeys((_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), names),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
-    readings: list[tuple[str, dict[str, list[str]]]] = []
+    grounded: list[list[str]] = []
     ground = candidate_collapse.ground_candidates
 
     def recording_ground(*args: Any) -> Any:
         result = ground(*args)
-        readings.extend(
-            (spec.resolved.members[0].ref.ref, spec.definition.identity.entities)
-            for spec in result.specs
+        grounded.extend(
+            [member.ref.ref for member in spec.resolved.members] for spec in result.specs
         )
         return result
 
     monkeypatch.setattr(candidate_collapse, "ground_candidates", recording_ground)
 
-    offline_resolve(
-        _parsed(part),
-        graph=_graph(members=(_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), variable="aid"),
-        llm=_ScriptedLLM(
-            "aid",
-            drafted=(
-                SlotBindingDraft(
-                    axis="how",
-                    property_dcid="dac2aAidType",
-                    kind="value",
-                    value_dcids=["DAC2aAidType206"],
+    answer = _part(
+        offline_resolve(
+            _parsed(part),
+            graph=_graph(members=(_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), variable="aid"),
+            llm=_ScriptedLLM(
+                "aid",
+                drafted=(
+                    SlotBindingDraft(
+                        axis="how",
+                        property_dcid="dac2aAidType",
+                        kind="value",
+                        value_dcids=["DAC2aAidType206"],
+                    ),
                 ),
+                also_plausible=[1],
             ),
-            also_plausible=[1],
-        ),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
     )
 
-    assert readings == grounded
+    assert grounded == [[_DAC2A_MEMBER]]
+    assert [member.ref.ref for member in answer.spec.resolved.members] == [_DAC2A_MEMBER]
+    assert answer.spec.definition.identity.entities == elected
+
+
+def test_imputed_aid_drafted_with_another_aid_type_binds_its_own_and_departs_the_other(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "imputed multilateral aid to Ethiopia" elects DAC2a's imputed multilateral aid shape, whose one member binds aid type 106, and the reply
+    drafts aid types 106 and 206 there. Grounding narrows the set to 106
+    (`bind.grounded_drafts`), so the answer binds 106 and departs 206
+    (`measure_not_applied`)."""
+    names = RoleNames(donor="financingProvider", recipient="financingRecipient")
+    patch_coverage(
+        monkeypatch,
+        [(_DAC2A_ATTRIBUTED, "dac2a", _FRA, _ETH, [2021])],
+        role_names={_DAC2A_ATTRIBUTED: names},
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
+    )
+    variable = "imputed multilateral aid"
+    answer = _part(
+        offline_resolve(
+            _parsed({**_ETH_PART, "variable": variable}),
+            graph=_graph(members=(_DAC2A_ATTRIBUTED,), variable=variable),
+            llm=_ScriptedLLM(
+                variable,
+                drafted=(
+                    SlotBindingDraft(
+                        axis="how",
+                        property_dcid="dac2aAidType",
+                        kind="set",
+                        value_dcids=["DAC2aAidType106", "DAC2aAidType206"],
+                    ),
+                ),
+            ),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
+    )
+
+    (aid_type,) = [
+        slot for slot in answer.spec.definition.identity.slots if slot.property == "dac2aAidType"
+    ]
+    assert aid_type.binding.model_dump(mode="json") == {
+        "state": "value",
+        "ref": "DAC2aAidType106",
+    }
+    assert [
+        (departure.code, departure.binding_ref)
+        for departure in answer.departures
+        if departure.code == "measure_not_applied"
+    ] == [("measure_not_applied", "how:dac2aAidType")]
 
 
 def test_a_resubmitted_candidate_set_states_the_total_for_its_own_reading(
@@ -3615,10 +3659,10 @@ def test_an_alternate_is_walked_once_under_the_assignment_judged_before_its_walk
 ):
     """A part naming neither side offers the imputed multilateral alternate the donors'
     total and the recipients' total, and coverage holds neither for the alternate's
-    variable. The assignment it is walked under is judged once, under the bindings
-    `candidates.settle_alternate` gives it before the walk, and the alternate is walked
-    once, under that assignment: a member walk of the mint's graph is a few graph round
-    trips, and none runs for a total the judgement left out."""
+    variable. The assignment it is walked under is judged once, as the election's pipeline
+    settles the reply on its shape before the walk (`phase_election.settle_shape`), and the
+    alternate is walked once, under that assignment: a member walk of the mint's graph is a
+    few graph round trips, and none runs for a total the judgement left out."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -3630,22 +3674,22 @@ def test_an_alternate_is_walked_once_under_the_assignment_judged_before_its_walk
         role_names=dict.fromkeys((_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), names),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
-    judged: list[str] = []
+    judged: list[int] = []
     walked: list[frozenset[str]] = []
-    judge = phase_place_materialise._walk_assignment
+    judge = phase_place_materialise.settle_shape
     walk = phase_place_materialise.walk_alternate
 
-    def recording_judge(state: Any, index: int, shape: Any, rep_sv: str) -> Any:
+    def recording_judge(state: Any, shape: Any, *args: Any, **kwargs: Any) -> Any:
         if shape.meas_prop_dcid == "attributedAmount":
-            judged.append(rep_sv)
-        return judge(state, index, shape, rep_sv)
+            judged.append(id(shape))
+        return judge(state, shape, *args, **kwargs)
 
     def recording_walk(**kwargs: Any) -> Any:
         if kwargs["shape"].meas_prop_dcid == "attributedAmount":
             walked.append(frozenset(kwargs["role_keys"].bound))
         return walk(**kwargs)
 
-    monkeypatch.setattr(phase_place_materialise, "_walk_assignment", recording_judge)
+    monkeypatch.setattr(phase_place_materialise, "settle_shape", recording_judge)
     monkeypatch.setattr(phase_place_materialise, "walk_alternate", recording_walk)
     graph = _graph(members=(_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), variable="aid")
 

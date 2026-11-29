@@ -90,6 +90,7 @@ from search.engine.region import phase_election as phase_election_module
 from search.engine.region import phase_rank_bind as phase_rank_bind_module
 from search.engine.region import related_read as related_read_module
 from search.engine.region.alternate_guard import AlternateJudge, inadmissible_reason, query_pins
+from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.candidates import walk_alternate
 from search.engine.region.grounding import _ground_answer
 from search.engine.region.option_coverage import (
@@ -1273,7 +1274,7 @@ def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_min
     walked = walk_alternate(
         alternate,
         roles.role_keys,
-        "donors_a",
+        standard_bindings_from_arcs(shape=alternate, rep_sv_dcid="donors_a"),
         graph=cast(EngineGraphClient, None),
         scope=state.scope,
     )

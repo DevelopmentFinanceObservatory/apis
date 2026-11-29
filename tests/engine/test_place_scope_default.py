@@ -1107,11 +1107,10 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
     """The shape serves two members neither of which dominates the other: `_U_FEMALE` holds
     data in A1 and `_U_OVER65` in A2. The shape answers as the elected one, as an alternate
     beside the elected Household shape, or as the lone alternate of an elected shape with no
-    data. One batch reads both members at the union of their scopes. Elected, the shape
-    leaves both open and serves both, each counted at its own country; an alternate binds
-    `_U_FEMALE`'s constraint, so it shows that member, counts its own country alone, and the
-    lone alternate previews its series there. The elected answer's two places preview
-    through a scope-wide SDMX read, which this test's SDMX double holds no rows for. A reply
+    data. One batch reads both members at the union of their scopes. Elected or as an
+    alternate, which settles the reply on its own shape as a question electing it does, the
+    shape leaves both open and serves both, each counted at its own country. Its two places
+    preview through a scope-wide SDMX read, which this test's SDMX double holds no rows for. A reply
     drafting `gender` and `age` unbound, or leaving both out, leaves each a slot whose
     sampled taxonomy holds one value, so the engine claims both from the sample, and the
     walk over the members' arcs, which reads the family with both claims open, refutes each
@@ -1156,8 +1155,7 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
         children=_EARTH_CHILDREN,
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
-    if elected:
-        materialise_graph = with_member_arcs(materialise_graph, graph)
+    materialise_graph = with_member_arcs(materialise_graph, graph)
 
     result = _run(
         graph=graph,
@@ -1175,11 +1173,7 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
         result.no_data_reason
     )
     spec = next(spec for spec in result.specs if spec.resolved.members[0].ref.ref == _U_FEMALE)
-    members, places = (
-        ([_U_FEMALE, _U_OVER65], ["country/A1", "country/A2"])
-        if elected
-        else ([_U_FEMALE], ["country/A1"])
-    )
+    members, places = [_U_FEMALE, _U_OVER65], ["country/A1", "country/A2"]
     assert [sv.ref.ref for sv in spec.resolved.members] == members
     coverage = spec.resolved.coverage
     assert isinstance(coverage, CoverageExact)
@@ -1188,11 +1182,11 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
     assert [entity.ref for entity in spec.resolved.scope.members] == places
     assert ([_U_FEMALE, _U_OVER65], ["country/A1", "country/A2"]) in graph.probes
     if answer == "lone_alternate":
+        # Its two places preview through the scope-wide SDMX read, as the elected answer's do,
+        # which the SDMX double holds no rows for.
         observations = spec.resolved.observations
-        assert observations is not None and observations.series
-        assert {entity.ref for series in observations.series for entity in series.entities} == {
-            "country/A1"
-        }
+        assert observations is not None and observations.omitted is not None
+        assert observations.omitted.reason == "observations_no_points"
 
 
 def test_each_candidate_counts_the_places_of_its_own_scope():

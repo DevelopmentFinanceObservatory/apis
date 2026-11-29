@@ -1706,40 +1706,22 @@ def test_electing_the_opt_in_shape_names_its_table():
 
 
 @pytest.mark.parametrize(
-    ("variable", "drafts_purpose"),
+    "variable",
     [
-        # "aid" reads no purpose, so the alternate binds its representative's own and the
-        # fresh question drafts it.
-        ("aid", True),
+        # "aid" reads no purpose, so the alternate leaves its purpose open, as the fresh
+        # question electing the imputed shape with nothing drafted does.
+        "aid",
         # "education aid" reads purpose 110 on both shapes, so the alternate binds 110, as
-        # the fresh question electing the imputed shape with nothing drafted does, where its
-        # representative states 11110.
-        (_E, False),
+        # the fresh question electing the imputed shape with nothing drafted does.
+        _E,
     ],
     ids=["purpose-unread", "purpose-read"],
 )
-def test_the_opt_in_table_reached_as_an_alternate_mints_the_identity_electing_it(
-    variable: str, drafts_purpose: bool
-):
+def test_the_opt_in_table_reached_as_an_alternate_mints_the_identity_electing_it(variable: str):
     """Bind elects the CRS commitments shape and nominates the imputed shape beside it. The
     alternate names the opt-in table its shape alone may answer from, so its identity is the
     one a fresh question electing the imputed shape mints: under the purpose the query reads
-    where it reads one, else under the purpose the alternate's representative member binds."""
-    purpose = next(
-        row.constraint_properties["crsPurpose"]
-        for row in get_index().statvars
-        if row.dcid == _IMPUTED_MEMBER
-    )
-    drafted = (
-        (
-            SlotBindingDraft(
-                axis="how", property_dcid="crsPurpose", kind="value", value_dcids=[purpose]
-            ),
-        )
-        if drafts_purpose
-        else ()
-    )
-
+    where it reads one, else with its purpose open."""
     offered = _resolve_scripted(
         f"{variable} to Kenya",
         _ScriptedLLM(variable, also_plausible=[1]),
@@ -1748,7 +1730,7 @@ def test_the_opt_in_table_reached_as_an_alternate_mints_the_identity_electing_it
     )
     fresh = _resolve_scripted(
         f"{variable} to Kenya",
-        _ScriptedLLM(variable, drafted=drafted),
+        _ScriptedLLM(variable),
         graph=_graph(variable, members=(_IMPUTED_MEMBER, _CRS_MEMBER)),
     )
 

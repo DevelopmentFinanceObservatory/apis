@@ -454,16 +454,29 @@ _AGE_SLOT = SlotKeyDraft(axis="how", property_dcid="undataAge", label="age")
             id="ambiguous-normalised-match-unbinds",
         ),
         pytest.param(
+            ["Female"],
+            ["undata/AGE-Y0T4", "undata/AGE-Y5T9"],
+            SlotBindingDraft(
+                axis="how",
+                property_dcid="undataAge",
+                kind="value",
+                value_dcids=["Female"],
+                drafted_by="reply",
+            ),
+            id="unmatched-value-binds-as-written",
+        ),
+        pytest.param(
             ["undataAGE-Y0T4", "Female"],
             ["undata/AGE-Y0T4", "undata/AGE-Y5T9"],
             SlotBindingDraft(
                 axis="how",
                 property_dcid="undataAge",
-                kind="set",
-                value_dcids=["undata/AGE-Y0T4", "Female"],
+                kind="value",
+                value_dcids=["undata/AGE-Y0T4"],
                 drafted_by="reply",
+                narrowed_out=("Female",),
             ),
-            id="unmatched-value-binds-as-written",
+            id="set-narrows-to-the-held-values",
         ),
     ],
 )
@@ -473,7 +486,9 @@ def test_bind_universal_grounds_values_in_the_chosen_shapes_taxonomy(
     """under5-mortality-ethiopia-2015-2020: the model wrote ``undataAGE-Y0T4`` for
     ``undata/AGE-Y0T4``. A value grounds by exact or unique normalised match, an ambiguous
     one opens its slot while the elected shape stays chosen, and one matching nothing binds
-    as written for materialise to refuse as a value no member holds. A value the reply
+    as written for materialise to refuse as a value no member holds. A set holding such a
+    value beside a held one narrows to the held one, and the draft keeps the value it left
+    out (`SlotBindingDraft.narrowed_out`). A value the reply
     drafted stays the reply's draft once grounded, and a slot the engine opens is the
     engine's."""
     shapes = [

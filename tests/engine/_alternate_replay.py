@@ -1,0 +1,144 @@
+"""The replay with the election switched: an alternate's identity is the one a question
+electing it mints.
+
+`assert_alternates_replay` runs a question once and, for each alternate it offers that
+settles the reply on its own shape (`phase_place_materialise._walk_plan`: neither a
+registry twin, a breakdown of the elected shape nor a direction rival), runs it again with
+the same reply, its election switched to the alternate's capped-shape index
+(`bind.ground_bind_output`) and the part kept to the one shape it elects
+(`ResolveState.force_single_shape_path`). Each switched run's answer binds the codes the
+alternate's Spec binds on every slot, under the same `spec_id`. Neither run drafts anything
+the other lacks: both read one reply.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+
+from search.engine import bind as bind_module
+from search.engine.region import candidate_admission, candidate_collapse, phase_election
+from search.engine.region.result import RegionResult
+from search.engine.region.state import ResolveState
+from search.models import DefinitePart, ResolveResponse, Spec
+
+type Answer = ResolveResponse | RegionResult
+"""What a question's run returns: a response of one part, or the part's region result."""
+
+
+def bound_slots(spec: Spec) -> dict[str | None, dict[str, Any]]:
+    """Each slot of `spec`'s identity, by its property, as its binding states it."""
+    return {
+        slot.property: slot.binding.model_dump(mode="json")
+        for slot in spec.definition.identity.slots
+    }
+
+
+def _answered(answer: Answer) -> Spec:
+    """The Spec a run answering with one shape states."""
+    if isinstance(answer, RegionResult):
+        assert answer.status == "definite", answer.status
+        (spec,) = answer.specs
+        return spec
+    (part,) = answer.parts
+    assert isinstance(part, DefinitePart), part
+    return part.spec
+
+
+@dataclass
+class _Run:
+    """What one run of the question shows: its state, and each alternate it materialised
+    with data by capped-shape index, with the Spec its candidate grounds to."""
+
+    state: ResolveState | None = None
+    specs: dict[int, Spec] = field(default_factory=dict)
+
+
+def _observed(
+    monkeypatch: pytest.MonkeyPatch,
+    resolve: Callable[[], Answer],
+    *,
+    chosen: int | None = None,
+) -> tuple[_Run, Answer]:
+    """Run `resolve` once, recording its state and each alternate's Spec; with `chosen`,
+    the reply elects the capped shape at that index and the part offers no alternate."""
+    run = _Run()
+    materialised: dict[int, Any] = {}
+    with monkeypatch.context() as patch:
+        elect = phase_election._elect
+
+        def recording_elect(state: ResolveState) -> None:
+            elect(state)
+            run.state = state
+            if chosen is not None:
+                state.force_single_shape_path = True
+
+        patch.setattr(phase_election, "_elect", recording_elect)
+
+        materialise = candidate_admission._materialise_candidates
+
+        async def recording_materialise(state: ResolveState, *args: Any, **kwargs: Any) -> Any:
+            read = await materialise(state, *args, **kwargs)
+            materialised.update(read[0])
+            return read
+
+        patch.setattr(candidate_admission, "_materialise_candidates", recording_materialise)
+
+        ground = candidate_collapse.ground_candidates
+
+        def recording_ground(state: ResolveState, candidates: Any) -> Any:
+            grounded = ground(state, candidates)
+            for entry in grounded.entries.values():
+                run.specs.update(
+                    (index, entry.spec)
+                    for index, candidate in materialised.items()
+                    if candidate.mat is entry.candidate.mat
+                )
+            return grounded
+
+        patch.setattr(candidate_collapse, "ground_candidates", recording_ground)
+
+        if chosen is not None:
+            ground_output = bind_module.ground_bind_output
+
+            def switched(output: Any, shapes: Any) -> Any:
+                return ground_output(
+                    output.model_copy(update={"chosen_shape_index": chosen}), shapes
+                )
+
+            patch.setattr(bind_module, "ground_bind_output", switched)
+
+        response = resolve()
+    return run, response
+
+
+def assert_alternates_replay(
+    monkeypatch: pytest.MonkeyPatch, resolve: Callable[[], Answer]
+) -> list[int]:
+    """Assert that each alternate `resolve` offers that settles the reply on its own shape
+    mints the identity the same question electing it mints, and return their capped-shape
+    indices. `resolve` runs the question with a fresh model double each call. The question
+    must offer at least one such alternate."""
+    first, _response = _observed(monkeypatch, resolve)
+    state = first.state
+    assert state is not None, "the question elects no shape"
+    derived = sorted(
+        index
+        for index in first.specs
+        if index != state.elected_index
+        and index not in state.status_plan.twins
+        and index not in state.breakdown_rivals
+        and index not in state.direction_rivals
+    )
+    assert derived, "the question offers no alternate that settles the reply on its own shape"
+    for index in derived:
+        switched, response = _observed(monkeypatch, resolve, chosen=index)
+        assert switched.state is not None and switched.state.elected_index == index
+        elected = _answered(response)
+        alternate = first.specs[index]
+        assert bound_slots(elected) == bound_slots(alternate), index
+        assert elected.spec_id == alternate.spec_id, index
+    return derived

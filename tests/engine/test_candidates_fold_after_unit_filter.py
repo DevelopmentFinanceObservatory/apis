@@ -51,10 +51,11 @@ _EXTRA_PURPOSE = "CRSPurposeCode51010"
 _ROLES = ("financingProvider", "financingRecipient")
 _ROLE_RECIPIENT = "financingRecipient"
 
-# Plausible amount sibling of the elected shape.
+# Plausible amount sibling of the elected shape, holding the purpose the reply drafts, which
+# it binds as a question electing it does.
 _ALT_SV = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
-    "CRSCooperationModalityA02_CRSPurposeCode11110_Nominal"
+    "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
 
 # Each member's facets are its code-index dataset's, the only source an answer serves it from.
@@ -280,12 +281,16 @@ def test_the_excluded_survivor_never_rides_along_as_an_alternative_measure(monke
 
 
 def test_lone_survivor_carries_its_own_member_population(monkeypatch):
-    """A lone survivor carries its own exact member population into the result."""
+    """A lone survivor carries its own member population into the result: the amount
+    family at the drafted purpose, its other slots open as a question electing it leaves
+    them."""
     result = _run(monkeypatch, binder=ReplyBinder())
     assert result.status == "definite", result
     survivor = result.specs[0]
     assert any(sv.ref.ref == _ALT_SV for sv in survivor.resolved.members)
 
     assert result.member_population is not None
-    assert result.member_population.admitted_dcids == (_ALT_SV,)
+    admitted = result.member_population.admitted_dcids
+    assert _ALT_SV in admitted
+    assert all(dcid.startswith("Amount_") and _EXTRA_PURPOSE in dcid for dcid in admitted)
     assert result.member_population.exact is True

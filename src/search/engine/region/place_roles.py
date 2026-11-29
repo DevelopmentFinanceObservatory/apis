@@ -28,7 +28,7 @@ import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from code_index.members import family_declares_roles
 from code_index.shared import get_index, get_measure_index
@@ -935,16 +935,39 @@ def _beside_words_read(variable: str, shape: ShapeDraft, word: str) -> bool:
     )
 
 
+class PlacedRoles(NamedTuple):
+    """The query's places assigned to a shape's roles, or the refusal (`placed_roles`),
+    with the part's region record the assignment settles (`_with_region_residuals`): None
+    where it binds no recipient region or the part's scope selection already holds one."""
+
+    assignment: PlaceAssignment | PlaceRoleRefusal
+    region_record: AxisRecord | None = None
+
+
 def bind_place_roles(
     state: ResolveState, shape: ShapeDraft, *, direction: RoleAxis | None = None
 ) -> PlaceAssignment | PlaceRoleRefusal:
+    """The query's places assigned to `shape`'s roles, or the refusal (`placed_roles`), with
+    the part's region record they settle written to its scope selection
+    (`ResolveState.scope_selection`): the first shape that binds a recipient region writes
+    it."""
+    placed = placed_roles(state, shape, direction=direction)
+    if placed.region_record is not None:
+        state.scope_selection.write(placed.region_record)
+    return placed.assignment
+
+
+def placed_roles(
+    state: ResolveState, shape: ShapeDraft, *, direction: RoleAxis | None = None
+) -> PlacedRoles:
     """Assign the query's place sets to `shape`'s roles (`assign_named_places`), or name the
     refusal, with each whole population a text names on its side (`_named_wholes`), and on
     each flow axis they leave unnamed the party a word of the part names there
     (`_held_party_words`) as the axis's one set: "multilateral ODA to Kenya" fills the
     provider axis of a DAC2a shape with its multilaterals total. The axes keep the order
     `assign_named_places` gives them, destination first. `direction` is
-    `assign_named_places`'s.
+    `assign_named_places`'s. Writes nothing to `state`: the region record the assignment
+    settles is returned beside it (`PlacedRoles.region_record`).
 
     The assignment binds no total on a side the part leaves unnamed. Binding repair offers
     one there (`whole_total_candidates`) and keeps it only where the bindings it settles
@@ -952,8 +975,8 @@ def bind_place_roles(
     alternate before its walk, reads the named places alone."""
     assignment = assign_named_places(state, shape, direction=direction)
     if isinstance(assignment, str):
-        return assignment
-    assignment = _with_region_residuals(state, shape, assignment)
+        return PlacedRoles(assignment)
+    assignment, record = _with_region_residuals(state, shape, assignment)
     assignment = _named_wholes(state, shape, assignment)
     # A side a listed population opens was named in the request's words.
     listed = frozenset(state.whole_listed.values()) - assignment.sets.keys()
@@ -966,8 +989,11 @@ def bind_place_roles(
         for named in _held_party_words(state, shape, assignment)
     }
     if not parties:
-        return assignment
-    return _in_axis_order(dataclasses.replace(assignment, sets={**assignment.sets, **parties}))
+        return PlacedRoles(assignment, record)
+    return PlacedRoles(
+        _in_axis_order(dataclasses.replace(assignment, sets={**assignment.sets, **parties})),
+        record,
+    )
 
 
 def _region_sets(assignment: PlaceAssignment) -> tuple[tuple[PlaceSet, PartyRow], ...]:
@@ -1010,16 +1036,17 @@ def region_selection(state: ResolveState, assignment: PlaceAssignment) -> tuple[
 
 def _with_region_residuals(
     state: ResolveState, shape: ShapeDraft, assignment: PlaceAssignment
-) -> PlaceAssignment:
+) -> tuple[PlaceAssignment, AxisRecord | None]:
     """`assignment` with the residuals each recipient set binds beside its members where
     the part takes `region:members_and_residuals` (`region_selection`): those its total
     counts that a dataset `shape` answers from publishes on the recipient axis
     (`region.published_residuals`), in `PlaceAssignment.residuals`.
 
-    The first shape that binds a recipient region writes the part's region record
-    (`ResolveState.scope_selection`), with the entry that settled it. An entry read from
-    the request's words rides on the record, and `scope.build.build_part_scope` applies it
-    where the answer's identity holds the option the record settled.
+    A shape that binds a recipient region settles the part's region record, with the entry
+    that settled it, returned beside the assignment while the part's scope selection
+    (`ResolveState.scope_selection`) holds none; the first one written stands. An entry
+    read from the request's words rides on the record, and `scope.build.build_part_scope`
+    applies it where the answer's identity holds the option the record settled.
 
     A recipient set with an OECD reading (`PlaceSet.oecd`, a graph region the OECD counts
     with other members) on a shape answering from a dataset that counts the OECD's region
@@ -1032,26 +1059,25 @@ def _with_region_residuals(
     as_oecd = _with_oecd_readings(assignment, datasets)
     regions = _region_sets(as_oecd)
     if not regions:
-        return assignment
+        return assignment, None
     option, entry = region_selection(state, as_oecd)
+    record = None
     if "region" not in state.scope_selection.records:
-        state.scope_selection.write(
-            AxisRecord(
-                axis="region",
-                rule=REGION_RULE,
-                active=option,
-                provenance="default" if entry is None else entry.provenance,
-                entry=entry,
-            )
+        record = AxisRecord(
+            axis="region",
+            rule=REGION_RULE,
+            active=option,
+            provenance="default" if entry is None else entry.provenance,
+            entry=entry,
         )
     if option != REGION_MEMBERS_AND_RESIDUALS:
-        return assignment
+        return assignment, record
     residuals = {
         place_key(place_set): found
         for place_set, total in regions
         if (found := published_residuals(total, datasets=datasets, index=index))
     }
-    return dataclasses.replace(as_oecd, residuals=residuals) if residuals else as_oecd
+    return (dataclasses.replace(as_oecd, residuals=residuals) if residuals else as_oecd), record
 
 
 def _with_oecd_readings(assignment: PlaceAssignment, datasets: Collection[str]) -> PlaceAssignment:
