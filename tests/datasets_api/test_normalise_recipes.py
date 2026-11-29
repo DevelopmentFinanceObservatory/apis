@@ -1075,30 +1075,98 @@ def test_twins_that_normalise_to_one_replay_key_keep_the_first_and_report_the_se
     assert rows["ops_second"]["recipe"] == second
 
 
-def test_an_unchanged_recipe_counts_the_roots_whose_requests_the_route_would_write_otherwise(
+@pytest.mark.parametrize(
+    "options",
+    [
+        # No frame-layout members.
+        {"columns": ["b", "a", "a"], "groupby": {"by": ["time_period", "origin"], "op": "sum"}},
+        # A member outside the route's request.
+        {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["b", "a", "a"]},
+    ],
+    ids=["no-frame-layout", "outside-member"],
+)
+def test_options_the_routes_request_cannot_say_are_sorted_and_kept(
+    capsys: pytest.CaptureFixture[str], options: dict[str, Any]
+):
+    """A root naming no `kind` whose options the route's request cannot say has its columns
+    sorted and listed once and `groupby.by` sorted, every other member as stored."""
+    stores = Stores()
+    root = {**_legacy_root(_UNHELD, []), "options": options}
+    old = _kind_recipe(stores, [root])
+    expected = dict(options, columns=["a", "b"])
+    if "groupby" in options:
+        expected["groupby"] = {"by": ["origin", "time_period"], "op": "sum"}
+
+    assert _run(stores) == 0
+    assert _kind_summary(capsys)["normalised"] == 1
+    (row,) = _stored(stores)
+    assert row["recipe"]["roots"] == [{**root, "options": expected}]
+    assert row["recipe"]["tree"] == old["tree"]
+
+
+def test_an_unchanged_recipe_counts_the_roots_whose_requests_the_route_writes_otherwise(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    """The control count names a root the route's request can say but that differs from it,
+    which a run leaves only when the rewrite misses it, and none it cannot say."""
+    stores = Stores()
+    sayable = _legacy_root(_PLACE, ["party_kind", "observationAbout_type"])
+    unsayable = {**_legacy_root(_UNHELD, []), "options": {"columns": ["b", "a"]}}
+    _kind_recipe(stores, [sayable, unsayable])
+    monkeypatch.setattr(maintenance, "_with_canonical_roots", lambda recipe, **_: (None, []))
+
+    assert _run(stores, dry_run=True) == 0
+    assert _kind_summary(capsys)["noncanonical_roots"] == 1
+
+
+def _supersede(stores: Stores, spec_id: str) -> None:
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET superseded_at = %s WHERE subject_id = %s",
+            (stores.now, spec_id),
+        )
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_superseded_twin_neither_claims_a_key_nor_is_held_out_of_one(
+    capsys: pytest.CaptureFixture[str], dry_run: bool
+):
+    """A superseded and a live recipe of one computation both take its key: the replay key's
+    unique index covers live rows alone, so the superseded row read first claims nothing."""
+    stores = Stores()
+    columns = ["party_kind", "observationAbout_type"]
+    _kind_recipe(stores, [_legacy_root(_PLACE, columns)], pair=("ops_first", "ocv_first"))
+    _kind_recipe(
+        stores, [_legacy_root(_PLACE, [*columns, "party_kind"])], pair=("ops_second", "ocv_second")
+    )
+    _supersede(stores, "ops_first")
+
+    assert _run(stores, dry_run=dry_run) == 0
+    summary = _kind_summary(capsys)
+    assert (summary["normalised"], summary["unchanged"]) == (2, 0)
+
+
+def test_a_superseded_recipe_whose_new_key_a_live_row_holds_is_rewritten(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A root naming no `kind` whose options state no frame-layout file stays as stored, and
-    the control count names it."""
     stores = Stores()
-    root = {**_legacy_root(_UNHELD, ["b", "a"]), "options": {"columns": ["b", "a"]}}
-    _kind_recipe(stores, [root])
-    before = _stored(stores)
-
-    assert (_run(stores, dry_run=True), _kind_summary(capsys)) == (
-        0,
-        {
-            "normalised": 0,
-            "unchanged": 1,
-            "revisions": 0,
-            "kind_roots": 0,
-            "kind_recipes": 0,
-            "root_unresolved": 0,
-            "anchor_recipes": 0,
-            "noncanonical_roots": 1,
-        },
+    canonical = {**_FRAME_LAYOUT, "columns": ["observationAbout_type", "party_kind"]}
+    live = _kind_recipe(
+        stores,
+        [{**_legacy_root(_PLACE, []), "options": canonical}],
+        pair=("ops_live", "ocv_live"),
     )
-    assert _stored(stores) == before
+    _kind_recipe(
+        stores,
+        [_legacy_root(_PLACE, ["party_kind", "observationAbout_type"])],
+        pair=("ops_old", "ocv_old"),
+    )
+    _supersede(stores, "ops_old")
+
+    assert _run(stores) == 0
+    assert _kind_summary(capsys)["normalised"] == 1
+    rows = {row["subject_id"]: row for row in _stored(stores)}
+    assert rows["ops_old"]["replay_key"] == rows["ops_live"]["replay_key"] == live["replay_key"]
 
 
 # Rolling trees naming no `anchor_roots`.
