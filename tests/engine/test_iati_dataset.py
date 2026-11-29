@@ -56,18 +56,22 @@ from search.engine.region import pipeline as pipeline_module
 from search.engine.region.codes import OBSERVATIONS_NO_POINTS
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
-from search.engine.source_scope import SourceScope
+from search.engine.source_scope import SourceReference, SourceScope, source_label
 from search.models import (
     DefinitePart,
     NoDataPart,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
+    ResolveResponse,
+    SourceMention,
     omitted_observations,
 )
 from search.render.heading import heading_for
 from search.render.tokens import plan_words
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.engine._alternate_replay import assert_stand_in_replays
+from tests.engine._binders import ReplyBinder
 from tests.engine._builders import conjoin_spec, shape_five_tuple
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -1379,6 +1383,95 @@ def test_purchase_of_equity_with_iati_recalled_alone_keeps_iati(
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     assert _sources(part.spec) == [_IATI]
+
+
+# ---------------------------------------------------------------------------
+# IATI answering beside a CRS election binds what a question electing IATI binds.
+# ---------------------------------------------------------------------------
+
+# The four CRS properties IATI's basic nutrition members hold beside the transaction type.
+_CRS_PROPERTIES = ("crsTypeOfFlow", "crsTypeOfFinance", "crsCooperationModality", "crsPurpose")
+
+
+def _scoped_to_the_crs_and_iati(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scope every part to the CRS and IATI, at the seam shape candidacy reads
+    (`ResolveState.scope`), with the CRS holding no series at Kenya."""
+    scope = SourceScope(
+        allowed=frozenset({_CRS, _IATI}),
+        named=True,
+        mentions=(SourceMention(ref=_CRS), SourceMention(ref=_IATI)),
+        references=tuple(
+            SourceReference(ref=ref, label=source_label(ref), kind="provenance")
+            for ref in (_CRS, _IATI)
+        ),
+        expansions=(frozenset({_CRS}), frozenset({_IATI})),
+    )
+
+    async def scoped(state: ResolveState):
+        state.scope = scope
+        return await phase_rank_bind._phase_prune_and_rank(state)
+
+    phases = pipeline_module._PHASES
+    monkeypatch.setattr(
+        pipeline_module,
+        "_PHASES",
+        tuple(
+            scoped if phase is phase_rank_bind._phase_prune_and_rank else phase for phase in phases
+        ),
+    )
+    _patch_coverage(monkeypatch, crs=())
+
+
+def _beside_the_crs(
+    variable: str, drafted: tuple[SlotBindingDraft, ...] = ()
+) -> Callable[[], ResolveResponse]:
+    """`variable` to Kenya, bind electing the CRS shape and nominating IATI's with the reply
+    drafting `drafted`, and recall ranking IATI's expenditure member ahead of its
+    disbursements member."""
+    return lambda: offline_resolve(
+        make_request(f"{variable} to Kenya"),
+        graph=_graph(variable, _CRS_DISBURSEMENTS, _IATI_EXPENDITURE, _IATI_DISBURSEMENTS),
+        llm=_ScriptedLLM(variable, entities=(_TO_KENYA,), drafted=drafted, also_plausible=[1]),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+        binder=ReplyBinder(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("variable", "drafted", "transaction_type"),
+    [
+        pytest.param("disbursements", (), _DISBURSEMENT, id="disbursements"),
+        pytest.param(
+            "disbursements",
+            _binds(_EXPENDITURE),
+            _DISBURSEMENT,
+            id="disbursements-with-expenditure-drafted",
+        ),
+        pytest.param("funding", (), _SPENDING, id="funding-with-iati-named-in-scope"),
+    ],
+)
+def test_iati_answering_beside_the_crs_binds_what_electing_iati_binds(
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    drafted: tuple[SlotBindingDraft, ...],
+    transaction_type: str,
+):
+    """Bind elects the CRS shape and nominates IATI's, and the CRS holds no series at Kenya,
+    so IATI, another reading of the CRS five-tuple, stands in. Its bindings are the ones the
+    same reply electing IATI settles, with the four CRS slots open
+    (`assert_stand_in_replays`). "disbursements" fires the transaction type's `when_named`
+    default, type 3, also over a drafted expenditure beside it, which the measure word
+    replaces (`bind_repair._beside_default_unnamed`). "funding" names no transaction type,
+    so the `when_open` default binds spending, and the scope naming IATI names the
+    property (`phase_place_materialise._named_properties`)."""
+    _scoped_to_the_crs_and_iati(monkeypatch)
+
+    spec = assert_stand_in_replays(monkeypatch, _beside_the_crs(variable, drafted))
+
+    bound = _bound(spec)
+    assert _sources(spec) == [_IATI]
+    assert bound[_TRANSACTION_TYPE] == transaction_type
+    assert not set(_CRS_PROPERTIES) & set(bound), bound
 
 
 # ---------------------------------------------------------------------------

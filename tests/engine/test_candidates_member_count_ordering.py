@@ -239,10 +239,10 @@ def _spec_for(specs, sv_dcid: str):
 
 
 def test_broad_candidate_reports_its_real_population_in_menu_order():
-    """The index-sourced population reports its real member count, every obligation
+    """The index-sourced population reports its real member count, every CRS obligation
     commitment at the purpose the reply drafts, whose other slots it leaves open as a
     question electing it does, and keeps its menu place ahead of the one-member non-indexed
-    shape."""
+    shape. IATI's commitments on the same five-tuple are another dataset's family."""
     result = _run(binder=ReplyBinder())
     assert result.status == "candidates"
     specs = result.specs
@@ -262,6 +262,7 @@ def test_broad_candidate_reports_its_real_population_in_menu_order():
         and row.measurement_qualifier == _MEAS_QUAL_1
         and row.constraint_properties.get(_PROP_PURPOSE) == _EXTRA_PURPOSE
         and row.constraint_properties.get("financialObligationType") == "Commitment"
+        and row.datasets == ("provenance/OECDCreditorReportingSystem",)
     ]
     assert broad_count == len(held) > 2
     assert narrow_count == 1

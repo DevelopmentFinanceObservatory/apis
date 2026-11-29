@@ -7,8 +7,9 @@ registry twin, a breakdown of the elected shape nor a direction rival), runs it 
 the same reply, its election switched to the alternate's capped-shape index
 (`bind.ground_bind_output`) and the part kept to the one shape it elects
 (`ResolveState.force_single_shape_path`). Each switched run's answer binds the codes the
-alternate's Spec binds on every slot, under the same `spec_id`. Neither run drafts anything
-the other lacks: both read one reply.
+alternate's Spec binds on every slot, under the same `spec_id`. `assert_stand_in_replays`
+does the same for a stand-in that answers in place of an elected shape with no data. Neither
+run drafts anything the other lacks: both read one reply.
 """
 
 from __future__ import annotations
@@ -50,10 +51,12 @@ def _answered(answer: Answer) -> Spec:
 
 @dataclass
 class _Run:
-    """What one run of the question shows: its state, and each alternate it materialised
-    with data by capped-shape index, with the Spec its candidate grounds to."""
+    """What one run of the question shows: its state, the capped-shape index it elected
+    before any stand-in replaced the elected shape, and each alternate it materialised with
+    data by capped-shape index, with the Spec its candidate grounds to."""
 
     state: ResolveState | None = None
+    elected: int | None = None
     specs: dict[int, Spec] = field(default_factory=dict)
 
 
@@ -73,6 +76,7 @@ def _observed(
         def recording_elect(state: ResolveState) -> None:
             elect(state)
             run.state = state
+            run.elected = state.elected_index
             if chosen is not None:
                 state.force_single_shape_path = True
 
@@ -142,3 +146,22 @@ def assert_alternates_replay(
         assert bound_slots(elected) == bound_slots(alternate), index
         assert elected.spec_id == alternate.spec_id, index
     return {index: first.specs[index] for index in derived}
+
+
+def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[], Answer]) -> Spec:
+    """Assert that the stand-in answering in place of the shape `resolve` elects (status
+    rule 1, `phase_place_materialise._reelect_zero_observation_sibling`) mints the identity
+    the same question electing the stand-in mints, and return its Spec. `resolve` runs the
+    question with a fresh model double each call. The question must answer through a
+    stand-in."""
+    first, response = _observed(monkeypatch, resolve)
+    state = first.state
+    assert state is not None, "the question elects no shape"
+    assert state.elected_index != first.elected, "no stand-in answers the question"
+    answered = _answered(response)
+    switched, response = _observed(monkeypatch, resolve, chosen=state.elected_index)
+    assert switched.state is not None and switched.elected == state.elected_index
+    elected = _answered(response)
+    assert bound_slots(elected) == bound_slots(answered)
+    assert elected.spec_id == answered.spec_id
+    return answered
