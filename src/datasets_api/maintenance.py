@@ -284,7 +284,8 @@ line counting the cases written and skipped, and the skipped by reason
 `normalise-recipes [--dry-run]` runs by hand, once after the website's share migration job,
 once per environment after the services move to an image whose converted unit keys name their
 deflation basis (`materialise.unit_cells.unit_key_text`), and once per environment before
-data-mcp replays recorded root options as they are, with `--dry-run` first. It rewrites each
+ai#296 ships, with `--dry-run` first: data-mcp replays recorded root options as they are once
+ai#296 ships. It rewrites each
 recipe in `datasets.frame_recipe`, superseded or not, in four ways.
 
 It rewrites a root's request and leaves its reading as stored. The request is its `options`,
@@ -293,30 +294,38 @@ reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_
 file the stored frame was computed from, which only a mint reads again. Its `scope` stays too.
 A root whose `options.columns` hold the legacy `kind` token, which the mint door refuses as
 `column_unknown`, gets the party kind, class and whole columns in its place when the roles its
-version's stored coverage holds include a flow party role, and none otherwise, as the
-version's default enrichment reads them (`default_enrichment.kind_columns`). A flow root,
-one whose version's roles take those columns, gets the request data-mcp's former replay sent
-for it (`data_mcp.frame_materialisation.replayed_mint_options`), since data-mcp now replays a
-recorded request as it is: a root recorded with no columns, with the `kind` token, with a bare
-`party_kind` from before the class and whole tokens, or with `{role}_type` columns and no kind
-token keeps its other columns and gains each type column of `financingProvider` and `financingRecipient` and the
+version's stored coverage holds include a flow party role, a role on a flow axis as the mint
+door reads it (`materialise.enrichment.is_party_role`), `origin` and `destination` among them,
+and none otherwise. A flow root, one whose version holds such a role, gets the request
+data-mcp's former replay sent for it (`data_mcp.frame_materialisation.replayed_mint_options`),
+since data-mcp replays a recorded request as it is once ai#296 ships: a root recorded with no
+columns, with a kind token, or with the `{role}_type` column of a flow party role keeps its
+other columns and gains the type column of each flow party role its version holds and the
 three kind columns, and a party-totals cut asking for kinds alone reads the three kind
-columns. Without the kind columns the runner's pooling verbs refuse `place_levels_mixed`. Any
-other flow request, one naming all three kind columns among them, stays as recorded, since
-rewriting a request that replays would move its recipe's normal form. A root on any other
-version keeps its columns, `kind` aside. Each root's options are then
+columns. That replay added the `financingProvider_type` and `financingRecipient_type` columns
+whatever the version held, so a version holding one side refused the other side's as
+`column_unknown`; the task adds the sides the version holds. Without the kind columns the
+runner's pooling verbs refuse `place_levels_mixed`. A flow request that already holds those
+columns, or names none of those tokens, stays as recorded, since rewriting a request that
+replays would move its recipe's normal form. A root on any other version keeps its columns,
+`kind` aside. A root whose version cannot say its roles is rewritten as any other root when
+its rewrite is the same on every role set it may hold (no flow side, one, or both), and
+skipped otherwise. Each root's options are then
 written as the analysis route writes a request (`analysis_roots.mint_options`
 of `analysis.RootRendering.of_options`): columns sorted, listed once and dropped when empty,
 and `groupby.by` sorted. Options the route's request cannot say, a member outside
 `analysis.ROOT_MINT_OPTIONS`, a file other than the frame-layout Parquet file or a rendering
-`RootRendering` refuses, keep their other members on a root naming no `kind`, its columns
-sorted and listed once and its `groupby.by` sorted.
+`RootRendering` refuses, keep their other members, their columns sorted and listed once and
+their `groupby.by` sorted, unless the `kind` or flow rewrite changes the root's columns, when
+the recipe is skipped.
 
 A tree with a rolling op-spec and no node naming `anchor_roots` gets them on its top node: the
-roots its rolling periods are taken over (`dfo_analysis_engine.rolling.rolling_roots`), each
+roots its rolling periods are taken over (`analysis.derived_anchor_roots`), each
 `{"frame", "root"}`, as the analysis route stores a request whose `anchor_roots` name those
-roots, which is how data-mcp calls every rolling step. Without them a replay's request names
-another normal form under the same frame pair, which the route refuses. A unit an op-spec pins
+roots, which is how data-mcp calls every rolling step. The route gives a rolling request naming
+none the same roots by the same function, so a request without them run after the task stores
+the rewritten recipe. Without them a replay's request names another normal form under the same
+frame pair, which the route refuses. A unit an op-spec pins
 in `unit`, `left_unit`, `right_unit`, `numerator_unit` or `denominator_unit`
 (`dfo_analysis_engine.op_spec.PinnedUnit`) with a constant-price side and no basis gets the
 basis of the roots feeding that parameter: `left_unit` and `numerator_unit` the roots under
@@ -463,6 +472,7 @@ from datasets_api.analysis import (
     AnalysisTooLarge,
     FrameUnavailable,
     RootRendering,
+    derived_anchor_roots,
 )
 from datasets_api.analysis_roots import mint_options
 from datasets_api.config import (
@@ -473,7 +483,7 @@ from datasets_api.config import (
     FoldCeilingSettings,
 )
 from datasets_api.current import DefinitionDeps
-from datasets_api.default_enrichment import KIND_COLUMNS, coverage_roles, kind_columns
+from datasets_api.default_enrichment import KIND_COLUMNS, coverage_roles
 from datasets_api.description_record import (
     backfill_record,
     computed_inputs,
@@ -546,20 +556,19 @@ from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
 from dfo_analysis_engine.place_type import PARTY_ROLES, type_column
 from dfo_analysis_engine.recipe import (
-    derived_nodes,
     normal_form,
     normal_form_hash,
     replay_key,
     root_identity,
 )
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.rolling import rolling_roots
 from dfo_platform.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_platform.store_errors import extract_sqlstate, store_failure_is_permanent
 from graph_release.context import bound_served_release
 from graph_release.service import get_release_service
 from materialise.content_version import mint_version_from_digest
 from materialise.continued_series import ContinuedSeries, continued_series_of_trace
+from materialise.enrichment import is_party_role
 from materialise.errors import OverCeilingError
 from materialise.formats import (
     FRAME1_MEDIA_TYPE,
@@ -2262,8 +2271,8 @@ class RecipeSkip(StrEnum):
     UNREPRODUCIBLE = "unreproducible"
     # Another frame's recipe holds the replay key the rewritten recipe computes.
     REPLAY_KEY_HELD = "replay_key_held"
-    # A root naming the legacy `kind` column whose options the run cannot rewrite
-    # (`RootCause`).
+    # A root whose rewrite needs its version's roles, for the legacy `kind` column or a request
+    # data-mcp's former replay widened, that the run cannot rewrite (`RootCause`).
     ROOT_UNRESOLVED = "root_unresolved"
     # A rolling tree naming no `anchor_roots` whose rolling roots the engine cannot give
     # (`AnchorCause`).
@@ -2274,11 +2283,11 @@ class RecipeSkip(StrEnum):
 
 
 class RootCause(StrEnum):
-    """Why a root naming the legacy `kind` column keeps its options
+    """Why a root whose rewrite needs its version's roles keeps its options
     (`RecipeSkip.ROOT_UNRESOLVED`)."""
 
     # Its version is not held as a mint's or stores coverage that does not validate, so it
-    # cannot say the roles the kinds follow.
+    # cannot say the roles its rewritten columns follow.
     ROLES_UNREAD = "roles_unread"
     # Its options state a member the analysis route's request does not write, or a rendering
     # `analysis.RootRendering` refuses (`_canonical_options`).
@@ -2290,7 +2299,7 @@ class AnchorCause(StrEnum):
     (`RecipeSkip.ANCHOR_UNDETERMINED`)."""
 
     # The engine refuses to give the roots its rolling periods are taken over
-    # (`dfo_analysis_engine.rolling.rolling_roots`), as for a pairing that states no keys.
+    # (`dfo_analysis_engine.rolling.rolling_roots`), as for a predicate that is no object.
     ROLLING_ROOTS_REFUSED = "rolling_roots_refused"
 
 
@@ -2365,49 +2374,78 @@ def _canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
 
 
-# The enrichment columns data-mcp's former replay gave a flow root
-# (`data_mcp.frame_materialisation.FLOW_ENRICHMENT_COLUMNS`): the type column of each flow party
-# role, then the party kind columns.
-_FLOW_ENRICHMENT_COLUMNS: tuple[str, ...] = (
-    *sorted(type_column(role) for role in PARTY_ROLES),
-    *KIND_COLUMNS,
-)
 # The party kind tokens a recorded selection may hold, the legacy one among them.
 _KIND_TOKENS = frozenset({LEGACY_KIND_COLUMN, *KIND_COLUMNS})
 
 
+def _party_roles(roles: Collection[str]) -> list[str]:
+    """The roles of `roles` that are parties of a flow, sorted, by the mint door's own test
+    (`materialise.enrichment.is_party_role`): a role on a flow axis, `origin` and
+    `destination` among them."""
+    return sorted(role for role in roles if is_party_role(role))
+
+
+_TYPE_SUFFIX = type_column("")
+"""The suffix of a role's type column (`dfo_analysis_engine.place_type.type_column`)."""
+
+
+def _party_type_column(column: str) -> bool:
+    """Whether `column` is the `{role}_type` column of a flow party role."""
+    role = column.removesuffix(_TYPE_SUFFIX)
+    return role != column and is_party_role(role)
+
+
 def _legacy_flow_selection(options: Mapping[str, Any]) -> bool:
-    """Whether `options` hold a legacy request data-mcp's former replay widened on a flow root
-    (`data_mcp.frame_materialisation.replayed_mint_options`): no columns, the legacy `kind`
-    token, a bare `party_kind` from before the class and whole tokens, or `{role}_type`
-    columns of a flow party role with no kind token. A modern request, one naming every kind
-    column or none of these shapes, stays as recorded, since rewriting it would move the
-    normal form of a recipe that replays as it is."""
-    columns = set(options.get("columns") or ())
-    if not columns or LEGACY_KIND_COLUMN in columns:
-        return True
-    if "party_kind" in columns and columns.isdisjoint({"party_class", "party_whole"}):
-        return True
-    types = {type_column(role) for role in PARTY_ROLES}
-    return not columns.isdisjoint(types) and columns.isdisjoint(_KIND_TOKENS)
+    """Whether `options` hold a request data-mcp's former replay widened on a flow root
+    (`data_mcp.frame_materialisation.replayed_mint_options`): no columns, a kind token (the
+    legacy `kind` or a party kind column) or the `{role}_type` column of a flow party role.
+    Any other request stays as recorded, since rewriting it would move the normal form of a
+    recipe that replays as it is."""
+    columns = list(options.get("columns") or ())
+    return not columns or any(
+        column in _KIND_TOKENS or _party_type_column(column) for column in columns
+    )
 
 
 def _upgraded_columns(options: Mapping[str, Any], *, roles: Collection[str]) -> list[str]:
     """The columns data-mcp's former replay sent for a root of `options` on a version whose
-    frame holds `roles` (`data_mcp.frame_materialisation.replayed_mint_options`), a flow root
-    being one whose roles take the party kind columns (`default_enrichment.kind_columns`).
+    frame holds `roles` (`data_mcp.frame_materialisation.replayed_mint_options`), with the type
+    columns of the flow party roles the version holds in place of that replay's two, a flow
+    root being one whose roles hold a flow party role (`_party_roles`).
 
     On a flow root a cut asking for kinds alone (`without_party_totals`) reads the three kind
-    columns, and any other request keeps its columns but the kind tokens and adds each flow
-    enrichment column it lacks (`_FLOW_ENRICHMENT_COLUMNS`). On any other root the legacy
-    `kind` token gives way to the kinds its roles take, none."""
+    columns, and any other request keeps its columns but the kind tokens and adds the type
+    column of each flow party role among `roles` and the three kind columns where it lacks
+    them. On any other root the legacy `kind` token gives way to the kinds its roles take,
+    none."""
     columns = list(options.get("columns") or ())
-    if not kind_columns(roles):
+    if not (parties := _party_roles(roles)):
         return [column for column in columns if column != LEGACY_KIND_COLUMN]
     if options.get("without_party_totals") and columns and set(columns) <= _KIND_TOKENS:
         return list(KIND_COLUMNS)
     selected = [column for column in columns if column not in _KIND_TOKENS]
-    return [*selected, *(column for column in _FLOW_ENRICHMENT_COLUMNS if column not in selected)]
+    additions = (*(type_column(role) for role in parties), *KIND_COLUMNS)
+    return [*selected, *(column for column in additions if column not in selected)]
+
+
+# The role sets a version whose roles the run cannot read may hold, for the outcome of its
+# rewrite: none on a flow axis, or one or both of the flow sides the mint writes
+# (`dfo_analysis_engine.place_type.PARTY_ROLES`).
+_UNREAD_ROLE_SETS: tuple[tuple[str, ...], ...] = (
+    (),
+    *((role,) for role in sorted(PARTY_ROLES)),
+    tuple(sorted(PARTY_ROLES)),
+)
+
+
+def _reads_roles(options: Mapping[str, Any]) -> bool:
+    """Whether the rewrite of a root of `options` needs its version's roles: its upgraded
+    columns (`_upgraded_columns`) differ from its own on some role set its version may hold
+    (`_UNREAD_ROLE_SETS`), as they do on every set for the legacy `kind` token."""
+    stated = set(options.get("columns") or ())
+    return any(
+        set(_upgraded_columns(options, roles=roles)) != stated for roles in _UNREAD_ROLE_SETS
+    )
 
 
 def _with_canonical_roots(
@@ -2420,18 +2458,18 @@ def _with_canonical_roots(
 
     A root holding a request data-mcp's former replay widened (`_legacy_flow_selection`) takes
     the columns that replay sent for it (`_upgraded_columns`), decided by the roles its
-    version's stored coverage holds, as a default enrichment of that version reads them: the
-    legacy `kind` token gives way, and a flow root recorded with no columns, with a bare
-    `party_kind`, or with `{role}_type` columns and no kind token gains the flow enrichment,
-    since data-mcp now replays a recorded request as it is. Any other request is modern and
-    keeps its columns. A root's request is its `options`;
+    version's stored coverage holds: the legacy `kind` token gives way, and a flow root gains
+    the type column of each flow party role its version holds and the three kind columns
+    where it lacks them, since data-mcp replays a recorded request as it is once ai#296 ships.
+    Any other request keeps its columns. A root's request is its `options`;
     its reading, the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`,
     and its `scope` stay as stored, since only a mint reads a version again and the normal form
     reads only `spec_id` and `options`. Any other root whose options the route's request cannot
     say has its columns sorted and listed once and its `groupby.by` sorted, its other members
-    as stored (`_sorted_options`). A root whose rewrite needs its version's roles when the
-    version cannot say them, or whose upgraded options the route's request cannot say, is not
-    rewritten."""
+    as stored (`_sorted_options`). A root whose version cannot say its roles is rewritten so
+    when its outcome is the same on every role set it may hold (`_reads_roles`). A root whose
+    rewrite needs its version's roles when the version cannot say them, or whose upgraded
+    options the route's request cannot say, is not rewritten."""
     roots: list[Mapping[str, Any]] = []
     unresolved: list[tuple[str, RootCause]] = []
     widened = 0
@@ -2441,11 +2479,11 @@ def _with_canonical_roots(
             dataset = root["dataset"]
             spec_id, content_version = str(dataset["spec_id"]), str(dataset["content_version"])
             roles = root_roles(spec_id, content_version)
-            if roles is None:
+            if roles is None and _reads_roles(options):
                 unresolved.append((f"{spec_id}@{content_version}", RootCause.ROLES_UNREAD))
                 roots.append(root)
                 continue
-            columns = _upgraded_columns(options, roles=roles)
+            columns = _upgraded_columns(options, roles=roles or ())
             stated = set(options.get("columns") or ())
             canonical = _canonical_options({**options, "columns": columns})
             if canonical is None and (LEGACY_KIND_COLUMN in stated or set(columns) != stated):
@@ -2492,29 +2530,22 @@ def _noncanonical_roots(recipe: Mapping[str, Any]) -> int:
 def _with_anchor_roots(
     tree: Mapping[str, Any], *, roots: Sequence[Mapping[str, Any]]
 ) -> tuple[Mapping[str, Any], AnchorCause | None]:
-    """`tree` with its top node naming `anchor_roots` when it has a rolling op-spec and no node
-    names them: the root nodes its rolling periods are taken over
-    (`dfo_analysis_engine.rolling.rolling_roots`), each `{"frame", "root"}` with the frame of
-    its record in `roots`, as the analysis route stores a request naming those roots
-    (`analysis.plan_roots`, `dfo_analysis_engine.evaluate`). `tree` itself otherwise, with the
-    cause when the engine cannot give those roots."""
-    nodes = list(derived_nodes(tree))
-    if any(_ANCHOR_ROOTS in node for node in nodes) or not any(
-        isinstance(node["op_spec"]["parameters"].get("rolling"), Mapping) for node in nodes
-    ):
-        return tree, None
+    """`tree` with its top node naming the `anchor_roots` the analysis route gives a rolling
+    tree naming none (`analysis.derived_anchor_roots`), each `{"frame", "root"}` with the frame
+    of its record in `roots`, as the route stores them. `tree` itself when it names anchor
+    roots or holds no rolling op-spec, or, with the cause, when the engine refuses to give
+    them."""
     try:
-        reached = rolling_roots(tree)
-    except (ValueError, AnalysisRefused):
+        anchors = derived_anchor_roots(tree)
+    except AnalysisRefused:
         return tree, AnchorCause.ROLLING_ROOTS_REFUSED
-    anchors = [
-        {
-            **({"frame": frame} if (frame := roots[node["root"]].get("frame")) else {}),
-            "root": node["root"],
-        }
-        for node in reached
+    if anchors is None:
+        return tree, None
+    framed = [
+        {**({"frame": frame} if (frame := roots[node["root"]].get("frame")) else {}), **node}
+        for node in anchors
     ]
-    return {**tree, _ANCHOR_ROOTS: anchors}, None
+    return {**tree, _ANCHOR_ROOTS: framed}, None
 
 
 _ANCHOR_ROOTS = "anchor_roots"
@@ -2763,8 +2794,8 @@ class _Normalised:
     """What `_normalised_recipe` makes of one stored recipe.
 
     `recipe` is the rewritten recipe, `None` when nothing changes it. `undetermined` is the
-    pin whose roots give no basis or several, `unresolved` every `kind` root it cannot
-    rewrite with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
+    pin whose roots give no basis or several, `unresolved` every root whose rewrite needs its
+    version's roles that it cannot rewrite, with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
     none, `anchored` whether `recipe` gives it them, and `widened` how many roots naming no
     `kind` it gives the flow enrichment."""
 
