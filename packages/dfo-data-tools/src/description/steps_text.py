@@ -145,14 +145,16 @@ def name_computed_values(
     it reads is named, by the rule of its operation (`_values`):
 
     - `retrieve` keeps its variable's kind, and `select` and `filter` keep their input's.
+    - A `rank` with no `aggregation` ranks each entity's one stored value, so it keeps its
+      input's kind in any unit.
     - A sum keeps its inputs' kind when every input is of kept kind and its unit adds
-      (`_adds`): `aggregate`, and `rank` except per period without a `limit`, when their
-      `aggregation` is `"sum"` or absent, and the `sum` operation. A mean, maximum or
-      minimum reduces across the parties the step leaves out, so it states one party's or a
-      typical party's figure as the whole's; a sum of percentages, ratios or years is no
-      figure of either; and a rank per period without a `limit` writes each entity's rank
-      position under its input's variable. Any other `aggregation`, of any type, names
-      nothing.
+      (`_adds`): `aggregate` and `rank` with `aggregation` `"sum"`, and the `sum` operation.
+      A mean, maximum or minimum reduces across the parties the step leaves out, so it
+      states one party's or a typical party's figure as the whole's; a sum of percentages,
+      ratios or years is no figure of either. Any other `aggregation`, of any type, names
+      nothing, and so does an `aggregate` with none, which the engine refuses.
+    - A `rank` per period without a `limit` names nothing whatever its `aggregation`, since
+      it writes each entity's rank position under its input's variable.
     - `quotient` and `share` derive the quantity their name states ("gross ODA disbursements
       per gross national income").
     - `growth` with `change: "absolute"` over an input of kept kind whose unit adds derives
@@ -185,10 +187,11 @@ def name_computed_values(
 
 
 def _sums(params: Mapping[str, object]) -> bool:
-    """Whether an `aggregate` or `rank` sums: its `aggregation` is `"sum"`, or absent, which
-    the engine reads as a sum. A value of any other type sums nothing."""
+    """Whether an `aggregate` or `rank` sums: its `aggregation` is `"sum"`. An absent
+    `aggregation` sums nothing: `aggregate` refuses it, and `rank` then ranks each entity's
+    one stored value."""
     aggregation = params.get("aggregation")
-    return aggregation is None or (isinstance(aggregation, str) and aggregation == "sum")
+    return isinstance(aggregation, str) and aggregation == "sum"
 
 
 def _adds(unit: Unit) -> bool:
@@ -207,9 +210,10 @@ def _adds(unit: Unit) -> bool:
 def _values(step: Step, inputs: Sequence[_Values], *, adds: bool) -> _Values | None:
     """What `step`'s values are, given what the values of the earlier steps it reads are and
     whether its unit adds, by the rule `name_computed_values` states; `None` when no name
-    says."""
+    says. Only a step that sums needs a unit that adds."""
     params = _params(step)
-    summable = adds and all(one == "kept" for one in inputs)
+    kept = all(one == "kept" for one in inputs)
+    summable = adds and kept
     match step.op:
         case "retrieve":
             return "kept"
@@ -221,7 +225,11 @@ def _values(step: Step, inputs: Sequence[_Values], *, adds: bool) -> _Values | N
             positions = params.get("per_period") is True and not isinstance(
                 params.get("limit"), int
             )
-            return "kept" if summable and _sums(params) and not positions else None
+            if positions:
+                return None
+            if params.get("aggregation") is None:
+                return "kept" if kept else None
+            return "kept" if summable and _sums(params) else None
         case "sum":
             return "kept" if summable else None
         case "quotient" | "share":

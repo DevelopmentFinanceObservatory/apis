@@ -29,12 +29,12 @@ rules the kit's descriptions README states for `lead`:
 A card drawn from a computed version has no measure. Its subject is the name of what its
 values are, worded from the steps its title is named from
 (`description.steps_text.name_computed_values`): the input's name through steps that keep
-the kind of its values, such as a top donor ranking or a sum across donors in money or a
-count, and the derived name of a quotient, share or absolute change in money or a count
-("gross ODA disbursements per gross national income"). Steps whose values no name states
-give it none: a mean, maximum or minimum, a sum or absolute change in a unit that does not
-add (a percentage, a rate, years) or of derived values, rank positions, a relative change,
-a comparison and a join.
+the kind of its values, such as a ranking of stored values in any unit or a sum across
+donors in money or a count, and the derived name of a quotient, share or absolute change in
+money or a count ("gross ODA disbursements per gross national income"). Steps whose values
+no name states give it none: a mean, maximum or minimum, a sum or absolute change in a unit
+that does not add (a percentage, a rate, years) or of derived values, rank positions, a
+relative change, a comparison and a join.
 
 The lead is `None` without a gap when no drawn series reports a value, or when a card drawn
 from a dataset version has no measure. It is `None` with a gap at `lead` when a card drawn

@@ -1324,6 +1324,7 @@ _TOP_PER_YEAR = Step(
     params={"aggregation": "sum", "limit": 1, "order": "descending", "per_period": True},
 )
 _POSITIONS = _TOP_PER_YEAR.model_copy(update={"params": {"per_period": True}})
+_TOP_ONE = Step(id="s3", op="rank", input="s1", params={"limit": 1, "order": "descending"})
 _SHARE = Step(id="s3", op="share", inputs={"numerator": "s1", "denominator": "s2"})
 _ODA_OF = "Gross ODA disbursements for Nigeria stood at US$1 million (current prices) in 2020."
 _PERCENT = SimpleUnit(ref="Percent")
@@ -1389,6 +1390,31 @@ _PERCENT = SimpleUnit(ref="Percent")
             _USD,
             None,
             id="a-rank-whose-aggregation-is-no-string-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(_TOP_ONE),
+            80.0,
+            _PERCENT,
+            "Gross ODA disbursements for Nigeria stood at 80% in 2020.",
+            id="a-rank-of-stored-percentages-keeps-its-name",
+        ),
+        pytest.param(
+            _after_oda(
+                _TOP_ONE.model_copy(
+                    update={"params": {"aggregation": "sum", "limit": 1, "order": "descending"}}
+                )
+            ),
+            80.0,
+            _PERCENT,
+            None,
+            id="a-rank-of-summed-percentages-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={})),
+            1e6,
+            _USD,
+            None,
+            id="an-aggregate-with-no-aggregation-has-no-name",
         ),
         pytest.param(
             _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "mean"})),
