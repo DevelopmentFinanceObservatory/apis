@@ -2155,7 +2155,8 @@ def run_record_recipe_golden(
     now: Clock = utc_now,
 ) -> None:
     """Write up to `limit` readable recipes with their frames under `out`, one case each,
-    labelled `origin`."""
+    labelled `origin`. A recipe that does not parse is skipped under
+    `CaseOutcome.RECIPE_INVALID`, with a line naming the entry, and the run goes on."""
     outcomes = dict.fromkeys(CaseOutcome, 0)
     fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
     for spec_id, content_version in stored_recipe_pairs(store):
@@ -2182,6 +2183,17 @@ def run_record_recipe_golden(
                 ceiling_kind=bounded.ceiling_kind,
             )
             outcome = CaseOutcome.OVER_CEILING
+        except StoredRecipeInvalid as invalid:
+            emit(
+                "datasets_recipe_golden_skipped",
+                severity="WARNING",
+                spec_id=spec_id,
+                content_version=content_version,
+                reason=CaseOutcome.RECIPE_INVALID.value,
+                recipe_spec_id=invalid.spec_id,
+                at=invalid.at,
+            )
+            outcome = CaseOutcome.RECIPE_INVALID
         outcomes[outcome] += 1
     written = outcomes.pop(CaseOutcome.WRITTEN)
     emit(

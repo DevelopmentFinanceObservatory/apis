@@ -75,6 +75,8 @@ class CaseOutcome(StrEnum):
     PAST_MAX_BYTES = "past_max_bytes"
     # The roots pass the root-row cap, or a root is a frame1 document past the decode bound.
     OVER_CEILING = "over_ceiling"
+    # The recipe, or a derived root's, does not parse (`recipe_store.StoredRecipeInvalid`).
+    RECIPE_INVALID = "recipe_invalid"
 
 
 def record_case(

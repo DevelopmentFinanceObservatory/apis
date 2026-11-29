@@ -296,7 +296,8 @@ def _place(parameters: Mapping[str, Any], holder: Mapping[str, Any], key: str) -
     missing = [name for name in ("op", "column", key) if name not in holder]
     if missing:
         raise ParameterInvalid(
-            f"predicates.{index}", ValueError(f"a rolling threshold must state {missing}")
+            f"predicates.{index}",
+            ValueError(f"a rolling threshold must state {', '.join(missing)}"),
         )
     return f"the {holder['op']} threshold on {holder['column']}"
 

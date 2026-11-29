@@ -31,7 +31,8 @@ verb reads beside its rows: its `cv_`, its time kind, its derived marker, and
 the composite components of the root it descends from through each first slot.
 
 `VerbCall.summary` is a JSON object of the facts a caller renders a digest
-from: the `result.VerbResult` fields, the verb, the canonical op-spec's
+from: every `result.VerbResult` field but `stat_vars_summed`, which the
+analysis answer states beside the summary, then the verb, the canonical op-spec's
 parameters, the execution identity, the derived marker, and `result`, every
 field of the engine's result dataclass but its frame. A `compare` or `sum_of`
 summary adds `sides`, the engine side each of the call's `data` and `other`

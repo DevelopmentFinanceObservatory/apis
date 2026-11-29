@@ -28,6 +28,7 @@ from ._analysis_doubles import (
     population_frame,
     source,
     step,
+    strip_rolling_rule,
 )
 from ._frame_doubles import link_frame1_only
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
@@ -149,7 +150,53 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
         ref.content_version,
         "bytes",
     )
-    assert recorded["skipped_by"] == {"not_held": 0, "past_max_bytes": 0, "over_ceiling": 1}
+    assert recorded["skipped_by"] == {
+        "not_held": 0,
+        "past_max_bytes": 0,
+        "over_ceiling": 1,
+        "recipe_invalid": 0,
+    }
+
+
+def test_a_recipe_that_does_not_parse_is_skipped_and_the_recording_goes_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stores = Stores()
+    _stored_quotient(stores)
+    tree = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["destination"],
+        window_start={"anchor": "latest", "offset": -1},
+        window_end={"anchor": "latest", "offset": 0},
+    )
+    corrupt = run_analysis(
+        AnalysisRequest.model_validate({"tree": tree}),
+        source=source(stores),
+        stores=stores.analysis(),
+    ).evaluation.ref
+    strip_rolling_rule(stores, spec_id=corrupt.spec_id, content_version=corrupt.content_version)
+
+    run_record_recipe_golden(
+        store=stores.store,
+        artifact_store=stores.artifact_store,
+        out=tmp_path,
+        limit=50,
+        max_bytes=2_000_000,
+        origin="test",
+        now=lambda: stores.now,
+    )
+
+    assert len(cases(tmp_path)) == 1
+    out = capsys.readouterr().out.splitlines()
+    (skip,) = [json.loads(line) for line in out if "datasets_recipe_golden_skipped" in line]
+    (recorded,) = [json.loads(line) for line in out if "datasets_recipe_golden_recorded" in line]
+    assert (skip["spec_id"], skip["reason"], skip["at"]) == (
+        corrupt.spec_id,
+        "recipe_invalid",
+        "tree.op_spec.parameters.rolling.window_start",
+    )
+    assert (recorded["written"], recorded["skipped_by"]["recipe_invalid"]) == (1, 1)
 
 
 def test_a_case_whose_recipe_does_not_parse_refuses_naming_it(tmp_path: Path) -> None:
