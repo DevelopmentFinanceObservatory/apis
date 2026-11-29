@@ -27,14 +27,15 @@ different units is silently wrong, so `run_compare` refuses
 (`CompareUnitMismatchError`) if the two sides' resolved units differ. One
 side's rows leaving `unit` unbound entirely is a separate case
 (`CompareUnitUnboundError`): there is no second unit to compare. Facets are
-checked across the sides too: when the two slices share a StatVar, a left
-slice scoped to `provenance=dcid:P1` paired against a right slice scoped to
-`dcid:P2` refuses (`CompareFacetMismatchError`), since that is one measure
-from two sources. Slices holding different StatVars compare with a warning
-naming both selections, and the result leaves that axis unbound. Neither check
-runs when either side's slice is empty.
-`ComparisonPeriodsDisjointError` names that problem once the period
-intersection is checked.
+checked across the sides too, cell by cell once the periods are aligned:
+when a cell holds one StatVar on both sides, a left slice scoped to
+`provenance=dcid:P1` paired against a right slice scoped to `dcid:P2` refuses
+(`CompareFacetMismatchError`), since that cell is one measure from two
+sources. When every cell pairs two different StatVars the comparison runs with
+a warning naming both selections, and the result leaves that axis unbound. The
+unit check does not run when either side's slice is empty, and the facet check
+runs only on aligned cells; `ComparisonPeriodsDisjointError` names an empty
+side once the period intersection is checked.
 
 `slice_pair` (both slices and the unit check) and `align_periods` (the
 period intersection) serve `dfo_analysis_engine.engine.sum_of` as well, which
@@ -64,6 +65,7 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.engine.columnar import (
     distinct,
+    equal_row_values,
     equal_rows,
     frame_from_columns,
     in_periods,
@@ -157,8 +159,9 @@ class CompareUnitUnboundError(Exception):
 
 
 class CompareFacetMismatchError(Exception):
-    """The two slices share at least one `stat_var` and resolved their own facet selections independently, but they
-    disagree on at least one axis -- a `provenance=dcid:P1` left slice
+    """The two slices resolved their own facet selections independently and
+    disagree on at least one axis, and at least one result cell holds one
+    `stat_var` on both sides -- a `provenance=dcid:P1` left slice
     compared against a `provenance=dcid:P2` right slice, say. Distinct from
     `dfo_analysis_engine.engine.common.FacetHeterogeneousError`, which fires when
     *one* slice itself carries more than one declared value on an axis;
@@ -167,9 +170,9 @@ class CompareFacetMismatchError(Exception):
     independently, the pairing is what's checked" shape
     `CompareUnitMismatchError` already applies to `unit`.
 
-    `stat_vars` names the first `NAMED_CAP` shared StatVars in sorted order
-    and `stat_var_count` counts them all, as the bounded summary names a
-    list, so a refusal over hundreds of shared StatVars stays small.
+    `stat_vars` names the first `NAMED_CAP` StatVars of those cells in sorted
+    order and `stat_var_count` counts them all, as the bounded summary names
+    a list, so a refusal over hundreds of StatVars stays small.
     """
 
     def __init__(
@@ -246,8 +249,8 @@ class CompareResult:
 
 def _differing_facet_warning(axis: str, left_ref: str, right_ref: str) -> str:
     """One `cross_side_differing_facet_axes` finding, worded for compare's
-    left/right vocabulary. It reaches a result only when the two slices
-    share no StatVar, each read under its own selection, and the result
+    left/right vocabulary. It reaches a result only when no cell holds one
+    StatVar on both sides, each side read under its own selection, and the result
     leaves the axis unbound, as `dfo_analysis_engine.engine.common.agreed_facets`
     does for `sum_of` and `quotient_of`. Short enough to fit
     `dfo_analysis_engine.refusal.MAX_LABEL_CHARS` with refs of 45 characters
@@ -291,10 +294,6 @@ class SideSlice:
     def periods(self) -> tuple[str, ...]:
         """This side's periods, sorted."""
         return tuple(distinct(self.table, TIME_PERIOD_COLUMN))
-
-    def stat_vars(self) -> tuple[str, ...]:
-        """This side's StatVars, sorted."""
-        return tuple(distinct(self.table, STAT_VAR_COLUMN))
 
     def matched(self, periods: Sequence[str]) -> tuple[pa.Table, pa.Table]:
         """This side's rows at `periods`, sorted by period, and its other rows."""
@@ -475,59 +474,54 @@ def align_periods(
 
 
 def compare_facets(
-    left: SideSlice, right: SideSlice
+    left: SideSlice, right: SideSlice, *, left_rows: pa.Table, right_rows: pa.Table
 ) -> tuple[tuple[FacetSelection, ...], tuple[str, ...]]:
     """The facet selections a compare result carries and the warnings it
     gives: the left side's selections, less any axis the sides declare to
-    different values. Refuses (`CompareFacetMismatchError`) two slices that
-    share a StatVar and disagree on an axis. Runs only when both sides have
-    rows, for the reason `slice_pair` gives for its unit check.
+    different values. `left_rows` and `right_rows` are the two sides' rows
+    aligned cell by cell, one row per result cell. Refuses
+    (`CompareFacetMismatchError`) when the sides disagree on an axis and some
+    cell holds one StatVar on both sides, naming the StatVars of those cells.
+    A cell pairing two different StatVars refuses nothing.
     """
-    cross_side_facet_warnings: tuple[str, ...] = ()
-    output_facets = left.facet_selections
-    if left.populated and right.populated:
-        left_stat_vars, right_stat_vars = left.stat_vars(), right.stat_vars()
-        facet_mismatch = first_cross_side_facet_mismatch(
-            left.facet_selections,
-            right.facet_selections,
-            left_stat_vars=left_stat_vars,
-            right_stat_vars=right_stat_vars,
+    same_cell_stat_vars = equal_row_values(left_rows, right_rows, STAT_VAR_COLUMN)
+    facet_mismatch = first_cross_side_facet_mismatch(
+        left.facet_selections,
+        right.facet_selections,
+        left_stat_vars=same_cell_stat_vars,
+        right_stat_vars=same_cell_stat_vars,
+    )
+    if facet_mismatch is not None:
+        axis, left_ref, right_ref = facet_mismatch
+        raise CompareFacetMismatchError(
+            axis=axis, left_ref=left_ref, right_ref=right_ref, stat_vars=same_cell_stat_vars
         )
-        if facet_mismatch is not None:
-            axis, left_ref, right_ref = facet_mismatch
-            raise CompareFacetMismatchError(
-                axis=axis,
-                left_ref=left_ref,
-                right_ref=right_ref,
-                stat_vars=set(left_stat_vars) & set(right_stat_vars),
-            )
 
-        # An axis both sides declare to different values reaches here only
-        # when the slices share no StatVar (see
-        # `first_cross_side_facet_mismatch`). The delta belongs to neither
-        # side's selection, so the result leaves that axis unbound.
-        differing = cross_side_differing_facet_axes(left.facet_selections, right.facet_selections)
-        differing_axes = {axis for axis, _left_ref, _right_ref in differing}
-        output_facets = tuple(
-            selection for selection in left.facet_selections if selection.axis not in differing_axes
-        )
-        # A one-sided axis (see `cross_side_one_sided_facet_axes`) doesn't
-        # refuse, but still deserves the visibility a single slice's own
-        # auto-selection gives -- worded here, not in the shared helper,
-        # since only this verb knows its rule for which side's facets the
-        # result carries (the left side's).
-        cross_side_facet_warnings = (
-            *(
-                _differing_facet_warning(axis, left_ref, right_ref)
-                for axis, left_ref, right_ref in differing
-            ),
-            *(
-                _one_sided_facet_warning(axis, left_ref, right_ref)
-                for axis, left_ref, right_ref in cross_side_one_sided_facet_axes(
-                    left.facet_selections, right.facet_selections
-                )
-            ),
-        )
+    # An axis both sides declare to different values reaches here only when
+    # no cell holds one StatVar on both sides. The delta belongs to neither
+    # side's selection, so the result leaves that axis unbound.
+    differing = cross_side_differing_facet_axes(left.facet_selections, right.facet_selections)
+    differing_axes = {axis for axis, _left_ref, _right_ref in differing}
+    output_facets = tuple(
+        selection for selection in left.facet_selections if selection.axis not in differing_axes
+    )
+    # A one-sided axis (see `cross_side_one_sided_facet_axes`) doesn't
+    # refuse, but still deserves the visibility a single slice's own
+    # auto-selection gives -- worded here, not in the shared helper,
+    # since only this verb knows its rule for which side's facets the
+    # result carries (the left side's).
+    cross_side_facet_warnings = (
+        *(
+            _differing_facet_warning(axis, left_ref, right_ref)
+            for axis, left_ref, right_ref in differing
+        ),
+        *(
+            _one_sided_facet_warning(axis, left_ref, right_ref)
+            for axis, left_ref, right_ref in cross_side_one_sided_facet_axes(
+                left.facet_selections, right.facet_selections
+            )
+        ),
+    )
     return output_facets, cross_side_facet_warnings
 
 
@@ -556,11 +550,12 @@ def run_compare(
         right_pinned_unit=right_pinned_unit,
     )
 
-    output_facets, cross_side_facet_warnings = compare_facets(left, right)
-
     alignment = align_periods(left, right, left_frame=left_frame, right_frame=right_frame)
     intersected_periods = alignment.intersected_periods
     left_matched, right_matched = alignment.left_matched, alignment.right_matched
+    output_facets, cross_side_facet_warnings = compare_facets(
+        left, right, left_rows=left_matched, right_rows=right_matched
+    )
 
     period_comparisons = []
     for period, left_value, right_value in zip(

@@ -14,6 +14,7 @@ from dfo_frame_grammar import Frame
 from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
 from dfo_analysis_engine.engine.compare import (
     CompareAmbiguousSliceError,
+    CompareFacetMismatchError,
     CompareResult,
     CompareUnitMismatchError,
     ComparisonPeriodsDisjointError,
@@ -200,8 +201,10 @@ def test_a_column_both_sides_name_alike_pairs_with_itself() -> None:
     assert _rows(result) == [("country/KEN", "2022", 320.0)]
 
 
-def _measured(stat_vars: dict[str, str], value: float) -> Frame:
-    """Each recipient of `stat_vars` reporting its own StatVar in 2022 and 2023."""
+def _measured(stat_vars: dict[str, str], value: float, *, provenance: str | None = None) -> Frame:
+    """Each recipient of `stat_vars` reporting its own StatVar in 2022 and 2023,
+    under `provenance` when one is given."""
+    sourced = {"provenance": provenance} if provenance else {}
     return Frame.build(
         role_keys=["destination"],
         rows=[
@@ -211,6 +214,7 @@ def _measured(stat_vars: dict[str, str], value: float) -> Frame:
                 "time_period": year,
                 "value": value,
                 "unit": _USD,
+                **sourced,
             }
             for place, stat_var in stat_vars.items()
             for year in ("2022", "2023")
@@ -238,6 +242,31 @@ def test_the_same_stat_var_count_counts_the_cells_both_sides_measure_alike(
 
     assert len(result.cells) == 4
     assert result.same_stat_var_cell_count == same
+
+
+def test_a_compare_refuses_a_facet_clash_only_in_a_cell_holding_one_stat_var() -> None:
+    """Crossed members, KEN:A and TZA:B under P1 against KEN:B and TZA:A under P2,
+    pair two StatVars in every cell, so the difference runs with provenance left
+    unbound; a member holding one StatVar on both sides refuses, naming it."""
+    data = _measured({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 10.0, provenance="dcid:P1")
+    crossed = _measured(
+        {"country/KEN": "dcid:B", "country/TZA": "dcid:A"}, 1.0, provenance="dcid:P2"
+    )
+    clashing = _measured(
+        {"country/KEN": "dcid:A", "country/TZA": "dcid:A"}, 1.0, provenance="dcid:P2"
+    )
+    on = {"destination": "destination"}
+
+    result = _compare(data, crossed, on=on)
+
+    assert len(result.cells) == 4
+    assert result.same_stat_var_cell_count == 0
+    assert result.facet_selections == ()
+    assert len(result.warnings) == 1
+    with pytest.raises(CompareFacetMismatchError) as exc_info:
+        _compare(data, clashing, on=on)
+    assert (exc_info.value.axis, exc_info.value.stat_vars) == ("provenance", ("dcid:A",))
+    assert exc_info.value.stat_var_count == 1
 
 
 _PER_HEAD = {"numerator": _USD, "denominator": {"stat_var": "dcid:Count_Person"}}

@@ -339,17 +339,6 @@ def _run_paired(
         for side, side_slice in (("left", left_slice), ("right", right_slice)):
             if isinstance(side_slice.unit, ComposedUnit):
                 raise ComposedUnitSumError(side_slice.unit, side=side)
-        facets: tuple[FacetSelection, ...] = ()
-        facet_warnings: tuple[str, ...] = ()
-        if left_slice.populated and right_slice.populated:
-            facets, facet_warnings = agreed_facets(
-                left_slice.facet_selections,
-                right_slice.facet_selections,
-                sides=("left", "right"),
-                result="sum",
-            )
-    else:
-        facets, facet_warnings = compare_facets(left_slice, right_slice)
 
     left = _members(left_slice, left_frame, left_by)
     right = _members(right_slice, right_frame, right_by)
@@ -416,6 +405,17 @@ def _run_paired(
         )
 
     left_rows, right_rows = left.taken(kept), right.taken(kept)
+    if verb == "sum_of":
+        facets, facet_warnings = agreed_facets(
+            left_slice.facet_selections,
+            right_slice.facet_selections,
+            sides=("left", "right"),
+            result="sum",
+        )
+    else:
+        facets, facet_warnings = compare_facets(
+            left_slice, right_slice, left_rows=left_rows, right_rows=right_rows
+        )
     data = left if data_side == "left" else right
     data_rows = left_rows if data_side == "left" else right_rows
     count = len(cells)

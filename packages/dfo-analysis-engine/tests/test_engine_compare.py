@@ -24,10 +24,12 @@ from dfo_analysis_engine.engine.common import FacetSelection, UnitHeterogeneousE
 from dfo_analysis_engine.engine.compare import (
     CompareAmbiguousSliceError,
     CompareFacetMismatchError,
+    CompareResult,
     CompareUnitUnboundError,
     ComparisonPeriodsDisjointError,
     run_compare,
 )
+from dfo_analysis_engine.engine.sum_of import SumOfResult, run_sum_of
 from dfo_analysis_engine.refusal import RefusalCode, refusal_for_engine_error
 
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -199,20 +201,25 @@ def test_two_slices_of_one_frame_compares_two_entities() -> None:
     )
 
 
+@pytest.mark.parametrize("run", [run_compare, run_sum_of], ids=["compare", "sum_of"])
 @pytest.mark.parametrize(
     ("left", "right", "same"),
     [
         pytest.param(("dcid:A", "dcid:A"), ("dcid:A", "dcid:A"), 2, id="every-period"),
         pytest.param(("dcid:A", "dcid:B"), ("dcid:B", "dcid:A"), 0, id="crossed"),
         pytest.param(("dcid:A", "dcid:A", "dcid:A"), ("dcid:A", "dcid:B", "dcid:B"), 1, id="some"),
+        pytest.param(("dcid:A", "dcid:B"), ("dcid:C", "dcid:D"), 0, id="none"),
     ],
 )
 def test_the_same_stat_var_count_counts_the_periods_both_sides_measure_alike(
-    left: tuple[str, ...], right: tuple[str, ...], same: int
+    run: Callable[..., CompareResult | SumOfResult],
+    left: tuple[str, ...],
+    right: tuple[str, ...],
+    same: int,
 ) -> None:
     """Crossed StatVars hold equal sets on both sides and pair no period with itself."""
     years = [str(2020 + at) for at in range(len(left))]
-    result = run_compare(
+    result = run(
         _frame([_row(year=year, stat_var=sv) for year, sv in zip(years, left, strict=True)]),
         _frame(
             [
@@ -347,16 +354,16 @@ _MANY_STAT_VARS = [f"dcid:SV{index:03d}" for index in range(300)]
         pytest.param(
             lambda: (
                 _sourced_frame("dcid:USA", "dcid:P1", ["dcid:A", "dcid:B"]),
-                _sourced_frame("dcid:GBR", "dcid:P2", ["dcid:B", "dcid:C"]),
+                _sourced_frame("dcid:GBR", "dcid:P2", ["dcid:C", "dcid:B"]),
             ),
             ("dcid:B",),
             1,
-            id="two-frames-overlapping-stat-vars",
+            id="two-frames-one-period-alike",
         ),
         pytest.param(
             lambda: (
                 _sourced_frame("dcid:USA", "dcid:P1", _MANY_STAT_VARS[::-1]),
-                _sourced_frame("dcid:GBR", "dcid:P2", _MANY_STAT_VARS),
+                _sourced_frame("dcid:GBR", "dcid:P2", _MANY_STAT_VARS[::-1]),
             ),
             tuple(_MANY_STAT_VARS[:NAMED_CAP]),
             300,
@@ -371,10 +378,10 @@ def test_cross_side_facet_mismatch_refuses_even_though_each_side_resolves_cleanl
 ) -> None:
     """Each side (USA in `provenance=dcid:P1`, GBR in `dcid:P2`) resolves
     cleanly on its own -- nothing about resolving either side alone ever
-    sees the other's own facet. Where the sides share a StatVar the pairing
-    itself must still refuse, naming the first `NAMED_CAP` StatVars both
-    hold in sorted order and counting them all, so the refusal stays small
-    at hundreds of shared StatVars."""
+    sees the other's own facet. Where a period holds one StatVar on both
+    sides the pairing itself must still refuse, naming the first `NAMED_CAP`
+    StatVars of those periods in sorted order and counting them all, so the
+    refusal stays small at hundreds of StatVars."""
     left, right = frames()
     with pytest.raises(CompareFacetMismatchError) as exc_info:
         run_compare(
@@ -396,19 +403,30 @@ def test_cross_side_facet_mismatch_refuses_even_though_each_side_resolves_cleanl
     assert not [stat_var for stat_var in unnamed if stat_var in refusal.message]
 
 
-def test_cross_side_facet_difference_between_disjoint_stat_vars_warns_and_compares() -> None:
-    """Two slices sharing no StatVar each keep their own provenance; the
-    comparison runs, the result leaves provenance unbound, and the warning
-    names both selections."""
+@pytest.mark.parametrize(
+    "right_stat_vars",
+    [
+        pytest.param(("dcid:C", "dcid:D"), id="disjoint"),
+        pytest.param(("dcid:B", "dcid:A"), id="crossed"),
+    ],
+)
+def test_cross_side_facet_difference_with_no_period_alike_warns_and_compares(
+    right_stat_vars: tuple[str, str],
+) -> None:
+    """Two slices with no period holding one StatVar on both sides each keep
+    their own provenance, even when, crossed, they hold the same StatVars;
+    the comparison runs, the result leaves provenance unbound, and the
+    warning names both selections."""
     left = _sourced_frame("dcid:USA", "dcid:P1", ["dcid:A", "dcid:B"])
-    right = _sourced_frame("dcid:GBR", "dcid:P2", ["dcid:C", "dcid:D"])
+    right = _sourced_frame("dcid:GBR", "dcid:P2", right_stat_vars)
 
     result = run_compare(left, right, stat_var=STAT_VAR, left_entity={}, right_entity={})
 
     assert result.intersected_periods == ("2020", "2021")
     assert result.frame.table.column("stat_var").to_pylist() == [STAT_VAR, STAT_VAR]
     assert result.left_stat_vars == ("dcid:A", "dcid:B")
-    assert result.right_stat_vars == ("dcid:C", "dcid:D")
+    assert result.right_stat_vars == tuple(sorted(right_stat_vars))
+    assert result.same_stat_var_cell_count == 0
     assert result.frame.table.column("provenance").to_pylist() == [None, None]
     assert result.left_facet_selections == (FacetSelection(axis="provenance", ref="dcid:P1"),)
     assert result.right_facet_selections == (FacetSelection(axis="provenance", ref="dcid:P2"),)

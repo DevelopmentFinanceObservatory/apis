@@ -164,6 +164,14 @@ def equal_rows(left: pa.Table, right: pa.Table, column: str) -> int:
     return cast("int", scalar_kernel("sum", equal, min_count=0).as_py())
 
 
+def equal_row_values(left: pa.Table, right: pa.Table, column: str) -> list[str]:
+    """The distinct values, sorted, of `column` in the rows `equal_rows` counts: the
+    rows of `left` and `right`, aligned row by row, that hold the same value in it."""
+    equal = call_kernel("equal", left.column(column), right.column(column))
+    held = left.column(column).filter(cast("pa.ChunkedArray", equal))
+    return sorted(cast("list[str]", array_kernel("unique", held).to_pylist()))
+
+
 def in_periods(table: pa.Table, periods: Iterable[str]) -> pa.Array:
     """Whether each row of `table` has its `time_period` in `periods`."""
     return array_kernel(
