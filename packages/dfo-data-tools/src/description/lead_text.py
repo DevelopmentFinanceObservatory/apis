@@ -67,10 +67,16 @@ from pydantic.experimental.missing_sentinel import MISSING
 from description.blocks import Words
 from description.facts import DrawnSeries, ReportedValue, SelectionFacts
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
-from description.steps_text import mid_sentence, plural_label, price_basis_words, unit_label
+from description.steps_text import (
+    counts,
+    mid_sentence,
+    plural_label,
+    price_basis_words,
+    unit_label,
+)
 from description.vocabulary import Vocabulary
 from dfo_platform.columns import PROVENANCE_COLUMN
-from unit_words.currency_nouns import CURRENCY_NOUNS
+from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from unit_words.unit_class import classify_unit, rate_phrase
 
 LEAD_MAX_LENGTH: Final = 300
@@ -327,8 +333,8 @@ def value_words(value: float, unit: Unit, vocabulary: Vocabulary) -> str | None:
     ahead of it or its noun after it, a percentage as "4.2%", a rate's base after it, any other
     unit's label after it, and a price basis the unit states in brackets at the end. A
     composed unit reads "<numerator value> per <denominator> (<basis>)", the denominator
-    "person" when the code index lists its variable as a count of people (`_counts_people`)
-    and its label otherwise. A unit no word names leaves the number alone. `None` for a value
+    "person" when the code index lists its variable as a count of people (`_counts_people`),
+    a currency's singular noun ("per US dollar"), and its label otherwise. A unit no word names leaves the number alone. `None` for a value
     that has no words (`_number`)."""
     if _number(value) is None:
         return None
@@ -348,13 +354,22 @@ def _with_basis(words: str, unit: SimpleUnit) -> str:
     return f"{words} ({basis})" if basis is not None else words
 
 
+def _currency(unit: SimpleUnit) -> str | None:
+    """The currency code a unit names, or its ref's unit class names (`classify_unit`)."""
+    ref = _held(unit.ref)
+    classed = (
+        classify_unit(unit=ref, denominator=None, currency_units={}) if ref is not None else None
+    )
+    return _held(unit.currency) or (classed.currency if classed is not None else None)
+
+
 def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
     """The number with its unit's symbol, noun or label, without the price basis."""
     ref = _held(unit.ref)
     classed = (
         classify_unit(unit=ref, denominator=None, currency_units={}) if ref is not None else None
     )
-    currency = _held(unit.currency) or (classed.currency if classed is not None else None)
+    currency = _currency(unit)
     if currency is not None:
         if (symbol := CURRENCY_SYMBOLS.get(currency)) is not None:
             number = _words(abs(value))
@@ -450,9 +465,15 @@ def _digits(value: float) -> str:
 
 def _denominator_words(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str | None:
     """A composed unit's denominator after "per": "person" for a variable the code index
-    lists as a count of people, else the side's label mid-sentence, else `None`."""
-    if isinstance(side, VariableSide) and _counts_people(side.stat_var, vocabulary):
-        return "person"
+    lists as a count of people, a currency's singular noun (`CURRENCY_SINGULAR_NOUNS`), else
+    the side's label mid-sentence, else `None`."""
+    if isinstance(side, VariableSide):
+        if _counts_people(side.stat_var, vocabulary):
+            return "person"
+    elif (currency := _currency(side)) is not None and (
+        noun := CURRENCY_SINGULAR_NOUNS.get(currency)
+    ) is not None:
+        return noun
     label = unit_label(side, vocabulary)
     return mid_sentence(label) if label is not None else None
 
@@ -463,11 +484,9 @@ def _counts_people(stat_var: str, vocabulary: Vocabulary) -> bool:
     constraint, as `Count_Person` is."""
     row = vocabulary.index.statvar_by_dcid(stat_var)
     return (
-        row is not None
+        counts(stat_var, vocabulary)
+        and row is not None
         and row.population_type == "Person"
-        and row.measured_property == "count"
-        and row.stat_type in (None, "measuredValue")
-        and row.measurement_denominator is None
         and not row.constraint_properties
     )
 

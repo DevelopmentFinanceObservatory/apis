@@ -1442,7 +1442,7 @@ _PERCENT = SimpleUnit(ref="Percent")
             0.042,
             _PER_USD_CELL,
             "Gross ODA disbursements per gross national income for Nigeria stood at US$0.042"
-            " per US dollars in 2020.",
+            " per US dollar in 2020.",
             id="a-quotient-states-its-own-name",
         ),
         pytest.param(
@@ -1459,6 +1459,14 @@ _PERCENT = SimpleUnit(ref="Percent")
             _PERCENT,
             None,
             id="a-sum-of-shares-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(_SHARE, _over("rank", "s3", limit=5, order="descending")),
+            4.2,
+            _PERCENT,
+            "Gross ODA disbursements as a share of gross national income for Nigeria stood at"
+            " 4.2% in 2020.",
+            id="a-ranking-of-shares-names-the-share",
         ),
         pytest.param(
             _after_oda(_over("growth", change="absolute", start="2015", end="2020")),
@@ -1535,7 +1543,7 @@ def test_a_computed_card_leads_with_what_its_values_are(
 ) -> None:
     """A card drawn from a computed version has no measure, so its lead names its figure by
     what its values are, worded from the steps as its title is. Values no name states leave
-    the lead a gap rather than taking the label of the variable the series hold."""
+    the lead a gap; the label of the variable the series hold does not name them."""
     series = _reporting(_NGA, "2020", value).model_copy(update={"unit": unit})
     card = _describe_card(
         record, _selection(series, entity_columns=["recipient"]), _words_labelling(_LEAD_WORDS)
@@ -1597,10 +1605,14 @@ _PER_PERSON = ComposedUnit(
             1.04, SimpleUnit(ref="Year", label="Year"), "1.04 years", id="unit-only-one-is-singular"
         ),
         pytest.param(
-            7, SimpleUnit(ref="Index", label="Index"), "7 indexes", id="unit-plural-after-x"
+            7, SimpleUnit(ref="Person", label="people"), "7 people", id="unit-plural-noun"
         ),
+        pytest.param(7, SimpleUnit(ref="Kilogram", label="kg"), "7 kg", id="unit-symbol-stays"),
         pytest.param(
-            7, SimpleUnit(ref="Dependency", label="Dependency"), "7 dependencies", id="unit-ies"
+            7,
+            SimpleUnit(ref="TonneCO2Eq", label="tonnes CO2 equivalent"),
+            "7 tonnes CO2 equivalent",
+            id="unit-outside-the-table-stays",
         ),
         pytest.param(
             7,
@@ -1635,6 +1647,50 @@ def test_a_value_reads_in_words(value: float, unit: Unit, words: str | None) -> 
     from description.lead_text import value_words
 
     assert value_words(value, unit, _words()) == words
+
+
+def test_a_summed_count_with_no_unit_names_its_variable() -> None:
+    """A sum of a variable the code index lists as a count, which the engine records with no
+    unit, keeps the name of what it sums."""
+    from code_index.types import StatVarRow
+
+    record = _computed_record(
+        steps=[
+            _retrieve("s1", _POP),
+            Step(id="s2", op="aggregate", input="s1", params={"aggregation": "sum"}, unit=None),
+        ],
+        caveats=[],
+        inputs=[_POP],
+    )
+    row = StatVarRow(
+        dcid="Count_Person",
+        population_type="Person",
+        measured_property="count",
+        stat_type="measuredValue",
+        measurement_qualifier=None,
+        measurement_denominator=None,
+        observation_properties=(),
+        constraint_properties={},
+    )
+    index = CodeIndex(stamp=_INDEX.stamp, declarations=[], codes=[], statvars=[row])
+    words = replace(_words_labelling(_LEAD_WORDS), index=index)
+    series = _reporting(_NGA, "2020", 126_800_000, variable="Count_Person").model_copy(
+        update={"unit": None}
+    )
+    card = _describe_card(record, _selection(series, entity_columns=["recipient"]), words)
+
+    assert card["lead"] == "Population for Nigeria stood at 127 million in 2020."
+
+
+def test_only_a_countable_unit_noun_is_pluralised() -> None:
+    from description.steps_text import plural_label
+
+    assert [plural_label(label) for label in ("Year", "person", "DAY", "Index")] == [
+        "Years",
+        "people",
+        "DAYS",
+        "Index",
+    ]
 
 
 def test_a_value_per_person_reads_per_person() -> None:

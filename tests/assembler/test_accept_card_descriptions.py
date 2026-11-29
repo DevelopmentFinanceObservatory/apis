@@ -1402,7 +1402,7 @@ def test_a_computed_card_leads_with_what_its_values_are(
 ):
     """A card drawn from a computed version names its figure by what its values are, as its
     title names them: its input's name through a ranking or a sum. Values no name states, such as each donor's rank position under its input's variable,
-    leave the lead a gap rather than borrowing the variable's label."""
+    leave the lead a gap; the variable's label does not name them."""
     created = _top_donor_card(
         frame_store,
         revision_store,

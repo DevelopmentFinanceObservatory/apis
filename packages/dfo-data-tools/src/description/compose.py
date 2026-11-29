@@ -357,15 +357,22 @@ def _lead_subject(
     record: DescriptionRecord, selection: SelectionFacts, measure: Wire | None, words: Words
 ) -> str | None:
     """What a card's lead names its figure by: a dataset card's measure label where a label
-    names it, a computed card's name of what its values are, judged with the unit every
-    series it draws holds, `None` when they hold several."""
+    names it, a computed card's name of what its values are, judged with the unit and the
+    variable every series it draws holds, each `None` when they hold several."""
     if record.computed is not None:
         if not record.steps:
             return None
         units = [series.unit for series in selection.series]
         shared = len({_unit_identity(unit) for unit in units}) == 1
+        variables = {
+            next((one.value for one in series.coordinates if one.column == STAT_VAR_COLUMN), None)
+            for series in selection.series
+        }
         return name_computed_values(
-            record.steps, words.vocabulary, frame_unit=units[0] if shared else None
+            record.steps,
+            words.vocabulary,
+            frame_unit=units[0] if shared else None,
+            frame_variable=next(iter(variables)) if len(variables) == 1 else None,
         )
     if measure is None or "about.measure.label" in words.gaps:
         return None
