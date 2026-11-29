@@ -339,13 +339,48 @@ def test_a_restore_refuses_a_row_changed_since_the_run_unless_forced(
     assert run_restore_recipes(datasets=stores.store, run_id=run_id) == 1
 
     lines = _lines(capsys)
-    refused = _one(lines, "datasets_recipe_restore_refused")
+    refused = _one(lines, "datasets_recipe_restore_row_refused")
     assert (refused["spec_id"], refused["reason"]) == (_NORMALISED[0], "changed_since_run")
     assert _rows(stores)[_NORMALISED] == changed
     assert _rows(stores)[_SUPERSEDED] == before[_SUPERSEDED]
 
     assert run_restore_recipes(datasets=stores.store, run_id=run_id, force=True) == 0
     assert _one(_lines(capsys), "datasets_recipes_restored")["forced"] == 1
+    assert _rows(stores) == before
+
+
+def test_a_restore_takes_off_the_accept_mark_the_run_wrote(
+    stores: Stores, capsys: pytest.CaptureFixture[str]
+):
+    """The `--accept` mark's pre-image rides in the run's transaction: a dry run keeps neither
+    the mark nor its pre-image, and a restore of the real run gives the row back its stored
+    jsonb byte for byte."""
+    _hold_pair(stores, _PINNED)
+    _pinned(
+        stores,
+        _op(
+            "aggregate",
+            {"frame_ref": _op("compare", {"frame_ref": _root(0), "right_frame_ref": _root(1)})},
+            unit=_CONSTANT,
+        ),
+        [_DAC, _IDS],
+    )
+    before = _rows(stores)
+    accepts = ["@".join(_PINNED)]
+
+    assert _run(stores, runner_since=_RUNNER_SINCE, dry_run=True, accepts=accepts) == 0
+    assert _one(_lines(capsys), "datasets_recipes_normalised")["run_id"] is None
+    assert _rows(stores) == before
+    assert _preimages(stores) == []
+
+    assert _run(stores, runner_since=_RUNNER_SINCE, accepts=accepts) == 0
+    run_id = _one(_lines(capsys), "datasets_recipes_normalised")["run_id"]
+    assert json.loads(_rows(stores)[_PINNED]["recipe_text"])["frozen"] == "basis_undetermined"
+    assert _preimages(stores) == [(run_id, *_PINNED, None)]
+
+    assert run_restore_recipes(datasets=stores.store, run_id=run_id) == 0
+    restored = _one(_lines(capsys), "datasets_recipes_restored")
+    assert (restored["restored"], restored["refused"]) == (1, 0)
     assert _rows(stores) == before
 
 

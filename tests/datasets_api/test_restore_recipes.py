@@ -17,6 +17,7 @@ from datasets_api.maintenance import main, run_restore_recipes
 
 from ._analysis_doubles import Stores
 from .test_normalise_recipes import (
+    _ACCEPTED,
     _FRAME_LAYOUT,
     _HASHES,
     _PLACE,
@@ -25,6 +26,7 @@ from .test_normalise_recipes import (
     _legacy_root,
     _run,
     _store_recipe,
+    _two_bases,
 )
 
 # The pairs `_seed` stores, each taking one outcome of the sweep.
@@ -150,6 +152,36 @@ def test_a_sweep_then_a_restore_gives_back_each_row_and_its_hashes(
     assert rows[_NORMALISED] == swept[_NORMALISED]
 
 
+def test_a_restore_takes_off_the_accept_mark_the_run_wrote(capsys: pytest.CaptureFixture[str]):
+    """An `--accept` mark is a rewrite of the run, so its pre-image rides in the run's
+    transaction: a dry run keeps neither, and a restore of the real run gives the row back its
+    body as stored, byte for byte."""
+    stores = Stores()
+    _two_bases(stores)
+    before = _rows(stores)
+
+    assert _run(stores, dry_run=True, accepts=[_ACCEPTED]) == 0
+    assert _line(capsys, "datasets_recipes_normalised")["run_id"] is None
+    assert _preimages(stores) == []
+    assert _rows(stores) == before
+
+    assert _run(stores, accepts=[_ACCEPTED]) == 0
+    run_id = _line(capsys, "datasets_recipes_normalised")["run_id"]
+    marked = _rows(stores)[("ops_pinned", "ocv_pinned")]
+    assert json.loads(marked["recipe_text"])["frozen"] == "basis_undetermined"
+    assert _preimages(stores) == [(run_id, "ops_pinned", "ocv_pinned", None)]
+
+    assert run_restore_recipes(datasets=stores.store, run_id=run_id) == 0
+    assert _restored(capsys) == {
+        "preimages": 1,
+        "restored": 1,
+        "forced": 0,
+        "already_restored": 0,
+        "refused": 0,
+    }
+    assert _rows(stores) == before
+
+
 def test_a_restore_refuses_a_row_changed_since_the_run_unless_forced(
     capsys: pytest.CaptureFixture[str],
 ):
@@ -169,7 +201,7 @@ def test_a_restore_refuses_a_row_changed_since_the_run_unless_forced(
     assert run_restore_recipes(datasets=stores.store, run_id=run_id) == 1
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    (refused,) = [line for line in lines if line["event"] == "datasets_recipe_restore_refused"]
+    (refused,) = [line for line in lines if line["event"] == "datasets_recipe_restore_row_refused"]
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_restored"]
     assert {key: refused[key] for key in ("spec_id", "content_version", "reason")} == {
         "spec_id": _NORMALISED[0],
@@ -211,7 +243,7 @@ def test_a_restore_leaves_a_row_whose_old_replay_key_another_live_row_holds(
 
     assert run_restore_recipes(datasets=stores.store, run_id=run_id, pair=_NORMALISED) == 1
 
-    refused = _line(capsys, "datasets_recipe_restore_refused")
+    refused = _line(capsys, "datasets_recipe_restore_row_refused")
     assert {key: refused[key] for key in ("spec_id", "reason", "holder")} == {
         "spec_id": _NORMALISED[0],
         "reason": "replay_key_held",
@@ -287,7 +319,7 @@ def _refusals(capsys: pytest.CaptureFixture[str]) -> list[tuple[str, str, str]]:
     return [
         (line["spec_id"], line["reason"], line["holder"])
         for line in lines
-        if line["event"] == "datasets_recipe_restore_refused"
+        if line["event"] == "datasets_recipe_restore_row_refused"
     ]
 
 
@@ -362,7 +394,7 @@ def test_a_restore_of_a_run_holding_no_preimage_is_refused(capsys: pytest.Captur
 
     assert run_restore_recipes(datasets=stores.store, run_id="0" * 32) == 1
 
-    line = _line(capsys, "datasets_recipes_restore_refused")
+    line = _line(capsys, "datasets_recipes_restore_no_preimage")
     assert (line["reason"], line["pair"]) == ("preimage_not_held", None)
 
 

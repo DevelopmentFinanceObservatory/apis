@@ -489,13 +489,15 @@ def test_a_root_whose_format_s_file_is_not_held_is_unreadable(
         compute_analysis(AnalysisRequest(tree=tree), source=replay)
 
 
+@pytest.mark.parametrize("rendering_alone", [False, True], ids=["file-stated", "rendering-alone"])
 @pytest.mark.parametrize("cell", [_LABEL_CELL, _DCID_CELL])
 def test_a_digest_named_root_reads_the_file_of_its_digest_with_both_held(
-    capsys: pytest.CaptureFixture[str], cell: str
+    capsys: pytest.CaptureFixture[str], cell: str, rendering_alone: bool
 ) -> None:
     """A root record carrying `artifact_digest`, its frame named by that digest as data-mcp
     names it, reads the file holding those bytes, the older or the newer, so its predicate keeps
-    the row it kept when it was stored."""
+    the row it kept when it was stored. A record whose options state the rendering alone reads
+    the frame-layout Parquet file the route's request defaults them to."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     digests = {
@@ -503,6 +505,18 @@ def test_a_digest_named_root_reads_the_file_of_its_digest_with_both_held(
         _DCID_CELL: _link_purpose_file(stores, _DCID_CELL, render_format=RENDER_FORMAT),
     }
     stored = _purpose_recipe(stores, cell, render_format=None, artifact_digest=digests[cell])
+    if rendering_alone:
+        # A version 1 data-mcp row: its root options state the columns alone.
+        with stores.store.transaction() as tx:
+            row = tx.fetch_one("SELECT recipe FROM datasets.frame_recipe", ())
+            assert row is not None
+            recipe = dict(row["recipe"])  # ty: ignore[no-matching-overload] -- the fake decodes JSON
+            recipe["schema_version"] = 1
+            recipe["roots"] = [
+                {**root, "options": {"columns": root["options"]["columns"]}}
+                for root in recipe["roots"]
+            ]
+            tx.execute("UPDATE datasets.frame_recipe SET recipe = %s", (json.dumps(recipe),))
 
     differs, lines = _diff(stores)
 
