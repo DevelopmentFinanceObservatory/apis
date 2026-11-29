@@ -48,6 +48,7 @@ from presentation_api.doors import shares as shares_door
 from presentation_api.doors.shares import MAX_SHARE_PAYLOAD_BYTES, build_shares_door
 from presentation_api.live import LiveFrames
 from presentation_store import LiveShareStore, ShareCard, ShareRecord
+from presentation_store.ids import mint_share_id
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.presentation_store.conftest import FakePresentationStore
@@ -235,6 +236,9 @@ def _assert_refused(resp, *, status: int, code: str) -> dict:
 
 
 _PUBLICATION = rule("publication")
+# The status each refusal code a publication vector names answers; any other code is a
+# write-token refusal, 403.
+_VECTOR_ERROR_STATUS = {"request_invalid": 400, "not_found": 404, "share_not_replaceable": 409}
 
 
 @pytest.mark.parametrize(
@@ -243,54 +247,59 @@ _PUBLICATION = rule("publication")
 def test_publication_vector(door: _Door, vector: dict):
     # A share step's `kind` sets the share's kind. Contract vectors whose share step names no
     # kind and gives several cards run as a canvas share, since a card share takes one card.
-    several = {step["share"] for step in vector["steps"] if len(step.get("cards", ())) > 1}
+    named = {card for step in vector["steps"] for card in step.get("cards", ())}
+    for card in sorted(named - door.cards.keys()):
+        door.cards[card] = door._create_card(card)
+    # A step on a share no step created, or whose create was refused, names an id never minted.
+    unknown = (mint_share_id(), None)
     shares: dict[str, tuple[str, str | None]] = {}
     for step, outcome in zip(vector["steps"], vector["outcomes"], strict=True):
         name = step["share"]
+        if step["op"] == "share" and step.get("tokenless"):
+            # A guest's share, as the website import stores it: no write token at all.
+            stored = door.share_store.create_share(
+                kind="card",
+                mode="live" if step["latest"] else "snapshot",
+                title=None,
+                write_token_sha256=None,
+                cards=[
+                    ShareCard(component_id=door.cards[card], revision=1, frame=None)
+                    for card in step["cards"]
+                ],
+                renderings={},
+            )
+            shares[name] = (stored.id, None)
+            assert door.shown(stored.id) == outcome["share"]
+            continue
         if step["op"] == "share":
-            if step.get("tokenless"):
-                # A guest's share, as the website import stores it: no write token at all.
-                stored = door.share_store.create_share(
-                    kind="card",
-                    mode="live" if step["latest"] else "snapshot",
-                    title=None,
-                    write_token_sha256=None,
-                    cards=[
-                        ShareCard(component_id=door.cards[card], revision=1, frame=None)
-                        for card in step["cards"]
-                    ],
-                    renderings={},
-                )
-                shares[name] = (stored.id, None)
-            else:
-                resp = door.share(
-                    step["cards"],
-                    latest=step["latest"],
-                    kind=step.get("kind", "canvas" if name in several else None),
-                )
+            resp = door.share(
+                step["cards"],
+                latest=step["latest"],
+                kind=step.get("kind", "canvas" if len(step["cards"]) > 1 else None),
+            )
+            if "error" not in outcome:
                 assert resp.status_code == 201, resp.json()
                 assert resp.json()["latest"] is step["latest"]
                 shares[name] = (resp.json()["id"], resp.json()["write_token"])
-            assert door.shown(shares[name][0]) == outcome["share"]
-            continue
-
-        share_id, held = shares[name]
-        presented = {
-            None: None,
-            "held": held or mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
-            "other": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
-        }[step.get("write_token")]
-        if step["op"] == "replace":
-            resp = door.replace(share_id, step["cards"], token=presented)
-        elif step["op"] == "unshare":
-            resp = door.unshare(share_id, token=presented)
+                assert door.shown(shares[name][0]) == outcome["share"]
+                continue
         else:
-            assert step["op"] == "read"
-            assert door.shown(share_id) == outcome["share"]
-            continue
+            share_id, held = shares.get(name, unknown)
+            presented = {
+                None: None,
+                "held": held or mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
+                "other": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
+            }[step.get("write_token")]
+            if step["op"] == "replace":
+                resp = door.replace(share_id, step["cards"], token=presented)
+            elif step["op"] == "unshare":
+                resp = door.unshare(share_id, token=presented)
+            else:
+                assert step["op"] == "read"
+                resp = door.read(share_id)
 
         if "error" in outcome:
-            status = 409 if outcome["error"] == "share_not_replaceable" else 403
+            status = _VECTOR_ERROR_STATUS.get(outcome["error"], 403)
             body = _assert_refused(resp, status=status, code=outcome["error"])
             assert body["retryable"] is False
         elif "removed" in outcome:
