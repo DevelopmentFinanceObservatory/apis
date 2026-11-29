@@ -307,7 +307,8 @@ holding one (`frozen_recipes`), the cards whose latest revision draws them (`fro
 and every revision drawing them (`frozen_revisions`). A root
 the runner recorded states its rendering and is never judged. A root of neither shape, with no
 `stat_var_count` and members beyond those the runner writes, stops a real run before it writes
-unless `--allow-unshaped` is given. A
+unless `--allow-unshaped` is given, and so does a recipe whose anchor hoist moves its
+period roots (`periods_moved`), unless `--allow-moved-periods` is given. A
 version whose trace counts no observations marks its roots: only its stored frame, which the
 task does not read, names its contributors, and marking is the safe direction. The mark
 describes the root's reading, which the normal form does not read, so it moves no hash.
@@ -2839,6 +2840,7 @@ def run_normalise_recipes(
     presentation: DatasetStore,
     dry_run: bool = False,
     allow_unshaped: bool = False,
+    allow_moved_periods: bool = False,
     now: Clock = utc_now,
 ) -> int:
     """Rewrite every stored recipe whose roots' requests differ from the analysis route's,
@@ -2864,7 +2866,8 @@ def run_normalise_recipes(
     `widened_roots` and `widened_recipes` the other roots and their recipes it gives the flow
     enrichment, `anchor_recipes` the recipes it gives `anchor_roots`, or with `dry_run` would,
     `anchors_hoisted` those whose inner `anchor_roots` it moves to the top node, and
-    `periods_moved` those among them whose latest-period roots change, and
+    `periods_moved` the recipes whose hoist would change their latest-period roots, counted
+    before the run and stopping a real one unless `allow_moved_periods`, and
     `noncanonical_roots` the roots of unchanged recipes whose options the route's request can
     say but differ from it, zero when the rewrite misses none. `judged_roots` counts the
     mint-record copies it writes `RENDERING_SHARED` on, or with `dry_run` would,
@@ -2888,14 +2891,24 @@ def run_normalise_recipes(
     unshaped_roots = sum(
         _unshaped(root) for row in rows for root in cast(Mapping[str, Any], row["recipe"])["roots"]
     )
-    if unshaped_roots and not dry_run and not allow_unshaped:
-        # A root of neither record shape passes for a runner root downstream, so the run stops
-        # until its shape is understood.
+    # A recipe whose anchor hoist changes the roots its latest period is taken over names a
+    # frame computed under another period, which a rerun of its request diverges from under
+    # the same pair until the pair names its resolved periods.
+    periods_moved = sum(
+        _with_anchor_roots(cast(Mapping[str, Any], row["recipe"])).periods_moved for row in rows
+    )
+    unshaped_stop = bool(unshaped_roots) and not allow_unshaped
+    moved_stop = bool(periods_moved) and not allow_moved_periods
+    if not dry_run and (unshaped_stop or moved_stop):
+        # A root of neither record shape passes for a runner root downstream, and a moved
+        # period leaves the card's frame under another period, so the run stops until the
+        # cause is understood or overridden.
         emit(
             "datasets_recipes_normalise_refused",
             severity="ERROR",
             recipes=len(rows),
             unshaped_roots=unshaped_roots,
+            periods_moved=periods_moved,
         )
         return 1
     snapshots = LiveSnapshotReader(store=datasets)
@@ -2906,7 +2919,7 @@ def run_normalise_recipes(
     anchor_recipes = 0
     widened_roots = widened_recipes = 0
     noncanonical_roots = shared_roots = judged_roots = unmarked_recipes = 0
-    frozen_recipes = frozen_cards = frozen_revisions = anchors_hoisted = periods_moved = 0
+    frozen_recipes = frozen_cards = frozen_revisions = anchors_hoisted = 0
     # The replay key each live recipe the run rewrites takes, to the recipe's pair, and the keys
     # those recipes held before, which the run has freed: a dry run, which writes no key, reads
     # a row still holding a freed key, which the real run has already moved.
@@ -3035,7 +3048,6 @@ def run_normalise_recipes(
             kind_recipes += 1
         anchor_recipes += found.anchoring.filled
         anchors_hoisted += found.anchoring.hoisted
-        periods_moved += found.anchoring.periods_moved
         shared_roots += found.shared
         judged_roots += found.judged
         if found.widened:
@@ -3169,7 +3181,9 @@ def _write_marks(
         )
 
 
-def _normalise_recipes(dry_run: bool, *, allow_unshaped: bool = False) -> int:
+def _normalise_recipes(
+    dry_run: bool, *, allow_unshaped: bool = False, allow_moved_periods: bool = False
+) -> int:
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store import provider as presentation_provider
 
@@ -3182,6 +3196,7 @@ def _normalise_recipes(dry_run: bool, *, allow_unshaped: bool = False) -> int:
                 presentation=presentation,
                 dry_run=dry_run,
                 allow_unshaped=allow_unshaped,
+                allow_moved_periods=allow_moved_periods,
             )
         finally:
             presentation_provider.close_shared_pool()
@@ -3666,6 +3681,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--allow-unshaped",
         action="store_true",
         help="rewrite recipes though a root is neither a mint-record copy nor a runner record",
+    )
+    normalise.add_argument(
+        "--allow-moved-periods",
+        action="store_true",
+        help=(
+            "rewrite recipes though hoisting a tree's anchor roots changes the roots its latest "
+            "period is taken over, leaving its stored frame under another period"
+        ),
     )
     normalise.set_defaults(run=_normalise_recipes)
     tasks.add_parser(
