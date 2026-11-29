@@ -283,10 +283,22 @@ line counting the cases written and skipped, and the skipped by reason
 
 `normalise-recipes [--dry-run]` runs by hand, once after the website's share migration job,
 once per environment after the services move to an image whose converted unit keys name their
-deflation basis (`materialise.unit_cells.unit_key_text`), and once per environment before
-ai#296 ships, with `--dry-run` first: data-mcp replays recorded root options as they are once
-ai#296 ships. It rewrites each
-recipe in `datasets.frame_recipe`, superseded or not, in four ways.
+deflation basis (`materialise.unit_cells.unit_key_text`), and once per environment before and
+once after ai#296 deploys, with `--dry-run` first each time: data-mcp replays recorded root
+options as they are once ai#296 ships, and in-process recipes written until it deploys can still
+copy an old mint record. It rewrites each recipe in `datasets.frame_recipe`, superseded or not,
+in four ways, and marks the roots whose recorded options may be another request's.
+
+Before it rewrites a root's options, it sets `RENDERING_SHARED` true on a root
+`_rendering_shared` finds, read from the options as stored, and writes nothing on any other: a
+root copied from a data-mcp mint record (it carries `stat_var_count`) whose count is not two or
+more, whose dataset version is raw and holds fewer than two contributing StatVars by its trace
+(`analysis_roots.recorded_contributors`) or cannot be read, and whose frame pair does not name
+its groupby (`_names_its_groupby`). Before data-mcp named a groupby in a pair, a summed and an
+unsummed request over a version one StatVar contributes to reached one pair, and the recipe
+copied the first request's record; data-mcp's replay refuses a marked root once its version's
+renderings differ. A root the runner recorded states its rendering and is never marked. The
+mark describes the root's reading, which the normal form does not read, so it moves no hash.
 
 It rewrites a root's request and leaves its reading as stored. The request is its `options`,
 which the normal form reads with the dataset's `spec_id` and which a refresh mints from. The
@@ -361,7 +373,9 @@ applicable reason in `reasons`, the `replay_key` it computes, left out when it c
 the `holder` of a held key, every unresolved root with its cause in `unresolved_roots`, the
 `anchor_cause`, and an undetermined pin's `parameter`, `roots` and `cause`. It writes one
 `datasets_recipes_normalised` line with the counts, `kind_roots`, `kind_recipes`,
-`anchor_recipes`, `widened_roots`, `widened_recipes` and `noncanonical_roots` among them, the
+`anchor_recipes`, `widened_roots`, `widened_recipes`, `noncanonical_roots`, `shared_roots`
+(the roots it marks) and `unshaped_roots` (the roots of neither record shape: no
+`stat_var_count` and members beyond those the runner writes) among them, the
 widened counts naming the roots and recipes a flow root's legacy request gives the flow
 enrichment other than for `kind`, the last counting the roots of unchanged
 recipes whose options the route's request can say but differ from it, zero when the rewrite
@@ -406,6 +420,7 @@ worker does.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -417,12 +432,14 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from functools import cache, partial
+from itertools import chain, combinations, permutations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO, cast
 
 import pg8000.exceptions
 import pyarrow as pa
 import pyarrow.parquet as pq
+import rfc8785
 from dfo_frame_grammar.grammar import (
     ComposedUnit,
     DeflationBasis,
@@ -474,7 +491,7 @@ from datasets_api.analysis import (
     RootRendering,
     derived_anchor_roots,
 )
-from datasets_api.analysis_roots import mint_options
+from datasets_api.analysis_roots import mint_options, recorded_contributors, requests_kinds
 from datasets_api.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsBuildSettings,
@@ -2551,6 +2568,184 @@ def _with_anchor_roots(
 _ANCHOR_ROOTS = "anchor_roots"
 
 
+RENDERING_SHARED = "rendering_shared"
+"""The root record member `normalise-recipes` sets true on a root whose recorded options may be
+another request's (`_rendering_shared`). It describes the root's reading, so the normal form,
+which reads a root's `spec_id` and `options` alone, leaves it out."""
+
+# The members of a root record the analysis route's runner writes (`analysis_roots._root`).
+_RUNNER_ROOT_KEYS = frozenset(
+    {"schema_version", "frame", "dataset", "options", "scope", "enrichment_stamp"}
+)
+# The member every root a recipe copied from a data-mcp mint record carries
+# (`common.materialisation.mint_record.MintRecord`, which dumps it even when `None`).
+_MINT_RECORD_KEY = "stat_var_count"
+# The longest `by` whose every order data-mcp may have named a frame by
+# (`data_mcp.frame_materialisation.named_groupbys`).
+_MAX_PERMUTED_BY = 4
+
+
+type _RawSingle = Callable[[str, str], bool]
+"""Whether a root's dataset version is raw and holds fewer than two contributing StatVars, or
+cannot be read (`_raw_single`), by its `spec_id` and `content_version`."""
+
+
+def _unshaped(root: Mapping[str, Any]) -> bool:
+    """Whether `root` is neither a mint-record copy (it carries `stat_var_count`) nor a record
+    the runner writes (its members are among `_RUNNER_ROOT_KEYS`)."""
+    return _MINT_RECORD_KEY not in root and not set(root) <= _RUNNER_ROOT_KEYS
+
+
+def _rendering_shared(root: Mapping[str, Any], *, raw_single: _RawSingle) -> bool:
+    """Whether `root`, as stored, is a mint-record copy whose options may be those of another
+    request that reached its frame pair first: it carries `stat_var_count`, that count is not
+    two or more, its dataset version is raw with fewer than two contributing StatVars or cannot
+    be read (`raw_single`), and its pair does not name its groupby (`_names_its_groupby`).
+
+    Before data-mcp named a groupby in a frame's pair, a summed and an unsummed request over a
+    version one StatVar contributes to reached one pair, and the mint record copied into the
+    recipe is the first request's. Once a second StatVar contributes, the two renderings
+    differ, and only such a root's frame says which it was. A runner record states its
+    rendering and is never marked."""
+    if _MINT_RECORD_KEY not in root:
+        return False
+    count = root[_MINT_RECORD_KEY]
+    if isinstance(count, int) and count >= 2:
+        return False
+    dataset = root["dataset"]
+    if not raw_single(str(dataset["spec_id"]), str(dataset["content_version"])):
+        return False
+    return not _names_its_groupby(root)
+
+
+def _names_its_groupby(root: Mapping[str, Any]) -> bool:
+    """Whether `root`'s frame pair is one data-mcp named with its options' groupby in the
+    preimage (`common.materialisation.frame_name.frame_ref_for`): `frame_ref_under` with no
+    render format, with `by` in the sorted order, the recorded order or, for a `by` of at most
+    `_MAX_PERMUTED_BY` axes, any order, and with or without the root's `artifact_digest`.
+
+    The columns tried are the root's own and each set the `kind` and flow rewrite could have
+    read them from (`_original_columns`), so a root this task rewrote reads as it did before
+    and a second run decides as the first. A sha256 match names the pair's preimage, so a
+    match is never a coincidence; a root whose pair matches none is read as naming no groupby,
+    which marks it shared."""
+    options = root["options"]
+    groupby = options.get("groupby")
+    if not isinstance(groupby, Mapping) or root["frame"] == root["dataset"]:
+        return False
+    by = groupby.get("by")
+    if not isinstance(by, list) or not all(isinstance(axis, str) for axis in by):
+        return False
+    orders = dict.fromkeys(
+        (
+            tuple(sorted(by)),
+            tuple(by),
+            *(permutations(by) if len(by) <= _MAX_PERMUTED_BY else ()),
+        )
+    )
+    dataset = root["dataset"]
+    digests = dict.fromkeys((None, root.get("artifact_digest")))
+    frame = {
+        "spec_id": root["frame"]["spec_id"],
+        "content_version": root["frame"]["content_version"],
+    }
+    for columns in _original_columns(list(options.get("columns") or ())):
+        for order in orders:
+            for digest in digests:
+                named = _data_mcp_frame(
+                    spec_id=str(dataset["spec_id"]),
+                    content_version=str(dataset["content_version"]),
+                    columns=columns,
+                    groupby={**groupby, "by": list(order)},
+                    without_party_totals=options.get("without_party_totals") is True,
+                    enrichment_stamp=root.get("enrichment_stamp"),
+                    artifact_digest=digest,
+                )
+                if named == frame:
+                    return True
+    return False
+
+
+def _original_columns(columns: list[str]) -> Iterator[list[str]]:
+    """`columns` as stored, then each list the `kind` and flow rewrite (`_upgraded_columns`)
+    could have rewritten to them: their other columns with any subset of their kind tokens and
+    flow party type columns and the legacy `kind` token, since the rewrite only drops kind
+    tokens and adds the type and kind columns."""
+    yield columns
+    flexible = sorted(
+        {column for column in columns if column in _KIND_TOKENS or _party_type_column(column)}
+        | {LEGACY_KIND_COLUMN}
+    )
+    fixed = [column for column in columns if column not in flexible]
+    subsets = chain.from_iterable(combinations(flexible, size) for size in range(len(flexible) + 1))
+    for subset in subsets:
+        yield [*fixed, *subset]
+
+
+def _data_mcp_frame(
+    *,
+    spec_id: str,
+    content_version: str,
+    columns: Sequence[str],
+    groupby: Mapping[str, Any],
+    without_party_totals: bool,
+    enrichment_stamp: str | None,
+    artifact_digest: str | None,
+) -> dict[str, str]:
+    """The pair data-mcp names a frame of these options by
+    (`common.materialisation.frame_name.frame_ref_for` with `keep_by_order`): the preimage of
+    `analysis_roots.frame_ref_under` with no render format, `groupby.by` in the order given,
+    and an `artifact_digest` member when one is given."""
+    preimage: dict[str, Any] = {
+        "columns": sorted(columns),
+        "content_version": content_version,
+        "groupby": dict(groupby),
+    }
+    if without_party_totals:
+        preimage["without_party_totals"] = True
+    if enrichment_stamp is not None and requests_kinds(columns):
+        preimage["enrichment_stamp"] = enrichment_stamp
+    if artifact_digest is not None:
+        preimage["artifact_digest"] = artifact_digest
+    digest = hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]
+    return {"spec_id": spec_id, "content_version": f"cv_{digest}"}
+
+
+def _raw_single(snapshots: LiveSnapshotReader, spec_id: str, content_version: str) -> bool:
+    """Whether the dataset version `spec_id`, `content_version` is raw (no
+    `base_content_version`) and holds fewer than two contributing StatVars, as
+    `analysis_roots.LiveRootSource` reads them from its trace (`recorded_contributors`). A
+    version not held as a mint's counts as one, and so does one whose trace counts no
+    observations, since only its stored frame, which this task does not read, then names its
+    contributors."""
+    version = snapshots.read_version(spec_id, content_version)
+    if version is None:
+        return True
+    if version.base_content_version is not None:
+        return False
+    if not isinstance(version.facts, ManifestFacts):
+        return True
+    trace = version.facts.trace
+    if (contributors := recorded_contributors(trace)) is not None:
+        return len(contributors) < 2
+    return True
+
+
+def _with_rendering_marks(
+    recipe: Mapping[str, Any], *, raw_single: _RawSingle
+) -> tuple[Mapping[str, Any], int]:
+    """`recipe` with `RENDERING_SHARED` set on each root `_rendering_shared` marks that holds
+    no mark yet, read from the root as stored, and how many it marks."""
+    roots: list[Mapping[str, Any]] = []
+    marked = 0
+    for root in recipe["roots"]:
+        if not root.get(RENDERING_SHARED) and _rendering_shared(root, raw_single=raw_single):
+            root = {**root, RENDERING_SHARED: True}
+            marked += 1
+        roots.append(root)
+    return (recipe if not marked else {**recipe, "roots": roots}), marked
+
+
 def _root_roles(
     snapshots: LiveSnapshotReader, spec_id: str, content_version: str
 ) -> tuple[str, ...] | None:
@@ -2592,7 +2787,9 @@ def run_normalise_recipes(
     `widened_roots` and `widened_recipes` the other roots and their recipes it gives the flow
     enrichment, `anchor_recipes` the recipes it gives `anchor_roots`, or with `dry_run` would, and
     `noncanonical_roots` the roots of unchanged recipes whose options the route's request can
-    say but differ from it, zero when the rewrite misses none.
+    say but differ from it, zero when the rewrite misses none. `shared_roots` counts the roots
+    it marks `RENDERING_SHARED`, or with `dry_run` would, and `unshaped_roots` the roots read
+    that are neither a mint-record copy nor a runner record (`_unshaped`).
 
     The revisions move first, in the Presentation database, then the recipe row, in the
     Datasets one, so a run stopped between the two leaves the recipe to the next run. With
@@ -2609,9 +2806,10 @@ def run_normalise_recipes(
     snapshots = LiveSnapshotReader(store=datasets)
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
+    raw_single = cache(partial(_raw_single, snapshots))
     normalised = unchanged = revisions = kind_roots = kind_recipes = anchor_recipes = 0
     widened_roots = widened_recipes = 0
-    noncanonical_roots = 0
+    noncanonical_roots = shared_roots = unshaped_roots = 0
     # The replay key each live recipe the run rewrites takes, to the recipe's pair.
     claimed: dict[str, str] = {}
     skipped: dict[RecipeSkip, int] = dict.fromkeys(RecipeSkip, 0)
@@ -2622,7 +2820,10 @@ def run_normalise_recipes(
         # The replay key's unique index covers live rows alone, so a superseded row holds a key
         # beside any other row's and claims none.
         live = row["superseded_at"] is None
-        found = _normalised_recipe(stored, root_bases=root_bases, root_roles=root_roles)
+        unshaped_roots += sum(_unshaped(root) for root in stored["roots"])
+        found = _normalised_recipe(
+            stored, root_bases=root_bases, root_roles=root_roles, raw_single=raw_single
+        )
         rewritten, undetermined = found.recipe, found.undetermined
         whole = bool(found.unresolved) or found.anchor_cause is not None
         reasons: list[RecipeSkip] = []
@@ -2701,6 +2902,7 @@ def run_normalise_recipes(
             kind_roots += roots_of_kind
             kind_recipes += 1
         anchor_recipes += found.anchored
+        shared_roots += found.shared
         if found.widened:
             widened_roots += found.widened
             widened_recipes += 1
@@ -2746,6 +2948,8 @@ def run_normalise_recipes(
         widened_roots=widened_roots,
         widened_recipes=widened_recipes,
         noncanonical_roots=noncanonical_roots,
+        shared_roots=shared_roots,
+        unshaped_roots=unshaped_roots,
         **{reason.value: count for reason, count in skipped.items()},
     )
     return sum(skipped.values())
@@ -2797,7 +3001,8 @@ class _Normalised:
     pin whose roots give no basis or several, `unresolved` every root whose rewrite needs its
     version's roles that it cannot rewrite, with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
     none, `anchored` whether `recipe` gives it them, and `widened` how many roots naming no
-    `kind` it gives the flow enrichment."""
+    `kind` it gives the flow enrichment, and `shared` how many roots it marks
+    `RENDERING_SHARED`."""
 
     recipe: dict[str, Any] | None
     undetermined: _BasisUndetermined | None
@@ -2805,23 +3010,30 @@ class _Normalised:
     anchor_cause: AnchorCause | None
     anchored: bool
     widened: int
+    shared: int
 
 
 def _normalised_recipe(
-    recipe: Mapping[str, Any], *, root_bases: _RootBases, root_roles: _RootRoles
+    recipe: Mapping[str, Any],
+    *,
+    root_bases: _RootBases,
+    root_roles: _RootRoles,
+    raw_single: _RawSingle,
 ) -> _Normalised:
-    """`recipe` with each root's request rewritten as the analysis route writes it
-    (`_with_canonical_roots`), its rolling tree given `anchor_roots` when it names none
-    (`_with_anchor_roots`), and each pin of a constant-price unit without its basis given its
-    roots' basis (`_basis_pinned`). The pin rewrite applies on its own, so a recipe whose pins
-    stay as they are takes the other rewrites."""
+    """`recipe` with each root whose options may be another request's marked
+    (`_with_rendering_marks`), read from its options as stored, then each root's request
+    rewritten as the analysis route writes it (`_with_canonical_roots`), its rolling tree given
+    `anchor_roots` when it names none (`_with_anchor_roots`), and each pin of a constant-price
+    unit without its basis given its roots' basis (`_basis_pinned`). The pin rewrite applies on
+    its own, so a recipe whose pins stay as they are takes the other rewrites."""
+    recipe, shared = _with_rendering_marks(recipe, raw_single=raw_single)
     rooted, unresolved, widened = _with_canonical_roots(recipe, root_roles=root_roles)
     rewritten: dict[str, Any] = dict(recipe) if rooted is None else rooted
     tree, anchor_cause = _with_anchor_roots(rewritten["tree"], roots=rewritten["roots"])
     anchored = tree is not rewritten["tree"]
     if anchored:
         rewritten = {**rewritten, "tree": tree}
-    changed = rewritten if rooted is not None or anchored else None
+    changed = rewritten if rooted is not None or anchored or shared else None
     try:
         pinned = _basis_pinned(tree, roots=rewritten["roots"], root_bases=root_bases)
     except _BasisUndetermined as undetermined:
@@ -2832,6 +3044,7 @@ def _normalised_recipe(
             anchor_cause=anchor_cause,
             anchored=anchored,
             widened=widened,
+            shared=shared,
         )
     if pinned is not tree:
         changed = {**rewritten, "tree": pinned}
@@ -2842,6 +3055,7 @@ def _normalised_recipe(
         anchor_cause=anchor_cause,
         anchored=anchored,
         widened=widened,
+        shared=shared,
     )
 
 

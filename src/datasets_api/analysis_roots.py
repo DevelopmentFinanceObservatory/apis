@@ -447,6 +447,14 @@ def _counts_recorded(trace: Mapping[str, Any]) -> bool:
     return all(isinstance(entry.get("observation_count"), int) for entry in entries)
 
 
+def recorded_contributors(trace: Mapping[str, Any]) -> list[str] | None:
+    """The StatVars with data in a dataset version whose trace is `trace`, as bare dcids, when
+    the trace counts the observations of every StatVar it resolved (`summed_refs`), else
+    `None`: a version minted before traces counted them names its contributors only in its
+    stored frame."""
+    return summed_refs(trace) if _counts_recorded(trace) else None
+
+
 # The precondition a queued rebuild's `rollup_not_summable` names when its operation records
 # no refusal body to read it from.
 _UNRECORDED = "unrecorded"
@@ -920,8 +928,8 @@ class LiveRootSource:
         Raises:
             RenderNeeded: The trace counts none, while renders are deferred.
         """
-        if _counts_recorded(trace):
-            return summed_refs(trace)
+        if (recorded := recorded_contributors(trace)) is not None:
+            return recorded
         key = (spec_id, content_version)
         if key not in self._stat_vars and self._deferring:
             raise RenderNeeded(spec_id=spec_id, content_version=content_version)
