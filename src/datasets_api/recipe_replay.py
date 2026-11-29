@@ -174,10 +174,10 @@ class StoredRootSource:
                 spec_id=spec_id, content_version=content_version, reason="no such version is stored"
             )
         servable = select_servable_locations(state.locations, now=self.now())
+        location = recorded_location(record, servable)
         options = record.get("options") or {}
         columns = options.get("columns") or ()
         if columns:
-            location = _recorded_file(record, servable)
             if location is None:
                 raise RootExpired(
                     spec_id=spec_id,
@@ -187,14 +187,12 @@ class StoredRootSource:
                         "index its frame names is held"
                     ),
                 )
-        else:
-            location = stored_frame_location(servable)
-            if location is None:
-                raise RootExpired(
-                    spec_id=spec_id,
-                    content_version=content_version,
-                    reason="no frame of its rendering is held",
-                )
+        elif location is None:
+            raise RootExpired(
+                spec_id=spec_id,
+                content_version=content_version,
+                reason="no frame of its rendering is held",
+            )
         facts = state.version.facts
         return ResolvedRoot(
             frame=FrameRef.model_validate(record["frame"]),
@@ -261,6 +259,23 @@ class StoredRootSource:
         return read_stored_frame(
             data, media_type=location.media_type, digest=location.artifact_digest
         )
+
+
+def recorded_location(
+    record: Mapping[str, Any], servable: Sequence[StoredArtifactLocation]
+) -> StoredArtifactLocation | None:
+    """The location `record`, a stored recipe's root record, is read from among `servable`, its
+    version's servable locations: the frame-layout file its frame names when it reads
+    `columns` (`_recorded_file`), else the version's stored frame, or `None` when none is held.
+    `maintenance.run_normalise_recipes` writes a root record only where this finds one.
+
+    Raises:
+        RootRenderingUnreadable: The frame's pair is that of no render format this build
+            reads, on a record with `columns` and without `artifact_digest`.
+    """
+    if (record.get("options") or {}).get("columns"):
+        return _recorded_file(record, servable)
+    return stored_frame_location(servable)
 
 
 def _recorded_file(

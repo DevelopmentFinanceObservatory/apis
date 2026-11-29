@@ -6,23 +6,70 @@ Presentation store fake."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any, get_args
 
 import pytest
+import rfc8785
 
+from artifact_store import Tier
 from datasets_api import analysis_roots, maintenance
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.maintenance import main, run_normalise_recipes
+from datasets_api.mint_models import MintOptions
+from datasets_api.render import STATISTICS_MEDIA_TYPE, artifact_rendering
+from datasets_api.version_store import LiveVersionRecordWriter
+from datasets_api.versions import RENDER_FORMAT, ArtifactRecord
 from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
 from dfo_analysis_engine.recipe import normal_form, normal_form_hash, replay_key, root_identity
+from dfo_analysis_engine.rolling import PairingKeysUnstatedError
+from materialise.formats import FRAME1_MEDIA_TYPE
 from tests.presentation_store.conftest import FakePresentationStore
 
 from ._analysis_doubles import AID, AID_V1, Stores, dataset, source, step
+from ._render_inputs import SITE
 
 _COLUMNS = ["party_kind", "financingRecipient_type"]
 # The serving code index's enrichment digest each run reads.
 _DIGEST = "e" * 64
+
+
+_FRAME_LAYOUT = {"format": "parquet", "bundle": False, "layout": "frame"}
+
+
+def _digest() -> str:
+    return _DIGEST
+
+
+def _link_file(
+    stores: Stores,
+    spec_id: str,
+    content_version: str,
+    options: dict[str, Any],
+    *,
+    digest: str | None,
+) -> None:
+    """Link to the version a file of `options`, its frame-layout file when they name columns,
+    else its stored frame, under the key `digest` salts (`version_store.enriched_rendering_key`)."""
+    stored = stores.artifact_store.put(f"{spec_id}{options}".encode(), tier=Tier.working)
+    if options.get("columns"):
+        rendering = artifact_rendering(MintOptions.model_validate(options), site=SITE)
+        media_type = STATISTICS_MEDIA_TYPE
+    else:
+        rendering, media_type = {}, FRAME1_MEDIA_TYPE
+    LiveVersionRecordWriter(store=stores.store, now=lambda: stores.now).record_artifact(
+        subject_id=spec_id,
+        content_version=content_version,
+        artifact=ArtifactRecord(
+            artifact_digest=stored.digest,
+            rendering=rendering,
+            media_type=media_type,
+            enrichment_digest=digest,
+        ),
+    )
+
+
 _BY = ["time_period", "origin"]
 
 
@@ -138,11 +185,26 @@ def _route_recorded(recipe: dict[str, Any]) -> dict[str, Any]:
     ]
     rebuilt = {key: value for key, value in recipe.items() if key not in _HASH_KEYS}
     rebuilt["roots"] = roots
+    rebuilt["tree"] = _framed(rebuilt["tree"], roots)
     normal, key = _hashes(rebuilt)
     return {**rebuilt, "normal_form_hash": normal, "replay_key": key}
 
 
 _HASH_KEYS = ("normal_form_hash", "replay_key")
+
+
+def _framed(node: dict[str, Any], roots: list[dict[str, Any]]) -> dict[str, Any]:
+    """`node` with each root node naming its record's frame, as the analysis route computes a
+    tree (`dfo_analysis_engine.evaluate`)."""
+    if "root" in node:
+        return {**node, "frame": roots[node["root"]]["frame"]} if "frame" in node else node
+    framed = {
+        **node,
+        "inputs": {slot: _framed(child, roots) for slot, child in node["inputs"].items()},
+    }
+    if "anchor_roots" in node:
+        framed["anchor_roots"] = [_framed(anchor, roots) for anchor in node["anchor_roots"]]
+    return framed
 
 
 def _analysed(stores: Stores, tree: dict[str, Any] = _SUMMED) -> dict[str, Any]:
@@ -157,6 +219,8 @@ def _analysed(stores: Stores, tree: dict[str, Any] = _SUMMED) -> dict[str, Any]:
     recipe = _route_recorded(row["recipe"])
     _store_recipe(stores, row["subject_id"], row["content_version"], recipe)
     _store_version(stores, AID, AID_V1, _roles_coverage(["financingRecipient", "origin", "years"]))
+    for root in recipe["roots"]:
+        _link_file(stores, AID, AID_V1, root["options"], digest=_DIGEST)
     (row,) = _stored(stores)
     return row
 
@@ -175,7 +239,8 @@ _OUTCOMES = (
     "replay_key_held",
     "unreproducible",
     "basis_undetermined",
-    "kind_unresolved",
+    "root_unresolved",
+    "anchor_undetermined",
 )
 _COUNTS = ("normalised", "revisions", "replay_key_held", "unreproducible", "basis_undetermined")
 
@@ -218,7 +283,11 @@ def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_
     before = (_stored(stores), json.dumps(revisions(), sort_keys=True))
 
     dry = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation, dry_run=True
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
+        dry_run=True,
     )
 
     assert (dry, _summary(capsys)) == (
@@ -234,7 +303,10 @@ def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_
     assert (_stored(stores), json.dumps(revisions(), sort_keys=True)) == before
 
     skipped = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
     )
 
     assert (skipped, _summary(capsys)) == (
@@ -260,7 +332,10 @@ def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_
 
     after = (_stored(stores), json.dumps(revisions(), sort_keys=True))
     again = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
     )
 
     assert (again, _summary(capsys)) == (
@@ -301,7 +376,10 @@ def test_a_recipe_it_cannot_normalise_safely_is_reported_and_left_as_it_is(
     before = (_stored(stores), json.dumps(presentation.state.component_revisions))
 
     skipped = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
     )
 
     assert skipped == 1
@@ -332,7 +410,10 @@ def test_a_rewrite_that_keeps_its_own_replay_key_is_normalised(
     )
 
     skipped = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=FakePresentationStore()
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=FakePresentationStore(),
     )
 
     assert skipped == 0
@@ -351,13 +432,12 @@ def test_normalise_recipes_exits_non_zero_when_it_skips_a_recipe(monkeypatch):
     ran: list[bool] = []
 
     def run(
-        *, datasets: object, presentation: object, enrichment_digest: str, dry_run: bool
+        *, datasets: object, presentation: object, enrichment_digest: object, dry_run: bool
     ) -> int:
         ran.append(dry_run)
         return 1
 
     monkeypatch.setattr("datasets_api.maintenance.run_normalise_recipes", run)
-    monkeypatch.setattr("datasets_api.maintenance._serving_enrichment_digest", lambda: _DIGEST)
     monkeypatch.setattr("datasets_api.maintenance.shared_pool", lambda: None)
     monkeypatch.setattr("datasets_api.maintenance.close_shared_pool", lambda: None)
     monkeypatch.setattr("presentation_store.provider.shared_pool", lambda: None)
@@ -553,7 +633,11 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
     before = state()
 
     dry = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation, dry_run=True
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
+        dry_run=True,
     )
 
     assert (dry, _summary(capsys)) == (
@@ -570,7 +654,10 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
 
     assert (
         run_normalise_recipes(
-            datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+            datasets=stores.store,
+            enrichment_digest=_digest,
+            now=lambda: stores.now,
+            presentation=presentation,
         )
         == 0
     )
@@ -592,7 +679,10 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
 
     assert (
         run_normalise_recipes(
-            datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+            datasets=stores.store,
+            enrichment_digest=_digest,
+            now=lambda: stores.now,
+            presentation=presentation,
         )
         == 0
     )
@@ -654,7 +744,10 @@ def test_a_pin_whose_roots_give_no_single_basis_is_reported_and_left_as_it_is(
     before = (_stored(stores), json.dumps(presentation.state.component_revisions))
 
     skipped = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
     )
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -695,7 +788,11 @@ def test_a_recipe_whose_pin_basis_is_undetermined_takes_one_outcome(
     )
     # A key computed over identities the stored recipe does not name.
     stored_key = "rpk_" + "0" * 32 if sort == "unreproducible" else None
-    old = _pinned(stores, tree, [_DAC, _IDS], options={"columns": _COLUMNS}, replay_key=stored_key)
+    options = {**_FRAME_LAYOUT, "columns": _COLUMNS}
+    old = _pinned(stores, tree, [_DAC, _IDS], options=options, replay_key=stored_key)
+    sorted_options = {**options, "columns": sorted(_COLUMNS)}
+    for spec_id in (_DAC, _IDS):
+        _link_file(stores, spec_id, _CV, sorted_options, digest=None)
     presentation = FakePresentationStore()
     presentation.state.component_revisions["cmp_drawn"] = [
         _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
@@ -703,7 +800,10 @@ def test_a_recipe_whose_pin_basis_is_undetermined_takes_one_outcome(
     before = _stored(stores)
 
     skipped = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
     )
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -718,22 +818,24 @@ def test_a_recipe_whose_pin_basis_is_undetermined_takes_one_outcome(
         "unreproducible": int(sort == "unreproducible"),
         "basis_undetermined": int(sort == "written"),
     }
-    sorted_roots = [{**root, "options": {"columns": sorted(_COLUMNS)}} for root in old["roots"]]
+    sorted_roots = [{**root, "options": sorted_options} for root in old["roots"]]
     _normal, key = _hashes({**old, "roots": sorted_roots})
-    assert {k: skip[k] for k in ("reason", "replay_key", "parameter", "cause")} == {
-        "reason": "basis_undetermined" if sort == "written" else "unreproducible",
+    reasons = {"basis_undetermined": "several_bases"}
+    if sort == "unreproducible":
+        reasons = {"unreproducible": "stored_hashes_differ", **reasons}
+    assert {k: skip[k] for k in ("reason", "cause", "reasons", "replay_key", "parameter")} == {
+        "reason": next(iter(reasons)),
+        "cause": next(iter(reasons.values())),
+        "reasons": reasons,
         "replay_key": key,
         "parameter": "unit",
-        "cause": "several_bases",
     }
     if sort == "unreproducible":
         assert _stored(stores) == before
         return
     (row,) = _stored(stores)
-    assert [root["options"] for root in row["recipe"]["roots"]] == [
-        {"columns": sorted(_COLUMNS)}
-    ] * 2
-    assert row["recipe"]["tree"] == tree
+    assert [root["options"] for root in row["recipe"]["roots"]] == [sorted_options] * 2
+    assert row["recipe"]["tree"] == _framed(tree, row["recipe"]["roots"])
     assert row["replay_key"] == key
     assert presentation.state.component_revisions["cmp_drawn"][0]["frame_rendering"] == {
         "normal_form_hash": row["normal_form_hash"]
@@ -791,9 +893,6 @@ def _store_coverage_root(stores: Stores, spec_id: str) -> None:
     _store_version(stores, spec_id, _CV, coverage)
 
 
-_FRAME_LAYOUT = {"format": "parquet", "bundle": False, "layout": "frame"}
-
-
 def _legacy_root(spec_id: str, columns: list[str], **options: Any) -> dict[str, Any]:
     """The record data-mcp's publish path stored of a root of the `_CV` version of `spec_id`
     read with `columns`: its frame named by the digest of the file it read, which it also
@@ -847,7 +946,7 @@ def _kind_summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"], summary
     keys = ("normalised", "unchanged", "revisions", "kind_roots", "kind_recipes")
-    return {key: summary[key] for key in (*keys, "kind_unresolved")}
+    return {key: summary[key] for key in (*keys, "root_unresolved", "anchor_recipes")}
 
 
 _KINDS = ["party_class", "party_kind", "party_whole"]
@@ -928,9 +1027,19 @@ def test_a_rewritten_root_is_recorded_as_the_analysis_route_records_it_today(
 ):
     stores = Stores()
     old = _kind_recipe(stores, roots)
-    # A root naming no `kind` stays as it is stored.
+    for new in fresh:
+        if new is not None:
+            dataset = new["dataset"]
+            _link_file(
+                stores,
+                dataset["spec_id"],
+                dataset["content_version"],
+                new["options"],
+                digest=new.get("enrichment_stamp"),
+            )
+    # A root naming no `kind` in sorted options stays as it is stored.
     expected_roots = [root if new is None else new for root, new in zip(roots, fresh, strict=True)]
-    expected = {**old, "roots": expected_roots}
+    expected = {**old, "roots": expected_roots, "tree": _framed(old["tree"], expected_roots)}
     del expected["normal_form_hash"], expected["replay_key"]
     normal, key = _hashes(expected)
     expected = {**expected, "normal_form_hash": normal, "replay_key": key}
@@ -951,11 +1060,16 @@ def test_a_rewritten_root_is_recorded_as_the_analysis_route_records_it_today(
         "revisions": 1,
         "kind_roots": kinds,
         "kind_recipes": int(kinds > 0),
-        "kind_unresolved": 0,
+        "root_unresolved": 0,
+        "anchor_recipes": 0,
     }
 
     dry = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation, dry_run=True
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
+        dry_run=True,
     )
 
     assert (dry, _kind_summary(capsys)) == (0, counts)
@@ -963,7 +1077,10 @@ def test_a_rewritten_root_is_recorded_as_the_analysis_route_records_it_today(
 
     assert (
         run_normalise_recipes(
-            datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+            datasets=stores.store,
+            enrichment_digest=_digest,
+            now=lambda: stores.now,
+            presentation=presentation,
         )
         == 0
     )
@@ -980,7 +1097,10 @@ def test_a_rewritten_root_is_recorded_as_the_analysis_route_records_it_today(
 
     assert (
         run_normalise_recipes(
-            datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+            datasets=stores.store,
+            enrichment_digest=_digest,
+            now=lambda: stores.now,
+            presentation=presentation,
         )
         == 0
     )
@@ -995,26 +1115,86 @@ def test_a_rewritten_root_is_recorded_as_the_analysis_route_records_it_today(
     assert state() == after
 
 
+def test_a_rewritten_roots_frame_pair_names_its_columns_stamp_and_render_format():
+    """The pair of a rewritten flow root, computed here from its literal preimage
+    (`analysis_roots.frame_ref_for`)."""
+    stores = Stores()
+    _kind_recipe(stores, [_legacy_root(_FLOW, ["kind", "financingRecipient_type"])])
+    columns = ["financingRecipient_type", *_KINDS]
+    _link_file(stores, _FLOW, _CV, {**_FRAME_LAYOUT, "columns": columns}, digest=_DIGEST)
+
+    run_normalise_recipes(
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=FakePresentationStore(),
+    )
+
+    preimage = {
+        "columns": columns,
+        "content_version": _CV,
+        "enrichment_stamp": _DIGEST,
+        "render_format": RENDER_FORMAT,
+    }
+    digest = hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]
+    (row,) = _stored(stores)
+    (root,) = row["recipe"]["roots"]
+    assert root["frame"] == {"spec_id": _FLOW, "content_version": f"cv_{digest}"}
+    assert root["enrichment_stamp"] == _DIGEST
+    assert "artifact_digest" not in root
+
+
 @pytest.mark.parametrize(
-    ("roots", "columns", "unit", "pin"),
+    ("roots", "linked", "unit", "unresolved", "pin"),
     [
-        ([_UNHELD, _NO_COVERAGE], ["kind"], None, None),
+        (
+            [_legacy_root(_UNHELD, ["kind"]), _legacy_root(_NO_COVERAGE, ["kind"])],
+            [],
+            None,
+            [(_UNHELD, "roles_unread"), (_NO_COVERAGE, "roles_unread")],
+            None,
+        ),
         # The undetermined pin is named on the same line.
-        ([_FLOW, _UNHELD], ["kind"], _CONSTANT, "root_unread"),
-        # A sort of options asking for party kinds needs the roles for the stamp.
-        ([_UNHELD], ["party_kind", "financingRecipient_type"], None, None),
+        (
+            [_legacy_root(_FLOW, ["kind"]), _legacy_root(_UNHELD, ["kind"])],
+            [_FLOW],
+            _CONSTANT,
+            [(_UNHELD, "roles_unread")],
+            "root_unread",
+        ),
+        # A sort alone needs the file its new record reads.
+        (
+            [_legacy_root(_FLOW, ["party_kind", "financingRecipient_type"])],
+            [],
+            None,
+            [(_FLOW, "file_not_held")],
+            None,
+        ),
+        # No replay reads a scoped root.
+        (
+            [{**_legacy_root(_FLOW, ["kind"]), "scope": {"financingRecipient": ["country/KEN"]}}],
+            [_FLOW],
+            None,
+            [(_FLOW, "scoped")],
+            None,
+        ),
     ],
-    ids=["two-unread", "with-undetermined-pin", "sorted-kinds-unread"],
+    ids=["roles-unread", "with-undetermined-pin", "file-not-held", "scoped"],
 )
 def test_a_root_it_cannot_record_again_is_reported_and_left_as_it_is(
     capsys: pytest.CaptureFixture[str],
-    roots: list[str],
-    columns: list[str],
+    roots: list[dict[str, Any]],
+    linked: list[str],
     unit: dict | None,
+    unresolved: list[tuple[str, str]],
     pin: str | None,
 ):
     stores = Stores()
-    old = _kind_recipe(stores, [_legacy_root(spec_id, columns) for spec_id in roots], unit=unit)
+    old = _kind_recipe(stores, roots, unit=unit)
+    for spec_id in linked:
+        _link_file(
+            stores, spec_id, _CV, {**_FRAME_LAYOUT, "columns": sorted(_KINDS)}, digest=_DIGEST
+        )
     presentation = FakePresentationStore()
     presentation.state.component_revisions["cmp_drawn"] = [
         _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
@@ -1022,34 +1202,51 @@ def test_a_root_it_cannot_record_again_is_reported_and_left_as_it_is(
     before = (_stored(stores), json.dumps(presentation.state.component_revisions))
 
     skipped = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=presentation
+        datasets=stores.store,
+        enrichment_digest=_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
     )
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
     assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"] == 1
-    assert (skipped, summary["kind_unresolved"], summary["kind_roots"]) == (1, 1, 0)
-    unread = [spec_id for spec_id in roots if spec_id != _FLOW]
-    assert {key: skip.get(key) for key in ("reason", "unresolved_roots", "cause")} == {
-        "reason": "kind_unresolved",
-        "unresolved_roots": [f"{spec_id}@{_CV}" for spec_id in unread],
-        "cause": pin,
+    assert (skipped, summary["root_unresolved"], summary["kind_roots"]) == (1, 1, 0)
+    reasons = {"root_unresolved": unresolved[0][1]}
+    if pin is not None:
+        reasons["basis_undetermined"] = pin
+    assert {key: skip[key] for key in ("reason", "cause", "reasons", "unresolved_roots")} == {
+        "reason": "root_unresolved",
+        "cause": unresolved[0][1],
+        "reasons": reasons,
+        "unresolved_roots": [
+            {"root": f"{spec_id}@{_CV}", "cause": cause} for spec_id, cause in unresolved
+        ],
     }
     assert "replay_key" not in skip
     assert (_stored(stores), json.dumps(presentation.state.component_revisions)) == before
 
 
-def test_a_recipe_naming_no_kind_reads_no_roles_and_is_left_as_it_is(
-    capsys: pytest.CaptureFixture[str],
+def _no_digest() -> str:
+    raise AssertionError("no root asks for party kinds, so no code index is read")
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_recipe_naming_no_kind_in_sorted_options_reads_nothing_and_is_left_as_it_is(
+    capsys: pytest.CaptureFixture[str], dry_run: bool
 ):
     stores = Stores()
-    # Its root's version is not held, so a read of its roles would skip the recipe.
+    # Its root's version is not held, so a read of its roles or files would skip the recipe.
     _kind_recipe(stores, [_legacy_root(_UNHELD, ["financingRecipient_type", "party_kind"])])
     before = _stored(stores)
 
     skipped = run_normalise_recipes(
-        datasets=stores.store, enrichment_digest=_DIGEST, presentation=FakePresentationStore()
+        datasets=stores.store,
+        enrichment_digest=_no_digest,
+        now=lambda: stores.now,
+        presentation=FakePresentationStore(),
+        dry_run=dry_run,
     )
 
     assert (skipped, _kind_summary(capsys)) == (
@@ -1060,7 +1257,117 @@ def test_a_recipe_naming_no_kind_reads_no_roles_and_is_left_as_it_is(
             "revisions": 0,
             "kind_roots": 0,
             "kind_recipes": 0,
-            "kind_unresolved": 0,
+            "root_unresolved": 0,
+            "anchor_recipes": 0,
         },
     )
+    assert _stored(stores) == before
+
+
+# Rolling trees naming no `anchor_roots`.
+
+_LATEST = {"anchor": "latest", "offset": 0}
+_RANKED = step(
+    "rank",
+    dataset(AID, AID_V1),
+    rank_by=["destination"],
+    window_start=_LATEST,
+    window_end=_LATEST,
+    rolling={"population": [{"spec_id": AID, "bindings": {}}]},
+)
+
+
+def _routed(stores: Stores, request: dict[str, Any]) -> dict[str, Any]:
+    """The recipe row the analysis route stores for `request`, alone in the store."""
+    with stores.store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.frame_recipe", ())
+    run_analysis(
+        AnalysisRequest.model_validate(request), source=source(stores), stores=stores.analysis()
+    )
+    (row,) = _stored(stores)
+    return row
+
+
+def test_a_rolling_tree_naming_no_anchor_roots_gets_the_routes_anchor_roots(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A rolling recipe stored with no `anchor_roots` gets the ones a request naming the roots
+    its rolling periods read stores, and the hashes of that request's recipe."""
+    stores = Stores()
+    anchored = _routed(stores, {"tree": _RANKED, "anchor_roots": [dataset(AID, AID_V1)]})
+    bare = _routed(stores, {"tree": _RANKED})
+    assert "anchor_roots" not in bare["recipe"]["tree"]
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision(bare["subject_id"], bare["content_version"], bare["normal_form_hash"], 1)
+    ]
+    before = _stored(stores)
+    counts = {
+        "normalised": 1,
+        "unchanged": 0,
+        "revisions": 1,
+        "kind_roots": 0,
+        "kind_recipes": 0,
+        "root_unresolved": 0,
+        "anchor_recipes": 1,
+    }
+
+    dry = run_normalise_recipes(
+        datasets=stores.store,
+        enrichment_digest=_no_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
+        dry_run=True,
+    )
+
+    assert (dry, _kind_summary(capsys)) == (0, counts)
+    assert _stored(stores) == before
+
+    run_normalise_recipes(
+        datasets=stores.store,
+        enrichment_digest=_no_digest,
+        now=lambda: stores.now,
+        presentation=presentation,
+    )
+
+    assert _kind_summary(capsys) == counts
+    (row,) = _stored(stores)
+    assert row["recipe"]["tree"]["anchor_roots"] == anchored["recipe"]["tree"]["anchor_roots"]
+    assert row["recipe"]["roots"] == anchored["recipe"]["roots"]
+    assert (row["normal_form_hash"], row["replay_key"]) == (
+        anchored["normal_form_hash"],
+        anchored["replay_key"],
+    )
+    assert presentation.state.component_revisions["cmp_drawn"][0]["frame_rendering"] == {
+        "normal_form_hash": anchored["normal_form_hash"]
+    }
+
+
+def test_a_rolling_tree_whose_rolling_roots_the_engine_refuses_is_left_as_it_is(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    stores = Stores()
+    _routed(stores, {"tree": _RANKED})
+    before = _stored(stores)
+
+    def refused(tree: object) -> list[Any]:
+        raise PairingKeysUnstatedError
+
+    monkeypatch.setattr(maintenance, "rolling_roots", refused)
+
+    skipped = run_normalise_recipes(
+        datasets=stores.store,
+        enrichment_digest=_no_digest,
+        now=lambda: stores.now,
+        presentation=FakePresentationStore(),
+    )
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    assert skipped == 1
+    assert {key: skip[key] for key in ("reason", "cause", "reasons")} == {
+        "reason": "anchor_undetermined",
+        "cause": "rolling_roots_refused",
+        "reasons": {"anchor_undetermined": "rolling_roots_refused"},
+    }
     assert _stored(stores) == before
