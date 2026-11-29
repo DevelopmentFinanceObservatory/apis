@@ -196,7 +196,12 @@ from datasets_api.publish_models import (
     RecipeLeftOut,
     RecipeStepRef,
 )
-from datasets_api.recipe_store import AnswerRecord, RecipeStore, derived_anchor_roots
+from datasets_api.recipe_store import (
+    AnswerRecord,
+    RecipeStore,
+    derived_anchor_roots,
+    recipe_hashes,
+)
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
@@ -217,13 +222,9 @@ from dfo_analysis_engine.op_spec import Populations, Verb
 from dfo_analysis_engine.recipe import (
     RECIPE_SCHEMA_VERSION,
     derived_nodes,
-    normal_form,
-    normal_form_hash,
     pair,
-    replay_key,
     rolling_literals,
     rolling_places,
-    root_identity,
 )
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
@@ -1870,19 +1871,16 @@ def resolved_periods(tree: Mapping[str, Any], *, rule: str | None) -> tuple[dict
 
 
 def _recipe_hashes(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> dict[str, str]:
-    records = [root.record for root in roots]
-    normal_hash = normal_form_hash(normal_form(evaluation.tree, records))
-    return {
-        "normal_form_hash": normal_hash,
-        "replay_key": replay_key(
-            normal_form_hash=normal_hash,
-            root_datasets=[
-                root_identity(record["dataset"], enrichment_stamp=record.get("enrichment_stamp"))
-                for record in records
-            ],
-            execution_identities=[evaluation.execution_identity.canonical_string()],
-        ),
-    }
+    """The `normal_form_hash` and `replay_key` of the recipe of `evaluation` over `roots`
+    (`recipe_store.recipe_hashes`)."""
+    normal_hash, key = recipe_hashes(
+        {
+            "tree": evaluation.tree,
+            "roots": [root.record for root in roots],
+            "execution_identity": evaluation.execution_identity.canonical_string(),
+        }
+    )
+    return {"normal_form_hash": normal_hash, "replay_key": key}
 
 
 # The call's word for each engine side a two-input verb names, where its summary states no

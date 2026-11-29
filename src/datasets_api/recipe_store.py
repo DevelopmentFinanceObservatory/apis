@@ -7,8 +7,8 @@ compares on a republish. A frame published without a recipe gains one from a lat
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
 and `replay_key` match the stored ones, and changes nothing: the stored body stands, because
 two writers of one frame can differ in display text the hashes leave out. A write whose
-recipe is the stored one with only the `anchor_roots` the runner now derives for a rolling tree
-naming none (`differs_by_derived_anchors`) succeeds the same way: a recipe stored before the
+hashes a self-consistent stored body gives once the `anchor_roots` the runner now derives for
+a rolling tree naming none are added (`names_same_recipe`) succeeds the same way: a recipe stored before the
 runner derived them names the same frame, and `maintenance normalise-recipes` rewrites the row
 and the card revisions drawing it together. Any other different `normal_form_hash` or
 `replay_key` raises `RecipeDiverges`. A pair with no version row raises
@@ -42,7 +42,13 @@ from dataset_store import DatasetStore, Transaction
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
-from dfo_analysis_engine.recipe import derived_nodes
+from dfo_analysis_engine.recipe import (
+    derived_nodes,
+    normal_form,
+    normal_form_hash,
+    replay_key,
+    root_identity,
+)
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import rolling_roots
 from dfo_platform import ProblemSpec
@@ -160,7 +166,7 @@ class RecipeStore(RecipeReader, Protocol):
     def write_recipe(self, record: RecipeRecord) -> bool:
         """Store the pair's recipe once and index its replay key. Return `True` only when this
         call creates the row. A stored recipe that lacks only the anchor roots `record`'s
-        derives (`differs_by_derived_anchors`) stands as stored, as an identical one does.
+        derives, and then hashes as `record` does (`names_same_recipe`), stands as stored, as an identical one does.
 
         Raises:
             RecipeFrameNotStored: The pair has no version row.
@@ -236,36 +242,58 @@ def stored_anchor_roots(
     ]
 
 
-def differs_by_derived_anchors(stored: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
-    """Whether the recipe body `new` is the stored body `stored` with the `anchor_roots` the
-    runner now derives for it and nothing else: no node of `stored`'s tree names anchor roots,
-    `new`'s top node names exactly `stored_anchor_roots` of `stored`, and the two bodies are
-    equal, their hashes aside, once those are removed from `new`'s top node.
+def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
+    """The `normal_form_hash` and `replay_key` of the recipe `body`, its `tree`, `roots` and
+    `execution_identity`, as the analysis route names the frame it runs: the normal form reads
+    each root's `spec_id` and `options`, and the replay key each root's identity (its dataset
+    pair and any `enrichment_stamp`)."""
+    roots = cast("Sequence[Mapping[str, Any]]", body["roots"])
+    normal_hash = normal_form_hash(normal_form(cast("Mapping[str, Any]", body["tree"]), roots))
+    key = replay_key(
+        normal_form_hash=normal_hash,
+        root_datasets=[
+            root_identity(root["dataset"], enrichment_stamp=root.get("enrichment_stamp"))
+            for root in roots
+        ],
+        execution_identities=[cast(str, body["execution_identity"])],
+    )
+    return normal_hash, key
 
-    A rolling recipe stored before the runner gave a tree naming no `anchor_roots` its rolling
-    roots names the same frame as the one the runner now computes, so a write of the new one
-    under the stored pair is the same recipe until `maintenance normalise-recipes` rewrites the
-    row and its cards together."""
-    stored_tree, new_tree = stored.get("tree"), new.get("tree")
-    if not isinstance(stored_tree, Mapping) or not isinstance(new_tree, Mapping):
-        return False
-    anchors = new_tree.get(_ANCHOR_ROOTS)
-    if anchors is None:
-        return False
+
+def _with_derived_anchors(body: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`body` with its rolling tree's derived `anchor_roots` (`stored_anchor_roots`) on its top
+    node when no node names them, as the runner now stores such a tree; `body` itself
+    otherwise, or when the engine refuses to give them."""
+    tree = cast("Mapping[str, Any]", body["tree"])
     try:
-        derived = stored_anchor_roots(
-            stored_tree, cast("Sequence[Mapping[str, Any]]", stored["roots"])
-        )
+        anchors = stored_anchor_roots(tree, cast("Sequence[Mapping[str, Any]]", body["roots"]))
     except AnalysisRefused:
-        return False
-    if derived is None or anchors != derived:
-        return False
-    unanchored = {key: value for key, value in new_tree.items() if key != _ANCHOR_ROOTS}
+        return body
+    if anchors is None:
+        return body
+    return {**body, "tree": {**tree, _ANCHOR_ROOTS: anchors}}
 
-    def body(recipe: Mapping[str, Any]) -> dict[str, Any]:
-        return {key: value for key, value in recipe.items() if key not in _HASH_MEMBERS}
 
-    return body({**new, "tree": unanchored}) == body(stored)
+def names_same_recipe(
+    stored: Mapping[str, Any], *, stored_hashes: tuple[str, str], record: RecipeRecord
+) -> bool:
+    """Whether the stored recipe body `stored`, whose row holds `stored_hashes`, is `record`'s
+    recipe as the runner now writes it: the body reproduces the row's own hashes, and with the
+    anchor roots the runner now derives (`_with_derived_anchors`) hashes to `record`'s
+    `normal_form_hash` and `replay_key` (`recipe_hashes`). That is the equivalence a repeat
+    write already rests on, so display members, `left_out` and root record members the hashes
+    leave out do not count, and a row whose hashes its own body does not give stays divergent. A rolling recipe
+    stored before the runner derived its anchors names the frame the runner now computes, and
+    stands until `maintenance normalise-recipes` rewrites the row and its cards together."""
+    try:
+        if recipe_hashes(stored) != stored_hashes:
+            return False
+        canonical = _with_derived_anchors(stored)
+        return recipe_hashes(canonical) == (record.normal_form_hash, record.replay_key)
+    except (KeyError, TypeError, AttributeError, ValueError):
+        # A stored body that is no recipe tree the engine reads names no recipe the write
+        # could match, and its write diverges as a differing hash does.
+        return False
 
 
 def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> bool:
@@ -315,8 +343,10 @@ def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetim
             holder_content_version=cast(str, holder["content_version"]),
         )
     differs = any(stored[field] != getattr(record, field) for field in _HASH_MEMBERS)
-    if differs and differs_by_derived_anchors(
-        cast("Mapping[str, Any]", stored["recipe"]), record.body
+    if differs and names_same_recipe(
+        cast("Mapping[str, Any]", stored["recipe"]),
+        stored_hashes=(cast(str, stored["normal_form_hash"]), cast(str, stored["replay_key"])),
+        record=record,
     ):
         return False
     for field in _HASH_MEMBERS:
