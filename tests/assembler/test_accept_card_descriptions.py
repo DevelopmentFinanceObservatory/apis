@@ -2567,7 +2567,7 @@ def _shown_values(payload: Mapping[str, object]) -> list[tuple[str, float]]:
 
 
 @pytest.mark.parametrize(
-    ("fields", "shown", "lead", "exported"),
+    ("fields", "shown", "lead", "exported", "projected"),
     [
         pytest.param(
             {
@@ -2577,6 +2577,7 @@ def _shown_values(payload: Mapping[str, object]) -> list[tuple[str, float]]:
             [("2021", 110.0)],
             "Malaria grant disbursements for Ethiopia stood at US$110 in 2021.",
             [("country/ETH", "2021", "110.0"), ("country/ETH", "2020", "100.0")],
+            False,
             id="a-key-number-pinned-to-2021",
         ),
         pytest.param(
@@ -2591,6 +2592,7 @@ def _shown_values(payload: Mapping[str, object]) -> list[tuple[str, float]]:
             "In 2021, Kenya had the highest malaria grant disbursements, at US$210, and Ethiopia"
             " the lowest, at US$110.",
             [("country/ETH", "2021", "110.0"), ("country/KEN", "2021", "210.0")],
+            False,
             id="a-comparison-at-the-common-2021",
         ),
         pytest.param(
@@ -2606,18 +2608,30 @@ def _shown_values(payload: Mapping[str, object]) -> list[tuple[str, float]]:
             "Malaria grant disbursements for Ethiopia stood at US$120 in 2022; 1 of 2 series"
             " reports 2022.",
             [("country/ETH", "2022", "120.0")],
+            False,
             id="a-series-missing-at-the-drawn-period",
+        ),
+        pytest.param(
+            {
+                "type": "stat_card",
+                "change": {"basis": ["2021", "2022"], "derivation": "percent_change"},
+            },
+            [("2022", 120.0)],
+            None,
+            [("country/ETH", "2022", "120.0"), ("country/ETH", "2021", "110.0")],
+            True,
+            id="a-projected-headline-never-leads-with-a-basis-period",
         ),
     ],
 )
 def test_a_cards_headline_lead_and_export_state_the_same_figures(
-    frame_store, revision_store, release_registry, fields, shown, lead, exported
+    frame_store, revision_store, release_registry, fields, shown, lead, exported, projected
 ):
     """The lead is chosen from the points the card draws, which its export holds, so a card
     that draws 2021 while Ethiopia reports 2022 leads with 2021, and a series the card shows
     without a value at the period it draws, Kenya in a 2022 window, counts among the series
     that could report."""
-    frame = _kenya_ends_in_2021()
+    frame = _projected_frame() if projected else _kenya_ends_in_2021()
     frame_store.put(resolved_frame=frame)
 
     created = _write(

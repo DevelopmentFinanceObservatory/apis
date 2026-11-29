@@ -43,8 +43,9 @@ class MintedComponent:
     behind each `provenance.sources` entry, `None` for rows naming none, to the entry's id.
     `drawn` is the frame rows the card draws (`provenance.drawn_rows`), `None` for a card that
     binds no series and so draws the whole frame. `drawn_periods` is the periods behind those
-    rows, keyed by bound series id (`_drawn_periods`), which the description's lead is chosen
-    from (`assembler.mint.selection.selection_facts`)."""
+    rows, keyed by bound series id (`_drawn_periods`). The description's lead is chosen from
+    them, a stat card's narrowed to its headline period
+    (`assembler.mint.card_description.with_card_description`)."""
 
     component: Mapping[str, object]
     provenance: Mapping[str, object]

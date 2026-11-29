@@ -119,7 +119,7 @@ def with_card_description(
             resolved_frame=resolved_frame,
             series=series,
             bound_series=bound_series,
-            drawn_periods=minted.drawn_periods,
+            drawn_periods=_lead_periods(minted, member=member),
         )
         if member != "source_card" and bound_series
         else None
@@ -194,6 +194,16 @@ def with_card_description(
         provenance=lineage_only(minted.provenance),
         description=description,
     )
+
+
+def _lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozenset[str]]:
+    """The periods each series' lead is chosen from: the periods the card draws, and for a stat
+    card the headline period alone, so the lead states the headline figure or none and never a
+    change's basis period."""
+    if member != "stat_card":
+        return dict(minted.drawn_periods)
+    headline = cast("str", minted.component["period"])
+    return {series_id: periods & {headline} for series_id, periods in minted.drawn_periods.items()}
 
 
 def _computed_from(record: DescriptionRecord, selection: SelectionFacts | None) -> str | None:

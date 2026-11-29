@@ -28,9 +28,10 @@ Each drawn series carries:
   recorded for the row reaches it (`assembler.mint.provenance.drawn_partial_entries`). The
   points the card draws are the periods its builder drew for the series
   (`assembler.mint.dispatch.MintedComponent.drawn_periods`), the same the card shows and its
-  export holds: a stat card's headline and change basis periods of its primary series, an
-  entity-mode bar chart's one shared period. A series the card draws no point of, such as a
-  line chart's series holding no value in its window, has none.
+  export holds, such as an entity-mode bar chart's one shared period. For a stat card they
+  narrow to its headline period (`with_card_description`), so its lead states the headline
+  figure or none. A series the card draws no point of, such as a line chart's series holding
+  no value in its window, has none.
 
 The facts also name the frame's entity-role columns (`assembler.bind.role_columns`), whose
 values name a series as the card's legend does.
@@ -92,8 +93,8 @@ def selection_facts(
         series: the resolved series, in the order the card draws them.
         bound_series: the same series bound over the card's window, in the same order.
         drawn_periods: the periods the card draws of each bound series, keyed by its id
-            (`MintedComponent.drawn_periods`). Each series' latest reported value is chosen
-            from these.
+            (`MintedComponent.drawn_periods`; a stat card's are narrowed to its headline
+            period). Each series' latest reported value is chosen from these.
 
     Returns:
         The card's window and one `DrawnSeries` per drawn series, in drawing order.
