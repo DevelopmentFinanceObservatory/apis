@@ -432,7 +432,8 @@ def export_parties(
 
 
 _MESSAGE_ROWS = 5
-"""The rows a refusal's message lists; `ExportRefused.rows` holds the rest."""
+"""The rows a refusal's message lists. `ExportRefused.rows` holds the offending rows, and
+`omitted` counts those it leaves out."""
 
 
 def _capped(rows: Sequence[tuple[str, ...]], *, omitted: int = 0) -> str:

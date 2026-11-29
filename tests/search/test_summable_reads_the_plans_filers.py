@@ -35,10 +35,13 @@ _KENYA = "country/KEN"
 _UNNAMED_FACET = "facetUnnamed"
 
 
-def _coverage(*series: tuple[str, str, str | None, Sequence[int]]) -> CoverageIndex:
+def _coverage(
+    *series: tuple[str, str, str | None, Sequence[int]],
+    named: Sequence[str] = ("SV_health", "SV_malaria"),
+) -> CoverageIndex:
     """The release coverage of the Ledger `series`, each a `(StatVar, recipient, member
     provenance or None, years)` from the USA, a facet per member provenance and one naming
-    no provenance for None."""
+    no provenance for None. Only the `named` StatVars carry role names."""
     facets = {member: f"facet{member.removeprefix('provenance/')}" for member in (_NORTH, _SOUTH)}
     return build_coverage_index(
         [
@@ -47,7 +50,7 @@ def _coverage(*series: tuple[str, str, str | None, Sequence[int]]) -> CoverageIn
         ],
         role_names={
             stat_var: RoleNames(donor="financingProvider", recipient="financingRecipient")
-            for stat_var in ("SV_health", "SV_malaria")
+            for stat_var in named
         },
         facet_metadata={
             **{
@@ -110,6 +113,17 @@ def _coverage(*series: tuple[str, str, str | None, Sequence[int]]) -> CoverageIn
             tuple(("SV_health", str(year), 10.0, _NORTH) for year in _WINDOW),
             False,
             id="null-provenance-facet",
+        ),
+        pytest.param(
+            # The coverage holds malaria with no role names, so no total can place it.
+            _coverage(
+                ("SV_health", _KENYA, _NORTH, [2021, 2022, 2023]),
+                ("SV_malaria", _KENYA, _NORTH, [2021, 2022, 2023]),
+                named=("SV_health",),
+            ),
+            tuple(("SV_health", str(year), 10.0, _NORTH) for year in _WINDOW),
+            False,
+            id="stat-var-without-role-names",
         ),
     ],
 )

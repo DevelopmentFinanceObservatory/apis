@@ -352,7 +352,11 @@ def _member_series(
     provenance_dataset = np.array(
         [dataset_ids.index(datasets.dataset_of.get(p, p)) for p in provenances], np.int32
     )
-    slot = entry_provenance[facet.indices.to_numpy(zero_copy_only=False)]
+    if facet.indices.null_count:
+        facet_codes = facet.indices.fill_null(-1).to_numpy()
+        slot = np.where(facet_codes < 0, -1, entry_provenance[facet_codes])
+    else:
+        slot = entry_provenance[facet.indices.to_numpy()]
     held = np.flatnonzero(slot >= 0)
     key = [
         "variable_measured",
@@ -387,10 +391,19 @@ def _member_series(
 
 
 def _dictionary(column: pa.ChunkedArray) -> pa.DictionaryArray:
-    """`column` as one dictionary array, its chunks on one dictionary."""
+    """`column` as one dictionary array, its chunks on one dictionary, whose dictionary holds
+    each value once and no null, and whose indices are signed. A column that arrives otherwise
+    is decoded and encoded again, so a code names one string for any series table; a conformed
+    part is already so and is not decoded."""
     if not pa.types.is_dictionary(column.type):
         column = pc.dictionary_encode(column)
-    return cast("pa.DictionaryArray", column.unify_dictionaries().combine_chunks())
+    array = cast("pa.DictionaryArray", column.unify_dictionaries().combine_chunks())
+    dictionary = array.dictionary
+    if dictionary.null_count or len(pc.unique(dictionary)) < len(dictionary):
+        array = cast("pa.DictionaryArray", pc.dictionary_encode(array.cast(dictionary.type)))
+    if pa.types.is_unsigned_integer(array.type.index_type):
+        array = pa.DictionaryArray.from_arrays(array.indices.cast(pa.int64()), array.dictionary)
+    return array
 
 
 def _entity_codes(array: pa.DictionaryArray) -> pa.Array:

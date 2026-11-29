@@ -584,6 +584,82 @@ def test_member_series_reads_back_at_most_the_witness_cap(shared: bool, conflict
     assert {row[-2:] for row in refused.value.rows} == {(_NORTH, _SOUTH)}
 
 
+_STRINGS = pa.dictionary(pa.int32(), pa.string())
+
+
+def _codes(
+    indices: list[int | None], values: list[str | None], index_type: pa.DataType
+) -> pa.DictionaryArray:
+    return pa.DictionaryArray.from_arrays(
+        pa.array(indices, index_type),  # ty: ignore[invalid-argument-type]
+        pa.array(values, pa.string()),
+    )
+
+
+@pytest.mark.parametrize(
+    ("variables", "entity2", "facets", "conflicts"),
+    [
+        pytest.param(
+            _codes([0, 1], ["V", "V"], pa.int32()),
+            pa.array(["", ""]).cast(_STRINGS),
+            ["north", "south"],
+            1,
+            id="one-string-twice-in-a-dictionary",
+        ),
+        pytest.param(
+            pa.array(["V", "V"]).cast(_STRINGS),
+            _codes([0, 1], [None, ""], pa.int32()),
+            ["north", "south"],
+            1,
+            id="null-dictionary-value-beside-the-absent-entity",
+        ),
+        pytest.param(
+            pa.array(["V", "V"]).cast(_STRINGS),
+            _codes([None, None], ["y"], pa.uint32()),
+            ["north", "south"],
+            1,
+            id="unsigned-indices-with-a-null-entity",
+        ),
+        pytest.param(
+            pa.array(["V", "V", "V"]).cast(_STRINGS),
+            pa.array(["", "", ""]).cast(_STRINGS),
+            ["north", None, "south"],
+            1,
+            id="null-facet-beside-two-members",
+        ),
+        pytest.param(
+            pa.array(["V", "V"]).cast(_STRINGS),
+            pa.array(["", ""]).cast(_STRINGS),
+            ["north", None],
+            0,
+            id="null-facet-is-no-members-row",
+        ),
+    ],
+)
+def test_member_series_reads_any_series_table_as_strings(
+    variables: pa.Array, entity2: pa.Array, facets: list[str | None], conflicts: int
+) -> None:
+    """`_member_series` finds the conflicts the string path finds for a table whose dictionary
+    repeats or nulls a value, whose indices are unsigned, or whose facet id is null."""
+    absent = pa.array([""] * len(variables)).cast(_STRINGS)
+    series = pa.table(
+        {
+            "variable_measured": variables,
+            "entity1": absent,
+            "extra_entities_id": absent,
+            "entity2": entity2,
+            "facet_id": pa.array(facets).cast(_STRINGS),
+        }
+    )
+    datasets = DatasetMembers(
+        members={_LEDGER: (_NORTH, _SOUTH)}, dataset_of={_NORTH: _LEDGER, _SOUTH: _LEDGER}
+    )
+
+    _, total = _member_series(series, {"north": _NORTH, "south": _SOUTH}, datasets)
+
+    assert total == conflicts
+
+
 @pytest.mark.parametrize(
     ("field", "empty"), [("role_axes", {}), ("code_systems", ()), ("datasets", ())]
 )
