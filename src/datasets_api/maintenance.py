@@ -353,8 +353,9 @@ tree over a derived root the route stored with that root's anchor roots on its n
 engine read before (`periods_moved`), the stored frame was computed under another period: an
 exact read of it (`latest: false`) refuses `rolling_anchor_unresolved` with detail
 `literal_differs`, and a refresh on newer data computes the new period under a new pair. Both
-follow from the engine's per-path rule whether or not the task has run, so a real run counting
-any stops before it writes unless `--allow-moved-periods` is given.
+follow from the engine's per-path rule whether or not the task has run, so a run counting any,
+dry or real, stops before it writes with a `datasets_recipes_normalise_refused` line unless
+`--allow-moved-periods` is given.
 
 A unit an op-spec pins in `unit`, `left_unit`, `right_unit`, `numerator_unit` or
 `denominator_unit` (`recipe_store.PIN_SLOTS`) with a constant-price side and no basis gets the
@@ -424,8 +425,9 @@ enrichment other than for `kind`), `anchor_recipes`, `anchors_hoisted`, `judged_
 `shared_roots`, `bases_applied` and `shared_applied`; the rows written holding a root marked
 true, which data-mcp's replay refuses (`frozen_recipes`), the cards whose latest revision draws
 one (`frozen_cards`) and every revision drawing one (`frozen_revisions`), read from the
-Presentation database by frame pair (`presentation_store.store.count_drawing_cards`); and
-`periods_moved` and `periods_moved_skipped`. It exits 1 when it left any row at version 1.
+Presentation database by frame pair (`presentation_store.store.count_drawing_cards`) before the
+Datasets transaction opens, and null, with the class of the failure in `presentation_error`,
+when that database cannot answer; and `periods_moved` and `periods_moved_skipped`. It exits 1 when it left any row at version 1.
 `--dry-run` runs the same transaction and rolls it back, so its lines are the real run's, and a
 second real run reads only the rows the first left. `diff-recipes` reports a recipe whose `kind`
 it rewrote as `roots_unreadable`, since its stored frame was computed from a rendering the door
@@ -516,7 +518,7 @@ from code_index.shared import get_index
 from code_index.types import PartyRow
 from dataset_store import DatasetStore, Transaction
 from dataset_store.connection import default_is_broken
-from dataset_store.errors import PoolTimeoutError
+from dataset_store.errors import DatasetStoreError, PoolTimeoutError
 from dataset_store.provider import close_shared_pool, shared_pool
 from dataset_store.snapshot import (
     WORKING_TIER_RETENTION,
@@ -663,6 +665,7 @@ if TYPE_CHECKING:
     from assembler.ports import FrameStore, ReleaseRegistry, RevisionStore, VocabularySource
     from presentation_store import ShareStore
     from presentation_store.frame_store import DescriptionReader
+    from presentation_store.store import DrawnCards
 
 
 class MaintenanceSettings(BaseSettings):
@@ -2881,10 +2884,11 @@ def run_normalise_recipes(
     whose pins a `--basis` settled (`bases_applied`) and whose roots a `--shared` marked
     (`shared_applied`), the rows holding a root marked shared
     (`frozen_recipes`), the cards whose latest revision draws one (`frozen_cards`) and every
-    revision drawing one (`frozen_revisions`). `periods_moved` counts the rows the run would
-    write whose hoist changes the roots their latest period is taken over, which stop a real
-    run before it writes unless `allow_moved_periods`, and `periods_moved_skipped` those it
-    leaves. `current` counts the rows already at version 2, which the run does not read."""
+    revision drawing one (`frozen_revisions`), these two read before the transaction opens and
+    null when the Presentation database cannot answer. `periods_moved` counts the rows the run
+    would write whose hoist changes the roots their latest period is taken over, which stop the
+    run, dry or real, before it writes unless `allow_moved_periods`, and
+    `periods_moved_skipped` those it leaves. `current` counts the rows already at version 2, which the run does not read."""
     with datasets.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe, "
@@ -2924,6 +2928,7 @@ def run_normalise_recipes(
         emit(
             "datasets_recipes_normalise_refused",
             severity="ERROR",
+            dry_run=dry_run,
             recipes=len(unswept),
             **refused,
         )
@@ -2935,15 +2940,18 @@ def run_normalise_recipes(
     # allowing the run. A card can draw a superseded row as a live one, so both count.
     periods_moved = sum(plan.upgraded is not None and plan.periods_moved for plan in plans)
     periods_moved_skipped = sum(plan.upgraded is None and plan.periods_moved for plan in plans)
-    if not dry_run and periods_moved and not allow_moved_periods:
+    # A dry run refuses as the real run would, so its lines are the real run's.
+    if periods_moved and not allow_moved_periods:
         emit(
             "datasets_recipes_normalise_refused",
             severity="ERROR",
+            dry_run=dry_run,
             recipes=len(unswept),
             periods_moved=periods_moved,
             periods_moved_skipped=periods_moved_skipped,
         )
         return 1
+    drawn, presentation_error = _drawing_cards(presentation, plans)
     try:
         with datasets.transaction() as tx:
             swept = _upgrade_rows(tx, plans, now=now)
@@ -2956,6 +2964,7 @@ def run_normalise_recipes(
         emit(
             "datasets_recipes_normalise_refused",
             severity="ERROR",
+            dry_run=dry_run,
             recipes=len(unswept),
             swept_elsewhere=elsewhere.pair,
         )
@@ -2976,11 +2985,10 @@ def run_normalise_recipes(
             "bases_applied",
             "shared_applied",
             "frozen_recipes",
-            "frozen_cards",
-            "frozen_revisions",
         ),
         0,
     )
+    frozen_cards = frozen_revisions = 0
     for plan, superseded in swept.written:
         found = cast(_Normalised, plan.found)
         outcome = "superseded" if superseded else "normalised" if found.rewritten else "unchanged"
@@ -2997,16 +3005,10 @@ def run_normalise_recipes(
         counts["shared_roots"] += found.shared
         counts["bases_applied"] += found.basis_used
         counts["shared_applied"] += plan.shared_used
-        if _holds_shared_root(found.recipe):
-            # Presentation is another surface's store, so its modules load for this task alone.
-            from presentation_store.store import count_drawing_cards
-
-            drawn = count_drawing_cards(
-                presentation, spec_id=plan.spec_id, content_version=plan.content_version
-            )
+        if (cards := drawn.get(plan.pair)) is not None:
             counts["frozen_recipes"] += 1
-            counts["frozen_cards"] += drawn.heads
-            counts["frozen_revisions"] += drawn.revisions
+            frozen_cards += cards.heads
+            frozen_revisions += cards.revisions
     skipped = dict.fromkeys(RecipeSkip, 0)
     for skip in swept.skips:
         skipped[skip.reasons[0]] += 1
@@ -3018,11 +3020,55 @@ def run_normalise_recipes(
         current=len(rows) - len(unswept),
         **outcomes,
         **counts,
+        # The card counts are unknown when the Presentation database could not be read.
+        frozen_cards=None if presentation_error else frozen_cards,
+        frozen_revisions=None if presentation_error else frozen_revisions,
+        **({} if presentation_error is None else {"presentation_error": presentation_error}),
         periods_moved=periods_moved,
         periods_moved_skipped=periods_moved_skipped,
         **{reason.value: count for reason, count in skipped.items()},
     )
     return len(swept.skips)
+
+
+_PRESENTATION_FAILURES: tuple[type[Exception], ...] = (
+    DatasetStoreError,
+    pg8000.exceptions.Error,
+    OSError,
+)
+"""What reading the Presentation database raises when it cannot answer: a connection the pool
+cannot give (`DatasetStoreError`), a query the database refuses (`pg8000.exceptions.Error`), or
+a socket that fails (`OSError`)."""
+
+
+def _drawing_cards(
+    presentation: DatasetStore, plans: Sequence[_Plan]
+) -> tuple[dict[str, DrawnCards], str | None]:
+    """The cards drawing each row the run would write holding a root marked shared, by pair
+    (`presentation_store.store.count_drawing_cards`), read before the run's transaction opens
+    so a Presentation failure never follows a commit, and `None`. When the Presentation
+    database cannot answer, every such row with no cards counted and the class of the failure,
+    so the summary still counts the frozen rows and states their cards unknown."""
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store.store import DrawnCards as Drawn
+    from presentation_store.store import count_drawing_cards
+
+    drawn: dict[str, DrawnCards] = {}
+    for plan in plans:
+        if plan.upgraded is None or not _holds_shared_root(plan.upgraded):
+            continue
+        try:
+            drawn[plan.pair] = count_drawing_cards(
+                presentation, spec_id=plan.spec_id, content_version=plan.content_version
+            )
+        except _PRESENTATION_FAILURES as exc:
+            # The run writes nothing in Presentation, so its counts are reported unknown.
+            return {
+                plan.pair: Drawn(heads=0, revisions=0)
+                for plan in plans
+                if plan.upgraded is not None and _holds_shared_root(plan.upgraded)
+            }, type(exc).__name__
+    return drawn, None
 
 
 def _holds_copied_root(recipe: object) -> bool:

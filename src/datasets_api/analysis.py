@@ -201,8 +201,10 @@ from datasets_api.publish_models import (
 )
 from datasets_api.recipe_store import (
     AnswerRecord,
+    RecipeFormRefused,
     RecipeStore,
     RecipeWritten,
+    ReplayKeyHeld,
     canonical_recipe,
     canonical_tree,
     recipe_hashes,
@@ -656,6 +658,22 @@ class AnalysisStoreDiverges(Refusal):
         super().__init__(
             f"spec_id {spec_id!r} content_version {content_version!r} already holds a stored "
             "frame or recipe that differs from this run's own"
+        )
+
+
+class AnalysisRecipeInvalid(Refusal):
+    """The recipe store refuses the recipe a run built (`recipe_store.RecipeFormRefused`). The
+    runner writes every recipe in the canonical form, so this is a fault of the runner, never
+    of the request. Maps to non-retryable `internal_error` (500), logged with the faults."""
+
+    code = "internal_error"
+
+    def __init__(self, *, spec_id: str, content_version: str) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        super().__init__(
+            f"the recipe this run built for spec_id {spec_id!r} content_version "
+            f"{content_version!r} is not in the form the recipe store takes"
         )
 
 
@@ -2193,9 +2211,15 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     named apart (`analysis_roots.frame_ref_for`), so a held frame of another `cv_` at the
     run's own pair is a fault, refused loudly.
 
+    A write refused because another pair holds the replay key (`ReplayKeyHeld`), as when
+    `normalise-recipes` moved a row onto it after `_replayed` looked, looks for the replay once
+    more: it answers that pair's frame when it serves one, and else writes at its own pair
+    once more, `_replayed` having given up the key.
+
     Raises:
         AnalysisStoreDiverges: The pair holds a recipe or frame bytes that differ from these,
             or a servable frame whose `cv_` differs from the evaluated frame's.
+        AnalysisRecipeInvalid: The recipe store refuses the recipe the run built.
         SnapshotRevoked: The pair answered is taken down.
         StoredFrameUnreadable: A pair recording no frame hash holds a copy of its stored frame
             that does not decode, read to name it (`_frame_content_version`,
@@ -2223,7 +2247,10 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     artifact_digest = None if held is None else held.artifact_digest
     if held is None and (replayed := _replayed(computed, recipe, stores)) is not None:
         ref, artifact_digest, frame_content_version = replayed
-    try:
+
+    def stored_at(
+        ref: FrameRef, artifact_digest: str | None, frame_content_version: str
+    ) -> _StoredFrame:
         if artifact_digest is not None:
             written = write_frame_recipe(
                 recipe_store=stores.recipe_store,
@@ -2257,6 +2284,37 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
             site=stores.site,
             prepared_at=stores.now(),
         )
+        return _StoredFrame(
+            ref=ref,
+            artifact_digest=published.artifact_digest,
+            frame_content_version=frame_content_version,
+            created=published.created,
+            recipe=_held_hashes(recipe, published.recipe),
+        )
+
+    try:
+        try:
+            return stored_at(ref, artifact_digest, frame_content_version)
+        except ReplayKeyHeld:
+            # `normalise-recipes` can move a row onto this replay key after `_replayed` looked,
+            # so the run looks once more: it answers that row's frame where it serves one, and
+            # else writes at its own pair again, whose version the refused write recorded.
+            again = _replayed(computed, recipe, stores)
+            if again is None:
+                return stored_at(ref, artifact_digest, frame_content_version)
+            ref = again[0]
+            return stored_at(*again)
+    except RecipeFormRefused as refused:
+        logger.error(
+            "the recipe store refuses the recipe an analysis run built "
+            "spec_id=%s content_version=%s faults=%s",
+            ref.spec_id,
+            ref.content_version,
+            ",".join(fault.value for fault in refused.faults),
+        )
+        raise AnalysisRecipeInvalid(
+            spec_id=ref.spec_id, content_version=ref.content_version
+        ) from refused
     except Refusal as refused:
         if refused.code != _CONFLICT:
             raise
@@ -2266,13 +2324,6 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
         raise AnalysisStoreDiverges(
             spec_id=ref.spec_id, content_version=ref.content_version
         ) from refused
-    return _StoredFrame(
-        ref=ref,
-        artifact_digest=published.artifact_digest,
-        frame_content_version=frame_content_version,
-        created=published.created,
-        recipe=_held_hashes(recipe, published.recipe),
-    )
 
 
 def _held_hashes(recipe: Recipe, written: RecipeWritten | None) -> dict[str, str]:
@@ -3395,6 +3446,7 @@ __all__ = [
     "STORED",
     "AnalysisBounds",
     "AnalysisPending",
+    "AnalysisRecipeInvalid",
     "AnalysisRequest",
     "AnalysisResult",
     "AnalysisStoreDiverges",

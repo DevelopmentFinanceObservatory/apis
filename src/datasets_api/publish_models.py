@@ -435,9 +435,14 @@ class Recipe(BaseModel):
             "(`recipe_store.form_faults`), and 1 for a recipe in the form its writer sent"
         )
     )
-    _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
-    )
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def _schema_version_is_an_integer(cls, value: object) -> object:
+        # Booleans and floats would coerce to 1 under `Literal[1, 2]`.
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("schema_version must be the integer 1 or 2")
+        return value
 
     normal_form_hash: str = Field(
         pattern=_NORMAL_FORM_HASH_PATTERN,

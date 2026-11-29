@@ -17,6 +17,7 @@ from typing import Any, get_args
 import pytest
 import rfc8785
 
+from dataset_store.errors import PoolTimeoutError
 from datasets_api import maintenance, recipe_store
 from datasets_api.analysis import (
     AnalysisRequest,
@@ -2639,15 +2640,17 @@ def test_a_root_missing_its_options_or_frame_names_no_groupby(missing: str):
     assert maintenance._names_its_groupby(root) is False
 
 
-@pytest.mark.parametrize("mode", ["dry-run", "stopped", "superseded", "allowed", "skipped"])
-def test_a_real_run_stops_before_writing_while_a_hoist_moves_a_period(
+@pytest.mark.parametrize(
+    "mode", ["dry-run", "stopped", "superseded", "dry-run-allowed", "allowed", "skipped"]
+)
+def test_a_run_stops_before_writing_while_a_hoist_moves_a_period(
     capsys: pytest.CaptureFixture[str], mode: str
 ):
     """A hoist that changes the roots a tree's latest period is taken over leaves its stored
     frame under another period, which a rerun of its request diverges from under the same
-    pair. The dry run counts it, and a real run refuses before it writes anything unless the
-    override is given, a superseded row's as a live one's, since a card can draw either. A row
-    the run skips counts apart and stops nothing."""
+    pair. A run refuses before it writes anything unless the override is given, a superseded
+    row's as a live one's, since a card can draw either, and the dry run refuses with the same
+    line. A row the run skips counts apart and stops nothing."""
     stores = Stores()
     _hold_aid(stores)
     routed = _routed_after(stores, _ROUTE_WRITES["rolling-over-derived-rolling"])
@@ -2660,14 +2663,16 @@ def test_a_real_run_stops_before_writing_while_a_hoist_moves_a_period(
         _supersede(stores, routed["subject_id"])
     before = _stored(stores)
 
-    skipped = _run(stores, dry_run=mode == "dry-run", allow_moved_periods=mode == "allowed")
+    dry_run = mode.startswith("dry-run")
+    skipped = _run(stores, dry_run=dry_run, allow_moved_periods=mode.endswith("allowed"))
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     events = {line["event"]: line for line in lines}
-    if mode in ("stopped", "superseded"):
+    if mode in ("dry-run", "stopped", "superseded"):
         assert skipped == 1
         refused = events["datasets_recipes_normalise_refused"]
         assert (refused["periods_moved"], refused["periods_moved_skipped"]) == (1, 0)
+        assert refused["dry_run"] is dry_run
         assert "datasets_recipes_normalised" not in events
         assert _stored(stores) == before
         return
@@ -2679,7 +2684,7 @@ def test_a_real_run_stops_before_writing_while_a_hoist_moves_a_period(
         return
     assert skipped == 0
     assert (summary["periods_moved"], summary["periods_moved_skipped"]) == (1, 0)
-    assert (_stored(stores) == before) is (mode == "dry-run")
+    assert (_stored(stores) == before) is dry_run
 
 
 # Per-recipient years where the half rule's latest period over the first version alone is
@@ -2742,7 +2747,7 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
     assert unhoisted.value.refusal.fix["detail"] == "literal_differs"
     assert _stored(stores) == before
 
-    assert _run(stores, dry_run=True) == 0
+    assert _run(stores, dry_run=True, allow_moved_periods=True) == 0
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     assert (summary["periods_moved"], summary["anchors_hoisted"]) == (1, 1)
@@ -2903,6 +2908,49 @@ def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the
         "frozen_cards": int(not skipped),
         "frozen_revisions": 2 * int(not skipped),
     }
+
+
+@pytest.mark.parametrize("presentation_answers", [True, False])
+def test_the_frozen_cards_are_read_before_the_run_commits_and_unknown_when_unread(
+    capsys: pytest.CaptureFixture[str], presentation_answers: bool
+):
+    """The run reads the cards drawing its frozen rows while those rows are still unswept, so
+    a Presentation database that cannot answer never fails a run after its commit: the run
+    writes its rows and states their cards unknown."""
+    stores = Stores()
+    bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
+    pair = (bare["subject_id"], bare["content_version"])
+    recipe = {key: value for key, value in bare["recipe"].items() if key not in _HASHES}
+    recipe["roots"] = [{**root, "stat_var_count": 1} for root in recipe["roots"]]
+    normal, key = _hashes(recipe)
+    _store_recipe(stores, *pair, {**recipe, "normal_form_hash": normal, "replay_key": key})
+    before = _stored(stores)
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [_revision(*pair, normal, 1)]
+    seen: list[list[dict[str, Any]]] = []
+
+    class Reading:
+        """The Presentation store, recording the Datasets rows each time it is read."""
+
+        def transaction(self) -> Any:
+            seen.append(_stored(stores))
+            if not presentation_answers:
+                raise PoolTimeoutError("no connection free")
+            return presentation.transaction()
+
+    assert _run(stores, Reading()) == 0
+
+    assert seen == [before]
+    (written,) = [row for row in _stored(stores) if row["subject_id"] == pair[0]]
+    assert written["recipe"]["schema_version"] == 2
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    keys = ("frozen_recipes", "frozen_cards", "frozen_revisions")
+    expected = (1, 1, 1) if presentation_answers else (1, None, None)
+    assert tuple(summary[key] for key in keys) == expected
+    assert summary.get("presentation_error") == (
+        None if presentation_answers else "PoolTimeoutError"
+    )
 
 
 def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], dict[str, Any]]:
