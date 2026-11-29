@@ -499,6 +499,28 @@ pre-image and keeps version 2, so once the route has written one, no restore let
 the dfo-ai harness roll back below the release that replays version 2. It reads the runtime
 database settings `sweep` reads.
 
+`list-frame-references [--accept DISPOSITION]... [--out PATH]` runs by hand, around
+`normalise-recipes` (`deploy/README.md` gives the two points). It reads both runtime databases
+and writes neither. It lists every live reference to a frame pair: each card's latest revision
+drawing one (`stored_intent -> 'frame_ref'`, `presentation_store.store.frame_heads`), and each
+slot naming one in the latest revision of each share whose mode is `live` and that is not taken
+down (`share_slot`, `presentation_store.shares.live_share_frames`). It gives each reference the
+first disposition that applies, in this order (`FrameReferenceDisposition`, judged by
+`frame_disposition`): `artifact_missing`, no version row holds the pair or no tier holds its
+stored frame by the Datasets database's links; `recipe_missing`, a derived pair with no
+`datasets.frame_recipe` row; `recipe_unmigrated`, a recipe at a schema version other than 2;
+`recipe_frozen`, a recipe holding a root marked `rendering_shared` true, which data-mcp's replay
+refuses; and `served`. A pair is derived when its `spec_id` starts `ops_`, the prefix of an
+op-spec hash id; any other pair is a dataset's, served with no recipe. It writes one JSON line
+per reference to stdout, or to `PATH`, with exactly the keys `kind` (`card` or `share`), `id`,
+`revision`, `slot` (shares alone), `spec_id`, `content_version` and `disposition`, then one
+`{"totals": {...}, "references": N}` line counting every disposition, zeros included. The lines
+are written once every reference is read. One `datasets_frame_references_listed` line goes to
+stderr with the counts. It exits 0 when every reference is `served` or takes a disposition an
+`--accept` names, 1 otherwise, and 2 when a setting is missing, a store fails or `PATH` cannot be
+written, with one `datasets_maintenance_failed` line on stderr. It reads the runtime database
+settings of both stores.
+
 `take-down-share SHARE_ID` runs by hand to take a share down for its owner, as for the ids the
 website's `share_cleanup` table holds. It takes the share down as the owner's delete with its
 write token does (`ShareStore.delete_share`) and needs no token. It writes one
@@ -4678,6 +4700,192 @@ def _render_ahead() -> int:
     return 1 if failed else 0
 
 
+class FrameReferenceDisposition(StrEnum):
+    """What a card or live share slot drawing a frame pair finds of the pair, for
+    `list-frame-references`. A reference takes the first member that applies, in declaration
+    order, which `frame_disposition` checks in turn."""
+
+    ARTIFACT_MISSING = "artifact_missing"
+    """No version row holds the pair, or no tier holds its stored frame
+    (`render.stored_frame_location` over its servable locations)."""
+    RECIPE_MISSING = "recipe_missing"
+    """A derived pair (`ops_`) with no `datasets.frame_recipe` row."""
+    RECIPE_UNMIGRATED = "recipe_unmigrated"
+    """A derived pair whose recipe states a schema version other than `RECIPE_FORM`."""
+    RECIPE_FROZEN = "recipe_frozen"
+    """A derived pair whose recipe holds a root marked `RENDERING_SHARED` true, which data-mcp's
+    replay refuses."""
+    SERVED = "served"
+    """Every other pair: a derived pair whose recipe data-mcp replays, or a dataset pair, which
+    needs no recipe."""
+
+
+_DERIVED_SPEC_PREFIX = "ops_"
+
+
+def frame_disposition(
+    datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
+) -> FrameReferenceDisposition:
+    """The first `FrameReferenceDisposition` that applies to the pair at `now`. A pair is
+    derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id; any other pair
+    is a dataset's, whose frame is served with no recipe. Holding is read from the Datasets
+    database alone, so a stored frame whose object is gone from its bucket still counts as
+    held. A superseded recipe row still holds its pair's recipe."""
+    state = LiveSnapshotReader(store=datasets).read_version_state(spec_id, content_version)
+    if (
+        state is None
+        or stored_frame_location(select_servable_locations(state.locations, now=now)) is None
+    ):
+        return FrameReferenceDisposition.ARTIFACT_MISSING
+    if not spec_id.startswith(_DERIVED_SPEC_PREFIX):
+        return FrameReferenceDisposition.SERVED
+    record = LiveRecipeStore(store=datasets).read_recipe(
+        spec_id=spec_id, content_version=content_version
+    )
+    if record is None:
+        return FrameReferenceDisposition.RECIPE_MISSING
+    if _form_of(record.body) != RECIPE_FORM:
+        return FrameReferenceDisposition.RECIPE_UNMIGRATED
+    if _holds_shared_root(record.body):
+        return FrameReferenceDisposition.RECIPE_FROZEN
+    return FrameReferenceDisposition.SERVED
+
+
+def run_list_frame_references(
+    *,
+    datasets: DatasetStore,
+    presentation: DatasetStore,
+    accept: Collection[FrameReferenceDisposition],
+    out: TextIO,
+    now: Clock = utc_now,
+    page_size: int = 500,
+) -> int:
+    """Write one JSON line to `out` per live reference to a frame pair, then one line of
+    totals, and return 1 when a reference is neither `served` nor in `accept`, else 0.
+
+    The references are each card's latest revision drawing a frame
+    (`presentation_store.store.frame_heads`), then each slot naming a frame in the latest
+    revision of each live share not taken down (`presentation_store.shares.live_share_frames`).
+    A card line holds exactly `kind` (`card`), `id`, `revision`, `spec_id`, `content_version`
+    and `disposition`; a share line adds `slot`, with `id` and `revision` the share's. The
+    closing line is `{"totals": {disposition: count, ...}, "references": count}`, with every
+    disposition listed. Each pair is judged once (`frame_disposition`), at one instant. The
+    lines are written once every reference is read, so a failed read writes none. One
+    `datasets_frame_references_listed` summary line goes to stderr."""
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store.shares import live_share_frames
+    from presentation_store.store import frame_heads
+
+    at = now()
+    judged = cache(
+        lambda spec_id, content_version: frame_disposition(
+            datasets, spec_id=spec_id, content_version=content_version, now=at
+        )
+    )
+    cards = [
+        {
+            "kind": "card",
+            "id": head.component_id,
+            "revision": head.revision,
+            "spec_id": head.spec_id,
+            "content_version": head.content_version,
+            "disposition": judged(head.spec_id, head.content_version).value,
+        }
+        for head in frame_heads(presentation, page_size=page_size)
+    ]
+    slots = [
+        {
+            "kind": "share",
+            "id": slot.share_id,
+            "revision": slot.revision,
+            "slot": slot.slot,
+            "spec_id": slot.spec_id,
+            "content_version": slot.content_version,
+            "disposition": judged(slot.spec_id, slot.content_version).value,
+        }
+        for slot in live_share_frames(presentation, page_size=page_size)
+    ]
+    lines = [*cards, *slots]
+    totals = dict.fromkeys(FrameReferenceDisposition, 0)
+    for line in lines:
+        totals[FrameReferenceDisposition(line["disposition"])] += 1
+    for line in lines:
+        out.write(json.dumps(line, sort_keys=True) + "\n")
+    out.write(
+        json.dumps(
+            {
+                "totals": {disposition.value: count for disposition, count in totals.items()},
+                "references": len(lines),
+            },
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    out.flush()
+    refused = sum(
+        count
+        for disposition, count in totals.items()
+        if disposition is not FrameReferenceDisposition.SERVED and disposition not in accept
+    )
+    _emit_to_stderr(
+        "datasets_frame_references_listed",
+        severity="ERROR" if refused else "INFO",
+        references=len(lines),
+        cards=len(cards),
+        share_slots=len(slots),
+        accepted=sorted(disposition.value for disposition in accept),
+        refused=refused,
+        **{disposition.value: count for disposition, count in totals.items()},
+    )
+    return 1 if refused else 0
+
+
+def _emit_to_stderr(event: str, **fields: object) -> None:
+    """`emit`'s structured line, on stderr, for a task whose stdout carries its output."""
+    payload = {"event": event, "severity": "INFO", **fields}
+    print(json.dumps(payload, sort_keys=True, default=str), file=sys.stderr)
+
+
+def _list_frame_references(accept: Sequence[str], out: Path | None) -> int:
+    """Run `run_list_frame_references` over both runtime databases, writing to `out` or stdout.
+    Exit 2 when a setting is missing, a store fails or `out` cannot be written."""
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store import PresentationStoreError
+    from presentation_store import provider as presentation_provider
+
+    try:
+        with ExitStack() as stack:
+            datasets = LiveDatasetStore(connections=shared_pool())
+            stack.callback(close_shared_pool)
+            presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
+            stack.callback(presentation_provider.close_shared_pool)
+            sink = (
+                stack.enter_context(out.open("w", encoding="utf-8"))
+                if out is not None
+                else sys.stdout
+            )
+            return run_list_frame_references(
+                datasets=datasets,
+                presentation=presentation,
+                accept=frozenset(FrameReferenceDisposition(value) for value in accept),
+                out=sink,
+            )
+    except (
+        DatasetStoreError,
+        PresentationStoreError,
+        DatasetsStoreUnavailable,
+        pg8000.exceptions.Error,
+        OSError,
+    ) as exc:
+        _emit_to_stderr(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="list-frame-references",
+            error=str(exc),
+        )
+        return 2
+
+
 def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
     """Take the share `share_id` down as its owner's delete does, and log whether one was up."""
     # Presentation is another surface's store, so its modules load for this task alone.
@@ -4882,6 +5090,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         "render-ahead",
         help="render from each dataset's head the sums and cuts analysis roots read recently",
     ).set_defaults(run=_render_ahead)
+    references = tasks.add_parser(
+        "list-frame-references",
+        help=(
+            "list every card and live share slot drawing a frame, with what each finds of the "
+            "frame's file and recipe, and exit 1 unless each is served or accepted"
+        ),
+    )
+    references.add_argument(
+        "--accept",
+        action="append",
+        default=[],
+        choices=[disposition.value for disposition in FrameReferenceDisposition],
+        help="a disposition that does not fail the run; repeat for several",
+    )
+    references.add_argument(
+        "--out", type=Path, default=None, help="write the lines here in place of stdout"
+    )
+    references.set_defaults(run=_list_frame_references)
     take_down = tasks.add_parser(
         "take-down-share", help="take a share down as its owner's delete does, with no token"
     )

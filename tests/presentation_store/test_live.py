@@ -45,6 +45,7 @@ from presentation_store.store import (
     LivePresentationStore,
     count_drawing_cards,
     described_heads,
+    frame_heads,
 )
 from presentation_store.store_errors import GeneratedIdCollision
 
@@ -993,6 +994,44 @@ def test_described_heads_lists_each_head_carrying_a_description_and_a_frame(live
         (frame["spec_id"], frame["content_version"])
     }
     assert all(isinstance(head.created_at, datetime) for head in heads)
+
+
+def test_frame_heads_lists_each_head_drawing_a_frame_and_no_earlier_revision(live_store):
+    """`datasets-maintenance list-frame-references` reads each component's head once, paging
+    by component id: an earlier revision's frame is left out, and so is a head drawing none."""
+    _apply()
+    suffix = secrets.token_hex(4)
+    old = {"spec_id": f"ops_{suffix}_old", "content_version": f"ocv_{suffix}"}
+    new = {"spec_id": f"spec_{suffix}_new", "content_version": f"cv_{suffix}"}
+    revisions = {
+        f"cmp_{suffix}_a": [old, new],
+        f"cmp_{suffix}_b": [old],
+        f"cmp_{suffix}_c": [new, None],
+        f"cmp_{suffix}_d": [new],
+    }
+    with live_store.transaction() as tx:
+        for component_id, frames in revisions.items():
+            _seed_component(tx, component_id)
+            for revision, frame_ref in enumerate(frames, start=1):
+                intent = {"type": "line_chart"} | ({"frame_ref": frame_ref} if frame_ref else {})
+                tx.execute(
+                    "INSERT INTO presentation.component_revision (component_id, revision, "
+                    "stored_intent, resolved_payload, catalog_version, schema_version) "
+                    "VALUES (%s, %s, %s, '{}', 'test', 1)",
+                    (component_id, revision, intent),
+                )
+
+    heads = [
+        (head.component_id, head.revision, head.spec_id, head.content_version)
+        for head in frame_heads(live_store, page_size=2)
+        if head.component_id.startswith(f"cmp_{suffix}_")
+    ]
+
+    assert heads == [
+        (f"cmp_{suffix}_a", 2, new["spec_id"], new["content_version"]),
+        (f"cmp_{suffix}_b", 1, old["spec_id"], old["content_version"]),
+        (f"cmp_{suffix}_d", 1, new["spec_id"], new["content_version"]),
+    ]
 
 
 def _share_id(suffix: str, letter: str) -> str:
