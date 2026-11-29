@@ -562,17 +562,15 @@ def _dac_total_read_as_a_party() -> CodeIndex:
 
 
 # The renderings a stored frame renders: each format, a bundle, and the frame layout.
-_OUTPUTS = pytest.mark.parametrize(
-    "output",
-    [
-        {"format": "csv", "bundle": False},
-        {"format": "csv", "bundle": True},
-        {"format": "xlsx", "bundle": False},
-        {"format": "parquet", "bundle": False},
-        {"format": "parquet", "bundle": False, "layout": "frame"},
-    ],
-    ids=["csv", "bundle", "xlsx", "parquet", "frame"],
+_OUTPUT_IDS = ("csv", "bundle", "xlsx", "parquet", "frame")
+_OUTPUT_VALUES = (
+    {"format": "csv", "bundle": False},
+    {"format": "csv", "bundle": True},
+    {"format": "xlsx", "bundle": False},
+    {"format": "parquet", "bundle": False},
+    {"format": "parquet", "bundle": False, "layout": "frame"},
 )
+_OUTPUTS = pytest.mark.parametrize("output", _OUTPUT_VALUES, ids=_OUTPUT_IDS)
 
 
 def _query(output: dict[str, Any]) -> str:
@@ -1051,22 +1049,68 @@ def _drop_base_frame(version_store, artifact_store, *, cut: dict[str, Any]) -> N
 
 
 # A cut minted with a groupby by `by`, and whether its stored frame is the collapse.
+_CUT_GROUPBY_CASES = {
+    "groupby-leaves-the-cut-unchanged": (["recipient", "testAxis"], False, False),
+    "groupby-keeps-an-unsummed-axis": (["recipient"], False, False),
+    "groupby-sums-and-keeps-a-code-axis": (["recipient", "testAxis"], True, True),
+}
+# Each output of each case. The first two keep the unsummed `flowAxis` apart, so their rows
+# hold no `stat_var` and are no frame, which the frame layout refuses
+# (`test_a_cut_whose_groupby_is_no_frame_refuses_the_frame_layout`).
 _CUT_GROUPBYS = pytest.mark.parametrize(
-    ("by", "flow_summable", "summed"),
+    ("by", "flow_summable", "summed", "output"),
     [
-        pytest.param(
-            ["recipient", "testAxis"], False, False, id="groupby-leaves-the-cut-unchanged"
-        ),
-        pytest.param(["recipient"], False, False, id="groupby-keeps-an-unsummed-axis"),
-        pytest.param(
-            ["recipient", "testAxis"], True, True, id="groupby-sums-and-keeps-a-code-axis"
-        ),
+        pytest.param(by, flow_summable, summed, output, id=f"{output_id}-{case}")
+        for case, (by, flow_summable, summed) in _CUT_GROUPBY_CASES.items()
+        for output_id, output in zip(_OUTPUT_IDS, _OUTPUT_VALUES, strict=True)
+        if summed or output.get("layout") != "frame"
     ],
 )
 
 
+@pytest.mark.parametrize(
+    "case", [case for case, (_, _, summed) in _CUT_GROUPBY_CASES.items() if not summed]
+)
+def test_a_cut_whose_groupby_is_no_frame_refuses_the_frame_layout(case: str) -> None:
+    """The groupby keeps both values of the unsummed `flowAxis` apart, so its rows hold no
+    `stat_var` and the frame-layout reader reads no frame from them. The mint refuses
+    `rollup_not_summable` on that axis (`groupby.refuse_frameless_sum`)."""
+    by, flow_summable, _summed = _CUT_GROUPBY_CASES[case]
+    version_store = FakeVersionRecordDatasetStore()
+    client = _cut_family_client(
+        version_store,
+        _RenewingArtifactStore(inventory=LiveArtifactInventory(store=version_store)),
+        flow_summable=flow_summable,
+    )
+    spec_id = recompute_identity(_CUT_FAMILY_IDENTITY).spec_id
+
+    response = client.post(
+        "/api/datasets",
+        json={
+            "schema_version": 1,
+            "input": {
+                "kind": "spec_id",
+                "spec_id": spec_id,
+                "definition": {
+                    "schema_version": 1,
+                    "spec_id": spec_id,
+                    "identity": _CUT_FAMILY_IDENTITY,
+                },
+            },
+            "options": {
+                **_OUTPUT_VALUES[-1],
+                "without_party_totals": True,
+                "groupby": {"by": by, "op": "sum"},
+            },
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "rollup_not_summable"
+    assert response.json()["issues"] == [{"pointer": "/options/groupby", "axis": "flowAxis"}]
+
+
 @pytest.mark.parametrize("aged", ["every-location", "the-minted-file"])
-@_OUTPUTS
 @_CUT_GROUPBYS
 def test_a_cut_minted_with_a_groupby_serves_the_file_its_mint_wrote(
     by: list[str], flow_summable: bool, summed: bool, output: dict[str, Any], aged: str
@@ -1100,7 +1144,6 @@ def test_a_cut_minted_with_a_groupby_serves_the_file_its_mint_wrote(
 
 
 @pytest.mark.parametrize("via", ["selector", "link"])
-@_OUTPUTS
 @_CUT_GROUPBYS
 def test_a_cut_minted_with_a_groupby_renders_from_its_own_frame_once_its_base_frame_is_gone(
     by: list[str], flow_summable: bool, summed: bool, output: dict[str, Any], via: str
