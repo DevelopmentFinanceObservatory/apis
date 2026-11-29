@@ -432,6 +432,11 @@ class RecipeLeftOut(BaseModel):
     complete: bool = Field(description="false when the steps dropped more series than listed")
 
 
+def recipe_body_bytes(body: Mapping[str, Any]) -> int:
+    """The bytes of `body` as compact UTF-8 JSON, the size `MAX_RECIPE_BYTES` bounds."""
+    return len(json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
 class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -482,8 +487,7 @@ class Recipe(BaseModel):
 
     @model_validator(mode="after")
     def _bound_size(self) -> Self:
-        compact = json.dumps(self.stored_body(), separators=(",", ":"), ensure_ascii=False)
-        size = len(compact.encode("utf-8"))
+        size = recipe_body_bytes(self.stored_body())
         if size > MAX_RECIPE_BYTES:
             raise ValueError(
                 f"recipe is {size} bytes of compact JSON, exceeding "

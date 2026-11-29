@@ -11,8 +11,8 @@ replay key only ever name a frame this store holds. The stored body is the first
 repeat write leaves it, because two writers of one frame can differ in display text the hashes
 leave out, and only `datasets-maintenance normalise-recipes`
 (`maintenance.run_normalise_recipes`) rewrites it. A write leaves its size the size checked
-when it was written (`publish_models.MAX_RECIPE_BYTES`); the maintenance rewrite checks no
-size. Its `left_out` is the first writer's, null for a frame a client published before any
+when it was written (`publish_models.MAX_RECIPE_BYTES`); the maintenance rewrite skips a
+recipe whose rewritten body would pass that bound. Its `left_out` is the first writer's, null for a frame a client published before any
 run.
 
 The warnings an Analysis run raises live beside the body, in `datasets.frame_run_warning`,
