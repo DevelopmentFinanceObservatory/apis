@@ -159,6 +159,14 @@ _CASES = {
     "cardLive": _line("cardLive", "card", "live", slots=[_slot("cmp_chart", 1, _DATASET)]),
     # Conversation, snapshot or null.
     "convSnap": _line("convSnap", "conversation", "snapshot", payload={"messages": []}),
+    # Conversation, snapshot, its data cards held as a snapshot canvas holds them.
+    "convSlot": _line(
+        "convSlot",
+        "conversation",
+        "snapshot",
+        slots=[_slot("cmp_chart", 1, _REFRESHED)],
+        payload={"messages": [], "widgets": [{"id": "w1", "slot": 0}]},
+    ),
     # A guest's share: stored with no token.
     "guestSnp": _line(
         "guestSnp",
@@ -195,7 +203,7 @@ def test_every_exported_case_imports_under_its_id_and_a_second_run_changes_nothi
         for line in _CASES.values()
     ]
 
-    assert (first, again) == ([True] * 8, [False] * 8)
+    assert (first, again) == ([True] * 9, [False] * 9)
     assert {share_id: store.read_share(share_id=share_id) for share_id in _CASES} == after_first
     for share_id, line in _CASES.items():
         share = after_first[share_id]
@@ -210,6 +218,7 @@ def test_every_exported_case_imports_under_its_id_and_a_second_run_changes_nothi
         assert share.revision == 1
     assert [slot.slot for slot in after_first["canvLive"].slots] == [1, 2]
     assert after_first["srchLive"].slots == after_first["canvNoRf"].slots == ()
+    assert [slot.slot for slot in after_first["convSlot"].slots] == [1]
     # Each slot's history holds one entry from the share's creation, with its card's rendering.
     for share_id, share in after_first.items():
         entries = store.served_frames(share_id=share_id, limit=100).entries

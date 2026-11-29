@@ -469,8 +469,7 @@ class ShareReadResponse(BaseModel):
     title: str | None = Field(description="the share's title, null when it has none")
     revision: int = Field(description="the share's latest revision")
     slots: list[ShareSlotModel] = Field(
-        description="every slot the share has had, in order. Search and conversation shares "
-        "have none"
+        description="every slot the share has had, in order. A search share has none"
     )
     payload: object = Field(
         description="website-owned JSON stored with the share as given, null when there is none"
