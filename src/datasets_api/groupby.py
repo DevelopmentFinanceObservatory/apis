@@ -34,6 +34,7 @@ from code_index.types import (
 )
 from dfo_platform.columns import PROVENANCE_COLUMN
 from materialise.reshape import RollupNotSummableError, TableLike
+from materialise.reshape import Table as ReshapeTable
 from materialise.roles import KNOWN_ROLE_NAMES
 
 _STAT_VAR_COLUMN = "stat_var"
@@ -674,3 +675,74 @@ def refuse_provenance_disagreement(*, provenance_refs: Sequence[str]) -> None:
             axis="provenance",
             precondition="provenance_disagreement",
         )
+
+
+SUMMED_READ_BY: tuple[str, ...] = ("time_period",)
+"""The `groupby.by` of a summed read of a spec (`{"by": ["time_period"], "op": "sum"}`): every
+StatVar of the frame added into one series per role tuple and period."""
+
+
+def lacks_summable_axis(
+    *,
+    by: Sequence[str],
+    decoded_code_systems: Sequence[str],
+    declarations: Mapping[str, CodeSystemDeclaration],
+) -> bool:
+    """Whether a groupby that leaves out `stat_var` has no decoded declared-summable axis to
+    add the frame's StatVars over, so it refuses `no_summable_axis` when more than one StatVar
+    holds rows (`refuse_no_summable_axis`)."""
+    return _STAT_VAR_COLUMN not in by and not declared_axes_present(
+        decoded_code_systems=decoded_code_systems, declarations=declarations
+    )
+
+
+def refuse_no_summable_axis(
+    *,
+    by: Sequence[str],
+    decoded_code_systems: Sequence[str],
+    declarations: Mapping[str, CodeSystemDeclaration],
+    contributors: int,
+) -> None:
+    """Raise `RollupNotSummableError` (`rollup_not_summable`, `no_summable_axis`) when `by`
+    leaves out `stat_var`, the frame decodes no declared-summable axis
+    (`lacks_summable_axis`), and `contributors`, the StatVars with rows, number more than one.
+    A sole contributor reads as itself."""
+    if contributors > 1 and lacks_summable_axis(
+        by=by, decoded_code_systems=decoded_code_systems, declarations=declarations
+    ):
+        raise RollupNotSummableError(
+            f"groupby.by omits {_STAT_VAR_COLUMN!r} but this frame decodes no "
+            "declared-summable axis to collapse its contributing StatVars over; "
+            "this family's members carry no summable axis, so they cannot be summed",
+            axis=_STAT_VAR_COLUMN,
+            precondition="no_summable_axis",
+        )
+
+
+def refuse_groupby_stat_vars(
+    stat_vars: Iterable[str],
+    *,
+    sums: bool,
+    by: Sequence[str],
+    decoded_code_systems: Sequence[str],
+    index: CodeIndex,
+    composite: CompositeDeclaration | None,
+) -> None:
+    """The check of a groupby over `stat_vars`, the `dcid:` refs of the StatVars with rows: one
+    that sums them (`sums`) refuses two that decode alike (`refuse_stat_var_collision`), and one
+    that sums nothing refuses several with no summable axis (`refuse_no_summable_axis`)."""
+    distinct = sorted(set(stat_vars))
+    if not sums:
+        refuse_no_summable_axis(
+            by=by,
+            decoded_code_systems=decoded_code_systems,
+            declarations=index.declarations,
+            contributors=len(distinct),
+        )
+        return
+    refuse_stat_var_collision(
+        ReshapeTable(columns=(_STAT_VAR_COLUMN,), rows=tuple((ref,) for ref in distinct)),
+        index=index,
+        decoded_code_systems=decoded_code_systems,
+        composite=composite,
+    )

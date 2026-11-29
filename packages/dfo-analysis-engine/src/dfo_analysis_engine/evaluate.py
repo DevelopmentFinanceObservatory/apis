@@ -49,6 +49,7 @@ from dfo_analysis_engine.artifact import Exclusion
 from dfo_analysis_engine.calls import (
     DEFAULT_COVERAGE_FLOOR,
     DEFAULT_MAX_FRAME_ROWS,
+    CarriedFacts,
     DroppedSeries,
     Input,
     VerbCall,
@@ -75,13 +76,15 @@ _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 @dataclass(frozen=True, kw_only=True)
 class RootFrame:
     """A root frame: the `{spec_id, content_version}` pair a tree's op-specs
-    name it by, its rows, and, for a composite frame, its components as its
-    manifest lists them. The pair's `content_version` is the `cv_` a verb
-    reading the frame mints over."""
+    name it by, its rows, for a composite frame, its components as its
+    manifest lists them, and the facts about its measure and periods its
+    manifest states (`calls.CarriedFacts`). The pair's `content_version` is the
+    `cv_` a verb reading the frame mints over."""
 
     ref: FrameRef
     frame: Frame
     components: tuple[CompositeComponent, ...] = ()
+    carried: CarriedFacts = field(default_factory=CarriedFacts)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -218,7 +221,10 @@ def _admitted_roots(
         admitted[index] = _Root(
             ref=root.ref,
             input=admit(
-                root.frame, content_version=root.ref.content_version, components=root.components
+                root.frame,
+                content_version=root.ref.content_version,
+                components=root.components,
+                carried=root.carried,
             ),
         )
     return admitted
@@ -337,6 +343,8 @@ class _Walk:
                 inputs,
                 coverage_floor=self.policy.coverage_floor,
                 max_frame_rows=self.policy.max_frame_rows,
+                # Only the top node's summary reaches the caller (`Evaluation.summary`).
+                with_move_facts=index == 0,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:

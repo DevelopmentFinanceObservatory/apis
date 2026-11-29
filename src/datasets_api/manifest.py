@@ -1441,6 +1441,7 @@ def definition_version_record(
                 rendering=artifact.rendering,
                 media_type=artifact.media_type,
                 enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
+                move_facts=artifact.stored_move_facts(),
             )
             for artifact in artifacts
         )
@@ -1555,6 +1556,7 @@ def record_collapsed_head_version(
                 rendering=artifact.rendering,
                 media_type=artifact.media_type,
                 enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
+                move_facts=artifact.stored_move_facts(),
             )
             for artifact in manifest.artifacts
         )

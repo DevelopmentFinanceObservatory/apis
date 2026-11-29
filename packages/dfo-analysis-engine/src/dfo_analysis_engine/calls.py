@@ -16,8 +16,9 @@ runs the call as the verb's MCP tool runs it once its inputs are resolved:
    `growth` an input labelled with one span (`derived_input_unusable`).
 3. The engine runs. A typed exception it raises becomes the verb's refusal
    (`refusal.refusal_for_engine_error`), rewritten for a composite input
-   (`refusal.composite_refusal`). `aggregate` and `rank` then refuse a result
-   below `coverage_floor` (`coverage_insufficient`).
+   (`refusal.composite_refusal`). `aggregate` and `rank` run their checks and
+   find their groups first, and refuse a grid below `coverage_floor`
+   (`coverage_insufficient`) before they reduce a value (`checked_call`).
 4. The `ops_` id is minted over the op-spec, and the `ocv_` content version over
    that id, each distinct input `cv_` once, and the engine's execution identity.
 
@@ -27,8 +28,9 @@ twice and mints over one `cv_`. Every refusal is raised as `AnalysisRefused`.
 
 `admit` makes a frame an input: its `time_period` cells must be points at one
 grain or exactly one span (`mixed_time_grain`). An input carries what the next
-verb reads beside its rows: its `cv_`, its time kind, its derived marker, and
-the composite components of the root it descends from through each first slot.
+verb reads beside its rows: its `cv_`, its time kind, its derived marker, the
+composite components of the root it descends from through each first slot, and
+the facts about its measure and periods its roots state (`CarriedFacts`).
 
 `VerbCall.summary` is a JSON object of the facts a caller renders a digest
 from: the `result.VerbResult` fields, the verb, the canonical op-spec's
@@ -39,6 +41,14 @@ fills (`engine.paired.DATA_SIDE`): `compare` gives right minus left, so its
 `data` is `right`. A call paired by `on` gives a `result` naming every field
 its verb's single-series result does, but for the per-period rows, which it
 keeps per member (`engine.paired.PairedResult`).
+
+The summary's `move_facts` are the facts over the result frame, read as the
+next call reads it (`move_facts`), so each rank and aggregate refusal code is the
+one `checked_call` gives that call. `ordinal` is the result's derived marker, and
+`composed_unit` its units. `additive_across_entities`, `dimensionless` and
+`periods.complete_through` are carried from the roots (`CarriedFacts`).
+`move_facts` is left out when the facts cannot be read, and when the caller asks
+for none (`call_verb`'s `with_move_facts`).
 """
 
 from __future__ import annotations
@@ -46,15 +56,16 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any, assert_never, cast
+from typing import Any, assert_never, cast, overload
 
 import rfc8785
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
 from dfo_frame_grammar.grammar import (
+    STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
     ComposedUnit,
     StatVarPart,
@@ -65,23 +76,46 @@ from pydantic import ValidationError
 
 from dfo_analysis_engine.artifact import Exclusion, Interval, Observation, Time
 from dfo_analysis_engine.call_steps import call_step
-from dfo_analysis_engine.engine.aggregate import run_aggregate
+from dfo_analysis_engine.engine.aggregate import (
+    AggregateGrid,
+    CheckedAggregateInput,
+    aggregate_grid,
+    checked_aggregate_input,
+    reduce_aggregate,
+)
+from dfo_analysis_engine.engine.columnar import count_distinct, distinct
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
     NOT_A_FACT,
     ExclusionReason,
     Exclusions,
     ExclusionSide,
+    FacetHeterogeneousError,
     FloorGrid,
+    Units,
+    _resolve_facets,
     breakdown_columns,
+    entity_roles,
 )
 from dfo_analysis_engine.engine.compare import run_compare
 from dfo_analysis_engine.engine.filter import run_filter
 from dfo_analysis_engine.engine.growth import run_growth
 from dfo_analysis_engine.engine.join import MatchedKeys, run_join
+from dfo_analysis_engine.engine.move_facts import (
+    MoveFacts,
+    RoleMoveFacts,
+    SummedRead,
+    period_facts,
+)
 from dfo_analysis_engine.engine.paired import DATA_SIDE, run_paired_compare, run_paired_sum_of
 from dfo_analysis_engine.engine.quotient_of import run_quotient_of
-from dfo_analysis_engine.engine.rank import run_rank
+from dfo_analysis_engine.engine.rank import (
+    CheckedRankInput,
+    RankWindow,
+    checked_rank_input,
+    rank_window,
+    reduce_rank,
+)
 from dfo_analysis_engine.engine.share_of import run_share_of
 from dfo_analysis_engine.engine.sum_of import run_sum_of
 from dfo_analysis_engine.execution_identity import ExecutionIdentity, current_execution_identity
@@ -114,6 +148,7 @@ from dfo_analysis_engine.refusal import (
     AnalysisRefused,
     CompositeComponent,
     Refusal,
+    RefusalCode,
     composite_refusal,
     refusal_for_engine_error,
 )
@@ -124,6 +159,9 @@ from dfo_analysis_engine.time_grain import TimeGrain, distinct_time_grains, is_i
 __all__ = [
     "DEFAULT_COVERAGE_FLOOR",
     "DEFAULT_MAX_FRAME_ROWS",
+    "CarriedFacts",
+    "CheckedAggregateCall",
+    "CheckedRankCall",
     "DerivedMarker",
     "DroppedSeries",
     "Input",
@@ -133,8 +171,10 @@ __all__ = [
     "call_verb",
     "canonical_columns",
     "canonical_predicates",
+    "checked_call",
     "derive_frame_content_version",
     "mint_identity",
+    "move_facts",
     "op_spec_hash_checked",
 ]
 
@@ -200,13 +240,33 @@ def _merged_marker(
 
 
 @dataclass(frozen=True, kw_only=True)
+class CarriedFacts:
+    """The facts about a frame's measure and periods that its rows cannot state,
+    carried from its roots through each verb (`_carried`). Each is None where no
+    root states it.
+
+    `additive_across_entities` is whether a sum over the frame's entities is a
+    total of the same measure, `dimensionless` whether its values are pure
+    numbers, and `complete_through` the last period no root serves partly
+    reported or projected. A None `complete_through` leaves no period complete."""
+
+    additive_across_entities: bool | None = None
+    dimensionless: bool | None = None
+    complete_through: str | None = None
+
+
+_UNKNOWN = CarriedFacts()
+
+
+@dataclass(frozen=True, kw_only=True)
 class Input:
     """A frame a verb reads, admitted (`admit`).
 
     `content_version` is the frame-grammar `cv_` the reading verb's `ocv_` is
     minted over. `span` is the one span its periods carry, `None` for points.
-    `time` is its time kind, `marker` its derived marker, and `components` the
-    composite components of the root it descends from."""
+    `time` is its time kind, `marker` its derived marker, `components` the
+    composite components of the root it descends from, and `carried` the facts
+    its roots state."""
 
     frame: Frame
     content_version: str
@@ -214,6 +274,7 @@ class Input:
     time: Time
     marker: DerivedMarker | None = None
     components: tuple[CompositeComponent, ...] = ()
+    carried: CarriedFacts = _UNKNOWN
 
 
 logger = logging.getLogger(__name__)
@@ -229,6 +290,7 @@ def admit(
     time: Time | None = None,
     marker: DerivedMarker | None = None,
     components: Sequence[CompositeComponent] = (),
+    carried: CarriedFacts = _UNKNOWN,
 ) -> Input:
     """`frame` as an input, or the `mixed_time_grain` refusal unless its periods
     are points at one grain or one span alone. `time` defaults to the time kind
@@ -254,6 +316,7 @@ def admit(
         time=time,
         marker=marker,
         components=tuple(components),
+        carried=carried,
     )
 
 
@@ -536,8 +599,8 @@ class VerbCall:
 
     `ref` is the result's `{ops_, ocv_}` pair, `frame_content_version` its
     frame's `cv_`, and `canonical_op_spec` the parsed RFC 8785 op-spec its id is
-    minted over. `time`, `marker` and `components` are what a next call reads
-    beside the rows (`as_input`). `summary` is described in the module docstring.
+    minted over. `time`, `marker`, `components` and `carried` are what a next
+    call reads beside the rows (`as_input`). `summary` is described in the module docstring.
     `dropped` is every series the call dropped for a data gap, record by record, and `step`
     the call's step record (`call_steps.call_step`), `None` when it could not be built."""
 
@@ -550,6 +613,7 @@ class VerbCall:
     time: Time
     marker: DerivedMarker | None
     components: tuple[CompositeComponent, ...]
+    carried: CarriedFacts
     summary: dict[str, Any] = field(repr=False)
     dropped: tuple[DroppedSeries, ...] = field(default=(), repr=False)
     step: Step | None = field(repr=False)
@@ -566,6 +630,7 @@ class VerbCall:
             time=self.time,
             marker=self.marker,
             components=self.components,
+            carried=self.carried,
         )
 
 
@@ -575,8 +640,11 @@ def call_verb(
     *,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS,
+    with_move_facts: bool = True,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
+    `with_move_facts` false leaves `move_facts` out of the summary, for a call whose
+    summary no caller reads.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -605,7 +673,13 @@ def call_verb(
             assert_never(op_spec)
     # The first slot before the second, whatever order the tree lists them in.
     ordered = [first, *(frame for slot, frame in inputs.items() if slot != "frame_ref")]
-    return _finished(op_spec, outcome, ordered, components=first.components)
+    return _finished(
+        op_spec,
+        outcome,
+        ordered,
+        components=first.components,
+        facts_floor=coverage_floor if with_move_facts else None,
+    )
 
 
 def _check_slots(op_spec: OpSpecVariant, inputs: Mapping[str, Input]) -> None:
@@ -633,7 +707,10 @@ def _finished(
     inputs: Sequence[Input],
     *,
     components: tuple[CompositeComponent, ...],
+    facts_floor: float | None,
 ) -> VerbCall:
+    """The `VerbCall` of `outcome`, with the summary's `move_facts` read under the coverage
+    floor `facts_floor`, or left out when it is None."""
     op_spec_hash, execution_identity, content_version = mint_identity(
         op_spec, input_content_versions=outcome.input_content_versions
     )
@@ -642,6 +719,7 @@ def _finished(
     exclusions = _exclusions(outcome.result.exclusions)
     time = _merged_time(outcome.own_interval, inputs)
     role_keys, stat_var_count = observed_shape(frame)
+    carried = _carried(op_spec, inputs, marker=outcome.marker)
     canonical_text = canonicalize_op_spec(op_spec)
     canonical = json.loads(canonical_text)
     shape = VerbResult(
@@ -656,6 +734,19 @@ def _finished(
         ranked_before_limit=outcome.ranked_before_limit,
         exclusions=exclusions,
         time=time,
+        move_facts=None
+        if facts_floor is None
+        else _result_facts(
+            frame,
+            carried,
+            time=time,
+            marker=outcome.marker,
+            components=components,
+            coverage_floor=facts_floor,
+            verb=str(op_spec.verb),
+            content_version=content_version,
+            inputs=inputs,
+        ),
     )
     summary = {
         "verb": str(op_spec.verb),
@@ -677,6 +768,7 @@ def _finished(
         time=time,
         marker=outcome.marker,
         components=components,
+        carried=carried,
         summary=summary,
         dropped=_dropped(outcome.result.exclusions),
         step=_step(
@@ -687,6 +779,230 @@ def _finished(
             inputs=inputs,
         ),
     )
+
+
+# The verbs whose result is a ratio or a change of its inputs' values, so a sum of
+# it over entities is no total of a measure.
+_NOT_ADDITIVE_VERBS = frozenset({"share_of", "quotient_of", "growth"})
+
+
+def _agreed(values: Sequence[bool | None]) -> bool | None:
+    """True when every value is True, False when any is False, else None."""
+    if False in values:
+        return False
+    return True if values and all(values) else None
+
+
+def _carried(
+    op_spec: OpSpecVariant, inputs: Sequence[Input], *, marker: DerivedMarker | None
+) -> CarriedFacts:
+    """The facts a call's result carries from `inputs`, under `marker`, its own.
+
+    A result is additive where every input is, unless it is a share, a quotient
+    or a growth, its values are rank positions, or it reduces each group by an
+    aggregation other than `sum`. It is dimensionless where its marker says so
+    (a share or a relative growth); a quotient's composed unit and rank
+    positions leave it unknown, and otherwise it is dimensionless where every
+    input is. It is complete through its earliest input's period, so a result
+    period after any input's is not complete.
+    """
+    carried = [frame.carried for frame in inputs]
+    ordinal = marker is not None and marker.ordinal
+    aggregation = getattr(op_spec, "aggregation", None)
+    if str(op_spec.verb) in _NOT_ADDITIVE_VERBS or ordinal or aggregation not in (None, "sum"):
+        additive: bool | None = False
+    else:
+        additive = _agreed([facts.additive_across_entities for facts in carried])
+    if marker is not None and marker.dimensionless:
+        dimensionless: bool | None = True
+    elif ordinal or str(op_spec.verb) == "quotient_of":
+        dimensionless = None
+    else:
+        dimensionless = _agreed([facts.dimensionless for facts in carried])
+    bounds = [facts.complete_through for facts in carried]
+    complete_through = (
+        None
+        if not bounds or None in bounds
+        else min(cast("list[str]", bounds), key=_period_end_key)
+    )
+    return CarriedFacts(
+        additive_across_entities=additive,
+        dimensionless=dimensionless,
+        complete_through=complete_through,
+    )
+
+
+def _period_end_key(period: str) -> str:
+    """The last day `period`'s cell reaches, as ISO text that orders periods of
+    any grain by where they end. A month ends on its 31st for ordering."""
+    cell = parse_time_period(period)
+    end = cell.end
+    match cell.grain:
+        case "year":
+            return f"{end}-12-31"
+        case "month":
+            return f"{end}-31"
+        case _:
+            return end
+
+
+def _result_facts(
+    frame: Frame,
+    carried: CarriedFacts,
+    *,
+    time: Time,
+    marker: DerivedMarker | None,
+    components: Sequence[CompositeComponent],
+    coverage_floor: float,
+    verb: str,
+    content_version: str,
+    inputs: Sequence[Input],
+) -> MoveFacts | None:
+    """The move facts over a call's result `frame`, read as the next call reads it
+    (`VerbCall.as_input`), or None, logged, when they cannot be read. The facts describe a
+    result and refuse nothing. Its periods after `carried.complete_through` are partial,
+    and every one is when no root states that bound."""
+    bound = carried.complete_through
+    partial = (
+        None
+        if bound is None
+        else [
+            period
+            for period in distinct(frame.table, TIME_PERIOD_COLUMN)
+            if _period_end_key(period) > _period_end_key(bound)
+        ]
+    )
+    try:
+        return move_facts(
+            frame,
+            time=time,
+            marker=marker,
+            components=components,
+            partial_periods=partial,
+            dimensionless=carried.dimensionless,
+            additive_across_entities=carried.additive_across_entities,
+            coverage_floor=coverage_floor,
+        )
+    except Exception:
+        logger.warning(
+            "No move facts for a %s result content_version=%s input_content_versions=%s",
+            verb,
+            content_version,
+            [frame.content_version for frame in inputs],
+            exc_info=True,
+        )
+        return None
+
+
+# The pair each call shape `move_facts` checks names its frame by. A check mints no id.
+_SHAPE_FRAME_REF = {"spec_id": "spec_" + "0" * 32, "content_version": "cv_" + "0" * 32}
+
+
+def move_facts(
+    frame: Frame,
+    *,
+    time: Time | None = None,
+    marker: DerivedMarker | None = None,
+    components: Sequence[CompositeComponent] = (),
+    rows: int | None = None,
+    partial_periods: Collection[str] | None,
+    dimensionless: bool | None = None,
+    additive_across_entities: bool | None = None,
+    summed_read: SummedRead | None = None,
+    coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
+) -> MoveFacts:
+    """The facts over `frame` that guard the calls a caller offers on it
+    (`engine.move_facts.MoveFacts`), read as a call's input reads it: admitted with `time`,
+    `marker` and `components` (`admit`), each shape's code the refusal `checked_call` gives
+    it under `coverage_floor`, so a code is one `call_verb` gives before it computes a
+    value. An input `admit` refuses states that refusal for every shape.
+
+    `rows` is the row count the facts state, `frame`'s own when None. A caller that hands
+    the distinct cells of a frame, each once, states the frame's. `partial_periods` are the
+    periods served partly reported or projected (`PeriodFacts.complete_through`), None when
+    nothing states them. `ordinal` is `marker`'s, and `dimensionless`,
+    `additive_across_entities` and `summed_read` are stated as given.
+    """
+    try:
+        admitted: Input | AnalysisRefused = admit(
+            frame,
+            content_version=_SHAPE_FRAME_REF["content_version"],
+            time=time,
+            marker=marker,
+            components=components,
+        )
+    except AnalysisRefused as refused:
+        admitted = refused
+    table = frame.table
+    periods = period_facts(distinct(table, TIME_PERIOD_COLUMN), partial_periods)
+    declared = Units.of(table).declared() if table.num_rows else []
+    try:
+        _resolve_facets(table, unit=None)
+        facets_uniform = True
+    except FacetHeterogeneousError:
+        facets_uniform = False
+    # The rank dfo-ai renders reads the last period alone, a window of its year.
+    last = periods.last
+    window = (
+        {"window_start": last[:4], "window_end": last[:4]}
+        if last is not None and not is_interval(last)
+        else {}
+    )
+
+    def code(arguments: Mapping[str, object]) -> RefusalCode | None:
+        return _shape_code(arguments, admitted, coverage_floor=coverage_floor)
+
+    return MoveFacts(
+        rows=frame.num_rows if rows is None else rows,
+        periods=periods,
+        units=len(declared),
+        stat_vars=count_distinct(table, STAT_VAR_COLUMN),
+        facets_uniform=facets_uniform,
+        additive_across_entities=additive_across_entities,
+        dimensionless=dimensionless,
+        ordinal=marker is not None and marker.ordinal,
+        composed_unit=any(isinstance(unit, ComposedUnit) for unit in declared),
+        summed_read=summed_read,
+        sum_all=code(_SUM_ALL),
+        roles=tuple(
+            RoleMoveFacts(
+                column=role,
+                count=count_distinct(table, role),
+                rank=code({**_RANK, "rank_by": [role], **window}),
+                sum_over=code({**_SUM_OVER, "group_by": [role, TIME_PERIOD_COLUMN]}),
+            )
+            for role in entity_roles(frame)
+        ),
+    )
+
+
+# The call shapes `move_facts` states a code for, as dfo-ai renders them.
+_SUM_ALL: Mapping[str, object] = {
+    "verb": "aggregate",
+    "group_by": [TIME_PERIOD_COLUMN],
+    "aggregation": "sum",
+}
+_SUM_OVER: Mapping[str, object] = {"verb": "aggregate", "aggregation": "sum"}
+_RANK: Mapping[str, object] = {"verb": "rank", "aggregation": "sum"}
+
+
+def _shape_code(
+    arguments: Mapping[str, object],
+    frame: Input | AnalysisRefused,
+    *,
+    coverage_floor: float,
+) -> RefusalCode | None:
+    """The code of the refusal `checked_call` gives the call `arguments` over `frame`,
+    `frame`'s own when it is a refusal, None when it passes."""
+    if isinstance(frame, AnalysisRefused):
+        return frame.code
+    op_spec = build_op_spec({**arguments, "frame_ref": _SHAPE_FRAME_REF})
+    assert isinstance(op_spec, AggregateOpSpec | RankOpSpec)
+    try:
+        checked_call(op_spec, frame, coverage_floor=coverage_floor)
+    except AnalysisRefused as refused:
+        return refused.code
+    return None
 
 
 def _step(
@@ -765,28 +1081,151 @@ def _facts(value: object, *, top: bool = False) -> object:
     raise TypeError(f"no JSON form for {type(value)!r}")
 
 
+@dataclass(frozen=True, kw_only=True)
+class CheckedAggregateCall:
+    """An `aggregate` call `checked_call` passed: its canonical `group_by`, the rows the
+    engine reduces (`engine.aggregate.checked_aggregate_input`) and their groups and
+    coverage grid (`engine.aggregate.aggregate_grid`)."""
+
+    group_by: tuple[str, ...]
+    checked: CheckedAggregateInput
+    grid: AggregateGrid
+
+
+@dataclass(frozen=True, kw_only=True)
+class CheckedRankCall:
+    """A `rank` call `checked_call` passed: the rows the engine ranks
+    (`engine.rank.checked_rank_input`) and the window it reads of them, with its coverage
+    grid (`engine.rank.rank_window`)."""
+
+    checked: CheckedRankInput
+    window: RankWindow
+
+
+@overload
+def checked_call(
+    op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float = ...
+) -> CheckedAggregateCall: ...
+
+
+@overload
+def checked_call(
+    op_spec: RankOpSpec, frame: Input, *, coverage_floor: float = ...
+) -> CheckedRankCall: ...
+
+
+@overload
+def checked_call(
+    op_spec: AggregateOpSpec | RankOpSpec, frame: Input, *, coverage_floor: float = ...
+) -> CheckedAggregateCall | CheckedRankCall: ...
+
+
+def checked_call(
+    op_spec: AggregateOpSpec | RankOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
+) -> CheckedAggregateCall | CheckedRankCall:
+    """Every refusal `call_verb` gives an `aggregate` or `rank` call of `op_spec` over
+    `frame` before it computes a value, in the order it gives them, and what the call then
+    reduces. `call_verb` runs this first, and `move_facts` runs it to state whether a call
+    would refuse.
+
+    For `aggregate`: a duplicate `group_by` entry (`op_spec_invalid`), the engine's checks
+    (`engine.aggregate.checked_aggregate_input`: aggregation, columns, StatVar, place
+    level, party kind, unit, facet and composed unit), then the coverage floor
+    (`coverage_insufficient`). For `rank`: a duplicate `rank_by` or `partition_by` entry,
+    an input of rank positions (`derived_input_ordinal`), the engine's checks
+    (`engine.rank.checked_rank_input`), a window holding no row (`rank_no_rows_in_window`),
+    then the coverage floor. An engine refusal over an input with composite components is
+    rewritten for them (`refusal.composite_refusal`). The refusals left to the reduction
+    are a non-finite total, and for a `rank` with no `aggregation` an entity of more than
+    one row.
+
+    Raises:
+        AnalysisRefused: The call is refused.
+    """
+    match op_spec:
+        case AggregateOpSpec():
+            group_by = canonical_columns(op_spec.group_by, description="group_by")
+            checked = _run(
+                "aggregate",
+                lambda: checked_aggregate_input(
+                    frame.frame,
+                    group_by=group_by,
+                    aggregation=op_spec.aggregation,
+                    pinned_unit=op_spec.unit,
+                ),
+                [frame],
+            )
+            grid = aggregate_grid(
+                checked,
+                group_by=group_by,
+                pinned_unit=op_spec.unit,
+                allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+            )
+            floor = grid.floor_grid or FloorGrid(
+                fraction=grid.realised_coverage_fraction,
+                skipped_cell_count=grid.skipped_cell_count,
+            )
+            _check_coverage(
+                floor.fraction,
+                floor=coverage_floor,
+                skipped=floor.skipped_cell_count,
+                columns=group_by,
+                allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+            )
+            return CheckedAggregateCall(group_by=group_by, checked=checked, grid=grid)
+        case RankOpSpec():
+            rank_by = canonical_columns(op_spec.rank_by, description="rank_by")
+            partition_by = canonical_columns(op_spec.partition_by, description="partition_by")
+            _require_measured([("this frame_ref", frame)])
+            checked_rank = _run(
+                "rank",
+                lambda: checked_rank_input(
+                    frame.frame,
+                    rank_by=rank_by,
+                    partition_by=partition_by,
+                    aggregation=op_spec.aggregation,
+                    pinned_unit=op_spec.unit,
+                ),
+                [frame],
+            )
+            window = _run(
+                "rank",
+                lambda: rank_window(
+                    checked_rank,
+                    window_start=op_spec.window_start,
+                    window_end=op_spec.window_end,
+                    pinned_unit=op_spec.unit,
+                    allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+                ),
+                [frame],
+            )
+            floor = window.floor_grid or FloorGrid(
+                fraction=window.overall_coverage_fraction,
+                skipped_cell_count=window.expected_cell_count - window.present_cell_count,
+            )
+            _check_coverage(
+                floor.fraction,
+                floor=coverage_floor,
+                skipped=floor.skipped_cell_count,
+                columns=(*partition_by, *rank_by),
+                allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+            )
+            return CheckedRankCall(checked=checked_rank, window=window)
+        case _:
+            assert_never(op_spec)
+
+
 def _aggregate(op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float) -> _Outcome:
-    group_by = canonical_columns(op_spec.group_by, description="group_by")
+    call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
     result = _run(
         "aggregate",
-        lambda: run_aggregate(
-            frame.frame,
-            group_by=group_by,
-            aggregation=op_spec.aggregation,
-            pinned_unit=op_spec.unit,
-            allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+        lambda: reduce_aggregate(
+            call.checked, call.grid, group_by=call.group_by, aggregation=op_spec.aggregation
         ),
         [frame],
-    )
-    checked = result.floor_grid or FloorGrid(
-        fraction=result.realised_coverage_fraction, skipped_cell_count=result.skipped_cell_count
-    )
-    _check_coverage(
-        checked.fraction,
-        floor=coverage_floor,
-        skipped=checked.skipped_cell_count,
-        columns=group_by,
-        allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
     )
     collapses = result.period_label is not None and len(result.collapsed_periods) > 1
     return _Outcome(
@@ -834,36 +1273,18 @@ def _growth(op_spec: GrowthOpSpec, frame: Input) -> _Outcome:
 
 
 def _rank(op_spec: RankOpSpec, frame: Input, *, coverage_floor: float) -> _Outcome:
-    rank_by = canonical_columns(op_spec.rank_by, description="rank_by")
-    partition_by = canonical_columns(op_spec.partition_by, description="partition_by")
-    _require_measured([("this frame_ref", frame)])
+    call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
     result = _run(
         "rank",
-        lambda: run_rank(
-            frame.frame,
-            rank_by=rank_by,
+        lambda: reduce_rank(
+            call.checked,
+            call.window,
             aggregation=op_spec.aggregation,
-            window_start=op_spec.window_start,
-            window_end=op_spec.window_end,
             ascending=op_spec.ascending,
-            pinned_unit=op_spec.unit,
             per_period=op_spec.per_period,
             limit=op_spec.limit,
-            partition_by=partition_by,
-            allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
         ),
         [frame],
-    )
-    checked = result.floor_grid or FloorGrid(
-        fraction=result.overall_coverage_fraction,
-        skipped_cell_count=result.expected_cell_count - result.present_cell_count,
-    )
-    _check_coverage(
-        checked.fraction,
-        floor=coverage_floor,
-        skipped=checked.skipped_cell_count,
-        columns=(*partition_by, *rank_by),
-        allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
     )
     window = result.periods_in_window
     collapses = not result.per_period and len(window) > 1

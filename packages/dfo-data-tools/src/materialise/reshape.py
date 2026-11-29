@@ -14,6 +14,7 @@ import itertools
 import math
 from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
+from fractions import Fraction
 from typing import Protocol
 
 from code_index.types import PartyRow
@@ -464,6 +465,26 @@ class ExpectedPopulation:
                 )
 
 
+def summed_total(values: Sequence[float]) -> float:
+    """The total of a summed cell's `values`, its addends: their correctly rounded sum
+    (`math.fsum`), which no order of the addends changes, for three or more, and Python's
+    `sum` from `0` for one or two, which is their correctly rounded sum already. `fsum` refuses
+    a partial sum past the float range, which depends on the addends' order, so there the
+    total is their exact sum, rounded once. A total past the float range, and one of `inf`
+    beside `-inf`, is NaN, so the sum refuses `finite_total` (`groupby_sum`)."""
+    if len(values) < 3:
+        return sum(values)
+    try:
+        return math.fsum(values)
+    except ValueError:
+        return math.nan
+    except OverflowError:
+        try:
+            return float(sum(map(Fraction, values), Fraction()))
+        except OverflowError:
+            return math.nan
+
+
 def _estimated_total(column: str, values: Set[object]) -> str | None:
     """The `measurementMethod` a total carries when the rows it sums hold a series' method
     and the estimated method continuing it (`facets.continuation`): the estimated one
@@ -488,10 +509,11 @@ def groupby_sum(
     expected_population: ExpectedPopulation | None = None,
     value_column: str = _VALUE_COLUMN,
 ) -> Table:
-    """Sum `value_column` by the remaining grain columns. Facet columns and
-    `status` pass through and must be homogeneous within each output group, except that a
-    group mixing one estimated `measurementMethod` with other methods sums to a total
-    carrying the estimated one (`_estimated_total`).
+    """Sum `value_column` by the remaining grain columns, each group's total the
+    `summed_total` of its values. Facet columns and `status` pass through and must be
+    homogeneous within each output group, except that a group mixing one estimated
+    `measurementMethod` with other methods sums to a total carrying the estimated one
+    (`_estimated_total`).
     Parent-child overlap in `hierarchy` refuses a group that would double-count
     an ancestor.
 
@@ -679,7 +701,7 @@ def groupby_sum(
     output_rows: list[tuple] = []
     for key in group_order:
         rows_in_group = groups[key]
-        total = sum(row[value_pos] for row in rows_in_group)
+        total = summed_total([row[value_pos] for row in rows_in_group])
         if not math.isfinite(total):
             raise RollupNotSummableError(
                 f"groupby axis {axis!r} refused: the summed total for this slice is not a "

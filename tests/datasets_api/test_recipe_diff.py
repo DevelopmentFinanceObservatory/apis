@@ -35,7 +35,7 @@ from datasets_api.maintenance import main, run_diff_recipes
 from datasets_api.mint_models import MintOptions
 from datasets_api.recipe_replay import StoredRootSource
 from datasets_api.render import STATISTICS_MEDIA_TYPE, artifact_rendering
-from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
+from datasets_api.version_store import LiveVersionRecordWriter, rendering_key, rendering_key_under
 from datasets_api.versions import RENDER_FORMAT, ArtifactRecord
 from materialise.frame_build import build_frame
 
@@ -356,12 +356,18 @@ def _link_purpose_file(stores: Stores, cell: str, *, render_format: str | None) 
 
 
 def _link_key(rendering: dict[str, object], *, render_format: str | None) -> str:
-    """The key `rendering` is linked under today, or for `None` the key a frame-layout file was
-    linked under before its key carried a render format: the SHA-256 of its sorted JSON."""
+    """The key `rendering` is linked under in `render_format`, or for `None` the key a
+    frame-layout file was linked under before its key carried a render format: the SHA-256 of
+    its sorted JSON."""
     if render_format is None:
         return hashlib.sha256(json.dumps(rendering, sort_keys=True).encode()).hexdigest()
-    assert render_format == RENDER_FORMAT
-    return rendering_key(rendering)
+    if render_format == RENDER_FORMAT:
+        return rendering_key(rendering)
+    return rendering_key_under(rendering, None, render_format=render_format)
+
+
+_EARLIER_FORMAT = "axis_dcid_party_kind"
+"""The render format frame-layout files were written in before `RENDER_FORMAT`."""
 
 
 class _FormatNamedSource(FakeRootSource):
@@ -453,10 +459,30 @@ def test_a_root_reads_the_file_of_the_format_its_frame_names_with_both_held(
     assert _counts(capsys)["equal"] == 1
 
 
+def test_a_root_named_under_an_earlier_format_reads_the_file_of_that_format(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A recipe recorded before a format change names its frame under the format its file was
+    written in. With that file and a newer one under `RENDER_FORMAT` held, it reads its own, so
+    its predicate keeps the row it kept when it was stored."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _link_purpose_file(stores, _LABEL_CELL, render_format=_EARLIER_FORMAT)
+    _link_purpose_file(stores, _DCID_CELL, render_format=RENDER_FORMAT)
+    stored = _purpose_recipe(stores, _LABEL_CELL, render_format=_EARLIER_FORMAT)
+
+    differs, lines = _diff(stores)
+
+    assert stored.evaluation.summary["rows"] == 1
+    assert (differs, lines) == (0, [])
+    assert _counts(capsys)["equal"] == 1
+
+
 @pytest.mark.parametrize(
     ("render_format", "unreadable"),
     [
         pytest.param(None, RootExpired, id="its-format-s-file-gone"),
+        pytest.param(_EARLIER_FORMAT, RootExpired, id="an-earlier-format-s-file-gone"),
         pytest.param("another_format", RootRenderingUnreadable, id="a-format-not-read"),
     ],
 )

@@ -64,6 +64,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.engine.columnar import (
+    Groups,
     distinct,
     entity_counts,
     group_members,
@@ -77,6 +78,7 @@ from dfo_analysis_engine.engine.common import (
     FacetSelection,
     FloorGrid,
     PooledParties,
+    ResolvedUnitAndFacets,
     combine_exclusions,
     entity_roles,
     facet_columns,
@@ -286,19 +288,37 @@ def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
     return math.prod(len(array_kernel("unique", table.column(column))) for column in columns)
 
 
-def run_aggregate(
+@dataclass(frozen=True, kw_only=True)
+class CheckedAggregateInput:
+    """What `checked_aggregate_input` leaves for `run_aggregate` to reduce.
+
+    `frame` is the input less the party totals `without_party_totals` left out,
+    `pooled` the roles the call pools (`pooled_roles`), `stat_vars` the distinct
+    StatVars of `frame`, and `table`, `resolved` and `exclusions` what
+    `narrow_and_resolve` gave over `frame`, with the party exclusions first.
+    """
+
+    frame: Frame
+    pooled: tuple[str, ...]
+    stat_vars: list[str]
+    table: pa.Table
+    resolved: ResolvedUnitAndFacets
+    exclusions: Exclusions
+
+
+def checked_aggregate_input(
     frame: Frame,
     *,
     group_by: Sequence[str],
     aggregation: str,
     pinned_unit: UnitCell | None = None,
-    allow_sparse_breakdowns: bool = False,
-) -> AggregateResult:
-    """Group `frame`'s rows by `group_by` and reduce each group's `value` with
-    `aggregation`. See the module docstring for the coverage and unit/facet
-    resolution rules. See each raised exception's own docstring for its
-    refusal condition. Never raises a bare exception type. Every refusal
-    condition below has its own named class.
+) -> CheckedAggregateInput:
+    """Every refusal `run_aggregate` makes before it reduces a group, in the
+    order it makes them, and the rows it reduces. `run_aggregate` calls this
+    first, and `calls.checked_call` calls it, for `calls.call_verb` and
+    `calls.move_facts` alike. Raises the exceptions `run_aggregate` documents for
+    the aggregation, `group_by`, StatVar, place-level, party-kind, unit, facet
+    and composed-unit checks.
     """
     if aggregation not in AGGREGATIONS:
         raise UnsupportedAggregationError(aggregation)
@@ -338,17 +358,106 @@ def run_aggregate(
     table, resolved, exclusions = narrow_and_resolve(
         frame, pinned_unit=pinned_unit, exclude_unitless=True
     )
-    exclusions = combine_exclusions(party_exclusions, exclusions)
     refuse_sum_over_composed_unit(aggregation, resolved.unit)
-    # Only a sum's digest reports the parties it pooled.
-    summed_parties = pooled_parties(table, pooled) if aggregation == "sum" else ()
+    return CheckedAggregateInput(
+        frame=frame,
+        pooled=pooled,
+        stat_vars=distinct_stat_vars,
+        table=table,
+        resolved=resolved,
+        exclusions=combine_exclusions(party_exclusions, exclusions),
+    )
 
+
+@dataclass(frozen=True, kw_only=True)
+class AggregateGrid:
+    """The groups `aggregate_grid` finds in a checked input, and their coverage grid.
+
+    `groups` groups the checked rows by the `group_by` columns, each once.
+    `expected_cell_count`, `present_cell_count`, `skipped_cell_count` and
+    `realised_coverage_fraction` are the grid `AggregateResult` reports, and `floor_grid`
+    the one the floor reads under `allow_sparse_breakdowns`, `None` when it reads that one.
+    """
+
+    groups: Groups
+    expected_cell_count: int
+    present_cell_count: int
+    skipped_cell_count: int
+    realised_coverage_fraction: float
+    floor_grid: FloorGrid | None
+
+
+def aggregate_grid(
+    checked: CheckedAggregateInput,
+    *,
+    group_by: Sequence[str],
+    pinned_unit: UnitCell | None = None,
+    allow_sparse_breakdowns: bool = False,
+) -> AggregateGrid:
+    """The groups of `checked` by `group_by` and their coverage grid: what `run_aggregate`
+    reads after its checks and before it reduces a group. Raises nothing."""
+    group_by = tuple(group_by)
+    table = checked.table
     # Every `group_by` column left after `_DISALLOWED_GROUP_BY_COLUMNS` is
     # stat_var, time_period, or a role, always a plain, non-null string by
     # the frame grammar's own normalisation. A column named twice groups
     # once.
+    groups = group_rows(table, tuple(dict.fromkeys(group_by)))
+
+    # `expected_cell_count`'s cartesian product is computed over the rows
+    # before `exclude_unitless` drops any, and `table` above has already had
+    # them removed. A row `exclude_unitless` excludes still names a real
+    # group_by cell this grid expected to see. If excluding it empties that
+    # cell's only row, the cell counts as skipped and stays in the grid's
+    # denominator (coverage accounting is this module's honesty mechanism,
+    # see the module docstring). The grid reads
+    # `table_before_unitless_exclusion` because on the pinned path
+    # `pinned_unit`'s comparison drops an unbound row before
+    # `exclude_unitless` runs, so a second unpinned `narrow_and_resolve`
+    # would miss that undercount.
+    pre_exclusion_table = table_before_unitless_exclusion(checked.frame, pinned_unit=pinned_unit)
+    expected_cell_count = _grid_size(pre_exclusion_table, group_by)
+    present_cell_count = groups.count
+    # With `allow_sparse_breakdowns` the floor reads the grid without the
+    # breakdown columns, and the counts above still describe the groups held.
+    counted = grid_columns(group_by, allow_sparse_breakdowns=allow_sparse_breakdowns)
+    return AggregateGrid(
+        groups=groups,
+        expected_cell_count=expected_cell_count,
+        present_cell_count=present_cell_count,
+        skipped_cell_count=max(expected_cell_count - present_cell_count, 0),
+        realised_coverage_fraction=(
+            present_cell_count / expected_cell_count if expected_cell_count else 1.0
+        ),
+        floor_grid=(
+            None
+            if counted == group_by
+            else floor_grid(
+                present=group_rows(table, tuple(dict.fromkeys(counted))).count,
+                expected=_grid_size(pre_exclusion_table, counted),
+            )
+        ),
+    )
+
+
+def reduce_aggregate(
+    checked: CheckedAggregateInput,
+    grid: AggregateGrid,
+    *,
+    group_by: Sequence[str],
+    aggregation: str,
+) -> AggregateResult:
+    """Each group of `grid`, the groups `aggregate_grid` found in `checked`, reduced with
+    `aggregation`. Raises `NonFiniteAggregateResultError` as `run_aggregate` documents."""
+    group_by = tuple(group_by)
+    frame, pooled, table = checked.frame, checked.pooled, checked.table
+    resolved, exclusions = checked.resolved, checked.exclusions
+    distinct_stat_vars = checked.stat_vars
+    # Only a sum's digest reports the parties it pooled.
+    summed_parties = pooled_parties(table, pooled) if aggregation == "sum" else ()
+
     key_columns = tuple(dict.fromkeys(group_by))
-    groups = group_rows(table, key_columns)
+    groups = grid.groups
     members = group_members(table, groups)
     keys = {
         column: cast("list[str]", groups.keys.column(column).to_pylist()) for column in key_columns
@@ -408,39 +517,6 @@ def run_aggregate(
         columns[column] = groups.keys.column(column)
     output_frame = frame_keeping_role_types(columns, role_keys=role_in_group_by, source=frame)
 
-    # `expected_cell_count`'s own cartesian product is computed over the
-    # rows before `exclude_unitless` drops any, not `table` above, which
-    # has already had them removed. A row `exclude_unitless` excludes still
-    # names a real group_by cell this grid expected to see. If excluding it
-    # empties that cell's only row, the cell must count as skipped rather
-    # than vanish from the grid's own denominator along with the row that
-    # would have populated it (coverage accounting is this module's honesty
-    # mechanism, see the module docstring). This uses
-    # `table_before_unitless_exclusion` rather than a second
-    # `narrow_and_resolve` call, because on the pinned path,
-    # `pinned_unit`'s own comparison already drops an unbound row before
-    # `exclude_unitless` gets the chance to, so a plain unpinned re-narrow
-    # would silently agree with the very undercount this fix exists to close
-    # on that path.
-    pre_exclusion_table = table_before_unitless_exclusion(frame, pinned_unit=pinned_unit)
-    expected_cell_count = _grid_size(pre_exclusion_table, group_by)
-    present_cell_count = groups.count
-    skipped_cell_count = max(expected_cell_count - present_cell_count, 0)
-    realised_coverage_fraction = (
-        present_cell_count / expected_cell_count if expected_cell_count else 1.0
-    )
-    # With `allow_sparse_breakdowns` the floor reads the grid without the
-    # breakdown columns, and the counts above still describe the groups held.
-    counted = grid_columns(group_by, allow_sparse_breakdowns=allow_sparse_breakdowns)
-    relaxed = (
-        None
-        if counted == group_by
-        else floor_grid(
-            present=group_rows(table, tuple(dict.fromkeys(counted))).count,
-            expected=_grid_size(pre_exclusion_table, counted),
-        )
-    )
-
     roles = entity_roles(frame)
     grouped = tuple(column for column in roles if column in key_columns)
     pooled = tuple(column for column in roles if column not in key_columns)
@@ -450,10 +526,10 @@ def run_aggregate(
         resolved_unit=resolved.unit,
         facet_selections=resolved.facet_selections,
         warnings=resolved.warnings,
-        realised_coverage_fraction=realised_coverage_fraction,
-        skipped_cell_count=skipped_cell_count,
-        expected_cell_count=expected_cell_count,
-        present_cell_count=present_cell_count,
+        realised_coverage_fraction=grid.realised_coverage_fraction,
+        skipped_cell_count=grid.skipped_cell_count,
+        expected_cell_count=grid.expected_cell_count,
+        present_cell_count=grid.present_cell_count,
         group_summaries=tuple(sorted(summaries, key=lambda summary: summary.group_key)),
         collapsed_periods=tuple(members.periods),
         period_label=period_label,
@@ -463,5 +539,34 @@ def run_aggregate(
         period_entities=tuple((period, per_period[(period,)]) for period in members.periods),
         exclusions=exclusions,
         pooled_parties=summed_parties,
-        floor_grid=relaxed,
+        floor_grid=grid.floor_grid,
     )
+
+
+def run_aggregate(
+    frame: Frame,
+    *,
+    group_by: Sequence[str],
+    aggregation: str,
+    pinned_unit: UnitCell | None = None,
+    allow_sparse_breakdowns: bool = False,
+) -> AggregateResult:
+    """Group `frame`'s rows by `group_by` and reduce each group's `value` with
+    `aggregation`. See the module docstring for the coverage and unit/facet
+    resolution rules. See each raised exception's own docstring for its
+    refusal condition. Never raises a bare exception type. Every refusal
+    condition below has its own named class.
+
+    The three stages are `checked_aggregate_input`, `aggregate_grid` and
+    `reduce_aggregate`.
+    """
+    checked = checked_aggregate_input(
+        frame, group_by=group_by, aggregation=aggregation, pinned_unit=pinned_unit
+    )
+    grid = aggregate_grid(
+        checked,
+        group_by=group_by,
+        pinned_unit=pinned_unit,
+        allow_sparse_breakdowns=allow_sparse_breakdowns,
+    )
+    return reduce_aggregate(checked, grid, group_by=group_by, aggregation=aggregation)

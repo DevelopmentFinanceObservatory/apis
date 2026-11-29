@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+from jsonschema import Draft202012Validator
+
 from datasets_api import manifest_models
 from datasets_api import schema as published_schema
 
@@ -71,8 +74,32 @@ def _fully_populated_artifacts() -> list[manifest_models.ArtifactEntryModel]:
             tier="working",
             url="/api/datasets/spec_a/cv1/files/sha256:aaa",
             enrichment_stamp="3f5e0c1a" * 8,
+            move_facts=_fully_populated_move_facts(),
         )
     ]
+
+
+def _fully_populated_move_facts() -> manifest_models.MoveFactsModel:
+    return manifest_models.MoveFactsModel(
+        rows=6,
+        periods=manifest_models.PeriodFactsModel(
+            count=3, first="2021", last="2023", complete_through="2022"
+        ),
+        units=1,
+        stat_vars=2,
+        facets_uniform=True,
+        additive_across_entities=True,
+        dimensionless=False,
+        ordinal=False,
+        composed_unit=False,
+        summed_read=manifest_models.SummedReadModel(refusal="no_summable_axis", stat_vars=2),
+        sum_all="place_levels_mixed",
+        roles=[
+            manifest_models.RoleMoveFactsModel(
+                column="recipient", count=2, rank=None, sum_over="place_levels_mixed"
+            )
+        ],
+    )
 
 
 def _fully_populated_warnings() -> list[manifest_models.WarningModel]:
@@ -137,7 +164,9 @@ def test_published_manifest_admits_every_field_a_fully_populated_definition_mani
         retention=manifest_models.RetentionModel(pinned=False, held_until=_PREPARED_AT),
     )
 
-    published_schema.Manifest.model_validate(runtime_manifest.model_dump(mode="json"))
+    dumped = runtime_manifest.model_dump(mode="json")
+    assert dumped["move_facts"]["summed_read"] == {"refusal": "no_summable_axis", "stat_vars": 2}
+    published_schema.Manifest.model_validate(dumped)
 
 
 def test_a_served_citation_names_each_licence_member_in_both_spellings_and_stores_one():
@@ -153,3 +182,37 @@ def test_a_served_citation_names_each_licence_member_in_both_spellings_and_store
     assert (
         manifest_models.CitationModel.model_validate(citation.model_dump(mode="json")) == citation
     )
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        manifest_models.Manifest.model_json_schema(mode="serialization"),
+        published_schema.Manifest.model_json_schema(mode="serialization"),
+    ],
+    ids=["runtime", "published"],
+)
+@pytest.mark.parametrize("with_facts", [True, False], ids=["with-facts", "without-facts"])
+def test_a_manifest_with_or_without_move_facts_fits_each_manifest_schema(
+    schema: dict[str, object], with_facts: bool
+) -> None:
+    [artifact] = _fully_populated_artifacts()
+    if not with_facts:
+        artifact = artifact.model_copy(update={"move_facts": None})
+    manifest = manifest_models.Manifest(
+        definition=manifest_models.DefinitionModel(
+            schema_version=1, spec_id="spec_a", identity={"identity_version": "spec1"}
+        ),
+        content_version="cv_aaaaaaaaaaaaaaaa",
+        prepared_at=_PREPARED_AT,
+        coverage=_fully_populated_coverage(),
+        citation=_fully_populated_citation(),
+        trace={},
+        artifacts=[artifact],
+        retention=manifest_models.RetentionModel(pinned=False, held_until=_PREPARED_AT),
+    )
+    # The doors dump with `exclude_none`, which leaves out `move_facts` when it is None.
+    body = manifest.model_dump(mode="json", exclude_none=True)
+
+    assert ("move_facts" in body) is with_facts
+    Draft202012Validator(schema).validate(body)

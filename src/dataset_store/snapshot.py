@@ -297,6 +297,7 @@ class StoredArtifactLocation:
     """One version-linked artifact location, keyed by digest, rendering and tier. A digest can have
     multiple renderings or both working and pinned locations. `created_at` records the digest's
     first sighting. Promotion leaves it unchanged. `stored_at` starts this tier's retention clock.
+    `move_facts` is the JSON of the move facts stored with the link, `None` when it stores none.
     """
 
     artifact_digest: str
@@ -309,6 +310,7 @@ class StoredArtifactLocation:
     tier: str
     bucket: str
     object_name: str
+    move_facts: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -375,7 +377,7 @@ _LOCATIONS_SQL = (
     "va.rendering_key AS rendering_key, va.rendering AS rendering, "
     "va.media_type AS media_type, ai.size_bytes AS size_bytes, "
     "ai.created_at AS created_at, al.stored_at AS stored_at, al.tier AS tier, "
-    "al.bucket AS bucket, al.object_name AS object_name "
+    "al.bucket AS bucket, al.object_name AS object_name, va.move_facts AS move_facts "
     "FROM datasets.version_artifact va "
     "JOIN datasets.artifact_inventory ai ON ai.artifact_digest = va.artifact_digest "
     "JOIN datasets.artifact_location al ON al.artifact_digest = va.artifact_digest "
@@ -426,6 +428,7 @@ def _stored_location(row: Mapping[str, object]) -> StoredArtifactLocation:
         tier=cast(str, row["tier"]),
         bucket=cast(str, row["bucket"]),
         object_name=cast(str, row["object_name"]),
+        move_facts=cast("Mapping[str, object] | None", row.get("move_facts")),
     )
 
 

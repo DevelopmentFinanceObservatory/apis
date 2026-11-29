@@ -131,6 +131,9 @@ _DATASET_STORE = {
     "0052_frame_recipe_preimage.sql": (
         "7cfd6b07d8179d6185c55be2ef0118e41fd1dd099a37bee628d8830149a93b78"
     ),
+    "0053_version_artifact_move_facts.sql": (
+        "1340c0bfcc556c8035734db5d1c0973547cb4351b9ab2c0a3f3a7158240d4fec"
+    ),
 }
 
 _PRESENTATION_STORE = {

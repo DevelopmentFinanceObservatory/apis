@@ -256,17 +256,30 @@ def _insert_artifact(
     heads it holds. `code_index_stamp` is the stamp of the code index and render format the
     file was rendered under (`versions.rendering_stamp`), which the head's row records in place
     of the one an earlier write left; a write with none leaves the row's as it is.
+
+    The link stores `artifact.move_facts` with it: the facts, the digest they describe and the
+    stamp of the code index they were read under (`ArtifactEntryModel.stored_move_facts`). A
+    kept link of the same digest takes them in place of what it stores, since the same bytes
+    of one rendering of a version hold the same frame. Two kinds of link are refilled this
+    way: one whose bytes were replaced by a writer that stored no facts, and one whose facts
+    were read under an older code index. A replacing link of the same digest that read no facts keeps the stored
+    ones, so a read that failed erases none. A reader states stored facts only for the digest
+    and stamp they name (`manifest_models.linked_move_facts`).
     """
     lock_version_links(tx, subject_id=subject_id, content_version=content_version)
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
+    move_facts = dict(artifact.move_facts) if artifact.move_facts is not None else None
     tx.execute(
         "INSERT INTO datasets.version_artifact "
         "(subject_id, content_version, artifact_digest, rendering_key, "
-        "rendering, media_type) VALUES (%s, %s, %s, %s, %s, %s) "
+        "rendering, media_type, move_facts) VALUES (%s, %s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (subject_id, content_version, rendering_key) DO UPDATE SET "
         "artifact_digest = EXCLUDED.artifact_digest, "
         "rendering = EXCLUDED.rendering, "
-        "media_type = EXCLUDED.media_type "
+        "media_type = EXCLUDED.media_type, "
+        "move_facts = CASE WHEN EXCLUDED.move_facts IS NULL "
+        "AND datasets.version_artifact.artifact_digest = EXCLUDED.artifact_digest "
+        "THEN datasets.version_artifact.move_facts ELSE EXCLUDED.move_facts END "
         "WHERE NOT EXISTS (SELECT 1 FROM datasets.artifact_location al "
         "WHERE al.artifact_digest = datasets.version_artifact.artifact_digest "
         "AND (al.tier = 'pinned' OR (al.tier = 'working' AND al.stored_at >= %s)))",
@@ -277,9 +290,17 @@ def _insert_artifact(
             key,
             dict(artifact.rendering),
             artifact.media_type,
+            move_facts,
             now - WORKING_TIER_RETENTION,
         ),
     )
+    if move_facts is not None:
+        tx.execute(
+            "UPDATE datasets.version_artifact SET move_facts = %s "
+            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s "
+            "AND artifact_digest = %s",
+            (move_facts, subject_id, content_version, key, artifact.artifact_digest),
+        )
     if head_content_version is None:
         return
     tx.execute(

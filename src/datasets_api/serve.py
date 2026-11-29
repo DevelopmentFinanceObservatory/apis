@@ -90,7 +90,7 @@ from datasets_api.adapter import (
 )
 from datasets_api.admission import MaterialisePermits, bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.default_enrichment import resolve_enrichment
+from datasets_api.default_enrichment import coverage_roles, resolve_enrichment
 from datasets_api.manifest import (
     JudgedIncompleteAfter,
     assemble_manifest,
@@ -119,6 +119,7 @@ from datasets_api.manifest_models import (
     year_coverage_counted,
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import facts_stamp, served_partial_years
 from datasets_api.origin import (
     OriginGap,
     catalogue_build_id,
@@ -198,7 +199,7 @@ from materialise.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
 )
-from materialise.trace import StatedFamily
+from materialise.trace import StatedFamily, stated_five_tuples
 from materialise.window import Coverage
 from origin_catalogue import UnBlockedPlaces, current_catalogue, recording_un_blocked_places
 from series_coverage.index import CoverageIndex, Estimate
@@ -353,6 +354,7 @@ def persisted_response(
     reshape_warnings: Sequence[WarningModel],
     now: datetime,
     enrichment_digest: str | None,
+    move_facts_stamp: str | None = None,
 ) -> Manifest:
     """What a write returns when its version record already existed: the stored version.
 
@@ -363,7 +365,7 @@ def persisted_response(
     The record stays as stored. The write still links this call's artifacts, each
     under its own `rendering_key`; an existing key keeps its artifact while that one is
     servable, and the response lists whichever the store links (`with_linked_artifacts`).
-    `enrichment_digest` is `with_linked_artifacts`'s.
+    `enrichment_digest` and `move_facts_stamp` are `with_linked_artifacts`'s.
     """
     return with_linked_artifacts(
         persisted_manifest(stored=persisted, served=served, reshape_warnings=reshape_warnings),
@@ -371,6 +373,7 @@ def persisted_response(
         locations=locations,
         now=now,
         enrichment_digest=enrichment_digest,
+        move_facts_stamp=move_facts_stamp,
     )
 
 
@@ -381,6 +384,7 @@ def with_linked_artifacts(
     locations: Sequence[StoredArtifactLocation],
     now: datetime,
     enrichment_digest: str | None,
+    move_facts_stamp: str | None = None,
 ) -> Manifest:
     """`manifest` with each artifact replaced by the one linked under its rendering key in
     `locations`, the version's linked locations, when that one is servable
@@ -401,7 +405,9 @@ def with_linked_artifacts(
     a version lists the same bytes under one key, whatever this call's render read from the
     graph; once it is not, the next linked render replaces it (`version_store`). Every write
     renders from the stored record, so a linked artifact carries the record's `prepared_at` and
-    citation whichever writer linked it.
+    citation whichever writer linked it. A linked artifact carries the move facts its link
+    stores under `move_facts_stamp`, the serving code index's (`move_facts.facts_stamp`), or
+    this call's when the link stores none under it and holds the bytes this call rendered.
     """
     if not manifest.artifacts:
         return manifest
@@ -420,16 +426,25 @@ def with_linked_artifacts(
             ),
             None,
         )
-        artifacts.append(
-            artifact
-            if location is None
-            else stored_artifact_entry(
-                location,
-                subject_id=subject_id,
-                content_version=manifest.content_version,
-                enrichment_digest=enrichment_digest,
-            )
+        if location is None:
+            artifacts.append(artifact)
+            continue
+        linked = stored_artifact_entry(
+            location,
+            subject_id=subject_id,
+            content_version=manifest.content_version,
+            enrichment_digest=enrichment_digest,
+            move_facts_stamp=move_facts_stamp,
         )
+        if linked.move_facts is None and linked.artifact_digest == artifact.artifact_digest:
+            # The same bytes hold the same frame, whose facts this call read.
+            linked = linked.model_copy(
+                update={
+                    "move_facts": artifact.move_facts,
+                    "move_facts_stamp": artifact.move_facts_stamp,
+                }
+            )
+        artifacts.append(linked)
     return manifest.model_copy(update={"artifacts": artifacts})
 
 
@@ -1365,6 +1380,7 @@ def _artifact_record(artifact: ArtifactEntryModel) -> ArtifactRecord:
         rendering=artifact.rendering,
         media_type=artifact.media_type,
         enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
+        move_facts=artifact.stored_move_facts(),
     )
 
 
@@ -1380,6 +1396,8 @@ class _RenderPass:
     reshape_warnings: tuple[WarningModel, ...]
     # `CodeIndex.enrichment_digest`: the salt of the keys the response looks its links up under.
     enrichment_digest: str
+    # `move_facts.facts_stamp` of the serving code index: the stamp of the links' facts it states.
+    move_facts_stamp: str
     # Linked to the base version: the rendering, unless it belongs to a derived version.
     links: tuple[ArtifactRecord, ...]
     # A derived version (`render.DerivedVersion`), recorded with its artifacts, the series
@@ -1425,6 +1443,7 @@ class _RenderPass:
                 locations=locations,
                 now=now,
                 enrichment_digest=self.enrichment_digest,
+                move_facts_stamp=self.move_facts_stamp,
             )
         return persisted_response(
             subject_id=subject_id,
@@ -1434,6 +1453,7 @@ class _RenderPass:
             reshape_warnings=self.reshape_warnings,
             now=now,
             enrichment_digest=self.enrichment_digest,
+            move_facts_stamp=self.move_facts_stamp,
         )
 
 
@@ -1502,6 +1522,11 @@ def _render_pass(
         resolved_stat_var_refs=_resolved_stat_var_refs(result),
         output_profile=result.output_profile,
         deadline=deps.deadline,
+        partial_years=served_partial_years(
+            prewrite.manifest.coverage, judged=prewrite.judged is not None
+        ),
+        stated_five_tuples=stated_five_tuples(result.trace.resolved_stat_vars),
+        version_roles=coverage_roles(prewrite.manifest.coverage),
     )
     artifact, reshape_warnings, derived = rendered.artifact, rendered.warnings, rendered.derived
     if not (documentation_complete and rendered.labels_complete):
@@ -1543,6 +1568,7 @@ def _render_pass(
             manifest=manifest,
             reshape_warnings=reshape_models,
             enrichment_digest=deps.code_index.enrichment_digest,
+            move_facts_stamp=facts_stamp(deps.code_index),
             links=(_artifact_record(artifact),),
             collapsed=None,
             collapsed_figures=None,
@@ -1632,6 +1658,7 @@ def _render_pass(
         manifest=manifest,
         reshape_warnings=reshape_models,
         enrichment_digest=deps.code_index.enrichment_digest,
+        move_facts_stamp=facts_stamp(deps.code_index),
         links=(),
         collapsed=definition_version_record(
             manifest=manifest,

@@ -74,13 +74,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from functools import cache, cached_property
-from typing import IO, cast
+from functools import cache, cached_property, partial
+from typing import IO, NamedTuple, cast
 from urllib.parse import urlencode
 
 import pyarrow as pa
 import pyarrow.compute as pc
-from dfo_frame_grammar import TIME_PERIOD_COLUMN, frame_sha256, widen_frame_table
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, derive_columns, frame_sha256
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 from pydantic import ValidationError
 
@@ -110,21 +110,23 @@ from datasets_api.capabilities import ENABLED_ENRICHMENTS
 from datasets_api.codes_materialise import CapabilityUnavailable
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.decode import build_decode_plan
-from datasets_api.default_enrichment import resolve_enrichment
+from datasets_api.default_enrichment import resolve_enrichment, with_default_enrichment
 from datasets_api.failures import FoldPermitWaitExpired
 from datasets_api.groupby import (
+    SUMMED_READ_BY,
     SpliceCheck,
     adds_stat_vars,
     collapse_axes,
     contributing_dcids,
-    declared_axes_present,
     kept_axes,
+    lacks_summable_axis,
     levels_in_frame,
     refuse_decode_gaps,
+    refuse_groupby_stat_vars,
+    refuse_no_summable_axis,
     refuse_provenance_disagreement,
     refuse_stat_var_collision,
     refuse_unknown_by_axes,
-    rekeys_stat_vars,
     roll_up_levels,
     splices_components,
     sums_components,
@@ -138,8 +140,10 @@ from datasets_api.manifest_models import (
     CitationSource,
     Manifest,
     PartyTotalsLeftOutModel,
+    linked_move_facts,
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import MOVE_FACTS_SKIPPED_MARKER, MoveFactsTap, facts_stamp
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.party_totals import (
     CutFrame,
@@ -220,14 +224,8 @@ from materialise.formats import (
     write_parquet,
 )
 from materialise.frame_build import ParquetFrameChunks, build_frame, unit_cell_for_rebuild
-from materialise.groupby_columnar import (
-    ColumnarFoldOutcome,
-    GroupedTable,
-    decode_table,
-    fold_groupby_sum_table,
-    groupby_sum_table,
-    rows_table,
-)
+from materialise.groupby_codes import CodesCollapse, FoldDeadlinePassed, collapse_codes
+from materialise.groupby_columnar import GroupedTable, rows_table
 from materialise.profile import OutputProfile, PivotFeasibility
 from materialise.projection import (
     LongProjection,
@@ -242,7 +240,6 @@ from materialise.projection import (
 )
 from materialise.reshape import (
     SUPPORTED_ENRICHMENTS,
-    ColumnClassification,
     ColumnUnknownError,
     DecodePlan,
     EnrichmentPlan,
@@ -252,7 +249,6 @@ from materialise.reshape import (
     ParsedColumns,
     PivotPlan,
     ReshapePlan,
-    RollupNotSummableError,
     apply_reshapes,
     classify_columns,
     enrichment_unavailable_warning,
@@ -263,6 +259,7 @@ from materialise.reshape import (
     select_columns,
 )
 from materialise.reshape import Table as ReshapeTable
+from statvar_members import FiveTuple
 
 logger = logging.getLogger(__name__)
 
@@ -540,38 +537,6 @@ def _frame_rows(columns: tuple[str, ...], table: pa.Table) -> Table:
     return cast(Table, _FrameSlice(columns=columns, table=table))
 
 
-def _stream_first_axis_collapse(
-    frame_chunks: Iterable[Table],
-    *,
-    axis: str,
-    classification: ColumnClassification,
-    summable_axes: frozenset[str],
-    missing_declared_as_zero: bool,
-    expected_population: ExpectedPopulation,
-    decode_plan: DecodePlan | None,
-    selection: Mapping[str, frozenset[str]] | None = None,
-) -> tuple[ColumnarFoldOutcome, frozenset[str], tuple[MaterialisationWarning, ...]]:
-    """Decodes each frame slice (`_FrameSlice`, as `_reslice_chunks` cuts it) and folds them
-    into `axis` as Arrow (`_fold_frame_slices`), over the rows of `selection` when it is set.
-    Collects distinct StatVars of every row for the caller's collision check. `_reshape` checks collisions before raising fold violations, matching
-    whole-table error order.
-
-    The fold holds the whole decoded frame at once, and the outcome's table is Arrow when the
-    sums need no row fold, so memory grows with the frame. On spec_09ff's 488,979 rows, whose
-    first axis keeps one group a row, it peaks at about 1 KiB a row (430 MiB of Arrow above its
-    input and 75 MiB of Python)."""
-    return _fold_frame_slices(
-        [cast(_FrameSlice, chunk) for chunk in frame_chunks],
-        axis=axis,
-        classification=classification,
-        summable_axes=summable_axes,
-        missing_declared_as_zero=missing_declared_as_zero,
-        expected_population=expected_population,
-        decode_plan=decode_plan,
-        selection=selection,
-    )
-
-
 @cache
 def _fold_permits() -> threading.BoundedSemaphore:
     """The process's groupby fold permits, `DatasetsBuildSettings.groupby_fold_max_concurrency`
@@ -619,9 +584,11 @@ def refuse_past_fold_ceiling(rows: int, *, cap: int) -> None:
 
 
 _ARROW_FOLD_BYTES_PER_ROW = 1_083
-"""Bytes the Arrow fold holds per frame row above the frame it reads: 505 MiB over spec_09ff's
-488,979 rows (`_stream_first_axis_collapse`). A fold at `groupby_fold_max_rows` takes that
-many rows of it."""
+"""Bytes a groupby fold is charged per frame row, measured as 505 MiB over spec_09ff's 488,979
+rows. `materialise.groupby_codes.collapse_codes` codes each slice as it arrives and keeps no
+slice, so it holds 28 bytes a row of codes and values and peaks at about 140 bytes a row above
+its input at 2,000,000 CRS rows (`scripts/bench_groupby_codes.py`). A fold at
+`groupby_fold_max_rows` takes that many rows of it."""
 
 _FRAME1_DECODE_BYTES_PER_BYTE = 10
 """Peak bytes `read_frame1` holds per byte of the document it decodes, the document included:
@@ -673,13 +640,23 @@ def _within_fold_ceiling(chunks: Iterable[Table], *, cap: int) -> Iterator[Table
     """`chunks` in order, raising `OverCeilingError` (`rows`) at the chunk that carries the
     frame past `cap`. A frame whose row count is known refuses before the fold waits for a
     permit (`_reshape_stream`), so this check stands behind it for a frame read with no count.
-    The `stat_var` collapse reads every Arrow slice of a frame before it decodes or folds one
-    (`_stream_first_axis_collapse`), so on such a frame the refusal comes before any fold
-    allocation."""
+    The collapse codes each slice as it arrives and checks nothing until the last has
+    (`groupby_codes.collapse_codes`), so on such a frame the refusal comes at the slice that
+    crosses `cap`, before every refusal of the collapse, and the fold holds the codes of the
+    slices before it alone."""
     rows = 0
     for chunk in chunks:
         rows += cast(_FrameSlice, chunk).table.num_rows
         refuse_past_fold_ceiling(rows, cap=cap)
+        yield chunk
+
+
+def _before_deadline(chunks: Iterable[Table], *, deadline: float) -> Iterator[Table]:
+    """`chunks` in order, raising `groupby_codes.FoldDeadlinePassed` before the first chunk
+    read once `deadline` has passed, so a fold over them stops within one chunk of it."""
+    for chunk in chunks:
+        if _monotonic() >= deadline:
+            raise FoldDeadlinePassed("the move facts' deadline passed while their fold read")
         yield chunk
 
 
@@ -695,51 +672,6 @@ def _known_frame_rows(
     return stated
 
 
-def _fold_frame_slices(
-    slices: Sequence[_FrameSlice],
-    *,
-    axis: str,
-    classification: ColumnClassification,
-    summable_axes: frozenset[str],
-    missing_declared_as_zero: bool,
-    expected_population: ExpectedPopulation,
-    decode_plan: DecodePlan | None,
-    selection: Mapping[str, frozenset[str]] | None = None,
-) -> tuple[ColumnarFoldOutcome, frozenset[str], tuple[MaterialisationWarning, ...]]:
-    """`_stream_first_axis_collapse` over Arrow frame slices: each slice decoded as
-    `apply_reshapes` decodes it, with its warnings, then one fold over their rows in order. Unit
-    columns take the recipe layout, which keeps every cell, so slices of either layout join.
-
-    With `selection`, a `groupby.codes` selection by axis, each decoded slice keeps only the
-    rows whose `stat_var_<axis>` cell is one of that axis's codes, so the fold and its checks
-    read the selected groups alone. The decode, its warnings and the distinct StatVars read
-    every row, as without a selection."""
-    distinct_dcids: set[str] = set()
-    warnings: list[MaterialisationWarning] = []
-    decoded_slices: list[pa.Table] = []
-    for frame_slice in slices:
-        decoded = widen_frame_table(frame_slice.table, recipe=True)
-        if decode_plan is not None:
-            decoded, decode_warnings = decode_table(
-                decoded, requests=decode_plan.requests, lookup=decode_plan.lookup
-            )
-            warnings.extend(decode_warnings)
-        stat_vars = decoded.column(decoded.column_names.index(_STAT_VAR_COLUMN))
-        distinct_dcids.update(cast("list[str]", pc.unique(stat_vars).drop_null().to_pylist()))
-        if selection is not None:
-            decoded = decoded.filter(_selected_mask(decoded, selection))
-        decoded_slices.append(decoded)
-    outcome = fold_groupby_sum_table(
-        pa.concat_tables(decoded_slices),
-        axis=axis,
-        classification=classification,
-        summable_axes=summable_axes,
-        missing_declared_as_zero=missing_declared_as_zero,
-        expected_population=expected_population,
-    )
-    return outcome, frozenset(distinct_dcids), tuple(warnings)
-
-
 @dataclass(frozen=True)
 class _GroupbyOutcome:
     """Carries the groupby table, pending decode plan, warnings, and optional collapse
@@ -749,6 +681,19 @@ class _GroupbyOutcome:
     decode_plan: DecodePlan | None
     warnings: tuple[MaterialisationWarning, ...]
     collapse: GroupbyCollapseRendering | None
+    checked: CodesCollapse | None = None
+    """The fold of a check-only collapse (`_reshape_groupby`'s `check_only`), which builds no
+    output."""
+
+
+class _Collapsed(NamedTuple):
+    """`_reshape_groupby_collapse`'s result: the collapsed table, any decode plan it left, its
+    grammar frame, and the fold of a check-only collapse, which builds none of the others."""
+
+    table: Table
+    decode_plan: DecodePlan | None
+    collapse: GroupbyCollapseRendering | None
+    checked: CodesCollapse | None = None
 
 
 def _reshape_groupby_collapse(
@@ -770,7 +715,8 @@ def _reshape_groupby_collapse(
     levels: Mapping[str, int] | None = None,
     components: bool = False,
     selection: Mapping[str, frozenset[str]] | None = None,
-) -> tuple[Table, DecodePlan | None, GroupbyCollapseRendering | None]:
+    check_only: bool = False,
+) -> _Collapsed:
     """Collapses `stat_var` then each requested axis. With `selection`, a `groupby.codes`
     selection on axes the frame decodes, a sum checks the groups it sums. The checks before
     the folds read every row: provenance disagreement, decode gaps (which refuse a level
@@ -779,13 +725,19 @@ def _reshape_groupby_collapse(
     (`groupby.SpliceCheck.refuse_structure`), so they refuse as the same render without a
     selection does. A splice's own missing-member check
     (`groupby.SpliceCheck.refuse_missing`) runs after the `stat_var` fold's preconditions, on
-    the whole-table and streamed paths alike. Then only the rows whose `stat_var_<axis>` cell is a selected
-    code reach the folds (`_selected_mask`, `_selected_table_rows`), so a fold precondition
+    the whole-table and streamed paths alike. Then only the rows whose `stat_var_<axis>` cell is
+    a selected code reach the folds (`_selected_table_rows`), so a fold precondition
     (facet homogeneity, missing members, a finite total, the expected population, a unique
     grain) reads the selected groups alone, and a fault in a group the selection leaves out
     refuses nothing. Each kept axis is a key of every sum, so a selected group's rows and total
     are those of the same group without a selection. The contributors are the selected StatVars
     with rows, so the collapse counts and adds only what its rows hold.
+
+    Frame slices (`frame_chunks`) fold through `materialise.groupby_codes.collapse_codes`, which
+    runs these checks in this order over integer codes and gives the outputs, totals and
+    refusals of the folds over the frame held as rows. With `check_only` the collapse stops once
+    that fold passes and returns it (`_Collapsed.checked`), building no output; it needs frame
+    slices.
 
     With `grammar_frame`, it restores `stat_var` on every row and builds a frame whose roles are
     `entity_columns` plus the `stat_var_{code_system}` column of each `kept` axis. That frame leaves out the column of each
@@ -823,7 +775,67 @@ def _reshape_groupby_collapse(
         if components and composite is not None and components_splice(composite)
         else None
     )
-    if frame_chunks is None:
+    summable_columns = frozenset(
+        f"{_STAT_VAR_COLUMN}_{code_system}"
+        for code_system in summable_axes(code_index.declarations)
+    ) | {_STAT_VAR_COLUMN}
+    collapse_columns = (
+        _STAT_VAR_COLUMN,
+        *(f"{_STAT_VAR_COLUMN}_{code_system}" for code_system in axes_to_collapse),
+    )
+    collapsed: GroupedTable
+    if check_only and frame_chunks is None:
+        raise MaterialisationUsageError("a check-only collapse folds frame slices")
+    if frame_chunks is not None:
+        # `current` is one representative chunk, so the fold reads every slice. Decode-gap
+        # checks use only `decode_lookup` and run before it.
+        refuse_decode_gaps(
+            lookup=decode_lookup,
+            refs=decode_lookup.keys(),
+            code_systems=decoded_code_systems,
+        )
+        population_columns, population_members = _groupby_population(
+            decoded_code_systems=decoded_code_systems,
+            resolved_stat_var_refs=decode_lookup.keys(),
+            lookup=decode_lookup,
+        )
+        # One fold permit covers the collapse from its first read of a slice to its output.
+        with _fold_permit(deadline):
+            # The fold codes each slice as it arrives and keeps none, and coding refuses
+            # nothing, so a frame past the fold ceiling refuses at the slice that crosses it
+            # (`_within_fold_ceiling`), before any check.
+            folded = collapse_codes(
+                cast("Iterable[_FrameSlice]", frame_chunks),
+                axes=collapse_columns,
+                summable_axes=summable_columns,
+                missing_declared_as_zero=missing_declared_as_zero,
+                expected_population=ExpectedPopulation(
+                    columns=population_columns, members=population_members
+                ),
+                decode_plan=decode_plan,
+                selection=selection,
+                splice=splice,
+                refuse_stat_vars=partial(
+                    refuse_groupby_stat_vars,
+                    sums=True,
+                    by=(),
+                    decoded_code_systems=decoded_code_systems,
+                    index=code_index,
+                    composite=composite,
+                ),
+                # A check-only fold is the move facts', which end by their own deadline.
+                deadline=deadline if check_only else None,
+                clock=_monotonic,
+            )
+            if check_only:
+                return _Collapsed(table=current, decode_plan=None, collapse=None, checked=folded)
+            warnings.extend(folded.warnings)
+            decode_plan = None  # Applied by the fold.
+            collapsed = folded.table()
+            if not grammar_frame:
+                current = cast(Table, rows_table(collapsed))
+        contributors = set(folded.stat_vars)
+    else:
         if decode_plan is not None:
             current, decode_warnings = apply_reshapes(current, plan=ReshapePlan(decode=decode_plan))
             current = cast(Table, current)
@@ -833,6 +845,11 @@ def _reshape_groupby_collapse(
             lookup=decode_lookup,
             refs=decode_lookup.keys(),
             code_systems=decoded_code_systems,
+        )
+        population_columns, population_members = _groupby_population(
+            decoded_code_systems=decoded_code_systems,
+            resolved_stat_var_refs=decode_lookup.keys(),
+            lookup=decode_lookup,
         )
         refuse_stat_var_collision(
             current,
@@ -847,98 +864,21 @@ def _reshape_groupby_collapse(
         contributors = contributing_dcids(current)
         if selection is not None:
             current = _selected_table_rows(current, selection)
-    else:
-        # `current` is one representative chunk, so the fold gathers contributors across the stream.
-        # Decode-gap checks use only `decode_lookup` and run before the fold.
-        refuse_decode_gaps(
-            lookup=decode_lookup,
-            refs=decode_lookup.keys(),
-            code_systems=decoded_code_systems,
-        )
-    summable_columns = frozenset(
-        f"{_STAT_VAR_COLUMN}_{code_system}"
-        for code_system in summable_axes(code_index.declarations)
-    ) | {_STAT_VAR_COLUMN}
-    collapse_columns = (
-        _STAT_VAR_COLUMN,
-        *(f"{_STAT_VAR_COLUMN}_{code_system}" for code_system in axes_to_collapse),
-    )
-    population_columns, population_members = _groupby_population(
-        decoded_code_systems=decoded_code_systems,
-        resolved_stat_var_refs=decode_lookup.keys(),
-        lookup=decode_lookup,
-    )
-    remaining_columns = population_columns
-    # One fold permit covers the collapse from its first fold to its last sum.
-    with _fold_permit(deadline):
-        # Arrow from a fold over frame slices until the last axis sums. A grammar frame is built
-        # from that output (`collapse_frame`), any other output read as tuple rows.
-        collapsed: GroupedTable = cast(ReshapeTable, current)
-        for axis_index, axis in enumerate(collapse_columns):
-            positions = tuple(population_columns.index(c) for c in remaining_columns)
-            projected_members = frozenset(
-                tuple(member[p] for p in positions) for member in population_members
-            )
-            axis_population = ExpectedPopulation(
-                columns=remaining_columns, members=projected_members
-            )
-            # A spliced cell holds one component's members, so every fold reads the others'
-            # absence there as no row, and `splice` checks the holding component's members.
-            missing_reads_zero = missing_declared_as_zero or splice is not None
-            if axis_index == 0 and frame_chunks is not None:
-                # Fold the first axis with one output-group accumulator and the previous grain key.
-                # Later axes operate on the reduced, one-row-per-group table.
-                decoded_column_names_before_collapse = (
-                    tuple(
-                        f"{entity_column}_{code_system}"
-                        for entity_column, code_system in decode_plan.requests
-                    )
-                    if decode_plan is not None
-                    else ()
+        # A spliced cell holds one component's members, so every fold reads the others'
+        # absence there as no row, and `splice` checks the holding component's members.
+        missing_reads_zero = missing_declared_as_zero or splice is not None
+        remaining_columns = population_columns
+        # One fold permit covers the collapse from its first fold to its last sum.
+        with _fold_permit(deadline):
+            collapsed = cast(ReshapeTable, current)
+            for axis_index, axis in enumerate(collapse_columns):
+                positions = tuple(population_columns.index(c) for c in remaining_columns)
+                axis_population = ExpectedPopulation(
+                    columns=remaining_columns,
+                    members=frozenset(
+                        tuple(member[p] for p in positions) for member in population_members
+                    ),
                 )
-                classification = classify_columns(
-                    (*table.columns, *decoded_column_names_before_collapse)
-                )
-                outcome, streaming_contributors, decode_warnings = _stream_first_axis_collapse(
-                    frame_chunks if splice is None else _noting_splice(frame_chunks, splice),
-                    axis=axis,
-                    classification=classification,
-                    summable_axes=summable_columns,
-                    missing_declared_as_zero=missing_reads_zero,
-                    expected_population=axis_population,
-                    decode_plan=decode_plan,
-                    selection=selection,
-                )
-                warnings.extend(decode_warnings)
-                decode_plan = None  # already applied per chunk above
-                # Check all streamed StatVars for collisions before raising the fold's violation, as in
-                # the whole-table path.
-                distinct_table = ReshapeTable(
-                    columns=(_STAT_VAR_COLUMN,),
-                    rows=tuple((dcid,) for dcid in sorted(streaming_contributors)),
-                )
-                refuse_stat_var_collision(
-                    distinct_table,
-                    index=code_index,
-                    decoded_code_systems=decoded_code_systems,
-                    composite=composite,
-                )
-                if splice is not None:
-                    splice.refuse_structure()
-                if outcome.violation is not None:
-                    raise outcome.violation
-                assert outcome.table is not None
-                collapsed = outcome.table
-                contributors = contributing_dcids(distinct_table)
-            elif isinstance(collapsed, pa.Table):
-                collapsed = groupby_sum_table(
-                    collapsed,
-                    axis=axis,
-                    summable_axes=summable_columns,
-                    missing_declared_as_zero=missing_reads_zero,
-                    expected_population=axis_population,
-                )
-            else:
                 collapsed, _ = apply_reshapes(
                     collapsed,
                     plan=ReshapePlan(
@@ -950,21 +890,20 @@ def _reshape_groupby_collapse(
                         )
                     ),
                 )
-            if axis_index == 0 and splice is not None:
-                # After the fold's own preconditions, on both paths.
-                splice.refuse_missing()
-            remaining_columns = tuple(c for c in remaining_columns if c != axis)
-        if selection is not None:
-            contributors = {
-                ref
-                for ref in contributors
-                if all(
-                    decode_lookup.get(ref, {}).get(axis) in codes
-                    for axis, codes in selection.items()
-                )
-            }
+                if axis_index == 0 and splice is not None:
+                    # After the fold's own preconditions, as the streamed fold checks it.
+                    splice.refuse_missing()
+                remaining_columns = tuple(c for c in remaining_columns if c != axis)
         if not grammar_frame:
-            current = cast(Table, rows_table(collapsed))
+            current = cast(Table, collapsed)
+    if selection is not None:
+        contributors = {
+            ref
+            for ref in contributors
+            if all(
+                decode_lookup.get(ref, {}).get(axis) in codes for axis, codes in selection.items()
+            )
+        }
 
     adds = adds_stat_vars(
         contributors,
@@ -975,7 +914,7 @@ def _reshape_groupby_collapse(
         composite=composite,
     )
     if not grammar_frame:
-        return current, decode_plan, None
+        return _Collapsed(table=current, decode_plan=decode_plan, collapse=None)
 
     # A sole contributor's full collapse is the raw frame unchanged, so it keeps that member's
     # dcid. A frame that keeps a code axis is new, so it names the family. Every level axis is
@@ -1013,7 +952,7 @@ def _reshape_groupby_collapse(
         contributing_member_count=len(contributors),
         adds=adds,
     )
-    return current, decode_plan, collapse_info
+    return _Collapsed(table=current, decode_plan=decode_plan, collapse=collapse_info)
 
 
 def _note_splice_rows(splice: SpliceCheck, table: Table) -> None:
@@ -1040,25 +979,6 @@ def _note_splice_rows(splice: SpliceCheck, table: Table) -> None:
 def _note_splice_arrow(splice: SpliceCheck, table: pa.Table) -> None:
     """Note every row of the frame slice `table` in `splice`."""
     splice.note(table.column(_STAT_VAR_COLUMN), table.select(list(splice.cell_columns)))
-
-
-def _noting_splice(frame_chunks: Iterable[Table], splice: SpliceCheck) -> Iterator[Table]:
-    """`frame_chunks`, frame slices (`_FrameSlice`), each noted in `splice` from its Arrow
-    table as it passes."""
-    for chunk in frame_chunks:
-        _note_splice_arrow(splice, cast(_FrameSlice, chunk).table)
-        yield chunk
-
-
-def _selected_mask(table: pa.Table, selection: Mapping[str, frozenset[str]]) -> pa.Array:
-    """Whether each row of the decoded `table` holds one of `selection`'s codes in the
-    `stat_var_<axis>` cell of each of its axes."""
-    mask = pa.array([True] * table.num_rows, pa.bool_())
-    for axis, codes in selection.items():
-        column = table.column(f"{_KEPT_AXIS_PREFIX}{axis}").combine_chunks()
-        kept = pc.is_in(column, value_set=pa.array(sorted(codes), column.type))
-        mask = pc.and_(mask, kept)
-    return mask
 
 
 def _selected_table_rows(table: Table, selection: Mapping[str, frozenset[str]]) -> Table:
@@ -1156,6 +1076,7 @@ def _reshape_groupby(
     subject_id: str | None,
     frame_chunks: Iterable[Table] | None,
     deadline: float | None = None,
+    check_only: bool = False,
 ) -> _GroupbyOutcome:
     """Applies `groupby` when options and `code_index` are set. Otherwise inputs pass through.
     Unknown `by` axes fail before frame classification. The collapse set is the frame's decoded,
@@ -1182,10 +1103,14 @@ def _reshape_groupby(
     The frame gets a version from its own content. A sole-contributor full collapse leaves the
     frame unchanged and so shares the base version.
 
+    With `check_only` a collapse of frame slices runs its checks and returns its fold
+    (`_GroupbyOutcome.checked`) with `table` unchanged, building no output.
+
     Raises `RollupNotSummableError` when a family has multiple contributors and no summable axis,
     or `ValueError` when a grammar frame lacks `subject_id`.
     """
     current: Table = table
+    checked: CodesCollapse | None = None
     warnings: list[MaterialisationWarning] = []
     collapse_info: GroupbyCollapseRendering | None = None
 
@@ -1207,29 +1132,43 @@ def _reshape_groupby(
             lookup=roll_up_levels(decode_plan.lookup, index=code_index, levels=levels),
         )
     selection = _decoded_selection(options.groupby, decoded_code_systems=decoded_code_systems)
+    frame_composite = _frame_composite(code_index, provenance_refs)
+    sums = sums_stat_vars(
+        by=options.groupby.by,
+        levels=levels,
+        decoded_code_systems=decoded_code_systems,
+        declarations=code_index.declarations,
+        composite=frame_composite,
+    )
+    if not sums:
+        # A family rollup needs a decoded summable axis. `current` is the raw table here, so
+        # `contributing_dcids` counts its StatVars. A sum checks its sources and StatVars as
+        # it collapses (`_reshape_groupby_collapse`).
+        refuse_groupby_stat_vars(
+            contributing_dcids(current),
+            sums=False,
+            by=options.groupby.by,
+            decoded_code_systems=decoded_code_systems,
+            index=code_index,
+            composite=frame_composite,
+        )
     axes_to_collapse = collapse_axes(
         by=options.groupby.by,
         decoded_code_systems=decoded_code_systems,
         declarations=code_index.declarations,
     )
-    frame_composite = _frame_composite(code_index, provenance_refs)
     # A stacked composite's components are added and a spliced one's spliced; either collapse
     # runs the loop below.
     components = sums_components(
         by=options.groupby.by, composite=frame_composite
     ) or splices_components(by=options.groupby.by, composite=frame_composite)
-    rekeyed = rekeys_stat_vars(
-        by=options.groupby.by,
-        decoded_code_systems=decoded_code_systems,
-        declarations=code_index.declarations,
-    )
-    if axes_to_collapse or levels or components or rekeyed:
+    if sums:
         kept = kept_axes(
             by=options.groupby.by,
             decoded_code_systems=decoded_code_systems,
             declarations=code_index.declarations,
         )
-        current, decode_plan, collapse_info = _reshape_groupby_collapse(
+        current, decode_plan, collapse_info, checked = _reshape_groupby_collapse(
             table,
             current,
             decode_plan=decode_plan,
@@ -1252,22 +1191,7 @@ def _reshape_groupby(
             levels=levels,
             components=components,
             selection=selection,
-        )
-    elif (
-        _STAT_VAR_COLUMN not in options.groupby.by
-        and not declared_axes_present(
-            decoded_code_systems=decoded_code_systems, declarations=code_index.declarations
-        )
-        and len(contributing_dcids(current)) > 1
-    ):
-        # A family rollup needs a decoded summable axis. `current` is the raw table here, so
-        # `contributing_dcids` counts its StatVars.
-        raise RollupNotSummableError(
-            f"groupby.by omits {_STAT_VAR_COLUMN!r} but this frame decodes no "
-            "declared-summable axis to collapse its contributing StatVars over; "
-            "this family's members carry no summable axis, so they cannot be summed",
-            axis=_STAT_VAR_COLUMN,
-            precondition="no_summable_axis",
+            check_only=check_only,
         )
 
     return _GroupbyOutcome(
@@ -1275,6 +1199,7 @@ def _reshape_groupby(
         decode_plan=decode_plan,
         warnings=tuple(warnings),
         collapse=collapse_info,
+        checked=checked,
     )
 
 
@@ -1603,6 +1528,7 @@ def stored_artifact_entry(
     subject_id: str,
     content_version: str,
     enrichment_digest: str | None,
+    move_facts_stamp: str | None = None,
 ) -> ArtifactEntryModel:
     """The manifest entry of one linked artifact location, carrying its stable download link.
     Building it signs nothing.
@@ -1611,7 +1537,11 @@ def stored_artifact_entry(
     carries it as `enrichment_stamp` when the location is linked under the key it salts
     (`version_store.enriched_rendering_key`), which only a file holding party-kind cells read
     under it is (`versions.link_digest`). A file linked under any other key states no
-    stamp: the key does not say which index an older file was rendered under."""
+    stamp: the key does not say which index an older file was rendered under.
+
+    `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`). The
+    entry carries the move facts the link stores when they were read under it from these bytes
+    (`manifest_models.linked_move_facts`), else none, as with no stamp."""
     stamped = (
         enrichment_digest is not None
         and carries_party_kind(location.rendering)
@@ -1632,6 +1562,15 @@ def stored_artifact_entry(
             artifact_digest=location.artifact_digest,
         ),
         enrichment_stamp=enrichment_digest if stamped else None,
+        move_facts=(
+            facts := linked_move_facts(
+                location.move_facts,
+                subject_id=subject_id,
+                artifact_digest=location.artifact_digest,
+                stamp=move_facts_stamp,
+            )
+        ),
+        move_facts_stamp=move_facts_stamp if facts is not None else None,
     )
 
 
@@ -1713,12 +1652,16 @@ def _write_data(
     rendering: Rendering,
     sink: Sink,
     totals: Callable[[], Iterable[Table]] | None,
+    observe: Callable[[pa.Table], None] | None = None,
 ) -> WrittenArtifact:
     """Writes one data file in `options.format`. An XLSX file writes `totals`, called once its
     data sheet is written, on its second sheet (`formats.write_excel`). The other writers take
-    no totals."""
+    no totals. A Parquet file calls `observe` with each row group's Arrow table
+    (`formats.write_parquet`); the other writers take none."""
     if options.format == "xlsx":
         return write_excel(chunks, rendering=rendering, sink=sink, totals=totals)
+    if options.format == "parquet":
+        return write_parquet(chunks, rendering=rendering, sink=sink, observe=observe)
     return _FORMAT_WRITERS[options.format](chunks, rendering=rendering, sink=sink)
 
 
@@ -2705,13 +2648,9 @@ def _stream_bare_pivot(
     rollup_unsummable = (
         options.groupby is not None
         and code_index is not None
-        and _STAT_VAR_COLUMN not in options.groupby.by
-        and not declared_axes_present(
-            decoded_code_systems=tuple(
-                code_system for _entity_column, code_system in decode_plan.requests
-            )
-            if decode_plan is not None
-            else (),
+        and lacks_summable_axis(
+            by=options.groupby.by,
+            decoded_code_systems=_decoded_code_systems(decode_plan),
             declarations=code_index.declarations,
         )
     )
@@ -2731,13 +2670,13 @@ def _stream_bare_pivot(
         exc.pointer = "/options/pivot"
         raise
 
-    if rollup_unsummable and len(distinct_dcids) > 1:
-        raise RollupNotSummableError(
-            f"groupby.by omits {_STAT_VAR_COLUMN!r} but this frame decodes no "
-            "declared-summable axis to collapse its contributing StatVars over; "
-            "this family's members carry no summable axis, so they cannot be summed",
-            axis=_STAT_VAR_COLUMN,
-            precondition="no_summable_axis",
+    if rollup_unsummable:
+        assert options.groupby is not None and code_index is not None
+        refuse_no_summable_axis(
+            by=options.groupby.by,
+            decoded_code_systems=_decoded_code_systems(decode_plan),
+            declarations=code_index.declarations,
+            contributors=len(distinct_dcids),
         )
 
     if outcome.violation is not None:
@@ -2958,6 +2897,231 @@ def groupby_collapse_sha256(
     return outcome.collapse.frame_sha256 if outcome.collapse is not None else None
 
 
+_SUMMED_READ = MintOptions(groupby=GroupbyOptions(by=list(SUMMED_READ_BY), op="sum"))
+"""The options of the summed read an analysis root of two or more StatVars makes of a frame
+that states no `groupby` (`analysis_roots.implied_groupby`) when its steps name no axis."""
+
+
+def requests_default_enrichment_alone(
+    columns: Sequence[str] | None, *, roles: Sequence[str], entity_columns: Sequence[str]
+) -> bool:
+    """Whether a frame-layout file of the roles `entity_columns` requested with `columns` holds
+    the frame and part of the default enrichment of `roles` alone: `columns` parse, as the
+    render parses them (`parse_column_tokens`), to no selection and to enrichment requests the
+    default enrichment's tokens parse to, so a token qualifying a role
+    (`financingRecipient_party_kind`) counts as the bare one it is part of."""
+    if not columns:
+        return True
+
+    def parsed(tokens: Sequence[str]) -> ParsedColumns:
+        return parse_column_tokens(
+            tokens,
+            table_columns=derive_columns(tuple(entity_columns)),
+            entity_columns=entity_columns,
+            supported_fields=SUPPORTED_ENRICHMENTS,
+        )
+
+    try:
+        requested = parsed(columns)
+        default = parsed(with_default_enrichment(None, roles=roles) or ())
+    except ColumnUnknownError:
+        return False
+    return not requested.select and set(requested.enrichments) <= set(default.enrichments)
+
+
+_MOVE_FACTS_BUDGET_S = 2.0
+"""The longest a render's move facts may take once its file is written
+(`move_facts_deadline`). The summed read's wait for a fold permit and the type read stop at
+it, the summed read's fold checks it before each slice it codes and each stage it folds, and
+the facts check it again once the fold ends and before the engine's checks
+(`move_facts.MoveFactsTap`). A check that finds it passed skips the facts. A step that starts
+before it can end past it, so the facts end at most one step late: a stage of the fold, the
+longest 0.84 s at 2,000,000 CRS rows of 40 StatVars (its slices take 17 to 77 ms at most),
+or the engine's checks over at most 100,000 cells, about 0.2 s."""
+
+_MOVE_FACTS_MARGIN_S = 11.0
+"""The time a render's move facts leave before the render's deadline, for their one late step
+(`_MOVE_FACTS_BUDGET_S`) and the mint's own work after the render. The heaviest is a derived
+version's: its series statistics, output profile and canonical frame (`serve._render_pass`)
+take 4.5 s over a derived frame of 2,000,000 rows, which with a 0.84 s stage makes 5.3 s.
+Both scale with the host's speed, so the margin is twice that, rounded up. With less left
+the facts, which no read needs, are skipped, and the file states none."""
+
+
+def _monotonic() -> float:
+    return time.monotonic()
+
+
+def move_facts_deadline(deadline: float | None, *, subject_id: str) -> float | None:
+    """When the move facts of a render of `subject_id` must end, read once its file is
+    written: the earlier of `deadline` less `_MOVE_FACTS_MARGIN_S` and `_MOVE_FACTS_BUDGET_S`
+    from now. `None`, which skips the facts and logs `MOVE_FACTS_SKIPPED_MARKER`, when less
+    than the margin is left."""
+    now = _monotonic()
+    if deadline is not None and deadline - now < _MOVE_FACTS_MARGIN_S:
+        logger.info(
+            "%s subject_id=%s left_s=%.2f",
+            MOVE_FACTS_SKIPPED_MARKER,
+            subject_id,
+            deadline - now,
+        )
+        return None
+    budget = now + _MOVE_FACTS_BUDGET_S
+    return budget if deadline is None else min(deadline - _MOVE_FACTS_MARGIN_S, budget)
+
+
+def with_root_enrichment(
+    cells: pa.Table,
+    *,
+    roles: Sequence[str],
+    entity_columns: Sequence[str],
+    reads: _RenderReads,
+    code_index: CodeIndex | None,
+    deadline: float,
+) -> pa.Table | None:
+    """`cells`, rows of a frame-layout file of a frame of the roles `entity_columns`, with each
+    column of the default enrichment of `roles`, the version's, they lack
+    (`default_enrichment.with_default_enrichment`), the columns a root that leaves its columns
+    to the default reads (`analysis_roots.record_options`). `cells` holding every one come back
+    as they are. Each missing cell is read as that root's render reads it, by
+    `_reshape_select_pivot_enrich` through `reads`, from the row's roles, `time_period` and
+    `provenance`.
+
+    A graph field is read against `deadline`, the facts' own (`move_facts_deadline`); party
+    fields come from the code index whatever the deadline. `None` when a graph field is
+    missing and the read fails before `deadline`, or an earlier read of `reads` did.
+
+    Raises:
+        TimeoutError: A graph field is missing and `deadline` passes before or during its read.
+    """
+    tokens = with_default_enrichment(None, roles=roles)
+    if tokens is None:
+        return cells
+    keys = tuple(
+        name
+        for name in (*entity_columns, TIME_PERIOD_COLUMN, PROVENANCE_COLUMN)
+        if name in cells.column_names
+    )
+    missing = [
+        (entity_column, field_name)
+        for entity_column, field_name in parse_column_tokens(
+            tokens,
+            table_columns=keys,
+            entity_columns=entity_columns,
+            supported_fields=SUPPORTED_ENRICHMENTS,
+        ).enrichments
+        if f"{entity_column}_{field_name}" not in cells.column_names
+    ]
+    if not missing:
+        return cells
+    if any(field_name not in PARTY_FIELDS for _, field_name in missing):
+        if deadline <= _monotonic():
+            raise TimeoutError("the move facts' deadline passed before their type read")
+        reads = replace(reads, deadline=deadline)
+    narrow = ReshapeTable(
+        columns=keys,
+        rows=tuple(zip(*(cells.column(name).to_pylist() for name in keys), strict=True)),
+    )
+    enriched = _reshape_select_pivot_enrich(
+        cast(Table, narrow),
+        decode_plan=None,
+        options=MintOptions(
+            format="parquet",
+            bundle=False,
+            layout=FRAME_LAYOUT,
+            columns=[f"{entity_column}_{field_name}" for entity_column, field_name in missing],
+        ),
+        entity_columns=entity_columns,
+        reads=reads,
+        pivot_max_output_cells=0,
+        warnings=[],
+        collapse=None,
+        code_index=code_index,
+    ).table
+    if reads.failed:
+        if deadline <= _monotonic():
+            raise TimeoutError("the move facts' deadline passed during their type read")
+        return None
+    for position, name in enumerate(enriched.columns):
+        if name not in keys:
+            cells = cells.append_column(
+                name, pa.array([row[position] for row in enriched.rows], pa.string())
+            )
+    return cells
+
+
+def check_summed_read(
+    frame_chunks: Iterable[Frame],
+    *,
+    code_index: CodeIndex,
+    entity_columns: Sequence[str],
+    resolved_stat_var_refs: Sequence[str],
+    provenance_refs: Sequence[str],
+    subject_id: str,
+    fold_max_rows: int,
+    frame_rows: int | None,
+    deadline: float | None,
+) -> CodesCollapse | None:
+    """Runs the checks of the summed read an analysis root makes of the frame `frame_chunks`
+    passes over (`_SUMMED_READ`), as `_reshape_stream` runs them for a render of that groupby,
+    and returns the fold of a sum that passes them. It builds no output. `None`
+    when the frame holds no row, or the groupby sums no `stat_var` and the frame's StatVars
+    with rows number one at most. The read ends by `deadline`: its wait for a fold permit
+    stops there, and its fold stops within one slice or one stage of it.
+
+    Raises:
+        RollupNotSummableError: As the summed read refuses, before or during its fold.
+        ValueError: A group the expected population does not describe, as the read raises.
+        OverCeilingError: The frame holds more than `fold_max_rows` rows.
+        FoldPermitWaitExpired: `deadline` passed while the fold waited for a permit.
+        FoldDeadlinePassed: `deadline` passed while the fold ran.
+    """
+    chunks = _reslice_chunks(frame_chunks)
+    first_chunk = next(chunks, None)
+    # An empty frame is one empty slice.
+    if first_chunk is None or not cast(_FrameSlice, first_chunk).table.num_rows:
+        return None
+    rest_of_frame_chunks: Iterable[Table] = itertools.chain((first_chunk,), chunks)
+    if deadline is not None:
+        rest_of_frame_chunks = _before_deadline(rest_of_frame_chunks, deadline=deadline)
+    groupby = cast(GroupbyOptions, _SUMMED_READ.groupby)
+    sums, decode_plan = _probe_groupby_collapse(
+        first_chunk,
+        options=_SUMMED_READ,
+        code_index=code_index,
+        resolved_stat_var_refs=resolved_stat_var_refs,
+        provenance_refs=provenance_refs,
+    )
+    if not sums:
+        # The passthrough path's checks (`_reshape_stream`).
+        refuse_unknown_by_axes(by=groupby.by, declarations=code_index.declarations)
+        stat_vars: set[str] = set()
+        for chunk in rest_of_frame_chunks:
+            column = cast(_FrameSlice, chunk).table.column(_STAT_VAR_COLUMN)
+            stat_vars.update(cast("list[str]", pc.unique(column).drop_null().to_pylist()))
+        refuse_no_summable_axis(
+            by=groupby.by,
+            decoded_code_systems=_decoded_code_systems(decode_plan),
+            declarations=code_index.declarations,
+            contributors=len(stat_vars),
+        )
+        return None
+    if frame_rows is not None:
+        refuse_past_fold_ceiling(frame_rows, cap=fold_max_rows)
+    return _reshape_groupby(
+        first_chunk,
+        decode_plan=decode_plan,
+        options=_SUMMED_READ,
+        code_index=code_index,
+        entity_columns=entity_columns,
+        provenance_refs=provenance_refs,
+        subject_id=subject_id,
+        frame_chunks=_within_fold_ceiling(rest_of_frame_chunks, cap=fold_max_rows),
+        deadline=deadline,
+        check_only=True,
+    ).checked
+
+
 def _reshape_stream(
     frame_chunks: Iterable[Frame],
     *,
@@ -3147,22 +3311,12 @@ def _reshape_stream(
             yield chunk
 
     def _finish() -> tuple[Table, tuple[MaterialisationWarning, ...]]:
-        if (
-            options.groupby is not None
-            and code_index is not None
-            and _STAT_VAR_COLUMN not in options.groupby.by
-            and not declared_axes_present(
+        if options.groupby is not None and code_index is not None:
+            refuse_no_summable_axis(
+                by=options.groupby.by,
                 decoded_code_systems=probe_decoded_code_systems,
                 declarations=code_index.declarations,
-            )
-            and len(distinct_dcids) > 1
-        ):
-            raise RollupNotSummableError(
-                f"groupby.by omits {_STAT_VAR_COLUMN!r} but this frame decodes no "
-                "declared-summable axis to collapse its contributing StatVars over; "
-                "this family's members carry no summable axis, so they cannot be summed",
-                axis=_STAT_VAR_COLUMN,
-                precondition="no_summable_axis",
+                contributors=len(distinct_dcids),
             )
         assert first_reshaped_chunk, (
             "render_and_store requires frame_chunks to yield at least one chunk"
@@ -3220,6 +3374,9 @@ def render_and_store(
     frame_mode: FrameMode = FrameMode.RAW,
     citation_refs: Sequence[str] | None = None,
     recorded_cut: PartyTotalsCut | None = None,
+    partial_years: Collection[int] | None = None,
+    stated_five_tuples: Mapping[str, FiveTuple] | None = None,
+    version_roles: Sequence[str] | None = None,
 ) -> RenderedDefinition:
     """Renders one definition to a stored artifact and returns its reshape warnings.
     `frame_chunks` returns a fresh pass over the materialised frame's `Frame` chunks in order. Long
@@ -3240,11 +3397,11 @@ def render_and_store(
     one count per column. Groupby folds across chunks. Pivot folds to bounded output. No-op groupby
     also streams, so wide results can exceed 1,000,000 rows. The raw-fetch guard allows 1.5 times
     the coverage estimate. A groupby that sums the frame refuses `over_ceiling` (`rows`) when the
-    frame holds more than `groupby_fold_max_rows` rows, since its fold holds the whole frame. The
-    refusal comes before the render waits for a fold permit whenever the frame's rows are known
-    first (`_known_frame_rows`): a cut's count, a Parquet frame's footer, or `frame_rows`, the
-    caller's count of the frame `frame_chunks` holds. The wait ends at `deadline` and then
-    raises `FoldPermitWaitExpired`.
+    frame holds more than `groupby_fold_max_rows` rows, since its fold holds codes for every
+    row. The refusal comes before the render waits for a fold permit whenever the frame's rows
+    are known first (`_known_frame_rows`): a cut's count, a Parquet frame's footer, or
+    `frame_rows`, the caller's count of the frame `frame_chunks` holds. The wait ends at
+    `deadline` and then raises `FoldPermitWaitExpired`.
 
     `code_index` controls decoding and gives the party rows (`CodeIndex.parties`) that every
     party cell, cut of totals and split of totals reads. A render without one reads no party
@@ -3290,6 +3447,24 @@ def render_and_store(
     (`materialise.bundle_sources.composite_notes`), so a render of a frame whose rows carry a
     declared composite raises `MaterialisationUsageError` without `code_index`, which would
     write its bundle with no word of the composite.
+
+    A bare frame-layout Parquet file rendered with `code_index`, a `groupby` sum's included,
+    carries the move facts of the frame an analysis root reads of it
+    (`datasets_api.move_facts.MoveFactsTap`, `ArtifactEntryModel.move_facts`), read from the
+    row groups its writer writes with the default enrichment the file lacks read for their
+    cells through the render's reads (`with_root_enrichment`). That enrichment is the one of
+    `version_roles`, the roles of the version's coverage (`default_enrichment.coverage_roles`),
+    which a root that leaves its columns to the default is read with
+    (`analysis_roots.record_options`), and of `entity_columns` when `None`. A file of a raw
+    frame with no `groupby` and several StatVars describes the summed read such a root makes
+    when it sums, once its checks pass over a fresh pass of `frame_chunks`
+    (`check_summed_read`), which builds none of the read's output. The facts are read by
+    `move_facts_deadline(deadline)`, and skipped when it gives none. `partial_years` are the
+    years the frame serves partly reported or projected (`move_facts.served_partial_years`),
+    where its complete periods stop, `None` when the version states none.
+    `stated_five_tuples` are the `statType` and `measurementDenominator` arcs the version's
+    trace states for its StatVars (`materialise.trace.stated_five_tuples`), which its
+    additivity reads beside the code index.
     """
     check_options_supported(options, code_index=code_index)
     _refuse_composite_without_index(provenance_refs, code_index=code_index)
@@ -3378,6 +3553,56 @@ def render_and_store(
             decoded=frame_mode is FrameMode.SUMMED and options.groupby is not None,
         )
         chunks_for_writer = streamed.chunks_for_writer
+        stated_rows = _known_frame_rows(frame_chunks, stated=frame_rows, cut=cut)
+
+        def summed_read(facts_deadline: float) -> CodesCollapse | None:
+            # The read an analysis root of several StatVars makes, over a fresh pass.
+            assert code_index is not None
+            return check_summed_read(
+                frame_chunks(),
+                code_index=code_index,
+                entity_columns=entity_columns,
+                resolved_stat_var_refs=resolved_stat_var_refs,
+                provenance_refs=provenance_refs,
+                subject_id=subject_id,
+                fold_max_rows=groupby_fold_max_rows,
+                frame_rows=stated_rows,
+                deadline=facts_deadline,
+            )
+
+        def root_enrichment(cells: pa.Table, facts_deadline: float) -> pa.Table | None:
+            return with_root_enrichment(
+                cells,
+                roles=version_roles if version_roles is not None else entity_columns,
+                entity_columns=entity_columns,
+                reads=name_reads,
+                code_index=code_index,
+                deadline=facts_deadline,
+            )
+
+        tap = (
+            MoveFactsTap(
+                code_index=code_index,
+                resolved_stat_var_refs=resolved_stat_var_refs,
+                partial_years=partial_years,
+                subject_id=subject_id,
+                identity=identity,
+                stated_five_tuples=stated_five_tuples or {},
+                entity_columns=entity_columns,
+                default_enrichment_alone=requests_default_enrichment_alone(
+                    options.columns,
+                    roles=version_roles if version_roles is not None else entity_columns,
+                    entity_columns=entity_columns,
+                ),
+                enrich=root_enrichment,
+                summed_read=(
+                    summed_read if options.groupby is None and frame_mode is FrameMode.RAW else None
+                ),
+                clock=_monotonic,
+            )
+            if code_index is not None and states_move_facts(options)
+            else None
+        )
         collapse = streamed.collapse
         if (
             collapse is not None
@@ -3518,6 +3743,7 @@ def render_and_store(
                         rendering=rendering,
                         sink=sink,
                         totals=totals.tables if totals is not None else None,
+                        observe=tap.add if tap is not None else None,
                     )
                     table, warnings = streamed.finish()
                     media_type = written.media_type
@@ -3541,6 +3767,18 @@ def render_and_store(
         subject_id=subject_id,
         content_version=effective_content_version,
     )
+    if tap is not None:
+        assert code_index is not None
+        with phase("move_facts"):
+            facts_deadline = move_facts_deadline(deadline, subject_id=subject_id)
+            artifact = artifact.model_copy(
+                update={
+                    "move_facts": (
+                        tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
+                    ),
+                    "move_facts_stamp": facts_stamp(code_index),
+                }
+            )
     stamp = enrichment_stamp(
         artifact.rendering,
         role_columns=derived.role_columns if derived is not None else entity_columns,
@@ -3553,6 +3791,12 @@ def render_and_store(
         labels_complete=labels_complete,
         derived=derived,
     )
+
+
+def states_move_facts(options: MintOptions) -> bool:
+    """Whether a file rendered under `options` states move facts: a bare frame-layout Parquet
+    file, the one an analysis root reads."""
+    return options.layout == FRAME_LAYOUT and options.format == "parquet" and not options.bundle
 
 
 def _derived_version(

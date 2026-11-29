@@ -474,6 +474,8 @@ def to_materialisation_request(
         family=admitted_family(identity, shape),
         stub_candidates=shape.stub_candidates,
         component=component.role if component is not None else None,
+        stat_type=shape.stat_type,
+        measurement_denominator=shape.measurement_denominator,
     )
 
 

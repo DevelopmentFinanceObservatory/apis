@@ -244,6 +244,8 @@ def _finish_member(
                 ref=request.stat_var,
                 roles=request.declared_roles,
                 observation_count=outcome.coverage.rows,
+                stat_type=request.stat_type,
+                measurement_denominator=request.measurement_denominator,
             ).as_trace_entry(),
         ),
         facets=tuple(selection.as_trace_entry() for selection in outcome.selections.values()),
@@ -360,6 +362,8 @@ def _finish_group(
             ref=request.stat_var,
             roles=request.declared_roles,
             observation_count=outcome.member_observation_counts[request.stat_var],
+            stat_type=request.stat_type,
+            measurement_denominator=request.measurement_denominator,
         ).as_trace_entry()
         for request in sorted(requests, key=lambda r: r.stat_var)
     )

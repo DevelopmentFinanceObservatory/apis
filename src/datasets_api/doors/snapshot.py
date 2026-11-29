@@ -63,6 +63,7 @@ from datasets_api.manifest import (
     stored_output_profile,
 )
 from datasets_api.manifest_models import Manifest
+from datasets_api.move_facts import facts_stamp
 from datasets_api.output_options import derive_output_options
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -351,6 +352,7 @@ def read_snapshot_manifest(
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None = None,
     enrichment_digest: str | None,
     revoked_under: Sequence[str] = (),
+    move_facts_stamp: str | None = None,
 ) -> Manifest:
     """Load a snapshot and list its servable artifacts under their stable download links.
 
@@ -375,6 +377,8 @@ def read_snapshot_manifest(
     (`render.stored_artifact_entry`). A file with no twin under it, such as a pinned file or
     an older layout, is listed with no stamp. The callers pass their code index's. `None`
     lists every link and states no stamp, for a read that serves no listing to a client.
+    `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`), under
+    which each file states the move facts its link stores (`render.stored_artifact_entry`).
     """
     read_at = now()
     stored = read_stored_version(
@@ -393,6 +397,7 @@ def read_snapshot_manifest(
         settings=settings,
         rendering_keys=rendering_keys,
         enrichment_digest=enrichment_digest,
+        move_facts_stamp=move_facts_stamp,
     )
 
 
@@ -405,6 +410,7 @@ def servable_snapshot_manifest(
     settings: DatasetsBuildSettings,
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None,
     enrichment_digest: str | None,
+    move_facts_stamp: str | None = None,
 ) -> Manifest:
     """The manifest `read_snapshot_manifest` gives of `stored`, a version it read at `now`, for
     a caller that has read the version itself (`read_servable_version`)."""
@@ -426,6 +432,7 @@ def servable_snapshot_manifest(
             subject_id=id,
             content_version=content_version,
             enrichment_digest=enrichment_digest,
+            move_facts_stamp=move_facts_stamp,
         )
         for location in servable
     ]
@@ -477,6 +484,7 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
                 settings=current.settings,
                 revoked_under=subject_ids,
                 enrichment_digest=current.code_index.enrichment_digest,
+                move_facts_stamp=facts_stamp(current.code_index),
             )
             return with_retention(
                 manifest,

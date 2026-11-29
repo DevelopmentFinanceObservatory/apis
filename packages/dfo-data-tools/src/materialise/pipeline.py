@@ -123,6 +123,12 @@ class MaterialisationRequest:
     # requests of one component materialise together, and a composite's components compose
     # into one frame (`materialise.composite.compose_components`).
     component: ComponentRole | None = None
+    # The StatVar's `statType` and `measurementDenominator` as the graph read of a pinned
+    # `dcid:` shape states them (`datasets_api.shape.resolve_shape`), carried into the trace's
+    # `resolved_stat_vars` entry. None on a request whose arcs the code index or the
+    # definition's identity states.
+    stat_type: str | None = None
+    measurement_denominator: str | None = None
 
     def __post_init__(self) -> None:
         for axis, binding in self.facet_bindings.items():

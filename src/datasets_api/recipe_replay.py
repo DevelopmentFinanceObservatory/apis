@@ -97,7 +97,7 @@ from datasets_api.replay_verdict import recorded_roots
 from datasets_api.root_options import canonical_options
 from datasets_api.store_errors import read_stored_frame
 from datasets_api.version_store import rendering_key_under
-from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT
+from datasets_api.versions import KNOWN_RENDER_FORMATS, NO_PARTY_ROLE
 from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.recipe import derived_nodes
@@ -272,8 +272,9 @@ def _recorded_file(
     by, or `None` when none is held.
 
     The frame's pair is the only record of the format its file was written in: it is
-    `analysis_roots.frame_ref_under` of the record's options and `enrichment_stamp` under
-    `RENDER_FORMAT`, or under no format for a root named before the pair carried one. A
+    `analysis_roots.frame_ref_under` of the record's options and `enrichment_stamp` under one
+    of `versions.KNOWN_RENDER_FORMATS`, or under no format for a root named before the pair
+    carried one, so a recipe recorded before a format change reads the file it read. A
     record whose `enrichment_stamp` is set read a file linked under that digest; one without
     read a file linked under no digest or `NO_PARTY_ROLE` (`versions.link_digest`).
 
@@ -282,7 +283,7 @@ def _recorded_file(
     rendering holding those bytes and its pair is not checked.
 
     Raises:
-        RootRenderingUnreadable: The frame's pair is that of neither format, on a record
+        RootRenderingUnreadable: The frame's pair is that of no known format, on a record
             without `artifact_digest`, or its options state a file the runner does not read
             (`root_options.canonical_options`), which its verdict refuses first.
     """
@@ -312,7 +313,7 @@ def _recorded_file(
         )
     stamp = record.get("enrichment_stamp")
     frame = FrameRef.model_validate(record["frame"])
-    for render_format in (RENDER_FORMAT, None):
+    for render_format in (*KNOWN_RENDER_FORMATS, None):
         named = frame_ref_under(
             spec_id=dataset.spec_id,
             content_version=dataset.content_version,

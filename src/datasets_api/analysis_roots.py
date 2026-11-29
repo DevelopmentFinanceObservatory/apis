@@ -69,31 +69,19 @@ by the stamp a render now writes, and renders when the root is located (`_Deferr
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Any, cast
+from typing import Any
 
-import pyarrow as pa
-import pyarrow.compute as pc
-import pyarrow.parquet as pq
 import rfc8785
 from dfo_frame_grammar import (
     Frame,
-    build_frame_from_arrow,
-    canonical_frame_schema,
-    map_units,
-    unit_cell_array,
 )
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
-    STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
-    UNIT_COLUMN,
-    UnitRequest,
-    unit_cell_from_json,
 )
 
 from artifact_store import Tier
@@ -140,9 +128,16 @@ from datasets_api.description_record import summed_refs
 from datasets_api.doors.definition import serve_spec, served_spec
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
+from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.groupby import adds_stat_vars, selected_contributors
-from datasets_api.manifest_models import ArtifactEntryModel, CoverageModel, Manifest
+from datasets_api.manifest_models import (
+    ArtifactEntryModel,
+    CoverageModel,
+    Manifest,
+    MoveFactsModel,
+)
 from datasets_api.mint_models import MintOptions
+from datasets_api.move_facts import facts_stamp
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
 from datasets_api.recipe_store import RecipeReader
@@ -164,25 +159,14 @@ from datasets_api.store_errors import (
 )
 from datasets_api.timings import phase
 from datasets_api.versions import RENDER_FORMAT, HeadVersion, enrichment_stamp, rendering_stamp
+from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.place_type import (
-    UNTYPED,
-    enrichment_role,
-)
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise.reshape import RollupNotSummableError
 from series_coverage.shared import CoverageSnapshot
 from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
-
-_RESERVED_COLUMNS = frozenset(
-    {"stat_var", "time_period", "value", "unit", "measurementMethod", "provenance", "status"}
-)
-_OPTIONAL_COLUMNS = frozenset({UNIT_COLUMN, "measurementMethod", "provenance"})
-# The recipe layout holds every member a converted cell can carry. The frame build narrows
-# a column whose cells carry no conversion member to the layout without them.
-_UNIT_TYPE = canonical_frame_schema((UNIT_COLUMN,), recipe=True).field(UNIT_COLUMN).type
 
 
 def requests_kinds(columns: Sequence[str]) -> bool:
@@ -517,59 +501,16 @@ def _data_artifact(manifest: Manifest) -> ArtifactEntryModel | None:
     return next((a for a in manifest.artifacts if not is_statistics_rendering(a.rendering)), None)
 
 
-def _with_untyped_enrichment(table: pa.Table) -> pa.Table:
-    """`table` with each empty or null enrichment cell written `untyped`."""
-    roles = [name for name in table.schema.names if name not in _RESERVED_COLUMNS]
-    for name in roles:
-        if enrichment_role(name, roles=roles) is None:
-            continue
-        index = table.schema.get_field_index(name)
-        column = table.column(index).combine_chunks()
-        if pa.types.is_null(column.type):
-            filled: pa.Array = pa.array([UNTYPED] * len(column), pa.string())
-        else:
-            empty = pc.or_kleene(
-                pc.is_null(column), pc.equal(column, pa.scalar("", type=column.type))
-            )
-            filled = pc.if_else(empty, UNTYPED, column)
-        table = table.set_column(index, name, filled)
-    return table
-
-
-def _unit_struct(text: object) -> object:
-    """A text `unit` cell as the frame's tagged unit struct value."""
-    if text is None:
-        return None
-    cell = cast(str, text)
-    unit = (
-        unit_cell_from_json(json.loads(cell)) if cell.startswith("{") else unit_cell_from_json(cell)
+def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts:
+    """What a root's move facts `facts` state about its measure and periods, unknown when it
+    has none."""
+    if facts is None:
+        return CarriedFacts()
+    return CarriedFacts(
+        additive_across_entities=facts.additive_across_entities,
+        dimensionless=facts.dimensionless,
+        complete_through=facts.periods.complete_through,
     )
-    if cell.startswith("{") and not isinstance(unit, UnitRequest):
-        raise ValueError(f"unit text {cell[:80]!r} is not a converted-unit object")
-    return unit_cell_array(unit, 1)[0].as_py()
-
-
-def frame_from_frame_layout(data: bytes) -> Frame:
-    """The frame a frame-layout Parquet file of this service's holds. See the module docstring."""
-    table = _with_untyped_enrichment(pq.read_table(pa.BufferReader(data)))
-    for index, schema_field in enumerate(table.schema):
-        column = table.column(index)
-        if (
-            schema_field.name in _OPTIONAL_COLUMNS
-            and len(column) > 0
-            and column.null_count == len(column)
-            and not (schema_field.name == UNIT_COLUMN and pa.types.is_struct(schema_field.type))
-        ):
-            table = table.set_column(index, schema_field.name, pa.nulls(len(column), pa.string()))
-    if UNIT_COLUMN in table.schema.names:
-        index = table.schema.get_field_index(UNIT_COLUMN)
-        if pa.types.is_string(table.schema.field(index).type):
-            decoded = map_units(table.column(index), _unit_struct, result_type=_UNIT_TYPE)
-            table = table.set_column(index, UNIT_COLUMN, decoded)
-    if STATUS_COLUMN in table.schema.names:
-        table = table.drop_columns(STATUS_COLUMN)
-    role_keys = [name for name in table.schema.names if name not in _RESERVED_COLUMNS]
-    return build_frame_from_arrow(table, role_keys=role_keys)
 
 
 def _root(
@@ -582,11 +523,13 @@ def _root(
     source: object,
     base_content_version: str | None = None,
     stamp: str | None = None,
+    move_facts: MoveFactsModel | None = None,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
     (`LiveRootSource._deferred`), read through `source`, rendered from the dataset version
-    `base_content_version`."""
+    `base_content_version`. It carries the move facts of `artifact`, else `move_facts`, the
+    version's (`carried_facts`)."""
     columns = tuple(options.get("columns") or ())
     if artifact is not None:
         stamp = artifact.enrichment_stamp
@@ -616,6 +559,9 @@ def _root(
         rows=rows,
         source=source,
         base_content_version=base_content_version,
+        carried=carried_facts(
+            artifact.move_facts if artifact is not None and artifact.move_facts else move_facts
+        ),
     )
 
 
@@ -1358,6 +1304,7 @@ class LiveRootSource:
             settings=deps.settings,
             rendering_keys=lambda _: keys,
             enrichment_digest=deps.code_index.enrichment_digest,
+            move_facts_stamp=facts_stamp(deps.code_index),
         )
         artifact = _data_artifact(manifest)
         if artifact is None:
@@ -1535,6 +1482,7 @@ class LiveRootSource:
             rows=manifest.coverage.rows,
             source=None if artifact is None else _FrameLayoutFile(artifact),
             stamp=stamp,
+            move_facts=manifest.move_facts,
         )
         if "groupby" not in options:
             return root
@@ -1625,6 +1573,8 @@ class LiveRootSource:
             rows=unstored.rows,
             source=source,
             base_content_version=_listed_base(options, content_version),
+            # The rendering's facts, as a stored root carries its rendering's.
+            move_facts=unstored.artifact.move_facts if unstored.artifact is not None else None,
         )
         if "groupby" not in options or unstored.content_version == content_version:
             return root
@@ -1682,7 +1632,9 @@ class LiveRootSource:
                 content_version=root.dataset.content_version,
                 reason="its rendering now makes another frame than the one it was read as",
             )
-        return replace(root, source=rendered.source)
+        # A render whose file states no facts leaves those the records stated.
+        carried = rendered.carried if rendered.carried != CarriedFacts() else root.carried
+        return replace(root, source=rendered.source, carried=carried)
 
     def _located(self, root: ResolvedRoot) -> LocatedRoot:
         if isinstance(root.source, _Deferred):

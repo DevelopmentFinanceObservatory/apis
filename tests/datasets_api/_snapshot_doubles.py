@@ -204,6 +204,7 @@ class RecordingVersionWriter:
                 rendering_key=key,
                 rendering=artifact.rendering,
                 media_type=artifact.media_type,
+                move_facts=artifact.move_facts,
             )
         )
 
@@ -291,6 +292,7 @@ def _location(
     rendering_key: str | None = None,
     rendering: Mapping[str, object] | None = None,
     media_type: str = "text/csv",
+    move_facts: Mapping[str, object] | None = None,
 ) -> StoredArtifactLocation:
     rendering = dict(rendering) if rendering is not None else {"format": "csv", "bundle": False}
     return StoredArtifactLocation(
@@ -311,6 +313,7 @@ def _location(
         tier=tier,
         bucket="fake-bucket",
         object_name=digest,
+        move_facts=move_facts,
     )
 
 

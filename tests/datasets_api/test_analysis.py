@@ -40,7 +40,7 @@ from datasets_api.analysis import (
     stored_answer,
 )
 from datasets_api.doors.analysis import classify_analysis_exception
-from datasets_api.manifest_models import ArtifactEntryModel
+from datasets_api.manifest_models import ArtifactEntryModel, MoveFactsModel
 from datasets_api.output_digest import output_digest
 from datasets_api.recipe_store import RecipeFormRefused, ReplayedFrame
 from dfo_analysis_engine import execution_identity
@@ -521,19 +521,25 @@ def test_a_pair_holding_another_frame_than_the_run_computes_is_not_reused(
 
 class _NamedRootSource(FakeRootSource):
     """`FakeRootSource` whose roots are named as `analysis_roots.LiveRootSource` names them
-    (`analysis_roots._root`), each frame-layout file stamped with `_STAMP`."""
+    (`analysis_roots._root`), each frame-layout file stamped with `_STAMP` and stating
+    `move_facts`."""
+
+    move_facts: MoveFactsModel | None = None
 
     def resolve(self, root, *, latest, trace_id, path_words=None):
         resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
+        artifact = SimpleNamespace(enrichment_stamp=_STAMP, move_facts=self.move_facts)
         named = analysis_roots._root(
             spec_id=resolved.dataset.spec_id,
             content_version=resolved.dataset.content_version,
             options=resolved.record["options"],
-            artifact=cast(ArtifactEntryModel, SimpleNamespace(enrichment_stamp=_STAMP)),
+            artifact=cast(ArtifactEntryModel, artifact),
             rows=resolved.rows,
             source=None,
         )
-        return dataclasses.replace(resolved, frame=named.frame, record=named.record)
+        return dataclasses.replace(
+            resolved, frame=named.frame, record=named.record, carried=named.carried
+        )
 
 
 _STAMP = "e" * 64
@@ -562,6 +568,45 @@ def test_a_saved_analysis_over_a_kind_column_root_answers_after_a_render_format_
     assert again.created
     assert again.evaluation.ref != first.evaluation.ref
     assert again.frame_content_version != first.frame_content_version
+
+
+class _StatingRootSource(_NamedRootSource):
+    """`_NamedRootSource` whose files state an additive measure complete through 2021."""
+
+    move_facts = MoveFactsModel.model_validate(
+        {
+            "rows": 4,
+            "periods": {"count": 2, "first": "2021", "last": "2022", "complete_through": "2021"},
+            "units": 1,
+            "stat_vars": 1,
+            "facets_uniform": True,
+            "additive_across_entities": True,
+            "dimensionless": False,
+            "ordinal": False,
+            "composed_unit": False,
+            "summed_read": None,
+            "sum_all": None,
+            "roles": [],
+        }
+    )
+
+
+def test_the_summary_states_move_facts_carried_from_the_root_file() -> None:
+    stores = Stores()
+    root = {"spec_id": AID, "content_version": AID_V1, "rendering": {"columns": ["party_kind"]}}
+    tree = step("aggregate", root, aggregation="sum", group_by=["time_period"])
+
+    result = _run(stores, tree, root_source=_StatingRootSource(**_frames_of(stores)))
+
+    facts = result.body()["summary"]["move_facts"]
+    assert facts["additive_across_entities"] is True
+    assert facts["dimensionless"] is False
+    assert facts["periods"] == {
+        "count": 2,
+        "first": "2021",
+        "last": "2022",
+        "complete_through": "2021",
+    }
 
 
 def _frames_of(stores: Stores) -> dict:

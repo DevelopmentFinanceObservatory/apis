@@ -712,6 +712,26 @@ Coalescing bounds memory to one row group. Streams of 462,720 and 2,517,909 rows
 only a small number of times."""
 
 
+def _row_groups(
+    chunks: Iterable[Table],
+    *,
+    headers: Sequence[str],
+    field_types: Sequence[str],
+    schema: pa.Schema,
+) -> Iterator[pa.Table]:
+    """The Arrow table of each `_PARQUET_ROW_GROUP_ROWS`-row group of `chunks`' rows, in
+    order, holding one group's rows at a time. All-empty chunks give no group."""
+    buffered_rows: list[Sequence[object]] = []
+    for chunk in chunks:
+        for row in iter_rows(chunk):
+            buffered_rows.append(row)
+            if len(buffered_rows) >= _PARQUET_ROW_GROUP_ROWS:
+                yield _rows_to_arrow_table(headers, field_types, buffered_rows, schema)
+                buffered_rows = []
+    if buffered_rows:
+        yield _rows_to_arrow_table(headers, field_types, buffered_rows, schema)
+
+
 def _write_parquet_stream(
     chunks: Iterable[Table],
     *,
@@ -720,33 +740,24 @@ def _write_parquet_stream(
     schema: pa.Schema,
     size_bound: int | None,
     sink: _HashingWriteWrapper,
+    observe: Callable[[pa.Table], None] | None = None,
 ) -> None:
-    """Coalesces validated rows into `_PARQUET_ROW_GROUP_ROWS` groups, bounding buffered
-    memory to one group. Uses headers and types from the first chunk. Checks `size_bound`
-    after each flush and after `writer.close()` to include footer bytes. All-empty chunks
-    produce zero row groups."""
+    """Coalesces validated rows into `_PARQUET_ROW_GROUP_ROWS` groups (`_row_groups`),
+    bounding buffered memory to one group. Uses headers and types from the first chunk.
+    Checks `size_bound` after each group and after `writer.close()` to include footer bytes.
+    All-empty chunks produce zero row groups. `observe` is called with each group's Arrow
+    table before it is written."""
     # Stubs require nominal `IO`. Runtime accepts this `RawIOBase` write/flush/tell/closed shape.
     writer = pq.ParquetWriter(cast("IO[bytes]", sink), schema)
-    buffered_rows: list[Sequence[object]] = []
-
-    def flush() -> None:
-        nonlocal buffered_rows
-        if not buffered_rows:
-            return
-        writer.write_table(_rows_to_arrow_table(headers, field_types, buffered_rows, schema))
-        buffered_rows = []
+    for group in _row_groups(chunks, headers=headers, field_types=field_types, schema=schema):
+        if observe is not None:
+            observe(group)
+        writer.write_table(group)
         if size_bound is not None and sink.size > size_bound:
             raise ParquetSizeBoundError(
                 f"parquet output exceeds its {size_bound}-byte size bound "
                 f"({sink.size} bytes written so far); request csv instead"
             )
-
-    for chunk in chunks:
-        for row in iter_rows(chunk):
-            buffered_rows.append(row)
-            if len(buffered_rows) >= _PARQUET_ROW_GROUP_ROWS:
-                flush()
-    flush()
     writer.close()
 
     if size_bound is not None and sink.size > size_bound:
@@ -762,11 +773,14 @@ def write_parquet(
     rendering: Rendering,
     sink: Sink,
     size_bound: int = PARQUET_MAX_BYTES,
+    observe: Callable[[pa.Table], None] | None = None,
 ) -> WrittenArtifact:
     """Streams Parquet rows into `sink` using first-chunk names and types, matching
     `table_schema_for`. `_write_parquet_stream` enforces row-group and size limits.
     `size_bound` defaults to `PARQUET_MAX_BYTES` and can be overridden. Output is deterministic
-    for the same input and PyArrow version because Parquet embeds no wall-clock timestamp."""
+    for the same input and PyArrow version because Parquet embeds no wall-clock timestamp.
+    `observe` is called with the Arrow table of each row group, as the file holds it, before
+    it is written."""
     first, stream = _prepare_stream(chunks)
     headers = _headers_for(first, rendering=rendering)
     field_types = _field_types(first, rendering=rendering)
@@ -779,6 +793,7 @@ def write_parquet(
         schema=schema,
         size_bound=size_bound,
         sink=hashing,
+        observe=observe,
     )
     return WrittenArtifact(
         media_type="application/vnd.apache.parquet",

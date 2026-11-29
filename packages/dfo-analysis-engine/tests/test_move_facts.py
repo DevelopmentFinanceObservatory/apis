@@ -1,0 +1,453 @@
+"""`calls.move_facts`: each refusal code it states is the one `calls.call_verb` gives.
+
+Differential over frames that refuse for every reason the checks name, and controls that
+pass: each case calls `call_verb` in the shapes `move_facts` describes, as dfo-ai renders
+them, and compares the call's refusal code with the fact's. The same differential runs
+over the `move_facts` of a verb call's summary, against the call over its result.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Callable, Sequence
+
+import pytest
+from dfo_frame_grammar import Frame
+from pydantic import TypeAdapter
+
+from dfo_analysis_engine.calls import (
+    CarriedFacts,
+    Input,
+    VerbCall,
+    admit,
+    build_op_spec,
+    call_verb,
+    move_facts,
+)
+from dfo_analysis_engine.engine.move_facts import MoveFacts
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.time_grain import is_interval
+
+_ODA = "dcid:Oda"
+_GNI = "dcid:GrossNationalIncome"
+_USD = "dcid:USDollar"
+_YEARS = ("2021", "2022", "2023")
+_PLACE = "observationAbout"
+_PROVIDER = "financingProvider"
+_RECIPIENT = "recipient"
+
+
+def _places(types: dict[str, str], *, stat_vars: tuple[str, ...] = (_ODA,)) -> Frame:
+    return Frame.build(
+        role_keys=[_PLACE, f"{_PLACE}_type"],
+        rows=[
+            {
+                "stat_var": stat_var,
+                _PLACE: place,
+                f"{_PLACE}_type": place_type,
+                "time_period": year,
+                "value": 1.0 + at,
+                "unit": _USD,
+            }
+            for stat_var in stat_vars
+            for at, (place, place_type) in enumerate(types.items())
+            for year in _YEARS
+        ],
+    )
+
+
+def _parties(parties: dict[str, tuple[str, str, str]], **cells: str) -> Frame:
+    """Providers keyed by name to their kind, class and whole cells, each giving to two
+    sectors over `_YEARS` under one `measurementMethod`, with `cells` set on the rows of
+    the first provider."""
+    first = next(iter(parties))
+    rows = [
+        {
+            "stat_var": _ODA,
+            _PROVIDER: party,
+            f"{_PROVIDER}_party_kind": kind,
+            f"{_PROVIDER}_party_class": party_class,
+            f"{_PROVIDER}_party_whole": whole,
+            "sector": sector,
+            "time_period": year,
+            "value": 1.0 + at,
+            "unit": _USD,
+            "measurementMethod": "dcid:Reported",
+            **(cells if party == first else {}),
+        }
+        for at, (party, (kind, party_class, whole)) in enumerate(parties.items())
+        for sector in ("dcid:Health", "dcid:Education")
+        for year in _YEARS
+    ]
+    return Frame.build(
+        role_keys=[
+            _PROVIDER,
+            f"{_PROVIDER}_party_kind",
+            f"{_PROVIDER}_party_class",
+            f"{_PROVIDER}_party_whole",
+            "sector",
+        ],
+        rows=rows,
+    )
+
+
+def _sparse_panel() -> Frame:
+    """Four recipients, each reporting in one year of four: a grid of a quarter."""
+    return Frame.build(
+        role_keys=[_RECIPIENT],
+        rows=[
+            {
+                "stat_var": _ODA,
+                _RECIPIENT: f"dcid:R{at}",
+                "time_period": str(2020 + at),
+                "value": 1.0,
+                "unit": _USD,
+            }
+            for at in range(4)
+        ],
+    )
+
+
+_MEMBERS = {
+    "dcid:USA": ("party", "official", "false"),
+    "dcid:GBR": ("party", "official", "false"),
+}
+
+# Each case: a frame and the refusal code each shape's call gives, which the
+# differential checks the call against so a fixture that stops refusing shows.
+_CASES: dict[str, tuple[Callable[[], Frame], dict[str, RefusalCode | None]]] = {
+    "control_places": (
+        lambda: _places({"dcid:KEN": "Country", "dcid:ETH": "Country"}),
+        {"sum_all": None, "rank:observationAbout": None, "sum_over:observationAbout": None},
+    ),
+    "mixed_place_levels": (
+        lambda: _places({"dcid:KEN": "Country", "dcid:africa": "Continent"}),
+        {
+            "sum_all": RefusalCode.PLACE_LEVELS_MIXED,
+            "rank:observationAbout": RefusalCode.PLACE_LEVELS_MIXED,
+            "sum_over:observationAbout": None,
+        },
+    ),
+    "several_stat_vars": (
+        lambda: _places({"dcid:KEN": "Country", "dcid:ETH": "Country"}, stat_vars=(_ODA, _GNI)),
+        {
+            "sum_all": RefusalCode.STAT_VAR_UNRESOLVED,
+            "rank:observationAbout": RefusalCode.STAT_VAR_UNRESOLVED,
+        },
+    ),
+    "sparse_panel": (
+        _sparse_panel,
+        {
+            "sum_all": None,
+            "sum_over:recipient": RefusalCode.COVERAGE_INSUFFICIENT,
+            # The rank reads the last year alone, which every ranked recipient holds.
+            "rank:recipient": None,
+        },
+    ),
+    "control_totals_beside_members": (
+        lambda: _parties({**_MEMBERS, "dcid:DAC": ("total", "official", "false")}),
+        {"sum_all": None, "rank:financingProvider": None, "sum_over:sector": None},
+    ),
+    "whole_total_beside_members": (
+        lambda: _parties({**_MEMBERS, "dcid:OfficialDonors": ("total", "official", "true")}),
+        {
+            "sum_all": RefusalCode.PLACE_LEVELS_MIXED,
+            "sum_over:sector": RefusalCode.PLACE_LEVELS_MIXED,
+            "rank:financingProvider": None,
+            "sum_over:financingProvider": None,
+        },
+    ),
+    "totals_only": (
+        lambda: _parties(
+            {
+                "dcid:DAC": ("total", "official", "false"),
+                "dcid:G7": ("total", "official", "false"),
+            }
+        ),
+        {
+            "sum_all": RefusalCode.PLACE_LEVELS_MIXED,
+            "rank:sector": RefusalCode.PLACE_LEVELS_MIXED,
+            "rank:financingProvider": None,
+        },
+    ),
+    "mixed_facets": (
+        lambda: _parties(_MEMBERS, measurementMethod="dcid:Modelled"),
+        {
+            "sum_all": RefusalCode.FACET_HETEROGENEOUS,
+            "rank:financingProvider": RefusalCode.FACET_HETEROGENEOUS,
+        },
+    ),
+    "mixed_units": (
+        lambda: _parties(_MEMBERS, unit="dcid:Percent"),
+        {
+            "sum_all": RefusalCode.UNIT_HETEROGENEOUS,
+            "sum_over:financingProvider": RefusalCode.UNIT_HETEROGENEOUS,
+        },
+    ),
+}
+
+_FRAME_REF = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32}
+
+
+def _call_code(arguments: dict[str, object], frame: Input) -> RefusalCode | None:
+    """The code `call_verb` refuses the call `arguments` over `frame` with, None when it
+    runs."""
+    pair = {"spec_id": _FRAME_REF["spec_id"], "content_version": frame.content_version}
+    try:
+        call_verb(build_op_spec({**arguments, "frame_ref": pair}), {"frame_ref": frame})
+    except AnalysisRefused as refused:
+        return refused.code
+    return None
+
+
+def _call_codes(frame: Input, roles: Sequence[str]) -> dict[str, RefusalCode | None]:
+    """The refusal code of each shape the facts describe, from `call_verb` itself, run as
+    dfo-ai renders it: a top five of each role in the last period, windowed on its year
+    unless it is a span, which no window names."""
+    periods = sorted(set(frame.frame.table.column("time_period").to_pylist()))
+    last = periods[-1] if periods and not is_interval(periods[-1]) else None
+    window = {"window_start": last[:4], "window_end": last[:4]} if last else {}
+    codes = {
+        "sum_all": _call_code(
+            {"verb": "aggregate", "group_by": ["time_period"], "aggregation": "sum"}, frame
+        )
+    }
+    for column in roles:
+        codes[f"rank:{column}"] = _call_code(
+            {
+                "verb": "rank",
+                "rank_by": [column],
+                "aggregation": "sum",
+                "ascending": False,
+                "limit": 5,
+                **window,
+            },
+            frame,
+        )
+        codes[f"sum_over:{column}"] = _call_code(
+            {"verb": "aggregate", "group_by": [column, "time_period"], "aggregation": "sum"},
+            frame,
+        )
+    return codes
+
+
+def _fact_codes(facts: MoveFacts) -> dict[str, RefusalCode | None]:
+    codes = {"sum_all": facts.sum_all}
+    for role in facts.roles:
+        codes[f"rank:{role.column}"] = role.rank
+        codes[f"sum_over:{role.column}"] = role.sum_over
+    return codes
+
+
+@pytest.mark.parametrize("case", list(_CASES))
+def test_fact_codes_match_the_calls(case: str) -> None:
+    build, expected = _CASES[case]
+    frame = build()
+    facts = move_facts(frame, partial_periods=())
+
+    called = _call_codes(
+        admit(frame, content_version=_FRAME_REF["content_version"]),
+        [role.column for role in facts.roles],
+    )
+    assert _fact_codes(facts) == called
+    assert {shape: called[shape] for shape in expected} == expected
+
+
+def test_counts_and_periods() -> None:
+    frame = _parties({**_MEMBERS, "dcid:DAC": ("total", "official", "false")})
+    facts = move_facts(frame, partial_periods={"2023"}, dimensionless=False)
+
+    assert facts.rows == frame.num_rows == 18
+    assert dataclasses.asdict(facts.periods) == {
+        "count": 3,
+        "first": "2021",
+        "last": "2023",
+        "complete_through": "2022",
+    }
+    assert (facts.units, facts.stat_vars, facts.facets_uniform) == (1, 1, True)
+    assert (facts.dimensionless, facts.ordinal, facts.composed_unit) == (False, False, False)
+    assert (facts.additive_across_entities, facts.summed_read) == (None, None)
+    assert [(role.column, role.count) for role in facts.roles] == [
+        ("financingProvider", 3),
+        ("sector", 2),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("partial", "complete_through"),
+    [
+        pytest.param({"2021"}, None, id="first_partial"),
+        pytest.param(None, None, id="unstated"),
+        pytest.param(set(), "2023", id="none_partial"),
+    ],
+)
+def test_complete_through_needs_the_partial_periods_stated(
+    partial: set[str] | None, complete_through: str | None
+) -> None:
+    facts = move_facts(_places({"dcid:KEN": "Country"}), partial_periods=partial)
+    assert facts.periods.complete_through == complete_through
+
+
+def test_mixed_facets_read_not_uniform() -> None:
+    facts = move_facts(_parties(_MEMBERS, measurementMethod="dcid:Modelled"), partial_periods=())
+    assert facts.facets_uniform is False
+
+
+_DENOMINATOR_REF = {"spec_id": "spec_" + "b" * 32, "content_version": "cv_" + "2" * 32}
+_ROOT_FACTS = CarriedFacts(
+    additive_across_entities=True, dimensionless=False, complete_through="2022"
+)
+_COUNTRIES = {"dcid:KEN": "Country", "dcid:ETH": "Country"}
+_FACTS: TypeAdapter[MoveFacts] = TypeAdapter(MoveFacts)
+
+
+def _called(
+    arguments: dict[str, object], frame: Frame, denominator: Frame | None = None
+) -> VerbCall:
+    """The call of `arguments` over `frame`, and `denominator` in the denominator slot when
+    given, each a root stating `_ROOT_FACTS`."""
+    slots: dict[str, object] = {"frame_ref": _FRAME_REF}
+    inputs = {
+        "frame_ref": admit(
+            frame, content_version=_FRAME_REF["content_version"], carried=_ROOT_FACTS
+        )
+    }
+    if denominator is not None:
+        slots["denominator_frame_ref"] = _DENOMINATOR_REF
+        inputs["denominator_frame_ref"] = admit(
+            denominator, content_version=_DENOMINATOR_REF["content_version"], carried=_ROOT_FACTS
+        )
+    return call_verb(build_op_spec({**arguments, **slots}), inputs)
+
+
+def _summary_facts(call: VerbCall) -> MoveFacts:
+    return _FACTS.validate_python(call.summary["move_facts"])
+
+
+# Each case: a call and the refusal code each shape's call gives over its result, which
+# the differential checks the call against so a result that stops refusing shows.
+_CALLS: dict[str, tuple[Callable[[], VerbCall], dict[str, RefusalCode | None]]] = {
+    "aggregate_keeping_mixed_levels": (
+        lambda: _called(
+            {
+                "verb": "aggregate",
+                "group_by": [_PLACE, f"{_PLACE}_type", "time_period"],
+                "aggregation": "sum",
+            },
+            _places({"dcid:KEN": "Country", "dcid:africa": "Continent"}),
+        ),
+        {
+            "sum_all": RefusalCode.PLACE_LEVELS_MIXED,
+            "rank:observationAbout": RefusalCode.PLACE_LEVELS_MIXED,
+            "sum_over:observationAbout": None,
+        },
+    ),
+    "rank_leaving_out_a_total": (
+        lambda: _called(
+            {"verb": "rank", "rank_by": [_PROVIDER], "aggregation": "sum"},
+            _parties({**_MEMBERS, "dcid:DAC": ("total", "official", "false")}),
+        ),
+        {"sum_all": None, "rank:financingProvider": None},
+    ),
+    "rank_positions": (
+        lambda: _called(
+            {"verb": "rank", "rank_by": [_PLACE], "aggregation": "sum", "per_period": True},
+            _places(_COUNTRIES),
+        ),
+        {
+            "sum_all": None,
+            "rank:observationAbout": RefusalCode.DERIVED_INPUT_ORDINAL,
+            "sum_over:observationAbout": None,
+        },
+    ),
+    "growth": (
+        lambda: _called(
+            {
+                "verb": "growth",
+                "window_start": "2021",
+                "window_end": "2023",
+                "entity_by": [_PLACE],
+            },
+            _places(_COUNTRIES),
+        ),
+        {"sum_all": None, "rank:observationAbout": None},
+    ),
+    "share_of": (
+        lambda: _called({"verb": "share_of"}, _places(_COUNTRIES)),
+        {"sum_all": None},
+    ),
+    "quotient_of": (
+        lambda: _called(
+            {
+                "verb": "quotient_of",
+                "numerator_by": [_PLACE],
+                "denominator_by": {_PLACE: _PLACE},
+            },
+            _places(_COUNTRIES),
+            _places(_COUNTRIES, stat_vars=(_GNI,)),
+        ),
+        {
+            "sum_all": RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED,
+            "rank:observationAbout": RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED,
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_CALLS))
+def test_a_call_summary_states_the_codes_the_calls_give_over_its_result(case: str) -> None:
+    run, expected = _CALLS[case]
+    call = run()
+    facts = _summary_facts(call)
+
+    called = _call_codes(call.as_input(), [role.column for role in facts.roles])
+    assert _fact_codes(facts) == called
+    assert {shape: called[shape] for shape in expected} == expected
+    assert facts.rows == call.frame.num_rows
+
+
+def test_a_call_asked_for_no_move_facts_states_none() -> None:
+    frame = _places(_COUNTRIES)
+    call = call_verb(
+        build_op_spec(
+            {
+                "verb": "aggregate",
+                "group_by": [_PLACE, "time_period"],
+                "aggregation": "sum",
+                "frame_ref": _FRAME_REF,
+            }
+        ),
+        {"frame_ref": admit(frame, content_version=_FRAME_REF["content_version"])},
+        with_move_facts=False,
+    )
+    assert "move_facts" not in call.summary
+
+
+def test_a_sum_carries_additivity_and_a_share_drops_it() -> None:
+    summed = _called(
+        {"verb": "aggregate", "group_by": [_PLACE, "time_period"], "aggregation": "sum"},
+        _places(_COUNTRIES),
+    )
+    share = call_verb(
+        build_op_spec({"verb": "share_of", "frame_ref": summed.ref.model_dump()}),
+        {"frame_ref": summed.as_input()},
+    )
+
+    summed_facts, share_facts = _summary_facts(summed), _summary_facts(share)
+    assert (summed_facts.additive_across_entities, summed_facts.dimensionless) == (True, False)
+    assert (share_facts.additive_across_entities, share_facts.dimensionless) == (False, True)
+    assert summed_facts.periods.complete_through == share_facts.periods.complete_through == "2022"
+
+
+def test_a_mean_and_rank_positions_are_not_additive() -> None:
+    mean = _called(
+        {"verb": "aggregate", "group_by": ["time_period"], "aggregation": "mean"},
+        _places(_COUNTRIES),
+    )
+    positions = _called(
+        {"verb": "rank", "rank_by": [_PLACE], "per_period": True}, _places(_COUNTRIES)
+    )
+
+    assert _summary_facts(mean).additive_across_entities is False
+    assert _summary_facts(positions).ordinal is True
+    assert _summary_facts(positions).additive_across_entities is False

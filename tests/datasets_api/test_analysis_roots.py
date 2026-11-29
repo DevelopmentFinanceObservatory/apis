@@ -200,7 +200,9 @@ def test_a_spec_root_is_one_serve_of_the_default_enrichment_of_its_version(
 
     def serve(*, options: object, **_: object) -> object:
         served.append(options.model_dump(exclude_defaults=True))  # ty: ignore[unresolved-attribute]
-        return SimpleNamespace(content_version=_CV, coverage=_coverage(*roles), artifacts=[])
+        return SimpleNamespace(
+            content_version=_CV, coverage=_coverage(*roles), artifacts=[], move_facts=None
+        )
 
     monkeypatch.setattr(
         analysis_roots,
@@ -232,7 +234,7 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
         analysis_roots,
         "serve_spec",
         lambda **_: SimpleNamespace(
-            content_version=_CV, coverage=_coverage("recipient"), artifacts=[]
+            content_version=_CV, coverage=_coverage("recipient"), artifacts=[], move_facts=None
         ),
     )
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
@@ -255,7 +257,9 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
 
     def stored(*, content_version: str, **_: object) -> object:
         coverage = CoverageModel(rows=rows[content_version], dimensions=[])
-        return SimpleNamespace(content_version=content_version, coverage=coverage, artifacts=[])
+        return SimpleNamespace(
+            content_version=content_version, coverage=coverage, artifacts=[], move_facts=None
+        )
 
     def render(*, content_version: str, **_: object) -> None:
         renders.append(content_version)
@@ -454,7 +458,7 @@ def test_a_frame_of_columns_rendered_under_another_format_is_another_frame(
     assert frame_ref_for(columns=(), **named) == old_plain
 
 
-_SHARED_PAIR = "cv_e244d79cb074364845d27ee6558b1d65"
+_SHARED_PAIR = "cv_10ace1f9bccdd80d849ea9177a1f8ec5"
 
 
 @pytest.mark.parametrize("by", [["origin", "time_period"], ["time_period", "origin"]])

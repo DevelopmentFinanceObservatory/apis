@@ -1,0 +1,1333 @@
+"""A frame-layout file's move facts (`datasets_api.move_facts`): the wire model mirrors the
+engine's facts, `summed_read` states the refusal the summed read itself then makes, the
+manifest states the facts of the file it lists, and a later serve of the linked file states
+them again from its link."""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+import time
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any, cast
+
+import httpx
+import pyarrow as pa
+import pytest
+from dfo_frame_grammar import Frame
+from pydantic import BaseModel
+
+from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
+from code_index.types import StatVarRow
+from datasets_api import current, manifest_models, move_facts, render, serve, version_store
+from datasets_api.frame_layout import frame_from_frame_layout
+from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.render import FRAME_LAYOUT, RenderedDefinition, render_and_store
+from datasets_api.version_store import LiveVersionLister
+from datasets_api.versions import ArtifactRecord
+from dc_graph import GraphDeadlineExceededError
+from dc_sdmx import SdmxClient
+from dfo_analysis_engine.calls import admit, build_op_spec, call_verb
+from dfo_analysis_engine.engine import move_facts as engine
+from dfo_analysis_engine.refusal import AnalysisRefused
+from materialise import groupby_codes
+from materialise.enrichment import EnrichmentLookup
+from materialise.graph import Facet, GraphReader
+from materialise.reshape import RollupNotSummableError
+from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+
+from . import test_analysis_summed_roots as summed_roots
+from . import test_exports
+from . import test_serve_groupby_collapse as groupby_collapse
+from ._artifact_doubles import FakeArtifactStore
+from ._description_doubles import _FakeHeadStore
+from ._frame_chunks import frame_chunks_of
+from ._graph_doubles import FakeMintGraphReader
+from ._render_inputs import PREPARED_AT, SITE
+from ._snapshot_doubles import _location
+from ._version_record_store import FakeVersionRecordDatasetStore
+from .test_exports import _DATASETS, _Dataset, _Rig
+from .test_manifest_schema_conformance import (
+    _fully_populated_citation,
+    _fully_populated_coverage,
+)
+
+_STAMP = IndexStamp(
+    graph_endpoint="https://example.test/core/api",
+    exported_at="2026-09-09T00:00:00Z",
+    code_counts={},
+    statvar_shape_counts={},
+    content_hash="deadbeef",
+)
+_HEALTH = CodeRow(
+    dcid="dcid:CRSPurposeCode122",
+    code_system="crsPurpose",
+    code="122",
+    label="Basic health care",
+    synonyms=(),
+    parent=None,
+)
+_MALARIA = CodeRow(
+    dcid="dcid:CRSPurposeCode12250",
+    code_system="crsPurpose",
+    code="12250",
+    label="Malaria control",
+    synonyms=(),
+    parent=None,
+)
+_SUMMABLE_PURPOSE = CodeSystemDeclaration(
+    code_system="crsPurpose",
+    hierarchical=True,
+    disjoint_from_children=True,
+    summable=True,
+    absent_reading="not_declared",
+    plain_name="sector",
+)
+
+
+def _statvar(
+    dcid: str,
+    purpose: str,
+    *,
+    stat_type: str | None = "measuredValue",
+    denominator: str | None = None,
+) -> StatVarRow:
+    return StatVarRow(
+        dcid=dcid,
+        population_type="Amount",
+        measured_property="amount",
+        stat_type=stat_type,
+        measurement_qualifier=None,
+        measurement_denominator=denominator,
+        observation_properties=("recipient",),
+        constraint_properties={"crsPurpose": purpose},
+    )
+
+
+def _index(*statvars: StatVarRow, summable: bool = True) -> CodeIndex:
+    return CodeIndex(
+        stamp=_STAMP,
+        declarations=(_SUMMABLE_PURPOSE,) if summable else (),
+        codes=(_HEALTH, _MALARIA),
+        statvars=statvars,
+    )
+
+
+_A = _statvar("SV_A", _HEALTH.dcid)
+_B = _statvar("SV_B", _MALARIA.dcid)
+# Decodes as SV_A does, so a sum of both merges two measures.
+_A_TWIN = _statvar("SV_A_TWIN", _HEALTH.dcid)
+
+_COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit", "provenance")
+_YEARS = ("2021", "2022", "2023")
+
+
+def _rows(stat_vars: tuple[str, ...]) -> list[tuple[object, ...]]:
+    return [
+        (f"dcid:{stat_var}", recipient, year, 1.0 + at, "USD", "p1")
+        for at, stat_var in enumerate(stat_vars)
+        for recipient in ("country/KEN", "country/ETH")
+        for year in _YEARS
+    ]
+
+
+# Each case: the index, the StatVars with rows, the frame's provenances, and the refusal.
+_CASES = {
+    "passes": (_index(_A, _B), ("SV_A", "SV_B"), ("p1",), None),
+    "no_summable_axis": (
+        _index(_A, _B, summable=False),
+        ("SV_A", "SV_B"),
+        ("p1",),
+        "no_summable_axis",
+    ),
+    "stat_var_ambiguous": (
+        _index(_A, _A_TWIN),
+        ("SV_A", "SV_A_TWIN"),
+        ("p1",),
+        "stat_var_ambiguous",
+    ),
+    "index_gap": (_index(_A), ("SV_A", "SV_B"), ("p1",), "index_gap"),
+    "provenance_disagreement": (
+        _index(_A, _B),
+        ("SV_A", "SV_B"),
+        ("p1", "p2"),
+        "provenance_disagreement",
+    ),
+}
+
+
+def _render(
+    index: CodeIndex,
+    stat_vars: tuple[str, ...],
+    provenance_refs: tuple[str, ...],
+    *,
+    options: MintOptions,
+    partial_years: frozenset[int] = frozenset(),
+    artifact_store: FakeArtifactStore | None = None,
+    rows: list[tuple[object, ...]] | None = None,
+    columns: tuple[str, ...] = _COLUMNS,
+    deadline: float | None = None,
+) -> RenderedDefinition:
+    rows = _rows(stat_vars) if rows is None else rows
+    return render_and_store(
+        # Two chunks, so the facts and the streamed sum each read the frame across them.
+        frame_chunks=frame_chunks_of(columns, [rows[:5], rows[5:]]),
+        options=options,
+        spec={"spec_id": "spec_move_facts"},
+        provenance_refs=list(provenance_refs),
+        citations={},
+        reproducing_call=None,
+        content_version="sha256:" + "0" * 64,
+        artifact_store=artifact_store if artifact_store is not None else FakeArtifactStore(),
+        entity_columns=("recipient",),
+        enrichment=EnrichmentLookup(cast(GraphReader, FakeMintGraphReader())),
+        code_index=index,
+        resolved_stat_var_refs=tuple(f"dcid:{stat_var}" for stat_var in stat_vars),
+        pivot_max_output_cells=5_000_000,
+        groupby_fold_max_rows=2_000_000,
+        prepared_at=PREPARED_AT,
+        site=SITE,
+        partial_years=partial_years,
+        deadline=deadline,
+    )
+
+
+_FRAME_FILE = MintOptions(format="parquet", bundle=False, layout=FRAME_LAYOUT)
+_SUMMED_FRAME_FILE = _FRAME_FILE.model_copy(
+    update={"groupby": GroupbyOptions(by=["time_period"], op="sum")}
+)
+_SUMMED = MintOptions(
+    format="csv", bundle=False, groupby=GroupbyOptions(by=["time_period"], op="sum")
+)
+
+
+def _fields(cls: Any) -> set[str]:
+    return {field.name for field in dataclasses.fields(cls)}
+
+
+@pytest.mark.parametrize(
+    ("facts", "model"),
+    [
+        (engine.MoveFacts, manifest_models.MoveFactsModel),
+        (engine.PeriodFacts, manifest_models.PeriodFactsModel),
+        (engine.RoleMoveFacts, manifest_models.RoleMoveFactsModel),
+        (engine.SummedRead, manifest_models.SummedReadModel),
+    ],
+)
+def test_the_wire_model_holds_the_engine_s_fields(facts: type, model: type[BaseModel]) -> None:
+    assert _fields(facts) == set(model.model_fields)
+
+
+def _summed_read(
+    index: CodeIndex,
+    stat_vars: tuple[str, ...],
+    provenance_refs: tuple[str, ...],
+    rows: list[tuple[object, ...]],
+) -> object:
+    """`render.check_summed_read` of the frame of `rows`, in two chunks."""
+    return render.check_summed_read(
+        frame_chunks_of(_COLUMNS, [rows[:5], rows[5:]])(),
+        code_index=index,
+        entity_columns=("recipient",),
+        resolved_stat_var_refs=tuple(f"dcid:{stat_var}" for stat_var in stat_vars),
+        provenance_refs=provenance_refs,
+        subject_id="spec_move_facts",
+        fold_max_rows=2_000_000,
+        frame_rows=None,
+        deadline=None,
+    )
+
+
+def _checked_refusal(
+    index: CodeIndex,
+    stat_vars: tuple[str, ...],
+    provenance_refs: tuple[str, ...],
+    rows: list[tuple[object, ...]],
+) -> str | None:
+    """The precondition `render.check_summed_read` refuses the frame of `rows` with."""
+    try:
+        _summed_read(index, stat_vars, provenance_refs, rows)
+    except RollupNotSummableError as exc:
+        return exc.precondition
+    return None
+
+
+def test_the_summed_read_of_a_frame_of_no_rows_is_none() -> None:
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+
+    assert _summed_read(index, stat_vars, provenance_refs, []) is None
+
+
+def _made_refusal(
+    index: CodeIndex,
+    stat_vars: tuple[str, ...],
+    provenance_refs: tuple[str, ...],
+    rows: list[tuple[object, ...]],
+) -> str | None:
+    """The precondition a render of the summed read of the frame of `rows` refuses with."""
+    try:
+        _render(index, stat_vars, provenance_refs, options=_SUMMED, rows=rows)
+    except RollupNotSummableError as exc:
+        return exc.precondition
+    return None
+
+
+@pytest.mark.parametrize("case", list(_CASES))
+def test_summed_read_states_the_refusal_the_summed_read_makes(case: str) -> None:
+    index, stat_vars, provenance_refs, expected = _CASES[case]
+    rows = _rows(stat_vars)
+    stated = _checked_refusal(index, stat_vars, provenance_refs, rows)
+    made = _made_refusal(index, stat_vars, provenance_refs, rows)
+    facts = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE).artifact.move_facts
+
+    assert stated == made == expected
+    # A frame-layout file with an undecoded StatVar reads as no frame, so it states no facts.
+    if expected != "index_gap":
+        assert facts is not None and facts.summed_read is not None
+        assert facts.summed_read.refusal == expected
+
+
+def test_a_summed_read_waiting_for_a_fold_permit_leaves_the_render_its_margin(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """While other collapses hold every fold permit of the process, the facts' summed read
+    waits for one only until the facts' deadline, the facts' margin before the render's own,
+    so the render returns well before its deadline and the file states no facts, logged as
+    skipped with no traceback. The wait runs in real time, 0.2 s of it."""
+    caplog.set_level(logging.INFO, logger=move_facts.__name__)
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+    permits = render._fold_permits()
+    held = 0
+    while permits.acquire(blocking=False):
+        held += 1
+    try:
+        deadline = time.monotonic() + render._MOVE_FACTS_MARGIN_S + 0.2
+        rendered = _render(
+            index, stat_vars, provenance_refs, options=_FRAME_FILE, deadline=deadline
+        )
+        returned = time.monotonic()
+    finally:
+        for _ in range(held):
+            permits.release()
+
+    assert held >= 1
+    assert returned < deadline - render._MOVE_FACTS_MARGIN_S + 1.0
+    assert rendered.artifact.move_facts is None
+    assert [(record.getMessage(), record.exc_info) for record in caplog.records] == [
+        (f"{move_facts.MOVE_FACTS_SKIPPED_MARKER} subject_id=spec_move_facts rows=12", None)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("slowed", "step_s", "steps"),
+    [
+        pytest.param((groupby_codes._Encoder, "add"), 0.1, 3, id="slice"),
+        pytest.param((groupby_codes, "_fold_stage"), 0.3, 1, id="stage"),
+        pytest.param((groupby_codes, "_fold_stage"), 0.15, 2, id="last-stage"),
+    ],
+)
+def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    slowed: tuple[object, str],
+    step_s: float,
+    steps: int,
+) -> None:
+    """The facts check their deadline before each slice the summed read codes, before each
+    stage it folds and once the fold ends, so a fold whose slices or stages are slow runs one
+    step past the deadline at most, and the file states no facts, logged as skipped. The
+    render's clock is a fake one each slowed step moves by `step_s`; the deadline falls 0.25 s
+    after the write, and the summed read folds two stages. No summed cell is read past it."""
+    clock = [1_000.0]
+    monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
+    owner, name = slowed
+    step = getattr(owner, name)
+    taken: list[float] = []
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        clock[0] += step_s
+        taken.append(clock[0])
+        return step(*args, **kwargs)
+
+    def unread(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("the summed cells were read past the deadline")
+
+    monkeypatch.setattr(owner, name, slow)
+    monkeypatch.setattr(move_facts.MoveFactsTap, "_summed_cells", unread)
+    monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", 1)
+    caplog.set_level(logging.INFO, logger=move_facts.__name__)
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+
+    rendered = _render(
+        index,
+        stat_vars,
+        provenance_refs,
+        options=_FRAME_FILE,
+        deadline=clock[0] + render._MOVE_FACTS_MARGIN_S + 0.25,
+    )
+
+    assert taken == pytest.approx([1_000.0 + step_s * (at + 1) for at in range(steps)])
+    assert rendered.artifact.move_facts is None
+    assert [record.getMessage() for record in caplog.records] == [
+        f"{move_facts.MOVE_FACTS_SKIPPED_MARKER} subject_id=spec_move_facts rows=12"
+    ]
+
+
+# The facts of a file of two StatVars describe the summed read an analysis root makes of
+# it, and the file itself when that read refuses.
+_UNRESOLVED = {"rank": "stat_var_unresolved", "sum_over": "stat_var_unresolved"}
+_PASSING = {"rank": None, "sum_over": None}
+
+
+@pytest.mark.parametrize(
+    ("case", "described"),
+    [
+        pytest.param(
+            "passes",
+            {
+                "rows": 6,
+                "stat_vars": 1,
+                "summed_read": {"refusal": None, "stat_vars": 2},
+                "sum_all": None,
+                "roles": [{"column": "recipient", "count": 2, **_PASSING}],
+            },
+            id="summed",
+        ),
+        pytest.param(
+            "no_summable_axis",
+            {
+                "rows": 12,
+                "stat_vars": 2,
+                "summed_read": {"refusal": "no_summable_axis", "stat_vars": 2},
+                "sum_all": "stat_var_unresolved",
+                "roles": [{"column": "recipient", "count": 2, **_UNRESOLVED}],
+            },
+            id="sum_refused",
+        ),
+    ],
+)
+def test_a_manifest_states_the_move_facts_of_the_frame_file_it_lists(
+    case: str, described: dict[str, object]
+) -> None:
+    index, stat_vars, provenance_refs, _expected = _CASES[case]
+    rendered = _render(
+        index, stat_vars, provenance_refs, options=_FRAME_FILE, partial_years=frozenset({2023})
+    )
+    manifest = manifest_models.Manifest(
+        definition=manifest_models.DefinitionModel(
+            schema_version=1, spec_id="spec_move_facts", identity={}
+        ),
+        content_version="cv_aaaaaaaaaaaaaaaa",
+        prepared_at=PREPARED_AT,
+        coverage=_fully_populated_coverage(),
+        citation=_fully_populated_citation(),
+        trace={},
+        artifacts=[rendered.artifact],
+    )
+
+    # The doors dump with `exclude_none`; the facts keep their nulls.
+    wire = manifest.model_dump(mode="json", exclude_none=True)["move_facts"]
+
+    assert wire == {
+        "periods": {"count": 3, "first": "2021", "last": "2023", "complete_through": "2022"},
+        "units": 1,
+        "facets_uniform": True,
+        "additive_across_entities": True,
+        "dimensionless": False,
+        "ordinal": False,
+        "composed_unit": False,
+        **described,
+    }
+
+
+_ROOT_REF = {"spec_id": "spec_" + "c" * 32, "content_version": "cv_" + "3" * 32}
+
+
+def _call_code(arguments: dict[str, Any], frame: Frame) -> str | None:
+    """The code `call_verb` refuses the call `arguments` over `frame`, a root, with, None when
+    it runs."""
+    try:
+        call_verb(
+            build_op_spec({**arguments, "frame_ref": _ROOT_REF}),
+            {"frame_ref": admit(frame, content_version=_ROOT_REF["content_version"])},
+        )
+    except AnalysisRefused as refused:
+        return str(refused.code)
+    return None
+
+
+def _call_codes(frame: Frame, facts: manifest_models.MoveFactsModel) -> dict[str, str | None]:
+    """The refusal code of each shape `facts` describes, from `call_verb` over `frame`, run
+    as dfo-ai renders it: a top five of each role in the last year."""
+    last = facts.periods.last
+    assert last is not None
+    codes = {
+        "sum_all": _call_code(
+            {"verb": "aggregate", "group_by": ["time_period"], "aggregation": "sum"}, frame
+        )
+    }
+    for role in facts.roles:
+        codes[f"rank:{role.column}"] = _call_code(
+            {
+                "verb": "rank",
+                "rank_by": [role.column],
+                "aggregation": "sum",
+                "window_start": last,
+                "window_end": last,
+                "ascending": False,
+                "limit": 5,
+            },
+            frame,
+        )
+        codes[f"sum_over:{role.column}"] = _call_code(
+            {"verb": "aggregate", "group_by": [role.column, "time_period"], "aggregation": "sum"},
+            frame,
+        )
+    return codes
+
+
+def _fact_codes(facts: manifest_models.MoveFactsModel) -> dict[str, str | None]:
+    codes = {"sum_all": facts.sum_all}
+    for role in facts.roles:
+        codes[f"rank:{role.column}"] = role.rank
+        codes[f"sum_over:{role.column}"] = role.sum_over
+    return codes
+
+
+def test_a_file_of_several_stat_vars_states_the_facts_of_its_summed_read() -> None:
+    """The summed read of two StatVars is a frame of one, on which a rank and a sum over its
+    role pass. The file of both states the facts its summed read's own file states, and each
+    code is the one `call_verb` gives over the frame that file holds."""
+    index, stat_vars, provenance_refs, _expected = _CASES["passes"]
+    store = FakeArtifactStore()
+    summed = _render(
+        index, stat_vars, provenance_refs, options=_SUMMED_FRAME_FILE, artifact_store=store
+    ).artifact
+    unsummed = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE).artifact
+    assert summed.move_facts is not None and unsummed.move_facts is not None
+    frame = frame_from_frame_layout(store.fetch(summed.url))
+
+    assert (summed.move_facts.stat_vars, summed.move_facts.summed_read) == (1, None)
+    assert unsummed.move_facts.model_copy(update={"summed_read": None}) == summed.move_facts
+    # The facts read the summed members' arcs, not the family ref the sum writes.
+    assert (summed.move_facts.additive_across_entities, summed.move_facts.dimensionless) == (
+        True,
+        False,
+    )
+    assert (
+        _fact_codes(summed.move_facts)
+        == _call_codes(frame, summed.move_facts)
+        == {"sum_all": None, "rank:recipient": None, "sum_over:recipient": None}
+    )
+
+
+def _sparse_rows(stat_vars: tuple[str, ...]) -> list[tuple[object, ...]]:
+    """Each StatVar's rows for three recipients, each reporting in one year of three."""
+    return [
+        (f"dcid:{stat_var}", recipient, year, 1.0, "USD", "p1")
+        for stat_var in stat_vars
+        for recipient, year in zip(
+            ("country/KEN", "country/ETH", "country/UGA"), _YEARS, strict=True
+        )
+    ]
+
+
+def test_a_sparse_summed_read_states_the_coverage_its_sum_over_a_role_refuses() -> None:
+    """Over the summed read of a sparse panel a sum by recipient and year covers a third of
+    its grid, which `call_verb` refuses `coverage_insufficient`."""
+    index, stat_vars, provenance_refs, _expected = _CASES["passes"]
+    store = FakeArtifactStore()
+    rows = _sparse_rows(stat_vars)
+    facts = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE, rows=rows)
+    summed = _render(
+        index,
+        stat_vars,
+        provenance_refs,
+        options=_SUMMED_FRAME_FILE,
+        artifact_store=store,
+        rows=rows,
+    )
+    assert facts.artifact.move_facts is not None
+
+    called = _call_codes(
+        frame_from_frame_layout(store.fetch(summed.artifact.url)), facts.artifact.move_facts
+    )
+    assert _fact_codes(facts.artifact.move_facts) == called
+    assert called["sum_over:recipient"] == "coverage_insufficient"
+
+
+@pytest.mark.parametrize(
+    ("member", "additive"),
+    [
+        pytest.param(_A, True, id="amount"),
+        pytest.param(
+            _statvar("SV_PER_HEAD", _HEALTH.dcid, denominator="Count_Person"), False, id="per_head"
+        ),
+        pytest.param(
+            _statvar("SV_MEDIAN", _HEALTH.dcid, stat_type="medianValue"), False, id="median"
+        ),
+        pytest.param(_statvar("SV_NO_TYPE", _HEALTH.dcid, stat_type=None), None, id="unknown"),
+    ],
+)
+def test_a_frame_file_states_whether_its_values_add(
+    member: StatVarRow, additive: bool | None
+) -> None:
+    rendered = _render(_index(member), (member.dcid,), ("p1",), options=_FRAME_FILE)
+    facts = rendered.artifact.move_facts
+    assert facts is not None
+
+    assert (facts.additive_across_entities, facts.dimensionless) == (additive, False)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(MintOptions(format="csv", bundle=False), id="long_csv"),
+        pytest.param(_FRAME_FILE.model_copy(update={"bundle": True}), id="frame_bundle"),
+    ],
+)
+def test_a_file_an_analysis_root_does_not_read_states_no_move_facts(options: MintOptions) -> None:
+    index, stat_vars, provenance_refs, _expected = _CASES["passes"]
+    rendered = _render(index, stat_vars, provenance_refs, options=options)
+
+    assert rendered.artifact.move_facts is None
+
+
+@pytest.mark.parametrize(
+    ("case", "cap", "stated"),
+    [
+        # Twelve rows of two StatVars sum to six cells, which a cap of six holds.
+        pytest.param("passes", 6, True, id="summed_cells_within_cap"),
+        pytest.param("passes", 5, False, id="summed_cells_past_cap"),
+        # A refused sum leaves the twelve cells of the file's own frame.
+        pytest.param("no_summable_axis", 11, False, id="unsummed_cells_past_cap"),
+    ],
+)
+def test_a_read_of_more_cells_than_the_cap_states_no_move_facts(
+    monkeypatch: pytest.MonkeyPatch, case: str, cap: int, stated: bool
+) -> None:
+    monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", cap)
+    index, stat_vars, provenance_refs, _expected = _CASES[case]
+    rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE)
+
+    assert (rendered.artifact.move_facts is not None) is stated
+
+
+def _overlapping_rows() -> list[tuple[object, ...]]:
+    """Two StatVars reporting the same recipients and years: their summed read holds four
+    cells of the eight rows, each the sum of two, and covers four of the nine cells of its
+    recipients and years."""
+    cells = (
+        ("country/KEN", "2021"),
+        ("country/KEN", "2022"),
+        ("country/ETH", "2021"),
+        ("country/UGA", "2023"),
+    )
+    return [
+        (f"dcid:{stat_var}", recipient, year, 1.0, "USD", "p1")
+        for stat_var in ("SV_A", "SV_B")
+        for recipient, year in cells
+    ]
+
+
+def test_the_cells_of_a_summed_read_state_the_facts_of_the_whole_summed_frame() -> None:
+    """The tap states the facts of a summed read from its cells, each held once. Each code
+    is the one `call_verb` gives over the whole frame the summed read's own file holds."""
+    index, stat_vars, provenance_refs, _expected = _CASES["passes"]
+    rows = _overlapping_rows()
+    store = FakeArtifactStore()
+    facts = _render(
+        index, stat_vars, provenance_refs, options=_FRAME_FILE, rows=rows
+    ).artifact.move_facts
+    summed = _render(
+        index,
+        stat_vars,
+        provenance_refs,
+        options=_SUMMED_FRAME_FILE,
+        artifact_store=store,
+        rows=rows,
+    ).artifact
+    frame = frame_from_frame_layout(store.fetch(summed.url))
+    assert facts is not None
+
+    assert (facts.rows, frame.num_rows, facts.summed_read) == (
+        4,
+        4,
+        manifest_models.SummedReadModel(refusal=None, stat_vars=2),
+    )
+    called = _call_codes(frame, facts)
+    assert _fact_codes(facts) == called
+    assert called["sum_over:recipient"] == "coverage_insufficient"
+
+
+_METHOD_COLUMNS = (*_COLUMNS, "measurementMethod")
+
+
+def test_a_summed_cell_adding_an_estimate_states_the_facts_of_its_estimated_total() -> None:
+    """Two StatVars whose 2023 values are one reported and one estimated sum to a total that
+    carries the estimated method (`reshape._estimated_total`). The facts read one method a
+    cell, as the summed read's own file holds, and each code is the one `call_verb` gives
+    over that file's frame."""
+    index, stat_vars, provenance_refs, _expected = _CASES["passes"]
+    rows = [
+        (*row, "Estimated" if row[0] == "dcid:SV_B" and row[2] == "2023" else "Reported")
+        for row in _rows(stat_vars)
+    ]
+    store = FakeArtifactStore()
+    facts = _render(
+        index, stat_vars, provenance_refs, options=_FRAME_FILE, rows=rows, columns=_METHOD_COLUMNS
+    ).artifact.move_facts
+    summed = _render(
+        index,
+        stat_vars,
+        provenance_refs,
+        options=_SUMMED_FRAME_FILE,
+        artifact_store=store,
+        rows=rows,
+        columns=_METHOD_COLUMNS,
+    ).artifact
+    frame = frame_from_frame_layout(store.fetch(summed.url))
+    assert facts is not None
+
+    assert sorted(set(frame.table.column("measurementMethod").to_pylist())) == [
+        "Estimated",
+        "Reported",
+    ]
+    # One cell a recipient and year: the 2023 totals carry the estimated method alone.
+    assert (facts.rows, facts.summed_read) == (
+        frame.num_rows,
+        manifest_models.SummedReadModel(refusal=None, stat_vars=2),
+    )
+    assert _fact_codes(facts) == _call_codes(frame, facts)
+
+
+@pytest.mark.parametrize(
+    ("judged", "partial"),
+    [
+        pytest.param(False, None, id="unstated"),
+        pytest.param(True, frozenset(), id="judged_none_held"),
+    ],
+)
+def test_partial_years_need_the_version_to_state_its_runs(
+    judged: bool, partial: frozenset[int] | None
+) -> None:
+    coverage = _fully_populated_coverage().model_copy(update={"held_back": None})
+
+    assert move_facts.served_partial_years(coverage, judged=judged) == partial
+
+
+_STORED_FACTS = manifest_models.MoveFactsModel.model_validate(
+    {
+        "rows": 1,
+        "periods": {"count": 1, "first": "2021", "last": "2021", "complete_through": "2021"},
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": True,
+        "additive_across_entities": None,
+        "dimensionless": None,
+        "ordinal": False,
+        "composed_unit": False,
+        "summed_read": None,
+        "sum_all": None,
+        "roles": [],
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("digest", "stamp", "stated"),
+    [
+        pytest.param("sha256:aaa", "index+1", True, id="same_bytes_and_index"),
+        pytest.param("sha256:bbb", "index+1", False, id="link_replaced"),
+        pytest.param("sha256:aaa", "index+2", False, id="index_exported"),
+        pytest.param("sha256:aaa", None, False, id="no_stamp"),
+    ],
+)
+def test_a_link_states_its_stored_facts_only_for_its_bytes_and_index(
+    digest: str, stamp: str | None, stated: bool
+) -> None:
+    """A link stores its facts beside the digest of the file they describe and the stamp of
+    the index they were read under. A link the previous image replaced keeps the old file's
+    facts beside new bytes, and an index export changes what they read."""
+    written = manifest_models.ArtifactEntryModel(
+        artifact_digest="sha256:aaa",
+        rendering={},
+        bytes=1,
+        media_type="application/vnd.apache.parquet",
+        created_at="2026-01-01T00:00:00+00:00",
+        tier="working",
+        url="/x",
+        move_facts=_STORED_FACTS,
+        move_facts_stamp="index+1",
+    ).stored_move_facts()
+    location = _location(digest=digest, move_facts=written)
+
+    entry = render.stored_artifact_entry(
+        location,
+        subject_id="spec_move_facts",
+        content_version="cv_aaaaaaaaaaaaaaaa",
+        enrichment_digest=None,
+        move_facts_stamp=stamp,
+    )
+
+    assert (entry.move_facts == _STORED_FACTS) is stated
+    assert (entry.move_facts is None) is not stated
+
+
+_FRAME = {"format": "parquet", "bundle": False, "layout": "frame", "enrichment": "default"}
+
+
+def test_a_re_served_frame_file_states_the_move_facts_its_link_stores(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = _Rig("fetched", monkeypatch, dataset="flow")
+    minted = _DATASETS["flow"].mint(rig.client, _FRAME)
+    assert minted["move_facts"]["roles"][0]["column"] == "financingProvider"
+
+    def refuse(**_kwargs: Any) -> None:
+        raise AssertionError("a linked file is served without a render")
+
+    monkeypatch.setattr(current, "render_and_store", refuse)
+    monkeypatch.setattr(serve, "render_and_store", refuse)
+    monkeypatch.setattr(render, "render_and_store", refuse)
+    served = _DATASETS["flow"].mint(rig.client, _FRAME)
+
+    assert served["move_facts"] == minted["move_facts"]
+
+
+def _facts_envelope(digest: str, stamp: str) -> dict[str, object]:
+    return {"artifact_digest": digest, "stamp": stamp, "facts": {"rows": 1}}
+
+
+def _link(store: FakeVersionRecordDatasetStore, digest: str, stamp: str | None) -> None:
+    """Link `digest` with the facts an index of `stamp` read, or with none."""
+    with store.transaction() as tx:
+        version_store._insert_artifact(
+            tx,
+            subject_id="spec_move_facts",
+            content_version="cv_aaaaaaaaaaaaaaaa",
+            artifact=ArtifactRecord(
+                artifact_digest=digest,
+                rendering=dict(_FRAME),
+                media_type="application/vnd.apache.parquet",
+                move_facts=None if stamp is None else _facts_envelope(digest, stamp),
+            ),
+            now=datetime.now(UTC),
+        )
+
+
+def _stored_facts(store: FakeVersionRecordDatasetStore) -> object:
+    with store.transaction() as tx:
+        row = tx.fetch_one("SELECT move_facts FROM datasets.version_artifact")
+    assert row is not None
+    return row["move_facts"]
+
+
+def test_a_kept_link_takes_the_facts_a_later_render_of_its_bytes_reads() -> None:
+    """A link of servable bytes is kept. A render of the same bytes under a new index writes
+    its facts in place of the old ones; a render of other bytes leaves the facts of the kept
+    bytes."""
+    store = FakeVersionRecordDatasetStore()
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name) "
+            "VALUES ('sha256:aaa', 'pinned', 'b', 'o')"
+        )
+    _link(store, "sha256:aaa", "index+1")
+    _link(store, "sha256:aaa", "index+2")
+    _link(store, "sha256:bbb", "index+3")
+
+    assert _stored_facts(store) == _facts_envelope("sha256:aaa", "index+2")
+
+
+def test_a_replacing_link_of_the_same_bytes_that_read_no_facts_keeps_the_stored_ones() -> None:
+    """A link whose bytes left the working tier is replaced. A render of the same bytes that
+    read no facts, as one whose facts' fold failed, keeps the stored facts; a render of other
+    bytes stores its own, none."""
+    store = FakeVersionRecordDatasetStore()
+    _link(store, "sha256:aaa", "index+1")
+    _link(store, "sha256:aaa", None)
+    kept = _stored_facts(store)
+    _link(store, "sha256:bbb", None)
+
+    assert kept == _facts_envelope("sha256:aaa", "index+1")
+    assert _stored_facts(store) is None
+
+
+def _route_code(client: Any, tree: dict[str, Any]) -> str | None:
+    response = client.post("/api/datasets/analysis", json={"tree": tree})
+    if response.status_code == 200:
+        return None
+    assert response.status_code == 422, response.text
+    return response.json()["code"]
+
+
+# A member's rows at the door: its StatVar, method, year, value and facet.
+type _DoorRow = tuple[str, str, int, float, str]
+
+
+def _door_rig(rows: Sequence[_DoorRow]) -> Any:
+    """A client over the DAC2a family of `summed_roots._rig` whose source serves `rows` for
+    its one recipient, each facet's method that of its rows."""
+    body = groupby_collapse._CSV_HEADER + "".join(
+        f"dataflow,DC:DF_OBS(1.0.0),I,{member},{groupby_collapse._RECIPIENT},USD,{method},"
+        f"NotApplicable,OECD_DAC2A,{year},{value},,{facet}\r\n"
+        for member, method, year, value, facet in rows
+    )
+    years: dict[tuple[str, str], list[int]] = {}
+    methods: dict[str, str] = {}
+    for member, method, year, _value, facet in rows:
+        years.setdefault((member, facet), []).append(year)
+        methods[facet] = method
+    coverage = FakeCoverageService(
+        build_coverage_index(
+            [
+                (member, facet, ABSENT_ENTITY, groupby_collapse._RECIPIENT, sorted(held))
+                for (member, facet), held in years.items()
+            ],
+            role_names={
+                member: RoleNames(donor=None, recipient="recipient") for member, _ in years
+            },
+            facet_metadata={
+                facet: FacetMetadata(
+                    provenance_id="OECD_DAC2A", measurement_method=method, unit="USD"
+                )
+                for facet, method in methods.items()
+            },
+        )
+    )
+    store = FakeVersionRecordDatasetStore()
+    return summed_roots._client(
+        graph=groupby_collapse._graph(),
+        sdmx_transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                text=body,
+                headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
+            )
+        ),
+        version_store=store,
+        head_writer=_FakeHeadStore(),
+        code_index=summed_roots._hierarchical_code_index(),
+        coverage=coverage,
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+
+
+_A_MEMBER, _B_MEMBER = groupby_collapse._MEMBER_A, groupby_collapse._MEMBER_B
+_GRANT = groupby_collapse._MEASUREMENT_METHOD
+
+# B reports 2020 alone, so the summed read misses it in 2021 and refuses `missing_members`.
+_MISSING_MEMBER: tuple[_DoorRow, ...] = (
+    (_A_MEMBER, _GRANT, 2020, 1000.0, "facet1"),
+    (_A_MEMBER, _GRANT, 2021, 1100.0, "facet1"),
+    (_B_MEMBER, _GRANT, 2020, 500.0, "facet1"),
+)
+
+
+def _door_mint(rows: Sequence[_DoorRow] | None) -> tuple[Any, dict[str, Any], dict[str, Any]]:
+    """The client, the facts the mint door states for the family's frame file with the
+    default enrichment, and the root naming its version. `rows` replaces the source's rows."""
+    client = summed_roots._rig()[0] if rows is None else _door_rig(rows)
+    spec_id, sidecar = groupby_collapse._spec_id_and_sidecar()
+    minted = groupby_collapse._mint(
+        client, spec_id=spec_id, sidecar=sidecar, options={**_FRAME, "enrichment": "default"}
+    )
+    return (
+        client,
+        minted["move_facts"],
+        {"spec_id": spec_id, "content_version": minted["content_version"]},
+    )
+
+
+def test_a_summed_read_missing_a_member_states_its_refusal_and_the_file_s_own_facts() -> None:
+    """A member missing from one cell of a dataset that does not read absence as zero makes
+    the summed read refuse `missing_members` as it folds. The facts state that refusal and
+    describe the file's own frame of two StatVars, which a root then reads."""
+    _client, facts, _root = _door_mint(_MISSING_MEMBER)
+
+    assert facts["summed_read"] == {"refusal": "missing_members", "stat_vars": 2}
+    assert (facts["rows"], facts["stat_vars"]) == (3, 2)
+
+
+@pytest.mark.parametrize(
+    ("rows", "summed_read", "unsummed"),
+    [
+        pytest.param(None, {"refusal": None, "stat_vars": 2}, False, id="sums"),
+        pytest.param(
+            _MISSING_MEMBER,
+            {"refusal": "missing_members", "stat_vars": 2},
+            True,
+            id="missing-member",
+        ),
+    ],
+)
+def test_a_family_root_states_the_codes_the_route_gives_over_its_summed_read(
+    rows: Sequence[_DoorRow] | None, summed_read: dict[str, object], unsummed: bool
+) -> None:
+    """A root of two StatVars that names no groupby is read summed by the analysis route, and
+    unsummed when that read refuses. Read unsummed every call refuses `stat_var_unresolved`.
+    The facts state the codes the route gives over the read it makes.
+
+    A step over a `stat_var_<axis>` column names that axis, so the route sums by it as well
+    (`analysis_roots.implied_groupby`), while the facts state the read by `time_period` alone.
+    Those shapes are compared only where that read sums."""
+    client, facts, root = _door_mint(rows)
+    last = facts["periods"]["last"]
+    trees = {"sum_all": summed_roots._aggregate(root, group_by=["time_period"])}
+    stated = {"sum_all": facts["sum_all"]}
+    for role in facts["roles"]:
+        column = role["column"]
+        if unsummed and column.startswith("stat_var_"):
+            continue
+        trees[f"sum_over:{column}"] = summed_roots._aggregate(
+            root, group_by=[column, "time_period"]
+        )
+        trees[f"rank:{column}"] = {
+            "verb": "rank",
+            "arguments": {
+                "aggregation": "sum",
+                "rank_by": [column],
+                "window_start": last,
+                "window_end": last,
+                "ascending": False,
+                "limit": 5,
+            },
+            "inputs": {"data": root},
+        }
+        stated[f"sum_over:{column}"] = role["sum_over"]
+        stated[f"rank:{column}"] = role["rank"]
+
+    assert facts["summed_read"] == summed_read
+    assert {name: _route_code(client, tree) for name, tree in trees.items()} == stated
+    assert ("stat_var_unresolved" in stated.values()) is unsummed
+
+
+# dfo-ai's default mint: a frame-layout file naming no columns and no enrichment.
+_DEFAULT_MINT = {"format": "parquet", "bundle": False, "layout": "frame"}
+
+
+def _flow_client() -> Any:
+    """A client over the flow dataset of `test_exports`: two providers' flows to Kenya, each
+    role a typed one, whose default enrichment adds its type and party cells."""
+    store = FakeVersionRecordDatasetStore()
+    return summed_roots._client(
+        graph=test_exports._graph(),
+        sdmx_transport=test_exports._sdmx_transport(),
+        version_store=store,
+        head_writer=_FakeHeadStore(),
+        code_index=test_exports._code_index(),
+        coverage=test_exports._coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+    )
+
+
+def _route_codes(client: Any, root: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
+    """The code the analysis route gives each shape the facts state, over `root`."""
+    last = facts["periods"]["last"]
+    trees = {"sum_all": summed_roots._aggregate(root, group_by=["time_period"])}
+    for role in facts["roles"]:
+        column = role["column"]
+        trees[f"sum_over:{column}"] = summed_roots._aggregate(
+            root, group_by=[column, "time_period"]
+        )
+        trees[f"rank:{column}"] = {
+            "verb": "rank",
+            "arguments": {
+                "aggregation": "sum",
+                "rank_by": [column],
+                "window_start": last,
+                "window_end": last,
+                "ascending": False,
+                "limit": 5,
+            },
+            "inputs": {"data": root},
+        }
+    return {name: _route_code(client, tree) for name, tree in trees.items()}
+
+
+def _stated_codes(facts: dict[str, Any]) -> dict[str, Any]:
+    stated = {"sum_all": facts["sum_all"]}
+    for role in facts["roles"]:
+        stated[f"sum_over:{role['column']}"] = role["sum_over"]
+        stated[f"rank:{role['column']}"] = role["rank"]
+    return stated
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        pytest.param({}, id="no-columns"),
+        pytest.param({"columns": ["financingRecipient_party_kind"]}, id="qualified-party-kind"),
+    ],
+)
+def test_a_file_of_the_default_mint_states_the_facts_of_its_default_enrichment(
+    columns: dict[str, Any],
+) -> None:
+    """A root that leaves its columns to the default reads the file of the default
+    enrichment of its roles, so a file minted with no columns, or with part of that
+    enrichment, a token qualifying one role included, states the facts of that enrichment,
+    read for its cells: the codes the analysis route gives over the root, and the facts a
+    file of that enrichment states."""
+    client = _flow_client()
+    mint = _DATASETS["flow"].mint
+    bare = mint(client, {**_DEFAULT_MINT, **columns})
+    enriched = mint(client, {**_DEFAULT_MINT, "enrichment": "default"})
+    root = {"spec_id": bare["definition"]["spec_id"], "content_version": bare["content_version"]}
+
+    facts = bare["move_facts"]
+    assert [role["column"] for role in facts["roles"]] == [
+        "financingProvider",
+        "financingRecipient",
+    ]
+    assert _route_codes(client, root, facts) == _stated_codes(facts)
+    assert facts == enriched["move_facts"]
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_cells_whose_default_enrichment_cannot_be_read_have_no_root_view(failed: bool) -> None:
+    """The cells of a typed role take its type from the graph. After a read of the render
+    fails none is read, and the cells describe no frame a root reads."""
+    cells = pa.table(
+        {
+            "stat_var": ["dcid:SV_A"],
+            "observationAbout": ["country/KEN"],
+            "time_period": ["2021"],
+        }
+    )
+    reads = render._RenderReads(
+        enrichment=EnrichmentLookup(
+            cast(GraphReader, FakeMintGraphReader(arcs={"country/KEN": {"typeOf": ("Country",)}}))
+        ),
+        parties={},
+        known={},
+        deadline=None,
+        failed=failed,
+    )
+
+    enriched = render.with_root_enrichment(
+        cells,
+        roles=("observationAbout",),
+        entity_columns=("observationAbout",),
+        reads=reads,
+        code_index=None,
+        deadline=time.monotonic() + 60.0,
+    )
+
+    if failed:
+        assert enriched is None
+    else:
+        assert enriched is not None
+        assert enriched.column("observationAbout_type").to_pylist() == ["Country"]
+
+
+class _FailingTypeGraph(FakeMintGraphReader):
+    """A graph whose batched arc read moves `clock` by `read_s` and then fails."""
+
+    def __init__(self, clock: list[float], read_s: float) -> None:
+        super().__init__()
+        self._clock = clock
+        self._read_s = read_s
+
+    def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
+        self._clock[0] += self._read_s
+        raise GraphDeadlineExceededError("graph read past its deadline")
+
+
+@pytest.mark.parametrize(("read_s", "timed_out"), [(0.1, False), (1.0, True)])
+def test_a_type_read_that_runs_out_of_time_raises_a_timeout(
+    monkeypatch: pytest.MonkeyPatch, read_s: float, timed_out: bool
+) -> None:
+    """A type read that fails before the facts' deadline reads as a failed read, `None`. One
+    that ends past it, the deadline having passed while it read, raises `TimeoutError`, which
+    the facts log as skipped."""
+    clock = [1_000.0]
+    monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
+    cells = pa.table(
+        {"stat_var": ["dcid:SV_A"], "observationAbout": ["country/KEN"], "time_period": ["2021"]}
+    )
+    reads = render._RenderReads(
+        enrichment=EnrichmentLookup(cast(GraphReader, _FailingTypeGraph(clock, read_s))),
+        parties={},
+        known={},
+        deadline=None,
+    )
+
+    def enrich() -> pa.Table | None:
+        return render.with_root_enrichment(
+            cells,
+            roles=("observationAbout",),
+            entity_columns=("observationAbout",),
+            reads=reads,
+            code_index=None,
+            deadline=clock[0] + 0.5,
+        )
+
+    if timed_out:
+        with pytest.raises(TimeoutError):
+            enrich()
+    else:
+        assert enrich() is None
+
+
+def test_a_file_naming_columns_outside_the_default_enrichment_states_no_move_facts() -> None:
+    """A file whose columns name more than the default enrichment holds a frame no root that
+    leaves its columns to the default reads, since every column outside the grammar's reads
+    as a role."""
+    minted = _DATASETS["flow"].mint(
+        _flow_client(), {**_DEFAULT_MINT, "columns": ["financingProvider_label"]}
+    )
+
+    assert "move_facts" not in minted
+
+
+# A pinned StatVar off the code index, as the World Bank serves one: Kenya's gross national
+# income in US dollars, and that income per person.
+_KENYA = "country/KEN"
+_GNI = "GrossNationalIncome_Nominal_Fixture"
+_GNI_PER_HEAD = "GrossNationalIncome_Nominal_PerCapita_Fixture"
+
+
+def _off_index_stores(stat_var: str, denominator: str | None) -> dict[str, Any]:
+    arcs: dict[str, tuple[str, ...]] = {
+        "typeOf": ("StatisticalVariable",),
+        "measuredProperty": ("grossNationalIncome",),
+        "populationType": ("EconomicActivity",),
+        "statType": ("measuredValue",),
+    }
+    if denominator is not None:
+        arcs["measurementDenominator"] = (denominator,)
+    graph = FakeMintGraphReader(
+        arcs={stat_var: arcs, _KENYA: {"typeOf": ("Country",)}},
+        facets={
+            (stat_var, _KENYA): [
+                Facet(
+                    facet_id="facet1",
+                    provenance_id="WorldBank",
+                    measurement_method="dc-aggregate",
+                    unit="USD",
+                    obs_count=2,
+                    earliest_date="2015",
+                    latest_date="2016",
+                )
+            ]
+        },
+        labels={"WorldBank": "World Bank", _KENYA: "Kenya"},
+    )
+    body = (
+        "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,"
+        "measurementMethod,observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,"
+        "facetId\r\n"
+    ) + "".join(
+        f"dataflow,DC:DF_OBS(1.0.0),I,dcid:{stat_var},{_KENYA},USD,dc-aggregate,"
+        f"NotApplicable,WorldBank,{year},{value},,facet1\r\n"
+        for year, value in (("2015", "1.0e10"), ("2016", "1.1e10"))
+    )
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, text=body, headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"}
+        )
+    )
+    return {
+        "graph": cast(GraphReader, graph),
+        "sdmx": SdmxClient(base_url=test_exports._BASE_URL, transport=transport),
+    }
+
+
+def _off_index_mint(stat_var: str, *, first: dict[str, Any], served: list[dict[str, Any]]) -> Any:
+    """The mint of `stat_var`, which reads `first` when called with no options, as the rig's
+    own first mint is, and records every response in `served`."""
+
+    def mint(client: Any, options: dict[str, Any] | None = None) -> dict[str, Any]:
+        resp = client.post(
+            "/api/datasets",
+            json={
+                "schema_version": 1,
+                "input": {
+                    "kind": "statvar_set",
+                    "statvars": [f"dcid:{stat_var}"],
+                    "scope": {
+                        "entities": {"observationAbout": [_KENYA]},
+                        "facets": {
+                            "provenance": {"ref": "WorldBank"},
+                            "measurementMethod": {"ref": "dc-aggregate"},
+                            "unit": {"ref": "USD"},
+                        },
+                    },
+                },
+                "options": first if options is None else options,
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        served.append(resp.json())
+        return resp.json()
+
+    return mint
+
+
+def _rendered_by(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The modules whose `render_and_store` renders, in call order."""
+    calls: list[str] = []
+    for module in (serve, current):
+        original = module.render_and_store
+
+        def spy(*args: Any, _name: str = module.__name__, _render: Any = original, **kw: Any):
+            calls.append(_name)
+            return _render(*args, **kw)
+
+        monkeypatch.setattr(module, "render_and_store", spy)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("stat_var", "denominator", "additive"),
+    [
+        pytest.param(_GNI, None, True, id="amount"),
+        pytest.param(_GNI_PER_HEAD, "Count_Person", False, id="per_head"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("first", "renderer"),
+    [
+        # The mint renders the frame file itself.
+        pytest.param(_FRAME, "datasets_api.serve", id="mint"),
+        # The mint renders a CSV, so the frame file renders later from the stored version.
+        pytest.param(test_exports._BARE_FILE, "datasets_api.current", id="head_hit"),
+    ],
+)
+def test_a_pinned_stat_var_off_the_index_states_whether_its_values_add(
+    monkeypatch: pytest.MonkeyPatch,
+    stat_var: str,
+    denominator: str | None,
+    additive: bool,
+    first: dict[str, Any],
+    renderer: str,
+) -> None:
+    """The graph read of the pinned shape states its arcs in the trace, so a render at the
+    mint and one from the stored version both read them."""
+    served: list[dict[str, Any]] = []
+    monkeypatch.setitem(
+        _DATASETS,
+        stat_var,
+        _Dataset(
+            stores=lambda: _off_index_stores(stat_var, denominator),
+            mint=_off_index_mint(stat_var, first=first, served=served),
+        ),
+    )
+    rendered_by = _rendered_by(monkeypatch)
+    rig = _Rig("fetched", monkeypatch, dataset=stat_var)
+    if first is not _FRAME:
+        _DATASETS[stat_var].mint(rig.client, _FRAME)
+    [resolved] = served[-1]["trace"]["resolved_stat_vars"]
+
+    assert rendered_by[-1] == renderer
+    assert (resolved["stat_type"], resolved["measurement_denominator"]) == (
+        "measuredValue",
+        denominator,
+    )
+    assert served[-1]["move_facts"]["additive_across_entities"] is additive

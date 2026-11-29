@@ -70,17 +70,24 @@ NO_PARTY_ROLE = "no_party_role"
 holds no party role. It holds no party-kind cell, so its bytes are the same under every code
 index and its key is the same under every digest. No digest, a hex SHA-256, equals it."""
 
-RENDER_FORMAT = "axis_dcid_party_kind"
+RENDER_FORMAT = "axis_dcid_party_kind_fsum"
 """The cells a render writes into a frame-layout file and a derived version's frame for unchanged
-data and options. Under `axis_dcid_party_kind` each decoded `stat_var_<code_system>` cell holds
-its code's dcid (`datasets_api.decode`), and a party's kind and class cells on a declared
+data and options. Under `axis_dcid_party_kind_fsum` each decoded `stat_var_<code_system>` cell
+holds its code's dcid (`datasets_api.decode`), a party's kind and class cells on a declared
 composite's rows read the composite's component tables (`code_index.types.PartyRow.kinds_over`),
-as a party-totals cut does. It salts the link key of a frame-layout file
+as a party-totals cut does, and a summed cell holds the correctly rounded sum of its values
+(`materialise.reshape.summed_total`). It salts the link key of a frame-layout file
 (`version_store.rendering_key`) and joins the stamp a derived version's links record
 (`rendering_stamp`), so a file or version rendered under another format matches no request and
 the next request renders it again. It also names an analysis root read from a frame-layout file
 (`analysis_roots.frame_ref_for`), so an analysis over such a root after a change is a new output
-pair. Change it with any change to those cells."""
+pair. Change it with any change to those cells, and add the format it replaces to
+`KNOWN_RENDER_FORMATS`."""
+
+KNOWN_RENDER_FORMATS: tuple[str, ...] = (RENDER_FORMAT, "axis_dcid_party_kind", "axis_dcid")
+"""Every render format a frame-layout file has been written in, newest first. A stored recipe's
+root names the format of the file it read (`analysis_roots.frame_ref_under`), and the recipe
+checker reads the file linked under that format's key (`recipe_replay.StoredRootSource`)."""
 
 
 def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
@@ -134,12 +141,16 @@ class ArtifactRecord:
     `CodeIndex.enrichment_digest` the artifact holds the party kinds of, or
     `NO_PARTY_ROLE` for a frame with no party role (`link_digest`).
     `None` links under the unsalted key.
+    `move_facts` is the file's facts with the digest and code-index stamp they were read
+    under (`manifest_models.ArtifactEntryModel.stored_move_facts`), stored with the link
+    (`datasets.version_artifact.move_facts`), `None` for a file that states none.
     """
 
     artifact_digest: str
     rendering: Mapping[str, object]
     media_type: str
     enrichment_digest: str | None = None
+    move_facts: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)

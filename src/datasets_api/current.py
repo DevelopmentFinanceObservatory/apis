@@ -109,7 +109,7 @@ from datasets_api.admission import (
 from datasets_api.capabilities import build_capabilities
 from datasets_api.codes_materialise import ExcludedByRegistry
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.default_enrichment import resolve_enrichment
+from datasets_api.default_enrichment import coverage_roles, resolve_enrichment
 from datasets_api.doors.snapshot import (
     read_snapshot_currency,
     read_snapshot_manifest,
@@ -127,6 +127,7 @@ from datasets_api.manifest import (
 )
 from datasets_api.manifest_models import ArtifactEntryModel, Manifest, year_coverage_counted
 from datasets_api.mint_models import MintOptions
+from datasets_api.move_facts import facts_stamp, served_partial_years
 from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
@@ -220,7 +221,7 @@ from materialise.pipeline import definition_family
 from materialise.profile import OutputProfile
 from materialise.projection import totals_axes
 from materialise.rate_tables import RateTableCache
-from materialise.trace import StatedFamily, family_stated_at, with_family
+from materialise.trace import StatedFamily, family_stated_at, stated_five_tuples, with_family
 from series_coverage.index import CoverageIndex, Estimate
 from series_coverage.shared import CoverageSnapshot, ServedCoverage
 from spec_registry import SpecRegistry
@@ -456,6 +457,7 @@ def load_stored(
             rendering_keys=rendering_keys,
             revoked_under=revoked_under,
             enrichment_digest=deps.code_index.enrichment_digest,
+            move_facts_stamp=facts_stamp(deps.code_index),
         )
 
 
@@ -574,6 +576,7 @@ def _record_head_hit_derived(
             locations=state.locations,
             now=deps.now(),
             enrichment_digest=deps.code_index.enrichment_digest,
+            move_facts_stamp=facts_stamp(deps.code_index),
         )
     return persisted_response(
         subject_id=subject_id,
@@ -583,6 +586,7 @@ def _record_head_hit_derived(
         reshape_warnings=reshape_models,
         now=deps.now(),
         enrichment_digest=deps.code_index.enrichment_digest,
+        move_facts_stamp=facts_stamp(deps.code_index),
     )
 
 
@@ -793,9 +797,8 @@ def _rendered_from_frame(
     facets = cast("list[dict[str, object]]", manifest.trace.get("facets", []))
     provenance_refs = provenance_refs_of(facets)
     # `plan_stored_render` refused a trace without `resolved_stat_vars`.
-    resolved_stat_var_refs = refs_from_resolved_stat_vars(
-        cast("list[dict[str, object]]", manifest.trace["resolved_stat_vars"])
-    )
+    resolved_stat_vars = cast("list[dict[str, object]]", manifest.trace["resolved_stat_vars"])
+    resolved_stat_var_refs = refs_from_resolved_stat_vars(resolved_stat_vars)
     spec_dict: dict[str, object] = {
         "schema_version": manifest.definition.schema_version,
         "spec_id": manifest.definition.spec_id,
@@ -851,6 +854,9 @@ def _rendered_from_frame(
         ),
         frame_mode=plan.frame_mode,
         recorded_cut=recorded_cut,
+        partial_years=served_partial_years(manifest.coverage),
+        stated_five_tuples=stated_five_tuples(resolved_stat_vars),
+        version_roles=coverage_roles(manifest.coverage),
     )
     return rendered, documentation_complete
 
@@ -957,6 +963,7 @@ def _render_frame(
             rendering=artifact.rendering,
             media_type=artifact.media_type,
             enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
+            move_facts=artifact.stored_move_facts(),
         ),
         trace_id=trace_id,
     )
@@ -973,6 +980,7 @@ def _render_frame(
         locations=deps.snapshot_reader.read_artifact_locations(subject_id, content_version),
         now=deps.now(),
         enrichment_digest=deps.code_index.enrichment_digest,
+        move_facts_stamp=facts_stamp(deps.code_index),
     )
     return linked_manifest.model_copy(
         update={"artifacts": [*linked_manifest.artifacts, *manifest.artifacts]}

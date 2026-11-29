@@ -114,6 +114,7 @@ from dfo_analysis_engine.engine.common import (
     Exclusions,
     FacetSelection,
     FloorGrid,
+    ResolvedUnitAndFacets,
     available_entity_columns,
     combine_exclusions,
     facet_columns,
@@ -516,42 +517,40 @@ def _rank_per_period(
     return entity_ranks
 
 
-def run_rank(
+@dataclass(frozen=True, kw_only=True)
+class CheckedRankInput:
+    """What `checked_rank_input` leaves for `run_rank` to rank.
+
+    `stat_var` is the frame's one StatVar, `rank_by` and `partition_by` the
+    validated columns, `frame` the input less the party rows
+    `without_party_totals_within` left out, and `table`, `resolved` and
+    `exclusions` what `narrow_and_resolve` gave over `frame`, with the party
+    exclusions first.
+    """
+
+    stat_var: str
+    rank_by: tuple[str, ...]
+    partition_by: tuple[str, ...]
+    frame: Frame
+    table: pa.Table
+    resolved: ResolvedUnitAndFacets
+    exclusions: Exclusions
+
+
+def checked_rank_input(
     frame: Frame,
     *,
     rank_by: Sequence[str],
-    aggregation: str | None,
-    window_start: str | None,
-    window_end: str | None,
-    ascending: bool,
-    pinned_unit: UnitCell | None = None,
-    per_period: bool = False,
-    limit: int | None = None,
     partition_by: Sequence[str] = (),
-    allow_sparse_breakdowns: bool = False,
-) -> RankResult:
-    """Rank entities identified by `rank_by`, optionally reducing each
-    entity's own rows with `aggregation` first. See the module docstring for
-    the coverage and tie policies; see each raised exception's own docstring
-    for its refusal condition.
-
-    `per_period=False` (the default) collapses the window's rows into one
-    ranking, one row per entity, whose own `value` is the measured value.
-    `per_period=True` keeps the window's
-    periods apart -- each is ranked on its own (`_rank_per_period`), and the
-    output frame's own `value` column carries the rank *position* instead,
-    below, where the two modes fork. `EntityRank.value` itself is always
-    the measured value, in either mode -- only the output frame's own
-    column changes meaning, which is why the ordinal marker `calls.call_verb`
-    writes travels with the frame, not with `EntityRank`.
-
-    `limit` cuts the output frame to `RankResult.kept_ranks`, and its
-    `value` column carries the measured value in both modes; see the module
-    docstring.
-
-    `partition_by` ranks within each partition, and each `EntityRank.entity_key`
-    names its partition's values before its `rank_by` values; see the module
-    docstring, as for `allow_sparse_breakdowns`.
+    aggregation: str | None,
+    pinned_unit: UnitCell | None = None,
+) -> CheckedRankInput:
+    """Every refusal `run_rank` makes before it reads a window, in the order
+    it makes them, and the rows it ranks. `run_rank` calls this first, and
+    `calls.checked_call` calls it, for `calls.call_verb` and `calls.move_facts`
+    alike. Raises the exceptions `run_rank` documents for the
+    aggregation, StatVar, column, place-level, party-kind, unit, facet and
+    composed-unit checks.
     """
     if aggregation is not None and aggregation not in AGGREGATIONS:
         raise UnsupportedAggregationError(aggregation)
@@ -574,8 +573,68 @@ def run_rank(
     table, resolved, exclusions = narrow_and_resolve(
         frame, pinned_unit=pinned_unit, exclude_unitless=True
     )
-    exclusions = combine_exclusions(party_exclusions, exclusions)
     refuse_sum_over_composed_unit(aggregation, resolved.unit)
+    return CheckedRankInput(
+        stat_var=stat_var,
+        rank_by=rank_by,
+        partition_by=partition_by,
+        frame=frame,
+        table=table,
+        resolved=resolved,
+        exclusions=combine_exclusions(party_exclusions, exclusions),
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class RankWindow:
+    """The window `rank_window` reads from a checked input, and its coverage grid.
+
+    `table` and `exclusions` are the checked rows and exclusions less the rows outside
+    the window. `entities` groups `table` by `key_names`, a partition's columns then the
+    `rank_by` columns (the first `width` of them a partition's), `members` holds its rows
+    in group order, and `entity_members` maps each group's key to its values and period
+    codes. `entity_coverage` and `entity_present_periods` are each entity's coverage of
+    the window's periods. `expected_cell_count`, `present_cell_count` and
+    `overall_coverage_fraction` are the grid `RankResult` reports, and `floor_grid` the
+    one the floor reads under `allow_sparse_breakdowns`.
+    """
+
+    window_start: str | None
+    window_end: str | None
+    table: pa.Table
+    exclusions: Exclusions
+    key_names: tuple[str, ...]
+    width: int
+    entity_columns: tuple[str, ...]
+    entities: Groups
+    members: GroupMembers
+    entity_keys: list[tuple[str, ...]]
+    entity_members: dict[tuple[str, ...], _Members]
+    periods_in_window: tuple[str, ...]
+    window_period_count: int
+    entity_coverage: dict[tuple[str, ...], float]
+    entity_present_periods: dict[tuple[str, ...], tuple[str, ...]]
+    expected_cell_count: int
+    present_cell_count: int
+    overall_coverage_fraction: float
+    floor_grid: FloorGrid | None
+
+
+def rank_window(
+    checked: CheckedRankInput,
+    *,
+    window_start: str | None,
+    window_end: str | None,
+    pinned_unit: UnitCell | None = None,
+    allow_sparse_breakdowns: bool = False,
+) -> RankWindow:
+    """The rows of `checked` inside `[window_start, window_end]`, grouped by entity, and
+    their coverage grid: what `run_rank` reads after its checks and before it reduces a
+    value. Raises `RankNoRowsInWindowError` when no row falls inside the window.
+    """
+    frame, table = checked.frame, checked.table
+    rank_by, partition_by = checked.rank_by, checked.partition_by
+    exclusions = checked.exclusions
     pre_exclusion_table = table_before_unitless_exclusion(frame, pinned_unit=pinned_unit)
 
     if window_start is not None and window_end is not None:
@@ -666,6 +725,50 @@ def run_rank(
             expected=group_rows(pre_exclusion_table, counted).count * pre_exclusion_period_count,
         )
     )
+    return RankWindow(
+        window_start=window_start,
+        window_end=window_end,
+        table=table,
+        exclusions=exclusions,
+        key_names=key_names,
+        width=width,
+        entity_columns=entity_columns,
+        entities=entities,
+        members=members,
+        entity_keys=entity_keys,
+        entity_members=entity_members,
+        periods_in_window=periods_in_window,
+        window_period_count=pre_exclusion_period_count,
+        entity_coverage=entity_coverage,
+        entity_present_periods=entity_present_periods,
+        expected_cell_count=expected_cell_count,
+        present_cell_count=present_cell_count,
+        overall_coverage_fraction=overall_coverage_fraction,
+        floor_grid=relaxed,
+    )
+
+
+def reduce_rank(
+    checked: CheckedRankInput,
+    window: RankWindow,
+    *,
+    aggregation: str | None,
+    ascending: bool,
+    per_period: bool = False,
+    limit: int | None = None,
+) -> RankResult:
+    """The ranking of `window`, the window `rank_window` read from `checked`: each
+    entity's rows reduced with `aggregation`, ranked, and cut to `limit`. Raises
+    `RankAmbiguousEntityError` and `NonFiniteAggregateResultError` as `run_rank` documents.
+    """
+    stat_var, rank_by, partition_by = checked.stat_var, checked.rank_by, checked.partition_by
+    frame, resolved = checked.frame, checked.resolved
+    table, exclusions = window.table, window.exclusions
+    key_names, width, entity_columns = window.key_names, window.width, window.entity_columns
+    entities, members, entity_keys = window.entities, window.members, window.entity_keys
+    entity_members, periods_in_window = window.entity_members, window.periods_in_window
+    entity_coverage = window.entity_coverage
+    entity_present_periods = window.entity_present_periods
 
     entity_ranks: list[EntityRank]
     if per_period:
@@ -766,15 +869,77 @@ def run_rank(
         aggregation=aggregation,
         per_period=per_period,
         limit=limit,
-        window_start=window_start,
-        window_end=window_end,
+        window_start=window.window_start,
+        window_end=window.window_end,
         periods_in_window=periods_in_window,
-        expected_cell_count=expected_cell_count,
-        present_cell_count=present_cell_count,
-        overall_coverage_fraction=overall_coverage_fraction,
+        expected_cell_count=window.expected_cell_count,
+        present_cell_count=window.present_cell_count,
+        overall_coverage_fraction=window.overall_coverage_fraction,
         entity_ranks=tuple(entity_ranks),
         exclusions=exclusions,
-        window_period_count=pre_exclusion_period_count,
+        window_period_count=window.window_period_count,
         private_parties=private_parties(table, entity_columns),
-        floor_grid=relaxed,
+        floor_grid=window.floor_grid,
+    )
+
+
+def run_rank(
+    frame: Frame,
+    *,
+    rank_by: Sequence[str],
+    aggregation: str | None,
+    window_start: str | None,
+    window_end: str | None,
+    ascending: bool,
+    pinned_unit: UnitCell | None = None,
+    per_period: bool = False,
+    limit: int | None = None,
+    partition_by: Sequence[str] = (),
+    allow_sparse_breakdowns: bool = False,
+) -> RankResult:
+    """Rank entities identified by `rank_by`, optionally reducing each
+    entity's own rows with `aggregation` first. See the module docstring for
+    the coverage and tie policies, and each raised exception's own docstring
+    for its refusal condition.
+
+    `per_period=False` (the default) collapses the window's rows into one
+    ranking, one row per entity, whose own `value` is the measured value.
+    `per_period=True` keeps the window's periods apart. Each is ranked on its
+    own (`_rank_per_period`), and the output frame's `value` column carries
+    the rank *position* instead, where the two modes fork. `EntityRank.value`
+    is the measured value in either mode. Only the output frame's column
+    changes meaning, so the ordinal marker `calls.call_verb` writes travels
+    with the frame and `EntityRank` carries none.
+
+    `limit` cuts the output frame to `RankResult.kept_ranks`, and its
+    `value` column carries the measured value in both modes (see the module
+    docstring).
+
+    `partition_by` ranks within each partition, and each `EntityRank.entity_key`
+    names its partition's values before its `rank_by` values. The module
+    docstring covers it and `allow_sparse_breakdowns`.
+
+    The three stages are `checked_rank_input`, `rank_window` and `reduce_rank`.
+    """
+    checked = checked_rank_input(
+        frame,
+        rank_by=rank_by,
+        partition_by=partition_by,
+        aggregation=aggregation,
+        pinned_unit=pinned_unit,
+    )
+    window = rank_window(
+        checked,
+        window_start=window_start,
+        window_end=window_end,
+        pinned_unit=pinned_unit,
+        allow_sparse_breakdowns=allow_sparse_breakdowns,
+    )
+    return reduce_rank(
+        checked,
+        window,
+        aggregation=aggregation,
+        ascending=ascending,
+        per_period=per_period,
+        limit=limit,
     )

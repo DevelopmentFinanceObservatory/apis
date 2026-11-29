@@ -238,7 +238,7 @@ from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
-from dfo_analysis_engine.calls import admit
+from dfo_analysis_engine.calls import CarriedFacts, admit
 from dfo_analysis_engine.evaluate import (
     Evaluation,
     Policy,
@@ -859,7 +859,9 @@ class ResolvedRoot:
     version records it, `None` where the reader has none. `source` is the reader's own handle.
     `summed_count` is how many StatVars a groupby summed into the frame, 0 where it sums none,
     and `stat_vars_summed` names them as bare dcids as far as its version's trace does. `sum_refused` is the `{axis, precondition}` of the `rollup_not_summable`
-    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`)."""
+    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
+    `carried` is what the move facts of its rendering state about its measure and periods
+    (`calls.CarriedFacts`), unknown where its reader states none."""
 
     frame: FrameRef
     dataset: FrameRef
@@ -875,6 +877,7 @@ class ResolvedRoot:
     # The stored head the root resolved to under `latest: "stored"`, else `None`. Not part of
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
+    carried: CarriedFacts = field(default_factory=CarriedFacts, compare=False)
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -2857,7 +2860,7 @@ def _evaluated_tree(
     frames = [frames[index] for index in order]
     _fill_populations(tree, [root.record for root in ordered], frames)
     inputs = {
-        index: RootFrame(ref=root.frame, frame=frame)
+        index: RootFrame(ref=root.frame, frame=frame, carried=root.carried)
         for index, (root, frame) in enumerate(zip(ordered, frames, strict=True))
     }
     if engine.lifted:

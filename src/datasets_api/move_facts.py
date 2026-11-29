@@ -1,0 +1,390 @@
+"""The move facts of a frame-layout Parquet file (`render.FRAME_LAYOUT`): the facts that guard
+analysis calls over the frame an analysis root reads of it
+(`dfo_analysis_engine.engine.move_facts.MoveFacts`), as `manifest_models.MoveFactsModel`.
+
+The Parquet writer hands `MoveFactsTap.add` the Arrow table of each row group as the file holds
+it (`materialise.formats.write_parquet`). The tap keeps the distinct rows of every column but
+`value` and `status`, merged across row groups: its cells. Every check a call makes before it
+computes a value (`calls.checked_call`) and `calls.admit` read only which cells a frame
+holds, and the frame-layout reader drops `status` (`datasets_api.frame_layout`), so the facts
+over the cells, each given one placeholder value, are the facts over the file's frame. `rows`
+is the file's own count.
+
+A root that leaves its columns to the default reads the file of the default enrichment of the
+roles of its version's coverage (`default_enrichment.coverage_roles`,
+`analysis_roots.record_options`), so the facts describe the cells with that enrichment, read
+for the same roles. A file whose `columns` name none of it, or part of it, has the rest read
+for its cells as that root's render reads it (`render.with_root_enrichment`), once the cells
+the facts describe are known, so at most `MOVE_FACTS_MAX_CELLS` of them. A file whose
+`columns` name anything else states no facts, since the frame-layout reader reads every column
+outside the grammar's as a role, and so does a file of a sum that is no grammar frame
+(`groupby.yields_grammar_frame`), which holds no `stat_var` column. A file states none either
+when its enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its frame holds
+more than `MOVE_FACTS_MAX_CELLS` cells, or when its facts find their deadline passed at one of
+its checks (`render.move_facts_deadline`), which log `MOVE_FACTS_SKIPPED_MARKER`.
+
+A root holding two or more StatVars is read summed (`analysis_roots.implied_groupby`, `{"by":
+["time_period"], "op": "sum"}`), which writes one row per group of the other columns under the
+definition's own StatVar ref, `dcid:<subject_id>`, and drops the `stat_var_<code system>`
+columns. The facts of a file of several StatVars describe that read when it sums. Once the file
+is written, the tap runs the read's checks over the frame the file was rendered from
+(`render.check_summed_read`, the fold of `materialise.groupby_codes.collapse_codes`), every
+refusal the read makes before or as it folds included, and builds none of its output. When
+the read refuses `rollup_not_summable`, the root reads the file unsummed, and the facts describe
+the file's own cells. Otherwise they describe one cell per group the fold keeps, with the
+method its total carries, which is the estimated one where a group adds an estimate to a
+reported value (`reshape._estimated_total`). The tap takes each group's other cells from the
+file's own rows, since the written file holds its roles, their written enrichment and its
+units in their written form: it keeps the distinct rows of every column but those the read
+collapses and the method, the group cells, and gives each the method of its group.
+`summed_read` states the refusal and how many StatVars the read sums.
+
+`additive_across_entities` and `dimensionless` read the frame's units and the `statType` and
+`measurementDenominator` of every StatVar its definition resolved, a summed read's members
+included (`code_index.additivity`), from the code index, the arcs the mint's trace states
+(`stated_five_tuples`) and the definition's identity. `periods.complete_through` stops before
+the first period the frame serves partly reported or projected (`served_partial_years`), and
+is null when the version states none of them.
+
+The facts read the code index, so a link stores them with the stamp of the index they were
+read under (`facts_stamp`) and the digest of the file they describe
+(`ArtifactEntryModel.stored_move_facts`), and a read under another index or of other bytes
+states none (`manifest_models.linked_move_facts`).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+from collections.abc import Callable, Collection, Mapping, Sequence
+
+import pyarrow as pa
+from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
+
+from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
+from code_index.query import CodeIndex
+from code_index.types import summable_axes
+from datasets_api.frame_layout import frame_from_frame_layout_table
+from datasets_api.manifest_models import CoverageModel, MoveFactsModel
+from dfo_analysis_engine import calls
+from dfo_analysis_engine.engine.columnar import distinct
+from dfo_analysis_engine.engine.common import Units
+from dfo_analysis_engine.engine.move_facts import SummedRead
+from materialise.errors import OverCeilingError
+from materialise.groupby_codes import CodesCollapse
+from materialise.reshape import RollupNotSummableError
+from statvar_members import FiveTuple
+
+__all__ = [
+    "MOVE_FACTS_MAX_CELLS",
+    "MoveFactsTap",
+    "facts_stamp",
+    "served_partial_years",
+]
+
+logger = logging.getLogger(__name__)
+
+MOVE_FACTS_MAX_CELLS = 100_000
+"""The most cells the tap holds of either read, unsummed or summed. At the cap the tap adds
+about 90 MB of Arrow memory and about 120 MB of resident memory to a render; a cap of
+150,000 adds about 210 MB. A frame of one StatVar holds a cell per row, and the summed read
+of a CRS family over 150 recipients, 30 donors and 20 years holds at most 90,000."""
+
+# Logged, with the subject, when a file's move facts could not be read; the file is linked
+# with none.
+MOVE_FACTS_FAILED_MARKER = "datasets_move_facts_failed"
+
+# Logged, with the subject, when the read the facts describe holds more than
+# `MOVE_FACTS_MAX_CELLS` cells, the summed read folds more frame rows than a groupby may, or the
+# facts cannot end by their deadline (`render.move_facts_deadline`).
+MOVE_FACTS_SKIPPED_MARKER = "datasets_move_facts_skipped"
+
+# The columns no cell keeps (the frame-layout reader drops `status`).
+_UNCELLED = frozenset({VALUE_COLUMN, "status"})
+
+_METHOD_COLUMN = "measurementMethod"
+
+# Moves when the facts a build reads from the same file under the same index change.
+_FACTS_FORMAT = "2"
+
+
+def facts_stamp(index: CodeIndex) -> str:
+    """The stamp of the facts a render under `index` reads: the index's content hash and the
+    facts' format, which a link stores beside them."""
+    return f"{index.stamp.content_hash}+move_facts.{_FACTS_FORMAT}"
+
+
+def served_partial_years(coverage: CoverageModel, *, judged: bool = False) -> frozenset[int] | None:
+    """The years a frame of `coverage` serves partly reported or projected: those of each
+    `held_back` run it serves. `None` when the version states none, as one minted before
+    versions stated their runs does, with `held_back` absent and no judged record (`judged`)
+    saying the sources hold none."""
+    if coverage.held_back is None:
+        return frozenset() if judged else None
+    return frozenset(
+        year
+        for run in coverage.held_back
+        if run.served
+        for year in range(run.start_year, run.end_year + 1)
+    )
+
+
+def _year(period: str) -> int | None:
+    head = period[:4]
+    return int(head) if head.isdigit() else None
+
+
+class _Cells:
+    """The distinct rows of the tables added, `None` once they number more than
+    `MOVE_FACTS_MAX_CELLS`. Each table's distinct rows are read in slices of `_SLICE_ROWS`
+    and merged into the held cells once a quarter of the cap is pending, so a merge reads
+    at most a quarter more rows than the cap."""
+
+    def __init__(self) -> None:
+        self._held: pa.Table | None = None
+        self._pending: list[pa.Table] = []
+        self._pending_rows = 0
+        self._over = False
+
+    def add(self, table: pa.Table) -> None:
+        for start in range(0, table.num_rows, _SLICE_ROWS):
+            if self._over:
+                return
+            self._pending.append(_distinct(table.slice(start, _SLICE_ROWS)))
+            self._pending_rows += self._pending[-1].num_rows
+            if self._pending_rows > max(MOVE_FACTS_MAX_CELLS // 4, _SLICE_ROWS):
+                self._merge()
+
+    def _merge(self) -> None:
+        tables = [self._held, *self._pending] if self._held is not None else self._pending
+        self._pending, self._pending_rows = [], 0
+        if not tables:
+            return
+        merged = _distinct(pa.concat_tables(tables))
+        if merged.num_rows > MOVE_FACTS_MAX_CELLS:
+            self._held, self._over = None, True
+        else:
+            self._held = merged
+
+    def table(self) -> pa.Table | None:
+        """The distinct rows added, `None` past `MOVE_FACTS_MAX_CELLS` or when none were."""
+        if not self._over:
+            self._merge()
+        return self._held
+
+
+_SLICE_ROWS = 25_000
+
+
+def _distinct(table: pa.Table) -> pa.Table:
+    names = table.column_names
+    return table.group_by(names, use_threads=False).aggregate([]).select(names)
+
+
+class MoveFactsTap:
+    """Reads the move facts of the frame-layout file its writer writes from the row groups it
+    is handed (see the module docstring). `entity_columns` are the frame's roles, and
+    `default_enrichment_alone` whether the file's requested columns name part of the default
+    enrichment a root reads and nothing else (`render.requests_default_enrichment_alone`); a
+    file whose columns name more states no facts. `enrich` adds the default enrichment the
+    cells lack (`render.with_root_enrichment`), and gives `None` when it cannot be read.
+    `summed_read` runs the checks of the summed read an analysis root of more than one StatVar
+    makes of the file's frame (`render.check_summed_read`), and is `None` when a root reads
+    the file as it is, as it does a file a `groupby` already sums."""
+
+    def __init__(
+        self,
+        *,
+        code_index: CodeIndex,
+        resolved_stat_var_refs: Sequence[str],
+        partial_years: Collection[int] | None,
+        subject_id: str,
+        identity: object,
+        stated_five_tuples: Mapping[str, FiveTuple],
+        entity_columns: Sequence[str],
+        default_enrichment_alone: bool,
+        enrich: Callable[[pa.Table, float], pa.Table | None],
+        summed_read: Callable[[float], CodesCollapse | None] | None,
+        clock: Callable[[], float],
+    ) -> None:
+        self._code_index = code_index
+        self._identity = identity
+        self._stated_five_tuples = stated_five_tuples
+        self._resolved_stat_var_refs = resolved_stat_var_refs
+        self._partial_years = None if partial_years is None else frozenset(partial_years)
+        self._subject_id = subject_id
+        self._entity_columns = tuple(entity_columns)
+        self._read_by_roots = default_enrichment_alone
+        self._enrich = enrich
+        self._summed_read = summed_read
+        self._clock = clock
+        self._cells = _Cells()
+        self._group_cells = _Cells() if summed_read is not None else None
+        self._collapsed = frozenset(
+            f"{STAT_VAR_COLUMN}_{code_system}"
+            for code_system in summable_axes(code_index.declarations)
+        )
+        self._stat_vars: set[str] = set()
+        self._value: pa.Field | None = None
+        self._schema: pa.Schema | None = None
+        self._rows = 0
+
+    def add(self, group: pa.Table) -> None:
+        """Add the cells of `group`, one row group of the file."""
+        self._rows += group.num_rows
+        if STAT_VAR_COLUMN not in group.column_names:
+            # A sum that is no grammar frame (`groupby.yields_grammar_frame`), which no root
+            # reads as a frame.
+            self._read_by_roots = False
+        if not self._read_by_roots:
+            return
+        if self._value is None:
+            self._value = group.schema.field(VALUE_COLUMN)
+        cells = group.drop_columns([name for name in group.column_names if name in _UNCELLED])
+        if self._schema is None:
+            self._schema = cells.schema
+        self._stat_vars.update(distinct(cells, STAT_VAR_COLUMN))
+        self._cells.add(cells)
+        if self._group_cells is not None:
+            self._group_cells.add(
+                cells.drop_columns(
+                    [
+                        name
+                        for name in cells.column_names
+                        if name in self._collapsed or name == _METHOD_COLUMN
+                    ]
+                ).set_column(
+                    cells.schema.get_field_index(STAT_VAR_COLUMN),
+                    STAT_VAR_COLUMN,
+                    pa.array([f"dcid:{self._subject_id}"] * cells.num_rows, pa.string()),
+                )
+            )
+
+    def facts(self, *, deadline: float) -> MoveFactsModel | None:
+        """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the
+        one the summed read's permit wait and the type read stop at. `None` when the file holds
+        no row or states none (see the module docstring), or reading them failed, which is
+        logged."""
+        if not self._rows or not self._read_by_roots:
+            return None
+        try:
+            return self._facts(deadline)
+        except Exception:
+            logger.exception("%s subject_id=%s", MOVE_FACTS_FAILED_MARKER, self._subject_id)
+            return None
+
+    def _facts(self, deadline: float) -> MoveFactsModel | None:
+        summed_read = None
+        cells: pa.Table | None = None
+        rows: int | None = self._rows
+        if self._summed_read is not None and len(self._stat_vars) >= 2:
+            folded: CodesCollapse | None = None
+            try:
+                folded = self._summed_read(deadline)
+            except RollupNotSummableError as refused:
+                summed_read = SummedRead(
+                    refusal=refused.precondition, stat_vars=len(self._stat_vars)
+                )
+            except (OverCeilingError, TimeoutError):
+                # Past the fold ceiling, or past the facts' deadline during a wait for a fold
+                # permit (`FoldPermitWaitExpired`) or the fold itself (`FoldDeadlinePassed`).
+                return self._skipped()
+            if self._clock() >= deadline:
+                # The fold's last stage, which no check of the fold follows, ended past it.
+                return self._skipped()
+            if folded is not None:
+                summed_read = SummedRead(refusal=None, stat_vars=len(self._stat_vars))
+                if folded.num_rows > MOVE_FACTS_MAX_CELLS:
+                    return self._skipped()
+                cells, rows = self._summed_cells(folded), folded.num_rows
+                if cells is None:
+                    return self._skipped()
+        if summed_read is None or summed_read.refusal is not None:
+            cells = self._cells.table()
+            if cells is None:
+                return self._skipped()
+        assert cells is not None and self._value is not None
+        try:
+            cells = self._enrich(cells, deadline)
+        except TimeoutError:
+            return self._skipped()
+        if cells is None:
+            logger.warning(
+                "%s subject_id=%s: the default enrichment could not be read",
+                MOVE_FACTS_FAILED_MARKER,
+                self._subject_id,
+            )
+            return None
+        frame = frame_from_frame_layout_table(
+            cells.append_column(self._value, pa.array([1.0] * cells.num_rows, self._value.type))
+        )
+        units = Units.of(frame.table).declared() if frame.num_rows else []
+        if self._clock() >= deadline:
+            return self._skipped()
+        facts = calls.move_facts(
+            frame,
+            rows=rows,
+            partial_periods=self._partial_periods(frame),
+            dimensionless=dimensionless(units),
+            additive_across_entities=additive_across_entities(
+                stat_var_five_tuples(
+                    self._code_index,
+                    self._resolved_stat_var_refs,
+                    identity=self._identity,
+                    stated=self._stated_five_tuples,
+                ),
+                units=units,
+            ),
+            summed_read=summed_read,
+        )
+        return MoveFactsModel.model_validate(dataclasses.asdict(facts))
+
+    def _skipped(self) -> None:
+        logger.info(
+            "%s subject_id=%s rows=%s", MOVE_FACTS_SKIPPED_MARKER, self._subject_id, self._rows
+        )
+
+    def _summed_cells(self, folded: CodesCollapse) -> pa.Table | None:
+        """One cell per group of the summed read `folded`: the group cells of its key, each
+        given the group's method. `None` when the group cells number more than
+        `MOVE_FACTS_MAX_CELLS`.
+
+        Raises:
+            ValueError: The group cells do not hold one cell per group of `folded`.
+        """
+        assert self._group_cells is not None
+        group_cells = self._group_cells.table()
+        if group_cells is None:
+            return None
+        kept = [name for name in folded.columns if name.startswith(f"{STAT_VAR_COLUMN}_")]
+        keys = [
+            *(name for name in self._entity_columns if name in group_cells.column_names),
+            TIME_PERIOD_COLUMN,
+            *kept,
+        ]
+        schema = self._schema
+        assert schema is not None
+        read = [*keys, _METHOD_COLUMN] if _METHOD_COLUMN in schema.names else keys
+        groups = folded.cells(read)
+        groups = pa.table(
+            {name: groups.column(name).cast(schema.field(name).type) for name in read}
+        )
+        summed = group_cells.join(groups, keys=keys, join_type="inner", use_threads=False)
+        if summed.num_rows != folded.num_rows or group_cells.num_rows != folded.num_rows:
+            raise ValueError(
+                f"the summed read keeps {folded.num_rows} groups, its file cells "
+                f"{group_cells.num_rows}, and {summed.num_rows} match"
+            )
+        return summed.select(
+            [name for name in schema.names if name in summed.column_names and name not in kept]
+        )
+
+    def _partial_periods(self, frame: Frame) -> list[str] | None:
+        if self._partial_years is None:
+            return None
+        return [
+            period
+            for period in distinct(frame.table, TIME_PERIOD_COLUMN)
+            if _year(period) in self._partial_years
+        ]
