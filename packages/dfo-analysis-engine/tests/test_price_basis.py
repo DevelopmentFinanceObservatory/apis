@@ -22,6 +22,7 @@ from dfo_analysis_engine.units import unit_name
         ("NGN", "constant", 2024, "donor", "constant 2024 prices, NGN, donor prices"),
         ("NGN", "constant", 2024, "recipient", "constant 2024 prices, NGN, recipient prices"),
         ("EUR", "constant", 2020, "national", "constant 2020 prices, euros, national prices"),
+        ("EUR", "constant", 2020, "market", "constant 2020 prices, euros, market prices"),
     ],
 )
 def test_price_basis_reading(
@@ -40,13 +41,6 @@ def test_price_basis_reading(
         )
         == reading
     )
-
-
-def test_a_constant_price_basis_outside_the_grammars_is_refused() -> None:
-    with pytest.raises(ValueError):
-        price_basis_reading(
-            currency="EUR", prices="constant", base_year=2020, deflation_basis="market"
-        )
 
 
 def test_a_unit_named_alone_or_as_a_composed_side_names_its_deflation_basis() -> None:

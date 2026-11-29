@@ -33,6 +33,7 @@ from assembler.testing import (
     malaria_ethiopia_rows,
 )
 from assembler.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
+from datasets_api.recipe_store import StoredRecipeInvalid
 from datasets_api.retention import RetentionUnreadable
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
@@ -629,6 +630,17 @@ def _deflated_apart() -> AnalysisRefused:
             "newer-data check",
             {"code": "cross_frame_unit_mismatch"},
             id="derived-frame-refused",
+        ),
+        pytest.param(
+            StoredRecipeInvalid(
+                spec_id="ops_" + "0" * 32,
+                content_version="ocv_" + "0" * 32,
+                at="tree.op_spec.parameters.rolling.window_end",
+            ),
+            None,
+            "newer-data check",
+            {"code": "internal_error"},
+            id="derived-recipe-corrupt",
         ),
         pytest.param(
             _UNREADABLE,

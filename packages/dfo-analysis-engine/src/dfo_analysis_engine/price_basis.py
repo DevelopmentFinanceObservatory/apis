@@ -9,8 +9,6 @@ model meets one vocabulary for units across retrieval and analysis.
 
 from __future__ import annotations
 
-from dfo_frame_grammar.grammar import DEFLATION_BASES
-
 # Currencies named in words. Any other currency is named by its code.
 _CURRENCY_NAMES = {"USD": "US dollars", "EUR": "euros", "GBP": "pounds sterling"}
 
@@ -30,9 +28,10 @@ def price_basis_reading(
     donor prices". A current-price amount was deflated by no one, so its
     reading names no basis: "current prices, US dollars".
 
-    Raises:
-        ValueError: at constant prices, a `deflation_basis` outside the frame
-            grammar's `DEFLATION_BASES`.
+    The frame grammar admits only a basis in `DEFLATION_BASES` at constant
+    prices (`validate_unit_request`), so a `UnitRequest` holds no other. A
+    reading renders text, refusal wording among it, so it names any other
+    basis as given and never raises.
     """
     name = _CURRENCY_NAMES.get(currency, currency)
     if prices == "current":
@@ -40,8 +39,4 @@ def price_basis_reading(
     basis = "constant prices" if base_year is None else f"constant {base_year} prices"
     if deflation_basis is None:
         return f"{basis}, {name}"
-    if deflation_basis not in DEFLATION_BASES:
-        raise ValueError(
-            f"deflation_basis {deflation_basis!r} is not one of {sorted(DEFLATION_BASES)}"
-        )
     return f"{basis}, {name}, {deflation_basis} prices"

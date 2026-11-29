@@ -256,20 +256,21 @@ def _latest_period(tree: Mapping[str, Any], roots: Mapping[int, _Root]) -> Resol
 def _anchored(parameters: Mapping[str, Any], *, period: str, latest: bool) -> dict[str, Any]:
     """`parameters` of a rolling op-spec on the latest `period`: each literal a
     rolling reference governs (`recipe.rolling_places`) rewritten to `period` at
-    its offset under `latest`, else checked to be it.
+    its offset under `latest`, else checked to be it. Under `latest` a literal the
+    op-spec leaves out is one to fill, as a `rank` window bound can be.
 
     Raises:
         AnalysisRefused: `rolling_anchor_unresolved`, with detail `literal_differs`
             for a literal that is not the period at its offset, or
             `literal_unshiftable` for an offset that moves the period off the calendar;
             `op_spec_invalid` for a rolling entry or predicate list that does not parse,
-            an overlay entry naming a parameter `parameters` does not hold, or a rolling
-            threshold without its `op`, `column` or `value`.
+            a rolling threshold without its `op` or `column`, or, unless `latest`, a
+            literal the op-spec leaves out.
     """
     anchored = copy.deepcopy(dict(parameters))
     try:
         places = [
-            (holder, key, reference, _place(anchored, holder, key))
+            (holder, key, reference, _place(anchored, holder, key, latest=latest))
             for holder, key, reference in rolling_places(anchored)
         ]
     except ParameterInvalid as exc:
@@ -279,21 +280,25 @@ def _anchored(parameters: Mapping[str, Any], *, period: str, latest: bool) -> di
     return anchored
 
 
-def _place(parameters: Mapping[str, Any], holder: Mapping[str, Any], key: str) -> str:
+def _place(
+    parameters: Mapping[str, Any], holder: Mapping[str, Any], key: str, *, latest: bool
+) -> str:
     """How a refusal names the literal at `holder[key]`: the parameter's name, or the
     threshold holding it.
 
     Raises:
-        ParameterInvalid: `holder` holds no `key`, or a threshold lacks `op` or `column`.
+        ParameterInvalid: a threshold lacks `op` or `column`, or, unless `latest`
+            fills it, `holder` holds no `key`.
     """
     if holder is parameters:
-        if key not in holder:
+        if key not in holder and not latest:
             raise ParameterInvalid(
                 f"rolling.{key}", ValueError("must name a parameter the op-spec states")
             )
         return key
     index = next(at for at, predicate in enumerate(parameters["predicates"]) if predicate is holder)
-    missing = [name for name in ("op", "column", key) if name not in holder]
+    wanted = ("op", "column") if latest else ("op", "column", key)
+    missing = [name for name in wanted if name not in holder]
     if missing:
         raise ParameterInvalid(
             f"predicates.{index}",
@@ -317,7 +322,7 @@ def _anchor(
         expected: str | None = shift_period(period, offset)
     except (RollingError, FrameError):
         expected = None
-    literal = holder[key]
+    literal = holder.get(key)
     if latest and expected is not None:
         holder[key] = expected
         return

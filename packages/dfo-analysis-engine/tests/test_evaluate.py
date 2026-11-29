@@ -424,6 +424,35 @@ def test_a_rolling_place_the_op_spec_does_not_hold_is_refused_there(
     assert refused.value.__cause__.at == at
 
 
+def test_latest_fills_a_rolling_rank_window_the_op_spec_leaves_out() -> None:
+    def rank(**window: str) -> dict[str, Any]:
+        return _node(
+            "rank",
+            {"frame_ref": _root(0)},
+            rank_by=["reporter"],
+            aggregation="sum",
+            ascending=False,
+            rolling={
+                "window_start": _LATEST,
+                "window_end": _LATEST,
+                "population": [{"spec_id": _ROOT.spec_id, "bindings": {}}],
+            },
+            **window,
+        )
+
+    exact = evaluate(rank(window_start="2024", window_end="2024"), _SERIES)
+    left_out = rank(window_start="2024", window_end="2024")
+    for bound in ("window_start", "window_end"):
+        del left_out["op_spec"]["parameters"][bound]
+
+    filled = evaluate(left_out, _SERIES, policy=Policy(latest=True))
+
+    assert filled.tree["op_spec"] == exact.tree["op_spec"]
+    with pytest.raises(AnalysisRefused) as refused:
+        evaluate(left_out, _SERIES)
+    assert refused.value.code is RefusalCode.OP_SPEC_INVALID
+
+
 def test_an_exact_rolling_literal_off_the_latest_period_is_refused() -> None:
     tree = _rolling_growth(_ROOT.spec_id, window_start="2021", window_end="2023")
 

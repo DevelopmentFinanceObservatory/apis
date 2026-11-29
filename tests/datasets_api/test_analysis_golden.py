@@ -199,11 +199,32 @@ def test_a_recipe_that_does_not_parse_is_skipped_and_the_recording_goes_on(
     assert (recorded["written"], recorded["skipped_by"]["recipe_invalid"]) == (1, 1)
 
 
-def test_a_case_whose_recipe_does_not_parse_refuses_naming_it(tmp_path: Path) -> None:
+_THRESHOLD = {"kind": "ordered_threshold", "column": "time_period", "op": "gte"}
+
+
+@pytest.mark.parametrize(
+    ("op_spec", "at"),
+    [
+        pytest.param({"verb": "growth"}, "tree.op_spec.parameters", id="no-parameters"),
+        pytest.param(
+            {
+                "verb": "filter",
+                "parameters": {
+                    "predicates": [{**_THRESHOLD, "value": "2023", "rolling": "latest"}]
+                },
+            },
+            "tree.op_spec.parameters.predicates.0.rolling",
+            id="predicate-rolling-not-an-object",
+        ),
+    ],
+)
+def test_a_case_whose_recipe_does_not_parse_refuses_naming_it(
+    tmp_path: Path, op_spec: dict[str, Any], at: str
+) -> None:
     pair = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
-    body = {**pair, "recipe": {"tree": {"op_spec": {"verb": "growth"}, "inputs": {}}}}
+    body = {**pair, "recipe": {"tree": {"op_spec": op_spec, "inputs": {}}}}
 
     with pytest.raises(StoredRecipeInvalid) as raised:
         FixtureRootSource(case=tmp_path, body=body).recipe(**pair)
 
-    assert raised.value.at == "tree.op_spec.parameters"
+    assert raised.value.at == at

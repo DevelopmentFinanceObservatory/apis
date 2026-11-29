@@ -219,15 +219,29 @@ def test_the_two_hashes_are_sha256_of_their_documented_preimages() -> None:
 def test_a_stored_rolling_entry_that_is_no_rolling_ref_raises(
     node: dict[str, Any], at: str
 ) -> None:
-    """A stored recipe whose rolling entry does not parse as `RollingRef` is corrupt: both
-    readers of a stored overlay raise, naming the entry."""
+    """A stored recipe whose rolling entry does not parse as `RollingRef` is corrupt: the
+    walk of its rolling places raises, naming the entry."""
     parameters = node["op_spec"]["parameters"]
 
     with pytest.raises(RollingRefInvalid) as raised:
         list(rolling_places(parameters))
     assert raised.value.at == at
-    with pytest.raises(RollingRefInvalid):
-        normal_form(node, _ROOTS)
+
+
+@pytest.mark.parametrize(
+    "rolling",
+    [
+        pytest.param(_LATEST, id="a-rolling-reference"),
+        pytest.param({"anchor": "latest", "offset": 1, "rule": "half1"}, id="unparsed-object"),
+        pytest.param("latest", id="not-an-object"),
+    ],
+)
+def test_the_normal_form_drops_the_value_of_a_predicate_whose_rolling_is_set(
+    rolling: object,
+) -> None:
+    (predicate,) = normal_form(_threshold("2023", rolling), _ROOTS)["parameters"]["predicates"]
+
+    assert "value" not in predicate
 
 
 def test_rolling_places_read_any_sequence_of_predicates_and_refuse_a_string() -> None:
@@ -275,6 +289,11 @@ _GROWTH = _growth("2014", "2024", {"window_start": _TEN_BACK, "window_end": _LAT
             _node("filter", {"predicates": ["gte"]}),
             "tree.op_spec.parameters.predicates.0",
             id="predicate-not-an-object",
+        ),
+        pytest.param(
+            _threshold("2023", "latest"),
+            "tree.op_spec.parameters.predicates.0.rolling",
+            id="predicate-rolling-not-an-object",
         ),
         pytest.param(
             {

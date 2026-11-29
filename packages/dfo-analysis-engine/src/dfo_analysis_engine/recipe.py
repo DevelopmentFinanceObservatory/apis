@@ -168,20 +168,17 @@ def _overlay_refs(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingR
 
 
 def _normal_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """`predicates` without the `value` of each one a rolling reference governs, in
-    the order of their RFC 8785 bytes, which is the order an op-spec keeps its
-    predicates in before any literal is dropped."""
+    """`predicates` without the `value` of each one whose `rolling` is set, in the
+    order of their RFC 8785 bytes, which is the order an op-spec keeps its
+    predicates in before any literal is dropped. A `rolling` that does not parse
+    is `check_rolling_entries`'s to refuse."""
     normal = [
         {
             key: value
             for key, value in predicate.items()
-            if not (
-                key == "value"
-                and parse_rolling_ref(predicate.get(_ROLLING), at=f"predicates.{index}.{_ROLLING}")
-                is not None
-            )
+            if not (key == "value" and predicate.get(_ROLLING) is not None)
         }
-        for index, predicate in enumerate(predicates)
+        for predicate in predicates
     ]
     return sorted(normal, key=rfc8785.dumps)
 
@@ -315,7 +312,8 @@ def check_rolling_entries(tree: object) -> None:
     Raises:
         ParameterInvalid: a node that is not an object or lacks an object at
             `op_spec`, `op_spec.parameters` or `inputs`, a predicate list or
-            predicate that is not an object, or an entry that does not parse;
+            predicate that is not an object, a predicate `rolling` that is
+            neither null nor an object, or an entry that does not parse;
             `RollingRefInvalid` for a rolling entry.
     """
     _check_node(tree, at="tree")
@@ -333,7 +331,12 @@ def _check_node(node: object, *, at: str) -> None:
         predicates = parameters.get("predicates")
         if isinstance(predicates, Sequence) and not isinstance(predicates, str | bytes):
             for index, predicate in enumerate(predicates):
-                _object_at(predicate, at=f"predicates.{index}")
+                rolling = _object_at(predicate, at=f"predicates.{index}").get(_ROLLING)
+                if rolling is not None and not isinstance(rolling, Mapping):
+                    raise ParameterInvalid(
+                        f"predicates.{index}.{_ROLLING}",
+                        TypeError("must be a rolling reference object"),
+                    )
         for _ in rolling_places(parameters):
             pass
     except ParameterInvalid as exc:
