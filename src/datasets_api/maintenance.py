@@ -386,7 +386,10 @@ a dry run predicts the run. A superseded row is not checked and claims no key, s
 rows alone. It skips the recipe for each
 reason (`RecipeSkip`) that applies: `unreproducible`, its stored hashes not reproduced by the
 stored recipe; `replay_key_held`, its new replay key held by another frame's recipe or given
-to an earlier recipe in the run; `root_unresolved`, a root whose rewrite needs its version's
+to an earlier recipe in the run, unless the holder is a live row the run did not rewrite that
+stores the same recipe (`_stores_recipe`), as when the route, missing the old row's key,
+stored the request again under its own pair: that row is rewritten and retired
+(`superseded_at`), counted as `superseded`, and its cards move to the shared hash; `root_unresolved`, a root whose rewrite needs its version's
 roles, for `kind` or a request data-mcp's former replay widened, that it cannot rewrite
 (`RootCause`: `roles_unread` or `rendering_unparsed`); `anchor_undetermined`, a rolling tree
 whose rolling roots the engine refuses (`AnchorCause`); and `basis_undetermined`, a pin whose
@@ -2690,10 +2693,12 @@ def _names_its_groupby(root: Mapping[str, Any]) -> bool:
 
     The root is read as stored, before the task rewrites its options. A sha256 match names the
     pair's preimage, so a match is never a coincidence; a root whose pair matches none is read
-    as naming no groupby, which marks it shared."""
-    options = root["options"]
+    as naming no groupby, which marks it shared, as is a root missing its `options` or `frame`."""
+    options, stored_frame = root.get("options"), root.get("frame")
+    if not isinstance(options, Mapping) or not isinstance(stored_frame, Mapping):
+        return False
     groupby = options.get("groupby")
-    if not isinstance(groupby, Mapping) or root["frame"] == root["dataset"]:
+    if not isinstance(groupby, Mapping) or stored_frame == root.get("dataset"):
         return False
     by = groupby.get("by")
     if not isinstance(by, list) or not all(isinstance(axis, str) for axis in by):
@@ -2708,8 +2713,8 @@ def _names_its_groupby(root: Mapping[str, Any]) -> bool:
     dataset = root["dataset"]
     digests = dict.fromkeys((None, root.get("artifact_digest")))
     frame = {
-        "spec_id": root["frame"]["spec_id"],
-        "content_version": root["frame"]["content_version"],
+        "spec_id": stored_frame.get("spec_id"),
+        "content_version": stored_frame.get("content_version"),
     }
     columns = list(options.get("columns") or ())
     return any(
@@ -2834,6 +2839,7 @@ def run_normalise_recipes(
     presentation: DatasetStore,
     dry_run: bool = False,
     allow_unshaped: bool = False,
+    now: Clock = utc_now,
 ) -> int:
     """Rewrite every stored recipe whose roots' requests differ from the analysis route's,
     for the legacy `kind` column or for order, that holds a rolling tree naming no
@@ -2841,8 +2847,8 @@ def run_normalise_recipes(
     (`_normalised_recipe`), recompute its two hashes, and move the card revisions drawing its
     frame to the new `normal_form_hash`. Return how many recipes it skipped (`RecipeSkip`).
 
-    Each recipe takes one outcome, so the summary's `normalised`, `unchanged` and skip counts
-    add up to its `recipes`. A recipe it would change is checked against its stored hashes,
+    Each recipe takes one outcome, so the summary's `normalised`, `superseded`, `unchanged`
+    and skip counts add up to its `recipes`. A recipe it would change is checked against its stored hashes,
     and its new replay key against the other recipe rows and the keys the run has given
     earlier live recipes, in both modes, a key an earlier live recipe of the run has moved off
     (`vacated`) held by none, so a dry run predicts the run; a superseded row is not
@@ -2896,7 +2902,8 @@ def run_normalise_recipes(
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
     raw_single = cache(partial(_raw_single, snapshots))
-    normalised = unchanged = revisions = kind_roots = kind_recipes = anchor_recipes = 0
+    normalised = superseded = unchanged = revisions = kind_roots = kind_recipes = 0
+    anchor_recipes = 0
     widened_roots = widened_recipes = 0
     noncanonical_roots = shared_roots = judged_roots = unmarked_recipes = 0
     frozen_recipes = frozen_cards = frozen_revisions = anchors_hoisted = periods_moved = 0
@@ -2921,6 +2928,9 @@ def run_normalise_recipes(
         reasons: list[RecipeSkip] = []
         new_key: str | None = None
         holder: str | None = None
+        # Another live row stores this recipe already, as the route writes a request it finds
+        # under no replay key: this row is retired beside it.
+        superseding = False
         if (rewritten is not None or undetermined is not None or whole) and recipe_hashes(
             stored
         ) != (old_hash, old_key):
@@ -2930,16 +2940,22 @@ def run_normalise_recipes(
         if new_key is not None and live:
             with datasets.transaction() as tx:
                 held = tx.fetch_one(
-                    "SELECT subject_id, content_version FROM datasets.frame_recipe "
+                    "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
+                    "FROM datasets.frame_recipe "
                     "WHERE replay_key = %s AND superseded_at IS NULL "
                     "AND NOT (subject_id = %s AND content_version = %s)",
                     (new_key, spec_id, content_version),
                 )
             if held is not None and new_key not in vacated:
                 holder = f"{held['subject_id']}@{held['content_version']}"
+                # A row this run rewrote to the key is a twin, which keeps its skip, as the
+                # dry run, whose store still holds the twin's old key, reports it.
+                superseding = holder not in claimed.values() and _stores_recipe(
+                    held, hashes=(new_hash, new_key)
+                )
             else:
                 holder = claimed.get(new_key)
-            if holder is not None:
+            if holder is not None and not superseding:
                 reasons.append(RecipeSkip.REPLAY_KEY_HELD)
         if found.unresolved:
             reasons.append(RecipeSkip.ROOT_UNRESOLVED)
@@ -3010,7 +3026,9 @@ def run_normalise_recipes(
                 frozen_cards += heads
                 frozen_revisions += drawn
             continue
-        if skip is None:
+        if skip is None and superseding:
+            superseded += 1
+        elif skip is None:
             normalised += 1
         if roots_of_kind := _kind_roots(stored):
             kind_roots += roots_of_kind
@@ -3025,10 +3043,10 @@ def run_normalise_recipes(
             widened_recipes += 1
         # A recipe left whole skipped above, so the rewrite computed its key.
         assert new_key is not None
-        if live:
+        if live and not superseding:
             claimed[new_key] = f"{spec_id}@{content_version}"
-            if new_key != old_key:
-                vacated.add(old_key)
+        if live and new_key != old_key:
+            vacated.add(old_key)
         if _holds_shared_root(rewritten):
             frozen_recipes += 1
             heads, drawn = _drawing(
@@ -3050,12 +3068,14 @@ def run_normalise_recipes(
         with datasets.transaction() as tx:
             tx.execute(
                 "UPDATE datasets.frame_recipe "
-                "SET normal_form_hash = %s, replay_key = %s, recipe = %s "
+                "SET normal_form_hash = %s, replay_key = %s, recipe = %s, "
+                "superseded_at = COALESCE(%s, superseded_at) "
                 "WHERE subject_id = %s AND content_version = %s AND replay_key = %s",
                 (
                     new_hash,
                     new_key,
                     {**rewritten, "normal_form_hash": new_hash, "replay_key": new_key},
+                    now() if superseding else None,
                     spec_id,
                     content_version,
                     old_key,
@@ -3067,6 +3087,7 @@ def run_normalise_recipes(
         dry_run=dry_run,
         recipes=len(rows),
         normalised=normalised,
+        superseded=superseded,
         unchanged=unchanged,
         revisions=revisions,
         kind_roots=kind_roots,
@@ -3087,6 +3108,19 @@ def run_normalise_recipes(
         **{reason.value: count for reason, count in skipped.items()},
     )
     return sum(skipped.values())
+
+
+def _stores_recipe(row: Mapping[str, Any], *, hashes: tuple[str, str]) -> bool:
+    """Whether the stored recipe row `row` holds the recipe whose canonical `normal_form_hash`
+    and `replay_key` are `hashes`: its body reproduces its own hashes and, in the canonical form
+    the route stores (`recipe_store.canonical_recipe`), gives `hashes`."""
+    try:
+        body = cast(Mapping[str, Any], row["recipe"])
+        if recipe_hashes(body) != (row["normal_form_hash"], row["replay_key"]):
+            return False
+        return recipe_hashes(canonical_recipe(body)) == hashes
+    except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
+        return False
 
 
 def _holds_shared_root(recipe: Mapping[str, Any]) -> bool:
@@ -3619,7 +3653,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     golden.set_defaults(run=_record_recipe_golden)
     normalise = tasks.add_parser(
         "normalise-recipes",
-        help="sort root columns and name pinned units' deflation basis, moving cards to the new hash",
+        help=(
+            "rewrite each stored recipe to the analysis route's: replace the legacy kind token "
+            "with the kind columns its roles take, give legacy flow roots data-mcp's former "
+            "request, sort root options, place anchor roots on the top node, retire a recipe "
+            "another row already holds, name pinned units' deflation basis, and mark mint-record "
+            "roots whose rendering may be shared; cards move to the new hash"
+        ),
     )
     normalise.add_argument("--dry-run", action="store_true")
     normalise.add_argument(
