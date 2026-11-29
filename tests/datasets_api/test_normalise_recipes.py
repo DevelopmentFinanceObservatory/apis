@@ -1479,7 +1479,8 @@ def _shared_summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     return {
-        key: summary[key] for key in ("normalised", "unchanged", "shared_roots", "unshaped_roots")
+        key: summary[key]
+        for key in ("normalised", "unchanged", "shared_roots", "judged_roots", "unshaped_roots")
     }
 
 
@@ -1555,10 +1556,12 @@ def test_a_mint_copy_whose_rendering_its_pair_may_share_is_marked(
     (stored,) = row["recipe"]["roots"]
     reading = {key: value for key, value in root.items() if key != "options"}
     # The run also sorts the groupby's `by`, which the mark reads as recorded.
-    assert {key: value for key, value in stored.items() if key != "options"} == (
-        {**reading, "rendering_shared": True} if shared else reading
-    )
-    assert _shared_summary(capsys)["shared_roots"] == int(shared)
+    assert {key: value for key, value in stored.items() if key != "options"} == {
+        **reading,
+        "rendering_shared": shared,
+    }
+    summary = _shared_summary(capsys)
+    assert (summary["shared_roots"], summary["judged_roots"]) == (int(shared), 1)
     # The mark is a reading fact, which the normal form leaves out.
     unmarked = [{key: value for key, value in stored.items() if key != "rendering_shared"}]
     assert (row["normal_form_hash"], row["replay_key"]) == _hashes(
@@ -1575,6 +1578,7 @@ def test_a_mint_copy_whose_version_is_not_held_is_marked(capsys: pytest.CaptureF
         "normalised": 1,
         "unchanged": 0,
         "shared_roots": 1,
+        "judged_roots": 1,
         "unshaped_roots": 0,
     }
 
@@ -1582,8 +1586,9 @@ def test_a_mint_copy_whose_version_is_not_held_is_marked(capsys: pytest.CaptureF
 def test_a_runner_root_is_never_marked_and_a_root_of_neither_shape_is_counted(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A root the runner recorded states its rendering, whatever its version holds; a root
-    with a file digest and no count is neither shape, and is counted, not marked."""
+    """A root the runner recorded states its rendering, whatever its version holds, and is not
+    judged; a root with a file digest and no count is neither shape, and is counted, not
+    judged."""
     stores = Stores()
     sorted_by = {"by": ["origin", "time_period"], "op": "sum"}
     copy = _mint_copy(groupby=sorted_by)
@@ -1597,17 +1602,19 @@ def test_a_runner_root_is_never_marked_and_a_root_of_neither_shape_is_counted(
         "normalised": 0,
         "unchanged": 1,
         "shared_roots": 0,
+        "judged_roots": 0,
         "unshaped_roots": 1,
     }
     assert _stored(stores) == before
 
 
-def test_the_mark_reads_the_options_as_recorded_so_a_second_run_changes_nothing(
+def test_a_judged_root_keeps_its_decision_so_a_second_run_changes_nothing(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A flow root whose pair names its groupby under the legacy `kind` columns keeps no mark
-    once the run rewrites those columns, and a second run, reading the rewritten columns,
-    decides as the first; a marked root stays marked."""
+    """The first run judges each mint-record copy from its options as stored and writes the
+    decision. A flow root whose pair names its groupby under the legacy `kind` columns is
+    marked false, though under its rewritten columns its pair names nothing; the second run
+    reads both decisions and judges no root again."""
     stores = Stores()
     _store_version(stores, _SHARED, _CV, _roles_coverage(_ROLES[_FLOW]), trace=_trace(5))
     named = _named(
@@ -1618,10 +1625,11 @@ def test_the_mark_reads_the_options_as_recorded_so_a_second_run_changes_nothing(
     _kind_recipe(stores, [_mint_copy()], pair=("ops_shared", "ocv_shared"))
 
     assert _run(stores) == 0
-    assert _shared_summary(capsys)["shared_roots"] == 1
+    summary = _shared_summary(capsys)
+    assert (summary["shared_roots"], summary["judged_roots"]) == (1, 2)
     rows = {row["subject_id"]: row for row in _stored(stores)}
     (rewritten,) = rows["ops_named"]["recipe"]["roots"]
-    assert "rendering_shared" not in rewritten
+    assert rewritten["rendering_shared"] is False
     assert "kind" not in rewritten["options"]["columns"]
     assert rows["ops_shared"]["recipe"]["roots"][0]["rendering_shared"] is True
     after = _stored(stores)
@@ -1631,6 +1639,7 @@ def test_the_mark_reads_the_options_as_recorded_so_a_second_run_changes_nothing(
         "normalised": 0,
         "unchanged": 2,
         "shared_roots": 0,
+        "judged_roots": 0,
         "unshaped_roots": 0,
     }
     assert _stored(stores) == after
