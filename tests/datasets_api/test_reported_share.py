@@ -19,7 +19,12 @@ from dfo_analysis_engine.sums import ExactTotal, summed_total
 from materialise import MaterialisationResult
 from materialise.frame_build import build_frame
 from materialise.generation import elected_entities
-from materialise.reported_share import YearTotals, YearTotalsFold, reported_share
+from materialise.reported_share import (
+    FoldTooLargeError,
+    YearTotals,
+    YearTotalsFold,
+    reported_share,
+)
 from materialise.statistics import (
     SeriesFigures,
     SeriesStatisticsSink,
@@ -199,6 +204,16 @@ def test_a_year_total_that_is_nan_states_no_share() -> None:
     totals.value[2025].add(math.nan)
 
     assert reported_share([totals], year=2025) is None
+
+
+def test_a_table_past_the_exact_sum_bound_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("materialise.reported_share._MAX_FOLD_ROWS", 2)
+    fold = YearTotalsFold()
+    fold.add(build_frame(role_keys=("recipient",), rows=[_row(_AID, "MWI", 2024, 1.0)]).table)
+
+    rows = [_row(_AID, recipient, 2024, 1.0) for recipient in ("MWI", "KEN")]
+    with pytest.raises(FoldTooLargeError):
+        fold.add(build_frame(role_keys=("recipient",), rows=rows).table)
 
 
 def test_a_partial_entry_with_no_prior_year_states_no_share() -> None:
@@ -421,7 +436,7 @@ def test_a_value_share_totals_each_year_by_the_one_sum_rule(
     figure = reported_share(totals, year=2025)
 
     expected = summed_total(values_2025) / summed_total((3.0, 4.0))
-    if summed_total(values_2025) < 0:
+    if not math.isfinite(summed_total(values_2025)) or summed_total(values_2025) < 0:
         assert figure is None
     else:
         assert figure is not None

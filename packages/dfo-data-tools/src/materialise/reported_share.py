@@ -55,6 +55,7 @@ from materialise.method_status import is_projection
 
 __all__ = [
     "Basis",
+    "FoldTooLargeError",
     "ReportedShareFigure",
     "YearTotals",
     "YearTotalsFold",
@@ -74,6 +75,19 @@ _RAW_TIME_PERIOD_COLUMN: Final = "TIME_PERIOD"
 _STATUS_COLUMN: Final = "status"
 _NOT_SERIES: Final = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, _METHOD_COLUMN, _STATUS_COLUMN})
 _YEAR: Final = re.compile(r"^\d{4}$")
+_MAX_FOLD_ROWS: Final = 1 << 36
+"""The most rows one table may fold: `_exact_totals` sums 27-bit halves in int64, which stays
+exact below this many rows per group."""
+
+
+class FoldTooLargeError(ValueError):
+    """A table past `_MAX_FOLD_ROWS` rows, whose exact sums int64 cannot hold."""
+
+    def __init__(self, rows: int) -> None:
+        super().__init__(
+            f"a table of {rows} rows is past the {_MAX_FOLD_ROWS} the fold sums exactly"
+        )
+        self.rows = rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +166,8 @@ class YearTotalsFold:
         combination is judged once."""
         if table.num_rows == 0:
             return
+        if table.num_rows >= _MAX_FOLD_ROWS:
+            raise FoldTooLargeError(table.num_rows)
         table = table.filter(self._counted(table))
         if table.num_rows == 0:
             return
@@ -257,7 +273,7 @@ def _exact_totals(
     """The exact sum of `values` per `(pair, year)`, read from each double's bits with Arrow
     kernels. A finite double is a sign, an integer below `2**53` and a power of two at least
     `2**-1074`. Each integer is split in two halves below `2**27`, so the
-    halves' int64 sums per `(pair, year, exponent)` stay exact for up to `2**36` rows, and
+    halves' int64 sums per `(pair, year, exponent)` stay exact below `_MAX_FOLD_ROWS` (`2**36`) rows, which `YearTotalsFold.add` enforces, and
     only those sums, a few per group, are read as Python integers."""
     bits = values.view(pa.int64())
     magnitude = array_kernel("bit_wise_and", bits, _MAGNITUDE_BITS)

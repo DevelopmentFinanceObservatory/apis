@@ -28,7 +28,10 @@ ENGINE_VERSION = "0.9.1"
 # exclusion runs on `aggregate`'s unpinned path (matching what its pinned path
 # already did), then extends to `rank`, `share_of`, `growth`, `join`, and
 # `compare`. At 0.3.0: a running sum that overflows now gives the exact total
-# rounded once, and a total past the float range refuses `finite_total`.
+# rounded once, and a total past the float range refuses as
+# `NonFiniteAggregateResultError` (`aggregate`, `rank`),
+# `ShareOfNonFiniteResultError` (`share_of`, `quotient_of`), or a `None` pooled
+# private value.
 REDUCTION_POLICY_VERSION = "0.3.0"
 
 

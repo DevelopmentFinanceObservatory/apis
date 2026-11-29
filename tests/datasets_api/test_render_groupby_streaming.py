@@ -16,6 +16,7 @@ from code_index.types import StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import _RenderReads, _reshape
+from materialise import groupby_codes, reshape
 from materialise.enrichment import EnrichmentLookup
 from materialise.reshape import RollupNotSummableError, Table
 
@@ -315,6 +316,16 @@ def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table
 
     slices = _slices(monkeypatch, frame, rows=2)
     assert [type(chunk) for chunk in slices] == [render._FrameSlice, render._FrameSlice]
+    row_folds: list[int] = []
+    for module in (reshape, groupby_codes):
+        original = module.groupby_sum
+
+        def recording(table, /, *args, _original=original, **kwargs):
+            if table.rows:
+                row_folds.append(len(table.rows))
+            return _original(table, *args, **kwargs)
+
+        monkeypatch.setattr(module, "groupby_sum", recording)
     by_arrow = _reshape(
         slices[0],
         reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
@@ -323,6 +334,7 @@ def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table
     )
 
     assert all("rows" not in vars(chunk) for chunk in slices[1:])
+    assert row_folds == []
     assert by_arrow.table == whole.table
     assert by_arrow.warnings == whole.warnings
     assert by_arrow.collapse == whole.collapse
