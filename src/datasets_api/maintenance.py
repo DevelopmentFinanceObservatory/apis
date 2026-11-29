@@ -281,30 +281,31 @@ its `spec_id`, `content_version` and `ceiling_kind`, and one `datasets_recipe_go
 line counting the cases written and skipped, and the skipped by reason
 (`recipe_golden.CaseOutcome`).
 
-`normalise-recipes --runner-since INSTANT [--dry-run] [--basis SPEC_ID@CONTENT_VERSION=BASIS]...
-[--shared SPEC_ID@CONTENT_VERSION=true|false]... [--allow-moved-periods]` runs by hand, once per environment around the data-mcp release that
+`normalise-recipes --runner-since INSTANT [--dry-run] [--survey] [--basis
+SPEC_ID@CONTENT_VERSION[:PIN]=BASIS]... [--shared SPEC_ID@CONTENT_VERSION=true|false]...
+[--allow-moved-periods]` runs by hand, once per environment around the data-mcp release that
 reads a recipe's `schema_version`, with `--dry-run` first (`deploy/README.md` gives the order).
-It brings each row of `datasets.frame_recipe` whose recipe states `schema_version` 1,
-superseded or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
+It brings each row of `datasets.frame_recipe` whose recipe states `schema_version` 1, superseded
+or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
 `normal_form_hash` and `replay_key` as the analysis route does, and writes the row with
 `schema_version` 2, all in one Datasets transaction. A row already at 2 is not read. A row it
 cannot bring to that form stays at 1, whole. The row's columns hold a derived frame's identity:
 the render door compares them (`presentation_api.doors.render`), card revisions record no
 derived frame's hash, and a cached analysis answer naming other hashes is a miss that the next
 request computes again (`analysis.stored_answer`). The run writes nothing in the Presentation
-database. `INSTANT` is when the analysis route first wrote a recipe in the environment, with
-its UTC offset. `--survey` reads instead and writes one `datasets_recipes_surveyed` line: the
-rows and those at version 2, the newest `recorded_at` of a row holding a root copied from a
-data-mcp mint record (it carries `stat_var_count`), and how many rows holding no such root were
-recorded before `INSTANT`.
+database. `INSTANT` is when the analysis route first wrote a recipe in the environment, with its
+UTC offset. `--survey` reads instead and writes one `datasets_recipes_surveyed` line: the rows
+and those at version 2, the newest `recorded_at` of a row holding a root copied from a data-mcp
+mint record (it carries `stat_var_count`), and how many rows holding no such root were recorded
+before `INSTANT`.
 
 The rewrite judges each root copied from a data-mcp mint record that carries no
 `rendering_shared`, from its options as stored, and writes the decision on it. The decision is
 true on a root `_rendering_shared` finds and false on any other copy, a root whose version's
 definition pins one StatVar among them, since every version of its spec holds that StatVar
 alone. A root that carries the member is not judged again. A root is marked true when its count
-is not two or more, its dataset version is raw and holds fewer than two contributing StatVars
-by its trace (`analysis_roots.recorded_contributors`) or cannot be read, and its frame pair does
+is not two or more, its dataset version is raw and holds fewer than two contributing StatVars by
+its trace (`analysis_roots.recorded_contributors`) or cannot be read, and its frame pair does
 not name its groupby (`_names_its_groupby`). Before data-mcp named a groupby in a pair, a summed
 and an unsummed request over a version one StatVar contributes to reached one pair, and the
 recipe copied the first request's record; data-mcp's replay refuses a root marked true. A
@@ -316,35 +317,36 @@ which the normal form does not read, so it moves no hash.
 It rewrites a root's request and leaves its reading as stored. The request is its `options`,
 which the normal form reads with the dataset's `spec_id` and which a refresh mints from. The
 reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`: the
-file the stored frame was computed from, which only a mint reads again. Its `scope` stays too.
-A root whose `options.columns` hold the legacy `kind` token, which the mint door refuses as
+file the stored frame was computed from, which only a mint reads again. Its `scope` stays too. A
+root whose `options.columns` hold the legacy `kind` token, which the mint door refuses as
 `column_unknown`, gets the party kind, class and whole columns in its place when the roles its
 version's stored coverage holds include a flow party role, a role on a flow axis as the mint
 door reads it (`materialise.enrichment.is_party_role`), `origin` and `destination` among them,
-and none otherwise. A flow root copied from a data-mcp mint record, one whose version holds
-such a role, gets the request data-mcp's former replay sent for it
+and none otherwise. A flow root copied from a data-mcp mint record, one whose version holds such
+a role, gets the request data-mcp's former replay sent for it
 (`data_mcp.frame_materialisation.replayed_mint_options`), since data-mcp replays recorded root
-options as they are: a root recorded with no columns, with a kind token, or with the
-`{role}_type` column of a flow party role keeps its other columns and gains the type column of
-each flow party role its version holds and the three kind columns, and a party-totals cut
-asking for kinds alone reads the three kind columns. That replay added the
-`financingProvider_type` and `financingRecipient_type` columns whatever the version held, so a
-version holding one side refused the other side's as `column_unknown`; the task adds the sides
-the version holds. Without the kind columns the runner's pooling verbs refuse
-`place_levels_mixed`. A flow request that already holds those columns, or names none of those
-tokens, stays as recorded. A root on any other version keeps its columns, `kind` aside. A root
-whose version cannot say its roles is rewritten as any other root when its rewrite is the same
-on every role set it may hold: no flow side, or any of the flow party roles the mint door
-admits, the axis labels and every graph role the spec kit places on an axis. Each root's options
-are then written as the analysis route writes a request (`root_options.stated_options`):
-columns sorted, listed once and dropped when empty, and `groupby.by` sorted, every other member
-of options the route's request cannot say kept as stored.
+options as they are. That replay widened every flow root whatever its selection: a root keeps
+its other columns and gains the type column of each flow party role its version holds and the
+three kind columns where it lacks them, a label-only selection and one recorded with no columns
+alike, and a party-totals cut asking for kinds alone reads the three kind columns. That replay
+added the `financingProvider_type` and `financingRecipient_type` columns whatever the version
+held, so a version holding one side refused the other side's as `column_unknown`; the task adds
+the sides the version holds. Without the kind columns the runner's pooling verbs refuse
+`place_levels_mixed`. A flow request that already holds those columns stays as recorded. A root
+on any other version keeps its columns, `kind` aside, where that replay added the kind columns
+its frame cannot hold. A root whose version cannot say its roles is rewritten as any other root
+when its rewrite is the same on every role set it may hold: no flow side, or any of the flow
+party roles the mint door admits, the axis labels and every graph role the spec kit places on an
+axis. Each root's options are then written as the analysis route writes a request
+(`root_options.stated_options`): columns sorted, listed once and dropped when empty, and
+`groupby.by` sorted, every other member of options the route's request cannot say kept as
+stored.
 
 Every tree is rewritten to the canonical form the analysis route stores
-(`recipe_store.canonical_recipe`): its `anchor_roots` on its top node alone, each
-`{"frame", "root"}`, and its roots numbered as the route numbers them. A top node naming
-`anchor_roots` keeps them. Otherwise the top node takes, along each rolling path, the anchor
-roots of the nearest node below it that names them, else that path's rolling roots
+(`recipe_store.canonical_recipe`): its `anchor_roots` on its top node alone, each `{"frame",
+"root"}`, and its roots numbered as the route numbers them. A top node naming `anchor_roots`
+keeps them. Otherwise the top node takes, along each rolling path, the anchor roots of the
+nearest node below it that names them, else that path's rolling roots
 (`dfo_analysis_engine.rolling.anchor_roots_of`), and every inner `anchor_roots` is removed. A
 tree over a derived root the route stored with that root's anchor roots on its node is hoisted
 (`anchors_hoisted`), and where the roots its period is taken over change from the union the
@@ -359,68 +361,77 @@ A unit an op-spec pins in `unit`, `left_unit`, `right_unit`, `numerator_unit` or
 basis of the roots feeding that parameter: `left_unit` and `numerator_unit` the roots under
 `frame_ref`, `right_unit` those under `right_frame_ref`, `denominator_unit` those under
 `denominator_frame_ref`, each of the last two the roots under `frame_ref` when its slot is
-unset, and `unit` every root under the op-spec. Each side of a composed unit takes that basis.
-A root's basis is the one its mint deflated each series on, from the recipe and declared roles
-its version stores per series (`datasets_api.manifest.stored_series_conversions`,
+unset, and `unit` every root under the op-spec. Each side of a composed unit takes that basis. A
+root's basis is the one its mint deflated each series on, from the recipe and declared roles its
+version stores per series (`datasets_api.manifest.stored_series_conversions`,
 `materialise.recipes.deflation_basis`). Such a pin equals no rebuilt root's cell, so without the
-basis the recipe refuses `unit_not_present` and its frame stops refreshing. Where the roots give
-no basis or several, or a root's version cannot tell, `--basis` gives the row's pins one: any
-basis where the roots give none or cannot tell, and one of theirs where they give several.
-`--shared` settles a `count_unrecorded` row: it writes the mark given as `rendering_shared` on
-each of the row's roots, which the rewrite then takes as copies of data-mcp mint records, and
-the summary counts the rows in `shared_applied`. A root carrying `stat_var_count` or a
-`rendering_shared` mark is such a copy, and a root the runner recorded carries neither. A flag
-naming a pair that holds no version 1 row (`pair_not_held`), a pair a flag names twice
-(`pair_repeated`), a `--basis` for a row the rewrite cannot read (`recipe_unreadable`), whose
-pins need none (`basis_unneeded`) or outside the roots' bases (`basis_not_candidate`), or a
-`--shared` for a row that is no `count_unrecorded` row (`shared_unneeded`) stops the run before
-it writes, with one `datasets_recipes_normalise_refused` line listing each `--basis` in
-`bases_refused` and each `--shared` in `shared_refused` (`FlagRefusal`).
+basis the recipe refuses `unit_not_present` and its frame stops refreshing. The run reads every
+root feeding a pin. Where the readable roots give several bases, or none, or a root's version
+cannot tell, the pin is undetermined and its candidates are the bases its readable roots
+deflated on, or every basis when they give none. A pin is named by its parameter, or where the
+tree pins that parameter on several op-specs, by the parameter and the input slots from the top
+node to its op-spec (`_pin_names`). `--basis SPEC_ID@CONTENT_VERSION:PIN=BASIS` gives one pin
+one of its candidates, and `--basis SPEC_ID@CONTENT_VERSION=BASIS` gives the row's undetermined
+pins one basis when it is a candidate of every one. `--shared` settles a `count_unrecorded` row:
+it writes the mark given as `rendering_shared` on each of the row's roots, which the rewrite
+then takes as copies of data-mcp mint records, and the summary counts the rows in
+`shared_applied`. A root carrying `stat_var_count` or a `rendering_shared` mark is such a copy,
+and a root the runner recorded carries neither. A flag naming a pair that holds no version 1 row
+(`pair_not_held`), a pair or a pin flags name twice, or a pair a `--basis` names both whole and
+by pin (`pair_repeated`), a row the rewrite cannot read (`recipe_unreadable`), a `--basis`
+naming a pin the recipe does not hold (`pin_not_held`), one whose pins need none
+(`basis_unneeded`), one outside its pin's candidates or, pair-wide, outside every undetermined
+pin's (`basis_not_candidate`), or a `--shared` for a row that is no `count_unrecorded` row
+(`shared_unneeded`) stops the run before it writes, with one
+`datasets_recipes_normalise_refused` line listing each `--basis` in `bases_refused` and each
+`--shared` in `shared_refused` (`FlagRefusal`).
 
-The run reads the rows and every version record the rewrites read, then opens its
-transaction and locks each row it would write. A row it finds at version 2 by then was written
-by another run, and the run rolls back and stops with `swept_elsewhere`. A live row whose new
-replay key another live row holds is written beside a holder at version 2 that stores the same
-recipe and gives its own hashes, and retired (`superseded_at`), counted as `superseded`; it
-waits while the holder is a version 1 row the run has still to write, and the run passes over
-the waiting rows until a pass changes nothing. A superseded row claims no key, since the key's
-unique index covers live rows alone. Each row is written under a savepoint: a live row the
-route stores after the holder check, taking the same key, trips that index, and the run rolls
-back that row's write alone and lists it as `replay_key_held` naming the row that took the key. A row is left at version 1 for each reason that applies
-(`RecipeSkip`), counted under the first in this order: `unreproducible`, its stored hashes not
-reproduced by its recipe; `count_unrecorded`, a row recorded before `INSTANT` whose roots carry
-no `stat_var_count`, a data-mcp row from before the count whose copies cannot be judged;
-`root_unresolved`, a root whose rewrite needs its version's roles that it cannot rewrite
-(`RootCause`: `roles_unread` or `rendering_unparsed`); `anchor_undetermined`, a rolling tree
-whose rolling roots the engine refuses; `basis_undetermined`, a pin no `--basis` settles
-(`BasisCause`); `form_unreached`, a rewrite that still falls short of the canonical form
-(`recipe_store.form_faults`), or a stored recipe the rewrite cannot read, such as a tree naming
-a root index past its `roots` (`root_options.UNREADABLE_BODY`), which the run lists with the
-class of what reading it raised in `error` and passes over; and `replay_key_held`, its new key held by another live row it
-may not stand beside, or by a row still waiting when a pass changes nothing. Each such row gets
-one `datasets_recipe_normalise_skipped` line naming its pair, `reason`, every reason in
-`reasons`, what settles it in `settle`, and the detail: `holder`, `unresolved_roots`,
-`anchor_cause`, an undetermined pin's `parameter`, `roots`, `cause` and the `candidate_bases` a
-`--basis` may give, `faults` and `error`, with `replay_key` where the rewrite computes one. A row a
-reason leaves takes no mark either, so it is judged in the run that writes it.
+The run reads the rows and every version record the rewrites read, then opens its transaction
+and locks each row it would write. A row it finds at version 2 by then was written by another
+run, and the run rolls back and stops with `swept_elsewhere`. A live row whose new replay key
+another live row holds is written beside a holder at version 2 that stores the same recipe and
+gives its own hashes, and retired (`superseded_at`), counted as `superseded`; it waits while the
+holder is a version 1 row the run has still to write, and the run passes over the waiting rows
+until a pass changes nothing. A superseded row claims no key, since the key's unique index
+covers live rows alone. Each row is written under a savepoint: a live row the route stores after
+the holder check, taking the same key, trips that index, and the run rolls back that row's write
+alone and lists it as `replay_key_held` naming the row that took the key. A row is left at
+version 1 for each reason that applies (`RecipeSkip`), counted under the first in this order:
+`unreproducible`, its stored hashes not reproduced by its recipe; `count_unrecorded`, a row
+recorded before `INSTANT` whose roots carry no `stat_var_count`, a data-mcp row from before the
+count whose copies cannot be judged; `root_unresolved`, a root whose rewrite needs its version's
+roles that it cannot rewrite (`RootCause`: `roles_unread` or `rendering_unparsed`);
+`anchor_undetermined`, a rolling tree whose rolling roots the engine refuses;
+`basis_undetermined`, a pin no `--basis` settles (`BasisCause`); `form_unreached`, a rewrite
+that still falls short of the canonical form (`recipe_store.form_faults`), or a stored recipe
+the rewrite cannot read, such as a tree naming a root index past its `roots`
+(`root_options.UNREADABLE_BODY`), which the run lists with the class of what reading it raised
+in `error` and passes over; and `replay_key_held`, its new key held by another live row it may
+not stand beside, or by a row still waiting when a pass changes nothing. Each such row gets one
+`datasets_recipe_normalise_skipped` line naming its pair, `reason`, every reason in `reasons`,
+what settles it in `settle`, and the detail: `holder`, `unresolved_roots`, `anchor_cause`,
+`pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the `unread_roots`
+whose version cannot tell, its `cause` and the `candidate_bases` a `--basis` may give it,
+`faults` and `error`, with `replay_key` where the rewrite computes one. A row a reason leaves
+takes no mark either, so it is judged in the run that writes it.
 
 It writes one `datasets_recipes_normalised` line: `recipes`, the rows read at version 1, and
-each under one outcome, `normalised`, `superseded`, `unchanged` (the rewrite leaves its tree
-and roots but for the marks) or a skip reason, so those counts add up to `recipes`; `current`,
-the rows already at version 2; over the rows written, `kind_roots` and `kind_recipes`,
+each under one outcome, `normalised`, `superseded`, `unchanged` (the rewrite leaves its tree and
+roots but for the marks) or a skip reason, so those counts add up to `recipes`; `current`, the
+rows already at version 2; over the rows written, `kind_roots` and `kind_recipes`,
 `widened_roots` and `widened_recipes` (the roots a flow root's legacy request gives the flow
 enrichment other than for `kind`), `anchor_recipes`, `anchors_hoisted`, `judged_roots`,
-`shared_roots`, `bases_applied` and `shared_applied`; the rows written holding a root marked true, which
-data-mcp's replay refuses (`frozen_recipes`), the cards whose latest revision draws one
-(`frozen_cards`) and every revision drawing one (`frozen_revisions`), read from the
+`shared_roots`, `bases_applied` and `shared_applied`; the rows written holding a root marked
+true, which data-mcp's replay refuses (`frozen_recipes`), the cards whose latest revision draws
+one (`frozen_cards`) and every revision drawing one (`frozen_revisions`), read from the
 Presentation database by frame pair (`presentation_store.store.count_drawing_cards`); and
 `periods_moved` and `periods_moved_skipped`. It exits 1 when it left any row at version 1.
-`--dry-run` runs the same transaction and rolls it back, so its lines are the real run's, and
-a second real run reads only the rows the first left. `diff-recipes` reports a recipe whose
-`kind` it rewrote as `roots_unreadable`, since its stored frame was computed from a rendering
-the door has retired. Once a pin carries `deflation_basis`, an image from before the basis
-refuses the recipe, since its frame grammar knows no such member. It reads the runtime database
-settings of both stores.
+`--dry-run` runs the same transaction and rolls it back, so its lines are the real run's, and a
+second real run reads only the rows the first left. `diff-recipes` reports a recipe whose `kind`
+it rewrote as `roots_unreadable`, since its stored frame was computed from a rendering the door
+has retired. Once a pin carries `deflation_basis`, an image from before the basis refuses the
+recipe, since its frame grammar knows no such member. It reads the runtime database settings of
+both stores.
 
 `take-down-share SHARE_ID` runs by hand to take a share down for its owner, as for the ids the
 website's `share_cleanup` table holds. It takes the share down as the owner's delete with its
@@ -2337,8 +2348,9 @@ class RecipeSkip(StrEnum):
     # A rolling tree naming no `anchor_roots` whose rolling roots the engine cannot give
     # (`AnchorCause`).
     ANCHOR_UNDETERMINED = "anchor_undetermined"
-    # A pin of a constant-price unit without its basis whose roots give no basis or several, or
-    # a root whose stored version cannot tell (`_root_bases`), with no `--basis` settling it.
+    # A pin of a constant-price unit without its basis whose readable roots give no basis or
+    # several, or one of whose roots' stored versions cannot tell (`_root_bases`), with no
+    # `--basis` settling it (`_UndeterminedPin`).
     BASIS_UNDETERMINED = "basis_undetermined"
     # The rewritten recipe still falls short of the canonical form (`recipe_store.form_faults`),
     # or the stored recipe is no recipe the rewrite reads (`root_options.UNREADABLE_BODY`).
@@ -2356,7 +2368,10 @@ _SETTLES: Mapping[RecipeSkip, str] = {
         "record each unresolved root version's coverage, or rewrite its options by hand"
     ),
     RecipeSkip.ANCHOR_UNDETERMINED: "correct the tree's rolling predicates by hand",
-    RecipeSkip.BASIS_UNDETERMINED: "pass --basis SPEC_ID@CONTENT_VERSION=BASIS",
+    RecipeSkip.BASIS_UNDETERMINED: (
+        "pass --basis SPEC_ID@CONTENT_VERSION:PIN=BASIS for each pin, one of its "
+        "candidate_bases, or SPEC_ID@CONTENT_VERSION=BASIS when one basis fits every pin"
+    ),
     RecipeSkip.FORM_UNREACHED: "bring the recipe to the canonical form by hand",
     RecipeSkip.REPLAY_KEY_HELD: "release the key from this row or the holder, then run again",
 }
@@ -2405,13 +2420,17 @@ class FlagRefusal(StrEnum):
 
     # The pair holds no recipe at schema version 1.
     PAIR_NOT_HELD = "pair_not_held"
-    # The flag names the pair more than once.
+    # The flag names the pair, or one pin, more than once, or a `--basis` names the pair both
+    # whole and by pin.
     PAIR_REPEATED = "pair_repeated"
+    # The `--basis` names a pin the pair's recipe does not hold (`_pin_names`).
+    PIN_NOT_HELD = "pin_not_held"
     # The pair's recipe is no recipe the rewrite reads, so no flag settles it.
     RECIPE_UNREADABLE = "recipe_unreadable"
     # The pair's pins lack no basis the run cannot give from their roots.
     BASIS_UNNEEDED = "basis_unneeded"
-    # The pin's roots deflated on several bases, and the basis given is none of them.
+    # The basis given is none of the pin's candidates (`_UndeterminedPin.candidates`), or for
+    # the pair-wide form, of every undetermined pin's.
     BASIS_NOT_CANDIDATE = "basis_not_candidate"
     # The pair's row is no `count_unrecorded` row, so the run judges its copies itself.
     SHARED_UNNEEDED = "shared_unneeded"
@@ -2441,33 +2460,15 @@ def _party_roles(roles: Collection[str]) -> list[str]:
     return sorted(role for role in roles if is_party_role(role))
 
 
-_TYPE_SUFFIX = type_column("")
-"""The suffix of a role's type column (`dfo_analysis_engine.place_type.type_column`)."""
-
-
-def _party_type_column(column: str) -> bool:
-    """Whether `column` is the `{role}_type` column of a flow party role."""
-    role = column.removesuffix(_TYPE_SUFFIX)
-    return role != column and is_party_role(role)
-
-
-def _legacy_flow_selection(options: Mapping[str, Any]) -> bool:
-    """Whether `options` hold a request data-mcp's former replay widened on a flow root
-    (`data_mcp.frame_materialisation.replayed_mint_options`): no columns, a kind token (the
-    legacy `kind` or a party kind column) or the `{role}_type` column of a flow party role.
-    Any other request stays as recorded, since rewriting it would move the normal form of a
-    recipe that replays as it is."""
-    columns = list(options.get("columns") or ())
-    return not columns or any(
-        column in _KIND_TOKENS or _party_type_column(column) for column in columns
-    )
-
-
 def _upgraded_columns(options: Mapping[str, Any], *, roles: Collection[str]) -> list[str]:
-    """The columns data-mcp's former replay sent for a root of `options` on a version whose
-    frame holds `roles` (`data_mcp.frame_materialisation.replayed_mint_options`), with the type
-    columns of the flow party roles the version holds in place of that replay's two, a flow
-    root being one whose roles hold a flow party role (`_party_roles`).
+    """The columns data-mcp's former replay sent for a copied root of `options` on a version
+    whose frame holds `roles` (`data_mcp.frame_materialisation.replayed_mint_options`), a flow
+    root being one whose roles hold a flow party role (`_party_roles`). That replay widened
+    every flow root whatever its selection, a label-only one or one already complete
+    included, and this does the same. It differs where that replay's request was refused: the
+    type columns are those of the flow party roles the version holds, where the replay added
+    `financingProvider_type` and `financingRecipient_type` whatever it held, and a non-flow
+    root takes no kind columns, which its version's frame cannot hold.
 
     On a flow root a cut asking for kinds alone (`without_party_totals`) reads the three kind
     columns, and any other request keeps its columns but the kind tokens and adds the type
@@ -2524,12 +2525,11 @@ def _with_canonical_roots(
     `spec_id@content_version` of each root it cannot rewrite, with the cause; and how many
     roots naming no `kind` it widens.
 
-    A copied mint record (it carries `stat_var_count`) holding a request data-mcp's former
-    replay widened (`_legacy_flow_selection`) takes
-    the columns that replay sent for it (`_upgraded_columns`), decided by the roles its
-    version's stored coverage holds: the legacy `kind` token gives way, and a flow root gains
-    the type column of each flow party role its version holds and the three kind columns
-    where it lacks them, since data-mcp replays recorded root options as they are.
+    A copied mint record (`_is_copy`) takes the columns data-mcp's former replay sent for it
+    (`_upgraded_columns`), whatever its selection, decided by the roles its version's stored
+    coverage holds: the legacy `kind` token gives way, and a flow root gains the type column
+    of each flow party role its version holds and the three kind columns where it lacks them,
+    since data-mcp now replays recorded root options as they are.
     Any other request keeps its columns, and a root the runner recorded naming `kind` has it
     replaced by the kind columns its roles take (`_kind_replaced`). A root's request is its
     `options`;
@@ -2538,18 +2538,17 @@ def _with_canonical_roots(
     reads only `spec_id` and `options`. Any other root whose options the route's request cannot
     say has its columns sorted and listed once and its `groupby.by` sorted, its other members
     as stored (`root_options.sorted_options`). A root whose version cannot say its roles is
-    rewritten so when its outcome is the same on every role set it may hold (`_reads_roles`). A root whose
-    rewrite needs its version's roles when the version cannot say them, or whose upgraded
-    options the route's request cannot say, is not rewritten."""
+    rewritten so when its outcome is the same on every role set it may hold (`_reads_roles`).
+    A root whose rewrite needs its version's roles when the version cannot say them, or whose
+    upgraded options the route's request cannot say, is not rewritten."""
     roots: list[Mapping[str, Any]] = []
     unresolved: list[tuple[str, RootCause]] = []
     widened = 0
     for root in recipe["roots"]:
         options = root.get("options", {})
-        # data-mcp's former replay widened the mint records a recipe copied, and nothing else:
-        # the runner reads its own roots as they state their rendering.
-        copied = _is_copy(root)
-        widens = copied and _legacy_flow_selection(options)
+        # data-mcp's former replay widened every mint record a recipe copied, and nothing
+        # else: the runner reads its own roots as they state their rendering.
+        widens = _is_copy(root)
         if widens or LEGACY_KIND_COLUMN in (options.get("columns") or ()):
             dataset = root["dataset"]
             spec_id, content_version = str(dataset["spec_id"]), str(dataset["content_version"])
@@ -2841,7 +2840,7 @@ def run_normalise_recipes(
     runner_since: datetime,
     dry_run: bool = False,
     allow_moved_periods: bool = False,
-    bases: Sequence[tuple[str, DeflationBasis]] = (),
+    bases: Sequence[tuple[str, str | None, DeflationBasis]] = (),
     shared: Sequence[tuple[str, bool]] = (),
     now: Clock = utc_now,
 ) -> int:
@@ -2850,8 +2849,9 @@ def run_normalise_recipes(
     Datasets transaction, and return how many rows it leaves at version 1 (`RecipeSkip`).
     `runner_since` is when the analysis route first wrote a recipe: a row recorded before it
     whose roots carry no `stat_var_count` is a data-mcp row from before the count. `bases`
-    gives the deflation basis of the pins of a row, by its `spec_id@content_version`, whose
-    roots cannot give it, and `shared` the `RENDERING_SHARED` mark of a `count_unrecorded`
+    gives the deflation basis of a pin whose roots cannot give it, by its row's
+    `spec_id@content_version` and the pin's name (`_pin_names`), or with no name, of every
+    such pin of the row when it is a candidate of each, and `shared` the `RENDERING_SHARED` mark of a `count_unrecorded`
     row's roots. A flag the run cannot apply, or a pair named twice, stops it before it
     writes.
 
@@ -2868,9 +2868,9 @@ def run_normalise_recipes(
     Each row takes one outcome, so the summary's `normalised`, `superseded`, `unchanged` and
     skip counts add up to its `recipes`, the rows read at version 1. A row's skip line names
     every reason that applies in `reasons`, what settles it in `settle`, and the detail of its
-    reasons: `holder`, `unresolved_roots`, `anchor_cause`, an undetermined pin's `parameter`,
-    `roots`, `cause` and `candidate_bases`, `faults`, and `error`, the class of what reading an
-    unreadable recipe raised. `replay_key` is the key the rewrite
+    reasons: `holder`, `unresolved_roots`, `anchor_cause`, `pins` (each undetermined pin with
+    its `pin` name, `roots`, `unread_roots`, `cause` and `candidate_bases`), `faults`, and
+    `error`, the class of what reading an unreadable recipe raised. `replay_key` is the key the rewrite
     computes, left out when the run computes none.
 
     The summary also counts, over the rows written, the roots and recipes whose `kind` it
@@ -2896,7 +2896,9 @@ def run_normalise_recipes(
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
     raw_single = cache(partial(_raw_single, snapshots))
-    given = dict(bases)
+    given: dict[str, dict[str | None, DeflationBasis]] = {}
+    for pair, pin, basis in bases:
+        given.setdefault(pair, {})[pin] = basis
     marks = dict(shared)
     plans = [
         _planned(
@@ -2905,7 +2907,7 @@ def run_normalise_recipes(
             root_bases=root_bases,
             root_roles=root_roles,
             raw_single=raw_single,
-            basis=given.get(f"{row['subject_id']}@{row['content_version']}"),
+            bases=given.get(f"{row['subject_id']}@{row['content_version']}"),
             shared=marks.get(f"{row['subject_id']}@{row['content_version']}"),
         )
         for row in unswept
@@ -3075,7 +3077,7 @@ def _planned(
     root_bases: _RootBases,
     root_roles: _RootRoles,
     raw_single: _RawSingle,
-    basis: DeflationBasis | None,
+    bases: _PinBases | None = None,
     shared: bool | None = None,
 ) -> _Plan:
     """`row` and its rewrite (`_normalised_recipe`), with the reasons that leave it at schema
@@ -3096,7 +3098,7 @@ def _planned(
             root_bases=root_bases,
             root_roles=root_roles,
             raw_single=raw_single,
-            basis=basis,
+            bases=bases,
         )
     except UNREADABLE_BODY as exc:
         error = type(exc).__name__
@@ -3113,7 +3115,7 @@ def _planned(
         reasons.append(RecipeSkip.ROOT_UNRESOLVED)
     if found is not None and found.anchor_cause is not None:
         reasons.append(RecipeSkip.ANCHOR_UNDETERMINED)
-    if found is not None and found.undetermined is not None:
+    if found is not None and found.undetermined:
         reasons.append(RecipeSkip.BASIS_UNDETERMINED)
     faults: list[FormFault] = []
     upgraded: dict[str, Any] | None = None
@@ -3164,29 +3166,44 @@ def _repeated(flags: Sequence[tuple[str, object]]) -> set[str]:
 
 
 def _bases_refused(
-    bases: Sequence[tuple[str, DeflationBasis]], plans: Sequence[_Plan]
+    bases: Sequence[tuple[str, str | None, DeflationBasis]], plans: Sequence[_Plan]
 ) -> list[dict[str, str]]:
-    """Each `--basis` the run refuses, with its `FlagRefusal`: one naming a pair more than
-    once, a pair that holds no recipe at schema version 1 or one the rewrite cannot read, one
-    that settles no pin, and one that is none of the bases a pin's roots deflated on."""
+    """Each `--basis` the run refuses, with its `FlagRefusal`: one naming a pin or a pair more
+    than once, or a pair both whole and by pin; a pair that holds no recipe at schema version
+    1, or one the rewrite cannot read; a pin its recipe does not hold; one that settles no pin;
+    and one that is none of a pin's candidates, or for the pair-wide form, of every pin's
+    its roots cannot settle."""
     by_pair = {plan.pair: plan for plan in plans}
-    repeated = _repeated(bases)
+    keys = [(pair, pin) for pair, pin, _ in bases]
+    whole = {pair for pair, pin in keys if pin is None}
+    named = {pair for pair, pin in keys if pin is not None}
+    repeated = {key for key in keys if keys.count(key) > 1} | {
+        key for key in keys if key[0] in whole & named
+    }
     refused: list[dict[str, str]] = []
-    for pair, basis in bases:
+    for pair, pin, basis in bases:
         plan = by_pair.get(pair)
-        if pair in repeated:
+        found = None if plan is None else plan.found
+        if (pair, pin) in repeated:
             reason = FlagRefusal.PAIR_REPEATED
         elif plan is None:
             reason = FlagRefusal.PAIR_NOT_HELD
-        elif plan.found is None:
+        elif found is None:
             reason = FlagRefusal.RECIPE_UNREADABLE
-        elif plan.found.undetermined is not None:
-            reason = FlagRefusal.BASIS_NOT_CANDIDATE
-        elif not plan.found.basis_used:
-            reason = FlagRefusal.BASIS_UNNEEDED
-        else:
+        elif pin is not None and pin not in found.pins:
+            reason = FlagRefusal.PIN_NOT_HELD
+        elif (pin is not None and pin in found.applied) or (pin is None and found.wide_used):
             continue
-        refused.append({"pair": pair, "basis": basis, "reason": reason.value})
+        elif (pin is None and found.undetermined) or any(
+            left.pin == pin for left in found.undetermined
+        ):
+            reason = FlagRefusal.BASIS_NOT_CANDIDATE
+        else:
+            reason = FlagRefusal.BASIS_UNNEEDED
+        refused.append(
+            {"pair": pair, **({} if pin is None else {"pin": pin}), "basis": basis}
+            | {"reason": reason.value}
+        )
     return refused
 
 
@@ -3194,8 +3211,8 @@ def _shared_refused(
     shared: Sequence[tuple[str, bool]], plans: Sequence[_Plan]
 ) -> list[dict[str, str | bool]]:
     """Each `--shared` the run refuses, with its `FlagRefusal`: one naming a pair more than
-    once, a pair that holds no recipe at schema version 1, and one whose row is no
-    `count_unrecorded` row."""
+    once, a pair that holds no recipe at schema version 1 or one the rewrite cannot read, and
+    one whose row is no `count_unrecorded` row."""
     by_pair = {plan.pair: plan for plan in plans}
     repeated = _repeated(shared)
     refused: list[dict[str, str | bool]] = []
@@ -3205,6 +3222,8 @@ def _shared_refused(
             reason = FlagRefusal.PAIR_REPEATED
         elif plan is None:
             reason = FlagRefusal.PAIR_NOT_HELD
+        elif plan.found is None:
+            reason = FlagRefusal.RECIPE_UNREADABLE
         elif not plan.shared_used:
             reason = FlagRefusal.SHARED_UNNEEDED
         else:
@@ -3392,7 +3411,7 @@ def _write_upgrade(
 def _emit_skip(skip: _Skip) -> None:
     """One `datasets_recipe_normalise_skipped` line for `skip`."""
     plan, found = skip.plan, skip.plan.found
-    undetermined = None if found is None else found.undetermined
+    undetermined = () if found is None else found.undetermined
     detail: dict[str, Any] = {}
     if plan.upgraded is not None:
         detail["replay_key"] = plan.upgraded["replay_key"]
@@ -3406,17 +3425,20 @@ def _emit_skip(skip: _Skip) -> None:
         ]
     if found is not None and found.anchor_cause is not None:
         detail["anchor_cause"] = found.anchor_cause.value
-    if undetermined is not None:
-        detail |= {
-            "parameter": undetermined.parameter,
-            "roots": [f"{root}@{version}" for root, version in undetermined.roots],
-            "cause": undetermined.cause.value,
-            "candidate_bases": sorted(
-                undetermined.bases
-                if undetermined.cause is BasisCause.SEVERAL_BASES
-                else get_args(DeflationBasis)
-            ),
-        }
+    if undetermined:
+        detail["pins"] = [
+            {
+                "pin": pin.pin,
+                "roots": [f"{root}@{version}" for root, version in pin.roots],
+                "unread_roots": [
+                    {"root": f"{root}@{version}", "cause": cause.value}
+                    for (root, version), cause in pin.unread
+                ],
+                "cause": pin.cause.value,
+                "candidate_bases": sorted(pin.candidates),
+            }
+            for pin in undetermined
+        ]
     if plan.faults:
         detail["faults"] = [fault.value for fault in plan.faults]
     emit(
@@ -3443,9 +3465,9 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
     `recorded_at` of a row holding a root copied from a data-mcp mint record (it carries
     `stat_var_count`), which says whether a writer of copied records still writes
     (`newest_copied_recorded_at`, `None` when no row holds one), and how many rows holding no
-    such root were recorded before `runner_since`, when the analysis route first wrote a recipe
-    (`uncounted_before_runner`): data-mcp rows from before the count, which `normalise-recipes`
-    leaves as `count_unrecorded`. It writes nothing and returns 0."""
+    such root at schema version 1 were recorded before `runner_since`, when the analysis route
+    first wrote a recipe (`uncounted_before_runner`): data-mcp rows from before the count,
+    which `normalise-recipes` leaves as `count_unrecorded`. It writes nothing and returns 0."""
     with datasets.transaction() as tx:
         rows = tx.fetch_all("SELECT recipe, recorded_at FROM datasets.frame_recipe")
     copied: list[datetime] = []
@@ -3454,7 +3476,9 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
         recorded_at = cast(datetime, row["recorded_at"])
         if _holds_copied_root(row["recipe"]):
             copied.append(recorded_at)
-        elif recorded_at < runner_since:
+        elif recorded_at < runner_since and _form_of(row["recipe"]) != RECIPE_FORM:
+            # A row already at version 2 was swept or written in the canonical form, so it
+            # waits on no mark.
             uncounted += 1
     emit(
         "datasets_recipes_surveyed",
@@ -3474,7 +3498,7 @@ def _normalise_recipes(
     runner_since: datetime,
     survey: bool = False,
     allow_moved_periods: bool = False,
-    basis: Sequence[tuple[str, DeflationBasis]] = (),
+    basis: Sequence[tuple[str, str | None, DeflationBasis]] = (),
     shared: Sequence[tuple[str, bool]] = (),
 ) -> int:
     datasets = LiveDatasetStore(connections=shared_pool())
@@ -3519,16 +3543,19 @@ def _shared_flag(value: str) -> tuple[str, bool]:
     return pair, mark == "true"
 
 
-def _basis_flag(value: str) -> tuple[str, DeflationBasis]:
-    """A `--basis SPEC_ID@CONTENT_VERSION=BASIS` flag, its basis one of `DeflationBasis`."""
-    pair, _, basis = value.rpartition("=")
+def _basis_flag(value: str) -> tuple[str, str | None, DeflationBasis]:
+    """A `--basis SPEC_ID@CONTENT_VERSION:PIN=BASIS` flag, or `SPEC_ID@CONTENT_VERSION=BASIS`
+    for every pin of the row, its basis one of `DeflationBasis`."""
+    target, _, basis = value.rpartition("=")
+    pair, colon, pin = target.partition(":")
     spec_id, _, content_version = pair.partition("@")
     bases = get_args(DeflationBasis)
-    if not spec_id or not content_version or basis not in bases:
+    if not spec_id or not content_version or (colon and not pin) or basis not in bases:
         raise argparse.ArgumentTypeError(
-            f"{value!r} is not SPEC_ID@CONTENT_VERSION=BASIS with BASIS one of {', '.join(bases)}"
+            f"{value!r} is not SPEC_ID@CONTENT_VERSION[:PIN]=BASIS with BASIS one of "
+            f"{', '.join(bases)}"
         )
-    return pair, cast(DeflationBasis, basis)
+    return pair, pin or None, cast(DeflationBasis, basis)
 
 
 type _RootBases = Callable[[str, str], frozenset[DeflationBasis] | BasisCause]
@@ -3536,25 +3563,26 @@ type _RootBases = Callable[[str, str], frozenset[DeflationBasis] | BasisCause]
 `spec_id` and `content_version`, or why its stored version cannot tell."""
 
 
-class _BasisUndetermined(Exception):
-    """A pin of a constant-price unit without its basis, on op-spec parameter `parameter`,
-    whose roots give no basis or several. `roots` holds the `(spec_id, content_version)` of the
-    one root whose version cannot tell, or of every root feeding the pin, `cause` says why, and
-    `bases` holds the bases the roots deflated on."""
+type _PinBases = Mapping[str | None, DeflationBasis]
+"""The `--basis` flags of one row: the basis of each pin by its name (`_pin_names`), and under
+`None` the basis the pair-wide form gives every pin its roots cannot settle."""
 
-    def __init__(
-        self,
-        *,
-        parameter: str,
-        roots: Sequence[tuple[str, str]],
-        cause: BasisCause,
-        bases: frozenset[DeflationBasis] = frozenset(),
-    ) -> None:
-        super().__init__(parameter, cause)
-        self.parameter = parameter
-        self.roots = tuple(roots)
-        self.cause = cause
-        self.bases = bases
+
+@dataclass(frozen=True)
+class _UndeterminedPin:
+    """A pin of a constant-price unit without its basis that the run cannot give one.
+
+    `pin` is its name (`_pin_names`); `roots` the `(spec_id, content_version)` of every root
+    feeding it; `unread` those whose stored version cannot tell, each with its `BasisCause`;
+    `cause` why, the first unread root's cause, else `SEVERAL_BASES` or `NO_BASIS`; and
+    `candidates` the bases a `--basis` may give it: those its readable roots deflated on, and
+    every `DeflationBasis` when they give none."""
+
+    pin: str
+    roots: tuple[tuple[str, str], ...]
+    unread: tuple[tuple[tuple[str, str], BasisCause], ...]
+    cause: BasisCause
+    candidates: frozenset[DeflationBasis]
 
 
 @dataclass(frozen=True)
@@ -3563,23 +3591,31 @@ class _Normalised:
 
     `recipe` is the stored recipe with its mint-record copies judged and every rewrite that
     applies made, and `rewritten` whether a rewrite beyond the marks changes it. `undetermined`
-    is the pin whose roots give no basis or several, `unresolved` every root whose rewrite
-    needs its version's roles that it cannot rewrite, with the cause, `anchor_cause` why a
-    rolling tree naming no `anchor_roots` gets none, `anchoring` what the anchor rewrite makes
-    of its tree, `widened` how many roots naming no `kind` it gives the flow enrichment,
-    `shared` how many roots it marks `RENDERING_SHARED` true, `judged` how many roots it writes
-    `RENDERING_SHARED` on, and `basis_used` whether the basis given settled a pin."""
+    holds each pin whose basis the run cannot give, `pins` the name of every unit pin of its
+    tree, `applied` the pins a `--basis` settled and `wide_used` whether the pair-wide form
+    did. `unresolved` is every root whose rewrite needs its version's roles that it cannot
+    rewrite, with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
+    none, `anchoring` what the anchor rewrite makes of its tree, `widened` how many roots
+    naming no `kind` it gives the flow enrichment, `shared` how many roots it marks
+    `RENDERING_SHARED` true, and `judged` how many roots it writes `RENDERING_SHARED` on."""
 
     recipe: Mapping[str, Any]
     rewritten: bool
-    undetermined: _BasisUndetermined | None
+    undetermined: tuple[_UndeterminedPin, ...]
     unresolved: list[tuple[str, RootCause]]
     anchor_cause: AnchorCause | None
     anchoring: _Anchoring
     widened: int
     shared: int
     judged: int
-    basis_used: bool
+    pins: frozenset[str] = frozenset()
+    applied: frozenset[str] = frozenset()
+    wide_used: bool = False
+
+    @property
+    def basis_used(self) -> bool:
+        """Whether a `--basis` settled a pin."""
+        return bool(self.applied)
 
 
 def _normalised_recipe(
@@ -3588,38 +3624,92 @@ def _normalised_recipe(
     root_bases: _RootBases,
     root_roles: _RootRoles,
     raw_single: _RawSingle,
-    basis: DeflationBasis | None = None,
+    bases: _PinBases | None = None,
 ) -> _Normalised:
     """`recipe` with each mint-record copy judged (`_with_rendering_marks`), read from its
     options as stored, then each root's request rewritten as the analysis route writes it
     (`_with_canonical_roots`), its tree given the canonical form (`_with_anchor_roots`), and
-    each pin of a constant-price unit without its basis given its roots' basis, or `basis`
-    where they give none or several (`_basis_pinned`)."""
+    each pin of a constant-price unit without its basis given its roots' basis, or the basis
+    `bases` names for it where they cannot (`_basis_pinned`). The pair-wide basis in `bases`
+    settles the pins no named basis settles only when it is a candidate of every one."""
     marked, shared, judged = _with_rendering_marks(recipe, raw_single=raw_single)
     rooted, unresolved, widened = _with_canonical_roots(marked, root_roles=root_roles)
     anchoring = _with_anchor_roots(dict(marked) if rooted is None else rooted)
     rewritten = dict(anchoring.recipe)
-    undetermined: _BasisUndetermined | None = None
-    used = False
-    try:
-        pinned, used = _basis_pinned(
-            rewritten["tree"], roots=rewritten["roots"], root_bases=root_bases, basis=basis
+    given = dict(bases or {})
+    wide = given.pop(None, None)
+    names = _pin_names(rewritten["tree"])
+    chosen: dict[str, DeflationBasis] = {
+        pin: basis for pin, basis in given.items() if pin is not None
+    }
+
+    def pinned_with(
+        chosen: Mapping[str, DeflationBasis],
+    ) -> tuple[Mapping[str, Any], set[str], list[_UndeterminedPin]]:
+        applied: set[str] = set()
+        undetermined: list[_UndeterminedPin] = []
+        tree = _basis_pinned(
+            rewritten["tree"],
+            roots=rewritten["roots"],
+            root_bases=root_bases,
+            chosen=chosen,
+            names=names,
+            applied=applied,
+            undetermined=undetermined,
         )
-        rewritten["tree"] = pinned
-    except _BasisUndetermined as exc:
-        undetermined = exc
+        return tree, applied, undetermined
+
+    tree, applied, undetermined = pinned_with(chosen)
+    wide_used = (
+        wide is not None
+        and bool(undetermined)
+        and all(wide in pin.candidates for pin in undetermined)
+    )
+    if wide_used:
+        tree, applied, undetermined = pinned_with(
+            {**chosen, **{pin.pin: cast(DeflationBasis, wide) for pin in undetermined}}
+        )
+    rewritten["tree"] = tree
     return _Normalised(
         recipe=rewritten,
         rewritten=any(rewritten[key] != marked[key] for key in ("tree", "roots")),
-        undetermined=undetermined,
+        undetermined=tuple(undetermined),
         unresolved=unresolved,
         anchor_cause=anchoring.cause,
         anchoring=anchoring,
         widened=widened,
         shared=shared,
         judged=judged,
-        basis_used=used,
+        pins=frozenset(names.values()),
+        applied=frozenset(applied),
+        wide_used=wide_used,
     )
+
+
+type _PinPath = tuple[tuple[str, ...], str]
+"""Where a unit pin sits: the input slots from the top node to its op-spec, and the parameter."""
+
+
+def _pin_names(tree: Mapping[str, Any]) -> dict[_PinPath, str]:
+    """The name of each unit pin (`recipe_store.PIN_SLOTS`) of `tree` by where it sits: its
+    parameter, or where the tree pins that parameter on several op-specs, the parameter and the
+    input slots from the top node to its op-spec, as `unit/frame_ref/right_frame_ref`, so a
+    `--basis` names one pin."""
+    found: list[_PinPath] = []
+
+    def walk(node: Mapping[str, Any], path: tuple[str, ...]) -> None:
+        if "root" in node:
+            return
+        for slot, child in node["inputs"].items():
+            walk(child, (*path, slot))
+        parameters = node["op_spec"].get("parameters") or {}
+        found.extend((path, name) for name in sorted(PIN_SLOTS.keys() & parameters.keys()))
+
+    walk(tree, ())
+    repeated = {name for _, name in found if sum(other == name for _, other in found) > 1}
+    return {
+        (path, name): "/".join((name, *path)) if name in repeated else name for path, name in found
+    }
 
 
 def _basis_pinned(
@@ -3627,28 +3717,37 @@ def _basis_pinned(
     *,
     roots: Sequence[Mapping[str, Any]],
     root_bases: _RootBases,
-    basis: DeflationBasis | None = None,
-) -> tuple[Mapping[str, Any], bool]:
+    chosen: Mapping[str, DeflationBasis],
+    names: Mapping[_PinPath, str],
+    applied: set[str],
+    undetermined: list[_UndeterminedPin],
+    path: tuple[str, ...] = (),
+) -> Mapping[str, Any]:
     """`node` with each op-spec pin of a constant-price unit without its basis given the basis
     of the roots feeding that parameter (`recipe_store.PIN_SLOTS`), on every constant-price
-    side without one, and whether `basis` settled one: a pin whose roots give no basis, or
-    whose root's version cannot tell, takes `basis`, and so does one whose roots deflated on
-    several bases when `basis` is among them. `node` itself when no pin under it lacks a basis.
-
-    Raises:
-        _BasisUndetermined: a pin's roots give no basis or several, and `basis` settles none."""
+    side without one. Every root feeding a pin is read. A pin whose readable roots give one
+    basis and none of whose roots is unread takes it. Any other pin takes the basis `chosen`
+    names for it when that basis is one of its candidates, which `applied` gains, and is
+    otherwise left as it is and added to `undetermined` (`_UndeterminedPin`). `node` itself
+    when no pin under it changes."""
     if "root" in node:
-        return node, False
-    used = False
-    inputs: dict[str, Mapping[str, Any]] = {}
-    for slot, child in node["inputs"].items():
-        inputs[slot], child_used = _basis_pinned(
-            child, roots=roots, root_bases=root_bases, basis=basis
+        return node
+    inputs: dict[str, Mapping[str, Any]] = {
+        slot: _basis_pinned(
+            child,
+            roots=roots,
+            root_bases=root_bases,
+            chosen=chosen,
+            names=names,
+            applied=applied,
+            undetermined=undetermined,
+            path=(*path, slot),
         )
-        used = used or child_used
+        for slot, child in node["inputs"].items()
+    }
     parameters = node["op_spec"]["parameters"]
     pinned: dict[str, object] = {}
-    for name in PIN_SLOTS.keys() & parameters.keys():
+    for name in sorted(PIN_SLOTS.keys() & parameters.keys()):
         pin = unit_cell_from_json(parameters[name])
         if pin is None or not constant_without_basis(pin):
             continue
@@ -3663,41 +3762,42 @@ def _basis_pinned(
             {(str(dataset["spec_id"]), str(dataset["content_version"])) for dataset in datasets}
         )
         bases: set[DeflationBasis] = set()
-        unread: tuple[tuple[str, str], BasisCause] | None = None
+        unread: list[tuple[tuple[str, str], BasisCause]] = []
         for root in fed_roots:
             found = root_bases(*root)
             if isinstance(found, BasisCause):
-                unread = (root, found)
-                break
-            bases |= found
-        if unread is None and len(bases) == 1:
-            pinned[name] = unit_cell_to_json(_with_basis(pin, bases.pop()))
+                unread.append((root, found))
+            else:
+                bases |= found
+        if not unread and len(bases) == 1:
+            pinned[name] = unit_cell_to_json(_with_basis(pin, next(iter(bases))))
+            continue
+        named = names[(path, name)]
+        candidates = frozenset(bases) or frozenset(get_args(DeflationBasis))
+        if (basis := chosen.get(named)) is not None and basis in candidates:
+            pinned[name] = unit_cell_to_json(_with_basis(pin, basis))
+            applied.add(named)
             continue
         cause = (
-            unread[1]
-            if unread is not None
-            else BasisCause.SEVERAL_BASES
-            if bases
-            else BasisCause.NO_BASIS
+            unread[0][1] if unread else BasisCause.SEVERAL_BASES if bases else BasisCause.NO_BASIS
         )
-        if basis is not None and (cause is not BasisCause.SEVERAL_BASES or basis in bases):
-            pinned[name] = unit_cell_to_json(_with_basis(pin, basis))
-            used = True
-            continue
-        raise _BasisUndetermined(
-            parameter=name,
-            roots=(unread[0],) if unread is not None else fed_roots,
-            cause=cause,
-            bases=frozenset(bases),
+        undetermined.append(
+            _UndeterminedPin(
+                pin=named,
+                roots=tuple(fed_roots),
+                unread=tuple(unread),
+                cause=cause,
+                candidates=candidates,
+            )
         )
     if not pinned and all(inputs[slot] is node["inputs"][slot] for slot in inputs):
-        return node, used
+        return node
     op_spec = node["op_spec"]
     return {
         **node,
         "op_spec": {**op_spec, "parameters": {**parameters, **pinned}},
         "inputs": inputs,
-    }, used
+    }
 
 
 def _root_indexes(node: Mapping[str, Any]) -> Iterator[int]:
@@ -4008,8 +4108,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=_basis_flag,
         action="append",
         default=[],
-        metavar="SPEC_ID@CONTENT_VERSION=BASIS",
-        help="the deflation basis of the row's pins whose roots give none or several",
+        metavar="SPEC_ID@CONTENT_VERSION[:PIN]=BASIS",
+        help=(
+            "the deflation basis of a pin its roots cannot settle, or with no PIN, of every "
+            "such pin of the row"
+        ),
     )
     normalise.add_argument(
         "--shared",
