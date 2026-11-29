@@ -9,6 +9,7 @@ import pyarrow as pa
 import pytest
 
 from materialise.columnar import grouped_in_row_order
+from materialise.frame_build import build_frame
 from tests._group_order import reverse_group_by
 
 
@@ -30,3 +31,30 @@ def test_groups_come_in_first_row_order(
     assert grouped.column_names == ["key", "value_min"]
     assert grouped.column("key").to_pylist() == list(first_rows)
     assert grouped.column("value_min").to_pylist() == list(first_rows.values())
+
+
+@pytest.mark.parametrize("role", ["__first_row", "__first_row_min"])
+def test_a_frame_role_named_like_the_position_column_groups_in_row_order(role: str) -> None:
+    # The frame grammar accepts any name as an entity role, so a role can be the name the
+    # position column or its generated minimum would take.
+    members = ["country/TGO", "country/GHA", "country/FRA", "country/GHA"]
+    frame = build_frame(
+        role_keys=(role,),
+        rows=[
+            {
+                "stat_var": "dcid:Count",
+                role: member,
+                "time_period": str(2020 + index),
+                "value": float(index),
+            }
+            for index, member in enumerate(members)
+        ],
+    )
+
+    grouped = grouped_in_row_order(frame.table, keys=(role,), aggregations=(("value", "sum"),))
+
+    # The grammar sorts a frame's rows, so first-row order is the order of its role column.
+    in_frame = frame.table.column(role).to_pylist()
+    assert grouped.column_names == [role, "value_sum"]
+    assert grouped.column(role).to_pylist() == list(dict.fromkeys(in_frame))
+    assert sum(grouped.column("value_sum").to_pylist()) == 6.0
