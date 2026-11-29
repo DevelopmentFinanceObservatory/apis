@@ -72,6 +72,7 @@ from code_index.members import (
     listed_group,
     prepare_member_views,
     query_family,
+    reports_overlapping_accounts,
     shared_pins,
 )
 from code_index.query import IndexFamily, row_five_tuple
@@ -172,6 +173,8 @@ if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
     from search.models import Slot, Spec, TimeWindow
+    from series_coverage.coverage_types import BoundRoles
+    from series_coverage.index import CoverageIndex
     from statvar_members import MemberEnumerator, MemberGroup
 
 logger = logging.getLogger(__name__)
@@ -2494,7 +2497,9 @@ def apply_slot_summability(
     identity: BaseIdentity,
     *,
     years: Iterable[int] | None = None,
-    held_years: Callable[[str], AbstractSet[int]] | None = None,
+    coverage: CoverageIndex | None = None,
+    stat_vars: Collection[str] | None = None,
+    bound: BoundRoles | None = None,
 ) -> list[Slot]:
     """Set each slot's ``summable``: whether a Datasets ``groupby`` sum over the slot
     yields one complete series for the family `identity` denotes.
@@ -2505,25 +2510,36 @@ def apply_slot_summability(
     absent observation as zero over the answer's `years`
     (``code_index.members.absence_reads_zero_over``, the reading the mint's sum applies to a
     member with no rows). A dataset declaring ``members_report_overlapping_accounts`` reads
-    zero there only when each member the bound source scope admits holds an observation in
-    every one of `years` (`held_years`, ``CoverageIndex.provenance_years``), and so reads
-    not summable with no `years` or `held_years`. False for every other
-    slot: one with no property, one on a code system not declared summable, and every
-    slot of a family with no elected dataset or with a dataset that declares no absence
-    reading, where a member with no rows refuses the sum.
+    zero there only when each member filing the answer's series holds an observation in
+    every one of `years` (``CoverageIndex.provenance_years``). The members judged are those
+    the bound source scope admits among the filers of the read plan's member StatVars
+    `stat_vars` under its bound roles `bound` in `coverage` (`_plan_filers`), every filer
+    the Datasets collapse of the same frame can judge (``datasets_api.groupby.ReporterCheck``).
+    Such a dataset reads not summable with no `years`, `coverage` or `stat_vars`, and where
+    the collapse refuses whatever the years: a series a facet naming no provenance files,
+    and a StatVar the coverage holds with no role names. False for every other slot: one
+    with no property, one on a code system not declared summable, and every slot of a
+    family with no elected dataset or with a dataset that declares no absence reading,
+    where a member with no rows refuses the sum.
     The binding does not enter. Order-preserving. ``build_spec`` calls this on every
     slots list it assembles, so every served slot carries the flag.
     """
     index = get_index()
     dataset = identity_dataset(identity)
+    members: tuple[str, ...] | None = ()
+    if reports_overlapping_accounts(index, dataset):
+        members = _plan_filers(
+            index, dataset, coverage=coverage, stat_vars=stat_vars, bound=bound or {}
+        )
     summable: frozenset[str] = (
         summable_axes(index.declarations)
-        if absence_reads_zero_over(
+        if members is not None
+        and absence_reads_zero_over(
             index,
             dataset,
-            members=_admitted_members(index, dataset),
+            members=members,
             years=years,
-            held_years=held_years,
+            held_years=coverage.provenance_years if coverage is not None else None,
         )
         else frozenset()
     )
@@ -2533,6 +2549,29 @@ def apply_slot_summability(
         )
         for slot in slots
     ]
+
+
+def _plan_filers(
+    index: CodeIndex,
+    dataset: str | None,
+    *,
+    coverage: CoverageIndex | None,
+    stat_vars: Collection[str] | None,
+    bound: BoundRoles,
+) -> tuple[str, ...] | None:
+    """The members of `dataset` the bound source scope admits (`_admitted_members`) that
+    file a series of `stat_vars` under `bound` in `coverage` (``CoverageIndex.filers``).
+    None, which reads not summable, with no `coverage` or `stat_vars`, when a facet naming
+    no provenance files one of those series, and when `coverage` holds one of `stat_vars`
+    with no role names, the two absences the collapse refuses whatever the years."""
+    if coverage is None or stat_vars is None:
+        return None
+    if any(coverage.covers(sv) and sv not in coverage.role_names for sv in stat_vars):
+        return None
+    filers = coverage.filers(variables=stat_vars, bound=bound)
+    if None in filers:
+        return None
+    return tuple(member for member in _admitted_members(index, dataset) if member in filers)
 
 
 def _admitted_members(index: CodeIndex, dataset: str | None) -> tuple[str, ...]:

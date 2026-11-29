@@ -2146,6 +2146,30 @@ class CoverageIndex:
             ),
         )
 
+    def filers(
+        self, *, variables: Collection[str], bound: BoundRoles = _NO_BINDING
+    ) -> frozenset[str | None]:
+        """The distinct provenances filing the series of `variables` under `bound`: the
+        `FacetMetadata.provenance_id` of each facet of the rows `_series_positions` selects,
+        null for a facet naming no provenance (no metadata, or a null `provenance_id`).
+
+        Every facet is read, whatever the request's source scope, as `series_provenances`
+        reads them. The rows are read as facet codes (`_facet_filers`), and none is taken
+        into a table. Empty when no row of `variables` lies under `bound`."""
+        positions = self._series_positions(variables, bound)
+        filed = np.zeros(len(self._facet_ids), dtype=np.bool_)
+        filed[_codes(self._table[FACET_COLUMN])[positions]] = True
+        named = self._named_provenances
+        codes = np.unique(self._facet_filers(named)[filed]).tolist()
+        return frozenset(named[code] if code < len(named) else None for code in codes)
+
+    @cached_property
+    def _named_provenances(self) -> tuple[str, ...]:
+        """The distinct provenances the facets name (`_facet_provenance_ids`), sorted."""
+        return tuple(
+            sorted(cast("list[str]", pc.unique(self._facet_provenance_ids.drop_null()).to_pylist()))
+        )
+
     def _facet_filers(self, filers: tuple[str, ...]) -> np.ndarray:
         """Each facet's filer code by facet code: its provenance's position in `filers`,
         `len(filers)` for a facet naming no provenance, -1 for one naming another."""

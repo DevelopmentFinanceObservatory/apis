@@ -563,7 +563,8 @@ def test_search_reads_a_ledger_sum_summable_exactly_where_the_collapse_sums(last
             [unbound_slot("how", "crsPurpose", "crsPurpose")],
             _LEDGER_IDENTITY,
             years=range(2021, last_year + 1),
-            held_years=_HELD_COVERAGE.provenance_years,
+            coverage=_HELD_COVERAGE,
+            stat_vars=("SV_health", "SV_malaria"),
         )
 
     assert sums is (last_year == 2023)

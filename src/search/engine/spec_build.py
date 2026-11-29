@@ -1677,7 +1677,9 @@ def build_spec(
         slots,
         identity_doc,
         years=_served_window(years, identity_doc),
-        held_years=coverage_index.provenance_years if coverage_index is not None else None,
+        coverage=coverage_index,
+        stat_vars=plan.members if plan is not None else None,
+        bound=plan.roles.bound if plan is not None and plan.roles is not None else None,
     )
     stated_facets = facets or {}
     published_tables = _published_tables(provenance, index)
