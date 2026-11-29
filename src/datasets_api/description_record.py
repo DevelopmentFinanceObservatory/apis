@@ -36,6 +36,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import cache
 from typing import Literal, NamedTuple, cast
 
+import pyarrow as pa
+import pyarrow.compute as pc
 from dfo_frame_grammar import DeflationBasis, Frame
 from pydantic.experimental.missing_sentinel import MISSING
 
@@ -539,10 +541,15 @@ def publish_record(
         series=series_facts(
             frame_figures(frame, lineage=lineage),
             rows=table.num_rows,
-            periods=len(set(table.column("time_period").to_pylist())),
+            periods=_period_count(table),
         ),
         computed_at=computed_at,
     )
+
+
+def _period_count(table: pa.Table) -> int:
+    """How many distinct `time_period` values `table` holds, a null among them."""
+    return pc.count_distinct(table.column("time_period"), mode="all").as_py()
 
 
 def _computed_record(
@@ -659,7 +666,7 @@ def backfill_record(
             series = series_facts(
                 frame_figures(frame, lineage=facts),
                 rows=table.num_rows,
-                periods=len(set(table.column("time_period").to_pylist())),
+                periods=_period_count(table),
             )
         record = _computed_record(
             version, basis="backfill", steps=None, series=series, computed_at=recorded_at
