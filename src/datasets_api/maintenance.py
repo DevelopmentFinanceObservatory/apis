@@ -289,13 +289,13 @@ recipe in `datasets.frame_recipe`, superseded or not, in three ways. A root whos
 `options.columns` hold the legacy `kind` token, which the mint door refuses as `column_unknown`,
 gets the party kind, class and whole columns in its place when the roles its version's stored
 coverage holds include a flow party role, and none otherwise, as the version's default
-enrichment reads them (`default_enrichment.kind_columns`), a list left empty dropped. The root
-is then recorded as the analysis route records it today (`analysis_roots.root_record`): its
-frame pair named again from the new columns and the stamp of the file the mint door serves
-for them under the served graph release's code index, which the record also holds when the
-columns ask for kinds. Root `options.columns` not sorted and
-listed once, and root `options.groupby.by` not sorted, are sorted as
-`analysis_roots.mint_options` writes them. A unit an op-spec pins in `unit`, `left_unit`,
+enrichment reads them (`default_enrichment.kind_columns`). Root `options.columns` not sorted
+and listed once, and root `options.groupby.by` not sorted, are sorted as
+`analysis_roots.mint_options` writes them, a column list left empty dropped. Each root whose
+options either rewrite changes is then recorded as the analysis route records it today
+(`analysis_roots.root_record`): its frame pair named again from the new options and the stamp
+of the file the mint door serves for them under the served graph release's code index, which
+the record also holds when the columns ask for kinds. A unit an op-spec pins in `unit`, `left_unit`,
 `right_unit`, `numerator_unit` or `denominator_unit` (`dfo_analysis_engine.op_spec.PinnedUnit`)
 with a constant-price side and no basis gets the basis of the roots feeding that parameter:
 `left_unit` and `numerator_unit` the roots under `frame_ref`, `right_unit` those under
@@ -311,13 +311,14 @@ route does, moves the card revisions drawing that frame from the old hash to the
 Presentation database (`presentation_store.store.rehash_derived_rendering`), then rewrites the
 recipe row. Each database commits on its own, revisions first, so a run stopped between them
 leaves the recipe to the next run. It skips a recipe whose stored hashes the stored recipe does
-not reproduce, one whose new replay key another frame's recipe holds, and one with a `kind` root
-whose version is not held as a mint's, stores coverage that does not validate, or that holds a
-scope (`kind_unresolved`). It leaves the pins of a
+not reproduce, one whose new replay key another frame's recipe holds, and one with a root it
+rewrites that holds a scope, or whose rewrite needs its version's roles, for the `kind` token or
+for the stamp of options asking for party kinds, on a version not held as a mint's or storing
+coverage that does not validate (`kind_unresolved`). It leaves the pins of a
 recipe as they are where a pin's roots give no basis or several, or a root's version cannot
 tell, and sorts that recipe's root options. Each skip (`RecipeSkip`) gets one
 `datasets_recipe_normalise_skipped` line, which for an undetermined basis also names the pin's
-parameter, its roots and the cause (`BasisCause`), and for an unresolved `kind` every such root
+parameter, its roots and the cause (`BasisCause`), and for an unresolved root every such root
 in `unresolved_roots`, and leaves `replay_key` out when the recipe computes none. It
 writes one `datasets_recipes_normalised` line with the counts, `kind_roots` and `kind_recipes`
 among them, and exits 1 when it skipped any. `--dry-run` counts and changes nothing, and a
@@ -489,7 +490,7 @@ from datasets_api.version_store import (
     lock_version_links,
     rendering_key,
 )
-from datasets_api.versions import ArtifactRecord, enrichment_stamp
+from datasets_api.versions import ArtifactRecord, carries_party_kind, enrichment_stamp
 from datasets_api.warning_backfill import (
     Readers,
     emit_nothing_backfilled,
@@ -2214,8 +2215,10 @@ class RecipeSkip(StrEnum):
     # A pin of a constant-price unit without its basis whose roots give no basis or several, or
     # a root whose stored version cannot tell (`_root_bases`).
     BASIS_UNDETERMINED = "basis_undetermined"
-    # A root whose options name the legacy `kind` column, on a version whose stored coverage
-    # does not say its roles (`_root_roles`), or holding a scope (`_with_kind_columns`).
+    # A root the run records again whose version's roles its rewrite needs, for the legacy
+    # `kind` column or for the stamp of options that ask for party kinds, on a version whose
+    # stored coverage does not say them (`_root_roles`), or holding a scope
+    # (`_with_recorded_roots`).
     KIND_UNRESOLVED = "kind_unresolved"
 
 
@@ -2270,54 +2273,68 @@ def _kind_roots(recipe: Mapping[str, Any]) -> int:
     )
 
 
-def _with_kind_columns(
+def _with_recorded_roots(
     recipe: Mapping[str, Any], *, root_roles: _RootRoles, enrichment_digest: str
 ) -> tuple[dict[str, Any] | None, list[str]]:
-    """`recipe` with each root naming `LEGACY_KIND_COLUMN` in its `options.columns` recorded
-    again as the analysis route records it today (`analysis_roots.root_record`), or `None`
-    when no root names it, and the `spec_id@content_version` of each such root it cannot
-    record, every one of them.
+    """`recipe` with each root whose options it rewrites recorded again as the analysis route
+    records it today (`analysis_roots.root_record`), or `None` when it rewrites none, and the
+    `spec_id@content_version` of every such root it cannot record.
 
-    The token gives way to the party kind columns the root version's roles take
-    (`default_enrichment.kind_columns`), as a default enrichment of that version reads them.
-    The columns are sorted and listed once and `groupby.by` sorted, as
-    `analysis_roots.mint_options` writes them, and a list left empty is dropped. The frame
-    pair is named again from them and the stamp a file of them holds under the serving code
-    index's `enrichment_digest` (`versions.enrichment_stamp`), the stamp of the one file the
-    mint door serves a version of a party role under those columns. A root whose version
-    cannot say its roles (`_root_roles`), or that holds a scope the record has no place for,
-    is not recorded."""
-    if not _kind_roots(recipe):
-        return None, []
+    A root's options are rewritten when its `options.columns` name `LEGACY_KIND_COLUMN`, which
+    gives way to the party kind columns the root version's roles take
+    (`default_enrichment.kind_columns`), as a default enrichment of that version reads them,
+    or when its columns are not sorted and listed once or its `groupby.by` is not sorted. The
+    rewritten options sort both, as `analysis_roots.mint_options` writes them, and drop a
+    column list left empty. The frame pair is named again from them, with the stamp a file of
+    them holds under the serving code index's `enrichment_digest` (`versions.enrichment_stamp`),
+    the stamp of the one file the mint door serves a party-role version under those options.
+    A root whose rewrite needs its version's roles, for the kind token or for the stamp of
+    options that ask for party kinds, when the version cannot say them (`_root_roles`), and a
+    root holding a scope the record has no place for, are not recorded."""
     roots: list[Mapping[str, Any]] = []
     unresolved: list[str] = []
     for root in recipe["roots"]:
         options = root.get("options", {})
-        columns = options.get("columns") or ()
-        if LEGACY_KIND_COLUMN not in columns:
+        rewritten = _sorted_options(options)
+        columns = rewritten.get("columns") or ()
+        if rewritten == options and LEGACY_KIND_COLUMN not in columns:
             roots.append(root)
             continue
         dataset = root["dataset"]
         spec_id, content_version = str(dataset["spec_id"]), str(dataset["content_version"])
-        roles = root_roles(spec_id, content_version)
+        roles: tuple[str, ...] | None = ()
+        if LEGACY_KIND_COLUMN in columns or carries_party_kind(rewritten):
+            roles = root_roles(spec_id, content_version)
         if roles is None or root.get("scope"):
             unresolved.append(f"{spec_id}@{content_version}")
             # Kept in place, since tree nodes name roots by index.
             roots.append(root)
             continue
-        kept = {column for column in columns if column != LEGACY_KIND_COLUMN}
-        rewritten = {key: value for key, value in options.items() if key != "columns"}
-        if selected := sorted(kept | set(kind_columns(roles))):
-            rewritten["columns"] = selected
-        if (groupby := rewritten.get("groupby")) is not None:
-            rewritten["groupby"] = {**groupby, "by": sorted(groupby["by"])}
+        if LEGACY_KIND_COLUMN in columns:
+            kept = set(columns) - {LEGACY_KIND_COLUMN}
+            rewritten["columns"] = sorted(kept | set(kind_columns(roles)))
+        if rewritten.get("columns") == []:
+            del rewritten["columns"]
         stamp = enrichment_stamp(rewritten, role_columns=roles, enrichment_digest=enrichment_digest)
         roots.append(
             root_record(
                 spec_id=spec_id, content_version=content_version, options=rewritten, stamp=stamp
             )
         )
+    if not unresolved and roots == recipe["roots"]:
+        return None, []
     return {**recipe, "roots": roots}, unresolved
+
+
+def _sorted_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    """`options` with `columns` sorted and listed once and `groupby.by` sorted, as
+    `analysis_roots.mint_options` writes them."""
+    rewritten = dict(options)
+    if (columns := rewritten.get("columns")) is not None:
+        rewritten["columns"] = sorted(set(columns))
+    if (groupby := rewritten.get("groupby")) is not None:
+        rewritten["groupby"] = {**groupby, "by": sorted(groupby["by"])}
+    return rewritten
 
 
 def _root_roles(
@@ -2336,25 +2353,6 @@ def _root_roles(
     return coverage_roles(coverage)
 
 
-def _with_sorted_options(recipe: Mapping[str, Any]) -> dict[str, Any] | None:
-    """`recipe` with each root's `options.columns` sorted and listed once and its
-    `options.groupby.by` sorted, as `analysis_roots.mint_options` writes them, or `None` when
-    every root's already are."""
-    roots: list[Mapping[str, Any]] = []
-    for root in recipe["roots"]:
-        options = dict(root.get("options", {}))
-        if (columns := options.get("columns")) is not None:
-            options["columns"] = sorted(set(columns))
-        if (groupby := options.get("groupby")) is not None:
-            options["groupby"] = {**groupby, "by": sorted(groupby["by"])}
-        if options != root.get("options", {}):
-            root = {**root, "options": options}
-        roots.append(root)
-    if roots == recipe["roots"]:
-        return None
-    return {**recipe, "roots": roots}
-
-
 def run_normalise_recipes(
     *,
     datasets: DatasetStore,
@@ -2364,8 +2362,8 @@ def run_normalise_recipes(
 ) -> int:
     """Rewrite every stored recipe that names the legacy `kind` column in a root's options,
     lists its root columns or `groupby.by` out of order, or pins a constant-price unit without
-    its deflation basis (`_normalised_recipe`),
-    recompute its two hashes, and move the card revisions drawing its frame to the new
+    its deflation basis (`_normalised_recipe`), each root it rewrites recorded as the analysis
+    route records it today, recompute its two hashes, and move the card revisions drawing its frame to the new
     `normal_form_hash`.
     Return how many recipes it skipped (`RecipeSkip`).
 
@@ -2373,11 +2371,11 @@ def run_normalise_recipes(
     add up to its `recipes`. A recipe whose sort is unreproducible or whose new replay key
     another recipe row holds is left whole under that reason, its line naming any undetermined
     pin too. One whose pin alone is undetermined is `basis_undetermined`, and its sort is
-    written under the replay key its line names. One with a `kind` root it cannot record again
-    (`_with_kind_columns`) is left whole as `kind_unresolved`, its line naming every such root
+    written under the replay key its line names. One with a root it cannot record again
+    (`_with_recorded_roots`) is left whole as `kind_unresolved`, its line naming every such root
     in `unresolved_roots` and any undetermined pin. A line leaves `replay_key` out when the
     recipe computes no new one. `enrichment_digest` is the serving code index's
-    (`CodeIndex.enrichment_digest`), which a rewritten `kind` root's stamp reads. The summary's
+    (`CodeIndex.enrichment_digest`), which a rewritten root's stamp reads. The summary's
     `kind_roots` and `kind_recipes` count the roots and recipes whose `kind` the run rewrites,
     or with `dry_run` would.
 
@@ -2553,16 +2551,15 @@ def _normalised_recipe(
     root_roles: _RootRoles,
     enrichment_digest: str,
 ) -> tuple[dict[str, Any] | None, _BasisUndetermined | None, list[str]]:
-    """`recipe` with each root naming the legacy `kind` column recorded again
-    (`_with_kind_columns`), its root options sorted (`_with_sorted_options`) and each pin of a
-    constant-price unit without its basis given its roots' basis (`_basis_pinned`), or `None`
-    when none changes it; the pin whose roots give no basis or several; and every `kind` root
-    it cannot record again, as `spec_id@content_version`. The pin rewrite applies on its own,
-    so a recipe whose pins stay as they are takes the other two."""
-    kinded, unresolved = _with_kind_columns(
+    """`recipe` with each root naming the legacy `kind` column or listing its options out of
+    order recorded again (`_with_recorded_roots`) and each pin of a constant-price unit without
+    its basis given its roots' basis (`_basis_pinned`), or `None` when neither changes it; the
+    pin whose roots give no basis or several; and every root it cannot record again, as
+    `spec_id@content_version`. The pin rewrite applies on its own, so a recipe whose pins stay
+    as they are takes the root rewrite."""
+    sorted_recipe, unresolved = _with_recorded_roots(
         recipe, root_roles=root_roles, enrichment_digest=enrichment_digest
     )
-    sorted_recipe = _with_sorted_options(kinded or recipe) or kinded
     rewritten = dict(recipe) if sorted_recipe is None else sorted_recipe
     try:
         tree = _basis_pinned(rewritten["tree"], roots=rewritten["roots"], root_bases=root_bases)
