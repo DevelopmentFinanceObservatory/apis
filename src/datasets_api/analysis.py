@@ -62,7 +62,10 @@ the versions `latest` gives, and takes the period over them by the anchor route'
 (`dfo_analysis_engine.anchor.latest_period`), so a rolling literal the anchor route gave is the
 period the run checks it against. They are the top node's `anchor_roots` in the recipe's tree,
 so the recipe's normal form names them, its `roots` hold them after the tree's own, and a replay
-of the stored recipe takes its period over them again.
+of the stored recipe takes its period over them again. A rolling tree whose request and roots
+name no `anchor_roots` is given the roots its rolling periods are taken over
+(`derived_anchor_roots`), the roots the engine takes the period over in their absence, so it is
+stored under the recipe of a request naming those roots.
 
 A derived root is expanded into its stored recipe, so the runner computes the whole chain from
 its root datasets. An expanded node keeps its stored op-spec, rolling overlay and literal
@@ -231,6 +234,7 @@ from dfo_analysis_engine.rolling import (
     PopulationLevelColumnMissingError,
     anchor_populations,
     canonical_populations,
+    rolling_roots,
 )
 from dfo_platform.config import PublicSiteSettings
 from dfo_platform.problem import Refusal
@@ -1779,6 +1783,29 @@ def _renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[
     return renumbered, order
 
 
+def derived_anchor_roots(tree: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    """The `anchor_roots` the top node of the op-spec `tree` takes when it has a rolling
+    op-spec and no node names them: each root node its rolling periods are taken over
+    (`dfo_analysis_engine.rolling.rolling_roots`), as `{"root": i}` in root order. `None` for a
+    tree naming anchor roots or holding no rolling op-spec.
+
+    The engine takes the latest period over these roots when a tree names none, so a request
+    naming no `anchor_roots` computes the frame a request naming them computes, and the runner
+    stores both under one recipe. `maintenance normalise-recipes` gives a recipe stored without
+    them the same roots.
+
+    Raises:
+        AnalysisRefused: As `rolling_roots` refuses, `op_spec_invalid` for a predicate that is
+            no object.
+    """
+    nodes = list(derived_nodes(tree))
+    if any(_ANCHOR_ROOTS in node for node in nodes) or not any(
+        isinstance(node["op_spec"]["parameters"].get(_ROLLING), Mapping) for node in nodes
+    ):
+        return None
+    return [{"root": node["root"]} for node in rolling_roots(tree)]
+
+
 def _fill_populations(
     tree: dict[str, Any], records: Sequence[Mapping[str, Any]], frames: Sequence[Frame]
 ) -> None:
@@ -2551,6 +2578,8 @@ def _evaluated_tree(
     """`_evaluated_frames` outside its phase."""
     engine = _Engine(frames=frames, resolved=resolved, codes=codes)
     tree, order = _renumbered(engine.tree(working), len(resolved))
+    if (anchors := derived_anchor_roots(tree)) is not None:
+        tree[_ANCHOR_ROOTS] = anchors
     ordered = [resolved[index] for index in order]
     frames = [frames[index] for index in order]
     _fill_populations(tree, [root.record for root in ordered], frames)
@@ -3345,6 +3374,7 @@ __all__ = [
     "Verification",
     "column_for",
     "compute_analysis",
+    "derived_anchor_roots",
     "described_steps",
     "left_out_of",
     "merged_roots",

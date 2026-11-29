@@ -13,12 +13,12 @@ from typing import Any, get_args
 import pytest
 import rfc8785
 
-from datasets_api import maintenance
+from datasets_api import analysis, maintenance
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.maintenance import main, run_normalise_recipes
 from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
 from dfo_analysis_engine.recipe import normal_form, normal_form_hash, replay_key, root_identity
-from dfo_analysis_engine.rolling import PairingKeysUnstatedError
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from tests.presentation_store.conftest import FakePresentationStore
 
 from ._analysis_doubles import AID, AID_V1, Stores, dataset, source, step
@@ -709,9 +709,14 @@ _FLOW = "spec_" + "4" * 32
 _PLACE = "spec_" + "5" * 32
 # A root whose stored coverage does not validate, so it cannot say its roles.
 _NO_COVERAGE = "spec_" + "6" * 32
+# A flow version holding one side, and one whose sides are spelt as the flow axes.
+_RECIPIENT_SIDE = "spec_" + "9" * 32
+_AXES = "spec_" + "c" * 32
 _ROLES = {
     _FLOW: ["financingProvider", "financingRecipient", "years"],
     _PLACE: ["observationAbout", "years"],
+    _RECIPIENT_SIDE: ["financingRecipient", "years"],
+    _AXES: ["destination", "origin", "years"],
 }
 _KINDS = ["party_class", "party_kind", "party_whole"]
 
@@ -855,6 +860,26 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
             1,
         ),
         ([_legacy_root(_FLOW, ["party_kind"])], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 1),
+        # Every kind column but one party type: the replay added the other side's.
+        (
+            [_legacy_root(_FLOW, ["financingRecipient_type", *_KINDS])],
+            [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}],
+            1,
+        ),
+        # A version holding one side gains that side's type column alone.
+        (
+            [_legacy_root(_RECIPIENT_SIDE, [])],
+            [{**_FRAME_LAYOUT, "columns": ["financingRecipient_type", *_KINDS]}],
+            1,
+        ),
+        # Sides spelt as the flow axes are flow party roles, as the mint door reads them.
+        (
+            [_legacy_root(_AXES, ["kind"])],
+            [{**_FRAME_LAYOUT, "columns": ["destination_type", "origin_type", *_KINDS]}],
+            0,
+        ),
+        # A version that cannot say its roles, whose rewrite is the sort on any it may hold.
+        ([_legacy_root(_NO_COVERAGE, _COLUMNS)], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 0),
         # A cut asking for kinds alone reads the three kind columns.
         (
             [_legacy_root(_FLOW, ["party_kind"], without_party_totals=True)],
@@ -871,6 +896,10 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
         "flow-no-columns",
         "flow-type-selection",
         "flow-bare-party-kind",
+        "flow-one-party-type",
+        "one-sided-no-columns",
+        "axis-roles",
+        "roles-unread-sorted",
         "flow-cut-kinds",
     ],
 )
@@ -992,7 +1021,9 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
     """A recipe the analysis route stored for the kind columns, stored as data-mcp recorded it
     with the legacy token, is rewritten to the route's own recipe."""
     stores = Stores()
-    analysed = _analysed(stores, _summed({"columns": _COLUMNS}))
+    # The aid frame's sides are `financingRecipient` and `origin`.
+    request = ["party_whole", "origin_type", "party_kind", "financingRecipient_type", "party_class"]
+    analysed = _analysed(stores, _summed({"columns": request}))
     (root,) = analysed["recipe"]["roots"]
     legacy = {
         **root,
@@ -1019,7 +1050,10 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
     ("roots", "unit", "unresolved", "cause"),
     [
         (
-            [_legacy_root(_UNHELD, ["kind"]), _legacy_root(_NO_COVERAGE, ["kind"])],
+            [
+                _legacy_root(_UNHELD, ["kind"]),
+                _legacy_root(_NO_COVERAGE, ["financingRecipient_type"]),
+            ],
             None,
             [(_UNHELD, "roles_unread"), (_NO_COVERAGE, "roles_unread")],
             None,
@@ -1162,21 +1196,21 @@ def test_an_unchanged_recipe_counts_the_roots_whose_requests_the_route_writes_ot
 
 
 @pytest.mark.parametrize(
-    "columns",
+    ("spec_id", "columns"),
     [
-        ["financingRecipient_type", "party_class", "party_kind", "party_whole"],
-        # Kind tokens beyond a bare `party_kind`, though not all three.
-        ["financingRecipient_type", "party_class", "party_kind"],
+        (_RECIPIENT_SIDE, ["financingRecipient_type", *_KINDS]),
+        # No kind token or party type column.
+        (_FLOW, ["financingRecipient_label"]),
     ],
-    ids=["all-kinds", "kind-and-class"],
+    ids=["one-sided-full", "no-flow-token"],
 )
-def test_a_modern_flow_request_stays_though_it_lacks_flow_enrichment_columns(
-    capsys: pytest.CaptureFixture[str], columns: list[str]
+def test_a_flow_request_the_replay_sends_as_it_is_stays(
+    capsys: pytest.CaptureFixture[str], spec_id: str, columns: list[str]
 ):
-    """A flow root's request in none of the legacy shapes replays as recorded, so the run
-    leaves it and its recipe's normal form alone."""
+    """A flow root's request holding every column the replay adds on its version, or none of
+    the tokens it widens, replays as recorded, so the run leaves its recipe alone."""
     stores = Stores()
-    _kind_recipe(stores, [_legacy_root(_FLOW, columns)])
+    _kind_recipe(stores, [_legacy_root(spec_id, columns)])
     before = _stored(stores)
 
     assert _run(stores) == 0
@@ -1273,17 +1307,46 @@ def _routed(stores: Stores, request: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+# The anchor root names the root `_RANKED` reads, as data-mcp's rolling calls name it.
+_ANCHOR = {**dataset(AID, AID_V1), "rendering": {"columns": _COLUMNS}}
+
+
+def _stored_without_anchor_roots(stores: Stores, row: dict[str, Any]) -> dict[str, Any]:
+    """Hold `row`'s recipe as the analysis route stored a rolling tree naming no
+    `anchor_roots` before it gave such a tree its rolling roots, and return that row."""
+    recipe = {key: value for key, value in row["recipe"].items() if key not in _HASHES}
+    recipe["tree"] = {key: value for key, value in recipe["tree"].items() if key != "anchor_roots"}
+    normal, key = _hashes(recipe)
+    recipe = {**recipe, "normal_form_hash": normal, "replay_key": key}
+    _store_recipe(stores, row["subject_id"], row["content_version"], recipe)
+    (stored,) = _stored(stores)
+    return stored
+
+
+def test_a_rolling_request_naming_no_anchor_roots_stores_the_recipe_of_one_naming_them():
+    """The route gives a rolling tree naming no `anchor_roots` the roots its rolling periods
+    are taken over, so a bare request and one naming those roots store one recipe."""
+    stores = Stores()
+
+    anchored = _routed(stores, {"tree": _RANKED, "anchor_roots": [_ANCHOR]})
+    bare = _routed(stores, {"tree": _RANKED})
+
+    assert bare["recipe"]["tree"]["anchor_roots"] == [
+        {"frame": bare["recipe"]["roots"][0]["frame"], "root": 0}
+    ]
+    assert bare == anchored
+
+
 def test_a_rolling_tree_naming_no_anchor_roots_gets_the_routes_anchor_roots(
     capsys: pytest.CaptureFixture[str],
 ):
     """A rolling recipe stored with no `anchor_roots` gets the ones a request naming the roots
-    its rolling periods read stores, and the hashes of that request's recipe."""
+    its rolling periods read stores, and the hashes of that request's recipe, and the bare
+    request run again afterwards stores that recipe where the old one stood."""
     stores = Stores()
-    # The anchor root names the root the tree reads, as data-mcp's rolling calls name it.
-    anchor = {**dataset(AID, AID_V1), "rendering": {"columns": _COLUMNS}}
-    anchored = _routed(stores, {"tree": _RANKED, "anchor_roots": [anchor]})
-    bare = _routed(stores, {"tree": _RANKED})
-    assert "anchor_roots" not in bare["recipe"]["tree"]
+    anchored = _routed(stores, {"tree": _RANKED, "anchor_roots": [_ANCHOR]})
+    bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
+    assert bare["normal_form_hash"] != anchored["normal_form_hash"]
     presentation = FakePresentationStore()
     presentation.state.component_revisions["cmp_drawn"] = [
         _revision(bare["subject_id"], bare["content_version"], bare["normal_form_hash"], 1)
@@ -1317,18 +1380,25 @@ def test_a_rolling_tree_naming_no_anchor_roots_gets_the_routes_anchor_roots(
         "normal_form_hash": anchored["normal_form_hash"]
     }
 
+    run_analysis(
+        AnalysisRequest.model_validate({"tree": _RANKED}),
+        source=source(stores),
+        stores=stores.analysis(),
+    )
+    assert _stored(stores) == [row]
+
 
 def test_a_rolling_tree_whose_rolling_roots_the_engine_refuses_is_left_as_it_is(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
     stores = Stores()
-    _routed(stores, {"tree": _RANKED})
+    _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
     before = _stored(stores)
 
     def refused(tree: object) -> list[Any]:
-        raise PairingKeysUnstatedError
+        raise AnalysisRefused(Refusal.op_spec_invalid(detail="a predicate must be an object"))
 
-    monkeypatch.setattr(maintenance, "rolling_roots", refused)
+    monkeypatch.setattr(analysis, "rolling_roots", refused)
 
     skipped = _run(stores)
 
