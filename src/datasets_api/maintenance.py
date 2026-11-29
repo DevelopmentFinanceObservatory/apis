@@ -285,25 +285,21 @@ line counting the cases written and skipped, and the skipped by reason
 once per environment after the services move to an image whose converted unit keys name their
 deflation basis (`materialise.unit_cells.unit_key_text`), and once per environment before
 data-mcp replays recorded root options as they are, with `--dry-run` first. It rewrites each
-recipe in `datasets.frame_recipe`, superseded or not, in four ways, and writes a root only as
-the analysis route records it today and only where that record replays.
+recipe in `datasets.frame_recipe`, superseded or not, in four ways.
 
+It rewrites a root's request and leaves its reading as stored. The request is its `options`,
+which the normal form reads with the dataset's `spec_id` and which a refresh mints from. The
+reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`: the
+file the stored frame was computed from, which only a mint reads again. Its `scope` stays too.
 A root whose `options.columns` hold the legacy `kind` token, which the mint door refuses as
 `column_unknown`, gets the party kind, class and whole columns in its place when the roles its
 version's stored coverage holds include a flow party role, and none otherwise, as the
-version's default enrichment reads them (`default_enrichment.kind_columns`). Root
-`options.columns` not sorted and listed once, and root `options.groupby.by` not sorted, are
-sorted as `analysis_roots.mint_options` writes them, a column list left empty dropped. Each
-root whose options either rewrite changes is recorded again through
-`analysis_roots.root_record`, the function the analysis route records a root with: its frame
-pair named from the new options and the stamp of the file its version holds for them, the
-served graph release's code index digest when the options ask for party kinds and a file is
-linked under the key that digest salts (`version_store.enriched_rendering_key`), else none.
-The digest is read only for such options, so a run with none needs no release. The record is
-written only where its version holds the file or stored frame a replay of it reads
-(`recipe_replay.recorded_location`), and each root node of the tree, `anchor_roots` included,
-then names the record's frame, as a computed tree does. A derived node's frame and the input
-pairs its op-spec names stay as computed; the normal form reads neither.
+version's default enrichment reads them (`default_enrichment.kind_columns`). Each root's
+options are then written as the analysis route writes a request (`analysis_roots.mint_options`
+of `analysis.RootRendering.of_options`): columns sorted, listed once and dropped when empty,
+and `groupby.by` sorted. Options the route's request cannot say, a member outside
+`analysis.ROOT_MINT_OPTIONS`, a file other than the frame-layout Parquet file or a rendering
+`RootRendering` refuses, stay as they are on a root naming no `kind`.
 
 A tree with a rolling op-spec and no node naming `anchor_roots` gets them on its top node: the
 roots its rolling periods are taken over (`dfo_analysis_engine.rolling.rolling_roots`), each
@@ -327,23 +323,27 @@ route does, moves the card revisions drawing that frame from the old hash to the
 Presentation database (`presentation_store.store.rehash_derived_rendering`), then rewrites the
 recipe row. Each database commits on its own, revisions first, so a run stopped between them
 leaves the recipe to the next run. A recipe it would change is checked first against its stored
-hashes and its new replay key against the other recipe rows, and it skips the recipe for each
+hashes, and its new replay key against the other recipe rows and the keys the run has given
+earlier recipes, in both modes, so a dry run predicts the run. It skips the recipe for each
 reason (`RecipeSkip`) that applies: `unreproducible`, its stored hashes not reproduced by the
-stored recipe; `replay_key_held`, its new replay key held by another frame's recipe;
-`root_unresolved`, a rewritten root it cannot record so that it replays (`RootCause`:
-`roles_unread`, `scoped`, since no replay reads a scoped root, or `file_not_held`);
-`anchor_undetermined`, a rolling tree whose rolling roots the engine refuses (`AnchorCause`);
-and `basis_undetermined`, a pin whose roots give no basis or several, or a root whose version
-cannot tell (`BasisCause`). It counts the recipe under the first of them in that order and
-leaves it whole, except that a recipe whose only reason is `basis_undetermined` keeps its pins
-and takes its other rewrites. Each skipped recipe gets one `datasets_recipe_normalise_skipped`
-line naming its `reason`, that reason's `cause`, and every applicable reason with its cause in
-`reasons`; the `replay_key` it computes, left out when it computes none; the `holder` of a
-held key; every unresolved root with its cause in `unresolved_roots`; and an undetermined pin's
-`parameter` and `roots`. It writes one `datasets_recipes_normalised` line with the counts,
-`kind_roots`, `kind_recipes` and `anchor_recipes` among them, and exits 1 when it skipped any.
-`--dry-run` counts and changes nothing, and a second run changes nothing. Once a pin carries
-`deflation_basis`, an image from before the basis refuses the recipe, since its frame grammar
+stored recipe; `replay_key_held`, its new replay key held by another frame's recipe or given
+to an earlier recipe in the run; `root_unresolved`, a `kind` root it cannot rewrite
+(`RootCause`: `roles_unread` or `rendering_unparsed`); `anchor_undetermined`, a rolling tree
+whose rolling roots the engine refuses (`AnchorCause`); and `basis_undetermined`, a pin whose
+roots give no basis or several, or a root whose version cannot tell (`BasisCause`). It counts
+the recipe under the first of them in that order and leaves it whole, except that a recipe
+whose only reason is `basis_undetermined` keeps its pins and takes its other rewrites. Each
+skipped recipe gets one `datasets_recipe_normalise_skipped` line naming its `reason`, every
+applicable reason in `reasons`, the `replay_key` it computes, left out when it computes none,
+the `holder` of a held key, every unresolved root with its cause in `unresolved_roots`, the
+`anchor_cause`, and an undetermined pin's `parameter`, `roots` and `cause`. It writes one
+`datasets_recipes_normalised` line with the counts, `kind_roots`, `kind_recipes`,
+`anchor_recipes` and `noncanonical_roots` among them, the last counting the roots of unchanged
+recipes whose options differ from the route's request, which should be none, and exits 1 when
+it skipped any. `--dry-run` counts and changes nothing, and a second run changes nothing.
+`diff-recipes` reports a recipe whose `kind` it rewrote as `roots_unreadable`, since its stored
+frame was computed from a rendering the door has retired. Once a pin carries `deflation_basis`,
+an image from before the basis refuses the recipe, since its frame grammar
 knows no such member. It reads the runtime database settings of both stores.
 
 `take-down-share SHARE_ID` runs by hand to take a share down for its owner, as for the ids the
@@ -442,8 +442,13 @@ from dataset_store.store import LiveDatasetStore
 from dataset_store.warning_formats import rewrite_old_formats
 from datasets_api.admission import MaterialisePermits
 from datasets_api.allowance import LiveAllowanceLedger
-from datasets_api.analysis import AnalysisTooLarge, FrameUnavailable, RootRenderingUnreadable
-from datasets_api.analysis_roots import root_record
+from datasets_api.analysis import (
+    ROOT_MINT_OPTIONS,
+    AnalysisTooLarge,
+    FrameUnavailable,
+    RootRendering,
+)
+from datasets_api.analysis_roots import mint_options
 from datasets_api.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsBuildSettings,
@@ -482,7 +487,6 @@ from datasets_api.recipe_golden import DEFAULT_MAX_BYTES, CaseOutcome, record_ca
 from datasets_api.recipe_replay import (
     ReplayOutcome,
     StoredRootSource,
-    recorded_location,
     replay_recipe,
 )
 from datasets_api.recipe_store import LiveRecipeStore
@@ -515,7 +519,7 @@ from datasets_api.version_store import (
     lock_version_links,
     rendering_key,
 )
-from datasets_api.versions import ArtifactRecord, carries_party_kind
+from datasets_api.versions import ArtifactRecord
 from datasets_api.warning_backfill import (
     Readers,
     emit_nothing_backfilled,
@@ -2241,7 +2245,7 @@ class RecipeSkip(StrEnum):
     UNREPRODUCIBLE = "unreproducible"
     # Another frame's recipe holds the replay key the rewritten recipe computes.
     REPLAY_KEY_HELD = "replay_key_held"
-    # A root whose options the run rewrites that it cannot record again so that it replays
+    # A root naming the legacy `kind` column whose options the run cannot rewrite
     # (`RootCause`).
     ROOT_UNRESOLVED = "root_unresolved"
     # A rolling tree naming no `anchor_roots` whose rolling roots the engine cannot give
@@ -2252,23 +2256,16 @@ class RecipeSkip(StrEnum):
     BASIS_UNDETERMINED = "basis_undetermined"
 
 
-# The cause a skip line names for each reason that has one cause.
-_UNREPRODUCIBLE_CAUSE = "stored_hashes_differ"
-_REPLAY_KEY_HELD_CAUSE = "held_by_another_recipe"
-
-
 class RootCause(StrEnum):
-    """Why a root whose options the run rewrites is not recorded again
+    """Why a root naming the legacy `kind` column keeps its options
     (`RecipeSkip.ROOT_UNRESOLVED`)."""
 
-    # It names the legacy `kind` column, and its version is not held as a mint's or stores
-    # coverage that does not validate, so it cannot say the roles the kinds follow.
+    # Its version is not held as a mint's or stores coverage that does not validate, so it
+    # cannot say the roles the kinds follow.
     ROLES_UNREAD = "roles_unread"
-    # It holds a scope, which no replay reads (`analysis.recorded_dataset_root`).
-    SCOPED = "scoped"
-    # Its version holds no file or stored frame the rewritten record reads
-    # (`recipe_replay.recorded_location`), under the serving code index's stamp or none.
-    FILE_NOT_HELD = "file_not_held"
+    # Its options state a member the analysis route's request does not write, or a rendering
+    # `analysis.RootRendering` refuses (`_canonical_options`).
+    RENDERING_UNPARSED = "rendering_unparsed"
 
 
 class AnchorCause(StrEnum):
@@ -2322,9 +2319,9 @@ type _RootRoles = Callable[[str, str], tuple[str, ...] | None]
 """The role columns of a root version's frame (`_root_roles`), by its `spec_id` and
 `content_version`, or `None` when its stored version cannot say."""
 
-type _Replays = Callable[[Mapping[str, Any]], bool]
-"""Whether a root record would replay: its version holds the file or stored frame it reads
-(`_root_replays`)."""
+_ROUTE_BASE_OPTIONS = mint_options(RootRendering(columns=()))
+"""The members every root request the analysis route writes holds (`analysis_roots.mint_options`):
+the frame-layout Parquet file."""
 
 
 def _kind_roots(recipe: Mapping[str, Any]) -> int:
@@ -2335,117 +2332,81 @@ def _kind_roots(recipe: Mapping[str, Any]) -> int:
     )
 
 
-def _with_recorded_roots(
-    recipe: Mapping[str, Any],
-    *,
-    root_roles: _RootRoles,
-    replays: _Replays,
-    enrichment_digest: Callable[[], str],
-) -> tuple[dict[str, Any] | None, list[tuple[str, RootCause]]]:
-    """`recipe` with each root whose options it rewrites recorded again as the analysis route
-    records it today (`analysis_roots.root_record`), or `None` when it rewrites none, and the
-    `spec_id@content_version` of every such root it cannot record, with the cause.
+def _canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
+    """`options` as the analysis route writes a root's request
+    (`analysis_roots.mint_options` of `analysis.RootRendering.of_options`): `columns` sorted,
+    listed once and dropped when empty, and `groupby.by` sorted. `None` when they state a member
+    outside `analysis.ROOT_MINT_OPTIONS` or a file other than the route's, which the route's
+    request cannot say, or a rendering `RootRendering` refuses."""
+    if not set(options) <= ROOT_MINT_OPTIONS or any(
+        options.get(key) != value for key, value in _ROUTE_BASE_OPTIONS.items()
+    ):
+        return None
+    try:
+        return mint_options(RootRendering.of_options(options))
+    except ValidationError:
+        return None
 
-    A root's options are rewritten when its `options.columns` name `LEGACY_KIND_COLUMN`, which
-    gives way to the party kind columns the root version's roles take
-    (`default_enrichment.kind_columns`), as a default enrichment of that version reads them,
-    or when its columns are not sorted and listed once or its `groupby.by` is not sorted. The
-    rewritten options sort both, as `analysis_roots.mint_options` writes them, and drop a
-    column list left empty. The frame pair is named again from them and the stamp of the file
-    its version holds for them: the serving code index's `enrichment_digest` when the options
-    ask for party kinds and a file is linked under the key it salts, else none. A record is
-    written only where it replays (`replays`), so a root whose version holds no such file, a
-    root holding a scope, and a `kind` root whose version cannot say its roles are not
-    recorded. The digest is read only for options that ask for party kinds."""
+
+def _with_canonical_roots(
+    recipe: Mapping[str, Any], *, root_roles: _RootRoles
+) -> tuple[dict[str, Any] | None, list[tuple[str, RootCause]]]:
+    """`recipe` with each root's request rewritten as the analysis route writes it today
+    (`_canonical_options`), or `None` when every root's already is, and the
+    `spec_id@content_version` of each root naming `LEGACY_KIND_COLUMN` it cannot rewrite, with
+    the cause.
+
+    The token gives way first to the party kind columns the root version's roles take
+    (`default_enrichment.kind_columns`), as a default enrichment of that version reads them. A
+    root's request is its `options`; its reading, the `dataset` version, `frame`, any
+    `enrichment_stamp` and `artifact_digest`, and its `scope` stay as stored, since only a mint
+    reads a version again and the normal form reads only `spec_id` and `options`. A root
+    naming no `kind` whose options the route's request cannot say is left as it is."""
     roots: list[Mapping[str, Any]] = []
     unresolved: list[tuple[str, RootCause]] = []
     for root in recipe["roots"]:
         options = root.get("options", {})
-        rewritten = _sorted_options(options)
-        columns = rewritten.get("columns") or ()
-        if rewritten == options and LEGACY_KIND_COLUMN not in columns:
+        columns = options.get("columns") or ()
+        if LEGACY_KIND_COLUMN in columns:
+            dataset = root["dataset"]
+            spec_id, content_version = str(dataset["spec_id"]), str(dataset["content_version"])
+            roles = root_roles(spec_id, content_version)
+            canonical = (
+                None
+                if roles is None
+                else _canonical_options(
+                    {
+                        **options,
+                        "columns": [
+                            *(column for column in columns if column != LEGACY_KIND_COLUMN),
+                            *kind_columns(roles),
+                        ],
+                    }
+                )
+            )
+            if canonical is None:
+                cause = RootCause.ROLES_UNREAD if roles is None else RootCause.RENDERING_UNPARSED
+                unresolved.append((f"{spec_id}@{content_version}", cause))
+                roots.append(root)
+                continue
+        else:
+            canonical = _canonical_options(options)
+        if canonical is None or canonical == options:
             roots.append(root)
-            continue
-        dataset = root["dataset"]
-        spec_id, content_version = str(dataset["spec_id"]), str(dataset["content_version"])
-        record = _recorded_root(
-            root,
-            spec_id=spec_id,
-            content_version=content_version,
-            options=rewritten,
-            root_roles=root_roles,
-            replays=replays,
-            enrichment_digest=enrichment_digest,
-        )
-        if isinstance(record, RootCause):
-            unresolved.append((f"{spec_id}@{content_version}", record))
-            # Kept in place, since tree nodes name roots by index.
-            roots.append(root)
-            continue
-        roots.append(record)
+        else:
+            roots.append({**root, "options": canonical})
     if not unresolved and roots == recipe["roots"]:
         return None, []
     return {**recipe, "roots": roots}, unresolved
 
 
-def _recorded_root(
-    root: Mapping[str, Any],
-    *,
-    spec_id: str,
-    content_version: str,
-    options: dict[str, Any],
-    root_roles: _RootRoles,
-    replays: _Replays,
-    enrichment_digest: Callable[[], str],
-) -> dict[str, Any] | RootCause:
-    """The record of `root`, at `{spec_id, content_version}`, read with its sorted `options`
-    (`_with_recorded_roots`), or why there is none."""
-    if root.get("scope"):
-        return RootCause.SCOPED
-    columns = options.get("columns") or ()
-    if LEGACY_KIND_COLUMN in columns:
-        roles = root_roles(spec_id, content_version)
-        if roles is None:
-            return RootCause.ROLES_UNREAD
-        kept = set(columns) - {LEGACY_KIND_COLUMN}
-        options["columns"] = sorted(kept | set(kind_columns(roles)))
-    if options.get("columns") == []:
-        del options["columns"]
-    stamps = (enrichment_digest(), None) if carries_party_kind(options) else (None,)
-    for stamp in stamps:
-        record = root_record(
-            spec_id=spec_id, content_version=content_version, options=options, stamp=stamp
-        )
-        if replays(record):
-            return record
-    return RootCause.FILE_NOT_HELD
-
-
-def _sorted_options(options: Mapping[str, Any]) -> dict[str, Any]:
-    """`options` with `columns` sorted and listed once and `groupby.by` sorted, as
-    `analysis_roots.mint_options` writes them."""
-    rewritten = dict(options)
-    if (columns := rewritten.get("columns")) is not None:
-        rewritten["columns"] = sorted(set(columns))
-    if (groupby := rewritten.get("groupby")) is not None:
-        rewritten["groupby"] = {**groupby, "by": sorted(groupby["by"])}
-    return rewritten
-
-
-def _root_replays(snapshots: LiveSnapshotReader, now: Clock, record: Mapping[str, Any]) -> bool:
-    """Whether the root record `record` replays: its version holds, among its servable
-    locations, the file or stored frame a replay of the record reads
-    (`recipe_replay.recorded_location`)."""
-    dataset = record["dataset"]
-    state = snapshots.read_version_state(dataset["spec_id"], dataset["content_version"])
-    if state is None:
-        return False
-    servable = select_servable_locations(state.locations, now=now())
-    try:
-        return recorded_location(record, servable) is not None
-    except (RootRenderingUnreadable, ValidationError):
-        # A pair named under no format this build reads, or options no mint request parses.
-        return False
+def _noncanonical_roots(recipe: Mapping[str, Any]) -> int:
+    """How many of `recipe`'s roots hold options other than the analysis route's request for
+    them (`_canonical_options`)."""
+    return sum(
+        _canonical_options(options := root.get("options", {})) != options
+        for root in recipe["roots"]
+    )
 
 
 def _with_anchor_roots(
@@ -2466,31 +2427,14 @@ def _with_anchor_roots(
         reached = rolling_roots(tree)
     except (ValueError, AnalysisRefused):
         return tree, AnchorCause.ROLLING_ROOTS_REFUSED
-    anchors = [{"frame": roots[node["root"]]["frame"], "root": node["root"]} for node in reached]
+    anchors = [
+        {
+            **({"frame": frame} if (frame := roots[node["root"]].get("frame")) else {}),
+            "root": node["root"],
+        }
+        for node in reached
+    ]
     return {**tree, _ANCHOR_ROOTS: anchors}, None
-
-
-def _with_root_frames(node: Mapping[str, Any], *, roots: Sequence[Mapping[str, Any]]) -> Any:
-    """`node` with each root node under it, `anchor_roots` included, naming the frame of its
-    record in `roots`, as the analysis route writes a computed tree
-    (`dfo_analysis_engine.evaluate`); `node` itself when each already does. A derived node's
-    own frame and the input pairs its op-spec names stay as computed, since only computing the
-    tree again names them, and the normal form reads neither."""
-    if "root" in node:
-        frame = roots[node["root"]].get("frame")
-        if "frame" not in node or frame is None or node["frame"] == frame:
-            return node
-        return {**node, "frame": frame}
-    inputs = {slot: _with_root_frames(child, roots=roots) for slot, child in node["inputs"].items()}
-    anchors = [_with_root_frames(anchor, roots=roots) for anchor in node.get(_ANCHOR_ROOTS, ())]
-    if all(inputs[slot] is node["inputs"][slot] for slot in inputs) and all(
-        new is old for new, old in zip(anchors, node.get(_ANCHOR_ROOTS, ()), strict=True)
-    ):
-        return node
-    rewritten = {**node, "inputs": inputs}
-    if anchors:
-        rewritten[_ANCHOR_ROOTS] = anchors
-    return rewritten
 
 
 _ANCHOR_ROOTS = "anchor_roots"
@@ -2513,33 +2457,28 @@ def _root_roles(
 
 
 def run_normalise_recipes(
-    *,
-    datasets: DatasetStore,
-    presentation: DatasetStore,
-    enrichment_digest: Callable[[], str],
-    dry_run: bool = False,
-    now: Clock = utc_now,
+    *, datasets: DatasetStore, presentation: DatasetStore, dry_run: bool = False
 ) -> int:
-    """Rewrite every stored recipe that names the legacy `kind` column in a root's options,
-    lists its root columns or `groupby.by` out of order, holds a rolling tree naming no
-    `anchor_roots`, or pins a constant-price unit without its deflation basis
-    (`_normalised_recipe`), each root it rewrites recorded as the analysis route records it
-    today, recompute its two hashes, and move the card revisions drawing its frame to the new
-    `normal_form_hash`. Return how many recipes it skipped (`RecipeSkip`).
+    """Rewrite every stored recipe whose roots' requests differ from the analysis route's,
+    for the legacy `kind` column or for order, that holds a rolling tree naming no
+    `anchor_roots`, or that pins a constant-price unit without its deflation basis
+    (`_normalised_recipe`), recompute its two hashes, and move the card revisions drawing its
+    frame to the new `normal_form_hash`. Return how many recipes it skipped (`RecipeSkip`).
 
     Each recipe takes one outcome, so the summary's `normalised`, `unchanged` and skip counts
-    add up to its `recipes`. A recipe it would change is checked against its stored hashes and
-    its new replay key against the other recipe rows first, and its skip line names every
-    reason that applies in `reasons`, each with its cause, and counts it under the first in
-    `RecipeSkip` order, whose cause is the line's `cause`. A recipe skipped for any reason but
-    `basis_undetermined` is left whole. One whose only reason is `basis_undetermined` keeps its
-    pins and takes its other rewrites, under the replay key its line names. A line leaves
-    `replay_key` out when the recipe computes no new one, and names the roots it cannot record
-    again in `unresolved_roots`. `enrichment_digest` gives the serving code index's
-    (`CodeIndex.enrichment_digest`), read once and only when a rewritten root's options ask for
-    party kinds. The summary's `kind_roots` and `kind_recipes` count the roots and recipes
-    whose `kind` the run rewrites, and `anchor_recipes` the recipes it gives `anchor_roots`,
-    or with `dry_run` would.
+    add up to its `recipes`. A recipe it would change is checked against its stored hashes,
+    and its new replay key against the other recipe rows and the keys the run has given
+    earlier recipes, in both modes, so a dry run predicts the run. Its skip line names every
+    applicable reason in `reasons` and counts it under the first in `RecipeSkip` order. A
+    recipe skipped for any reason but `basis_undetermined` is left whole. One whose only
+    reason is `basis_undetermined` keeps its pins and takes its other rewrites, under the
+    replay key its line names. A line's `cause` is an undetermined pin's `BasisCause`;
+    `anchor_cause`, `unresolved_roots` and `holder` carry the other reasons' detail, and
+    `replay_key` is left out when the recipe computes no new one. The summary's `kind_roots`
+    and `kind_recipes` count the roots and recipes whose `kind` the run rewrites,
+    `anchor_recipes` the recipes it gives `anchor_roots`, or with `dry_run` would, and
+    `noncanonical_roots` the roots of unchanged recipes whose options still differ from the
+    route's request, which a run leaves only where the route's request cannot say them.
 
     The revisions move first, in the Presentation database, then the recipe row, in the
     Datasets one, so a run stopped between the two leaves the recipe to the next run. With
@@ -2555,48 +2494,47 @@ def run_normalise_recipes(
     snapshots = LiveSnapshotReader(store=datasets)
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
-    replays = partial(_root_replays, snapshots, now)
-    digest = cache(enrichment_digest)
     normalised = unchanged = revisions = kind_roots = kind_recipes = anchor_recipes = 0
+    noncanonical_roots = 0
+    # The replay key each recipe the run rewrites takes, to the recipe's pair.
+    claimed: dict[str, str] = {}
     skipped: dict[RecipeSkip, int] = dict.fromkeys(RecipeSkip, 0)
     for row in rows:
         spec_id, content_version = str(row["subject_id"]), str(row["content_version"])
         stored = cast(Mapping[str, Any], row["recipe"])
         old_hash, old_key = str(row["normal_form_hash"]), str(row["replay_key"])
-        found = _normalised_recipe(
-            stored,
-            root_bases=root_bases,
-            root_roles=root_roles,
-            replays=replays,
-            enrichment_digest=digest,
-        )
+        found = _normalised_recipe(stored, root_bases=root_bases, root_roles=root_roles)
         rewritten, undetermined = found.recipe, found.undetermined
         whole = bool(found.unresolved) or found.anchor_cause is not None
-        causes: dict[RecipeSkip, str] = {}
+        reasons: list[RecipeSkip] = []
         new_key: str | None = None
-        holder: Mapping[str, object] | None = None
+        holder: str | None = None
         if (rewritten is not None or undetermined is not None or whole) and _recipe_hashes(
             stored
         ) != (old_hash, old_key):
-            causes[RecipeSkip.UNREPRODUCIBLE] = _UNREPRODUCIBLE_CAUSE
+            reasons.append(RecipeSkip.UNREPRODUCIBLE)
         if rewritten is not None and not whole:
             new_hash, new_key = _recipe_hashes(rewritten)
             with datasets.transaction() as tx:
-                holder = tx.fetch_one(
+                held = tx.fetch_one(
                     "SELECT subject_id, content_version FROM datasets.frame_recipe "
                     "WHERE replay_key = %s AND superseded_at IS NULL "
                     "AND NOT (subject_id = %s AND content_version = %s)",
                     (new_key, spec_id, content_version),
                 )
+            if held is not None:
+                holder = f"{held['subject_id']}@{held['content_version']}"
+            else:
+                holder = claimed.get(new_key)
             if holder is not None:
-                causes[RecipeSkip.REPLAY_KEY_HELD] = _REPLAY_KEY_HELD_CAUSE
+                reasons.append(RecipeSkip.REPLAY_KEY_HELD)
         if found.unresolved:
-            causes[RecipeSkip.ROOT_UNRESOLVED] = found.unresolved[0][1].value
+            reasons.append(RecipeSkip.ROOT_UNRESOLVED)
         if found.anchor_cause is not None:
-            causes[RecipeSkip.ANCHOR_UNDETERMINED] = found.anchor_cause.value
+            reasons.append(RecipeSkip.ANCHOR_UNDETERMINED)
         if undetermined is not None:
-            causes[RecipeSkip.BASIS_UNDETERMINED] = undetermined.cause.value
-        skip = next((reason for reason in RecipeSkip if reason in causes), None)
+            reasons.append(RecipeSkip.BASIS_UNDETERMINED)
+        skip = reasons[0] if reasons else None
         if skip is not None:
             skipped[skip] += 1
             emit(
@@ -2605,14 +2543,9 @@ def run_normalise_recipes(
                 spec_id=spec_id,
                 content_version=content_version,
                 reason=skip.value,
-                cause=causes[skip],
-                reasons={reason.value: cause for reason, cause in causes.items()},
+                reasons=[reason.value for reason in reasons],
                 **({} if new_key is None else {"replay_key": new_key}),
-                **(
-                    {}
-                    if holder is None
-                    else {"holder": f"{holder['subject_id']}@{holder['content_version']}"}
-                ),
+                **({} if holder is None else {"holder": holder}),
                 **(
                     {}
                     if not found.unresolved
@@ -2623,11 +2556,15 @@ def run_normalise_recipes(
                     }
                 ),
                 **(
+                    {} if found.anchor_cause is None else {"anchor_cause": found.anchor_cause.value}
+                ),
+                **(
                     {}
                     if undetermined is None
                     else {
                         "parameter": undetermined.parameter,
                         "roots": [f"{root}@{version}" for root, version in undetermined.roots],
+                        "cause": undetermined.cause.value,
                     }
                 ),
             )
@@ -2636,6 +2573,7 @@ def run_normalise_recipes(
         if rewritten is None:
             if skip is None:
                 unchanged += 1
+                noncanonical_roots += _noncanonical_roots(stored)
             continue
         if skip is None:
             normalised += 1
@@ -2643,6 +2581,9 @@ def run_normalise_recipes(
             kind_roots += roots_of_kind
             kind_recipes += 1
         anchor_recipes += found.anchored
+        # A recipe left whole skipped above, so the rewrite computed its key.
+        assert new_key is not None
+        claimed[new_key] = f"{spec_id}@{content_version}"
         revisions += rehash_derived_rendering(
             presentation,
             spec_id=spec_id,
@@ -2678,15 +2619,10 @@ def run_normalise_recipes(
         kind_roots=kind_roots,
         kind_recipes=kind_recipes,
         anchor_recipes=anchor_recipes,
+        noncanonical_roots=noncanonical_roots,
         **{reason.value: count for reason, count in skipped.items()},
     )
     return sum(skipped.values())
-
-
-def _serving_enrichment_digest() -> str:
-    """The served graph release's code index `enrichment_digest`."""
-    with bound_served_release(get_release_service()):
-        return get_index().enrichment_digest
 
 
 def _normalise_recipes(dry_run: bool) -> int:
@@ -2698,10 +2634,7 @@ def _normalise_recipes(dry_run: bool) -> int:
         presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
         try:
             skipped = run_normalise_recipes(
-                datasets=datasets,
-                presentation=presentation,
-                enrichment_digest=_serving_enrichment_digest,
-                dry_run=dry_run,
+                datasets=datasets, presentation=presentation, dry_run=dry_run
             )
         finally:
             presentation_provider.close_shared_pool()
@@ -2735,9 +2668,9 @@ class _Normalised:
     """What `_normalised_recipe` makes of one stored recipe.
 
     `recipe` is the rewritten recipe, `None` when nothing changes it. `undetermined` is the
-    pin whose roots give no basis or several, `unresolved` every root it cannot record again
-    with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets none, and
-    `anchored` whether `recipe` gives it them."""
+    pin whose roots give no basis or several, `unresolved` every `kind` root it cannot
+    rewrite with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
+    none, and `anchored` whether `recipe` gives it them."""
 
     recipe: dict[str, Any] | None
     undetermined: _BasisUndetermined | None
@@ -2747,24 +2680,15 @@ class _Normalised:
 
 
 def _normalised_recipe(
-    recipe: Mapping[str, Any],
-    *,
-    root_bases: _RootBases,
-    root_roles: _RootRoles,
-    replays: _Replays,
-    enrichment_digest: Callable[[], str],
+    recipe: Mapping[str, Any], *, root_bases: _RootBases, root_roles: _RootRoles
 ) -> _Normalised:
-    """`recipe` with each root naming the legacy `kind` column or listing its options out of
-    order recorded again (`_with_recorded_roots`), its rolling tree given `anchor_roots` when
-    it names none (`_with_anchor_roots`), and each pin of a constant-price unit without its
-    basis given its roots' basis (`_basis_pinned`). The pin rewrite applies on its own, so a
-    recipe whose pins stay as they are takes the other rewrites."""
-    rooted, unresolved = _with_recorded_roots(
-        recipe, root_roles=root_roles, replays=replays, enrichment_digest=enrichment_digest
-    )
+    """`recipe` with each root's request rewritten as the analysis route writes it
+    (`_with_canonical_roots`), its rolling tree given `anchor_roots` when it names none
+    (`_with_anchor_roots`), and each pin of a constant-price unit without its basis given its
+    roots' basis (`_basis_pinned`). The pin rewrite applies on its own, so a recipe whose pins
+    stay as they are takes the other rewrites."""
+    rooted, unresolved = _with_canonical_roots(recipe, root_roles=root_roles)
     rewritten: dict[str, Any] = dict(recipe) if rooted is None else rooted
-    if rooted is not None:
-        rewritten["tree"] = _with_root_frames(rewritten["tree"], roots=rewritten["roots"])
     tree, anchor_cause = _with_anchor_roots(rewritten["tree"], roots=rewritten["roots"])
     anchored = tree is not rewritten["tree"]
     if anchored:
