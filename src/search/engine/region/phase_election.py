@@ -1225,9 +1225,11 @@ async def _repair_bindings(state: ResolveState) -> RegionResult | None:
         }
         state.warnings.extend(w for found in named_warnings.values() for w in found)
         state.warnings.extend(w for found in note_warnings.values() for w in found)
+        triggers = {prop: fired.trigger for prop, fired in defaulted}
         state.slot_defaults = {
             prop: SlotDefaultDisclosure(
                 warnings=named_warnings[prop] + note_warnings[prop],
+                fired_on_word=triggers[prop] == "named",
                 phrases=frozenset(
                     _normalize(phrase)
                     for phrase in state.dropped_qualifier_phrases

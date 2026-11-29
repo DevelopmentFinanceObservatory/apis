@@ -315,12 +315,13 @@ class FiredDefault:
     before the default, the default that fired, the reply's values above the default that
     it replaced (`_above_default_unnamed`), and the reply's values beside the default that
     a `when_named` word it fired on replaced (`_beside_default_unnamed`). Both are empty
-    where the slot was open."""
+    where the slot was open. `trigger` is what fired it (`_default_triggered`)."""
 
     entry: SlotBindingDraft
     default: DeclaredDefault
     replaced: tuple[str, ...] = ()
     replaced_beside: tuple[str, ...] = ()
+    trigger: DefaultTrigger = "open"
 
 
 def apply_declared_defaults(
@@ -382,7 +383,7 @@ def apply_declared_defaults(
     """
     bindings = list(bindings)
 
-    fire: dict[int, tuple[DeclaredDefault, tuple[str, ...], tuple[str, ...]]] = {}
+    fire: dict[int, tuple[DeclaredDefault, tuple[str, ...], tuple[str, ...], DefaultTrigger]] = {}
     join: dict[int, DeclaredDefault] = {}
     for code_system, declaration in index.declarations.items():
         if not declaration.defaults:
@@ -447,7 +448,7 @@ def apply_declared_defaults(
                     and _taxonomy_reads(shape_draft, code_system, default.code, index=index)
                 )
             ):
-                fire[target_index] = default, above, beside
+                fire[target_index] = default, above, beside, trigger
                 break
 
     if not fire and not join:
@@ -460,11 +461,17 @@ def apply_declared_defaults(
         result[i] = binding.model_copy(
             update={"kind": "set", "value_dcids": [*binding.value_dcids, default.code]}
         )
-    for i, (default, above, beside) in fire.items():
+    for i, (default, above, beside, trigger) in fire.items():
         binding = result[i]
         code = default.code
         defaulted.append(
-            FiredDefault(entry=binding, default=default, replaced=above, replaced_beside=beside)
+            FiredDefault(
+                entry=binding,
+                default=default,
+                replaced=above,
+                replaced_beside=beside,
+                trigger=trigger,
+            )
         )
         replaces = (*above, *beside)
         if not replaces:

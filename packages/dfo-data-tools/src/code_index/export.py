@@ -2313,6 +2313,7 @@ def _dataset_to_dict(dataset: DatasetDeclaration) -> dict:
             if dataset.members_report_overlapping_accounts
             else {}
         ),
+        **({"default_after_others": True} if dataset.default_after_others else {}),
     }
 
 
