@@ -65,6 +65,7 @@ from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE
 from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
 from code_index.query import CodeIndex
 from code_index.types import summable_axes
+from datasets_api.failures import FoldPermitBusy
 from datasets_api.frame_layout import frame_from_frame_layout_table
 from datasets_api.manifest_models import CoverageModel, MoveFactsModel
 from dfo_analysis_engine import calls
@@ -237,7 +238,9 @@ class MoveFactsTap:
         self._rows = 0
 
     def add(self, group: pa.Table) -> None:
-        """Add the cells of `group`, one row group of the file."""
+        """Add the cells of `group`, one row group of the file. A group whose cells cannot be
+        read is logged with `MOVE_FACTS_FAILED_MARKER` and ends the tap's reading, so the
+        file is written and states no facts."""
         self._rows += group.num_rows
         if STAT_VAR_COLUMN not in group.column_names:
             # A sum that is no grammar frame (`groupby.yields_grammar_frame`), which no root
@@ -245,6 +248,13 @@ class MoveFactsTap:
             self._read_by_roots = False
         if not self._read_by_roots:
             return
+        try:
+            self._add_cells(group)
+        except Exception:
+            logger.exception("%s subject_id=%s", MOVE_FACTS_FAILED_MARKER, self._subject_id)
+            self._read_by_roots = False
+
+    def _add_cells(self, group: pa.Table) -> None:
         if self._value is None:
             self._value = group.schema.field(VALUE_COLUMN)
         cells = group.drop_columns([name for name in group.column_names if name in _UNCELLED])
@@ -253,23 +263,24 @@ class MoveFactsTap:
         self._stat_vars.update(distinct(cells, STAT_VAR_COLUMN))
         self._cells.add(cells)
         if self._group_cells is not None:
+            kept = cells.drop_columns(
+                [
+                    name
+                    for name in cells.column_names
+                    if name in self._collapsed or name == _METHOD_COLUMN
+                ]
+            )
             self._group_cells.add(
-                cells.drop_columns(
-                    [
-                        name
-                        for name in cells.column_names
-                        if name in self._collapsed or name == _METHOD_COLUMN
-                    ]
-                ).set_column(
-                    cells.schema.get_field_index(STAT_VAR_COLUMN),
+                kept.set_column(
+                    kept.schema.get_field_index(STAT_VAR_COLUMN),
                     STAT_VAR_COLUMN,
-                    pa.array([f"dcid:{self._subject_id}"] * cells.num_rows, pa.string()),
+                    pa.array([f"dcid:{self._subject_id}"] * kept.num_rows, pa.string()),
                 )
             )
 
     def facts(self, *, deadline: float) -> MoveFactsModel | None:
         """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the
-        one the summed read's permit wait and the type read stop at. `None` when the file holds
+        one the summed read's fold and the type read stop at. `None` when the file holds
         no row or states none (see the module docstring), or reading them failed, which is
         logged."""
         if not self._rows or not self._read_by_roots:
@@ -292,9 +303,18 @@ class MoveFactsTap:
                 summed_read = SummedRead(
                     refusal=refused.precondition, stat_vars=len(self._stat_vars)
                 )
+            except FoldPermitBusy:
+                # Every fold permit is held, by mints the facts must not delay.
+                logger.info(
+                    "%s subject_id=%s rows=%s: no fold permit was free for the summed read",
+                    MOVE_FACTS_SKIPPED_MARKER,
+                    self._subject_id,
+                    self._rows,
+                )
+                return None
             except (OverCeilingError, TimeoutError):
-                # Past the fold ceiling, or past the facts' deadline during a wait for a fold
-                # permit (`FoldPermitWaitExpired`) or the fold itself (`FoldDeadlinePassed`).
+                # Past the fold ceiling, or past the facts' deadline during the fold
+                # (`FoldDeadlinePassed`).
                 return self._skipped()
             if self._clock() >= deadline:
                 # The fold's last stage, which no check of the fold follows, ended past it.

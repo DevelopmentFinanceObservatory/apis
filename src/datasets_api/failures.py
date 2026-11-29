@@ -50,6 +50,12 @@ class FoldPermitWaitExpired(TimeoutError):
     (`datasets_api.render`)."""
 
 
+class FoldPermitBusy(Exception):
+    """A check that waits for no fold permit found none free (`datasets_api.render`): the
+    summed read a file's move facts make (`render.check_summed_read`), so a render's facts
+    never queue a groupby mint behind them."""
+
+
 class _Failure(NamedTuple):
     classes: tuple[type[BaseException], ...]
     code: str

@@ -301,6 +301,79 @@ def _checked_refusal(
     return None
 
 
+def _tap(index: CodeIndex, *, summed: bool) -> move_facts.MoveFactsTap:
+    return move_facts.MoveFactsTap(
+        code_index=index,
+        resolved_stat_var_refs=("dcid:SV_A", "dcid:SV_B"),
+        partial_years=None,
+        subject_id="spec_move_facts",
+        identity={},
+        stated_five_tuples={},
+        entity_columns=("recipient",),
+        default_enrichment_alone=True,
+        enrich=lambda cells, _deadline: cells,
+        summed_read=(lambda _deadline: None) if summed else None,
+        clock=time.monotonic,
+    )
+
+
+def test_a_row_group_whose_cells_cannot_be_read_leaves_the_file_with_no_facts(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A struct cell has no distinct rows to read, so the tap logs the failure, stops
+    reading, and the file states no facts; the writer is not interrupted."""
+    tap = _tap(_index(_A, _B), summed=False)
+    group = pa.table(
+        {
+            "stat_var": ["dcid:SV_A"],
+            "recipient": ["country/KEN"],
+            "time_period": ["2021"],
+            "value": [1.0],
+            "unit": pa.array([{"code": "USD"}], pa.struct([("code", pa.string())])),
+        }
+    )
+
+    with caplog.at_level(logging.ERROR, logger=move_facts.__name__):
+        tap.add(group)
+        tap.add(group)
+
+    assert [record.getMessage() for record in caplog.records] == [
+        f"{move_facts.MOVE_FACTS_FAILED_MARKER} subject_id=spec_move_facts"
+    ]
+    assert tap.facts(deadline=time.monotonic() + 60) is None
+
+
+def test_a_summed_read_s_group_cells_keep_a_role_after_a_column_dropped_ahead_of_stat_var() -> None:
+    """The group cells drop the collapsed axes and the method and write the definition's ref
+    in place of `stat_var`, at its place among the columns left."""
+    tap = _tap(_index(_A, _B), summed=True)
+
+    tap.add(
+        pa.table(
+            {
+                "stat_var_crsPurpose": [_HEALTH.dcid, _MALARIA.dcid],
+                "stat_var": ["dcid:SV_A", "dcid:SV_B"],
+                "recipient": ["country/KEN", "country/KEN"],
+                "time_period": ["2021", "2021"],
+                "value": [1.0, 2.0],
+                "unit": ["USD", "USD"],
+            }
+        )
+    )
+
+    assert tap._group_cells is not None
+    cells = tap._group_cells.table()
+    assert cells is not None
+    assert cells.to_pylist() == [
+        {
+            "stat_var": "dcid:spec_move_facts",
+            "recipient": "country/KEN",
+            "time_period": "2021",
+            "unit": "USD",
+        }
+    ]
+
+
 def test_the_summed_read_of_a_frame_of_no_rows_is_none() -> None:
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
 
@@ -336,13 +409,13 @@ def test_summed_read_states_the_refusal_the_summed_read_makes(case: str) -> None
         assert facts.summed_read.refusal == expected
 
 
-def test_a_summed_read_waiting_for_a_fold_permit_leaves_the_render_its_margin(
+def test_a_summed_read_with_no_fold_permit_free_waits_for_none(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """While other collapses hold every fold permit of the process, the facts' summed read
-    waits for one only until the facts' deadline, the facts' margin before the render's own,
-    so the render returns well before its deadline and the file states no facts, logged as
-    skipped with no traceback. The wait runs in real time, 0.2 s of it."""
+    takes none and waits for none, so no groupby mint queues behind the facts. The file
+    states no facts, logged as skipped with no traceback, and the render returns at once
+    though its deadline leaves the facts 30 s."""
     caplog.set_level(logging.INFO, logger=move_facts.__name__)
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
     permits = render._fold_permits()
@@ -350,20 +423,28 @@ def test_a_summed_read_waiting_for_a_fold_permit_leaves_the_render_its_margin(
     while permits.acquire(blocking=False):
         held += 1
     try:
-        deadline = time.monotonic() + render._MOVE_FACTS_MARGIN_S + 0.2
+        started = time.monotonic()
         rendered = _render(
-            index, stat_vars, provenance_refs, options=_FRAME_FILE, deadline=deadline
+            index,
+            stat_vars,
+            provenance_refs,
+            options=_FRAME_FILE,
+            deadline=started + render._MOVE_FACTS_MARGIN_S + 30.0,
         )
-        returned = time.monotonic()
+        took = time.monotonic() - started
     finally:
         for _ in range(held):
             permits.release()
 
     assert held >= 1
-    assert returned < deadline - render._MOVE_FACTS_MARGIN_S + 1.0
+    assert took < 1.0
     assert rendered.artifact.move_facts is None
     assert [(record.getMessage(), record.exc_info) for record in caplog.records] == [
-        (f"{move_facts.MOVE_FACTS_SKIPPED_MARKER} subject_id=spec_move_facts rows=12", None)
+        (
+            f"{move_facts.MOVE_FACTS_SKIPPED_MARKER} subject_id=spec_move_facts rows=12: no "
+            "fold permit was free for the summed read",
+            None,
+        )
     ]
 
 

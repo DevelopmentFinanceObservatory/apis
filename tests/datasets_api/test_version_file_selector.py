@@ -22,11 +22,12 @@ from artifact_store import LiveArtifactInventory, Tier
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration
 from code_index.types import WholeMarker
 from dataset_store.snapshot import LiveSnapshotReader, Revocation
+from datasets_api import current, serve
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import files as files_module
 from datasets_api.doors.files import build_files_door
 from datasets_api.mint_models import MintOptions
-from datasets_api.render import artifact_rendering
+from datasets_api.render import FrameMode, artifact_rendering
 from datasets_api.retention import version_retention
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord
@@ -1231,3 +1232,48 @@ def test_a_cut_frame_whose_groupby_now_collapses_falls_back_to_the_base_frame(vi
     derived = {row["content_version"]: row["base_content_version"] for row in rows}
     assert set(derived.values()) == {base}
     assert len(derived) == 2
+
+
+def test_a_cut_rendered_from_its_own_frame_states_the_facts_its_mint_stated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A frame-layout file of a cut of several StatVars states the summed read an analysis
+    root makes of it. Rendered again from the cut's own frame once its base frame is gone, the
+    same bytes state the same facts, so the link the render writes keeps the mint's."""
+    stated: list[tuple[FrameMode, object]] = []
+    for module in (current, serve):
+        made = module.render_and_store
+
+        def recording(*args: Any, made: Any = made, **kwargs: Any) -> Any:
+            rendered = made(*args, **kwargs)
+            stated.append((kwargs.get("frame_mode", FrameMode.RAW), rendered.artifact.move_facts))
+            return rendered
+
+        monkeypatch.setattr(module, "render_and_store", recording)
+    output = {"format": "parquet", "bundle": False, "layout": "frame"}
+    version_store = FakeVersionRecordDatasetStore()
+    artifact_store = _RenewingArtifactStore(inventory=LiveArtifactInventory(store=version_store))
+    client = _cut_family_client(version_store, artifact_store, flow_summable=True)
+    spec_id = recompute_identity(_CUT_FAMILY_IDENTITY).spec_id
+    options = {**output, "without_party_totals": True}
+    cut = _mint(
+        client,
+        spec_id=spec_id,
+        sidecar={"schema_version": 1, "spec_id": spec_id, "identity": _CUT_FAMILY_IDENTITY},
+        options=options,
+    )
+    rendering = artifact_rendering(MintOptions.model_validate(options), site=_SITE)
+    [minted] = [a for a in cut["artifacts"] if a["rendering"] == rendering]
+    _drop_base_frame(version_store, artifact_store, cut=cut)
+    del artifact_store._objects[(minted["artifact_digest"], Tier.working.value)]
+
+    resp = client.get(_selector(cut, _query(output)), follow_redirects=False)
+
+    assert resp.status_code == 302, resp.text
+    assert _signed_digest(resp.headers["location"]) == minted["artifact_digest"]
+    (mint_mode, at_mint), (render_mode, rendered) = [
+        (mode, facts) for mode, facts in stated if facts is not None
+    ]
+    assert (mint_mode, render_mode) == (FrameMode.RAW, FrameMode.CUT)
+    assert at_mint is not None and at_mint.summed_read is not None
+    assert rendered == at_mint

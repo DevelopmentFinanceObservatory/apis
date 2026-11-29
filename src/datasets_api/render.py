@@ -111,7 +111,7 @@ from datasets_api.codes_materialise import CapabilityUnavailable
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.decode import build_decode_plan
 from datasets_api.default_enrichment import resolve_enrichment, with_default_enrichment
-from datasets_api.failures import FoldPermitWaitExpired
+from datasets_api.failures import FoldPermitBusy, FoldPermitWaitExpired
 from datasets_api.groupby import (
     SUMMED_READ_BY,
     SpliceCheck,
@@ -549,11 +549,21 @@ def _fold_permits() -> threading.BoundedSemaphore:
 
 
 @contextmanager
-def _fold_permit(deadline: float | None) -> Iterator[None]:
+def _fold_permit(deadline: float | None, *, wait: bool = True) -> Iterator[None]:
     """Holds one of the process's fold permits (`_fold_permits`) for the block. The wait ends
     at the earlier of `deadline` and the bound request deadline, raising
-    `FoldPermitWaitExpired` when it passes first. With neither, it waits for a permit."""
+    `FoldPermitWaitExpired` when it passes first. With neither, it waits for a permit. With
+    `wait` false it takes a permit only when one is free, and raises `FoldPermitBusy`
+    otherwise."""
     permits = _fold_permits()
+    if not wait:
+        if not permits.acquire(blocking=False):
+            raise FoldPermitBusy("no groupby fold permit is free")
+        try:
+            yield
+        finally:
+            permits.release()
+        return
     ends = bounded_deadline(deadline)
     acquired = (
         permits.acquire()
@@ -814,7 +824,8 @@ def _reshape_groupby_collapse(
             lookup=decode_lookup,
         )
         # One fold permit covers the collapse from its first read of a slice to its output.
-        with _fold_permit(deadline):
+        # A check-only fold, the move facts', takes one only when one is free.
+        with _fold_permit(deadline, wait=not check_only):
             # The fold codes each slice as it arrives and keeps none, and coding refuses
             # nothing, so a frame past the fold ceiling refuses at the slice that crosses it
             # (`_within_fold_ceiling`), before any check.
@@ -2938,8 +2949,8 @@ def requests_default_enrichment_alone(
 
 _MOVE_FACTS_BUDGET_S = 2.0
 """The longest a render's move facts may take once its file is written
-(`move_facts_deadline`). The summed read's wait for a fold permit and the type read stop at
-it, the summed read's fold checks it before each slice it codes and each stage it folds, and
+(`move_facts_deadline`). The type read stops at it, the summed read, which takes a fold
+permit only when one is free, checks it before each slice it codes and each stage it folds, and
 the facts check it again once the fold ends and before the engine's checks
 (`move_facts.MoveFactsTap`). A check that finds it passed skips the facts. A step that starts
 before it can end past it, so the facts end at most one step late: a stage of the fold, the
@@ -3073,14 +3084,15 @@ def check_summed_read(
     passes over (`_SUMMED_READ`), as `_reshape_stream` runs them for a render of that groupby,
     and returns the fold of a sum that passes them. It builds no output. `None`
     when the frame holds no row, or the groupby sums no `stat_var` and the frame's StatVars
-    with rows number one at most. The read ends by `deadline`: its wait for a fold permit
-    stops there, and its fold stops within one slice or one stage of it.
+    with rows number one at most. The read takes a fold permit only when one is free, so it
+    never delays a collapse waiting for one, and ends by `deadline`: its fold stops within one
+    slice or one stage of it.
 
     Raises:
         RollupNotSummableError: As the summed read refuses, before or during its fold.
         ValueError: A group the expected population does not describe, as the read raises.
         OverCeilingError: The frame holds more than `fold_max_rows` rows.
-        FoldPermitWaitExpired: `deadline` passed while the fold waited for a permit.
+        FoldPermitBusy: No fold permit was free; the read waits for none.
         FoldDeadlinePassed: `deadline` passed while the fold ran.
     """
     chunks = _reslice_chunks(frame_chunks)
@@ -3463,7 +3475,7 @@ def render_and_store(
     `version_roles`, the roles of the version's coverage (`default_enrichment.coverage_roles`),
     which a root that leaves its columns to the default is read with
     (`analysis_roots.record_options`), and of `entity_columns` when `None`. A file of a raw
-    frame with no `groupby` and several StatVars describes the summed read such a root makes
+    or cut frame with no `groupby` and several StatVars describes the summed read such a root makes
     when it sums, once its checks pass over a fresh pass of `frame_chunks`
     (`check_summed_read`), which builds none of the read's output. The facts are read by
     `move_facts_deadline(deadline)`, and skipped when it gives none. `partial_years` are the
@@ -3602,8 +3614,12 @@ def render_and_store(
                     entity_columns=entity_columns,
                 ),
                 enrich=root_enrichment,
+                # A cut version's own frame is the frame its mint read after the cut, so a
+                # render from it makes the summed read the mint made.
                 summed_read=(
-                    summed_read if options.groupby is None and frame_mode is FrameMode.RAW else None
+                    summed_read
+                    if options.groupby is None and frame_mode is not FrameMode.SUMMED
+                    else None
                 ),
                 clock=_monotonic,
             )

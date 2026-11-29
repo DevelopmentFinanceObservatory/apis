@@ -821,7 +821,7 @@ def _carried(
         dimensionless = None
     else:
         dimensionless = _agreed([facts.dimensionless for facts in carried])
-    bounds = [facts.complete_through for facts in carried]
+    bounds = [_readable_bound(facts.complete_through) for facts in carried]
     complete_through = (
         None
         if not bounds or None in bounds
@@ -832,6 +832,20 @@ def _carried(
         dimensionless=dimensionless,
         complete_through=complete_through,
     )
+
+
+def _readable_bound(period: str | None) -> str | None:
+    """`period`, an input's `complete_through`, when it is a time period; None, logged, when
+    it is not, so a root whose stored facts hold an unreadable bound leaves its periods
+    incomplete and every call over it still answers."""
+    if period is None:
+        return None
+    try:
+        parse_time_period(period)
+    except ValueError:
+        logger.warning("An input's complete_through %r is no time period; read as none", period)
+        return None
+    return period
 
 
 def _period_end_key(period: str) -> str:
@@ -890,16 +904,16 @@ def _result_facts(
         return None
     deadline = monotonic() + RESULT_FACTS_BUDGET_S
     bound = carried.complete_through
-    partial = (
-        None
-        if bound is None
-        else [
-            period
-            for period in distinct(frame.table, TIME_PERIOD_COLUMN)
-            if _period_end_key(period) > _period_end_key(bound)
-        ]
-    )
     try:
+        partial = (
+            None
+            if bound is None
+            else [
+                period
+                for period in distinct(frame.table, TIME_PERIOD_COLUMN)
+                if _period_end_key(period) > _period_end_key(bound)
+            ]
+        )
         return move_facts(
             frame,
             time=time,
@@ -1047,7 +1061,7 @@ def _shape_code(
     op_spec = build_op_spec({**arguments, "frame_ref": _SHAPE_FRAME_REF})
     assert isinstance(op_spec, AggregateOpSpec | RankOpSpec)
     try:
-        checked_call(op_spec, frame, coverage_floor=coverage_floor)
+        checked_call(op_spec, frame, coverage_floor=coverage_floor).check_coverage()
     except AnalysisRefused as refused:
         return refused.code
     return None
@@ -1130,7 +1144,35 @@ def _facts(value: object, *, top: bool = False) -> object:
 
 
 @dataclass(frozen=True, kw_only=True)
-class CheckedAggregateCall:
+class _CoverageCheck:
+    """The coverage floor a checked call refuses below (`check_coverage`): the grid's
+    `floor` read over `floor_columns` against `coverage_floor`."""
+
+    floor: FloorGrid
+    floor_columns: tuple[str, ...]
+    coverage_floor: float
+    allow_sparse_breakdowns: bool
+
+    def check_coverage(self) -> None:
+        """Refuse `coverage_insufficient` when the call's grid is below the floor.
+        `call_verb` runs it after the reduction, so a refusal that names the fault in the
+        rows (a non-finite total, a `rank` entity of several rows with no `aggregation`)
+        comes first.
+
+        Raises:
+            AnalysisRefused: `coverage_insufficient`.
+        """
+        _check_coverage(
+            self.floor.fraction,
+            floor=self.coverage_floor,
+            skipped=self.floor.skipped_cell_count,
+            columns=self.floor_columns,
+            allow_sparse_breakdowns=self.allow_sparse_breakdowns,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CheckedAggregateCall(_CoverageCheck):
     """An `aggregate` call `checked_call` passed: its canonical `group_by`, the rows the
     engine reduces (`engine.aggregate.checked_aggregate_input`) and their groups and
     coverage grid (`engine.aggregate.aggregate_grid`)."""
@@ -1141,7 +1183,7 @@ class CheckedAggregateCall:
 
 
 @dataclass(frozen=True, kw_only=True)
-class CheckedRankCall:
+class CheckedRankCall(_CoverageCheck):
     """A `rank` call `checked_call` passed: the rows the engine ranks
     (`engine.rank.checked_rank_input`) and the window it reads of them, with its coverage
     grid (`engine.rank.rank_window`)."""
@@ -1175,20 +1217,21 @@ def checked_call(
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
 ) -> CheckedAggregateCall | CheckedRankCall:
     """Every refusal `call_verb` gives an `aggregate` or `rank` call of `op_spec` over
-    `frame` before it computes a value, in the order it gives them, and what the call then
-    reduces. `call_verb` runs this first, and `move_facts` runs it to state whether a call
-    would refuse.
+    `frame` before it reduces, in the order it gives them, and what the call then reduces,
+    with the coverage floor `coverage_floor` it checks once the reduction passes
+    (`CheckedAggregateCall.check_coverage`). `call_verb` runs this, the reduction, then the
+    floor; `move_facts` runs this and the floor to state whether a call would refuse.
 
-    For `aggregate`: a duplicate `group_by` entry (`op_spec_invalid`), the engine's checks
-    (`engine.aggregate.checked_aggregate_input`: aggregation, columns, StatVar, place
-    level, party kind, unit, facet and composed unit), then the coverage floor
-    (`coverage_insufficient`). For `rank`: a duplicate `rank_by` or `partition_by` entry,
-    an input of rank positions (`derived_input_ordinal`), the engine's checks
-    (`engine.rank.checked_rank_input`), a window holding no row (`rank_no_rows_in_window`),
-    then the coverage floor. An engine refusal over an input with composite components is
-    rewritten for them (`refusal.composite_refusal`). The refusals left to the reduction
-    are a non-finite total, and for a `rank` with no `aggregation` an entity of more than
-    one row.
+    For `aggregate`: a duplicate `group_by` entry (`op_spec_invalid`) and the engine's
+    checks (`engine.aggregate.checked_aggregate_input`: aggregation, columns, StatVar,
+    place level, party kind, unit, facet and composed unit). For `rank`: a duplicate
+    `rank_by` or `partition_by` entry, an input of rank positions (`derived_input_ordinal`),
+    the engine's checks (`engine.rank.checked_rank_input`) and a window holding no row
+    (`rank_no_rows_in_window`). An engine refusal over an input with composite components
+    is rewritten for them (`refusal.composite_refusal`). The reduction refuses a non-finite
+    total, and for a `rank` with no `aggregation` an entity of more than one row
+    (`role_ambiguous`), each ahead of the floor (`coverage_insufficient`), since each names
+    the fault in the rows.
 
     Raises:
         AnalysisRefused: The call is refused.
@@ -1212,18 +1255,19 @@ def checked_call(
                 pinned_unit=op_spec.unit,
                 allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
             )
-            floor = grid.floor_grid or FloorGrid(
-                fraction=grid.realised_coverage_fraction,
-                skipped_cell_count=grid.skipped_cell_count,
-            )
-            _check_coverage(
-                floor.fraction,
-                floor=coverage_floor,
-                skipped=floor.skipped_cell_count,
-                columns=group_by,
+            return CheckedAggregateCall(
+                group_by=group_by,
+                checked=checked,
+                grid=grid,
+                floor=grid.floor_grid
+                or FloorGrid(
+                    fraction=grid.realised_coverage_fraction,
+                    skipped_cell_count=grid.skipped_cell_count,
+                ),
+                floor_columns=group_by,
+                coverage_floor=coverage_floor,
                 allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
             )
-            return CheckedAggregateCall(group_by=group_by, checked=checked, grid=grid)
         case RankOpSpec():
             rank_by = canonical_columns(op_spec.rank_by, description="rank_by")
             partition_by = canonical_columns(op_spec.partition_by, description="partition_by")
@@ -1250,18 +1294,18 @@ def checked_call(
                 ),
                 [frame],
             )
-            floor = window.floor_grid or FloorGrid(
-                fraction=window.overall_coverage_fraction,
-                skipped_cell_count=window.expected_cell_count - window.present_cell_count,
-            )
-            _check_coverage(
-                floor.fraction,
-                floor=coverage_floor,
-                skipped=floor.skipped_cell_count,
-                columns=(*partition_by, *rank_by),
+            return CheckedRankCall(
+                checked=checked_rank,
+                window=window,
+                floor=window.floor_grid
+                or FloorGrid(
+                    fraction=window.overall_coverage_fraction,
+                    skipped_cell_count=window.expected_cell_count - window.present_cell_count,
+                ),
+                floor_columns=(*partition_by, *rank_by),
+                coverage_floor=coverage_floor,
                 allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
             )
-            return CheckedRankCall(checked=checked_rank, window=window)
         case _:
             assert_never(op_spec)
 
@@ -1275,6 +1319,7 @@ def _aggregate(op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float)
         ),
         [frame],
     )
+    call.check_coverage()
     collapses = result.period_label is not None and len(result.collapsed_periods) > 1
     return _Outcome(
         result=result,
@@ -1334,6 +1379,7 @@ def _rank(op_spec: RankOpSpec, frame: Input, *, coverage_floor: float) -> _Outco
         ),
         [frame],
     )
+    call.check_coverage()
     window = result.periods_in_window
     collapses = not result.per_period and len(window) > 1
     return _Outcome(

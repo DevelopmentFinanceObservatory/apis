@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import logging
 from collections.abc import Callable, Sequence
 
 import pytest
@@ -445,6 +446,92 @@ def test_a_result_past_its_cell_cap_or_budget_states_no_move_facts(
 
     assert call.frame.num_rows == 6
     assert ("move_facts" in call.summary) is (bound == "within")
+
+
+def _sparse_sectors(value: float) -> Frame:
+    """Kenya's two sectors in 2021 and 2022, each `value`, and Ethiopia's one in 2021, so a
+    grid of place and year holds three of four cells."""
+    return Frame.build(
+        role_keys=[_PLACE, "sector"],
+        rows=[
+            {
+                "stat_var": _ODA,
+                _PLACE: place,
+                "sector": sector,
+                "time_period": year,
+                "value": value,
+                "unit": _USD,
+            }
+            for place, sector, year in [
+                ("dcid:KEN", "dcid:Health", "2021"),
+                ("dcid:KEN", "dcid:Education", "2021"),
+                ("dcid:KEN", "dcid:Health", "2022"),
+                ("dcid:KEN", "dcid:Education", "2022"),
+                ("dcid:ETH", "dcid:Health", "2021"),
+            ]
+        ],
+    )
+
+
+_SUM_BY_PLACE_AND_YEAR = {
+    "verb": "aggregate",
+    "group_by": [_PLACE, "time_period"],
+    "aggregation": "sum",
+}
+_UNREDUCED_RANK = {"verb": "rank", "rank_by": [_PLACE]}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "value", "floor", "code"),
+    [
+        pytest.param(_SUM_BY_PLACE_AND_YEAR, 1.0, 0.9, "coverage_insufficient", id="sparse"),
+        pytest.param(_SUM_BY_PLACE_AND_YEAR, 1.7e308, 0.0, "non_finite_result", id="overflow"),
+        pytest.param(
+            _SUM_BY_PLACE_AND_YEAR, 1.7e308, 0.9, "non_finite_result", id="sparse-overflow"
+        ),
+        pytest.param(_UNREDUCED_RANK, 1.0, 0.0, "role_ambiguous", id="unreduced"),
+        pytest.param(_UNREDUCED_RANK, 1.0, 0.9, "role_ambiguous", id="sparse-unreduced"),
+    ],
+)
+def test_a_fault_in_the_rows_refuses_ahead_of_the_coverage_floor(
+    arguments: dict[str, object], value: float, floor: float, code: str
+) -> None:
+    """A non-finite total and a rank entity of several rows with no aggregation name the
+    fault in the rows, so a call over a grid below its floor refuses them first."""
+    frame = admit(_sparse_sectors(value), content_version=_FRAME_REF["content_version"])
+
+    with pytest.raises(AnalysisRefused) as refused:
+        call_verb(
+            build_op_spec({**arguments, "frame_ref": _FRAME_REF}),
+            {"frame_ref": frame},
+            coverage_floor=floor,
+        )
+
+    assert refused.value.code == code
+
+
+def test_a_root_whose_stored_bound_is_no_period_leaves_its_periods_incomplete(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A root's stored `complete_through` that is no time period is read as none, logged,
+    so the call answers and states every period of its result incomplete."""
+    frame = admit(
+        _places(_COUNTRIES),
+        content_version=_FRAME_REF["content_version"],
+        carried=dataclasses.replace(_ROOT_FACTS, complete_through="not a period"),
+    )
+
+    with caplog.at_level(logging.WARNING, logger=calls.__name__):
+        call = call_verb(
+            build_op_spec({**_SUM_BY_PLACE_AND_YEAR, "frame_ref": _FRAME_REF}),
+            {"frame_ref": frame},
+        )
+
+    facts = _summary_facts(call)
+    assert call.carried.complete_through is None
+    assert facts.periods.complete_through is None
+    assert facts.additive_across_entities is _ROOT_FACTS.additive_across_entities
+    assert any("not a period" in record.getMessage() for record in caplog.records)
 
 
 def test_a_sum_carries_additivity_and_a_share_drops_it() -> None:
