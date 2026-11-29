@@ -11,7 +11,8 @@ a group-by collapse summing rows of several reporting organisations raises `repo
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`datasets_api.description_record`), and nothing raises `revision_unavailable`. Those
 four stay catalogued because stored manifests serve them: a snapshot read replays the warnings
-a version was minted with.
+a version was minted with. `reporters_summed` is catalogued because the code registry maps it
+onto `datasets.*`, and no code here raises it.
 
 The `materialise` package keeps its warning catalogue independent, except that
 `enrichment_unavailable` takes its title and detail from `materialise.reshape`, which raises it.

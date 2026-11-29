@@ -50,6 +50,7 @@ from description.facts import (
     FixedValue,
     InputVersion,
     LabelEvidence,
+    ReportedValue,
     SelectionFacts,
     SeriesFacts,
     SourceEvidence,
@@ -798,6 +799,7 @@ def _drawn(
     coordinates: dict[str, str],
     *,
     status: StatusCounts = _NONE_MARKED,
+    latest: ReportedValue | None = None,
 ) -> DrawnSeries:
     return DrawnSeries(
         id=series_id,
@@ -811,11 +813,16 @@ def _drawn(
         values=11,
         missing=0,
         status=status,
+        latest=latest,
     )
 
 
-def _selection(*series: DrawnSeries) -> SelectionFacts:
-    return SelectionFacts(window=Span(start="2010", end="2020"), series=list(series))
+def _selection(*series: DrawnSeries, entity_columns: Sequence[str] = ()) -> SelectionFacts:
+    return SelectionFacts(
+        window=Span(start="2010", end="2020"),
+        series=list(series),
+        entity_columns=list(entity_columns),
+    )
 
 
 @pytest.mark.parametrize(

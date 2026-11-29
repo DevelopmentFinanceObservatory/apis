@@ -4,8 +4,8 @@ snapshots, deletes and reads shares.
 `POST /api/presentation/shares` takes `{cards: [{component_id, revision}], latest, title?, kind?,
 payload?, write_token?}`. `latest` has no default. True makes a live share, which follows new
 data, and false a snapshot, which keeps the versions its cards drew. `kind` defaults to `card`.
-A `card` share takes 1 to 24 cards, a `canvas` 0 to 24, and a `search` or `conversation` share
-none, and a `conversation` share is a snapshot. A live share holds at most
+A `card` share takes 1 to 24 cards, a `canvas` or `conversation` share 0 to 24, and a `search`
+share none, and a `conversation` share is a snapshot. A live share holds at most
 `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on create and on replace
 (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
 `payload` is website-owned JSON of at most `presentation_store.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
@@ -99,29 +99,33 @@ route's, and its `ETag` also covers the frame's retention and, on a newer frame,
 revision the read is worded in. A note's card is its stored read. A slot number the share has
 not had, or an empty slot, answers 404 `not_found`.
 
-Both slot routes take `spec_id` and `content_version`, which name a frame together, as the
-history's `frame` and the card read's `frame` state it; one without the other, or either not a
-well-formed id, refuses 400 `request_invalid`. A read naming a frame draws the slot's card on it
-when the history holds an entry of that card on that frame and the frame's retention holds
-(`share_slots.named_frame`). It states `current` while that entry is the slot's newest and
-`stale` once the slot has shown something since, runs no newer-data check and records no
-history entry. A frame the history never recorded for the card the slot holds now, its
-component id and revision, refuses 404 `frame_not_served`, and so does a note's card on the
-card route. A note's data route answers
-404 `not_found`, as it does without a frame. A frame whose version record is gone or revoked,
-that links no stored frame, or whose `held_until` has passed is past the share route's
-retention and refuses 410 `frame_expired`. When only its `held_until` has passed, a dataset
-file read can renew its rows while their stored bytes exist. A share client reads the slot
-without a frame for its newest version. A door with no snapshot reader cannot read retention and refuses retryable 503
-`service_unavailable`. A retention read that fails answers its own refusal, so a Datasets store
-that cannot answer gives 503 `service_unavailable`. Each is checked before a 304, and the read
-takes the retention once for its checks, its body and its `ETag`. The reply is
-`public, max-age=300`, a snapshot's, under a strong `ETag` hashed as a default read's is. Its
-rows are always the named frame's. The share's mode, the frame's retention, the freshness and,
-on a frame other than the card's own, the catalogue release and vocabulary it is drawn under
-follow the share's current state and each moves the `ETag`, so a cache revalidating after five
-minutes learns of a takedown, an expiry, a pin or a newer frame. A replace that moves the slot
-to another card makes the read refuse `frame_not_served`.
+Both slot routes take `spec_id` and `content_version`, which name a frame together, as the history's
+`frame` and the card read's `frame` state it; one without the other, or either not a well-formed id,
+refuses 400 `request_invalid`. Beside the frame, both routes take `component_id` and `revision`, the
+card the card read states, which bind the frame to that card: all four together, the frame pair
+alone, or none. A card without the frame, one of the card pair without the other, or a malformed id
+refuses 400 `request_invalid`. A read naming a frame draws the slot's card on it when the history
+holds an entry of that card on that frame, the card is the one the read names, and the frame's
+retention holds (`share_slots.named_frame`). It states `current` while that entry is the slot's
+newest and `stale` once the slot has shown something since, runs no newer-data check and records no
+history entry. A frame the history never recorded for the card the slot holds now, its component id
+and revision, refuses 404 `frame_not_served`, and so does a named card the slot no longer holds,
+even when a replace put a card in the slot that was served on the same frame, and a note's card on
+the card route. A note's data route answers 404 `not_found`, as it does without a frame. A frame
+whose version record is gone or revoked, that links no stored frame, or whose `held_until` has
+passed is past the share route's retention and refuses 410 `frame_expired`. When only its
+`held_until` has passed, a dataset file read can renew its rows while their stored bytes exist. A
+share client reads the slot without a frame for its newest version. A door with no snapshot reader
+cannot read retention and refuses retryable 503 `service_unavailable`. A retention read that fails
+answers its own refusal, so a Datasets store that cannot answer gives 503 `service_unavailable`.
+Each is checked before a 304, and the read takes the retention once for its checks, its body and its
+`ETag`. The reply is `public, max-age=300`, a snapshot's, under a strong `ETag` hashed as a default
+read's is. Its rows are always the named frame's. The share's mode, the frame's retention, the
+freshness and, on a frame other than the card's own, the catalogue release and vocabulary it is
+drawn under follow the share's current state and each moves the `ETag`, so a cache revalidating
+after five minutes learns of a takedown, an expiry, a pin or a newer frame. A replace that moves the
+slot to another card makes the read refuse `frame_not_served`. A read that names its card keeps
+refusing after the replacement is served on the same frame.
 
 `GET /api/presentation/shares/{share_id}/history` is public and allows any origin. It returns a
 timeline of what each slot showed, newest first, each frame with its retention counted from when
@@ -399,7 +403,7 @@ _KIND_CARDS: Mapping[str, tuple[int, int]] = {
     "card": (1, MAX_SHARE_CARDS),
     "canvas": (0, MAX_SHARE_CARDS),
     "search": (0, 0),
-    "conversation": (0, 0),
+    "conversation": (0, MAX_SHARE_CARDS),
 }
 
 
@@ -442,7 +446,7 @@ class ShareCardsBody(BaseModel):
     cards: list[ShareCardBody] = Field(
         max_length=MAX_SHARE_CARDS,
         description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes at least one, a canvas any number, a search or conversation share none",
+        "share takes at least one, a canvas or conversation share any number, a search share none",
     )
 
 
@@ -456,7 +460,7 @@ class CreateShareBody(BaseModel):
         default_factory=list,
         max_length=MAX_SHARE_CARDS,
         description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes at least one, a canvas any number, a search or conversation share none",
+        "share takes at least one, a canvas or conversation share any number, a search share none",
     )
     latest: StrictBool = Field(
         description="true for a live share that follows new data and takes replacements, "
@@ -468,7 +472,8 @@ class CreateShareBody(BaseModel):
     kind: Literal["card", "canvas", "search", "conversation"] = Field(
         default="card",
         description="what the share publishes. The website renders a canvas, search or "
-        "conversation share from its payload. A conversation share is a snapshot",
+        "conversation share from its payload, drawing a slotted card from its slot. A "
+        "conversation share is a snapshot",
     )
     payload: JsonValue = Field(
         default=None,
@@ -1116,7 +1121,7 @@ def _redrawn_under(
 
 # The shape version of a slot reply's body. A change to what a body states for the same
 # inputs bumps it, so an ETag minted for a body of the old shape answers 200 with the new one.
-_SLOT_BODY_VERSION = 2
+_SLOT_BODY_VERSION = 3
 
 
 def _slot_etag(
@@ -1197,33 +1202,68 @@ type _FrameQuery = Annotated[
         "one the share's history lists for the slot's card, as the history's frame states it"
     ),
 ]
+type _CardIdQuery = Annotated[
+    str | None,
+    Query(
+        description="with revision, spec_id and content_version, serve the frame only while "
+        "the slot holds this card, as the slot's card read states its component_id"
+    ),
+]
+type _RevisionQuery = Annotated[
+    int | None,
+    Query(
+        ge=1,
+        description="with component_id, spec_id and content_version, serve the frame only "
+        "while the slot holds this card revision, as the slot's card read states its revision",
+    ),
+]
 
 
-def _named_frame(spec_id: str | None, content_version: str | None) -> FrameRef | None:
-    """The frame a slot read's `spec_id` and `content_version` name, or `None` when it names
-    none.
+@dataclass(frozen=True)
+class _NamedRead:
+    """What a slot read names: a frame, and the card it was given the frame for, when named."""
+
+    frame: FrameRef
+    card: tuple[str, int] | None
+
+
+def _missing(name: str, msg: str) -> RequestValidationError:
+    return RequestValidationError(
+        [{"type": "missing", "loc": ("query", name), "msg": msg, "input": None}]
+    )
+
+
+def _named_read(
+    spec_id: str | None,
+    content_version: str | None,
+    component_id: str | None,
+    revision: int | None,
+) -> _NamedRead | None:
+    """The frame a slot read's `spec_id` and `content_version` name, with the card its
+    `component_id` and `revision` name, or `None` when it names none.
 
     Raises:
-        RequestValidationError: One of the two is given without the other.
-        PathParamInvalid: Either is not a well-formed id.
+        RequestValidationError: One of `spec_id` and `content_version` is given without the
+            other, one of `component_id` and `revision` without the other, or a card without a
+            frame.
+        PathParamInvalid: An id is not well formed.
     """
+    if (component_id is None) != (revision is None):
+        missing = "component_id" if component_id is None else "revision"
+        raise _missing(missing, "component_id and revision name a card together")
     if spec_id is None and content_version is None:
+        if component_id is not None:
+            raise _missing("spec_id", "a card is named with the frame it was served on")
         return None
     if spec_id is None or content_version is None:
         missing = "spec_id" if spec_id is None else "content_version"
-        raise RequestValidationError(
-            [
-                {
-                    "type": "missing",
-                    "loc": ("query", missing),
-                    "msg": "spec_id and content_version name a frame together",
-                    "input": None,
-                }
-            ]
-        )
-    return FrameRef(
+        raise _missing(missing, "spec_id and content_version name a frame together")
+    frame = FrameRef(
         spec_id=require_spec_id(spec_id), content_version=require_content_version(content_version)
     )
+    if component_id is None or revision is None:
+        return _NamedRead(frame=frame, card=None)
+    return _NamedRead(frame=frame, card=(require_component_id(component_id), revision))
 
 
 def _named_state(named: NamedFrame) -> _SlotState:
@@ -1239,10 +1279,12 @@ async def read_share_slot_data(
     bundle: Annotated[bool, Query()] = False,
     spec_id: _FrameQuery = None,
     content_version: _FrameQuery = None,
+    component_id: _CardIdQuery = None,
+    revision: _RevisionQuery = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
     require_share_id(share_id)
-    named = _named_frame(spec_id, content_version)
+    named = _named_read(spec_id, content_version, component_id, revision)
     if bundle and format_ == "json":
         raise RequestValidationError(
             [
@@ -1267,7 +1309,14 @@ async def read_share_slot_data(
         card = slot_card(share, slot)
         # A note's slot refuses `not_found` in `serve_slot`, with a frame named or not.
         resolved = (
-            named_frame(share=share, slot=slot, card=card, frame=named, deps=deps)
+            named_frame(
+                share=share,
+                slot=slot,
+                card=card,
+                frame=named.frame,
+                named_card=named.card,
+                deps=deps,
+            )
             if named is not None and card.frame is not None
             else None
         )
@@ -1298,10 +1347,12 @@ async def read_share_slot_card(
     slot: Annotated[int, Path(ge=1)],
     spec_id: _FrameQuery = None,
     content_version: _FrameQuery = None,
+    component_id: _CardIdQuery = None,
+    revision: _RevisionQuery = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
     require_share_id(share_id)
-    named = _named_frame(spec_id, content_version)
+    named = _named_read(spec_id, content_version, component_id, revision)
 
     def etag(share: ShareRecord, card: ShareCard, state: _SlotState, retention: object) -> str:
         drawn_with = [retention, _redrawn_under(card, state.frame, worded=True, deps=deps)]
@@ -1313,7 +1364,14 @@ async def read_share_slot_card(
         share = deps.share_store.read_share(share_id=share_id)
         card = slot_card(share, slot)
         resolved = (
-            named_frame(share=share, slot=slot, card=card, frame=named, deps=deps)
+            named_frame(
+                share=share,
+                slot=slot,
+                card=card,
+                frame=named.frame,
+                named_card=named.card,
+                deps=deps,
+            )
             if named is not None
             else None
         )
@@ -1660,8 +1718,10 @@ def build_shares_door(
         "That is a snapshot's recorded frame, or a live slot's newest data, checked at most "
         "every 15 minutes, as the slot's data route chooses it. With spec_id and "
         "content_version, the card is drawn on that frame, current while it is the slot's "
-        "newest in the history and stale after, cached for five minutes: 404 frame_not_served "
-        "when the share's history never recorded the slot's current card on it, 410 "
+        "newest in the history and stale after, cached for five minutes. With component_id and "
+        "revision too, the frame is served only while the slot holds that card. 404 "
+        "frame_not_served when the share's history never recorded the slot's current card on "
+        "it or the slot no longer holds the named card, 410 "
         "frame_expired once the frame is past the share route's retention.",
     )
     router.add_api_route(
@@ -1685,8 +1745,10 @@ def build_shares_door(
         description="Read the rows a share's slot serves. The frame is a snapshot's recorded "
         "frame, or a live slot's newest data, checked at most every 15 minutes. With spec_id "
         "and content_version, the rows are that frame's, current while it is the slot's newest "
-        "in the history and stale after, cached for five minutes: 404 frame_not_served when "
-        "the share's history never recorded the slot's current card on it, 410 frame_expired "
+        "in the history and stale after, cached for five minutes. With component_id and "
+        "revision too, the rows are served only while the slot holds that card. 404 "
+        "frame_not_served when the share's history never recorded the slot's current card on "
+        "it or the slot no longer holds the named card, 410 frame_expired "
         "once the frame is past the share route's retention.",
     )
 
