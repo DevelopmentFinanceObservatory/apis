@@ -22,6 +22,7 @@ from search.engine.bind import (
     _UniversalBindOutput,
     bind_schema,
     bind_universal,
+    ground_bind_output,
     rank_elected,
 )
 from search.engine.binders import BindRequest, BindResult, GeminiBinder, JevBinder
@@ -366,6 +367,25 @@ def test_a_moved_election_keeps_only_the_drafts_the_new_shape_holds():
         ("flowKind", ["Grant"])
     ]
     assert moved_to(1).also_plausible == [2]
+
+
+def test_a_move_grounds_the_replys_drafts_as_written_on_the_new_shape():
+    """A set the reply drafted is grounded on the shape the move elects from the reply as
+    written (`_UniversalBindOutput.drafted`), as a reply electing that shape grounds it.
+    The old shape holds Grant alone and narrowed the set to it; the new one holds both, so
+    the move binds both and narrows nothing out."""
+    old = _shape("old", _FLOW, taxonomy={"how:flowKind": ["Grant"]})
+    new = _shape("new", _FLOW, taxonomy={"how:flowKind": ["Grant", "Loan"]})
+    both = SlotBindingDraft(
+        axis="how", property_dcid="flowKind", kind="set", value_dcids=["Grant", "Loan"]
+    )
+    output = ground_bind_output(_reply(0, both, also_plausible=[1]), [old, new])
+    assert output.bindings[0].narrowed_out == ("Loan",)
+    choice = PolicyChoice(survivor=1, fired=("default_dataset",), dropped=frozenset({0}), facts=())
+
+    (moved,) = reelect(output, choice, [old, new]).bindings
+
+    assert (moved.value_dcids, moved.narrowed_out) == (["Grant", "Loan"], ())
 
 
 def test_a_move_to_a_shape_without_a_named_value_is_refused():

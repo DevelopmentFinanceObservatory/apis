@@ -7,7 +7,8 @@ import asyncio
 import copy
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
@@ -95,6 +96,7 @@ from search.engine.region.result import RegionResult
 from search.engine.region.source_choice import source_record
 from search.engine.region.state import (
     ResolveState,
+    ShapeRecords,
     SlotDefaultDisclosure,
     code_requirement,
     for_shape,
@@ -203,7 +205,8 @@ def _vet_election(state: ResolveState) -> RegionResult | None:
     vetted = _settle_vetted(
         state, state.shape_draft, state.bind_result.bindings, _place_binder(state)
     )
-    return _install_vetted(state, vetted)
+    with _recording_shape_records(state):
+        return _install_vetted(state, vetted)
 
 
 @dataclass(frozen=True)
@@ -396,11 +399,71 @@ def _install(state: ResolveState, settled: SettledShape) -> RegionResult | None:
     """Put `settled`, the elected shape's bindings (`settle_shape`), on the state: what
     vetting settled (`_install_vetted`), then what binding repair settled
     (`_install_repaired`). Return the refusal of either."""
-    refused = _install_vetted(state, settled)
-    if refused is not None:
-        return refused
-    assert settled.repair is not None  # `settle_shape` repairs every shape vetting admits
-    return _install_repaired(state, settled.repair)
+    with _recording_shape_records(state):
+        refused = _install_vetted(state, settled)
+        if refused is not None:
+            return refused
+        assert settled.repair is not None  # `settle_shape` repairs every shape vetting admits
+        return _install_repaired(state, settled.repair)
+
+
+def install_stand_in(state: ResolveState, settled: SettledShape, *, index: int) -> None:
+    """Install `settled`, the bindings the election's pipeline settles on the stand-in at
+    capped-shape index `index` (`phase_place_materialise._alternate_settled`), in place of
+    the elected shape's: the warnings, requirements and inferred departures the elected
+    shape's install wrote, and the scope axes it settled (`ResolveState.shape_records`),
+    are taken back, with its declared defaults, and `_install` writes the stand-in's, as a question electing the stand-in
+    does. So "funding to Kenya" answered by IATI beside the CRS states the spending default
+    the IATI election states. `settled` refuses nothing, since only a settling that refuses
+    nothing is walked (`_walk_plan`)."""
+    records = state.shape_records
+    dropped = {id(warning) for warning in records.warnings}
+    state.warnings[:] = [warning for warning in state.warnings if id(warning) not in dropped]
+    state.requirements = tuple(
+        requirement for requirement in state.requirements if requirement not in records.requirements
+    )
+    state.inferred_facts[:] = [
+        fact for fact in state.inferred_facts if fact not in records.inferred_facts
+    ]
+    for axis in records.scope_axes:
+        state.scope_selection.records.pop(axis, None)
+    state.slot_defaults = {}
+    state.defaulted_properties = frozenset()
+    state.shape_records = ShapeRecords()
+    state.elected_index = index
+    state.shape_draft = state.capped_shapes[index]
+    refused = _install(state, settled)
+    assert refused is None, refused  # the walked settling refuses nothing
+
+
+@contextmanager
+def _recording_shape_records(state: ResolveState) -> Iterator[None]:
+    """Add what the block writes to the part's warnings, requirements, inferred
+    departures and scope axes to the elected shape's install records
+    (`ResolveState.shape_records`)."""
+    warnings = {id(warning) for warning in state.warnings}
+    requirements = state.requirements
+    facts = len(state.inferred_facts)
+    axes = frozenset(state.scope_selection.records)
+    try:
+        yield
+    finally:
+        records = state.shape_records
+        state.shape_records = ShapeRecords(
+            warnings=(
+                *records.warnings,
+                *(warning for warning in state.warnings if id(warning) not in warnings),
+            ),
+            requirements=(
+                *records.requirements,
+                *(r for r in state.requirements if r not in requirements),
+            ),
+            inferred_facts=(*records.inferred_facts, *state.inferred_facts[facts:]),
+            scope_axes=(
+                *records.scope_axes,
+                *(axis for axis in state.scope_selection.records if axis not in axes),
+            ),
+        )
 
 
 def _settle_vetted(
@@ -1422,7 +1485,8 @@ async def _repair_bindings(state: ResolveState) -> RegionResult | None:
         menu_choices=state.menu_choices,
         engine_authored_properties=state.measure_elected_properties,
     )
-    return _install_repaired(state, repair)
+    with _recording_shape_records(state):
+        return _install_repaired(state, repair)
 
 
 @dataclass(frozen=True, slots=True)

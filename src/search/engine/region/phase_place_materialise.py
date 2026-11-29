@@ -101,13 +101,14 @@ from search.engine.region.phase_election import (
     SettledShape,
     _settle_served_dataset,
     binding_provenance,
+    install_stand_in,
     narrowed_to_breakdown,
     sampled_claims,
     settle_shape,
     without_sampled_claims,
 )
 from search.engine.region.phase_intake import not_admitted_entity
-from search.engine.region.phase_rank_bind import _query_records
+from search.engine.region.phase_rank_bind import _query_records, _stray_requirements
 from search.engine.region.phase_shared import (
     _elected_flagged_match,
     _role_incompatible_no_data,
@@ -153,6 +154,7 @@ from search.engine.region.state import (
     for_shape,
     presence_covering,
     taker_stat_vars,
+    with_requirement,
 )
 from search.engine.region.status_rule import (
     Alternative,
@@ -2221,8 +2223,10 @@ async def _reelect_zero_observation_sibling(
     stands in: one with data answers, and several are offered as candidates without the
     elected shape, kept as `state.sibling_candidates`, which candidate admission takes in
     place of materialising them (`admit_alternates`). An answering stand-in is installed in
-    place of the elected shape with its bindings and place context (`_install_shape`),
-    replaces the elected result, and warns `elected_shape_no_data` after its place warnings.
+    place of the elected shape: the records its settling gives replace the elected shape's
+    (`phase_election.install_stand_in`), as a question electing it would state them, its
+    walked shape, bindings and place context are installed (`_install_shape`), it replaces
+    the elected result, and it warns `elected_shape_no_data` after its place warnings.
     Each stand-in's read elects its provider reading first, as the elected shape's read
     does, and an answering stand-in is adopted with that read and its election
     (`_adopted_read`).
@@ -2327,6 +2331,9 @@ async def _reelect_zero_observation_sibling(
         _no_data_label = state.shape_draft.label
         index = _index_by_group[_shape_group_key(_winner.shape)]
         adopted = _adopted_read(_winner)
+        if (settled := state.alternate_settles.get(index)) is not None:
+            await _install_stand_in_strays(state, state.capped_shapes[index])
+            install_stand_in(state, settled, index=index)
         _install_shape(state, _winner.shape, _winner.bindings, adopted.place, index=index)
         state.walked = _winner.walked
         state.mat_result = adopted.outcome
@@ -2338,6 +2345,33 @@ async def _reelect_zero_observation_sibling(
         return adopted.outcome
     state.sibling_candidates = dict(sorted(_with_data.items()))
     return mat_result
+
+
+async def _install_stand_in_strays(state: ResolveState, shape: ShapeDraft) -> None:
+    """Make the reply's stray drafts those a reply electing the stand-in `shape` leaves:
+    each value it drafted on a property `shape` has no slot for (`bind.split_stray_bindings`),
+    with its requirement in the ledger (`phase_rank_bind._stray_requirements`), in place of
+    the elected shape's. A value the elected shape could not bind that `shape` declares is
+    the stand-in's own draft (`_alternate_drafts`), so "disbursements" with expenditure
+    drafted beside the CRS departs nothing on the IATI stand-in, as on the IATI election."""
+    declared = {slot.property_dcid for slot in shape.slot_keys if slot.property_dcid}
+    drafted = {draft.property_dcid for draft in state.reply_drafts}
+    stray = tuple(
+        draft
+        for draft in (
+            *state.reply_drafts,
+            *(d for d in state.stray_drafts if d.property_dcid not in drafted),
+        )
+        if draft.kind in ("value", "set")
+        and draft.property_dcid is not None
+        and draft.property_dcid not in declared
+    )
+    elected = state.stray_requirements
+    state.requirements = tuple(r for r in state.requirements if r not in elected)
+    state.stray_drafts = stray
+    state.stray_requirements = await _stray_requirements(state, stray) if stray else ()
+    for requirement in state.stray_requirements:
+        state.requirements = with_requirement(state.requirements, requirement)
 
 
 def _adopted_read(winner: _Candidate) -> _ElectedRead:

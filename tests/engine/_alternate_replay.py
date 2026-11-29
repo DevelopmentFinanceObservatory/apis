@@ -9,7 +9,9 @@ the same reply, its election switched to the alternate's capped-shape index
 (`ResolveState.force_single_shape_path`). Each switched run's answer binds the codes the
 alternate's Spec binds on every slot, under the same `spec_id`. `assert_stand_in_replays`
 does the same for a stand-in that answers in place of an elected shape with no data. Neither
-run drafts anything the other lacks: both read one reply.
+run drafts anything the other lacks: both read one reply. A stand-in's answer also states
+what the switched run's states: the same declared defaults, warnings and departures, save
+the warning that the elected shape had no data (`stated`).
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import pytest
 
 from search.engine import bind as bind_module
 from search.engine.region import candidate_admission, candidate_collapse, phase_election
+from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
 from search.models import DefinitePart, ResolveResponse, Spec
@@ -47,6 +50,24 @@ def _answered(answer: Answer) -> Spec:
     (part,) = answer.parts
     assert isinstance(part, DefinitePart), part
     return part.spec
+
+
+def stated(answer: Answer, state: ResolveState) -> dict[str, list[str]]:
+    """What a run answering with one shape states beside its identity: the properties its
+    declared defaults bind (`ResolveState.slot_defaults`), its warning codes, save the one
+    a stand-in adds for the elected shape's missing data, and its departure codes."""
+    if isinstance(answer, RegionResult):
+        warnings = [warning.code for warning in answer.warnings]
+        departures: list[str] = []
+    else:
+        (part,) = answer.parts
+        warnings = [warning.code for warning in part.warnings]
+        departures = [departure.code for departure in part.departures]
+    return {
+        "slot_defaults": sorted(state.slot_defaults),
+        "warnings": sorted(code for code in warnings if code != ELECTED_SHAPE_NO_DATA),
+        "departures": sorted(departures),
+    }
 
 
 @dataclass
@@ -151,7 +172,8 @@ def assert_alternates_replay(
 def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[], Answer]) -> Spec:
     """Assert that the stand-in answering in place of the shape `resolve` elects (status
     rule 1, `phase_place_materialise._reelect_zero_observation_sibling`) mints the identity
-    the same question electing the stand-in mints, and return its Spec. `resolve` runs the
+    the same question electing the stand-in mints and states what its answer states
+    (`stated`), and return its Spec. `resolve` runs the
     question with a fresh model double each call. The question must answer through a
     stand-in."""
     first, response = _observed(monkeypatch, resolve)
@@ -159,9 +181,11 @@ def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[
     assert state is not None, "the question elects no shape"
     assert state.elected_index != first.elected, "no stand-in answers the question"
     answered = _answered(response)
+    states = stated(response, state)
     switched, response = _observed(monkeypatch, resolve, chosen=state.elected_index)
     assert switched.state is not None and switched.elected == state.elected_index
     elected = _answered(response)
     assert bound_slots(elected) == bound_slots(answered)
     assert elected.spec_id == answered.spec_id
+    assert stated(response, switched.state) == states
     return answered

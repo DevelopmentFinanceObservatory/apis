@@ -144,6 +144,7 @@ from search.models import (
     ResolvedFacet,
     ResolvedQualifier,
     RoleAxis,
+    ScopeAxis,
     Shape,
     Slot,
     SlotOptions,
@@ -779,6 +780,20 @@ def unjudged_requirement(
         origin=origin,
         departure=unapplied_departure(phrase, asked=asked, property_dcid=property_dcid),
     )
+
+
+@dataclass(frozen=True)
+class ShapeRecords:
+    """What installing the elected shape's bindings wrote to the part beside them
+    (`phase_election._install`): the warnings, requirements and inferred departures its
+    vetting and binding repair recorded, and the scope axes it settled. A stand-in answering
+    in place of the elected shape takes them back before its own are installed
+    (`phase_election.install_stand_in`)."""
+
+    warnings: tuple[Warning, ...] = ()
+    requirements: tuple[Requirement, ...] = ()
+    inferred_facts: tuple[DepartureFact, ...] = ()
+    scope_axes: tuple[ScopeAxis, ...] = ()
 
 
 def with_requirement(
@@ -1427,6 +1442,8 @@ class ResolveState:
     # The departures a definite answer states that no warning discloses: the direction it
     # reads a place named without one on (`RegionResult.inferred_facts`).
     inferred_facts: list[DepartureFact] = field(default_factory=list)
+    # What installing the elected shape's bindings wrote beside them (`ShapeRecords`).
+    shape_records: ShapeRecords = field(default_factory=ShapeRecords)
     # The capped-shape indices of the readings status rule 1 tries in the elected shape's
     # place when it has no observations at its places: its equivalent readings, then its
     # measurement-qualifier siblings (`phase_place_materialise._stand_in_indices`).
