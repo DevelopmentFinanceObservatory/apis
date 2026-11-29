@@ -2153,7 +2153,7 @@ def test_a_judged_root_keeps_its_decision_so_a_second_run_changes_nothing(
 
 def test_data_mcps_sorted_name_is_the_analysis_routes_name_with_no_render_format():
     """The pair the mark matches a groupby against is `frame_ref_under` with no render format
-    when `by` is sorted and the preimage names no file."""
+    and no sum rule when `by` is sorted and the preimage names no file."""
     columns = ["financingRecipient_type", "party_kind"]
     under = frame_ref_under(
         spec_id=_SHARED,
@@ -2163,6 +2163,7 @@ def test_data_mcps_sorted_name_is_the_analysis_routes_name_with_no_render_format
         without_party_totals=True,
         enrichment_stamp="stamp",
         render_format=None,
+        sum_rule=None,
     )
 
     assert (

@@ -46,7 +46,7 @@ from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionLister
-from datasets_api.versions import RENDER_FORMAT
+from datasets_api.versions import RENDER_FORMAT, SUM_RULE
 from dfo_analysis_engine.frame_ref import FrameRef
 
 from ._deps_doubles import Unwired, closable_permits
@@ -411,6 +411,7 @@ def test_a_frame_of_columns_is_named_by_them_and_by_its_kinds_stamp() -> None:
         without_party_totals=False,
         enrichment_stamp="s",
         render_format=None,
+        sum_rule=None,
     )
     del preimage["render_format"]
     assert (
@@ -435,6 +436,7 @@ def test_a_frame_of_columns_is_named_by_them_and_by_its_kinds_stamp() -> None:
         "columns": [],
         "content_version": _CV,
         "groupby": {"by": ["time_period"], "op": "sum"},
+        "sum_rule": SUM_RULE,
     }
     assert summed.content_version == "cv_" + hashlib.sha256(rfc8785.dumps(grouped)).hexdigest()[:32]
 
@@ -458,7 +460,24 @@ def test_a_frame_of_columns_rendered_under_another_format_is_another_frame(
     assert frame_ref_for(columns=(), **named) == old_plain
 
 
-_SHARED_PAIR = "cv_e244d79cb074364845d27ee6558b1d65"
+@pytest.mark.parametrize("columns", [("stat_var_crsPurpose",), ()], ids=["file", "stored_frame"])
+def test_a_frame_summed_under_another_sum_rule_is_another_frame(
+    monkeypatch: pytest.MonkeyPatch, columns: tuple[str, ...]
+) -> None:
+    """A summed frame is named by the rule its sums were added by, so an analysis over it after
+    a sum rule change is a new output pair, as its file's link key moves. A frame that sums
+    nothing keeps its pair."""
+    named = {"spec_id": _SPEC, "content_version": _CV, "enrichment_stamp": None}
+    groupby = {"by": ["time_period"], "op": "sum"}
+    old_summed = frame_ref_for(columns=columns, groupby=groupby, **named)
+    old_plain = frame_ref_for(columns=columns, **named)
+    monkeypatch.setattr(analysis_roots, "SUM_RULE", "another_rule")
+
+    assert frame_ref_for(columns=columns, groupby=groupby, **named) != old_summed
+    assert frame_ref_for(columns=columns, **named) == old_plain
+
+
+_SHARED_PAIR = "cv_16a8cce1d70c45e76464bdc1b80fd3ac"
 
 
 @pytest.mark.parametrize("by", [["origin", "time_period"], ["time_period", "origin"]])

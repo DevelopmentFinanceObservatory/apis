@@ -271,14 +271,14 @@ def _recorded_file(
     rendering linked under the key of the render format and code index its frame is named
     by, or `None` when none is held.
 
-    The frame's pair is the only record of the format its file was written in: it is
-    `analysis_roots.frame_ref_under` of the record's options and `enrichment_stamp` under one
-    of `versions.KNOWN_RENDER_FORMATS`, or under no format for a root named before the pair
-    carried one, so a recipe recorded before a format change reads the file it read. A
-    record whose `enrichment_stamp` is set read a file linked under that digest; one without
-    read a file linked under no digest or `NO_PARTY_ROLE` (`versions.link_digest`). The pair
-    names no sum rule, so a file of a summing rendering is matched under every one of
-    `versions.KNOWN_SUM_RULES`, and the newest file matched is read.
+    The frame's pair is the only record of the format its file was written in and the rule its
+    sums were added by: it is `analysis_roots.frame_ref_under` of the record's options and
+    `enrichment_stamp` under one of `versions.KNOWN_RENDER_FORMATS` and one of
+    `versions.KNOWN_SUM_RULES`, `None` for either on a root named before the pair carried it,
+    so a recipe recorded before a format or sum rule change reads a file linked under that
+    format and rule, the file it read. A record whose `enrichment_stamp` is set read a file
+    linked under that digest; one without read a file linked under no digest or
+    `NO_PARTY_ROLE` (`versions.link_digest`). The newest file matched is read.
 
     A record carrying `artifact_digest` names its frame by the digest of the file it read
     (data-mcp's `frame_ref_for`), a pair no format here reproduces, so it reads the file of its
@@ -315,24 +315,34 @@ def _recorded_file(
         )
     stamp = record.get("enrichment_stamp")
     frame = FrameRef.model_validate(record["frame"])
-    for render_format in (*KNOWN_RENDER_FORMATS, None):
-        named = frame_ref_under(
-            spec_id=dataset.spec_id,
-            content_version=dataset.content_version,
-            columns=options["columns"],
-            groupby=options.get("groupby"),
-            without_party_totals=options.get("without_party_totals") is True,
-            enrichment_stamp=stamp,
-            render_format=render_format,
-        )
-        if named == frame:
-            break
-    else:
+    named_under = next(
+        (
+            (render_format, sum_rule)
+            for render_format in (*KNOWN_RENDER_FORMATS, None)
+            for sum_rule in KNOWN_SUM_RULES
+            if frame_ref_under(
+                spec_id=dataset.spec_id,
+                content_version=dataset.content_version,
+                columns=options["columns"],
+                groupby=options.get("groupby"),
+                without_party_totals=options.get("without_party_totals") is True,
+                enrichment_stamp=stamp,
+                render_format=render_format,
+                sum_rule=sum_rule,
+            )
+            == frame
+        ),
+        None,
+    )
+    if named_under is None:
         raise RootRenderingUnreadable(
             spec_id=dataset.spec_id,
             content_version=dataset.content_version,
-            reason="its frame is named under a render format this runner does not read",
+            reason=(
+                "its frame is named under a render format or sum rule this runner does not read"
+            ),
         )
+    render_format, sum_rule = named_under
     digests = (stamp,) if stamp is not None else (None, NO_PARTY_ROLE)
     files = [
         location
@@ -345,7 +355,6 @@ def _recorded_file(
                 location.rendering, digest, render_format=render_format, sum_rule=sum_rule
             )
             for digest in digests
-            for sum_rule in KNOWN_SUM_RULES
         }
     ]
     if not files:

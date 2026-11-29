@@ -114,6 +114,7 @@ from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CitationModel,
     CitationSource,
+    CoverageModel,
     Manifest,
     WarningModel,
     year_coverage_counted,
@@ -1144,6 +1145,26 @@ def _base_record(
     return replace(record, facts=_judged_facts(facts, judged))
 
 
+def _recorded_partial_years(
+    prewrite: DefinitionPrewrite, *, persisted: VersionState | None
+) -> frozenset[int] | None:
+    """The partial years (`move_facts.served_partial_years`) of the coverage and judged record
+    the version record of `prewrite` stores (`_base_record`): the stored version's with this
+    call's judged record in place when the version is on record (`persisted`), else this
+    call's, so a re-render from the stored frame reads the same ones (`current`)."""
+    facts = persisted.version.facts if persisted is not None else None
+    if isinstance(facts, ManifestFacts):
+        recorded = _judged_facts(facts, prewrite.judged)
+        return served_partial_years(
+            CoverageModel.model_validate(recorded.coverage),
+            incomplete_after=recorded.incomplete_after,
+        )
+    return served_partial_years(
+        prewrite.manifest.coverage,
+        incomplete_after=None if prewrite.judged is None else prewrite.judged.entries,
+    )
+
+
 def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) -> ManifestFacts:
     """`facts`, a stored version's, stating `judged`, this call's judged record, in place of
     their own `incomplete_after`, the build that judged it and `coverage.held_back`, as they
@@ -1522,9 +1543,7 @@ def _render_pass(
         resolved_stat_var_refs=_resolved_stat_var_refs(result),
         output_profile=result.output_profile,
         deadline=deps.deadline,
-        partial_years=served_partial_years(
-            prewrite.manifest.coverage, judged=prewrite.judged is not None
-        ),
+        partial_years=_recorded_partial_years(prewrite, persisted=persisted),
         stated_five_tuples=stated_five_tuples(result.trace.resolved_stat_vars),
         version_roles=coverage_roles(prewrite.manifest.coverage),
     )

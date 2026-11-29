@@ -116,6 +116,23 @@ def _index(*statvars: StatVarRow, summable: bool = True) -> CodeIndex:
     )
 
 
+_GRANT_CODE = CodeRow(
+    dcid="dcid:CRSFinanceTypeCode110",
+    code_system="crsFinanceType",
+    code="110",
+    label="Standard grant",
+    synonyms=(),
+    parent=None,
+)
+_UNSUMMED_FINANCE = CodeSystemDeclaration(
+    code_system="crsFinanceType",
+    hierarchical=False,
+    disjoint_from_children=False,
+    summable=False,
+    absent_reading="not_declared",
+    plain_name="finance type",
+)
+
 _A = _statvar("SV_A", _HEALTH.dcid)
 _B = _statvar("SV_B", _MALARIA.dcid)
 # Decodes as SV_A does, so a sum of both merges two measures.
@@ -150,6 +167,35 @@ _CASES = {
         "stat_var_ambiguous",
     ),
     "index_gap": (_index(_A), ("SV_A", "SV_B"), ("p1",), "index_gap"),
+    # SV_B's code on an axis no sum collapses is not in the index: a gap, though the axis then
+    # holds two values across the members, which a frame-layout sum refuses after the gap
+    # check.
+    "index_gap_on_an_unsummed_axis": (
+        CodeIndex(
+            stamp=_STAMP,
+            declarations=(_SUMMABLE_PURPOSE, _UNSUMMED_FINANCE),
+            codes=(_HEALTH, _MALARIA, _GRANT_CODE),
+            statvars=(
+                dataclasses.replace(
+                    _A,
+                    constraint_properties={
+                        **_A.constraint_properties,
+                        "crsFinanceType": _GRANT_CODE.dcid,
+                    },
+                ),
+                dataclasses.replace(
+                    _B,
+                    constraint_properties={
+                        **_B.constraint_properties,
+                        "crsFinanceType": "dcid:CRSFinanceTypeCode999",
+                    },
+                ),
+            ),
+        ),
+        ("SV_A", "SV_B"),
+        ("p1",),
+        "index_gap",
+    ),
     "provenance_disagreement": (
         _index(_A, _B),
         ("SV_A", "SV_B"),
@@ -705,18 +751,18 @@ def test_a_summed_cell_adding_an_estimate_states_the_facts_of_its_estimated_tota
 
 
 @pytest.mark.parametrize(
-    ("judged", "partial"),
+    ("incomplete_after", "partial"),
     [
-        pytest.param(False, None, id="unstated"),
-        pytest.param(True, frozenset(), id="judged_none_held"),
+        pytest.param(None, None, id="unstated"),
+        pytest.param([], frozenset(), id="judged_none_held"),
     ],
 )
 def test_partial_years_need_the_version_to_state_its_runs(
-    judged: bool, partial: frozenset[int] | None
+    incomplete_after: list[dict[str, object]] | None, partial: frozenset[int] | None
 ) -> None:
     coverage = _fully_populated_coverage().model_copy(update={"held_back": None})
 
-    assert move_facts.served_partial_years(coverage, judged=judged) == partial
+    assert move_facts.served_partial_years(coverage, incomplete_after=incomplete_after) == partial
 
 
 _STORED_FACTS = manifest_models.MoveFactsModel.model_validate(

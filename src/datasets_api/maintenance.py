@@ -2842,8 +2842,9 @@ def _rendering_shared(root: Mapping[str, Any], *, raw_single: _RawSingle) -> boo
 def _names_its_groupby(root: Mapping[str, Any]) -> bool:
     """Whether `root`'s frame pair is one data-mcp named with its options' groupby in the
     preimage (`common.materialisation.frame_name.frame_ref_for`): `frame_ref_under` with no
-    render format, with `by` in the sorted order, the recorded order or, for a `by` of at most
-    `_MAX_PERMUTED_BY` axes, any order, and with or without the root's `artifact_digest`.
+    render format and no sum rule, with `by` in the sorted order, the recorded order or, for a
+    `by` of at most `_MAX_PERMUTED_BY` axes, any order, and with or without the root's
+    `artifact_digest`.
 
     The root is read as stored, before the task rewrites its options. A sha256 match names the
     pair's preimage, so a match is never a coincidence; a root whose pair matches none is read
@@ -2899,8 +2900,8 @@ def _data_mcp_frame(
 ) -> dict[str, str]:
     """The pair data-mcp names a frame of these options by
     (`common.materialisation.frame_name.frame_ref_for` with `keep_by_order`): the preimage of
-    `analysis_roots.frame_ref_under` with no render format, `groupby.by` in the order given,
-    and an `artifact_digest` member when one is given."""
+    `analysis_roots.frame_ref_under` with no render format and no sum rule, `groupby.by` in
+    the order given, and an `artifact_digest` member when one is given."""
     preimage: dict[str, Any] = {
         "columns": sorted(columns),
         "content_version": content_version,

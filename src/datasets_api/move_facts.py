@@ -115,13 +115,19 @@ def facts_stamp(index: CodeIndex) -> str:
     return f"{index.stamp.content_hash}+move_facts.{_FACTS_FORMAT}"
 
 
-def served_partial_years(coverage: CoverageModel, *, judged: bool = False) -> frozenset[int] | None:
-    """The years a frame of `coverage` serves partly reported or projected: those of each
-    `held_back` run it serves. `None` when the version states none, as one minted before
-    versions stated their runs does, with `held_back` absent and no judged record (`judged`)
-    saying the sources hold none."""
+def served_partial_years(
+    coverage: CoverageModel, *, incomplete_after: Sequence[Mapping[str, object]] | None
+) -> frozenset[int] | None:
+    """The years a frame of the version of `coverage` and the judged record
+    `incomplete_after` (`ManifestFacts.incomplete_after`) serves partly reported or projected:
+    those of each `held_back` run it serves. A version stores no `held_back` member for a
+    judgement that found no run (`manifest.with_held_back`), so with the member absent a judged
+    record states none, and no record leaves them unknown, `None`, as on a version minted
+    before versions stated their runs. The mint and a re-render from the stored frame both read
+    the version's own record, so a file states one `complete_through` whichever path wrote
+    it."""
     if coverage.held_back is None:
-        return frozenset() if judged else None
+        return None if incomplete_after is None else frozenset()
     return frozenset(
         year
         for run in coverage.held_back

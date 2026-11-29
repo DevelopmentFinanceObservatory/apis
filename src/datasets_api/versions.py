@@ -93,13 +93,17 @@ SUM_RULE = "fsum"
 values (`materialise.reshape.summed_total`). It salts the link key of every rendering whose
 options sum (`sums`), in any layout (`version_store.rendering_key`), and joins the stamp a
 derived version's summing links record (`link_stamp`), so a file or recorded sum added under
-another rule matches no request and the next request renders it again. A rendering that sums
-nothing keeps its key. Change it with any change to `summed_total`, and add the rule it
-replaces to `KNOWN_SUM_RULES`."""
+another rule matches no request and the next request renders it again. It also names an
+analysis root read summed (`analysis_roots.frame_ref_for`), so an analysis over such a root
+after a change is a new output pair. A rendering that sums nothing keeps its key and name.
+Change it with any change to `summed_total`, and add the rule it replaces to
+`KNOWN_SUM_RULES`."""
 
 KNOWN_SUM_RULES: tuple[str | None, ...] = (SUM_RULE, None)
 """Every sum rule a summing rendering's key has carried, newest first, `None` for a key written
-before keys carried one, which the recipe checker tries in turn (`recipe_replay`)."""
+before keys carried one. A stored recipe's summed root names the rule of the file it read
+(`analysis_roots.frame_ref_under`), and the recipe checker reads the file linked under that
+rule's key (`recipe_replay.StoredRootSource`)."""
 
 
 def sums(rendering: Mapping[str, object]) -> bool:

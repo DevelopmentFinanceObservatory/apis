@@ -161,6 +161,7 @@ from datasets_api.render import (
     render_and_store_series_statistics,
     resolved_rendering_keys,
     servable_frame_location,
+    states_move_facts,
     stored_frame_sha256,
 )
 from datasets_api.serve import (
@@ -661,11 +662,15 @@ class StoredRenderPlan:
     collapse with (`StoredVersion.frame_sha256`), and how a render reads the version's own
     stored frame (`render.FrameMode`), as the version's serving frames say
     (`recorded_rendering.serving_frames`). `frame_mode` is `None` when the version's own frame
-    does not serve it, so the version renders from its base version's frame alone."""
+    does not serve it, so the version renders from its base version's frame alone.
+    `partial_years` are the years the version's frame serves partly reported or projected, read
+    from the coverage and judged record the version stores (`move_facts.served_partial_years`),
+    as the mint read them, for a file that states move facts (`render.states_move_facts`)."""
 
     output_profile: OutputProfile | None
     frame_sha256: str | None
     frame_mode: FrameMode | None = FrameMode.RAW
+    partial_years: frozenset[int] | None = None
 
 
 def plan_stored_render(
@@ -683,10 +688,12 @@ def plan_stored_render(
     materialise permit is taken.
 
     Raise `StoredTraceMissingResolvedStatVars` for a trace without `resolved_stat_vars`,
-    which a render needs for the groupby population. A pivot, a groupby, a party-totals cut, or
-    a plain long `xlsx` whose identity has an axis to split reads the version record once
-    (`read_version`); a groupby or a cut reads whether the version is a derived one, and a
-    derived one reads its links (`read_locations`) for its serving frames. With
+    which a render needs for the groupby population. A pivot, a groupby, a party-totals cut, a
+    file that states move facts (`render.states_move_facts`), whose partial years the version's
+    judged record decides, or a plain long `xlsx` whose identity has an axis to split reads the
+    version record once (`read_version`); a pivot, a groupby or a cut reads whether the version
+    is a derived one, and a derived one reads its links (`read_locations`) for its serving
+    frames. With
     no `groupby`, no `columns` and no party-totals cut, a pivot refuses its caps from the
     stored pivot facts (`refuse_pivot_over_stored_caps`). A plain long `xlsx` (no `groupby`,
     no `pivot`, no `columns`, no party-totals cut) refuses `excel_limit` from the stored row
@@ -699,11 +706,10 @@ def plan_stored_render(
         raise StoredTraceMissingResolvedStatVars(
             subject_id=subject_id, content_version=content_version
         )
-    stored = (
-        read_version()
-        if options.pivot is not None or options.groupby is not None or options.without_party_totals
-        else None
+    reshapes_stored = (
+        options.pivot is not None or options.groupby is not None or options.without_party_totals
     )
+    stored = read_version() if reshapes_stored or states_move_facts(options) else None
     output_profile: OutputProfile | None = None
     # A groupby, `columns` or a party-totals cut changes what the stored facts count.
     reshaped = (
@@ -728,7 +734,7 @@ def plan_stored_render(
             ),
         )
     frame_mode: FrameMode | None = FrameMode.RAW
-    if stored is not None and stored.base_content_version is not None:
+    if reshapes_stored and stored is not None and stored.base_content_version is not None:
         frames = serving_frames(
             stored, renderings=[location.rendering for location in read_locations()]
         )
@@ -739,6 +745,18 @@ def plan_stored_render(
         output_profile=output_profile,
         frame_sha256=stored.frame_sha256 if stored is not None else None,
         frame_mode=frame_mode,
+        partial_years=(
+            served_partial_years(
+                manifest.coverage,
+                incomplete_after=(
+                    stored.facts.incomplete_after
+                    if stored is not None and isinstance(stored.facts, ManifestFacts)
+                    else None
+                ),
+            )
+            if states_move_facts(options)
+            else None
+        ),
     )
 
 
@@ -854,7 +872,7 @@ def _rendered_from_frame(
         ),
         frame_mode=plan.frame_mode,
         recorded_cut=recorded_cut,
-        partial_years=served_partial_years(manifest.coverage),
+        partial_years=plan.partial_years,
         stated_five_tuples=stated_five_tuples(resolved_stat_vars),
         version_roles=coverage_roles(manifest.coverage),
     )

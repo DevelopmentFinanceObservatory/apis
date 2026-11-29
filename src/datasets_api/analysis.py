@@ -861,7 +861,8 @@ class ResolvedRoot:
     and `stat_vars_summed` names them as bare dcids as far as its version's trace does. `sum_refused` is the `{axis, precondition}` of the `rollup_not_summable`
     a sum the planner implied met, the root then read unsummed (`RootSource.resolve`).
     `carried` is what the move facts of its rendering state about its measure and periods
-    (`calls.CarriedFacts`), unknown where its reader states none."""
+    (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
+    as every fact unknown."""
 
     frame: FrameRef
     dataset: FrameRef
@@ -877,7 +878,7 @@ class ResolvedRoot:
     # The stored head the root resolved to under `latest: "stored"`, else `None`. Not part of
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
-    carried: CarriedFacts = field(default_factory=CarriedFacts, compare=False)
+    carried: CarriedFacts | None = field(default=None, compare=False)
 
     def version(self) -> dict[str, str]:
         """`{spec_id, content_version}`, the version the root reads, with
@@ -2860,7 +2861,11 @@ def _evaluated_tree(
     frames = [frames[index] for index in order]
     _fill_populations(tree, [root.record for root in ordered], frames)
     inputs = {
-        index: RootFrame(ref=root.frame, frame=frame, carried=root.carried)
+        index: RootFrame(
+            ref=root.frame,
+            frame=frame,
+            carried=root.carried if root.carried is not None else CarriedFacts(),
+        )
         for index, (root, frame) in enumerate(zip(ordered, frames, strict=True))
     }
     if engine.lifted:

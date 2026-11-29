@@ -9,7 +9,7 @@ import functools
 import hashlib
 import io
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pyarrow.parquet as pq
@@ -17,6 +17,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from artifact_store import Tier
+from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api import analysis, recipe_replay
 from datasets_api.analysis import (
     AnalysisBounds,
@@ -29,14 +30,14 @@ from datasets_api.analysis import (
     compute_analysis,
     run_analysis,
 )
-from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
+from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_for, frame_ref_under
 from datasets_api.doors.publish import publish_built_frame
 from datasets_api.maintenance import main, run_diff_recipes
 from datasets_api.mint_models import MintOptions
 from datasets_api.recipe_replay import StoredRootSource
 from datasets_api.render import STATISTICS_MEDIA_TYPE, artifact_rendering
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key, rendering_key_under
-from datasets_api.versions import RENDER_FORMAT, ArtifactRecord
+from datasets_api.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
 from materialise.frame_build import build_frame
 
 from ._analysis_doubles import (
@@ -393,6 +394,7 @@ class _FormatNamedSource(FakeRootSource):
             without_party_totals=False,
             enrichment_stamp=None,
             render_format=self.render_format,
+            sum_rule=None,
         )
         record = {**resolved.record, "frame": frame.model_dump()}
         if self.artifact_digest is not None:
@@ -579,3 +581,63 @@ def test_a_digest_named_root_whose_file_is_gone_is_unreadable(
     tree = DerivedRoot(spec_id=stored.spec_id, content_version=stored.content_version)
     with pytest.raises(RootExpired):
         compute_analysis(AnalysisRequest(tree=tree), source=replay)
+
+
+@pytest.mark.parametrize("sum_rule", [None, SUM_RULE], ids=["before-the-rule", "under-the-rule"])
+def test_a_summed_root_reads_the_file_of_the_sum_rule_its_frame_names(
+    sum_rule: str | None,
+) -> None:
+    """With a summed file linked before keys carried a sum rule and a newer one linked under
+    `SUM_RULE`, a recipe's summed root reads the file of the rule its frame pair names, which
+    added the sums it read when it was stored."""
+    options = {
+        "format": "parquet",
+        "bundle": False,
+        "layout": "frame",
+        "columns": [_PURPOSE],
+        "groupby": {"by": ["time_period"], "op": "sum"},
+    }
+    rendering = artifact_rendering(MintOptions.model_validate(options), site=recipe_replay._NO_SITE)
+    held_at = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def linked(rule: str | None, digest: str, age: timedelta) -> StoredArtifactLocation:
+        return StoredArtifactLocation(
+            artifact_digest=digest,
+            rendering_key=rendering_key_under(
+                rendering, None, render_format=RENDER_FORMAT, sum_rule=rule
+            ),
+            rendering=rendering,
+            media_type="application/vnd.apache.parquet",
+            size_bytes=1,
+            created_at=held_at - age,
+            stored_at=held_at - age,
+            tier="working",
+            bucket="b",
+            object_name=digest,
+        )
+
+    files = [linked(None, "a" * 64, timedelta(days=2)), linked(SUM_RULE, "b" * 64, timedelta())]
+    named = {
+        "spec_id": AID,
+        "content_version": AID_V1,
+        "columns": [_PURPOSE],
+        "groupby": options["groupby"],
+        "enrichment_stamp": None,
+    }
+    frame = (
+        frame_ref_for(**named)
+        if sum_rule is not None
+        else frame_ref_under(
+            **named, without_party_totals=False, render_format=RENDER_FORMAT, sum_rule=None
+        )
+    )
+    record = {
+        "frame": frame.model_dump(),
+        "dataset": {"spec_id": AID, "content_version": AID_V1},
+        "options": options,
+    }
+
+    read = recipe_replay._recorded_file(record, files)
+
+    assert read is not None
+    assert read.artifact_digest == ("b" if sum_rule is not None else "a") * 64

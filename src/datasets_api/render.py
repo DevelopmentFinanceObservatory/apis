@@ -717,6 +717,7 @@ def _reshape_groupby_collapse(
     components: bool = False,
     selection: Mapping[str, frozenset[str]] | None = None,
     check_only: bool = False,
+    frame_layout: bool = False,
 ) -> _Collapsed:
     """Collapses `stat_var` then each requested axis. With `selection`, a `groupby.codes`
     selection on axes the frame decodes, a sum checks the groups it sums. The checks before
@@ -724,7 +725,9 @@ def _reshape_groupby_collapse(
     roll-up's missing ancestor), StatVar collision and, for a spliced composite's components,
     a StatVar no one component serves or a cell holding rows of two components
     (`groupby.SpliceCheck.refuse_structure`), so they refuse as the same render without a
-    selection does. A splice's own missing-member check
+    selection does. A sum written as a frame-layout file (`frame_layout`) that adds no
+    composite's components refuses `unsummed_axis_values` after the decode-gap check when it is
+    no grammar frame (`groupby.refuse_frameless_sum`). A splice's own missing-member check
     (`groupby.SpliceCheck.refuse_missing`) runs after the `stat_var` fold's preconditions, on
     the whole-table and streamed paths alike. Then only the rows whose `stat_var_<axis>` cell is
     a selected code reach the folds (`_selected_table_rows`), so a fold precondition
@@ -755,6 +758,20 @@ def _reshape_groupby_collapse(
     composite = _frame_composite(code_index, provenance_refs)
     decode_lookup = decode_plan.lookup if decode_plan is not None else {}
     missing_declared_as_zero = absent_member_reads_zero(code_index, dataset)
+
+    def refuse_gaps_and_frameless_sum() -> None:
+        refuse_decode_gaps(
+            lookup=decode_lookup,
+            refs=decode_lookup.keys(),
+            code_systems=decoded_code_systems,
+        )
+        if frame_layout and not components:
+            refuse_frameless_sum(
+                decoded_code_systems=decoded_code_systems,
+                declarations=code_index.declarations,
+                lookup=decode_lookup,
+            )
+
     splice = (
         SpliceCheck(
             composite,
@@ -790,11 +807,7 @@ def _reshape_groupby_collapse(
     if frame_chunks is not None:
         # `current` is one representative chunk, so the fold reads every slice. Decode-gap
         # checks use only `decode_lookup` and run before it.
-        refuse_decode_gaps(
-            lookup=decode_lookup,
-            refs=decode_lookup.keys(),
-            code_systems=decoded_code_systems,
-        )
+        refuse_gaps_and_frameless_sum()
         population_columns, population_members = _groupby_population(
             decoded_code_systems=decoded_code_systems,
             resolved_stat_var_refs=decode_lookup.keys(),
@@ -842,11 +855,7 @@ def _reshape_groupby_collapse(
             current = cast(Table, current)
             warnings.extend(decode_warnings)
             decode_plan = None  # Already applied. The closing apply_reshapes skips it.
-        refuse_decode_gaps(
-            lookup=decode_lookup,
-            refs=decode_lookup.keys(),
-            code_systems=decoded_code_systems,
-        )
+        refuse_gaps_and_frameless_sum()
         population_columns, population_members = _groupby_population(
             decoded_code_systems=decoded_code_systems,
             resolved_stat_var_refs=decode_lookup.keys(),
@@ -1169,12 +1178,6 @@ def _reshape_groupby(
             decoded_code_systems=decoded_code_systems,
             declarations=code_index.declarations,
         )
-        if options.layout == FRAME_LAYOUT and not components:
-            refuse_frameless_sum(
-                decoded_code_systems=decoded_code_systems,
-                declarations=code_index.declarations,
-                lookup=decode_plan.lookup if decode_plan is not None else {},
-            )
         current, decode_plan, collapse_info, checked = _reshape_groupby_collapse(
             table,
             current,
@@ -1199,6 +1202,7 @@ def _reshape_groupby(
             components=components,
             selection=selection,
             check_only=check_only,
+            frame_layout=options.layout == FRAME_LAYOUT,
         )
 
     return _GroupbyOutcome(

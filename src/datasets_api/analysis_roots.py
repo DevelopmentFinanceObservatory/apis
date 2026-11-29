@@ -26,7 +26,8 @@ root asks for enrichment, `without_party_totals: true` when it leaves party tota
 
 The frame is named by the pair `frame_ref_for` derives from the columns, the groupby and the
 party-totals cut, and for a frame-layout file from the render format its cells were written
-under (`versions.RENDER_FORMAT`), so two renderings of one version are two frames.
+under (`versions.RENDER_FORMAT`), and for a sum from the rule that added it
+(`versions.SUM_RULE`), so two renderings of one version are two frames.
 
 A root that leaves `columns` to the default is read with the version's default enrichment
 (`default_enrichment`): the root asks the mint for `enrichment: "default"`, which resolves the
@@ -158,7 +159,14 @@ from datasets_api.store_errors import (
     stored_frame_row_count,
 )
 from datasets_api.timings import phase
-from datasets_api.versions import RENDER_FORMAT, HeadVersion, enrichment_stamp, rendering_stamp
+from datasets_api.versions import (
+    RENDER_FORMAT,
+    SUM_RULE,
+    HeadVersion,
+    enrichment_stamp,
+    rendering_stamp,
+    sums,
+)
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -188,9 +196,10 @@ def frame_ref_for(
     `cv_` and 32 hex digits of the SHA-256 of the RFC 8785 form of `{"columns": sorted,
     "content_version"}`, with `groupby` when set, its `by` sorted, `"without_party_totals":
     true` when the cut is asked for, the `enrichment_stamp` of its file when the columns ask
-    for kinds, and `"render_format": versions.RENDER_FORMAT` when `columns` is not empty.
-    data-mcp's `frame_materialisation.frame_ref_for` names frames from the columns, the
-    content version and the groupby alone.
+    for kinds, `"render_format": versions.RENDER_FORMAT` when `columns` is not empty, and
+    `"sum_rule": versions.SUM_RULE` when `groupby` is set (`versions.sums`). data-mcp's
+    `frame_materialisation.frame_ref_for` names frames from the columns, the content version
+    and the groupby alone.
 
     The pair names what a recipe replays: a cut that leaves nothing out serves its base
     version, and the frame read with it is still named apart from the frame read without it,
@@ -198,7 +207,11 @@ def frame_ref_for(
     reads its frame-layout file, whose decoded `stat_var_<code_system>` and party-kind cells
     are the render format's, so a frame rendered under another format is another frame. The
     other roots read a stored frame, which a format change gives a new `content_version`
-    (`render.DerivedVersion`) or leaves as it is."""
+    (`render.DerivedVersion`) or leaves as it is. A summed frame's cells are added by the sum
+    rule, as its file's link key and its version's link stamp record it
+    (`version_store.rendering_key`, `versions.link_stamp`), and a frame-layout file or a cut
+    version's sums are added at render, where its `content_version` does not record them, so a
+    frame summed under another rule is another frame."""
     return frame_ref_under(
         spec_id=spec_id,
         content_version=content_version,
@@ -207,6 +220,7 @@ def frame_ref_for(
         without_party_totals=without_party_totals,
         enrichment_stamp=enrichment_stamp,
         render_format=RENDER_FORMAT,
+        sum_rule=SUM_RULE,
     )
 
 
@@ -219,11 +233,13 @@ def frame_ref_under(
     without_party_totals: bool,
     enrichment_stamp: str | None,
     render_format: str | None,
+    sum_rule: str | None,
 ) -> FrameRef:
     """The pair `frame_ref_for` names a frame by when frame-layout files are written in
-    `render_format`. `None` names it as a root was named before its name carried a render
-    format, with no `render_format` member, so a stored recipe's root names the format of the
-    file it read (`recipe_replay.StoredRootSource`)."""
+    `render_format` and sums are added by `sum_rule`. `None` for either names it as a root was
+    named before its name carried one, with no `render_format` or `sum_rule` member, so a
+    stored recipe's root names the format and sum rule of the file it read
+    (`recipe_replay.StoredRootSource`)."""
     if not columns and groupby is None and not without_party_totals:
         return FrameRef(spec_id=spec_id, content_version=content_version)
     preimage: dict[str, Any] = {"columns": sorted(columns), "content_version": content_version}
@@ -235,6 +251,8 @@ def frame_ref_under(
         preimage["enrichment_stamp"] = enrichment_stamp
     if columns and render_format is not None:
         preimage["render_format"] = render_format
+    if sum_rule is not None and sums(preimage):
+        preimage["sum_rule"] = sum_rule
     digest = hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]
     return FrameRef(spec_id=spec_id, content_version=f"cv_{digest}")
 
@@ -501,11 +519,11 @@ def _data_artifact(manifest: Manifest) -> ArtifactEntryModel | None:
     return next((a for a in manifest.artifacts if not is_statistics_rendering(a.rendering)), None)
 
 
-def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts:
-    """What a root's move facts `facts` state about its measure and periods, unknown when it
+def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:
+    """What a root's move facts `facts` state about its measure and periods, `None` when it
     has none."""
     if facts is None:
-        return CarriedFacts()
+        return None
     return CarriedFacts(
         additive_across_entities=facts.additive_across_entities,
         dimensionless=facts.dimensionless,
@@ -1633,7 +1651,7 @@ class LiveRootSource:
                 reason="its rendering now makes another frame than the one it was read as",
             )
         # A render whose file states no facts leaves those the records stated.
-        carried = rendered.carried if rendered.carried != CarriedFacts() else root.carried
+        carried = rendered.carried if rendered.carried is not None else root.carried
         return replace(root, source=rendered.source, carried=carried)
 
     def _located(self, root: ResolvedRoot) -> LocatedRoot:

@@ -8,6 +8,7 @@ head names the raw version and the cut is a version of its own recorded from it.
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 from collections.abc import Iterator
@@ -29,6 +30,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import TaskCreatePool
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
+from dfo_analysis_engine.calls import CarriedFacts
 from dfo_platform.timings import count
 from spec_registry.identity import recompute_identity
 
@@ -239,6 +241,40 @@ def test_a_stored_miss_whose_cut_file_is_gone_renders_it_on_the_analysis_thread(
     assert rig.renders >= 1
     assert stored.json()["ref"] == pinned.json()["ref"]
     assert rig.keys[0] == rig.keys[1]
+
+
+def test_a_render_stating_every_fact_unknown_drops_the_facts_its_records_stated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root resolved from records carries the facts they state until its rendering is made.
+    A render whose file states facts, each of them unknown, replaces them all, so the run
+    carries none of the facts the records stated and the file does not support."""
+    rig = _Rig(monkeypatch)
+    rig.age_rendered_files()
+    source = analysis_roots.LiveRootSource
+    stored, rendered = source._stored, source._rendered
+
+    def unknown_facts(self: Any, *args: Any, **kwargs: Any) -> Any:
+        return dataclasses.replace(stored(self, *args, **kwargs), carried=CarriedFacts())
+
+    stale = CarriedFacts(
+        additive_across_entities=True, dimensionless=False, complete_through="2022"
+    )
+    carried: list[object] = []
+
+    def recording(self: Any, root: Any, deferred: Any) -> Any:
+        # The records state facts the file rendered now does not.
+        made = rendered(self, dataclasses.replace(root, carried=stale), deferred)
+        carried.append(made.carried)
+        return made
+
+    monkeypatch.setattr(source, "_stored", unknown_facts)
+    monkeypatch.setattr(source, "_rendered", recording)
+
+    response = rig.stored(_UNSUMMED)
+
+    assert response.status_code == 200, response.text
+    assert carried == [CarriedFacts()]
 
 
 def test_a_stored_miss_refuses_a_head_revoked_after_keying(

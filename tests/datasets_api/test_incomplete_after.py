@@ -24,6 +24,7 @@ from assembler.mint.provenance import _partial_period
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
 from dataset_store.snapshot import ManifestFacts
+from datasets_api import current
 from datasets_api.manifest import (
     incomplete_after,
     judged_record,
@@ -31,6 +32,7 @@ from datasets_api.manifest import (
     year_coverage,
 )
 from datasets_api.manifest_models import Manifest
+from datasets_api.mint_models import MintOptions
 from materialise import MaterialisationRequest, MaterialisationResult
 from materialise.held_runs import HeldRun
 from materialise.window import RequestedWindow
@@ -172,6 +174,43 @@ def test_a_dac1_frame_reaching_2025_is_not_flagged_and_keeps_2025(
     assert minted.coverage.window is not None and minted.coverage.window["end_year"] == 2025
     assert _recorded(rig, minted) == []
     assert not _flagged(rig, minted)
+
+
+_FRAME_FILE = MintOptions(format="parquet", bundle=False, layout="frame")
+
+
+def _frame_file_facts(minted: Manifest) -> object:
+    (facts,) = [entry.move_facts for entry in minted.artifacts if entry.move_facts is not None]
+    return facts
+
+
+@pytest.mark.parametrize("rendered_from", ["mint", "stored_frame"])
+def test_a_frame_file_of_a_version_judged_complete_states_its_last_period_complete(
+    version_store: FakeVersionRecordDatasetStore,
+    monkeypatch: pytest.MonkeyPatch,
+    rendered_from: str,
+) -> None:
+    """A version judged to hold no partial year stores no `held_back` runs. Its frame file
+    states its last period complete, whether the mint wrote the file or a later serve rendered
+    it from the stored frame, since both read the version's judged record."""
+    from_frame: list[object] = []
+    rendered = current._rendered_from_frame
+    monkeypatch.setattr(
+        current,
+        "_rendered_from_frame",
+        lambda **kwargs: from_frame.append(kwargs["options"]) or rendered(**kwargs),
+    )
+    rig = _Rig(version_store, indexed={_AID: _MALAWI})
+
+    with bound_catalogue(_source_as(_DAC2A, marked=False)):
+        if rendered_from == "stored_frame":
+            rig.mint()
+        minted, _ = rig.mint(options=_FRAME_FILE)
+
+    assert _recorded(rig, minted) == []
+    assert (from_frame == [_FRAME_FILE]) is (rendered_from == "stored_frame")
+    facts = _frame_file_facts(minted)
+    assert facts.periods.complete_through == facts.periods.last == "2024"
 
 
 def test_a_catalogue_that_does_not_document_the_source_records_nothing(
