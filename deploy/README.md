@@ -220,6 +220,7 @@ data-mcp before the dfo-ai release that reads `schema_version` refuses any recip
 1. Deploy the apis release whose analysis route refuses a derived root on a recipe not at version 2, then write the owner's acceptances. From the traffic move the analysis route refuses a derived root, bare or nested, whose recipe does not state version 2 and that nothing freezes with retryable `recipe_not_migrated` (503, `retry_mode` `retry_after_delay`, `Retry-After` 3600), and one whose recipe the owner accepted as never replaying with `recipe_frozen` (422, `do_not_retry`); the cards of an accepted row keep the frame they last drew. A computation that stores nothing, as `verify` and `diff-recipes` run, still reads a version 1 row, except one holding a root that states a scope, which no run reads before a sweep clears it. A row the sweep left `settleable` refuses `recipe_not_migrated` until this run marks it, so run it straight after the deploy, dry run first, with an `--accept` for each row the owner accepted. The dry run also lists the version 1 rows the release of step 1 wrote since the sweep, which take `--basis` and `--shared` as in step 3:
 
    ```sh
+   REFERENCES="gs://$WORKING_BUCKET/maintenance/frame-references-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
    gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
      --wait --args=normalise-recipes,--dry-run,--runner-since=$RUNNER_SINCE,--accept=$PAIR
    gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \

@@ -512,14 +512,21 @@ stored frame by the Datasets database's links; `recipe_missing`, a derived pair 
 `recipe_frozen`, a recipe holding a root marked `rendering_shared` true, which data-mcp's replay
 refuses; and `served`. A pair is derived when its `spec_id` starts `ops_`, the prefix of an
 op-spec hash id; any other pair is a dataset's, served with no recipe. It writes one JSON line
-per reference to stdout, or to `PATH`, with exactly the keys `kind` (`card` or `share`), `id`,
-`revision`, `slot` (shares alone), `spec_id`, `content_version` and `disposition`, then one
+per reference to stdout, to a local `PATH`, or to a new object a `gs://bucket/object` `PATH`
+names, with exactly the keys `kind` (`card` or `share`), `id`, `revision`, `slot` (shares
+alone), `spec_id`, `content_version` and `disposition`, then one
 `{"totals": {...}, "references": N}` line counting every disposition, zeros included. The lines
 are written once every reference is read. One `datasets_frame_references_listed` line goes to
 stderr with the counts. It exits 0 when every reference is `served` or takes a disposition an
 `--accept` names, 1 otherwise, and 2 when a setting is missing, a store fails or `PATH` cannot be
-written, with one `datasets_maintenance_failed` line on stderr. It reads the runtime database
-settings of both stores.
+written, with one `datasets_maintenance_failed` line on stderr. A `gs://` object is written
+with the runtime identity's credentials and only when no object holds its name, so a run never
+overwrites an earlier list; the summary line, written before it, still counts the run. On
+Cloud Run stdout reaches only the logs, so the runbook writes the list to the working bucket the
+Job names in `DATASETS_ARTIFACT_BUCKET_WORKING`, under `maintenance/`: the runtime identity may
+create objects there, the bucket's 30-day age rule removes the list, and the reconciliation
+sweep lists only `sha256:` names, so the list is never counted as an orphan. It reads the
+runtime database settings of both stores.
 
 `take-down-share SHARE_ID` runs by hand to take a share down for its owner, as for the ids the
 website's `share_cleanup` table holds. It takes the share down as the owner's delete with its
@@ -557,6 +564,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import re
 import sys
@@ -4846,35 +4854,81 @@ def _emit_to_stderr(event: str, **fields: object) -> None:
     print(json.dumps(payload, sort_keys=True, default=str), file=sys.stderr)
 
 
-def _list_frame_references(accept: Sequence[str], out: Path | None) -> int:
-    """Run `run_list_frame_references` over both runtime databases, writing to `out` or stdout.
-    Exit 2 when a setting is missing, a store fails or `out` cannot be written."""
+@dataclass(frozen=True)
+class GcsObject:
+    """A `gs://bucket/object` URI, split."""
+
+    bucket: str
+    name: str
+
+
+_GCS_SCHEME = "gs://"
+FRAME_REFERENCES_MEDIA_TYPE = "application/x-ndjson"
+
+
+def _references_out(value: str) -> Path | GcsObject:
+    """The `--out` of `list-frame-references`: a `gs://bucket/object` URI naming both parts,
+    else a local path."""
+    if not value.startswith(_GCS_SCHEME):
+        return Path(value)
+    bucket, _, name = value.removeprefix(_GCS_SCHEME).partition("/")
+    if not bucket or not name or name.endswith("/"):
+        raise argparse.ArgumentTypeError(f"{value!r} names no gs://bucket/object")
+    return GcsObject(bucket=bucket, name=name)
+
+
+def _storage_client() -> Any:
+    """The Cloud Storage client the task writes a `gs://` `--out` with, on the runtime
+    identity's default credentials."""
+    from google.cloud import storage
+
+    return storage.Client()
+
+
+def _list_frame_references(accept: Sequence[str], out: Path | GcsObject | None) -> int:
+    """Run `run_list_frame_references` over both runtime databases, then write its lines to
+    stdout, to a local `out`, or to the `gs://` object `out` names. The object is created only
+    when none exists at its name (`if_generation_match=0`). Every target is written once the
+    run has read every reference, so a failed read writes nothing. Exit 2 when a setting is
+    missing, a store fails or `out` cannot be written."""
+    from google.api_core.exceptions import GoogleAPIError
+    from google.auth.exceptions import GoogleAuthError
+
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store import PresentationStoreError
     from presentation_store import provider as presentation_provider
 
+    lines = io.StringIO()
     try:
         with ExitStack() as stack:
             datasets = LiveDatasetStore(connections=shared_pool())
             stack.callback(close_shared_pool)
             presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
             stack.callback(presentation_provider.close_shared_pool)
-            sink = (
-                stack.enter_context(out.open("w", encoding="utf-8"))
-                if out is not None
-                else sys.stdout
-            )
-            return run_list_frame_references(
+            code = run_list_frame_references(
                 datasets=datasets,
                 presentation=presentation,
                 accept=frozenset(FrameReferenceDisposition(value) for value in accept),
-                out=sink,
+                out=lines,
+            )
+        if out is None:
+            sys.stdout.write(lines.getvalue())
+            sys.stdout.flush()
+        elif isinstance(out, Path):
+            out.write_text(lines.getvalue(), encoding="utf-8")
+        else:
+            _storage_client().bucket(out.bucket).blob(out.name).upload_from_string(
+                lines.getvalue().encode("utf-8"),
+                content_type=FRAME_REFERENCES_MEDIA_TYPE,
+                if_generation_match=0,
             )
     except (
         DatasetStoreError,
         PresentationStoreError,
         DatasetsStoreUnavailable,
         pg8000.exceptions.Error,
+        GoogleAPIError,
+        GoogleAuthError,
         OSError,
     ) as exc:
         _emit_to_stderr(
@@ -4884,6 +4938,7 @@ def _list_frame_references(accept: Sequence[str], out: Path | None) -> int:
             error=str(exc),
         )
         return 2
+    return code
 
 
 def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
@@ -5105,7 +5160,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="a disposition that does not fail the run; repeat for several",
     )
     references.add_argument(
-        "--out", type=Path, default=None, help="write the lines here in place of stdout"
+        "--out",
+        type=_references_out,
+        default=None,
+        metavar="PATH_OR_GS_URI",
+        help="write the lines to this local path or new gs://bucket/object in place of stdout",
     )
     references.set_defaults(run=_list_frame_references)
     take_down = tasks.add_parser(
