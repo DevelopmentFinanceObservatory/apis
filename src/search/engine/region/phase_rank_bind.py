@@ -1141,8 +1141,9 @@ async def _house_shapes_without_election(
     (`_house_rows_without_election`). The first five-tuple whose derived shapes the measure
     and role rules admit (`judge_measure_and_roles`) gives them; a five-tuple that yields
     no rows, or none the rules admit, passes to the next. The prune then judges the shapes
-    beside the recalled ones, so "ODA to Kenya excluding the CRS" answers from DAC2a."""
-    if state.code_pinned:
+    beside the recalled ones, so "ODA to Kenya excluding the CRS" answers from DAC2a.
+    Nothing joins either on a part no binder can judge a move for (`_move_unjudged`)."""
+    if state.code_pinned or _move_unjudged(state, jev=_binds_on_jev(state)):
         return [], None
     index = get_index()
     house = frozenset(index.house_defaults().values())
@@ -6189,8 +6190,13 @@ async def _house_dataset_seat(
     (`_moved_to_seat`), a derived D taking the seat after the menu (`_seat_after_menu`).
     Each step that names D logs one ``house_dataset_seat`` line
     (`_log_house_dataset_seat`), with ``error`` set to ``policy_contract`` when the move
-    breaks the house-policy contract."""
-    if state.code_pinned or state.basis_seat is not None:
+    breaks the house-policy contract. A part no binder can judge a move for
+    (`_move_unjudged`) derives nothing and keeps the binder's answer."""
+    if (
+        state.code_pinned
+        or state.basis_seat is not None
+        or _move_unjudged(state, jev=_jev_of(state) is not None)
+    ):
         return output
     chosen = output.chosen_shape_index
     menu = state.capped_shapes
@@ -6267,7 +6273,9 @@ async def _house_dataset_seat(
         jev.name if jev is not None else state.bind_decision.binder if state.bind_decision else None
     )
     # The seat reads D's matches as the part keeps them for each menu shape
-    # (`_seat_after_menu`), so the reading is the part's before the move.
+    # (`_seat_after_menu`), so the reading is the part's during the move, and a move that
+    # breaks the contract leaves the part's reading as it was.
+    before = _written_reading(state)
     _write_menu_reading(state, reading)
     try:
         if on_menu:
@@ -6276,6 +6284,7 @@ async def _house_dataset_seat(
             moved = _moved_to_seat(state, output, request, candidate, series=series)
     except PolicyContractError:
         # A breach refuses the part (`_phase_bind`); its seat line still counts the step.
+        _restore_reading(state, before)
         record["error"] = "policy_contract"
         _log_house_dataset_seat(record)
         raise
@@ -6578,6 +6587,39 @@ def _write_menu_reading(state: ResolveState, reading: _MenuReading) -> None:
     )
 
 
+_READING_FIELDS = (
+    "variable_spans_by_vocabulary",
+    "query_qualifier_matches",
+    "query_qualifier_ties",
+    "variable_matched_qualifier_phrases",
+)
+"""The part's fields `_write_menu_reading` replaces."""
+
+
+def _written_reading(state: ResolveState) -> tuple[object, ...]:
+    """The part's values of `_READING_FIELDS`, for `_restore_reading`."""
+    return tuple(getattr(state, name) for name in _READING_FIELDS)
+
+
+def _restore_reading(state: ResolveState, values: tuple[object, ...]) -> None:
+    """Put back the values of `_READING_FIELDS` `_written_reading` took."""
+    for name, value in zip(_READING_FIELDS, values, strict=True):
+        setattr(state, name, value)
+
+
+def _move_unjudged(state: ResolveState, *, jev: bool) -> bool:
+    """Whether the house move has no judge on the part: a part Jev does not bind (`jev`
+    False) with no decision model set (`SearchSettings.move_decision_model` empty), so
+    the Gemini route takes no move to the house rule's dataset."""
+    return not jev and not settings().move_decision_model
+
+
+def _binds_on_jev(state: ResolveState) -> bool:
+    """Whether the part's binder asks Jev first, alone or with a fallback (`_jev_of`)."""
+    binder = state.binder
+    return isinstance(binder.primary if isinstance(binder, FallbackBinder) else binder, JevBinder)
+
+
 def _jev_of(state: ResolveState) -> JevBinder | None:
     """The Jev binder that answered the part's bind call, None when another binder did:
     Gemini, or Gemini as the fallback of a Jev call that failed."""
@@ -6807,8 +6849,8 @@ def _move_verdict(judged: _MoveJudgement | None) -> str:
     """The house rule's verdict on a move (`_judge_move`): ``move`` when every answer is
     under `MOVE_BELOW`, so the query neither splits nor narrows the measure by a slot the
     house rule's table lacks, and when no slot is asked about; ``refuse`` when an answer is
-    at or over `MOVE_REFUSED`; else ``keep``, as when the call answered nothing, which
-    includes a Gemini part with no decision model set. Only ``move`` moves the part."""
+    at or over `MOVE_REFUSED`; else ``keep``, as when the call answered nothing. Only
+    ``move`` moves the part."""
     if judged is None:
         return "move"
     if not judged.nouls:
@@ -6834,9 +6876,9 @@ async def _judge_move(
     house rule's table and its reading quoted in each question (`_house_move_context`,
     `jev_request.move_questions`): of Jev on a part Jev bound (`JevBinder.judge`), else of
     the decision model `SearchSettings.move_decision_model` (`gemini_decision.decide`).
-    None when no such slot exists, so nothing is asked. A call that fails, and a Gemini
-    part with no decision model set, answer nothing (`_MoveJudgement.nouls` empty), and a
-    failure logs a warning."""
+    None when no such slot exists, so nothing is asked. A call that fails answers nothing
+    (`_MoveJudgement.nouls` empty) and logs a warning. The step asks only where the part
+    has a judge (`_move_unjudged`)."""
     slots = _house_move_slots(pick, candidate.shape)
     if not slots:
         return None
@@ -6871,8 +6913,6 @@ async def _judge_move(
             )
     else:
         model = settings().move_decision_model
-        if not model:
-            return _MoveJudgement(judge="-", nouls={}, ms=0, error="no_decision_model", sent=False)
         try:
             answers = await decide(asked, questions, settings=settings())
         except (httpx.HTTPError, TimeoutError, ValueError) as exc:
@@ -6898,8 +6938,7 @@ async def _judge_move(
         failure.error,
     )
     # The part keeps S without the answers the move asked for, so no cache stores it
-    # (`note_degraded_read`). A Gemini part with no decision model set asks nothing and
-    # notes nothing.
+    # (`note_degraded_read`).
     note_degraded_read("house move questions")
     return failure
 

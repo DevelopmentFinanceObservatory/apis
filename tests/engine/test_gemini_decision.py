@@ -162,16 +162,25 @@ def test_a_call_over_its_ceiling_raises_a_timeout(
         _decide(search_settings)
 
 
-def test_a_reply_with_null_usage_bills_no_tokens(
-    monkeypatch: pytest.MonkeyPatch, search_settings
+@pytest.mark.parametrize(
+    "usage",
+    [
+        pytest.param({"usage": None}, id="null-usage"),
+        pytest.param({}, id="no-usage"),
+        pytest.param({"usage": {"total_output_tokens": 0}}, id="usage-without-input-tokens"),
+    ],
+)
+def test_a_reply_stating_no_input_tokens_counts_none(
+    monkeypatch: pytest.MonkeyPatch, search_settings, usage: dict
 ) -> None:
-    """A reply whose ``usage`` is null answers every question and bills no tokens."""
+    """A reply that states no ``total_input_tokens`` answers every question and reads its
+    tokens and cost as None, so the part counts the call under ``uncounted_calls``
+    (`phase_rank_bind._MoveJudgement.usage`)."""
     answers = {qid.replace("|", "-"): {"noul": 0.1} for qid in _QUESTIONS}
-    _install(
-        monkeypatch, lambda _request: httpx.Response(200, json={"answers": answers, "usage": None})
-    )
+    _install(monkeypatch, lambda _request: httpx.Response(200, json={"answers": answers, **usage}))
 
     result = _decide(search_settings)
 
     assert result.nouls == dict.fromkeys(_QUESTIONS, 0.1)
-    assert result.input_tokens == 0
+    assert result.input_tokens is None
+    assert result.cost_usd is None

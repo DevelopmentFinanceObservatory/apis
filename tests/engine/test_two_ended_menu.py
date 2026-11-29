@@ -43,7 +43,7 @@ from code_index.shared import get_index
 from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder, JevBinder
-from search.engine.binders.base import BindRequest, BindResult
+from search.engine.binders.base import BindRequest, BindResult, PolicyContractError
 from search.engine.binders.gemini_decision import DecisionAnswers
 from search.engine.binders.jev import JevCall, JevFailure
 from search.engine.binders.jev_menu import jev_menu
@@ -1901,13 +1901,6 @@ _MOVE_IDS = [
     ("model", "answer", "verdict", "seated"),
     [
         pytest.param(
-            "",
-            None,
-            "keep",
-            {"nouls": {}, "decision": {"judge": "-", "ms": 0, "error": "no_decision_model"}},
-            id="no-decision-model",
-        ),
-        pytest.param(
             "gemini-decision-1",
             0.2,
             "move",
@@ -1921,6 +1914,21 @@ _MOVE_IDS = [
                 },
             },
             id="an-answered-call",
+        ),
+        pytest.param(
+            "gemini-decision-1",
+            DecisionAnswers(nouls=dict.fromkeys(_MOVE_IDS, 0.2), input_tokens=None, ms=180),
+            "move",
+            {
+                "nouls": dict.fromkeys(_MOVE_IDS, 0.2),
+                "decision": {
+                    "judge": "gemini-decision-1",
+                    "ms": 180,
+                    "input_tokens": None,
+                    "usd": None,
+                },
+            },
+            id="a-call-stating-no-tokens",
         ),
         pytest.param(
             "gemini-decision-1",
@@ -1980,7 +1988,7 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     monkeypatch: pytest.MonkeyPatch,
     search_settings,
     model: str,
-    answer: float | Exception | None,
+    answer: float | Exception | DecisionAnswers,
     verdict: str,
     seated: dict[str, object],
 ) -> None:
@@ -1990,7 +1998,7 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     and reading quoted in each, and the seat line logs the answers, the call and the
     rule's verdict (`phase_rank_bind._move_verdict`). Answers all under 0.3 move the
     election; one at 0.3 or over keeps the CRS, logged as a refusal from 0.7. A failed
-    call and an unset decision model answer nothing and keep the CRS."""
+    call answers nothing and keeps the CRS."""
     search_settings(move_decision_model=model)
     asked: list[tuple[dict, dict]] = []
 
@@ -1998,9 +2006,9 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
         asked.append((dict(state), dict(questions)))
         if isinstance(answer, Exception):
             raise answer
-        return DecisionAnswers(
-            nouls=dict.fromkeys(questions, answer or 0.0), input_tokens=1200, ms=180
-        )
+        if isinstance(answer, DecisionAnswers):
+            return answer
+        return DecisionAnswers(nouls=dict.fromkeys(questions, answer), input_tokens=1200, ms=180)
 
     monkeypatch.setattr(phase_rank_bind, "decide", decide)
 
@@ -2021,12 +2029,8 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     ]
     assert line["verdict"] == verdict
     assert line["moved"] is (verdict == "move")
-    assert [sorted(questions) for _state, questions in asked] == (
-        [sorted(_MOVE_IDS)] if model else []
-    )
-    assert [sorted(state) for state, _questions in asked] == (
-        [["query", "variable_phrase"]] if model else []
-    )
+    assert [sorted(questions) for _state, questions in asked] == [sorted(_MOVE_IDS)]
+    assert [sorted(state) for state, _questions in asked] == [["query", "variable_phrase"]]
     assert all(
         "DAC2a" in question["instructions"]
         for _state, questions in asked
@@ -2038,16 +2042,122 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     # A failed call leaves the answer without the move's answers, so no cache stores it.
     assert result.degraded is isinstance(answer, Exception)
     # The question call's tokens join the part's usage under the decision model's own
-    # keys; a call that failed after sending counts as sent, one that never connected as
-    # nothing.
+    # keys; a call that failed after sending, or stated no tokens, counts as uncounted,
+    # one that never connected as nothing.
     assert result.llm_usage == (
         None
-        if not model or isinstance(answer, httpx.ConnectTimeout)
+        if isinstance(answer, httpx.ConnectTimeout)
         else {"uncounted_calls": 1}
-        if isinstance(answer, Exception)
+        if isinstance(answer, Exception | DecisionAnswers)
         else {"decision_input_tokens": 1200, "decision_output_tokens": 0}
     )
     assert {key: line[key] for key in ("nouls", "decision")} == seated
+
+
+@pytest.mark.parametrize(
+    ("binder", "query", "variable", "recalled", "derived"),
+    [
+        pytest.param(
+            "gemini", "ODA from France to Kenya", "ODA", _CRS_SV, 0, id="gemini-after-the-election"
+        ),
+        pytest.param(
+            "gemini",
+            "bilateral ODA to Kenya",
+            "bilateral ODA",
+            _DAC1_SV,
+            0,
+            id="gemini-no-election",
+        ),
+        pytest.param(
+            "jev", "bilateral ODA to Kenya", "bilateral ODA", _DAC1_SV, 1, id="jev-no-election"
+        ),
+    ],
+)
+def test_an_empty_decision_model_takes_the_gemini_route_s_house_move_away(
+    caplog: pytest.LogCaptureFixture,
+    seat: SimpleNamespace,
+    search_settings,
+    binder: str,
+    query: str,
+    variable: str,
+    recalled: str,
+    derived: int,
+) -> None:
+    """With `SEARCH_MOVE_DECISION_MODEL` empty, a Gemini part derives no shape of the house
+    rule's dataset, after its election or with none, and logs no seat line: the CRS flows
+    keep "ODA from France to Kenya", and DAC1's donor totals seat no menu for "bilateral
+    ODA to Kenya". A Jev part, which Jev judges, still derives DAC2a."""
+    search_settings(move_decision_model="")
+    entities = ["France", "Kenya"] if "France" in query else ["Kenya"]
+
+    with caplog.at_level(logging.INFO):
+        _resolve(
+            query,
+            entities,
+            variable=variable,
+            recalled=((recalled, 0.9),),
+            query_text=query,
+            binder=_JevDouble() if binder == "jev" else _PickingBinder(),
+            binds=int(recalled == _CRS_SV or bool(derived)),
+        )
+
+    assert len(seat.derived) == derived
+    seat_lines = [r for r in caplog.records if r.getMessage().startswith("house_dataset_seat ")]
+    assert len(seat_lines) == derived
+    if recalled == _CRS_SV:
+        assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
+
+
+_READING_FIELDS = (
+    "query_qualifier_matches",
+    "query_qualifier_ties",
+    "variable_spans_by_vocabulary",
+    "variable_matched_qualifier_phrases",
+)
+
+
+def test_a_move_breaking_the_policy_contract_leaves_the_part_s_reading(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The derived DAC2a shape reads the part's texts in DAC2a's vocabulary for its seat,
+    and a move that then breaks the house-policy contract refuses the part with its
+    reading as it was before the step: no map holds DAC2a's matches, ties, spans or
+    phrases."""
+    seen: list[tuple[dict[str, object], dict[str, object]]] = []
+    seat = phase_rank_bind._house_dataset_seat
+
+    async def recorded(state, *args, **kwargs):
+        before = {name: getattr(state, name) for name in _READING_FIELDS}
+        try:
+            return await seat(state, *args, **kwargs)
+        except PolicyContractError:
+            seen.append((before, {name: getattr(state, name) for name in _READING_FIELDS}))
+            raise
+
+    def breach(*_args, **_kwargs):
+        raise PolicyContractError("house policies moved the election to a shape")
+
+    monkeypatch.setattr(phase_rank_bind, "_house_dataset_seat", recorded)
+    monkeypatch.setattr(phase_rank_bind, "reelect", breach)
+
+    with caplog.at_level(logging.INFO):
+        _resolve(
+            "ODA from France to Kenya",
+            ["France", "Kenya"],
+            variable="ODA",
+            recalled=((_CRS_SV, 0.9),),
+            query_text="ODA from France to Kenya",
+            binder=_PickingBinder(_CRS_SV, others=1.0),
+        )
+
+    (line,) = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    assert line["error"] == "policy_contract"
+    ((before, after),) = seen
+    assert after == before
 
 
 def test_a_word_of_a_place_name_in_the_query_reads_no_code() -> None:

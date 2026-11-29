@@ -39,15 +39,16 @@ _CLIENTS: LoopLocal[httpx.AsyncClient] = LoopLocal()
 @dataclass(frozen=True, slots=True)
 class DecisionAnswers:
     """The decision model's yes probabilities by question id (``split|P``, ``narrow|P``),
-    the input tokens it billed, the call's wall time in milliseconds and its list cost."""
+    the input tokens it billed, the call's wall time in milliseconds and its list cost.
+    The tokens and cost are None when the reply states no ``total_input_tokens``."""
 
     nouls: dict[str, float]
-    input_tokens: int
+    input_tokens: int | None
     ms: int
 
     @property
-    def cost_usd(self) -> float:
-        return self.input_tokens * USD_PER_INPUT_TOKEN
+    def cost_usd(self) -> float | None:
+        return None if self.input_tokens is None else self.input_tokens * USD_PER_INPUT_TOKEN
 
 
 def _wire_id(qid: str) -> str:
@@ -117,11 +118,12 @@ async def decide(
     )
 
 
-def _answers(reply: object, ids: Sequence[str]) -> tuple[dict[str, float], int]:
+def _answers(reply: object, ids: Sequence[str]) -> tuple[dict[str, float], int | None]:
     """The yes probability of each question in `ids` and the billed input tokens in
     `reply`, a Decisions API reply: an object whose ``answers`` maps each wire id to an
     object holding ``noul``, a number from 0 to 1, and whose optional ``usage`` holds
-    ``total_input_tokens``, a whole number.
+    ``total_input_tokens``, a whole number. The tokens are None when the reply states
+    none, so the part counts the call under `clients.llm.UNCOUNTED_CALLS`.
 
     Raises:
         ValueError: `reply` is any other shape, or lacks an answer to one of `ids`.
@@ -135,8 +137,14 @@ def _answers(reply: object, ids: Sequence[str]) -> tuple[dict[str, float], int]:
         if isinstance(noul, bool) or not isinstance(noul, int | float) or not 0 <= noul <= 1:
             raise ValueError(f"decision reply answers {qid!r} with no probability")
         nouls[qid] = float(noul)
-    usage = reply.get("usage") or {}
-    tokens = usage.get("total_input_tokens", 0) if isinstance(usage, dict) else None
-    if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
+    usage = reply.get("usage")
+    if usage is None:
+        return nouls, None
+    if not isinstance(usage, dict):
+        raise ValueError("decision reply holds a usage that is no object")
+    tokens = usage.get("total_input_tokens")
+    if tokens is not None and (
+        isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0
+    ):
         raise ValueError("decision reply bills no whole number of input tokens")
     return nouls, tokens

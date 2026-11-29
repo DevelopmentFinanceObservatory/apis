@@ -51,7 +51,6 @@ from search.engine.binders.gemini import (
 )
 from search.engine.binders.house_policy import (
     CONVENTION_POLICIES,
-    POLICY_ORDER,
     PolicyChoice,
     PolicyName,
     PolicyPool,
@@ -652,10 +651,11 @@ def _policy_chooses(
     indices: Sequence[int],
     axis: str,
     *,
-    policies: Sequence[PolicyName] = POLICY_ORDER,
+    policies: Sequence[PolicyName] | None = None,
 ) -> bool:
     """Whether one of `policies` would choose on measure axis `axis` among the menu shapes
-    at `indices` (`BindRequest.policy_chooses_on`), False when no policy reads the menu."""
+    at `indices` (`BindRequest.policy_chooses_on`), False when no policy reads the menu.
+    None asks the policies the part's step runs."""
     chooses = menu.request.policy_chooses_on
     return chooses is not None and chooses(indices, axis, policies=policies)
 

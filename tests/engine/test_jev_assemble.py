@@ -58,6 +58,7 @@ def _shape(
     denominator: str | None = None,
     label: str | None = None,
     slots: Sequence[tuple[Axis, str, list[str]]] = (),
+    datasets: tuple[str, ...] | None = None,
 ) -> ShapeDraft:
     return ShapeDraft(
         shape_id=f"shape{index}",
@@ -71,6 +72,7 @@ def _shape(
             SlotKeyDraft(axis=axis, property_dcid=prop, label=prop) for axis, prop, _ in slots
         ),
         slot_taxonomy={f"{axis}:{prop}": values for axis, prop, values in slots},
+        datasets=datasets,
     )
 
 
@@ -652,6 +654,25 @@ def test_jev_names_real_terms_at_the_policy_bar_only_where_a_policy_chooses(
     output, _conf = _assemble(_request(shapes), answers)
 
     assert output.chosen_shape_index == elected
+
+
+@pytest.mark.parametrize("named", [0.5, 0.79])
+def test_the_dataset_policy_owns_no_measure_axis_on_the_bind(named: float):
+    """The bind runs no `default_dataset` (`BIND_POLICIES`), so a recipient's house
+    dataset, which alone tells the person shape from the place shape, does not raise the
+    bar for naming a population to `policy_value`: a population named over
+    `measure_value` keeps the shapes that hold it."""
+    house = get_index().house_defaults()
+    shapes = [
+        _shape(0, datasets=(house["recipient"],)),
+        _shape(1, population="Place", datasets=(house["sector"],)),
+    ]
+    answers = _answers({"m|0": 0.9, "m|1": 0.9, "mv|Place": named}, elect={0: 0.6, 1: 0.4})
+
+    output, conf = _assemble(_request(shapes, recipients=["Kenya"]), answers)
+
+    assert output.chosen_shape_index == 1
+    assert "named: populationType" in conf.rules
 
 
 def test_only_a_shape_measuring_the_phrase_above_ask_is_elected():

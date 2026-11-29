@@ -48,10 +48,11 @@ class ApplyPolicies(Protocol):
 class PolicyChoosesOn(Protocol):
     """Whether a house policy, run over the menu shapes at `indices` alone, would choose
     between their values on the shape-kind measure axis `axis` (`house_policy.chooses_on`).
-    `policies` limits the policies asked. It runs no policy step."""
+    `policies` limits the policies asked, and None asks the policies the step runs. It runs
+    no policy step."""
 
     def __call__(
-        self, indices: Sequence[int], axis: str, *, policies: Sequence[PolicyName] = ...
+        self, indices: Sequence[int], axis: str, *, policies: Sequence[PolicyName] | None = ...
     ) -> bool: ...
 
 
