@@ -84,14 +84,14 @@ _IMPUTED: Final[str] = "provenance/ONEImputedMultilateralSectors"
 SLICE_DECLARATIONS = dataclasses.replace(
     DECLARATIONS,
     code_systems=tuple(
-        dataclasses.replace(config, default=None)
+        dataclasses.replace(config, defaults=())
         for config in DECLARATIONS.code_systems
         if config.code_system == "crsTypeOfFlow"
     ),
     datasets=tuple(
         dataclasses.replace(dataset, stated_words=(), party_words=())
         for dataset in DECLARATIONS.datasets
-        if dataset.provenance in (_CRS, _IMPUTED)
+        if dataset.id in (_CRS, _IMPUTED)
     ),
     listed_datasets=(),
     party_kind_overrides={},

@@ -50,6 +50,7 @@ from code_index.declarations import (
     WHOLE_POPULATION_TOTALS,
     WHOLE_TOTAL_SETS,
     CodeSystemConfig,
+    DeclaredParent,
     KindOverride,
     MeasureValueText,
     TotalGroup,
@@ -84,6 +85,7 @@ from code_index.types import (
     declared_composite_tables,
     invalid_when_named_entry,
     label_for_pairs,
+    misplaced_when_open,
     party_kind,
 )
 from dfo_platform.roles import RoleAxis
@@ -135,14 +137,21 @@ class ExportRefused(Exception):
     """The graph or the declarations break a rule the code index relies on, so the export
     refuses to build it. The message names the rule and the offending rows. A refusal that
     carries them for a reader also sets `code`, the rule broken, and `rows`, the offending
-    rows as tuples. Any other refusal leaves `code` `None` and `rows` empty."""
+    rows as tuples, with `omitted` counting the offending rows `rows` leaves out. Any other
+    refusal leaves `code` `None`, `rows` empty and `omitted` zero."""
 
     def __init__(
-        self, message: str, *, code: str | None = None, rows: Sequence[tuple[str, ...]] = ()
+        self,
+        message: str,
+        *,
+        code: str | None = None,
+        rows: Sequence[tuple[str, ...]] = (),
+        omitted: int = 0,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.rows = tuple(rows)
+        self.omitted = omitted
 
 
 @dataclass(frozen=True)
@@ -425,13 +434,15 @@ def export_parties(
 
 
 _MESSAGE_ROWS = 5
-"""The rows a refusal's message lists; `ExportRefused.rows` holds them all."""
+"""The rows a refusal's message lists. `ExportRefused.rows` holds the offending rows, and
+`omitted` counts those it leaves out."""
 
 
-def _capped(rows: Sequence[tuple[str, ...]]) -> str:
-    """The first `_MESSAGE_ROWS` of `rows`, and how many more there are."""
+def _capped(rows: Sequence[tuple[str, ...]], *, omitted: int = 0) -> str:
+    """The first `_MESSAGE_ROWS` of `rows`, and how many more there are, counting `omitted`
+    rows not in `rows`."""
     shown = repr(list(rows[:_MESSAGE_ROWS]))
-    left = len(rows) - _MESSAGE_ROWS
+    left = max(len(rows) - _MESSAGE_ROWS, 0) + omitted
     return f"{shown} and {left} more" if left > 0 else shown
 
 
@@ -676,10 +687,17 @@ def _fetch_arcs_many(
 
 def _build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[str, ...]]) -> dict:
     """One code row of `config`'s system. A value of a system declaring classification codes
-    must carry one, and a value of a system declaring none must carry none
-    (`CodeSystemConfig.classification_codes`)."""
+    must carry one, except a dcid in `config.uncoded`, which must carry none, and a value of a
+    system declaring none must carry none (`CodeSystemConfig.classification_codes`)."""
     codes = arcs.get("classificationCode", ())
-    if config.classification_codes:
+    if dcid in config.uncoded:
+        if codes:
+            raise ExportRefused(
+                f"{dcid} is declared uncoded in {config.code_system} but carries "
+                f"classificationCode {codes[0]!r} -- drop it from CodeSystemConfig.uncoded"
+            )
+        code = None
+    elif config.classification_codes:
         code = _single_value(dcid, "classificationCode", codes)
     elif codes:
         raise ExportRefused(
@@ -977,14 +995,109 @@ def _stat_type_word_to_dict(declaration: StatTypeWordDeclaration) -> dict:
     return {"pattern": declaration.pattern.pattern, "stat_type": declaration.stat_type}
 
 
+DECLARED_PARENT_IN_GRAPH = "declared_parent_in_graph"
+"""`ExportRefused.code` for a parent code DFO declares (`CodeSystemConfig.declared_parents`)
+once the graph holds a node of its dcid with other children or a parent of one of its
+children."""
+
+
+def _declared_parent_row(
+    config: CodeSystemConfig, parent: DeclaredParent, rows_by_dcid: Mapping[str, dict]
+) -> dict | None:
+    """The code row of `parent`, a parent code DFO declares in `config`'s system, which sets
+    itself as the parent of each of its children in `rows_by_dcid`, the system's graph rows.
+
+    Returns `None` where the graph enumerates a node of `parent.dcid` whose children are
+    exactly the declared ones. The graph then holds the same parent, so its row is the
+    parent: the graph's name and definition replace `parent.name` and `parent.definition`,
+    and the row adds the authored synonyms and keeps the authored short name unless the
+    graph gives a `shortName` (`_build_code_row`). Raises `ExportRefused` with code
+    `DECLARED_PARENT_IN_GRAPH` where the graph enumerates a node of `parent.dcid` with other
+    children, or already gives one of the children a parent. A child the system does not
+    enumerate raises `ExportRefused`."""
+    if parent.dcid in rows_by_dcid:
+        graph_children = {
+            dcid for dcid, row in rows_by_dcid.items() if row["parent"] == parent.dcid
+        }
+        if graph_children == set(parent.children):
+            return None
+        raise ExportRefused(
+            f"{config.code_system} declares the parent {parent.dcid!r} of "
+            f"{sorted(parent.children)}, but {config.enum_dcid} enumerates it with the "
+            f"children {sorted(graph_children)} -- make the two agree",
+            code=DECLARED_PARENT_IN_GRAPH,
+            rows=[(parent.dcid,)],
+        )
+    missing = [child for child in parent.children if child not in rows_by_dcid]
+    if missing:
+        raise ExportRefused(
+            f"{config.code_system} declares the parent {parent.dcid!r} of {missing}, which "
+            f"{config.enum_dcid} does not enumerate"
+        )
+    held = [
+        (child, rows_by_dcid[child]["parent"])
+        for child in parent.children
+        if rows_by_dcid[child]["parent"] is not None
+    ]
+    if held:
+        raise ExportRefused(
+            f"{config.code_system} declares the parent {parent.dcid!r}, but the graph gives "
+            f"its children parents of their own: {_capped(held)} -- drop it from "
+            "CodeSystemConfig.declared_parents",
+            code=DECLARED_PARENT_IN_GRAPH,
+            rows=held,
+        )
+    for child in parent.children:
+        rows_by_dcid[child]["parent"] = parent.dcid
+    return {
+        "dcid": parent.dcid,
+        "code_system": config.code_system,
+        "code": None,
+        "label": strip_system_suffix(parent.name),
+        "synonyms": sorted(set(CODE_SYNONYMS.get(parent.dcid, ()))),
+        "short_name": CODE_SHORT_NAMES.get(parent.dcid),
+        "parent": None,
+        "definition": parent.definition,
+        "also_called": list(CODE_ALSO_CALLED.get(parent.dcid, ())),
+    }
+
+
+def _reject_shared_declared_children(config: CodeSystemConfig) -> None:
+    """Raise `ExportRefused` where two of `config`'s declared parents name one child. A code
+    has one parent, so the declaration contradicts itself whatever the graph holds."""
+    first: dict[str, str] = {}
+    for parent in config.declared_parents:
+        for child in parent.children:
+            first.setdefault(child, parent.dcid)
+    shared = [
+        (child, first[child], parent.dcid)
+        for parent in config.declared_parents
+        for child in parent.children
+        if first[child] != parent.dcid
+    ]
+    if shared:
+        raise ExportRefused(
+            f"{config.code_system} declares more than one parent of one child: "
+            f"{_capped(shared)} -- give each child one parent in "
+            "CodeSystemConfig.declared_parents"
+        )
+
+
 def export_code_system(
     reader: ExportReader, config: CodeSystemConfig, *, max_results: int = _DEFAULT_MAX_RESULTS
 ) -> tuple[dict, list[dict]]:
     """Return a declaration and rows for `config`'s code system.
 
-    Derive `hierarchical` from parent arcs and reject disagreement with the configured value or
-    parents outside the enumerated system.
+    Add the parent codes DFO declares (`_declared_parent_row`). Derive `hierarchical` from
+    parent arcs and reject disagreement with the configured value or parents outside the
+    enumerated system.
     """
+    if config.uncoded and not config.classification_codes:
+        raise ExportRefused(
+            f"{config.code_system} declares uncoded codes {sorted(config.uncoded)} but no "
+            "classification codes -- set classification_codes on its CodeSystemConfig or drop "
+            "uncoded"
+        )
     page = reader.node_subjects(config.enum_dcid, property="typeOf", max_results=max_results)
     if page.truncated:
         raise ExportRefused(
@@ -1004,8 +1117,14 @@ def export_code_system(
                 "holds no node for it"
             )
         rows.append(_build_code_row(config, dcid, arcs))
-    rows.sort(key=lambda row: row["dcid"])
     _reject_cross_system_parents(config, set(dcids), rows)
+    _reject_shared_declared_children(config)
+    rows_by_dcid = {row["dcid"]: row for row in rows}
+    declared = (
+        _declared_parent_row(config, parent, rows_by_dcid) for parent in config.declared_parents
+    )
+    rows.extend(row for row in declared if row is not None)
+    rows.sort(key=lambda row: row["dcid"])
 
     derived_hierarchical = any(row["parent"] is not None for row in rows)
     if derived_hierarchical != config.expected_hierarchical:
@@ -1021,17 +1140,16 @@ def export_code_system(
         "summable": config.summable,
         "absent_reading": config.absent_reading,
         "plain_name": config.plain_name,
-        "default": _declared_default_to_dict(config.default),
+        "defaults": [_declared_default_to_dict(default) for default in config.defaults],
         "enum_dcid": config.enum_dcid,
         "no_vocabulary_terms": list(config.no_vocabulary_terms),
         **({"house_case": config.house_case} if config.house_case is not None else {}),
+        **({"bound_code_names_measure": True} if config.bound_code_names_measure else {}),
     }
     return declaration, rows
 
 
-def _declared_default_to_dict(default: DeclaredDefault | None) -> dict | None:
-    if default is None:
-        return None
+def _declared_default_to_dict(default: DeclaredDefault) -> dict:
     return {
         "code": default.code,
         "when_bound_under": list(default.when_bound_under),
@@ -1048,47 +1166,59 @@ def _validate_declared_defaults(
 
     Its code must belong to its own system. `when_bound_under` codes must belong to other systems.
     `when_named` entries are non-empty lowercase strings. A default that fires on an open slot
-    (`when_open`) carries a note.
+    (`when_open`) carries a note and is its system's last (`misplaced_when_open`).
     """
     dcids_by_system = {
         system: {row["dcid"] for row in rows} for system, rows in code_rows_by_system.items()
     }
     for config in code_systems:
-        default = config.default
-        if default is None:
-            continue
-        if default.code not in dcids_by_system.get(config.code_system, set()):
+        misplaced = misplaced_when_open(config.defaults)
+        if misplaced is not None:
             raise ExportRefused(
-                f"{config.code_system}: declared default code {default.code!r} is not a row "
-                "of that code system"
+                f"{config.code_system}: declared default {config.defaults[misplaced].code!r} "
+                "fires on every open slot but is not the last default, so the defaults after "
+                "it can never fire"
             )
-        for scoping_dcid in default.when_bound_under:
-            owning_system = next(
-                (system for system, dcids in dcids_by_system.items() if scoping_dcid in dcids),
-                None,
-            )
-            if owning_system is None:
-                raise ExportRefused(
-                    f"{config.code_system}: declared default when_bound_under code "
-                    f"{scoping_dcid!r} is not a row of any exported code system"
-                )
-            if owning_system == config.code_system:
-                raise ExportRefused(
-                    f"{config.code_system}: declared default when_bound_under code "
-                    f"{scoping_dcid!r} belongs to its own code system -- a default cannot "
-                    "condition on the slot it defaults"
-                )
-        invalid = invalid_when_named_entry(default.when_named)
-        if invalid is not None:
+        for default in config.defaults:
+            _validate_declared_default(config, default, dcids_by_system)
+
+
+def _validate_declared_default(
+    config: CodeSystemConfig, default: DeclaredDefault, dcids_by_system: Mapping[str, set[str]]
+) -> None:
+    """One default of `config` checked as `_validate_declared_defaults` describes."""
+    if default.code not in dcids_by_system.get(config.code_system, set()):
+        raise ExportRefused(
+            f"{config.code_system}: declared default code {default.code!r} is not a row "
+            "of that code system"
+        )
+    for scoping_dcid in default.when_bound_under:
+        owning_system = next(
+            (system for system, dcids in dcids_by_system.items() if scoping_dcid in dcids),
+            None,
+        )
+        if owning_system is None:
             raise ExportRefused(
-                f"{config.code_system}: declared default when_named entry "
-                f"{default.when_named[invalid]!r} must be a non-empty lowercase string"
+                f"{config.code_system}: declared default when_bound_under code "
+                f"{scoping_dcid!r} is not a row of any exported code system"
             )
-        if default.when_open and not (default.note and default.note.strip()):
+        if owning_system == config.code_system:
             raise ExportRefused(
-                f"{config.code_system}: declared default {default.code!r} fires on an open "
-                "slot and carries no note"
+                f"{config.code_system}: declared default when_bound_under code "
+                f"{scoping_dcid!r} belongs to its own code system -- a default cannot "
+                "condition on the slot it defaults"
             )
+    invalid = invalid_when_named_entry(default.when_named)
+    if invalid is not None:
+        raise ExportRefused(
+            f"{config.code_system}: declared default when_named entry "
+            f"{default.when_named[invalid]!r} must be a non-empty lowercase string"
+        )
+    if default.when_open and not (default.note and default.note.strip()):
+        raise ExportRefused(
+            f"{config.code_system}: declared default {default.code!r} fires on an open "
+            "slot and carries no note"
+        )
 
 
 @dataclass(frozen=True)
@@ -1106,11 +1236,7 @@ def _complete_systems(
     dataset: DatasetDeclaration, code_systems: Sequence[CodeSystemConfig]
 ) -> list[CodeSystemConfig]:
     """Return the code systems every StatVar of `dataset` declares."""
-    return [
-        config
-        for config in code_systems
-        if dataset.provenance in config.declared_by_every_statvar_of
-    ]
+    return [config for config in code_systems if dataset.id in config.declared_by_every_statvar_of]
 
 
 def _choose_spine(
@@ -1125,7 +1251,7 @@ def _choose_spine(
     if not eligible:
         raise ExportRefused(
             f"no code system in the table is declared by every StatVar of dataset "
-            f"{dataset.provenance!r} -- cannot choose an enumeration spine"
+            f"{dataset.id!r} -- cannot choose an enumeration spine"
         )
     return max(eligible, key=lambda config: len(code_rows_by_system[config.code_system]))
 
@@ -2149,7 +2275,7 @@ def _noted_word_to_dict(noted: NotedWord) -> dict:
 
 def _dataset_to_dict(dataset: DatasetDeclaration) -> dict:
     return {
-        "provenance": dataset.provenance,
+        "id": dataset.id,
         "label": dataset.label,
         "description": dataset.description,
         "opt_in": dataset.opt_in,
@@ -2182,6 +2308,12 @@ def _dataset_to_dict(dataset: DatasetDeclaration) -> dict:
             if dataset.ratio_base_axis is not None
             else {}
         ),
+        **(
+            {"members_report_overlapping_accounts": True}
+            if dataset.members_report_overlapping_accounts
+            else {}
+        ),
+        **({"default_after_others": True} if dataset.default_after_others else {}),
     }
 
 
@@ -2195,14 +2327,28 @@ def verify_complete_systems(
         complete_in = set(config.declared_by_every_statvar_of)
         for row in statvars:
             if (
-                complete_in.intersection(row["provenances"])
+                complete_in.intersection(row["datasets"])
                 and config.code_system not in row["constraint_properties"]
             ):
                 raise ExportRefused(
-                    f"{row['dcid']} belongs to {row['provenances']!r} and does not declare "
+                    f"{row['dcid']} belongs to {row['datasets']!r} and does not declare "
                     f"{config.code_system!r}, which is configured as declared by every StatVar "
                     f"of {sorted(complete_in)!r}"
                 )
+
+
+def verify_one_overlapping_dataset(datasets: Sequence[DatasetDeclaration]) -> None:
+    """Require at most one of `datasets` to declare `members_report_overlapping_accounts`. A second
+    raises `ExportRefused` naming both, since the Analysis engine counts the reporting organisations
+    of every declaring dataset as one set (`datasets_api.analysis.overlapping_reporters`), so a
+    value adding one member of each would count two reporters where a groupby counts one."""
+    declaring = [dataset.id for dataset in datasets if dataset.members_report_overlapping_accounts]
+    if len(declaring) > 1:
+        raise ExportRefused(
+            f"datasets {declaring!r} each declare members_report_overlapping_accounts; at most "
+            "one may, since Analysis counts the reporting organisations of every declaring "
+            "dataset as one set"
+        )
 
 
 def _statvar_shape_counts(statvars: list[dict], code_systems: Sequence[str]) -> dict[str, int]:
@@ -2242,8 +2388,8 @@ def export_graph_blocks(
     values into `value_parents` (`export_value_parents`). Each of `broad_readings` is checked
     against the rows of both blocks (`_verify_broad_readings`).
 
-    StatVar rows carry no `provenances` and the result has no stamp, so it does not load as an
-    index. `export_index` completes it.
+    StatVar rows carry no `datasets`, dataset rows no `members`, and the result has no stamp,
+    so it does not load as an index. `export_index` completes it.
     """
     declarations = []
     codes = []
@@ -2287,7 +2433,7 @@ def export_graph_blocks(
     return {
         "declarations": declarations,
         "datasets": sorted(
-            (_dataset_to_dict(dataset) for dataset in datasets), key=lambda row: row["provenance"]
+            (_dataset_to_dict(dataset) for dataset in datasets), key=lambda row: row["id"]
         ),
         "codes": codes,
         "statvars": statvars,
@@ -2315,13 +2461,139 @@ def export_graph_blocks(
     }
 
 
+DATASET_MEMBER_CLAIMED_TWICE = "dataset_member_claimed_twice"
+"""`ExportRefused.code` for a provenance two declarations claim, either a declared provenance
+that is also part of a declared Dataset or a provenance part of two declared Datasets."""
+
+DATASET_WITHOUT_MEMBERS = "dataset_without_members"
+"""`ExportRefused.code` for a declared Dataset no covered provenance is part of."""
+
+DATASET_MEMBERS_SHARE_SERIES = "dataset_members_share_series"
+"""`ExportRefused.code` for a series two member provenances of one dataset both hold."""
+
+_DATASET_TYPE = "Dataset"
+_IS_PART_OF = "isPartOf"
+
+
+@dataclass(frozen=True)
+class DatasetMembers:
+    """Each declared dataset's member provenances (`members`, sorted) and the dataset each
+    covered provenance belongs to (`dataset_of`). A provenance belongs to the declared Dataset
+    it is part of, else to itself."""
+
+    members: Mapping[str, tuple[str, ...]]
+    dataset_of: Mapping[str, str]
+
+
+def resolve_dataset_members(
+    reader: ExportReader,
+    *,
+    declared: Collection[str],
+    listed: Collection[str],
+    covered: Collection[str],
+) -> DatasetMembers:
+    """The members of each of `declared`, resolved downward from the declarations.
+
+    A declared id the graph types `Dataset` owns the `covered` provenances whose `isPartOf`
+    names it. Any other declared id, each of `listed` and each covered provenance no declared
+    Dataset owns is its own sole member.
+
+    Raises `ExportRefused` with code `DATASET_MEMBER_CLAIMED_TWICE` for a covered provenance
+    two of these claim, its `rows` each the provenance followed by its claimants, sorted, and
+    with code `DATASET_WITHOUT_MEMBERS` for a declared Dataset that owns no covered provenance,
+    its `rows` each `(dataset,)`."""
+    declared_ids = sorted(set(declared))
+    typed = reader.node_arcs_many(declared_ids, properties=["typeOf"])
+    dataset_nodes = {
+        dcid
+        for dcid in declared_ids
+        if _DATASET_TYPE in ((typed.get(dcid) or {}).get("typeOf", ()))
+    }
+    provenances = sorted(set(covered))
+    parents = reader.node_arcs_many(provenances, properties=[_IS_PART_OF])
+    self_claimed = (set(declared_ids) - dataset_nodes) | set(listed)
+    claimants: dict[str, list[str]] = {}
+    for provenance in provenances:
+        owners = sorted(
+            dataset_nodes.intersection((parents.get(provenance) or {}).get(_IS_PART_OF, ()))
+        )
+        if provenance in self_claimed:
+            owners = sorted({provenance, *owners})
+        claimants[provenance] = owners
+    twice = [(provenance, *owners) for provenance, owners in claimants.items() if len(owners) > 1]
+    if twice:
+        raise ExportRefused(
+            f"provenances are claimed by more than one dataset: {_capped(twice)} (provenance, "
+            "claimants); a provenance is part of at most one declared dataset",
+            code=DATASET_MEMBER_CLAIMED_TWICE,
+            rows=twice,
+        )
+    dataset_of = {
+        provenance: owners[0] if owners else provenance for provenance, owners in claimants.items()
+    }
+    owned: dict[str, list[str]] = defaultdict(list)
+    for provenance, dataset in dataset_of.items():
+        owned[dataset].append(provenance)
+    empty = [(dataset,) for dataset in sorted(dataset_nodes) if not owned.get(dataset)]
+    if empty:
+        raise ExportRefused(
+            f"declared Datasets hold no covered provenance: {_capped(empty)}; a declared "
+            "Dataset needs a provenance with series that is part of it",
+            code=DATASET_WITHOUT_MEMBERS,
+            rows=empty,
+        )
+    members = {
+        dataset: tuple(sorted(owned[dataset])) if dataset in dataset_nodes else (dataset,)
+        for dataset in declared_ids
+    }
+    return DatasetMembers(members=members, dataset_of=dataset_of)
+
+
+def check_member_series(
+    series: Iterable[tuple[tuple[str, ...], str]],
+    dataset_of: Mapping[str, str],
+    *,
+    conflicts: int,
+) -> None:
+    """Raises `ExportRefused` with code `DATASET_MEMBERS_SHARE_SERIES` where two provenances of
+    one dataset (`dataset_of`) both hold a series. `conflicts` counts the `(dataset, series
+    key)` pairs two members hold, and `series` witnesses some of them, each a series key (its
+    variable and role entities) and a provenance holding it. Member provenances partition their
+    dataset's series, so a sum over them counts each series once and no ranking has to pick
+    one publisher's figures. The `rows` are each witnessed dataset, series key and the
+    provenances holding it, sorted, and `omitted` counts the conflicts `series` does not
+    witness."""
+    holders: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
+    for key, provenance in series:
+        holders[dataset_of.get(provenance, provenance), key].add(provenance)
+    shared = sorted(
+        (dataset, *key, *sorted(provenances))
+        for (dataset, key), provenances in holders.items()
+        if len(provenances) > 1
+    )
+    if shared or conflicts:
+        omitted = max(conflicts - len(shared), 0)
+        raise ExportRefused(
+            f"member provenances of one dataset hold the same series: "
+            f"{_capped(shared, omitted=omitted)} (dataset, series key, provenances); each "
+            "series belongs to one member",
+            code=DATASET_MEMBERS_SHARE_SERIES,
+            rows=shared,
+            omitted=omitted,
+        )
+
+
 @dataclass(frozen=True)
 class CoverageJoin:
     """What the export takes from the coverage it joins: each covered variable's sorted
-    provenances, and the donors and recipients of the declared and listed datasets."""
+    datasets (`provenances`, each provenance mapped to its dataset), the donors and recipients
+    of the declared and listed datasets, and each declared dataset's member provenances
+    (`members`, `resolve_dataset_members`). A declared dataset `members` does not name is its
+    own sole member."""
 
     provenances: Mapping[str, Sequence[str]]
     parties: Mapping[str, PartyPublication]
+    members: Mapping[str, Sequence[str]] = field(default_factory=dict)
 
 
 def export_index(
@@ -2353,7 +2625,8 @@ def export_index(
     """Build the index document: the graph blocks (`export_graph_blocks`), with the StatVars
     `coverage` assigns to `listed_datasets` as listed rows (`listed_dcids`), each row's
     provenances from `coverage`, every party of `coverage` with its kind, class, group and
-    whole markers (`export_parties`, read through `party_reader`), and the stamp.
+    whole markers (`export_parties`, read through `party_reader`), each dataset row's members
+    from `coverage`, and the stamp.
 
     The stamp holds only what the blocks determine and `graph_endpoint`: an empty
     `exported_at` and no `coverage_build`, which `graph_release.views` fills from the release
@@ -2384,8 +2657,11 @@ def export_index(
     )
     for block in ("statvars", "listed_statvars"):
         for row in blocks[block]:
-            row["provenances"] = sorted(coverage.provenances.get(row["dcid"], ()))
+            row["datasets"] = sorted(coverage.provenances.get(row["dcid"], ()))
+    for row in blocks["datasets"]:
+        row["members"] = sorted(coverage.members.get(row["id"], (row["id"],)))
     verify_complete_systems(blocks["statvars"], code_systems)
+    verify_one_overlapping_dataset(datasets)
     blocks["parties"] = export_parties(
         party_reader,
         coverage.parties,
@@ -2401,7 +2677,7 @@ def export_index(
         **stamp_counts(blocks),
         "content_hash": content_hash(blocks),
         "coverage_build": None,
-        "statvars_without_coverage": sum(not row["provenances"] for row in blocks["statvars"]),
+        "statvars_without_coverage": sum(not row["datasets"] for row in blocks["statvars"]),
     }
     return {"stamp": stamp, **blocks}
 

@@ -9,7 +9,7 @@ from code_index.shared import get_measure_index
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.bound_values import MeasurePartition, mint_sibling_identity
 from search.engine.shape import ShapeDraft, role_class
-from search.engine.spec_build import measure_axis_values
+from search.engine.spec_build import measure_axis_values, partition_bound_code_label
 from search.models import Spec, SpecAlternativeMeasure, SpecDefinition
 
 
@@ -89,7 +89,12 @@ def _fold_measure_sibling_candidates(
             folded.append(
                 SpecAlternativeMeasure(
                     definition=SpecDefinition(spec_id=sibling.spec_id, identity=sibling.identity),
-                    label=compose_measure_label(sibling.label, measure_index.values),
+                    label=compose_measure_label(
+                        partition_bound_code_label(
+                            sibling.label, other_partition, sibling.identity
+                        ),
+                        measure_index.values,
+                    ),
                     axis="what",
                     measure_axis_values=measure_axis_values(other_partition),
                 )

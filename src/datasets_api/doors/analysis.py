@@ -14,7 +14,8 @@
 - 202 `AnalysisPendingBody` with `Retry-After`, when a root's dataset is still building, or
   under `latest: "stored"` has no servable head and its rebuild is queued;
 - 500 `internal_error` when the pair the run computed already holds a different recipe or frame
-  (`analysis.AnalysisStoreDiverges`), a fault this service logs with both identities;
+  (`analysis.AnalysisStoreDiverges`), a fault this service logs with both identities, or when
+  the run's warnings break the bounds of a warning row (`recipe_store.RunWarningsRefused`);
 - a problem document otherwise. An engine refusal, `several_members`, `over_ceiling` and a root
   the runner cannot read (`snapshot_not_found`, `artifact_expired`, `recipe_not_found`,
   `rendering_not_recorded`) carry `retry_mode` and `fix` beside the code, as the engine's refusal body
@@ -128,6 +129,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from code_index.query import CodeIndex
 from dataset_store.snapshot import SharedVersionReads
 from datasets_api.admission import bound_release_served, bounded_materialise_slot
 from datasets_api.analysis import (
@@ -173,9 +175,11 @@ from datasets_api.doors.derived import DerivedManifest, derived_manifest_model
 from datasets_api.doors.mint_errors import MintBackgroundDeclined
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.headers import NO_STORE_HEADERS
+from datasets_api.manifest_models import WarningModel
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
+from datasets_api.recipe_store import RunWarningsRefused
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.timings import PhaseTimings, door_call, phase
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
@@ -299,6 +303,13 @@ class AnalysisReady(BaseModel):
         description="each root read summed over its StatVars, with how many it summed; a root "
         "that states no groupby, holds several StatVars and is read under steps that name no "
         "stat_var is summed by the service itself, keeping the summable axes the steps name",
+    )
+    warnings: list[WarningModel] = Field(
+        default_factory=list,
+        description="the Datasets warnings of the frame, whatever `include` names: "
+        "`reporters_summed` when a value of a step, or of a root version's own sum, adds the "
+        "rows of two or more reporting organisations whose accounts overlap; empty when there "
+        "are none",
     )
     resolved_roots: list[ResolvedRootBody] | None = Field(
         default=None,
@@ -581,12 +592,19 @@ def _wants_summary(body: AnalysisRequest) -> bool:
 
 
 def _ready(
-    answer: dict[str, Any], *, body: AnalysisRequest, prepared: PreparedAnalysis, current: Deps
+    answer: dict[str, Any],
+    *,
+    body: AnalysisRequest,
+    prepared: PreparedAnalysis,
+    current: Deps,
+    code_index: CodeIndex,
 ) -> dict[str, Any]:
     """The 200 of `body` from the stored or computed `answer`: `summary` only when the request
     asks for it, `resolved_roots` for a `latest: "stored"` request, composed from the heads its
     roots resolved to, and the derived manifest of the answer's pair read now when `include`
-    names it. A request naming neither member gets `answer` as stored.
+    names it, under the overlap policy of `code_index`, the code index the run's roots read, so
+    the manifest's warnings follow the answer's. A request naming neither member gets `answer`
+    as stored.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As the derived manifest route.
@@ -611,6 +629,7 @@ def _ready(
                 id=member["spec"]["spec_id"],
                 content_version=member["content_version"],
                 current=current,
+                code_index=code_index,
             )
     with phase("body"):
         return AnalysisReady.model_validate(ready).model_dump(mode="json")
@@ -667,7 +686,9 @@ def _keyed(
         prepared=prepared,
         answer=None
         if answer is None
-        else _ready(answer, body=body, prepared=prepared, current=current),
+        else _ready(
+            answer, body=body, prepared=prepared, current=current, code_index=deps.code_index
+        ),
     )
 
 
@@ -705,7 +726,7 @@ def _analysis_job(
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
             ).body()
-    return _ready(answer, body=body, prepared=prepared, current=current)
+    return _ready(answer, body=body, prepared=prepared, current=current, code_index=deps.code_index)
 
 
 def _anchor_job(
@@ -1068,6 +1089,7 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
             RootRenderingUnreadable,
             AnalysisTooLarge,
             AnalysisStoreDiverges,
+            RunWarningsRefused,
             AnalysisBackpressure,
             CallerOverShare,
             # A dataset root whose queued rebuild failed (`datasets_api.analysis_roots`).
@@ -1098,6 +1120,11 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
                 ),
                 AnalysisTooLarge(ceiling_kind="analysis_nodes", count=65, cap=64),
                 AnalysisStoreDiverges(spec_id="ops_exemplar", content_version="ocv_exemplar"),
+                RunWarningsRefused(
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    constraint="frame_run_warning_count",
+                ),
                 AnalysisBackpressure(),
                 CallerOverShare(stage="keying", share=10),
                 RefreshRebuildFailed(operation_id="op_exemplar", refusal_code="over_ceiling"),

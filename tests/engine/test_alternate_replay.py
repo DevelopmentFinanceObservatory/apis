@@ -96,15 +96,15 @@ def test_an_alternate_grounds_the_reply_as_written_on_its_own_shape(
     "resolve",
     [
         pytest.param(
-            _aid_to_kenya("aid", aid._COMMITMENTS_MEMBER, aid._IMPUTED_MEMBER),
+            _aid_to_kenya(aid._E, aid._COMMITMENTS_MEMBER, aid._IMPUTED_MEMBER),
             id="crs-commitments-beside-imputed-aid",
         ),
         pytest.param(
-            _aid_to_kenya("aid", aid._CRS_MEMBER, aid._IMPUTED_MEMBER),
+            _aid_to_kenya(aid._E, aid._CRS_MEMBER, aid._IMPUTED_MEMBER),
             id="crs-disbursements-beside-imputed-aid",
         ),
         pytest.param(
-            _aid_to_kenya("aid", aid._IMPUTED_MEMBER, aid._CRS_MEMBER),
+            _aid_to_kenya(aid._E, aid._IMPUTED_MEMBER, aid._CRS_MEMBER),
             id="imputed-aid-beside-crs-disbursements",
         ),
         pytest.param(

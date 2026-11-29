@@ -79,11 +79,16 @@ from dfo_analysis_engine.engine.compare import run_compare
 from dfo_analysis_engine.engine.filter import run_filter
 from dfo_analysis_engine.engine.growth import run_growth
 from dfo_analysis_engine.engine.join import MatchedKeys, run_join
-from dfo_analysis_engine.engine.paired import DATA_SIDE, run_paired_compare, run_paired_sum_of
+from dfo_analysis_engine.engine.paired import (
+    DATA_SIDE,
+    PairedResult,
+    run_paired_compare,
+    run_paired_sum_of,
+)
 from dfo_analysis_engine.engine.quotient_of import run_quotient_of
 from dfo_analysis_engine.engine.rank import run_rank
 from dfo_analysis_engine.engine.share_of import run_share_of
-from dfo_analysis_engine.engine.sum_of import run_sum_of
+from dfo_analysis_engine.engine.sum_of import SumOfResult, run_sum_of
 from dfo_analysis_engine.execution_identity import ExecutionIdentity, current_execution_identity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import (
@@ -515,6 +520,7 @@ class _Outcome:
     right_dropped_key_count: int = 0
     ranked_before_limit: int | None = None
     sides: Mapping[str, str] | None = None
+    reporters_summed: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -539,7 +545,11 @@ class VerbCall:
     minted over. `time`, `marker` and `components` are what a next call reads
     beside the rows (`as_input`). `summary` is described in the module docstring.
     `dropped` is every series the call dropped for a data gap, record by record, and `step`
-    the call's step record (`call_steps.call_step`), `None` when it could not be built."""
+    the call's step record (`call_steps.call_step`), `None` when it could not be built.
+    `reporters_summed` is the most of `call_verb`'s `overlapping_reporters` whose rows one
+    value of the result adds together, and 0 where no value adds two or more: a sum under
+    `aggregate` or `rank`, a `sum_of`, and either side's sums of a `share_of` or `quotient_of`
+    count, and a mean, maximum, minimum, difference or growth rate counts none."""
 
     ref: FrameRef
     frame: Frame
@@ -553,6 +563,7 @@ class VerbCall:
     summary: dict[str, Any] = field(repr=False)
     dropped: tuple[DroppedSeries, ...] = field(default=(), repr=False)
     step: Step | None = field(repr=False)
+    reporters_summed: int = 0
 
     def as_input(self) -> Input:
         """This result, admitted as the input of a next call.
@@ -575,8 +586,11 @@ def call_verb(
     *,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
+    `overlapping_reporters` names the member provenances (`reporting_organisation` cells)
+    whose accounts overlap, which `VerbCall.reporters_summed` counts.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -586,19 +600,38 @@ def call_verb(
     first = inputs["frame_ref"]
     match op_spec:
         case AggregateOpSpec():
-            outcome = _aggregate(op_spec, first, coverage_floor=coverage_floor)
+            outcome = _aggregate(
+                op_spec, first, coverage_floor=coverage_floor, overlapping=overlapping_reporters
+            )
         case GrowthOpSpec():
             outcome = _growth(op_spec, first)
         case RankOpSpec():
-            outcome = _rank(op_spec, first, coverage_floor=coverage_floor)
+            outcome = _rank(
+                op_spec, first, coverage_floor=coverage_floor, overlapping=overlapping_reporters
+            )
         case FilterOpSpec():
             outcome = _filter(op_spec, first)
         case CompareOpSpec() | SumOfOpSpec():
-            outcome = _slice_pair(op_spec, first, inputs.get("right_frame_ref", first))
+            outcome = _slice_pair(
+                op_spec,
+                first,
+                inputs.get("right_frame_ref", first),
+                overlapping=overlapping_reporters,
+            )
         case ShareOfOpSpec():
-            outcome = _share_of(op_spec, first, inputs.get("denominator_frame_ref", first))
+            outcome = _share_of(
+                op_spec,
+                first,
+                inputs.get("denominator_frame_ref", first),
+                overlapping=overlapping_reporters,
+            )
         case QuotientOfOpSpec():
-            outcome = _quotient_of(op_spec, first, inputs.get("denominator_frame_ref", first))
+            outcome = _quotient_of(
+                op_spec,
+                first,
+                inputs.get("denominator_frame_ref", first),
+                overlapping=overlapping_reporters,
+            )
         case JoinOpSpec():
             outcome = _join(op_spec, first, inputs["right_frame_ref"], max_rows=max_frame_rows)
         case _:
@@ -679,6 +712,7 @@ def _finished(
         components=components,
         summary=summary,
         dropped=_dropped(outcome.result.exclusions),
+        reporters_summed=outcome.reporters_summed,
         step=_step(
             op_spec,
             outcome,
@@ -765,7 +799,9 @@ def _facts(value: object, *, top: bool = False) -> object:
     raise TypeError(f"no JSON form for {type(value)!r}")
 
 
-def _aggregate(op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float) -> _Outcome:
+def _aggregate(
+    op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float, overlapping: frozenset[str]
+) -> _Outcome:
     group_by = canonical_columns(op_spec.group_by, description="group_by")
     result = _run(
         "aggregate",
@@ -775,6 +811,7 @@ def _aggregate(op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float)
             aggregation=op_spec.aggregation,
             pinned_unit=op_spec.unit,
             allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+            overlapping_reporters=overlapping,
         ),
         [frame],
     )
@@ -800,6 +837,7 @@ def _aggregate(op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float)
         )
         if collapses
         else None,
+        reporters_summed=result.reporters_summed,
     )
 
 
@@ -833,7 +871,9 @@ def _growth(op_spec: GrowthOpSpec, frame: Input) -> _Outcome:
     )
 
 
-def _rank(op_spec: RankOpSpec, frame: Input, *, coverage_floor: float) -> _Outcome:
+def _rank(
+    op_spec: RankOpSpec, frame: Input, *, coverage_floor: float, overlapping: frozenset[str]
+) -> _Outcome:
     rank_by = canonical_columns(op_spec.rank_by, description="rank_by")
     partition_by = canonical_columns(op_spec.partition_by, description="partition_by")
     _require_measured([("this frame_ref", frame)])
@@ -851,6 +891,7 @@ def _rank(op_spec: RankOpSpec, frame: Input, *, coverage_floor: float) -> _Outco
             limit=op_spec.limit,
             partition_by=partition_by,
             allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+            overlapping_reporters=overlapping,
         ),
         [frame],
     )
@@ -875,6 +916,7 @@ def _rank(op_spec: RankOpSpec, frame: Input, *, coverage_floor: float) -> _Outco
         if collapses
         else None,
         ranked_before_limit=len(result.entity_ranks) if result.limit is not None else None,
+        reporters_summed=result.reporters_summed,
     )
 
 
@@ -892,7 +934,13 @@ def _filter(op_spec: FilterOpSpec, frame: Input) -> _Outcome:
     )
 
 
-def _slice_pair(op_spec: CompareOpSpec | SumOfOpSpec, left: Input, right: Input) -> _Outcome:
+def _slice_pair(
+    op_spec: CompareOpSpec | SumOfOpSpec,
+    left: Input,
+    right: Input,
+    *,
+    overlapping: frozenset[str],
+) -> _Outcome:
     """`compare` or `sum_of`, one series a side or, with `on`, paired member by
     member (`engine.paired`). `data` is compare's right side and sum_of's left."""
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
@@ -905,6 +953,8 @@ def _slice_pair(op_spec: CompareOpSpec | SumOfOpSpec, left: Input, right: Input)
         "left_pinned_unit": op_spec.left_unit,
         "right_pinned_unit": op_spec.right_unit,
     }
+    if not compare:
+        arguments["overlapping_reporters"] = overlapping
     if op_spec.on:
         paired = run_paired_compare if compare else run_paired_sum_of
         result = _run(
@@ -928,10 +978,15 @@ def _slice_pair(op_spec: CompareOpSpec | SumOfOpSpec, left: Input, right: Input)
         dropped_key_count=dropped[0],
         right_dropped_key_count=dropped[1],
         sides={"data": data, "other": "left" if data == "right" else "right"},
+        reporters_summed=result.reporters_summed
+        if isinstance(result, SumOfResult | PairedResult)
+        else 0,
     )
 
 
-def _share_of(op_spec: ShareOfOpSpec, numerator: Input, denominator: Input) -> _Outcome:
+def _share_of(
+    op_spec: ShareOfOpSpec, numerator: Input, denominator: Input, *, overlapping: frozenset[str]
+) -> _Outcome:
     _require_measured(
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
     )
@@ -949,6 +1004,7 @@ def _share_of(op_spec: ShareOfOpSpec, numerator: Input, denominator: Input) -> _
             denominator_by=_binding(op_spec.denominator_by),
             numerator_pinned_unit=op_spec.numerator_unit,
             denominator_pinned_unit=op_spec.denominator_unit,
+            overlapping_reporters=overlapping,
         ),
         [numerator, denominator],
     )
@@ -959,10 +1015,13 @@ def _share_of(op_spec: ShareOfOpSpec, numerator: Input, denominator: Input) -> _
         ),
         marker=_merged_marker([numerator.marker, denominator.marker], dimensionless=True),
         dropped_key_count=result.dropped_key_count,
+        reporters_summed=result.reporters_summed,
     )
 
 
-def _quotient_of(op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input) -> _Outcome:
+def _quotient_of(
+    op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input, *, overlapping: frozenset[str]
+) -> _Outcome:
     for side, frame in (("numerator", numerator), ("denominator", denominator)):
         _require_measured([(f"the {side} frame_ref", frame)])
         if frame.marker is not None and frame.marker.dimensionless:
@@ -983,6 +1042,7 @@ def _quotient_of(op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input
             denominator_by=_binding(op_spec.denominator_by),
             numerator_pinned_unit=op_spec.numerator_unit,
             denominator_pinned_unit=op_spec.denominator_unit,
+            overlapping_reporters=overlapping,
         ),
         [numerator, denominator],
     )
@@ -1006,6 +1066,7 @@ def _quotient_of(op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input
         ),
         marker=_merged_marker([numerator.marker, denominator.marker]),
         dropped_key_count=result.dropped_key_count,
+        reporters_summed=result.reporters_summed,
     )
 
 

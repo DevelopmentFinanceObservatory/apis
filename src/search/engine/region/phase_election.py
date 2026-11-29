@@ -1485,9 +1485,13 @@ def query_rule_bindings(
     before the measure vote, so a default code published at one basis elects that basis. A
     value above the default that no code the question names (`QueryRuleFacts.named_codes`)
     reads gives way to the default where it fires ("total aid" read as official and private
-    flows binds total ODA). A bound value the code index reads more broadly unless the query
-    names a value on another slot binds the broader value (`apply_broad_readings`):
-    "publicly guaranteed" reads public and publicly guaranteed debt. A slot an invariant of
+    flows binds total ODA). Where a `when_named` word fires it on a system whose bound code
+    names the measure, an unnamed reply value beside the default gives way too ("IATI
+    disbursements" read as expenditure binds type 3), and a default word a union connective
+    joins to a code the query names adds its code. A bound value the code index reads more
+    broadly unless the query names a value on another slot binds the broader value
+    (`apply_broad_readings`): "publicly guaranteed" reads public and publicly guaranteed
+    debt. A slot an invariant of
     the dataset `shape` names fixes (`shape_invariants`) takes its value in canonical form,
     so neither an exclusion nor a default binds it."""
     index = get_index()
@@ -1673,9 +1677,10 @@ def _default_disclosures(
 
     A default on a slot the query names by its plain name ("top 5 aid flows") warns, and
     answers each dropped phrase that asked for no more than that slot. A default that
-    replaced the reply's broader value names that value, and any other default that
-    declares a note states it, whenever it fires. Each default's statements are kept under
-    its property, so unbinding it takes them back (`ResolveState.forget_bound`)."""
+    replaced a reply's value above or beside it names that value, and any other default
+    that declares a note states it, whenever it fires. A default a `when_named` word fired
+    says so (`SlotDefaultDisclosure.fired_on_word`). Each default's statements are kept
+    under its property, so unbinding it takes them back (`ResolveState.forget_bound`)."""
     texts = [
         text
         for text in (
@@ -1717,9 +1722,11 @@ def _default_disclosures(
         *(w for found in named_warnings.values() for w in found),
         *(w for found in note_warnings.values() for w in found),
     )
+    triggers = {prop: fired.trigger for prop, fired in defaulted}
     disclosures = {
         prop: SlotDefaultDisclosure(
             warnings=named_warnings[prop] + note_warnings[prop],
+            fired_on_word=triggers[prop] == "when_named",
             phrases=frozenset(
                 _normalize(phrase)
                 for phrase in state.dropped_qualifier_phrases

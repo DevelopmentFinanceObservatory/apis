@@ -32,6 +32,7 @@ from code_index.declarations import (
     WHOLE_POPULATION_TOTALS,
     WHOLE_TOTAL_SETS,
     CodeSystemConfig,
+    DeclaredParent,
     KindOverride,
     MeasureValueText,
     TotalGroup,
@@ -39,6 +40,7 @@ from code_index.declarations import (
     WholeWindow,
 )
 from code_index.export import (
+    DECLARED_PARENT_IN_GRAPH,
     PARTY_KIND_UNRESOLVED,
     WHOLE_MARKER_IN_COMPOSITE,
     CoverageJoin,
@@ -183,7 +185,7 @@ class _FakeGraph:
 _TEST_PROVENANCE = "provenance/TestDataset"
 _TEST_DATASETS = (
     DatasetDeclaration(
-        provenance=_TEST_PROVENANCE,
+        id=_TEST_PROVENANCE,
         label="Test dataset",
         description="A test table.",
         opt_in=False,
@@ -373,16 +375,23 @@ def test_hierarchical_code_row_carries_stripped_label_and_synonyms():
 
 
 @pytest.mark.parametrize(
-    ("classification_codes", "codes", "expected"),
+    ("classification_codes", "uncoded", "codes", "expected"),
     [
-        (True, ("10",), "10"),
-        (True, (), ExportRefused),
-        (False, (), None),
-        (False, ("10",), ExportRefused),
+        (True, frozenset(), ("10",), "10"),
+        (True, frozenset(), (), ExportRefused),
+        (False, frozenset(), (), None),
+        (False, frozenset(), ("10",), ExportRefused),
+        (True, frozenset({"SysFlatA"}), (), None),
+        (True, frozenset({"SysFlatB"}), (), ExportRefused),
+        (True, frozenset({"SysFlatA"}), ("10",), ExportRefused),
+        (False, frozenset({"SysFlatA"}), (), ExportRefused),
     ],
 )
 def test_a_code_row_carries_a_classification_code_exactly_when_its_system_declares_them(
-    classification_codes: bool, codes: tuple[str, ...], expected: str | type | None
+    classification_codes: bool,
+    uncoded: frozenset[str],
+    codes: tuple[str, ...],
+    expected: str | type | None,
 ):
     graph = _FakeGraph(
         forward_arcs={
@@ -393,9 +402,9 @@ def test_a_code_row_carries_a_classification_code_exactly_when_its_system_declar
             },
         }
     )
-    config = dataclasses.replace(_FLAT, classification_codes=classification_codes)
+    config = dataclasses.replace(_FLAT, classification_codes=classification_codes, uncoded=uncoded)
     if expected is ExportRefused:
-        with pytest.raises(ExportRefused, match="SysFlatA"):
+        with pytest.raises(ExportRefused, match="SysFlat"):
             export_code_system(graph, config)
     else:
         _, rows = export_code_system(graph, config)
@@ -452,7 +461,7 @@ def test_a_system_without_codes_round_trips_beside_coded_systems_on_one_five_tup
         coverage=CoverageJoin(provenances=provenances, parties={}),
         datasets=(
             *_TEST_DATASETS,
-            dataclasses.replace(_TEST_DATASETS[0], provenance=_OBJECTIVE_PROVENANCE, rank=1),
+            dataclasses.replace(_TEST_DATASETS[0], id=_OBJECTIVE_PROVENANCE, rank=1),
         ),
         partly_stated_values=(),
         graph_endpoint="https://fake.example",
@@ -473,7 +482,7 @@ def test_a_system_without_codes_round_trips_beside_coded_systems_on_one_five_tup
     ]
     assert [row.dcid for row in index.children("ObjectiveTotal")] == ["ObjectiveA", "ObjectiveB"]
     assert index.expansion("ObjectiveTotal") == ("ObjectiveTotal",)
-    assert {row.dcid for row in index.statvars if _OBJECTIVE_PROVENANCE in row.provenances} == {
+    assert {row.dcid for row in index.statvars if _OBJECTIVE_PROVENANCE in row.datasets} == {
         "SV_Objective_ObjectiveTotal",
         "SV_Objective_ObjectiveA",
         "SV_Objective_ObjectiveB",
@@ -507,6 +516,169 @@ def test_hierarchical_declared_disagreement_raises_naming_both_values():
     )
     with pytest.raises(ExportRefused, match=r"derived hierarchical=False.*expected value True"):
         export_code_system(graph, wrong)
+
+
+# --- A parent DFO declares where the graph holds none ---
+
+_FLAT_WITH_PARENT = dataclasses.replace(
+    _FLAT,
+    expected_hierarchical=True,
+    declared_parents=(
+        DeclaredParent(
+            dcid="SysFlatBoth",
+            name="both flats (CRS Flat)",
+            children=("SysFlatA", "SysFlatB"),
+            definition="Alpha and beta together.",
+        ),
+    ),
+    # A declared parent has no publisher code, so a graph node of it carries none.
+    uncoded=frozenset({"SysFlatBoth"}),
+)
+
+
+def test_a_declared_parent_exports_uncoded_and_its_children_read_under_it():
+    """The parent exports as a code row with no code, its children name it as their parent
+    as a graph `specializationOf` arc would, and the system derives hierarchical, so a
+    binding of the parent reads both children."""
+    graph = _two_system_graph()
+
+    declaration, rows = export_code_system(graph, _FLAT_WITH_PARENT)
+
+    by_dcid = {row["dcid"]: row for row in rows}
+    assert declaration["hierarchical"] is True
+    assert by_dcid["SysFlatBoth"] | {"synonyms": None} == {
+        "dcid": "SysFlatBoth",
+        "code_system": "sysFlat",
+        "code": None,
+        "label": "both flats",
+        "synonyms": None,
+        "short_name": None,
+        "parent": None,
+        "definition": "Alpha and beta together.",
+        "also_called": [],
+    }
+    assert {dcid: row["parent"] for dcid, row in by_dcid.items()} == {
+        "SysFlatA": "SysFlatBoth",
+        "SysFlatB": "SysFlatBoth",
+        "SysFlatBoth": None,
+    }
+    document = export_index(
+        graph,
+        party_reader=graph,
+        coverage=_covered(graph),
+        datasets=_TEST_DATASETS,
+        partly_stated_values=(),
+        graph_endpoint="https://fake.example",
+        code_systems=(_HIERARCHICAL, _FLAT_WITH_PARENT),
+        measure_axes=(),
+        total_groups={},
+        whole_totals={},
+        whole_total_sets=(),
+        party_kind_overrides={},
+    )
+    index = parse_index(document)
+    assert index.expansion("SysFlatBoth") == ("SysFlatBoth", "SysFlatA", "SysFlatB")
+
+
+@pytest.mark.parametrize(
+    ("node", "arcs", "rows"),
+    [
+        pytest.param(
+            "SysFlatRoot",
+            {"typeOf": ("SysFlatEnum",), "classificationCode": ("1",), "name": ("flat root",)},
+            (("SysFlatA", "SysFlatRoot"),),
+            id="graph-parent-of-a-child",
+        ),
+        pytest.param(
+            "SysFlatBoth",
+            {"typeOf": ("SysFlatEnum",), "name": ("both flats",)},
+            (("SysFlatBoth",),),
+            id="graph-node-of-the-parent",
+        ),
+    ],
+)
+def test_the_export_refuses_a_declared_parent_once_the_graph_holds_one(node, arcs, rows):
+    """A parent the graph holds replaces DFO's, so the declaration cannot outlive it."""
+    graph = _two_system_graph()
+    graph.forward_arcs[node] = arcs
+    if node == "SysFlatRoot":
+        graph.forward_arcs["SysFlatA"]["specializationOf"] = ("SysFlatRoot",)
+
+    with pytest.raises(ExportRefused) as refused:
+        export_code_system(graph, _FLAT_WITH_PARENT)
+
+    assert (refused.value.code, refused.value.rows) == (DECLARED_PARENT_IN_GRAPH, rows)
+
+
+def _graph_holding_declared_parent(*children: str) -> _FakeGraph:
+    """The two-system graph with a `SysFlatBoth` node, the declared parent's dcid, that the
+    named `children` specialise."""
+    graph = _two_system_graph()
+    graph.forward_arcs["SysFlatBoth"] = {"typeOf": ("SysFlatEnum",), "name": ("both flats",)}
+    for child in children:
+        graph.forward_arcs[child]["specializationOf"] = ("SysFlatBoth",)
+    return graph
+
+
+def test_the_export_takes_a_graph_parent_with_the_declared_id_and_children():
+    """Once the graph holds the declared parent with the declared children, its node is the
+    parent: the export lists it once and the declaration stays valid beside it."""
+    graph = _graph_holding_declared_parent("SysFlatA", "SysFlatB")
+
+    _, rows = export_code_system(graph, _FLAT_WITH_PARENT)
+
+    assert [row["dcid"] for row in rows].count("SysFlatBoth") == 1
+    assert {row["dcid"]: row["parent"] for row in rows} == {
+        "SysFlatA": "SysFlatBoth",
+        "SysFlatB": "SysFlatBoth",
+        "SysFlatBoth": None,
+    }
+
+
+def test_the_export_refuses_a_graph_parent_with_the_declared_id_and_other_children():
+    """A graph node of the declared dcid that covers only one of the declared children
+    contradicts the declaration, so the export refuses."""
+    graph = _graph_holding_declared_parent("SysFlatA")
+
+    with pytest.raises(ExportRefused) as refused:
+        export_code_system(graph, _FLAT_WITH_PARENT)
+
+    assert (refused.value.code, refused.value.rows) == (
+        DECLARED_PARENT_IN_GRAPH,
+        (("SysFlatBoth",),),
+    )
+
+
+def test_the_export_refuses_two_declared_parents_of_one_child_as_a_declaration_error():
+    """Two declared parents naming one child contradict each other, which the graph cannot
+    settle, so the refusal names the declaration and no graph parent."""
+    graph = _two_system_graph()
+    second = DeclaredParent(
+        dcid="SysFlatAlpha", name="alpha (CRS Flat)", children=("SysFlatA",), definition="A."
+    )
+    config = dataclasses.replace(
+        _FLAT_WITH_PARENT, declared_parents=(*_FLAT_WITH_PARENT.declared_parents, second)
+    )
+
+    with pytest.raises(ExportRefused, match="more than one parent of one child") as refused:
+        export_code_system(graph, config)
+
+    assert refused.value.code is None
+
+
+def test_the_export_refuses_an_open_slot_default_listed_before_a_named_one():
+    """Defaults are tried in order, so one firing on every open slot comes last."""
+    named = DeclaredDefault(code="SysHierChild", when_bound_under=(), when_named=("aid",))
+    opened = DeclaredDefault(code="SysHierRoot", when_bound_under=(), when_open=True, note="n")
+    code_rows_by_system = {"sysHier": [{"dcid": "SysHierRoot"}, {"dcid": "SysHierChild"}]}
+
+    _validate_declared_defaults(
+        (dataclasses.replace(_HIERARCHICAL, defaults=(named, opened)),), code_rows_by_system
+    )
+    with pytest.raises(ExportRefused, match="'SysHierRoot' fires on every open slot"):
+        _validate_declared_defaults(
+            (dataclasses.replace(_HIERARCHICAL, defaults=(opened, named)),), code_rows_by_system
+        )
 
 
 # --- A parent outside the exported code system ---
@@ -2191,7 +2363,7 @@ def test_export_index_stamps_plain_name_and_enum_dcid_from_the_code_system_table
     } == {"sysHier": "SysHierEnum", "sysFlat": "SysFlatEnum"}
 
 
-# --- CodeSystemDeclaration.default (issue #968) ---
+# --- CodeSystemDeclaration.defaults ---
 
 _HIERARCHICAL_WITH_DEFAULT = CodeSystemConfig(
     code_system="sysHier",
@@ -2202,7 +2374,7 @@ _HIERARCHICAL_WITH_DEFAULT = CodeSystemConfig(
     absent_reading="not_declared",
     declared_by_every_statvar_of=(_TEST_PROVENANCE,),
     plain_name="hier",
-    default=DeclaredDefault(code="SysHierChild", when_bound_under=("SysFlatA",)),
+    defaults=(DeclaredDefault(code="SysHierChild", when_bound_under=("SysFlatA",)),),
 )
 
 
@@ -2223,25 +2395,26 @@ def test_export_index_stamps_a_declared_default_and_it_round_trips(tmp_path: Pat
         party_kind_overrides={},
     )
     by_system = {row["code_system"]: row for row in document["declarations"]}
-    assert by_system["sysHier"]["default"] == {
-        "code": "SysHierChild",
-        "when_bound_under": ["SysFlatA"],
-        "when_named": [],
-        "when_open": False,
-        "note": None,
-    }
-    # A system with no configured default stamps None, not a missing key.
-    assert by_system["sysFlat"]["default"] is None
+    assert by_system["sysHier"]["defaults"] == [
+        {
+            "code": "SysHierChild",
+            "when_bound_under": ["SysFlatA"],
+            "when_named": [],
+            "when_open": False,
+            "note": None,
+        }
+    ]
+    # A system with no configured default stamps an empty list, not a missing key.
+    assert by_system["sysFlat"]["defaults"] == []
 
     out = tmp_path / "with_default.json"
     out.write_text(json.dumps(document))
     index = load_index(out)
-    default = index.declarations["sysHier"].default
-    assert default is not None
+    (default,) = index.declarations["sysHier"].defaults
     assert default.code == "SysHierChild"
     assert default.when_bound_under == ("SysFlatA",)
     assert default.when_named == ()
-    assert index.declarations["sysFlat"].default is None
+    assert index.declarations["sysFlat"].defaults == ()
 
 
 _HIERARCHICAL_WITH_NAMED_DEFAULT = CodeSystemConfig(
@@ -2253,8 +2426,8 @@ _HIERARCHICAL_WITH_NAMED_DEFAULT = CodeSystemConfig(
     absent_reading="not_declared",
     declared_by_every_statvar_of=(_TEST_PROVENANCE,),
     plain_name="hier",
-    default=DeclaredDefault(
-        code="SysHierChild", when_bound_under=("SysFlatA",), when_named=("aid",)
+    defaults=(
+        DeclaredDefault(code="SysHierChild", when_bound_under=("SysFlatA",), when_named=("aid",)),
     ),
 )
 
@@ -2276,12 +2449,12 @@ def test_export_index_stamps_when_named_and_it_round_trips(tmp_path: Path):
         party_kind_overrides={},
     )
     by_system = {row["code_system"]: row for row in document["declarations"]}
-    assert by_system["sysHier"]["default"]["when_named"] == ["aid"]
+    assert by_system["sysHier"]["defaults"][0]["when_named"] == ["aid"]
 
     out = tmp_path / "with_named_default.json"
     out.write_text(json.dumps(document))
     index = load_index(out)
-    assert index.declarations["sysHier"].default.when_named == ("aid",)
+    assert index.declarations["sysHier"].defaults[0].when_named == ("aid",)
 
 
 def test_export_index_refuses_a_declared_default_when_named_entry_that_is_not_lowercase():
@@ -2295,8 +2468,10 @@ def test_export_index_refuses_a_declared_default_when_named_entry_that_is_not_lo
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_TEST_PROVENANCE,),
         plain_name="hier",
-        default=DeclaredDefault(
-            code="SysHierChild", when_bound_under=("SysFlatA",), when_named=("Aid",)
+        defaults=(
+            DeclaredDefault(
+                code="SysHierChild", when_bound_under=("SysFlatA",), when_named=("Aid",)
+            ),
         ),
     )
 
@@ -2328,8 +2503,8 @@ def test_export_index_refuses_a_declared_default_when_named_entry_that_is_empty(
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_TEST_PROVENANCE,),
         plain_name="hier",
-        default=DeclaredDefault(
-            code="SysHierChild", when_bound_under=("SysFlatA",), when_named=("",)
+        defaults=(
+            DeclaredDefault(code="SysHierChild", when_bound_under=("SysFlatA",), when_named=("",)),
         ),
     )
 
@@ -2362,10 +2537,12 @@ def test_export_index_refuses_a_declared_default_when_named_entry_that_is_null()
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_TEST_PROVENANCE,),
         plain_name="hier",
-        default=DeclaredDefault(
-            code="SysHierChild",
-            when_bound_under=("SysFlatA",),
-            when_named=(None,),  # type: ignore[arg-type]
+        defaults=(
+            DeclaredDefault(
+                code="SysHierChild",
+                when_bound_under=("SysFlatA",),
+                when_named=(None,),  # type: ignore[arg-type]
+            ),
         ),
     )
 
@@ -2398,7 +2575,7 @@ def test_export_index_refuses_a_declared_default_code_outside_its_own_system():
         declared_by_every_statvar_of=(_TEST_PROVENANCE,),
         plain_name="hier",
         # `SysFlatA` belongs to `sysFlat`.
-        default=DeclaredDefault(code="SysFlatA", when_bound_under=("SysFlatA",)),
+        defaults=(DeclaredDefault(code="SysFlatA", when_bound_under=("SysFlatA",)),),
     )
 
     with pytest.raises(ExportRefused, match="declared default code 'SysFlatA' is not a row"):
@@ -2429,7 +2606,7 @@ def test_export_index_refuses_a_declared_default_scoped_under_an_unknown_dcid():
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_TEST_PROVENANCE,),
         plain_name="hier",
-        default=DeclaredDefault(code="SysHierChild", when_bound_under=("NotARealDcid",)),
+        defaults=(DeclaredDefault(code="SysHierChild", when_bound_under=("NotARealDcid",)),),
     )
 
     with pytest.raises(ExportRefused, match=r"NotARealDcid.*not a row of any exported code system"):
@@ -2461,7 +2638,7 @@ def test_export_index_refuses_a_declared_default_scoped_under_its_own_code_syste
         declared_by_every_statvar_of=(_TEST_PROVENANCE,),
         plain_name="hier",
         # `SysHierRoot` belongs to the default's own system.
-        default=DeclaredDefault(code="SysHierChild", when_bound_under=("SysHierRoot",)),
+        defaults=(DeclaredDefault(code="SysHierChild", when_bound_under=("SysHierRoot",)),),
     )
 
     with pytest.raises(ExportRefused, match="belongs to its own code system"):
@@ -2490,7 +2667,7 @@ def test_validate_declared_defaults_accepts_no_defaults_configured():
 
 _OPT_IN_PROVENANCE = "provenance/OptInDataset"
 _OPT_IN = DatasetDeclaration(
-    provenance=_OPT_IN_PROVENANCE,
+    id=_OPT_IN_PROVENANCE,
     label="Opt-in dataset",
     description="A test table.",
     opt_in=True,
@@ -2532,7 +2709,7 @@ def test_export_index_joins_each_rows_sorted_provenances_and_stamps_no_build():
 
     document = _export_two_system_graph(coverage)
 
-    provenances = {row["dcid"]: row["provenances"] for row in document["statvars"]}
+    provenances = {row["dcid"]: row["datasets"] for row in document["statvars"]}
     assert provenances == {
         "SV_Disbursement_Gross": [_TEST_PROVENANCE],
         "SV_Disbursement_NoNetting": [_TEST_PROVENANCE],
@@ -2545,13 +2722,17 @@ def test_export_index_joins_each_rows_sorted_provenances_and_stamps_no_build():
 
 
 @pytest.mark.parametrize(
-    ("ratio_base_axis", "written"),
-    [(None, {}), ("destination", {"ratio_base_axis": "destination"})],
+    "written",
+    [
+        {},
+        {"ratio_base_axis": "destination"},
+        {"members_report_overlapping_accounts": True},
+    ],
 )
 def test_export_index_writes_dataset_declarations_and_they_round_trip(
-    tmp_path: Path, ratio_base_axis: RoleAxis | None, written: dict
+    tmp_path: Path, written: dict
 ):
-    declared = dataclasses.replace(_OPT_IN, ratio_base_axis=ratio_base_axis)
+    declared = dataclasses.replace(_OPT_IN, **written)
     graph = _two_system_graph()
     document = export_index(
         graph,
@@ -2575,7 +2756,7 @@ def test_export_index_writes_dataset_declarations_and_they_round_trip(
 
     assert document["datasets"] == [
         {
-            "provenance": _OPT_IN_PROVENANCE,
+            "id": _OPT_IN_PROVENANCE,
             "label": "Opt-in dataset",
             "description": "A test table.",
             "opt_in": True,
@@ -2584,13 +2765,46 @@ def test_export_index_writes_dataset_declarations_and_they_round_trip(
             "rank": 10,
             "invariants": {},
             **written,
+            "members": [_OPT_IN_PROVENANCE],
         }
     ]
     out = tmp_path / "with_datasets.json"
     out.write_text(json.dumps(document))
     index = load_index(out)
     assert index.datasets[_OPT_IN_PROVENANCE] == declared
-    assert {row.provenances for row in index.statvars} == {(_OPT_IN_PROVENANCE,)}
+    assert {row.datasets for row in index.statvars} == {(_OPT_IN_PROVENANCE,)}
+
+
+@pytest.mark.parametrize(
+    ("overlapping", "refused"),
+    [
+        pytest.param((_OPT_IN_PROVENANCE,), False, id="one-declaring-dataset"),
+        pytest.param((_OPT_IN_PROVENANCE, _TEST_PROVENANCE), True, id="two-declaring-datasets"),
+    ],
+)
+def test_an_export_holds_at_most_one_dataset_whose_members_report_overlapping_accounts(
+    overlapping: tuple[str, ...], refused: bool
+):
+    datasets = tuple(
+        dataclasses.replace(dataset, members_report_overlapping_accounts=dataset.id in overlapping)
+        for dataset in (*_TEST_DATASETS, _OPT_IN)
+    )
+    coverage = _covered(_two_system_graph())
+    code_systems = (
+        _HIERARCHICAL,
+        dataclasses.replace(_FLAT, declared_by_every_statvar_of=(_OPT_IN_PROVENANCE,)),
+    )
+
+    if refused:
+        with pytest.raises(ExportRefused, match=r"TestDataset.*OptInDataset"):
+            _export_two_system_graph(coverage, datasets=datasets, code_systems=code_systems)
+    else:
+        document = _export_two_system_graph(coverage, datasets=datasets, code_systems=code_systems)
+        assert {
+            row["id"]
+            for row in document["datasets"]
+            if row.get("members_report_overlapping_accounts")
+        } == set(overlapping)
 
 
 def test_export_index_writes_the_declared_slot_defaults_and_broad_readings_and_they_round_trip():
@@ -2645,9 +2859,9 @@ def test_a_broad_reading_is_refused_where_a_row_of_its_value_lacks_the_value_it_
 
 def test_the_aid_tables_declare_whose_base_a_ratio_divides_by():
     """DAC1 states ODA as a share of the donor's GNI and DAC2a as a share of the recipient's."""
-    crs, imputed, dac1, dac2a, dac2b, *climate = (dataset.provenance for dataset in DATASETS)
+    crs, imputed, dac1, dac2a, dac2b, *climate = (dataset.id for dataset in DATASETS)
 
-    assert {dataset.provenance: dataset.ratio_base_axis for dataset in DATASETS} == {
+    assert {dataset.id: dataset.ratio_base_axis for dataset in DATASETS} == {
         crs: None,
         imputed: None,
         dac1: "origin",
@@ -2686,7 +2900,7 @@ def test_content_hash_moves_with_a_dataset_declaration_and_with_a_rows_provenanc
     assert uncovered_row["stamp"]["content_hash"] != base["stamp"]["content_hash"]
 
 
-def test_export_graph_blocks_holds_the_documents_blocks_without_provenances_parties_or_stamp():
+def test_export_graph_blocks_holds_the_documents_blocks_without_datasets_members_parties_or_stamp():
     graph = _two_system_graph()
     blocks = export_graph_blocks(
         graph,
@@ -2699,13 +2913,18 @@ def test_export_graph_blocks_holds_the_documents_blocks_without_provenances_part
     document = _export_two_system_graph(_covered(graph))
 
     assert set(blocks) == set(document) - {"stamp", "parties"}
-    assert all("provenances" not in row for row in blocks["statvars"])
+    assert all("datasets" not in row for row in blocks["statvars"])
+    assert all("members" not in row for row in blocks["datasets"])
     for block, rows in blocks.items():
-        if block != "statvars":
+        if block not in {"statvars", "datasets"}:
             assert rows == document[block], block
     assert blocks["statvars"] == [
-        {key: value for key, value in row.items() if key != "provenances"}
+        {key: value for key, value in row.items() if key != "datasets"}
         for row in document["statvars"]
+    ]
+    assert blocks["datasets"] == [
+        {key: value for key, value in row.items() if key != "members"}
+        for row in document["datasets"]
     ]
     with pytest.raises(IndexFormatError):
         parse_index({"stamp": document["stamp"], **blocks})
@@ -2851,7 +3070,7 @@ def test_export_index_lists_the_statvars_of_a_dataset_no_code_system_enumerates(
 
     index = parse_index(document)
     assert [row.dcid for row in index.listed_statvars] == ["SV_Listed_Disbursement"]
-    assert index.listed_statvars[0].provenances == (_LISTED_PROVENANCE,)
+    assert index.listed_statvars[0].datasets == (_LISTED_PROVENANCE,)
     assert index.listed_statvars[0].constraint_properties == {"financialFlowType": "Disbursement"}
     assert "SV_Listed_Disbursement" not in {row.dcid for row in index.statvars}
 
@@ -3058,8 +3277,8 @@ def test_a_dataset_no_code_system_lists_refuses_enumeration():
 
 
 def test_the_fixture_configuration_lists_each_system_under_the_datasets_that_always_declare_it():
-    crs, imputed, dac1, dac2a, dac2b, one_climate, crdf, btr = (
-        dataset.provenance for dataset in DATASETS
+    crs, imputed, dac1, dac2a, dac2b, one_climate, crdf, btr, iati = (
+        dataset.id for dataset in DATASETS
     )
     assert [dataset.opt_in for dataset in DATASETS] == [
         False,
@@ -3070,23 +3289,32 @@ def test_the_fixture_configuration_lists_each_system_under_the_datasets_that_alw
         False,
         True,
         True,
+        True,
     ]
 
     assert {
         config.code_system: set(config.declared_by_every_statvar_of) for config in CODE_SYSTEMS
     } == {
-        "crsPurpose": {crs, imputed},
-        "crsTypeOfFinance": {crs},
-        "crsCooperationModality": set(),
-        "crsTypeOfFlow": {crs, imputed},
+        "crsPurpose": {crs, imputed, iati},
+        "crsTypeOfFinance": {crs, iati},
+        "crsCooperationModality": {iati},
+        "crsTypeOfFlow": {crs, imputed, iati},
         "dac2aAidType": {imputed, dac2a},
         "dac1AidType": {dac1},
         "dac2bAidType": {dac2b},
         "climatePolicyObjective": {one_climate, crdf, btr},
+        "iatiTransactionType": {iati},
     }
     assert [config.code_system for config in CODE_SYSTEMS if not config.classification_codes] == [
         "climatePolicyObjective"
     ]
+    assert {config.code_system: config.uncoded for config in CODE_SYSTEMS if config.uncoded} == {
+        "crsPurpose": {"CRSPurposeCodeUndefined"},
+        "crsTypeOfFinance": {"CRSTypeOfFinanceUndefined"},
+        "crsCooperationModality": {"CRSCooperationModalityUndefined"},
+        "crsTypeOfFlow": {"CRSTypeOfFlowUndefined"},
+        "iatiTransactionType": {"IATITransactionTypeSpending"},
+    }
 
 
 # --- A StatVar the index would decide must be an exported row ---

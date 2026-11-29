@@ -95,8 +95,15 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from dfo_analysis_engine.engine.columnar import repeated
+from dfo_analysis_engine.engine.columnar import (
+    agreed_cells,
+    attribute_column,
+    cells_of,
+    repeated,
+    reporters_of,
+)
 from dfo_analysis_engine.engine.common import (
+    FACT_WHEN_SET,
     Exclusions,
     FacetSelection,
     PooledParties,
@@ -318,6 +325,9 @@ class ShareOfResult:
     `numerator_pooled` and `denominator_pooled` hold what each side's sums
     pooled in each flow party role (`dfo_analysis_engine.engine.common.PooledParties`),
     read from the cells behind `frame`'s rows, so a cell left out adds nothing.
+    `reporters_summed` is the most overlapping reporters
+    (`overlapping_reporters`) whose rows one side's sum behind a row adds
+    together (`columnar.reporters_summed`).
     """
 
     frame: Frame
@@ -343,6 +353,7 @@ class ShareOfResult:
     exclusions: Exclusions = field(default_factory=Exclusions)
     numerator_pooled: tuple[PooledParties, ...] = ()
     denominator_pooled: tuple[PooledParties, ...] = ()
+    reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
 
     @property
     def dropped_key_count(self) -> int:
@@ -426,6 +437,7 @@ def run_share_of(
     denominator_by: Mapping[str, str] | None = None,
     numerator_pinned_unit: UnitCell | None = None,
     denominator_pinned_unit: UnitCell | None = None,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> ShareOfResult:
     """Compute `numerator_frame`'s (narrowed by `numerator_entity`) share of
     `denominator_frame`'s (narrowed by `denominator_entity`) own value, per
@@ -434,6 +446,8 @@ def run_share_of(
     zero-denominator policies; see each raised exception's own docstring for
     its refusal condition. `numerator_by=()` (the default) computes a single
     total, with no key.
+    `overlapping_reporters` names the member provenances whose accounts overlap,
+    which the result's `reporters_summed` counts.
     """
     numerator_by = tuple(numerator_by)
     denominator_by = dict(denominator_by or {})
@@ -609,6 +623,11 @@ def run_share_of(
             )
 
     shared_cells = [(key, period) for key, shared in pairing.shared.items() for period in shared]
+    numerator_members = numerator.members(shared_cells, overlapping=overlapping_reporters)
+    denominator_members = denominator.members(
+        [(() if pooled else key, period) for key, period in shared_cells],
+        overlapping=overlapping_reporters,
+    )
     output_frame = frame_keeping_role_types(
         {
             STAT_VAR_COLUMN: repeated(stat_var, len(period_shares)),
@@ -621,6 +640,13 @@ def run_share_of(
                 column: pa.array([ps.key[index][1] for ps in period_shares], type=pa.string())
                 for index, column in enumerate(numerator_by)
             },
+            **attribute_column(
+                agreed_cells(
+                    cells_of(numerator_members),
+                    cells_of(denominator_members),
+                    count=len(period_shares),
+                )
+            ),
         },
         role_keys=numerator_by,
         source=numerator_frame,
@@ -678,4 +704,5 @@ def run_share_of(
         denominator_pooled=denominator.pooled_over(
             (() if pooled else key, period) for key, period in shared_cells
         ),
+        reporters_summed=reporters_of(numerator_members, denominator_members),
     )

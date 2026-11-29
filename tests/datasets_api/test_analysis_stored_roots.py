@@ -558,8 +558,8 @@ def _db_transactions(response: httpx.Response) -> int:
     ("step", "transactions"),
     [
         # The definition, the head version's state, the answer, the answer's frame state, and
-        # the answer's recipe. The roots' records, the frame's retention and the derived
-        # manifest's frame state come from the states read.
+        # the answer's recipe with its run warnings. The roots' records, the frame's retention
+        # and the derived manifest's frame state come from the states read.
         pytest.param(_UNSUMMED, 5, id="plain"),
         # Adds the recorded versions listed from the head and the recorded sum's state.
         pytest.param(_SUMMED, 7, id="groupby-implied"),

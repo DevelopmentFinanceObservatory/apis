@@ -1200,6 +1200,7 @@ _LEGACY_MEMBERS = [
     "resolved_periods",
     "derived_roots",
     "stat_vars_summed",
+    "warnings",
 ]
 
 

@@ -13,10 +13,12 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from code_index.labels import (
     PRICE_BASIS_AXIS,
     PRICES_BY_QUALIFIER,
+    bound_code_label,
     compose_measure_label,
+    identity_bound_refs,
 )
 from code_index.shared import get_index, get_measure_index
-from code_index.types import PartyRow
+from code_index.types import PartitionLabelMatch, PartyRow
 from description.blocks import ranked_values
 from dfo_platform.roles import role_key_axis
 from materialise.enrichment import party_split
@@ -66,7 +68,7 @@ from search.engine.shape import (
     is_ratio_backed_sv,
 )
 from search.engine.source_code import stands_for_code
-from search.engine.source_scope import source_label
+from search.engine.source_scope import admitted_refs, source_label
 from search.engine.spec_id import (
     build_identity_projection,
     build_spec_identity,
@@ -97,6 +99,7 @@ from search.models import (
     HeldBack,
     IdentityFacetBinding,
     IdentityFacetValueRequest,
+    IdentityWindowRange,
     MeasureAxisValue,
     OpenAxisValueCount,
     OpenConstraintAxisFact,
@@ -189,8 +192,9 @@ def _source_slot_binding(binding_draft: SlotBindingDraft | None) -> BindingValue
 
 def with_served_provenance(slots: Sequence[Slot], provenances: Sequence[str]) -> list[Slot]:
     """`slots` with the source slot bound to `provenances`, the provenances an answer's
-    read plan serves (`read_plan.served_provenances`), as a value for one and a set for
-    several. A shape with no source slot gains one."""
+    read plan serves (`read_plan.served_provenances`) as its scope admits them
+    (`source_scope.admitted_refs`), as a value for one and a set for several. A shape with
+    no source slot gains one."""
     values = [
         SlotValue(ref=GraphRef(ref=dcid, label=source_label(dcid)), value_kind="source")
         for dcid in provenances
@@ -544,7 +548,9 @@ def _resolved_stat_vars(
     population. ``member_count_exact`` tells a total from a lower bound. ``served_count`` is
     the mint's own count when Search knows it (``stated``). ``source_codes`` are the
     publisher codes the code index gives the members, whether the members were elected from
-    the index or recalled. A code is ``exact`` when a part naming it would accept the Spec of
+    the index or recalled, each under the dataset holding it (`CodeIndex.source_codes_of`), so
+    a code two members of a declared dataset hold is one entry naming the dataset's id. A
+    code is ``exact`` when a part naming it would accept the Spec of
     `identity`, which reads `provenance`, as its answer (`source_code.stands_for_code`)."""
     index = get_index()
     served = {sv.ref.ref for sv in stat_vars}
@@ -593,11 +599,13 @@ def elected_sources(sources: list[ProvenanceRef], identity: BaseIdentity) -> lis
     """Narrow an answer's sources to the dataset elected for its family.
 
     A family the index resolves holds one dataset's members (`identity_dataset`), and its
-    read serves that dataset's facets alone (`read_plan.in_elected_datasets`), so the
-    answer names that dataset's ref among `sources`, under its declared label, the label a
-    bound source slot carries. The ref keeps its source and Data Commons. An answer that
-    served nothing from the dataset names no source. `sources` is returned unchanged when
-    the index elects no dataset.
+    read serves that dataset's facets alone (`read_plan.in_elected_datasets`), citing the
+    declared dataset by its id (`coverage.citable_source_ids`), so the answer names that
+    dataset's ref among `sources`, under its declared label, the label a bound source slot
+    carries. The loader refuses an index whose rows name an undeclared dataset
+    (`code_index.loader`), so every elected dataset is declared. The ref keeps its source
+    and Data Commons. An answer that served nothing from the dataset names no source.
+    `sources` is returned unchanged when the index elects no dataset.
     """
     dataset = identity_dataset(identity)
     if dataset is None:
@@ -844,9 +852,10 @@ def _measure_alternatives(
     differs only in price basis is published with axis "unit" and labelled by its prices; the rest are the measure menu, axis "what" (see
     ``_menu_siblings``). The main label is `measure_label_for_partition`'s. Each
     alternative carries its own identity definition so resubmission can recover that
-    measure family. A unit option's definition binds no unit request
-    (`_without_unit_request`), so it serves the basis its qualifier names. ``served_rows``
-    counts the rows a resubmit of a sibling's identity would serve
+    measure family. Each label reads the code its identity binds alone on a system whose
+    bound code names the measure (`partition_bound_code_label`). A unit option's definition
+    binds no unit request (`_without_unit_request`), so it serves the basis its qualifier
+    names. ``served_rows`` counts the rows a resubmit of a sibling's identity would serve
     (`option_coverage.measure_served_counter`), and omits a sibling it counts none for.
     """
     from search.models import (
@@ -873,6 +882,9 @@ def _measure_alternatives(
         )
         if sibling.label is None:
             continue
+        sibling_label = partition_bound_code_label(
+            sibling.label, sibling_partition, sibling.identity
+        )
         counted = served_rows(sibling.identity) if served_rows is not None else None
         if counted is not None and counted.rows == 0:
             continue
@@ -880,7 +892,7 @@ def _measure_alternatives(
             SpecAlternativeMeasure(
                 definition=SpecDefinition(spec_id=sibling.spec_id, identity=sibling.identity),
                 label=(
-                    compose_measure_label(sibling.label, values)
+                    compose_measure_label(sibling_label, values)
                     if basis is None
                     else price_basis_option_label(PRICES_BY_QUALIFIER[basis])
                 ),
@@ -890,7 +902,7 @@ def _measure_alternatives(
                 served_rows_exact=counted.exact if counted is not None else None,
             )
         )
-    return alternatives, measure_label_for_partition(partition)
+    return alternatives, measure_label_for_partition(partition, identity=identity)
 
 
 def _without_unit_request(identity: BaseIdentity) -> BaseIdentity:
@@ -918,13 +930,17 @@ class MeasureLabel(NamedTuple):
 NO_MEASURE_LABEL = MeasureLabel(None, [], ())
 
 
-def measure_label_for_partition(partition: MeasurePartition | None) -> MeasureLabel:
+def measure_label_for_partition(
+    partition: MeasurePartition | None, *, identity: BaseIdentity | None = None
+) -> MeasureLabel:
     """Return the partition's composed label, or `NO_MEASURE_LABEL` without one.
 
     The label names no price basis (``compose_measure_label``), whatever unit the request
     asks for, and the byline's unit token states it. The axes list every partition axis
     with a value, the price-basis axis included, so no how clause repeats the native
     value. The named values are the matched label's `MeasurePartitionLabel.named_values`.
+    Where `identity` binds a code that names the measure (`partition_bound_code_label`),
+    the label is that code's short name and names the code alone.
     """
     if partition is None:
         return NO_MEASURE_LABEL
@@ -932,10 +948,27 @@ def measure_label_for_partition(partition: MeasurePartition | None) -> MeasureLa
     partition_match = label_for_partition(partition, measure_index.partition_labels)
     if partition_match is None:
         return NO_MEASURE_LABEL
+    if identity is not None:
+        partition_match = partition_bound_code_label(partition_match, partition, identity)
     return MeasureLabel(
         compose_measure_label(partition_match, measure_index.values),
         [axis for axis, value in partition.values if value is not None],
         partition_match.named_values,
+    )
+
+
+def partition_bound_code_label(
+    match: PartitionLabelMatch, partition: MeasurePartition, identity: BaseIdentity
+) -> PartitionLabelMatch:
+    """`match` named by the code `identity` binds alone on a system whose bound code names
+    the measure, where a member of `partition` holds it (`code_index.labels.bound_code_label`).
+    The measure-alternative fold (`region.candidate_measure_fold`) names its siblings by it
+    too."""
+    return bound_code_label(
+        match,
+        identity_bound_refs(identity.model_dump(mode="json", exclude_none=True)),
+        index=get_index(),
+        members=partition.members,
     )
 
 
@@ -1342,7 +1375,7 @@ def answer_identity(
     reading only where the minted identity reads it over its own window
     (`_restate_whole_groups`)."""
     if pin_served_provenance and (served := served_provenances(plan)):
-        slots = with_served_provenance(slots, served)
+        slots = with_served_provenance(slots, admitted_refs(served, code_index=get_index()))
         if facets is not None and (provenance_facet := facets.get("provenance")) is not None:
             facets = {
                 **facets,
@@ -1381,6 +1414,20 @@ def answer_identity(
         entity_groups=entity_groups,
         served_datasets=served_datasets,
     )
+
+
+def _served_window(years: tuple[int, int] | None, identity: BaseIdentity) -> range | None:
+    """The years a mint of `identity` serves: the served series' first to last year
+    (`read_plan.data_years`), clipped to the identity's requested range. None when the data
+    years are unknown."""
+    if years is None:
+        return None
+    first, last = years
+    window = identity.requested_window
+    if isinstance(window, IdentityWindowRange):
+        first = first if window.start_year is None else max(first, window.start_year)
+        last = last if window.end_year is None else min(last, window.end_year)
+    return range(first, last + 1)
 
 
 def build_spec(
@@ -1652,10 +1699,17 @@ def build_spec(
         identity=identity_doc,
         provenance=provenance.ref if provenance is not None else None,
     )
-    resolved_slots = apply_slot_summability(slots, identity_doc)
+    years = data_years(plan)
+    resolved_slots = apply_slot_summability(
+        slots,
+        identity_doc,
+        years=_served_window(years, identity_doc),
+        coverage=coverage_index,
+        stat_vars=plan.members if plan is not None else None,
+        bound=plan.roles.bound if plan is not None and plan.roles is not None else None,
+    )
     stated_facets = facets or {}
     published_tables = _published_tables(provenance, index)
-    years = data_years(plan)
     if composite is None and plan is not None:
         stated_held = held_back(plan, plan_runs(plan, coverage_index=coverage_index))
         if stated_held:
