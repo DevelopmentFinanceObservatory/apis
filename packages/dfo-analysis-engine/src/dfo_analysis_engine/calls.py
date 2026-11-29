@@ -47,8 +47,9 @@ next call reads it (`move_facts`), so each rank and aggregate refusal code is th
 one `checked_call` gives that call. `ordinal` is the result's derived marker, and
 `composed_unit` its units. `additive_across_entities`, `dimensionless` and
 `periods.complete_through` are carried from the roots (`CarriedFacts`).
-`move_facts` is left out when the facts cannot be read, and when the caller asks
-for none (`call_verb`'s `with_move_facts`).
+`move_facts` is left out when the facts cannot be read, when the result holds more
+than `RESULT_FACTS_MAX_CELLS` rows, when its checks pass `RESULT_FACTS_BUDGET_S`, and
+when the caller asks for none (`call_verb`'s `with_move_facts`).
 """
 
 from __future__ import annotations
@@ -59,6 +60,7 @@ import logging
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from time import monotonic
 from typing import Any, assert_never, cast, overload
 
 import rfc8785
@@ -846,6 +848,19 @@ def _period_end_key(period: str) -> str:
             return end
 
 
+RESULT_FACTS_MAX_CELLS = 100_000
+"""The most cells (every column but `value` and `status`) a result's move facts read, as a
+rendered file's (`datasets_api.move_facts.MOVE_FACTS_MAX_CELLS`). A frame holds one row per
+grain and its cells hold the grain, so its cells are its rows, and a result of more rows
+states no facts. Without the cap the facts of a 1,000,000-row result of three roles take
+0.36 s of the call; at the cap they take under 0.05 s."""
+
+RESULT_FACTS_BUDGET_S = 2.0
+"""The longest a result's move facts may take, as a rendered file's may
+(`datasets_api.render._MOVE_FACTS_BUDGET_S`). `move_facts` checks it before each of its
+checks, so the facts end within one check of it or state none."""
+
+
 def _result_facts(
     frame: Frame,
     carried: CarriedFacts,
@@ -859,9 +874,21 @@ def _result_facts(
     inputs: Sequence[Input],
 ) -> MoveFacts | None:
     """The move facts over a call's result `frame`, read as the next call reads it
-    (`VerbCall.as_input`), or None, logged, when they cannot be read. The facts describe a
-    result and refuse nothing. Its periods after `carried.complete_through` are partial,
-    and every one is when no root states that bound."""
+    (`VerbCall.as_input`), or None, logged, when they cannot be read, when `frame` holds
+    more than `RESULT_FACTS_MAX_CELLS` rows, or when they cannot end within
+    `RESULT_FACTS_BUDGET_S`. The facts describe a result and refuse nothing. Its periods
+    after `carried.complete_through` are partial, and every one is when no root states
+    that bound."""
+    if frame.num_rows > RESULT_FACTS_MAX_CELLS:
+        logger.info(
+            "No move facts for a %s result of %d rows, past %d content_version=%s",
+            verb,
+            frame.num_rows,
+            RESULT_FACTS_MAX_CELLS,
+            content_version,
+        )
+        return None
+    deadline = monotonic() + RESULT_FACTS_BUDGET_S
     bound = carried.complete_through
     partial = (
         None
@@ -882,7 +909,16 @@ def _result_facts(
             dimensionless=carried.dimensionless,
             additive_across_entities=carried.additive_across_entities,
             coverage_floor=coverage_floor,
+            deadline=deadline,
         )
+    except TimeoutError:
+        logger.info(
+            "No move facts for a %s result past their %.1f s budget content_version=%s",
+            verb,
+            RESULT_FACTS_BUDGET_S,
+            content_version,
+        )
+        return None
     except Exception:
         logger.warning(
             "No move facts for a %s result content_version=%s input_content_versions=%s",
@@ -910,6 +946,7 @@ def move_facts(
     additive_across_entities: bool | None = None,
     summed_read: SummedRead | None = None,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
+    deadline: float | None = None,
 ) -> MoveFacts:
     """The facts over `frame` that guard the calls a caller offers on it
     (`engine.move_facts.MoveFacts`), read as a call's input reads it: admitted with `time`,
@@ -922,7 +959,17 @@ def move_facts(
     periods served partly reported or projected (`PeriodFacts.complete_through`), None when
     nothing states them. `ordinal` is `marker`'s, and `dimensionless`,
     `additive_across_entities` and `summed_read` are stated as given.
+
+    Raises:
+        TimeoutError: `deadline`, a `time.monotonic` reading, passed before one of the
+            checks.
     """
+
+    def in_time() -> None:
+        if deadline is not None and monotonic() >= deadline:
+            raise TimeoutError("the move facts passed their deadline")
+
+    in_time()
     try:
         admitted: Input | AnalysisRefused = admit(
             frame,
@@ -950,6 +997,7 @@ def move_facts(
     )
 
     def code(arguments: Mapping[str, object]) -> RefusalCode | None:
+        in_time()
         return _shape_code(arguments, admitted, coverage_floor=coverage_floor)
 
     return MoveFacts(

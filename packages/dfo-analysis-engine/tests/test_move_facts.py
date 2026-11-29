@@ -9,12 +9,14 @@ over the `move_facts` of a verb call's summary, against the call over its result
 from __future__ import annotations
 
 import dataclasses
+import itertools
 from collections.abc import Callable, Sequence
 
 import pytest
 from dfo_frame_grammar import Frame
 from pydantic import TypeAdapter
 
+from dfo_analysis_engine import calls
 from dfo_analysis_engine.calls import (
     CarriedFacts,
     Input,
@@ -421,6 +423,28 @@ def test_a_call_asked_for_no_move_facts_states_none() -> None:
         with_move_facts=False,
     )
     assert "move_facts" not in call.summary
+
+
+@pytest.mark.parametrize("bound", ["within", "cells", "budget"])
+def test_a_result_past_its_cell_cap_or_budget_states_no_move_facts(
+    monkeypatch: pytest.MonkeyPatch, bound: str
+) -> None:
+    """A result of six rows states its facts under the cap and the budget. Past a cap of five
+    cells, or with each clock reading 1.5 s after the last so the second check starts past
+    the 2 s budget, the call answers with none."""
+    if bound == "cells":
+        monkeypatch.setattr(calls, "RESULT_FACTS_MAX_CELLS", 5)
+    if bound == "budget":
+        readings = itertools.count(0.0, 1.5)
+        monkeypatch.setattr(calls, "monotonic", lambda: next(readings))
+
+    call = _called(
+        {"verb": "aggregate", "group_by": [_PLACE, "time_period"], "aggregation": "sum"},
+        _places(_COUNTRIES),
+    )
+
+    assert call.frame.num_rows == 6
+    assert ("move_facts" in call.summary) is (bound == "within")
 
 
 def test_a_sum_carries_additivity_and_a_share_drops_it() -> None:
