@@ -66,7 +66,7 @@ def _answer(body: dict[str, Any]) -> dict[str, Any]:
         "stat_var_count": body["stat_var_count"],
         "exclusions": body["exclusions"],
         "time": body["time"],
-        "result": body["summary"]["result"],
+        "bounded": body["summary"]["bounded"],
     }
 
 
@@ -136,7 +136,7 @@ def test_two_filters_on_one_axis_select_the_codes_both_keep() -> None:
 
     assert pushed.status_code == 200, pushed.text
     assert _groupbys(pushed.json()) == [{**_TEST_AXIS, "codes": {"testAxis": ["TestAxisA"]}}]
-    assert pushed.json()["summary"]["result"]["group_summaries"][0]["value"] == 1000.0
+    assert pushed.json()["summary"]["bounded"]["group_summaries"][0]["value"] == 1000.0
 
 
 def _over_a_stated_groupby(root: dict) -> dict:

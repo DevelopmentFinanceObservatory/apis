@@ -34,15 +34,14 @@ the facts about its measure and periods its roots state (`CarriedFacts`).
 
 `VerbCall.summary` is a JSON object of the facts a caller renders a digest
 from: the `result.VerbResult` fields, the verb, the canonical op-spec's
-parameters, the execution identity, the derived marker, and `result`, every
-field of the engine's result dataclass but its frame, with each list that grows
-with the frame bounded (`summary.summary_result`) and the bound stated under
-`list_cap` (`summary.LIST_CAP_STAMP`). A `compare` or `sum_of`
+parameters, the execution identity, the derived marker, and `bounded`, the
+engine result in the bounded form of the client contract's
+`dfo_client_contract.analysis_summary`, with the caps it is bounded by
+(`summary.bounded_summary`). A `compare` or `sum_of`
 summary adds `sides`, the engine side each of the call's `data` and `other`
 fills (`engine.paired.DATA_SIDE`): `compare` gives right minus left, so its
-`data` is `right`. A call paired by `on` gives a `result` naming every field
-its verb's single-series result does, but for the per-period rows, which it
-keeps per member (`engine.paired.PairedResult`).
+`data` is `right`. A call paired by `on` is bounded as a paired result, whose
+cells are its per-period rows per member (`engine.paired.PairedResult`).
 
 The summary's `move_facts` are the facts over the result frame, read as the
 next call reads it (`move_facts`), so each rank and aggregate refusal code is the
@@ -160,7 +159,7 @@ from dfo_analysis_engine.refusal import (
 )
 from dfo_analysis_engine.result import VerbResult, observed_shape
 from dfo_analysis_engine.steps import Step
-from dfo_analysis_engine.summary import LIST_CAP, LIST_CAP_STAMP, summary_result
+from dfo_analysis_engine.summary import bounded_summary
 from dfo_analysis_engine.time_grain import TimeGrain, distinct_time_grains, is_interval, time_grain
 
 __all__ = [
@@ -811,20 +810,20 @@ def _finished(
             inputs=inputs,
         ),
     )
-    summary = {
+    header: dict[str, Any] = {
         "verb": str(op_spec.verb),
         **shape.model_dump(mode="json"),
         "parameters": canonical["parameters"],
         "execution_identity": dataclasses.asdict(execution_identity),
         "derived": None if outcome.marker is None else outcome.marker.detail(),
-        "result": summary_result(
-            outcome.result,
-            partition_by=op_spec.partition_by if isinstance(op_spec, RankOpSpec) else (),
-        ),
-        LIST_CAP_STAMP: LIST_CAP,
     }
     if outcome.sides is not None:
-        summary["sides"] = dict(outcome.sides)
+        header["sides"] = dict(outcome.sides)
+    summary = bounded_summary(
+        header,
+        outcome.result,
+        partition_by=op_spec.partition_by if isinstance(op_spec, RankOpSpec) else (),
+    )
     return VerbCall(
         ref=FrameRef(spec_id=op_spec_hash, content_version=content_version),
         frame=frame,

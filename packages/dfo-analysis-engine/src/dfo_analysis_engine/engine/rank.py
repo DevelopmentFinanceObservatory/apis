@@ -190,6 +190,10 @@ class EntityRank:
     period_count: int = 0
 
 
+# The cells an iterated `Ranking` builds `EntityRank`s for at a time.
+ITERATION_BATCH = 1024
+
+
 @dataclass(frozen=True, kw_only=True, eq=False)
 class Ranking(Sequence[EntityRank]):
     """Every ranked cell, an entity or an (entity, period) pair, in ranked order: by
@@ -201,7 +205,8 @@ class Ranking(Sequence[EntityRank]):
     each entity's `entity_key`, `row_count`, `coverage_fraction` and `period_count`.
 
     It reads as the sequence of the cells' `EntityRank`s, and builds one only for each
-    cell it is asked for (`at`), so a caller that reads the head of a ranking builds no
+    cell it is asked for (`at`), or, iterated, for each cell of the next
+    `ITERATION_BATCH` it reaches, so a caller that reads the head of a ranking builds no
     `EntityRank` for the rest. Two rankings are equal when their `EntityRank`s are."""
 
     entities: pa.Array
@@ -229,7 +234,8 @@ class Ranking(Sequence[EntityRank]):
         return self.at((positions,))[0]
 
     def __iter__(self) -> Iterator[EntityRank]:
-        return iter(self.at(range(len(self))))
+        for start in range(0, len(self), ITERATION_BATCH):
+            yield from self.at(range(start, min(start + ITERATION_BATCH, len(self))))
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Sequence):
@@ -264,10 +270,10 @@ class Ranking(Sequence[EntityRank]):
 
     def within(self, limit: int | None) -> Ranking:
         """The cells whose rank number is at most `limit`, in ranked order; every cell
-        when `limit` is `None`."""
-        if limit is None:
+        when `limit` is `None` or at least the cell count, which no rank number passes."""
+        if limit is None or limit >= len(self):
             return self
-        kept = array_kernel("less_equal", self.ranks, pa.scalar(limit, type=pa.int64()))
+        kept = array_kernel("less_equal", self.ranks, pa.scalar(max(limit, 0), type=pa.int64()))
         return replace(
             self,
             entities=self.entities.filter(kept),

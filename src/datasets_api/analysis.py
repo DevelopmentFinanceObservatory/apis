@@ -155,6 +155,7 @@ from types import MappingProxyType
 from typing import Annotated, Any, Literal, Protocol, Self
 
 import rfc8785
+from dfo_client_contract.analysis_summary import BOUNDED_MEMBER
 from dfo_descriptions import MAX_STEPS_BYTES, StepsError, check_steps, steps_bytes
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
 from dfo_frame_grammar.content_version import mint_content_version
@@ -2802,7 +2803,7 @@ def _with_unmatched_codes(summary: Mapping[str, Any], codes: CodeIndex) -> dict[
     """`summary` with each `unmatched_breakdown_values` entry naming the codes its `labels`
     hold as `codes`, `[{dcid, label}]` for each held value that is a code dcid of the entry's
     axis, so a caller sees the label beside each dcid the column holds."""
-    result = summary.get("result")
+    result = summary.get(BOUNDED_MEMBER)
     unmatched = result.get("unmatched_breakdown_values") if isinstance(result, Mapping) else None
     if not unmatched:
         return dict(summary)
@@ -2821,7 +2822,7 @@ def _with_unmatched_codes(summary: Mapping[str, Any], codes: CodeIndex) -> dict[
             }
         )
     assert isinstance(result, Mapping)
-    return {**summary, "result": {**result, "unmatched_breakdown_values": named}}
+    return {**summary, BOUNDED_MEMBER: {**result, "unmatched_breakdown_values": named}}
 
 
 def _evaluated_frames(
@@ -3041,11 +3042,11 @@ def compute_analysis(
 # on a declared composite's root rows over the composite's component tables
 # (`code_index.types.PartyRow.kinds_over`), so a verb leaves out a party those tables declare a
 # total, as it leaves out any total. Format 6 keys no root's move facts and keeps the facts basis
-# beside the body (`facts_basis`), whose summary facts are read again under the roots' facts. A
-# summary bounded under `list_cap` (`dfo_analysis_engine.summary`) keeps the format: its readers
-# read a full summary and a bounded one alike, so an answer stored with its full summary still
-# answers its key.
-ANSWER_FORMAT = "analysis_answer/6"
+# beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
+# Format 7 states the summary's engine result bounded, under `bounded` with the caps it is
+# bounded by (`dfo_client_contract.analysis_summary`), in place of the full `result`, so no
+# answer stored with a full summary is served.
+ANSWER_FORMAT = "analysis_answer/7"
 
 
 def _keyed_tree(node: object) -> object:

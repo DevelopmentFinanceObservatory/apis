@@ -141,7 +141,7 @@ def test_a_summary_states_the_verbs_counts_as_json() -> None:
     assert summary["dropped_key_count"] == 0
     assert summary["right_dropped_key_count"] == 0
     assert summary["time"] == {"kind": "observation"}
-    assert "frame" not in summary["result"]
+    assert "frame" not in summary["bounded"]
     assert summary["execution_identity"]["engine_version"] == "0.9.1"
 
 
@@ -314,7 +314,7 @@ def test_a_paired_compare_over_a_derived_side_gives_data_minus_other_per_member(
     assert summary["parameters"]["on"] == on
     assert summary["role_keys"] == ["destination"]
     assert (summary["dropped_key_count"], summary["right_dropped_key_count"]) == (2, 1)
-    assert summary["result"]["right_unmatched_keys"] == [[["destination", "country/GHA"]]]
+    assert summary["bounded"]["right_unmatched_keys"] == [[["destination", "country/GHA"]]]
 
 
 @pytest.mark.parametrize("error", [TypeError, ValueError])
@@ -597,7 +597,7 @@ def test_a_filter_on_a_breakdown_column_matching_no_row_names_its_labels(
     evaluation = evaluate(tree, inputs)
 
     assert evaluation.frame.num_rows == rows
-    assert evaluation.summary["result"].get("unmatched_breakdown_values") == unmatched
+    assert evaluation.summary["bounded"].get("unmatched_breakdown_values") == unmatched
 
 
 def test_allow_sparse_breakdowns_publishes_the_groups_and_periods_the_data_holds() -> None:

@@ -30,7 +30,9 @@ from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
 from datasets_api.version_store import LiveVersionLister
+from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
+from dfo_analysis_engine.summary import facts_json
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_release_or_none
 from graph_release.service import get_release_service
@@ -1387,9 +1389,11 @@ def test_a_large_answer_sends_and_stores_its_summary_bounded(
 
     assert computed.status_code == 200, computed.text
     summary = computed.json()["summary"]
-    result = summary["result"]
-    assert summary["list_cap"] == 20
+    result = summary["bounded"]
+    assert "result" not in summary
+    assert (summary["list_cap"], summary["named_cap"], summary["period_cap"]) == (20, 5, 100)
     assert summary["rows"] == result["kept_rank_count"] == result["entity_rank_count"] == 9000
+    assert result["rank_block_count"] == 3
     assert [(block["time_period"], block["count"]) for block in result["rank_blocks"]] == [
         ("2020", 3000),
         ("2021", 3000),
@@ -1403,6 +1407,35 @@ def test_a_large_answer_sends_and_stores_its_summary_bounded(
     assert restated == [summary]
     assert stored.content == computed.content
     assert record is not None and record.body["summary"] == summary
+
+
+def test_an_answer_stored_with_its_full_summary_is_not_served(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An answer stored under format 6 states its engine result whole under `result`; the
+    request keys of format 7 (`analysis.ANSWER_FORMAT`) never name it, so the same tree is
+    computed again and answers its bounded summary."""
+    stores = Stores()
+    roots = source(stores)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/6")
+        earlier.setattr(
+            engine_calls,
+            "bounded_summary",
+            lambda header, result, **_: {**header, "result": facts_json(result, top=True)},
+        )
+        with _client(stores, roots, monkeypatch) as client:
+            full = client.post(_PATH, json={"tree": _TREE})
+    with _client(stores, roots, monkeypatch) as client:
+        bounded = client.post(_PATH, json={"tree": _TREE})
+    with stores.store.transaction() as tx:
+        answers = tx.fetch_all("SELECT body FROM datasets.analysis_answer", ())
+
+    assert full.status_code == bounded.status_code == 200, bounded.text
+    assert "result" in full.json()["summary"]
+    assert "bounded" in bounded.json()["summary"]
+    assert "result" not in bounded.json()["summary"]
+    assert len(answers) == 2
 
 
 @pytest.mark.parametrize(

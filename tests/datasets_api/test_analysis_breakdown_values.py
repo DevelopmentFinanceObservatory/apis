@@ -211,7 +211,7 @@ def test_an_unmatched_breakdown_filter_names_the_codes_its_column_holds() -> Non
     response = _post(client, _keep(summed, "testAxis", ["Z"]))
 
     assert response.status_code == 200, response.text
-    (unmatched,) = response.json()["summary"]["result"]["unmatched_breakdown_values"]
+    (unmatched,) = response.json()["summary"]["bounded"]["unmatched_breakdown_values"]
     assert unmatched["labels"] == ["TestAxisA", "TestAxisB"]
     assert unmatched["codes"] == [
         {"dcid": "TestAxisA", "label": "Axis value A"},

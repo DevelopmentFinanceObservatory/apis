@@ -291,10 +291,11 @@ class AnalysisReady(BaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description="the facts of the tree's top step: the verb, its canonical parameters, the "
-        "result's shape and exclusions, and the engine result's own fields. A summary that "
-        "states `list_cap` holds each list that grows with the frame cut to at most that many "
-        "entries, with the count of the whole list beside it. Absent when the request states "
-        "`include` without `summary`",
+        "result's shape and exclusions, and under `bounded` the engine result's own fields, "
+        "bounded by the client contract's `analysis_summary` rule: each list cut to at most "
+        "`list_cap`, `named_cap` or `period_cap` entries with the count of the whole list "
+        "beside it. A summary past the rule's byte ceiling states `detail_omitted` in place of "
+        "`bounded`. Absent when the request states `include` without `summary`",
     )
     rows: int = Field(ge=0)
     role_keys: list[str]

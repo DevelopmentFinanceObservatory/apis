@@ -741,10 +741,9 @@ class LiveRecipeStore:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
     def read_answer(self, *, request_key: str, summary: bool = True) -> AnswerRecord | None:
-        # An answer stored before summaries were bounded (`dfo_analysis_engine.summary`) holds
-        # a top-step summary that grows with the frame (an aggregate's `group_summaries` holds
-        # one entry per row, megabytes for a sum by recipient and purpose), so a lean read
-        # drops it in the database and neither sends nor parses it.
+        # A top-step summary runs to 4 MiB of JSON (`SUMMARY_MAX_BYTES` of the client
+        # contract's `analysis_summary`), so a lean read drops it in the database and neither
+        # sends nor parses it.
         body = "body, facts_basis" if summary else "body - 'summary' AS body"
         # The pair's recipe hashes ride in the same read, so a body naming hashes its pair no
         # longer holds is told apart without another round trip.

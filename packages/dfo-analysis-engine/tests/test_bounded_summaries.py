@@ -1,31 +1,56 @@
 """A call's summary states its result bounded (`dfo_analysis_engine.summary`): exactly what
-analysis-mcp's `reduce_raw` (`summary_oracle`) gives from the full result, over the cases
-its fixtures were recorded from (`bounded_summary_cases`) and over seeded inputs whose
-measures tie at the cut, and built without serialising an entry it leaves out.
+the client contract's `bound_summary` gives from the full summary, over the cases
+analysis-mcp's fixtures were recorded from (`bounded_summary_cases`) and over seeded inputs
+whose measures tie at the cut, and built without serialising an entry it leaves out. The
+contract's table declares every field of every engine result, and a field it states whole
+holds no list.
 
-The full summary is the one a call stated before the bound, every field of the engine
-result as `facts_json` gives it, read by running the call with `summary_result` swapped
-for `facts_json`.
+The full summary states every field of the engine result as `facts_json` gives it under
+`result`, read by running the call with `bounded_summary` swapped for that form.
 """
 
 from __future__ import annotations
 
+import collections.abc
+import dataclasses
 import json
 import random
-from collections.abc import Callable, Mapping, Sequence
+import types
+import typing
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from itertools import islice
 from typing import Any
 from unittest.mock import patch
 
 import pytest
-import summary_oracle
 from bounded_summary_cases import CASES, PAIRED_CASES
+from dfo_client_contract.analysis_summary import (
+    BOUNDED_MEMBER,
+    CAP_STAMPS,
+    FULL_MEMBER,
+    LIST_CAP,
+    NAMED_CAP,
+    PAIRED,
+    SUMMARY_TABLE,
+    FieldBound,
+    bound_summary,
+)
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine import calls, summary
 from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
 from dfo_analysis_engine.engine import rank as rank_module
-from dfo_analysis_engine.engine.join import MatchedKeys
-from dfo_analysis_engine.summary import LIST_CAP, LIST_CAP_STAMP, NAMED_CAP, facts_json
+from dfo_analysis_engine.engine.aggregate import AggregateResult
+from dfo_analysis_engine.engine.compare import CompareResult
+from dfo_analysis_engine.engine.filter import FilterResult
+from dfo_analysis_engine.engine.growth import GrowthResult
+from dfo_analysis_engine.engine.join import JoinResult, MatchedKeys
+from dfo_analysis_engine.engine.paired import PairedResult
+from dfo_analysis_engine.engine.quotient_of import QuotientOfResult
+from dfo_analysis_engine.engine.rank import RankResult
+from dfo_analysis_engine.engine.share_of import ShareOfResult
+from dfo_analysis_engine.engine.sum_of import SumOfResult
+from dfo_analysis_engine.summary import facts_json
 
 type Case = Callable[[], tuple[dict[str, Frame], dict[str, Any]]]
 
@@ -48,17 +73,18 @@ def _call(verb: str, frames: Mapping[str, Frame], parameters: Mapping[str, Any])
     return call_verb(build_op_spec({**parameters, **refs, "verb": verb}), inputs)
 
 
-def _full_result(result: object, *, partition_by: Sequence[str] = ()) -> object:
-    """`result` as a call stated it before the bound: every field, every entry."""
-    return facts_json(result, top=True)
+def _full_summary(
+    header: Mapping[str, Any], result: object, *, partition_by: Sequence[str] = ()
+) -> dict[str, Any]:
+    """The full summary: `header` and every field, every entry of `result`."""
+    return {**header, FULL_MEMBER: facts_json(result, top=True)}
 
 
 def _summaries(verb: str, case: Case) -> tuple[dict[str, Any], dict[str, Any]]:
     """The full summary of the call `case` builds, and the bounded one it states, as JSON."""
     frames, parameters = case()
-    with patch.object(calls, "summary_result", _full_result):
+    with patch.object(calls, "bounded_summary", _full_summary):
         full = json.loads(json.dumps(_call(verb, frames, parameters).summary))
-    full.pop(LIST_CAP_STAMP)
     bounded = json.loads(json.dumps(_call(verb, frames, parameters).summary))
     return full, bounded
 
@@ -67,13 +93,12 @@ _RECORDED = {**CASES, **PAIRED_CASES}
 
 
 @pytest.mark.parametrize("name", sorted(_RECORDED))
-def test_a_recorded_case_states_the_reduction_of_its_full_summary(name: str) -> None:
+def test_a_recorded_case_states_the_bound_of_its_full_summary(name: str) -> None:
     verb, case = _RECORDED[name]
     full, bounded = _summaries(verb, case)
 
-    assert bounded[LIST_CAP_STAMP] == LIST_CAP
-    assert bounded == summary_oracle.reduce_raw(full)
-    assert summary_oracle.reduce_raw(bounded) == bounded
+    assert {stamp: bounded[stamp] for stamp in CAP_STAMPS} == CAP_STAMPS
+    assert bounded == bound_summary(full)
 
 
 # Seeded inputs whose measures take few values, so many entries tie at the cut, each
@@ -274,16 +299,18 @@ _TIED: Mapping[
 
 @pytest.mark.parametrize("seed", range(3))
 @pytest.mark.parametrize("name", sorted(_TIED))
-def test_a_result_tied_at_the_cut_states_the_reduction_of_its_full_summary(
+def test_a_result_tied_at_the_cut_states_the_bound_of_its_full_summary(
     name: str, seed: int
 ) -> None:
     verb, case = _TIED[name]
     full, bounded = _summaries(verb, lambda: case(random.Random(seed)))
 
-    assert bounded == summary_oracle.reduce_raw(full)
-    listed = {name: value for name, value in full["result"].items() if isinstance(value, list)}
+    assert bounded == bound_summary(full)
+    listed = {name: value for name, value in full[FULL_MEMBER].items() if isinstance(value, list)}
     cut = {
-        name for name, value in listed.items() if len(bounded["result"].get(name, ())) < len(value)
+        name
+        for name, value in listed.items()
+        if len(bounded[BOUNDED_MEMBER].get(name, ())) < len(value)
     }
     assert cut, "no list of the case reaches its cap"
 
@@ -334,7 +361,7 @@ def test_a_summary_serialises_no_entry_it_leaves_out(
         return real(value, top=top)
 
     monkeypatch.setattr(summary, "facts_json", counting)
-    stated = _call(verb, frames, parameters).summary["result"]
+    stated = _call(verb, frames, parameters).summary[BOUNDED_MEMBER]
 
     held = sum(len(stated.get(name, ())) for name in _BOUNDED_LISTS)
     whole = sum(stated.get(count, 0) for count in _BOUNDED_LISTS.values())
@@ -371,7 +398,7 @@ def test_a_rank_builds_an_entity_rank_only_for_each_rank_its_summary_shows(
 
     monkeypatch.setattr(rank_module, "EntityRank", counted)
     stated = _call("rank", {"frame_ref": frame}, {"aggregation": "sum", **parameters}).summary[
-        "result"
+        BOUNDED_MEMBER
     ]
 
     assert len(built) == len(stated["entity_ranks"]) < stated["entity_rank_count"]
@@ -389,7 +416,7 @@ def test_a_join_summary_reads_rows_only_for_the_keys_it_keeps(
         return rows(self, positions)
 
     monkeypatch.setattr(MatchedKeys, "rows", recording)
-    stated = _call("join", frames, parameters).summary["result"]
+    stated = _call("join", frames, parameters).summary[BOUNDED_MEMBER]
 
     assert stated["matched_key_count"] == 290
     assert asked == [LIST_CAP]
@@ -397,8 +424,124 @@ def test_a_join_summary_reads_rows_only_for_the_keys_it_keeps(
 
 def test_a_named_list_holds_its_head() -> None:
     _, bounded = _summaries("quotient_of", lambda: _quotient_of_keyed(random.Random(1)))
-    result = bounded["result"]
+    result = bounded[BOUNDED_MEMBER]
 
     assert len(result["unmatched_keys"]) == NAMED_CAP < result["unmatched_key_count"]
     assert "zero_denominator_cells" not in result
     assert result["zero_denominator_cell_count"] > NAMED_CAP
+
+
+# Each engine result, by the kind of the contract's table it is bounded under.
+_RESULT_KINDS: Mapping[type, str] = {
+    AggregateResult: "aggregate",
+    GrowthResult: "growth",
+    CompareResult: "compare",
+    SumOfResult: "sum_of",
+    ShareOfResult: "share_of",
+    QuotientOfResult: "quotient_of",
+    JoinResult: "join",
+    FilterResult: "filter",
+    RankResult: "rank",
+    PairedResult: PAIRED,
+}
+
+
+def _stated_fields(result_type: type) -> dict[str, Any]:
+    """The type of each field of `result_type` a full summary can state."""
+    hints = typing.get_type_hints(result_type)
+    return {
+        item.name: hints[item.name]
+        for item in dataclasses.fields(result_type)
+        if hints[item.name] is not Frame and not item.metadata.get(summary.NOT_A_FACT)
+    }
+
+
+def _types_within(hint: Any) -> Iterator[Any]:
+    """`hint` and every type it is built of: its arguments, a type alias's value, and a
+    dataclass's field types, at any depth."""
+    seen: set[int] = set()
+    pending = [hint]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        yield current
+        if isinstance(current, typing.TypeAliasType):
+            pending.append(current.__value__)
+        pending.extend(typing.get_args(current))
+        if dataclasses.is_dataclass(current) and isinstance(current, type):
+            pending.extend(typing.get_type_hints(current).values())
+
+
+_LISTS = (tuple, list, collections.abc.Sequence, collections.abc.Set, frozenset, set)
+
+
+def _holds_a_list(hint: Any) -> bool:
+    return any(
+        (typing.get_origin(within) or within) in _LISTS
+        for within in _types_within(hint)
+        if not isinstance(within, types.UnionType) and within is not str
+    )
+
+
+def _whole_fields(table: Sequence[FieldBound]) -> set[str]:
+    return {bound.name for bound in table if bound.rule == "whole"}
+
+
+@pytest.mark.parametrize("result_type", list(_RESULT_KINDS), ids=lambda kind: kind.__name__)
+def test_the_contract_declares_every_field_of_each_engine_result(result_type: type) -> None:
+    """A field the table leaves undeclared is not stated, so a new field of an engine
+    result must be declared in the contract before a summary states it; and a field stated
+    whole holds no list at any depth, so the table bounds every list a summary states."""
+    table = SUMMARY_TABLE[_RESULT_KINDS[result_type]]
+    fields = _stated_fields(result_type)
+    objects = {bound.name: bound.fields for bound in table if bound.rule == "object"}
+
+    assert set(fields) <= {bound.name for bound in table}
+    assert [
+        name for name in _whole_fields(table) & set(fields) if _holds_a_list(fields[name])
+    ] == []
+    for name, inner in objects.items():
+        inner_fields = _stated_fields(fields[name])
+        assert set(inner_fields) <= {bound.name for bound in inner}
+        assert [field for field in _whole_fields(inner) if _holds_a_list(inner_fields[field])] == []
+
+
+def _ranking(**parameters: Any) -> rank_module.RankResult:
+    frame = _ranked_rows(random.Random(0), partitions=60, members=40, years=6)
+    return rank_module.run_rank(
+        frame, aggregation="sum", window_start=None, window_end=None, ascending=False, **parameters
+    )
+
+
+def test_iterating_a_ranking_builds_its_entity_ranks_a_batch_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ranking = _ranking(rank_by=["destination", "reporter"], per_period=True).entity_ranks
+    built: list[object] = []
+    real = rank_module.EntityRank
+
+    def counted(**fields: Any) -> object:
+        built.append(fields)
+        return real(**fields)
+
+    monkeypatch.setattr(rank_module, "EntityRank", counted)
+    head = list(islice(ranking, 3))
+
+    assert len(ranking) > 2 * rank_module.ITERATION_BATCH
+    assert head == list(ranking.at(range(3)))
+    assert len(built) == rank_module.ITERATION_BATCH + 3
+    built.clear()
+    assert list(ranking) == list(ranking.at(range(len(ranking))))
+    assert len(built) == 2 * len(ranking)
+
+
+@pytest.mark.parametrize("limit", [2**63, 2**64, -(2**63) - 1])
+def test_a_limit_past_int64_keeps_what_its_rank_numbers_say(limit: int) -> None:
+    result = _ranking(rank_by=["destination", "reporter"], limit=limit)
+    every = _ranking(rank_by=["destination", "reporter"])
+
+    kept = list(result.kept_ranks)
+    assert kept == (list(every.entity_ranks) if limit > 0 else [])
+    assert result.frame.num_rows == len(kept)
