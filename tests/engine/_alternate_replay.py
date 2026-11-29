@@ -8,7 +8,8 @@ the same reply, its election switched to the alternate's capped-shape index
 (`bind.ground_bind_output`) and the part kept to the one shape it elects
 (`ResolveState.force_single_shape_path`). Each switched run's answer binds the codes the
 alternate's Spec binds on every slot, under the same `spec_id`. `assert_stand_in_replays`
-does the same for a stand-in that answers in place of an elected shape with no data. Neither
+does the same for a stand-in that answers in place of an elected shape with no data, and
+asserts that both runs read the same members. Neither
 run drafts anything the other lacks: both read one reply. A stand-in's answer also states
 what the switched run's states: the same declared defaults, warnings and departures, save
 the warning that the elected shape had no data (`stated`).
@@ -27,6 +28,7 @@ from search.engine.region import candidate_admission, candidate_collapse, phase_
 from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
+from search.engine.retrieval.retrieve import Materialised
 from search.models import DefinitePart, ResolveResponse, Spec
 
 type Answer = ResolveResponse | RegionResult
@@ -39,6 +41,12 @@ def bound_slots(spec: Spec) -> dict[str | None, dict[str, Any]]:
         slot.property: slot.binding.model_dump(mode="json")
         for slot in spec.definition.identity.slots
     }
+
+
+def read_members(state: ResolveState) -> list[str]:
+    """The StatVars the answering read of a run read (`Materialised.sv_dcids`), sorted."""
+    assert isinstance(state.mat_result, Materialised), state.mat_result
+    return sorted(state.mat_result.sv_dcids)
 
 
 def _answered(answer: Answer) -> Spec:
@@ -172,8 +180,8 @@ def assert_alternates_replay(
 def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[], Answer]) -> Spec:
     """Assert that the stand-in answering in place of the shape `resolve` elects (status
     rule 1, `phase_place_materialise._reelect_zero_observation_sibling`) mints the identity
-    the same question electing the stand-in mints and states what its answer states
-    (`stated`), and return its Spec. `resolve` runs the
+    the same question electing the stand-in mints, reads the same members and states
+    what its answer states (`stated`), and return its Spec. `resolve` runs the
     question with a fresh model double each call. The question must answer through a
     stand-in."""
     first, response = _observed(monkeypatch, resolve)
@@ -187,5 +195,6 @@ def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[
     elected = _answered(response)
     assert bound_slots(elected) == bound_slots(answered)
     assert elected.spec_id == answered.spec_id
+    assert read_members(switched.state) == read_members(state)
     assert stated(response, switched.state) == states
     return answered

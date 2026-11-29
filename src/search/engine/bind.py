@@ -1376,7 +1376,7 @@ def _without_partly_stated_values(
         }
     partly_stated = asserted - stated_in_full
     return [
-        _left_to_the_engine(draft)
+        left_to_the_engine(draft)
         if draft.kind in ("value", "set")
         and draft.value_dcids
         and all((draft.property_dcid, value) in partly_stated for value in draft.value_dcids)
@@ -1426,7 +1426,7 @@ def _without_source_values(bindings: list[SlotBindingDraft]) -> list[SlotBinding
     ]
 
 
-def _left_to_the_engine(draft: SlotBindingDraft) -> SlotBindingDraft:
+def left_to_the_engine(draft: SlotBindingDraft) -> SlotBindingDraft:
     """`draft` unbound, as the engine's own draft of its slot."""
     return draft.model_copy(
         update={
@@ -1467,7 +1467,7 @@ def _grounded_in_taxonomy(
                 for value in draft.value_dcids
             ]
             if None in values:
-                draft = _left_to_the_engine(draft)
+                draft = left_to_the_engine(draft)
             elif values != draft.value_dcids:
                 draft = draft.model_copy(update={"value_dcids": values})
         grounded.append(draft)

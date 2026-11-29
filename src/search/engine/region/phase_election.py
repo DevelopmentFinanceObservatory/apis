@@ -1810,7 +1810,7 @@ def _install_repaired(state: ResolveState, repair: _RepairedBindings) -> RegionR
     series code that cannot answer a slot asked for in full refuses
     ``variable_not_resolved``, and a part no table serves refuses as `_install_settled`
     does. The query records the coverage rule reads as recorded (`_query_records`) are then
-    kept, so an unbinding reads the terms that name its values (`unrealisable._asked_terms`).
+    kept, so an unbinding reads the terms that name its values (`unrealisable.asked_terms`).
     Stated-word coverage is judged once the pass reaches its answer (`judge_coverage`)."""
     if repair.asked_in_full:
         state.bindings = repair.member_bindings

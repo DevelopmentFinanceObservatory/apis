@@ -5,11 +5,17 @@ imputed multilateral fixtures that offer one."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from search.engine.bind import SlotBindingDraft
+from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
+from search.engine.region import phase_place_materialise
+from search.engine.region.state import ResolveState
+from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.engine import test_aid_dataset_bind_e2e as aid
 from tests.engine import test_candidate_provenance as provenance
 from tests.engine import test_zero_observation_election as zero_observation
@@ -162,3 +168,71 @@ def test_a_flow_type_the_reply_drafts_on_the_elected_shape_reaches_the_alternate
     )
     (spec,) = specs.values()
     assert bound_slots(spec)["crsTypeOfFlow"] == {"state": "value", "ref": _ODA}
+
+
+_AGE_SLOT = SlotKeyDraft(axis="how", property_dcid="undataAge", label="age")
+_UNDER_FIVE = "undata/AGE-Y0T4"
+
+
+def _age_shape() -> ShapeDraft:
+    """A menu shape whose age slot holds the 5 to 9 band alone."""
+    return ShapeDraft(
+        shape_id="age_5_to_9",
+        label="age 5 to 9",
+        pop_type_dcid="Person",
+        meas_prop_dcid="count",
+        stat_type_dcid="measuredValue",
+        meas_qual_dcid=None,
+        meas_denom_dcid=None,
+        slot_keys=(_AGE_SLOT,),
+        slot_taxonomy={"how:undataAge": ["undata/AGE-Y5T9"]},
+    )
+
+
+def _drafting_under_five(*, named: bool) -> ResolveState:
+    """A state whose reply drafted the under-five band on age, which the question's words
+    name through an admitted qualifier match when `named`."""
+    match = QualifierMatch(
+        code_system="undataAge",
+        code_dcid=_UNDER_FIVE,
+        label="under 5 years",
+        source="label",
+        matched_text="under-five",
+    )
+    state = SimpleNamespace(
+        reply_drafts=(
+            SlotBindingDraft(
+                axis="how", property_dcid="undataAge", kind="value", value_dcids=[_UNDER_FIVE]
+            ),
+        ),
+        stray_drafts=(),
+        admitted_qualifiers=(match,) if named else (),
+        query_qualifiers=[],
+        codes_named=lambda _asked, _prop: [],
+    )
+    return cast("ResolveState", state)
+
+
+@pytest.mark.parametrize(
+    ("named", "dropped"),
+    [
+        pytest.param(False, (), id="reply-only-opens-its-slot"),
+        pytest.param(True, (("undataAge", _UNDER_FIVE),), id="named-drops-the-alternate"),
+    ],
+)
+def test_a_drafted_value_the_alternates_shape_lacks_opens_or_drops_by_the_questions_words(
+    named, dropped
+):
+    """The reply drafted the under-five band for the elected shape, and an alternate's age
+    slot holds the 5 to 9 band alone. The value does not transfer, so the alternate leaves
+    age to the engine (`_alternate_drafts`). Where the question's words name the value
+    (`unrealisable.asked_terms`), the alternate is dropped instead, as the elected answer
+    would refuse on it (`_named_unheld`)."""
+    state = _drafting_under_five(named=named)
+    shape = _age_shape()
+
+    assert [
+        (draft.property_dcid, draft.kind, draft.value_dcids)
+        for draft in phase_place_materialise._alternate_drafts(state, shape)
+    ] == [("undataAge", "unbound", [])]
+    assert phase_place_materialise._named_unheld(state, shape) == dropped

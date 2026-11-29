@@ -64,7 +64,7 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
     (`value_labels.model_only_values`) becomes a code requirement that does not refuse
     (`_model_value_requirements`). An answer leaving it unapplied stands and departs
     `measure_not_applied` under its name, else its slot's. Each term the request named for
-    the other values becomes a code requirement on the codes it names (`_asked_terms`),
+    the other values becomes a code requirement on the codes it names (`asked_terms`),
     departing `measure_not_applied` (`binding_ref` `how:<property>`, `asked` the term's
     text) if the final answer leaves it unapplied. The values the words name by their names
     alone share one departure under their joined names. Each such value, and each value of
@@ -86,7 +86,7 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
         values = tuple(value for value in bound if value not in model)
         if not values:
             continue
-        terms = _asked_terms(state, prop)
+        terms = asked_terms(state, prop)
         if not terms:
             names = dict.fromkeys(labels[value] for value in values if value in labels)
             departure = _unapplied(" and ".join(names), prop) if names else None
@@ -305,7 +305,7 @@ def _model_value_requirements(
     return requirements
 
 
-def _asked_terms(state: ResolveState, prop: str) -> list[tuple[str, tuple[str, ...]]]:
+def asked_terms(state: ResolveState, prop: str) -> list[tuple[str, tuple[str, ...]]]:
     """The request's words for the values bound on `prop`, each with the codes they ask
     for: the words of each admitted qualifier match on it (a phrase the extractor dropped
     and the raw text bound) with the codes it matched, else the text of each term a final

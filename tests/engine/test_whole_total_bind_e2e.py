@@ -82,6 +82,7 @@ from search.scope_window import ScopeWindowSettings
 from series_coverage.index import ABSENT_ENTITY
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
+from tests.engine._alternate_replay import bound_slots
 from tests.engine._binders import FixedBinder, ReplyBinder, elected_reply
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -2064,41 +2065,38 @@ _UNNAMED_PART = {"time": "2021", "variable": "aid"}
 
 
 @pytest.mark.parametrize(
-    ("part", "series", "elected"),
+    ("part", "series"),
     [
         pytest.param(
             _ETH_PART,
             [(_DAC2A_ATTRIBUTED, _OFFICIAL, _ETH)],
-            {"destination": [_ETH]},
             id="total-held-for-the-alternate",
         ),
         pytest.param(
             _ETH_PART,
             [(_DAC2A_MEMBER, _OFFICIAL, _ETH)],
-            {"destination": [_ETH], "origin": [_OFFICIAL]},
             id="total-held-for-the-elected",
         ),
         pytest.param(
             _UNNAMED_PART,
             [(_DAC2A_MEMBER, _OFFICIAL, _FRA), (_DAC2A_ATTRIBUTED, _FRA, _ALL_RECIPIENTS)],
-            {"origin": [_OFFICIAL]},
             id="second-total-held-for-the-alternate",
         ),
     ],
 )
-def test_an_alternate_no_member_of_which_holds_the_drafted_aid_type_is_dropped(
-    monkeypatch: pytest.MonkeyPatch,
-    part: dict[str, Any],
-    series: list[tuple[str, str, str]],
-    elected: dict[str, list[str]],
+def test_an_alternate_no_member_of_which_holds_the_drafted_aid_type_leaves_it_open(
+    monkeypatch: pytest.MonkeyPatch, part: dict[str, Any], series: list[tuple[str, str, str]]
 ):
     """The bind elects DAC2a's official development assistance shape for "aid to Ethiopia",
     drafting that aid type, and nominates its imputed multilateral aid shape beside it. The
     alternate settles the reply on its own shape as a question electing it does
-    (`phase_election.settle_shape`), so it binds official development assistance too, which
-    no member of its family holds, and it is dropped with no departure to state, wherever
-    coverage holds a total for it: the candidates ground the elected reading alone, which
-    answers under the total its own bindings hold."""
+    (`phase_election.settle_shape`). No member of its family holds official development
+    assistance and no word of the question names it, so the drafted value is the reply's
+    claim for the elected shape, and the alternate leaves the aid type open
+    (`phase_place_materialise._alternate_drafts`), where its one member binds 106. It is
+    offered beside the elected reading wherever coverage holds a total for it. The same
+    reply with its election switched to the imputed shape is moved back to a shape holding
+    the drafted value (`binders.election`), so no switched replay compares the two."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -2110,41 +2108,44 @@ def test_an_alternate_no_member_of_which_holds_the_drafted_aid_type_is_dropped(
         role_names=dict.fromkeys((_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), names),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
-    grounded: list[list[str]] = []
+    grounded: list[tuple[list[str], object]] = []
     ground = candidate_collapse.ground_candidates
 
     def recording_ground(*args: Any) -> Any:
         result = ground(*args)
         grounded.extend(
-            [member.ref.ref for member in spec.resolved.members] for spec in result.specs
+            (
+                [member.ref.ref for member in spec.resolved.members],
+                bound_slots(spec).get("dac2aAidType"),
+            )
+            for spec in result.specs
         )
         return result
 
     monkeypatch.setattr(candidate_collapse, "ground_candidates", recording_ground)
 
-    answer = _part(
-        offline_resolve(
-            _parsed(part),
-            graph=_graph(members=(_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), variable="aid"),
-            llm=_ScriptedLLM(
-                "aid",
-                drafted=(
-                    SlotBindingDraft(
-                        axis="how",
-                        property_dcid="dac2aAidType",
-                        kind="value",
-                        value_dcids=["DAC2aAidType206"],
-                    ),
+    offline_resolve(
+        _parsed(part),
+        graph=_graph(members=(_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), variable="aid"),
+        llm=_ScriptedLLM(
+            "aid",
+            drafted=(
+                SlotBindingDraft(
+                    axis="how",
+                    property_dcid="dac2aAidType",
+                    kind="value",
+                    value_dcids=["DAC2aAidType206"],
                 ),
-                also_plausible=[1],
             ),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-        )
+            also_plausible=[1],
+        ),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
     )
 
-    assert grounded == [[_DAC2A_MEMBER]]
-    assert [member.ref.ref for member in answer.spec.resolved.members] == [_DAC2A_MEMBER]
-    assert answer.spec.definition.identity.entities == elected
+    assert grounded == [
+        ([_DAC2A_MEMBER], {"state": "value", "ref": "DAC2aAidType206"}),
+        ([_DAC2A_ATTRIBUTED], {"state": "value", "ref": "DAC2aAidType106"}),
+    ]
 
 
 def test_imputed_aid_drafted_with_another_aid_type_binds_its_own_and_departs_the_other(

@@ -61,7 +61,7 @@ from search.engine.region.phase_place_materialise import (
     _group_stat_vars,
     _lacks_presence,
     _read_taker_stat_vars,
-    _sibling_shapes_of,
+    _stand_in_members,
 )
 from search.engine.region.phase_rank_bind import (
     _family_constraints,
@@ -91,6 +91,7 @@ from search.engine.retrieval.bound_values import (
     five_tuple_member_facts,
     held_family_exact,
     held_family_memo,
+    narrowed_to,
     shape_member_facts,
     shape_query,
 )
@@ -730,20 +731,14 @@ def _flagged_member_constraint_properties(shape: ShapeDraft) -> list[list[str] |
 
 
 def _sibling(shape: ShapeDraft, elected: list[SlotBindingDraft]) -> ShapeDraft:
-    """`shape` as a re-election sibling of an election binding `elected`, which holds the
-    members it stands for that hold those values."""
-    (sibling,) = _sibling_shapes_of(
-        cast(
-            "ResolveState",
-            SimpleNamespace(bindings=elected, capped_shapes=[shape], reelection_siblings=[0]),
-        )
-    ).values()
-    return sibling
+    """`shape` narrowed from its held family to the members it stands for that keep the
+    values an election binding `elected` binds (`_stand_in_members`, `narrowed_to`)."""
+    return narrowed_to(shape, _stand_in_members(shape, elected))
 
 
 def _unbound_sibling(shape: ShapeDraft) -> ShapeDraft:
-    """`shape` as a re-election sibling of an election binding nothing, which holds every
-    member the shape stands for."""
+    """`shape` narrowed from its held family to every member it stands for, as for an
+    election binding nothing."""
     return _sibling(shape, [])
 
 
@@ -848,19 +843,9 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             id="value-requirements",
         ),
         pytest.param(
-            lambda shape: list(
-                _sibling_shapes_of(
-                    cast(
-                        "ResolveState",
-                        SimpleNamespace(
-                            bindings=[_imf()], capped_shapes=[shape], reelection_siblings=[0]
-                        ),
-                    )
-                )[0].sv_arc_facts
-                or {}
-            ),
+            lambda shape: list(_stand_in_members(shape, [_imf()])),
             [_IMF_GG],
-            id="reelection-sibling-members",
+            id="stand-in-members",
         ),
         pytest.param(_sibling_walk_seeds, [(_BONDS,)], id="sibling-walk-seeds-recalled"),
         pytest.param(

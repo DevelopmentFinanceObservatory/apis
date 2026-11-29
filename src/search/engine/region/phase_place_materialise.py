@@ -22,7 +22,12 @@ from code_index.shared import get_index
 from dfo_platform.executor import submit_with_context
 from dfo_platform.trace import get_trace_id
 from materialise.roles import RoleAxis, axis_for_role
-from search.engine.bind import SlotBindingDraft, grounded_drafts, sole_option_properties
+from search.engine.bind import (
+    SlotBindingDraft,
+    grounded_drafts,
+    left_to_the_engine,
+    sole_option_properties,
+)
 from search.engine.clients.graph import EngineGraphClient, force_full_facets
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
@@ -165,14 +170,14 @@ from search.engine.region.status_rule import (
     plan_status,
     shares_role_class,
 )
-from search.engine.region.unrealisable import unbind_unrealisable
+from search.engine.region.unrealisable import asked_terms, unbind_unrealisable
 from search.engine.retrieval.bound_values import (
     RoleKeys,
+    applies_value,
     bound_values_from_bindings,
     canonical_pin_bindings,
     elected_role_class_shape,
     entity_role_keys,
-    narrowed_to,
     on_elected_ratio_class,
     shape_part_datasets,
     shape_population_arcs,
@@ -1391,13 +1396,53 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
 def _alternate_drafts(state: ResolveState, shape: ShapeDraft) -> list[SlotBindingDraft]:
     """The reply's drafts as the binder answered, then its stray drafts, on the properties
     `shape` declares, grounded on `shape` as a reply electing it is (`bind.grounded_drafts`):
-    what a reply electing `shape` would leave it. A drafted value no taxonomy value of the
-    shape equals, and the index knows no code for, leaves its slot to the engine. The
-    drafts are taken before any grounding on the elected shape, so no rule of that grounding
-    reaches `shape`. A stray draft on a property the drafts already hold is the same draft."""
+    what a reply electing `shape` would leave it. The drafts are taken before any grounding
+    on the elected shape, so no rule of that grounding reaches `shape`. A stray draft on a
+    property the drafts already hold is the same draft.
+
+    A drafted value no taxonomy value of `shape` holds was written for the elected shape
+    and does not transfer, so a draft holding none leaves its slot to the engine and a set
+    keeps the values `shape` holds. One the question's words name drops the alternate
+    instead (`_named_unheld`)."""
+    return [draft for draft, _unheld in _held_drafts(state, shape)]
+
+
+def _named_unheld(state: ResolveState, shape: ShapeDraft) -> tuple[tuple[str, str], ...]:
+    """The drafted values on the properties `shape` declares that no taxonomy value of
+    `shape` holds and the question's words name, by property: a code the words read on the
+    property (`unrealisable.asked_terms`, `ResolveState.codes_named`), or any value of a
+    property a term of the words covers with no code. The elected answer refuses or departs
+    on such a value (`region.unrealisable`); an alternate states neither, so it is dropped
+    (`_walk_plan`)."""
+    named: list[tuple[str, str]] = []
+    for draft, unheld in _held_drafts(state, shape):
+        prop = draft.property_dcid
+        if prop is None or not unheld:
+            continue
+        terms = asked_terms(state, prop)
+        codes = {
+            code
+            for asked, term_codes in terms
+            for code in (*term_codes, *(ref.ref for ref in state.codes_named(asked, prop)))
+        }
+        covers_all = any(not term_codes for _asked, term_codes in terms)
+        named.extend((prop, value) for value in unheld if covers_all or value in codes)
+    return tuple(named)
+
+
+def _held_drafts(
+    state: ResolveState, shape: ShapeDraft
+) -> list[tuple[SlotBindingDraft, tuple[str, ...]]]:
+    """Each of the reply's drafts and stray drafts on a property `shape` declares, grounded
+    on `shape` (`bind.grounded_drafts`) with the values no taxonomy value of `shape` holds
+    left out, beside those values: the values grounding narrowed out of a set
+    (`SlotBindingDraft.narrowed_out`), or every value of a draft no taxonomy value applies
+    to (`bound_values.applies_value`), which leaves its slot to the engine."""
     declared = {slot.property_dcid for slot in shape.slot_keys if slot.property_dcid}
     drafted = {draft.property_dcid for draft in state.reply_drafts}
-    return grounded_drafts(
+    taxonomy = shape.slot_taxonomy or {}
+    held: list[tuple[SlotBindingDraft, tuple[str, ...]]] = []
+    for draft in grounded_drafts(
         [
             draft
             for draft in (
@@ -1407,7 +1452,18 @@ def _alternate_drafts(state: ResolveState, shape: ShapeDraft) -> list[SlotBindin
             if draft.property_dcid in declared
         ],
         shape,
-    )
+    ):
+        options = taxonomy.get(f"{draft.axis}:{draft.property_dcid}")
+        if (
+            draft.kind in ("value", "set")
+            and draft.value_dcids
+            and options
+            and not any(applies_value(v, o) for v in draft.value_dcids for o in options)
+        ):
+            held.append((left_to_the_engine(draft), tuple(draft.value_dcids)))
+        else:
+            held.append((draft, draft.narrowed_out))
+    return held
 
 
 def _alternate_binder(state: ResolveState, index: int) -> Callable[[ShapeDraft], PlacedRoles]:
@@ -1455,8 +1511,9 @@ def _walk_plan(
     read of its own. Its shape is the settled one,
     naming the dataset the part is served from and narrowed to the slots its identity
     carries, standing for the members it is offered through (`_with_population`). A
-    settling that refuses (`SettledShape.refusal`), or whose places refuse to bind, drops
-    the alternate."""
+    settling that refuses (`SettledShape.refusal`), a drafted value the question names
+    that its shape does not hold (`_named_unheld`), or places that refuse to bind drop the
+    alternate."""
     if index in state.breakdown_rivals:
         bindings = list(state.breakdown_rivals[index])
         return _WalkPlan(shape, bindings, _judged_assignment(state, index, shape, bindings))
@@ -1472,6 +1529,13 @@ def _walk_plan(
     if (refusal := settled.refusal) is not None:
         logger.info(
             "alternate %r dropped: its settled bindings refuse (%s)", shape.shape_id, refusal
+        )
+        return None
+    if named := _named_unheld(state, state.capped_shapes[index]):
+        logger.info(
+            "alternate %r dropped: it holds no value of %s the question names",
+            shape.shape_id,
+            named,
         )
         return None
     repair = settled.repair
@@ -2173,17 +2237,18 @@ def _stand_in_indices(state: ResolveState) -> list[int]:
 
 
 def _sibling_shapes_of(state: ResolveState) -> dict[int, ShapeDraft]:
-    """Each re-election sibling (`state.reelection_siblings`) by capped-shape index, holding
-    the members it is probed and answered through: those that keep the elected bindings
-    among every member it stands for (`_stand_in_members`), and those alone
-    (`narrowed_to`).
+    """Each re-election sibling (`state.reelection_siblings`) by capped-shape index, whole as
+    the menu recalled it, so its walk selects the members its own settled bindings select
+    (`_walk_plan`), as a question electing it would, and none the elected bindings alone
+    keep.
 
     A sibling spanning a ratio family's classes is first put on the class its query elects
     (`on_elected_ratio_class`), the query of its five-tuple under the elected bindings and
-    the role keys of its own place assignment (`state.alternate_place_roles`), so it is
-    narrowed within one class and the class follows from the query and the index alone. A
-    sibling whose roles cannot choose between the ratio and its twin is left out, as its
-    walk would drop it (`candidates.walk_alternate`)."""
+    the role keys of its own place assignment (`state.alternate_place_roles`), so the class
+    follows from the query and the index alone. A sibling whose roles cannot choose between
+    the ratio and its twin is left out, as its walk would drop it
+    (`candidates.walk_alternate`). Its walk elects the class again under its own settled
+    bindings (`_with_population`)."""
     bindings = without_sampled_claims(state.bindings)
     siblings: dict[int, ShapeDraft] = {}
     for i in state.reelection_siblings:
@@ -2195,7 +2260,7 @@ def _sibling_shapes_of(state: ResolveState) -> dict[int, ShapeDraft]:
                 shape = on_elected_ratio_class(shape, query)
             except RoleSignatureError:
                 continue
-        siblings[i] = narrowed_to(shape, _stand_in_members(shape, state.bindings))
+        siblings[i] = shape
     return siblings
 
 
