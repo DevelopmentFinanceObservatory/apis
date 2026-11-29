@@ -21,7 +21,7 @@ from datasets_api.versions import MaterialisationRecord, Trigger
 from ._operation_store import _OPERATION_SCHEMA, _lease_end, _to_sqlite_paramstyle
 
 # The schema covers version records, artifacts and their heads, revocations, references, caller allowances,
-# inventory, frame recipes, analysis answers, exports, description records, materialisation runs, subject heads,
+# inventory, frame recipes and their pre-images, analysis answers, exports, description records, materialisation runs, subject heads,
 # and the registry's definitions, bindings and quarantine that `LiveHeadStore.read_stored_heads` reads. `LiveRecipeStore` and `LiveVersionLister` over this store are the recipe and
 # version-list doubles.
 # SQLite runs the real reader/writer SQL here, but does not enforce cross-table foreign keys.
@@ -125,6 +125,22 @@ CREATE TABLE datasets.frame_recipe (
 );
 CREATE UNIQUE INDEX datasets.frame_recipe_replay_key_idx
     ON frame_recipe (replay_key) WHERE superseded_at IS NULL;
+CREATE TABLE datasets.frame_recipe_preimage (
+    run_id TEXT NOT NULL,
+    run_at TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    schema_version INTEGER,
+    recipe TEXT NOT NULL,
+    normal_form_hash TEXT NOT NULL,
+    replay_key TEXT NOT NULL,
+    superseded_at TEXT,
+    swept_recipe TEXT NOT NULL,
+    swept_normal_form_hash TEXT NOT NULL,
+    swept_replay_key TEXT NOT NULL,
+    swept_superseded_at TEXT,
+    PRIMARY KEY (run_id, subject_id, content_version)
+);
 CREATE TABLE datasets.analysis_answer (
     request_key TEXT PRIMARY KEY,
     subject_id TEXT NOT NULL,
@@ -282,6 +298,7 @@ _JSON_COLUMNS = frozenset(
         "rendering",
         "signal",
         "recipe",
+        "swept_recipe",
         "body",
         "record",
         "dependencies",
@@ -312,6 +329,7 @@ _TIMESTAMP_COLUMNS = frozenset(
         "dispatched_at",
         "submitted_at",
         "read_at",
+        "run_at",
     }
 )
 _BOOL_COLUMNS = frozenset({"retryable", "final_delivery", "frame_summed"})

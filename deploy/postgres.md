@@ -109,6 +109,13 @@ frame store reads it over the datasets pool, so the migration must be applied
 before the image that serves those routes takes traffic. The Deploy dev
 workflow does that in order (see "Running migrations").
 
+Migration `0052_frame_recipe_preimage.sql` creates
+`datasets.frame_recipe_preimage`, where `datasets-maintenance normalise-recipes` keeps each row it rewrites as it found it and
+`restore-recipes` reads it back. The sweep's dry run writes to it too, so the
+migration must be applied before the maintenance job runs `normalise-recipes`
+on an image holding the task ([deploy/README.md](README.md), "Recipe
+migration to schema version 2").
+
 ## Connection budget
 
 `dfo-dev-platform-postgres` runs `max_connections=50`. About 5 are reserved

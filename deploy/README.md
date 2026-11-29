@@ -191,10 +191,12 @@ data-mcp before the release that reads `schema_version` refuses any recipe stati
 
 1. Deploy the data-mcp release that publishes a recipe for each derived frame published without one. Run `datasets-maintenance list-frame-references --accept recipe_unmigrated` and publish the missing recipes it lists, so every frame a card draws holds a recipe before the sweep reads them.
 
-1. Point the maintenance job alone at this release's image, leaving the services as they are, and survey, dry run and settle. The survey and the dry run write nothing, the dry run being the sweep's own transaction rolled back. `--runner-since` is when the analysis route first wrote a recipe in the environment, the creation time of the first revision of the apis service that served `POST /api/datasets/analysis`, with its UTC offset:
+1. Point the datasets migration job and the maintenance job alone at this release's image, leaving the services as they are, apply the migrations, and survey, dry run and settle. The sweep writes each row's pre-image to `datasets.frame_recipe_preimage` (`0052_frame_recipe_preimage.sql`), which the dry run writes and rolls back too, so the table must exist before the dry run. The migration only adds that table, and an image older than it runs unchanged beside it. The survey and the dry run write nothing, the dry run being the sweep's own transaction rolled back. `--runner-since` is when the analysis route first wrote a recipe in the environment, the creation time of the first revision of the apis service that served `POST /api/datasets/analysis`, with its UTC offset:
 
    ```sh
    IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-apis:$RELEASE_SHA"
+   gcloud run jobs update "$JOB_DATASETS_MIGRATE" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID" --quiet
+   gcloud run jobs execute "$JOB_DATASETS_MIGRATE" --region="$REGION" --project="$PROJECT_ID" --wait
    gcloud run jobs update "$JOB_DATASETS_MAINTENANCE" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID" --quiet
    gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
      --wait --args=normalise-recipes,--survey,--runner-since=$RUNNER_SINCE
@@ -211,11 +213,22 @@ data-mcp before the release that reads `schema_version` refuses any recipe stati
      --wait --args=normalise-recipes,--runner-since=$RUNNER_SINCE,--basis=$PAIR:$PIN=$BASIS,--shared=$PAIR=$MARK
    ```
 
-   The run exits 1 while it leaves any row at version 1. `SELECT count(*) FROM datasets.frame_recipe WHERE recipe ->> 'schema_version' IS DISTINCT FROM '2'` must then equal the rows its skip lines name. A count above it means a writer stored version 1 rows after the run, and a second run picks them up. A row the analysis route stored with the same replay key while the sweep ran is listed as `replay_key_held` naming that row, and a second run retires it beside the route's row. A request whose recipe write finds its replay key taken by a row the sweep moved looks for the replay once more and answers that row.
+   The `datasets_recipes_normalised` line names the run's `run_id`; keep it, since it is what `restore-recipes` takes. The run exits 1 while it leaves any row at version 1. `SELECT count(*) FROM datasets.frame_recipe WHERE recipe ->> 'schema_version' IS DISTINCT FROM '2'` must then equal the rows its skip lines name. A count above it means a writer stored version 1 rows after the run, and a second run picks them up. A row the analysis route stored with the same replay key while the sweep ran is listed as `replay_key_held` naming that row, and a second run retires it beside the route's row. A request whose recipe write finds its replay key taken by a row the sweep moved looks for the replay once more and answers that row.
 
 1. Run `datasets-maintenance list-frame-references` with no `--accept`. It must exit 0 apart from the frozen rows the owner accepted.
 
-Rolling back is safe before step 3. After the sweep, every row it wrote states version 2 and its pins carry `deflation_basis`: roll the services back only to an image that reads schema version 2 recipes and whose frame grammar is 1.2.0 or later, and data-mcp only to the release that reads `schema_version`.
+Rolling back is safe before step 3. After the sweep, every row it wrote states version 2 and its pins carry `deflation_basis`: roll the services back only to an image that reads schema version 2 recipes and whose frame grammar is 1.2.0 or later, and data-mcp only to the release that reads `schema_version`, or first put the rows back.
+
+In the savepoint of each rewrite, the sweep writes one row to `datasets.frame_recipe_preimage`: the run's `run_id` and `run_at`, the pair, the `schema_version` the old body states, the old `recipe`, `normal_form_hash`, `replay_key` and `superseded_at` copied from the row, and the columns the sweep wrote, under `swept_`. A rewrite the route's key race rolls back leaves none, and a dry run or a failed run leaves none. `datasets-maintenance restore-recipes` puts back, in one transaction, every row a run wrote, or one row with `--pair`:
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=restore-recipes,--run=$RUN_ID
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=restore-recipes,--run=$RUN_ID,--pair=$PAIR
+```
+
+A restored row holds the body, hashes and `superseded_at` the run read, copied from the pre-image in the database. A row whose live columns are no longer the ones the run wrote, as after a later supersede, is refused with a `datasets_recipe_restore_refused` line (`changed_since_run`) and left as it is; add `--force` to restore it anyway. A row whose old replay key another live row now holds is refused as `replay_key_held`, naming that row. The `datasets_recipes_restored` line counts `preimages`, `restored`, `forced`, `already_restored` and `refused`, and the task exits 1 when it refuses any row. A second restore finds each row already restored and changes nothing, so a restore that refused a row on a held key is run again once the holder has moved off it. With no pre-image for the run and pair it writes one `datasets_recipes_restore_refused` line (`preimage_not_held`) and exits 1. Restore before rolling data-mcp or the services back past the floor above. Rows the restore puts back state version 1 again, so the release that reads `schema_version` refuses their card replays as `recipe_not_migrated` until the next sweep.
 
 ### Party-kind coverage after the services move
 
