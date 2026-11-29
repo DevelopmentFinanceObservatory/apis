@@ -448,12 +448,17 @@ hashes are byte for byte the ones the run read. It restores a row whose live col
 the run wrote, leaves one already holding the ones it found (`already_restored`), so a second
 restore changes nothing, and refuses any other row as `changed_since_run` unless `--force` is
 given, which restores it too (`forced`). A row whose old replay key another live row holds is
-refused as `replay_key_held` naming that row, and the rest are restored. It writes one
+tried again after the rest, pass after pass while a pass restores a row, so a key the run moved
+from one row to another goes back whatever order the rows come in; a row still blocked when a
+pass restores none, its key held by a row outside the run or by a row waiting on it in turn, is
+refused as `replay_key_held` naming the holder. It writes one
 `datasets_recipe_restore_refused` line per refused row and one `datasets_recipes_restored` line
 counting `preimages`, `restored`, `forced`, `already_restored` and `refused`, and exits 1 when it
 refuses any row. A run id and pair holding no pre-image get one
-`datasets_recipes_restore_refused` line (`preimage_not_held`) and exit 1. It reads the runtime
-database settings `sweep` reads.
+`datasets_recipes_restore_refused` line (`preimage_not_held`) and exit 1. It undoes the sweep's
+rewrites only: a row the analysis route wrote at version 2 has no pre-image and keeps version 2,
+so once the route has written one, no restore lets data-mcp or the dfo-ai harness roll back
+below the release that replays version 2. It reads the runtime database settings `sweep` reads.
 
 `take-down-share SHARE_ID` runs by hand to take a share down for its owner, as for the ids the
 website's `share_cleanup` table holds. It takes the share down as the owner's delete with its
@@ -3350,6 +3355,22 @@ class _SweptElsewhere(Exception):
         self.pair = pair
 
 
+def _in_passes[T, B](items: Sequence[T], attempt: Callable[[T], B | None]) -> list[tuple[T, B]]:
+    """Call `attempt` on each of `items`, in order, and again on each it returned a blocker for,
+    pass after pass while a pass settles at least one item, and return each item still blocked
+    when a pass settles none, with the blocker its last attempt returned.
+
+    A row waiting on a replay key another row of the same task holds settles once that row moves
+    off the key, whichever of the two comes first in `items`. Rows that wait on each other in a
+    cycle never settle, and each is returned with the row it waits on."""
+    waiting = list(items)
+    while True:
+        blocked = [(item, blocker) for item in waiting if (blocker := attempt(item)) is not None]
+        if len(blocked) == len(waiting):
+            return blocked
+        waiting = [item for item, _ in blocked]
+
+
 def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Clock) -> _Swept:
     """Write each planned row that holds no skip reason in `tx`, as `run_normalise_recipes`
     describes, with its pre-image under `run` (`_write_upgrade`), and return what it wrote and
@@ -3374,47 +3395,41 @@ def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Cl
         live[plan.pair] = row["superseded_at"] is None
     written: list[tuple[_Plan, bool]] = []
     remaining = {plan.pair for plan in pending}
-    holders: dict[str, str] = {}
-    waiting = pending
-    while waiting:
-        still: list[_Plan] = []
-        for plan in waiting:
-            upgraded = cast(dict[str, Any], plan.upgraded)
-            # The replay key's unique index covers live rows alone, so a superseded row claims
-            # no key and is written beside any holder.
-            held = (
-                tx.fetch_one(
-                    "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
-                    "FROM datasets.frame_recipe WHERE replay_key = %s AND superseded_at IS NULL "
-                    "AND NOT (subject_id = %s AND content_version = %s)",
-                    (upgraded["replay_key"], plan.spec_id, plan.content_version),
-                )
-                if live[plan.pair]
-                else None
+
+    def upgrade(plan: _Plan) -> str | None:
+        upgraded = cast(dict[str, Any], plan.upgraded)
+        # The replay key's unique index covers live rows alone, so a superseded row claims no
+        # key and is written beside any holder.
+        held = (
+            tx.fetch_one(
+                "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
+                "FROM datasets.frame_recipe WHERE replay_key = %s AND superseded_at IS NULL "
+                "AND NOT (subject_id = %s AND content_version = %s)",
+                (upgraded["replay_key"], plan.spec_id, plan.content_version),
             )
-            holder = None if held is None else f"{held['subject_id']}@{held['content_version']}"
-            if held is None or _is_current_twin(held, upgraded):
-                taker = _write_upgrade(tx, plan, superseding=held is not None, run=run, now=now)
-                if taker is None:
-                    written.append((plan, held is not None))
-                else:
-                    # A live row the route wrote after the holder check took the key first.
-                    skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=taker.holder))
-                remaining.discard(plan.pair)
-            elif holder in remaining:
-                # An unswept row holds the key; it may move off it later in this pass.
-                still.append(plan)
-                holders[plan.pair] = holder
+            if live[plan.pair]
+            else None
+        )
+        holder = None if held is None else f"{held['subject_id']}@{held['content_version']}"
+        if held is not None and not _is_current_twin(held, upgraded) and holder in remaining:
+            # An unswept row holds the key; it may move off it later in this pass.
+            return holder
+        remaining.discard(plan.pair)
+        if held is None or _is_current_twin(held, upgraded):
+            taker = _write_upgrade(tx, plan, superseding=held is not None, run=run, now=now)
+            if taker is None:
+                written.append((plan, held is not None))
             else:
-                skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=holder))
-                remaining.discard(plan.pair)
-        if len(still) == len(waiting):
-            skips.extend(
-                _Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=holders[plan.pair])
-                for plan in still
-            )
-            break
-        waiting = still
+                # A live row the route wrote after the holder check took the key first.
+                skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=taker.holder))
+        else:
+            skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=holder))
+        return None
+
+    skips.extend(
+        _Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=holder)
+        for plan, holder in _in_passes(pending, upgrade)
+    )
     written.sort(key=lambda item: order[item[0].pair])
     skips.sort(key=lambda skip: order[skip.plan.pair])
     return _Swept(written=written, skips=skips)
@@ -3633,8 +3648,12 @@ def run_restore_recipes(
     already holding what the run found is left (`already_restored`), so a second restore
     changes nothing. Any other row changed since the run and is refused as `changed_since_run`
     unless `force`, which restores it too (`forced`). A row whose old replay key another live
-    row holds is refused as `replay_key_held`, naming that row, under a savepoint, so the rest
-    are restored; a later restore takes it once the holder has moved off the key.
+    row holds is left under a savepoint and tried again after the rest, pass after pass while a
+    pass restores a row (`_in_passes`), so a key the run moved from one row to another goes back
+    whatever order the rows come in. A row still blocked when a pass restores none is refused
+    as `replay_key_held`, naming the holder: a row outside the run, which a later restore gets
+    past once the holder has moved off the key, or a row of a cycle, each row waiting on the
+    next, which no restore resolves.
 
     It writes one `datasets_recipe_restore_refused` line per refused row and one
     `datasets_recipes_restored` line with `preimages`, `restored`, `forced`, `already_restored`
@@ -3642,7 +3661,8 @@ def run_restore_recipes(
     `datasets_recipes_restore_refused` line and returns 1."""
     selected = "" if pair is None else " AND subject_id = %s AND content_version = %s"
     refused: list[tuple[tuple[str, str], RestoreRefusal, str | None]] = []
-    restored = forced = already = 0
+    restorable: list[tuple[tuple[str, str], object, bool]] = []
+    already = 0
     with datasets.transaction() as tx:
         images = tx.fetch_all(
             "SELECT subject_id, content_version, recipe, normal_form_hash, replay_key, "
@@ -3669,12 +3689,20 @@ def run_restore_recipes(
             if changed and not force:
                 refused.append((held, RestoreRefusal.CHANGED, None))
                 continue
-            taken = _restore_row(tx, run_id=run_id, pair=held, replay_key=image["replay_key"])
-            if taken is not None:
-                refused.append((held, RestoreRefusal.KEY_HELD, taken.holder))
-                continue
-            restored += 1
-            forced += changed
+            restorable.append((held, image["replay_key"], changed))
+
+        def restore(row: tuple[tuple[str, str], object, bool]) -> _KeyTaken | None:
+            held, replay_key, _ = row
+            return _restore_row(tx, run_id=run_id, pair=held, replay_key=replay_key)
+
+        # A run can move one row off a key and give that key to another, so a row whose old key
+        # a row of this run still holds waits until that row is put back.
+        blocked = _in_passes(restorable, restore)
+    held_back = {row[0] for row, _ in blocked}
+    refused.extend((row[0], RestoreRefusal.KEY_HELD, taken.holder) for row, taken in blocked)
+    refused.sort(key=lambda refusal: refusal[0])
+    restored = len(restorable) - len(blocked)
+    forced = sum(changed for held, _, changed in restorable if held not in held_back)
     target = None if pair is None else "@".join(pair)
     if not images:
         emit(

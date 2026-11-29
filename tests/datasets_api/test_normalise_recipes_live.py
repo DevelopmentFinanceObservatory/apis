@@ -44,6 +44,7 @@ from .test_normalise_recipes import (
     _store_recipe,
     _store_version,
 )
+from .test_restore_recipes import _LINKED, _cycle, _refusals, _swept_chain
 
 pytestmark = [
     pytest.mark.live,
@@ -374,4 +375,43 @@ def test_a_failed_sweep_transaction_leaves_no_preimage(
 
     assert len(calls) == 2
     assert _preimages(stores) == []
+    assert _rows(stores) == before
+
+
+@pytest.mark.parametrize("mover_first", [True, False], ids=["mover-first", "taker-first"])
+def test_a_restore_gives_back_a_key_the_run_moved_from_one_row_to_another(
+    stores: Stores,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    mover_first: bool,
+):
+    """Postgres checks the partial unique index on each restore's UPDATE, so the mover, whose
+    old key the taker holds, waits for the taker whichever the restore reads first."""
+    for pair in _LINKED[:2]:
+        _hold_pair(stores, pair)
+    run_id, before = _swept_chain(stores, monkeypatch, mover_first=mover_first, rows=_rows)
+    capsys.readouterr()
+
+    assert run_restore_recipes(datasets=stores.store, run_id=run_id) == 0
+
+    restored = _one(_lines(capsys), "datasets_recipes_restored")
+    assert (restored["restored"], restored["refused"]) == (2, 0)
+    assert _rows(stores) == before
+
+
+def test_a_restore_refuses_every_row_of_a_key_cycle(
+    stores: Stores, capsys: pytest.CaptureFixture[str]
+):
+    for pair in _LINKED:
+        _hold_pair(stores, pair)
+    _cycle(stores, "run_cycle")
+    before = _rows(stores)
+
+    assert run_restore_recipes(datasets=stores.store, run_id="run_cycle") == 3
+
+    assert _refusals(capsys) == [
+        ("ops_a", "replay_key_held", "ops_b@ocv_b"),
+        ("ops_b", "replay_key_held", "ops_c@ocv_c"),
+        ("ops_c", "replay_key_held", "ops_a@ocv_a"),
+    ]
     assert _rows(stores) == before

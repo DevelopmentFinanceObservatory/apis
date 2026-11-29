@@ -14,8 +14,13 @@
 -- `(subject_id, content_version)` FK-references `datasets.frame_recipe`, whose rows are never
 -- deleted. 0001_bootstrap.sql's ALTER DEFAULT PRIVILEGES covers this table for the runtime role,
 -- and 0012_worker_role.sql makes the worker role a member of it, so this migration needs no
--- GRANT statements of its own. Creating a new table locks no existing one. Re-running this
--- migration changes nothing.
+-- GRANT statements of its own. The foreign key takes a SHARE ROW EXCLUSIVE lock on
+-- `datasets.frame_recipe` while the table is created, which waits on an open recipe write and
+-- holds back later ones, so `lock_timeout` fails the migration after five seconds rather than
+-- queue every recipe write behind it. Re-running this migration changes nothing.
+
+SET LOCAL lock_timeout = '5s';
+
 CREATE TABLE IF NOT EXISTS datasets.frame_recipe_preimage (
     run_id text NOT NULL,
     run_at timestamptz NOT NULL,
