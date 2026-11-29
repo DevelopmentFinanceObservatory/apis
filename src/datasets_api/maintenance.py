@@ -266,9 +266,9 @@ and nothing is published, pinned or recorded. It writes one JSON line per recipe
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 stored, computed, detail}`, and one `datasets_recipes_diffed` line holding the count of each
 outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `frame_unreadable`, as
-`recipe_replay` defines them) per family (`compare`,
-`sum_of`, `other`) and in total. It exits 1 when any recipe differs, with that line at `ERROR`
-severity. It reads the settings `sweep` reads.
+`recipe_replay` defines them, and `recipe_invalid` for a stored recipe that does not parse) per
+family (`compare`, `sum_of`, `other`) and in total. It exits 1 when any recipe differs or does not
+parse, with that line at `ERROR` severity. It reads the settings `sweep` reads.
 
 `record-recipe-golden --out DIR [--limit N] [--max-bytes B] [--origin NAME]` writes up to `N`
 (default 50) recipes whose roots and stored frame it can read, with those frames, into `DIR`, one
