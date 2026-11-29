@@ -403,6 +403,30 @@ class Refusal:
         )
 
     @classmethod
+    def untyped_code_match(
+        cls, *, parameter: str, column: str, role: str, places: list[str]
+    ) -> Self:
+        """`role_ambiguous` for a two-input verb keyed by `parameter` on `column`, an ISO code
+        column of `role`, where a key both inputs hold reads `untyped`, the code of a place with
+        none, and the key pairs no `role` column of the two: the match cannot tell which places
+        it equates, even one place with itself, and keying by `role` beside it on both inputs
+        is the fix. `places` are the places the matched key holds on either input, sorted."""
+        return cls(
+            code=RefusalCode.ROLE_AMBIGUOUS,
+            message=(
+                f"{parameter} {column!r} reads 'untyped' on both inputs for places with no code "
+                f"({places[:5]}), so its key would match places it cannot tell apart. "
+                f"Key by {role!r} beside it on both inputs."
+            ),
+            fix={
+                "parameter": parameter,
+                "columns": [column],
+                "available": [role],
+                "places": places,
+            },
+        )
+
+    @classmethod
     def rank_rows_unreduced(cls, *, rank_by: list[str], available: list[str]) -> Self:
         """`role_ambiguous` for a `rank` left without `aggregation` whose entities hold
         more than one row in the window. The rows need reducing, which `aggregation` (the

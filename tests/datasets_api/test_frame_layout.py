@@ -1,17 +1,18 @@
 """The frame-layout reader fills an empty enrichment cell, which the render writes for a place
 the graph or the code index holds no value for, since the grammar refuses an empty role cell:
 a label with the place's own ref, an ISO code, a type or a party field with `untyped`. A step
-over an ISO column whose `untyped` group holds several places refuses."""
+over an ISO column whose `untyped` group holds several places refuses, and so does a two-input
+step matching `untyped` across its inputs without the place column beside it."""
 
 from __future__ import annotations
 
 import pyarrow as pa
 import pytest
-from dfo_frame_grammar import build_frame_from_arrow
+from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import FrameError
 
 from datasets_api.frame_layout import frame_from_frame_layout_table
-from dfo_analysis_engine.calls import admit, build_op_spec, call_verb
+from dfo_analysis_engine.calls import Input, admit, build_op_spec, call_verb
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 
 from .test_analysis_summed_roots import _aggregate, _post, _rig
@@ -76,7 +77,11 @@ def test_a_root_with_a_label_its_render_left_empty_is_read() -> None:
     assert response.status_code == 200, response.text
 
 
-def _keyed_spec(verb: str, keys: list[str], ref: dict[str, str]) -> dict[str, object]:
+_REF = {"spec_id": "spec_" + "c" * 32, "content_version": "cv_" + "3" * 32}
+_OTHER_REF = {"spec_id": "spec_" + "d" * 32, "content_version": "cv_" + "4" * 32}
+
+
+def _keyed_spec(verb: str, keys: list[str]) -> dict[str, object]:
     """A call of `verb` keyed on `keys`, with `time_period` where the verb keys periods."""
     match verb:
         case "aggregate":
@@ -84,7 +89,7 @@ def _keyed_spec(verb: str, keys: list[str], ref: dict[str, str]) -> dict[str, ob
         case "rank":
             return {"rank_by": keys, "aggregation": "sum"}
         case _:
-            return {"join_keys": keys, "right_frame_ref": ref}
+            return {"join_keys": keys, "right_frame_ref": _OTHER_REF}
 
 
 @pytest.mark.parametrize(
@@ -107,18 +112,15 @@ def test_a_step_over_an_iso_column_refuses_an_untyped_group_of_several_places(
 ) -> None:
     """Places with no ISO code read `untyped`, so a step keyed on the column whose `untyped`
     group holds several places refuses `role_ambiguous`, naming the parameter and the role
-    that keeps them apart, in every keyed verb. Keying by the role beside it passes."""
-    ref = {"spec_id": "spec_" + "c" * 32, "content_version": "cv_" + "3" * 32}
-
-    def admitted(stat_var: str) -> object:
-        return admit(_iso_frame(places, stat_var), content_version=ref["content_version"])
-
+    that keeps them apart, in every keyed verb. Keying by the role beside it passes. A join's
+    right input holds coded places alone, so only the left input's group counts."""
     spec = build_op_spec(
-        {"verb": verb, "frame_ref": ref, **_keyed_spec(verb, ["recipient_iso3", *group_by], ref)}
+        {"verb": verb, "frame_ref": _REF, **_keyed_spec(verb, ["recipient_iso3", *group_by])}
     )
-    inputs = {"frame_ref": admitted("dcid:SV_A")}
+    inputs = {"frame_ref": _admitted(_iso_frame(places, "dcid:SV_A"))}
     if verb == "join":
-        inputs["right_frame_ref"] = admitted("dcid:SV_B")
+        coded = _iso_frame(["country/KEN", "country/UGA"], "dcid:SV_B")
+        inputs["right_frame_ref"] = _admitted(coded, _OTHER_REF)
 
     def call() -> object:
         return call_verb(spec, inputs)
@@ -133,18 +135,102 @@ def test_a_step_over_an_iso_column_refuses_an_untyped_group_of_several_places(
     assert (fix["parameter"], fix["places"]) == (parameter, ["DACCountriesTotal", "africa"])
 
 
-def _iso_frame(places: list[str], stat_var: str) -> object:
+def _paired_spec(verb: str, keys: list[str]) -> tuple[dict[str, object], str]:
+    """A two-input call of `verb` keyed on `keys` on both inputs, and its second slot."""
+    match verb:
+        case "join":
+            return {"join_keys": keys, "right_frame_ref": _OTHER_REF}, "right_frame_ref"
+        case "compare" | "sum_of":
+            return {"on": {key: key for key in keys}, "right_frame_ref": _OTHER_REF}, (
+                "right_frame_ref"
+            )
+        case _:
+            return {
+                "numerator_by": keys,
+                "denominator_by": {key: key for key in keys},
+                "denominator_frame_ref": _OTHER_REF,
+            }, "denominator_frame_ref"
+
+
+@pytest.mark.parametrize(
+    ("verb", "parameter"),
+    [
+        ("join", "join_keys"),
+        ("compare", "on"),
+        ("sum_of", "on"),
+        ("quotient_of", "numerator_by"),
+        ("share_of", "numerator_by"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("right_place", "keys", "outcome"),
+    [
+        # Each input's one uncoded place reads `untyped`, so the ISO key alone matches them.
+        pytest.param(
+            "DACCountriesTotal", ["recipient_iso3"], ["DACCountriesTotal", "africa"], id="other"
+        ),
+        pytest.param("africa", ["recipient_iso3"], ["africa"], id="same"),
+        pytest.param(
+            "africa", ["recipient_iso3", "recipient"], {"country/KEN", "africa"}, id="same_by_place"
+        ),
+        pytest.param(
+            "DACCountriesTotal",
+            ["recipient", "recipient_iso3"],
+            {"country/KEN"},
+            id="other_by_place",
+        ),
+    ],
+)
+def test_a_two_input_step_matches_an_untyped_code_only_beside_its_place(
+    verb: str,
+    parameter: str,
+    right_place: str,
+    keys: list[str],
+    outcome: list[str] | set[str],
+) -> None:
+    """Africa on the left and `right_place` on the right have no ISO code, so each reads
+    `untyped`. A key on the ISO column alone would match them as one place, so every
+    two-input verb refuses `role_ambiguous`, naming the role to key by, even for the same
+    place on both inputs. Keyed with the place identifier too, the same place matches and two
+    others stay apart."""
+    left = _iso_frame(["country/KEN", "africa"], "dcid:SV_A", values=[5.0, 11.0])
+    right = _iso_frame(["country/KEN", right_place], "dcid:SV_B", values=[5.0, 123.0])
+    arguments, slot = _paired_spec(verb, keys)
+    spec = build_op_spec({"verb": verb, "frame_ref": _REF, **arguments})
+    inputs = {"frame_ref": _admitted(left), slot: _admitted(right, _OTHER_REF)}
+
+    if isinstance(outcome, set):
+        call = call_verb(spec, inputs)
+        assert set(call.frame.table.column("recipient").to_pylist()) == outcome
+        return
+    with pytest.raises(AnalysisRefused) as raised:
+        call_verb(spec, inputs)
+    assert raised.value.code is RefusalCode.ROLE_AMBIGUOUS
+    fix = raised.value.refusal.fix
+    assert (fix["parameter"], fix["columns"], fix["available"], fix["places"]) == (
+        parameter,
+        ["recipient_iso3"],
+        ["recipient"],
+        outcome,
+    )
+
+
+def _admitted(frame: Frame, ref: dict[str, str] = _REF) -> Input:
+    return admit(frame, content_version=ref["content_version"])
+
+
+def _iso_frame(places: list[str], stat_var: str, *, values: list[float] | None = None) -> Frame:
+    """A frame-layout table of one row per place, read: a `country/` place has its code."""
+    codes = {"country/KEN": "KEN", "country/UGA": "UGA"}
     return frame_from_frame_layout_table(
         pa.table(
             {
-                "stat_var": [stat_var] * 3,
+                "stat_var": [stat_var] * len(places),
                 "recipient": places,
-                "time_period": ["2020"] * 3,
-                "value": [1.0, 2.0, 4.0],
-                "unit": ["dcid:USDollar"] * 3,
-                "recipient_iso3": pa.array(
-                    ["KEN", "UGA" if "country/UGA" in places else "", ""], pa.string()
-                ),
+                "time_period": ["2020"] * len(places),
+                "value": values or [float(2**i) for i in range(len(places))],
+                "unit": ["dcid:USDollar"] * len(places),
+                "recipient_iso3": pa.array([codes.get(p, "") for p in places], pa.string()),
             }
         )
     )

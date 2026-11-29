@@ -1063,11 +1063,25 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
     answers.write_answer(
         AnswerRecord(request_key=key, spec_id=subject_id, content_version="ocv1", body={"rows": 1})
     )
+    basis = {"carry": {"root": 0}, "roots": [0], "periods": ["2020"]}
     answers.write_answer(
-        AnswerRecord(request_key=key, spec_id=subject_id, content_version="ocv1", body={"rows": 2})
+        AnswerRecord(
+            request_key=key,
+            spec_id=subject_id,
+            content_version="ocv1",
+            body={"rows": 2, "summary": {}},
+            facts_basis=basis,
+        )
     )
 
     assert answers.read_answer(request_key=key) == AnswerRecord(
+        request_key=key,
+        spec_id=subject_id,
+        content_version="ocv1",
+        body={"rows": 2, "summary": {}},
+        facts_basis=basis,
+    )
+    assert answers.read_answer(request_key=key, summary=False) == AnswerRecord(
         request_key=key, spec_id=subject_id, content_version="ocv1", body={"rows": 2}
     )
     assert answers.read_answer(request_key=uuid4().hex) is None

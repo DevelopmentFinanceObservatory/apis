@@ -44,7 +44,7 @@ from datasets_api.manifest_models import ArtifactEntryModel, MoveFactsModel
 from datasets_api.output_digest import output_digest
 from datasets_api.recipe_store import RecipeFormRefused, ReplayedFrame
 from dfo_analysis_engine import execution_identity
-from dfo_analysis_engine.calls import derive_frame_content_version
+from dfo_analysis_engine.calls import CarriedFacts, derive_frame_content_version
 from dfo_analysis_engine.evaluate import RootFrame, evaluate
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.recipe import derived_nodes, pair
@@ -1539,3 +1539,33 @@ def test_a_refused_sum_is_named_only_on_a_refusal_of_the_root_it_belongs_to(
     assert refused.value.code is RefusalCode.STAT_VAR_UNRESOLVED
     assert "groupby_refused" not in refused.value.refusal.fix
     assert ("groupby" in refused.value.refusal.fix) is summed_read
+
+
+def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> None:
+    """The answer key holds the tree, the roots and their versions and the engine: a root whose
+    facts change keys the same answer, while another tree or another root version keys
+    another."""
+    stores = Stores()
+    roots = source(stores)
+
+    def prepared(tree: dict[str, object]) -> analysis.PreparedAnalysis:
+        return prepare_analysis(AnalysisRequest.model_validate({"tree": tree}), source=roots)
+
+    summed = prepared(
+        step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["destination"])
+    )
+    stated = CarriedFacts(
+        additive_across_entities=True, dimensionless=False, complete_through="2020"
+    )
+
+    def key(resolved: list[analysis.ResolvedRoot]) -> str:
+        return analysis.request_key(summed.working, resolved, latest=summed.latest)
+
+    assert key([dataclasses.replace(r, carried=stated) for r in summed.resolved]) == summed.key
+    assert key([dataclasses.replace(r, carried=None) for r in summed.resolved]) == summed.key
+    other_version = FrameRef(spec_id=AID, content_version="cv_" + "9" * 32)
+    assert (
+        key([dataclasses.replace(r, dataset=other_version) for r in summed.resolved]) != summed.key
+    )
+    ranked = prepared(step("rank", dataset(AID, AID_V1), rank_by=["destination"], limit=1))
+    assert ranked.key != summed.key

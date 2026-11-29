@@ -451,6 +451,8 @@ def with_linked_artifacts(
                 update={
                     "move_facts": artifact.move_facts,
                     "move_facts_stamp": artifact.move_facts_stamp,
+                    "move_facts_deferred": artifact.move_facts_deferred,
+                    "move_facts_graph": artifact.move_facts_graph,
                 }
             )
         artifacts.append(linked)

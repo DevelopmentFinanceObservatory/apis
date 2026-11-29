@@ -145,6 +145,7 @@ from datasets_api.manifest_models import (
     MoveFactsModel,
     PartyTotalsLeftOutModel,
     linked_move_facts,
+    move_facts_deferral,
     move_facts_read,
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
@@ -1601,7 +1602,12 @@ def stored_artifact_entry(
     entry carries the move facts the link stores when they were read under it from these bytes
     (`manifest_models.linked_move_facts`), else none, as with no stamp, and carries the stamp
     when the link stores a read of these bytes under it, facts or none
-    (`manifest_models.move_facts_read`)."""
+    (`manifest_models.move_facts_read`). It carries `move_facts_deferred` when the link stores
+    a deferred read of these bytes under it (`manifest_models.move_facts_deferral`), whose
+    refill an analysis root's read of the entry queues (`operations.move_facts_refill`)."""
+    deferral = move_facts_deferral(
+        location.move_facts, artifact_digest=location.artifact_digest, stamp=move_facts_stamp
+    )
     stamped = (
         enrichment_digest is not None
         and carries_party_kind(location.rendering)
@@ -1637,6 +1643,8 @@ def stored_artifact_entry(
             )
             else None
         ),
+        move_facts_deferred=deferral is not None,
+        move_facts_graph=deferral is not None and deferral.get("graph") is True,
     )
 
 

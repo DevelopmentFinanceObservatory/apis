@@ -134,6 +134,9 @@ _DATASET_STORE = {
     "0053_version_artifact_move_facts.sql": (
         "1340c0bfcc556c8035734db5d1c0973547cb4351b9ab2c0a3f3a7158240d4fec"
     ),
+    "0054_analysis_answer_facts_basis.sql": (
+        "e225777e7ce8f757e1bdc42ae72829b6992ae952ac9ab6a05d9fdc0e5e913197"
+    ),
 }
 
 _PRESENTATION_STORE = {

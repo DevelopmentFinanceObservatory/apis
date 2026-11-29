@@ -11,9 +11,9 @@ from typing import Any
 import pytest
 
 from artifact_store import Tier
-from datasets_api import current, render, serve
+from datasets_api import analysis, current, render, serve
 from datasets_api.manifest_models import deferred_move_facts
-from datasets_api.operation_store import LiveOperationStore
+from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
 from datasets_api.operations import move_facts_refill
 from datasets_api.operations.move_facts_refill import (
     MAX_REFILL_ATTEMPTS,
@@ -86,6 +86,19 @@ def _stored_envelopes(store: FakeVersionRecordDatasetStore) -> list[dict[str, An
     return [row["move_facts"] for row in rows if "groupby" in row["rendering"]]
 
 
+def _counting_evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Each tree the analysis runner computes from now on."""
+    evaluations: list[object] = []
+    evaluate = analysis.evaluate
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        evaluations.append(args[0])
+        return evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(analysis, "evaluate", counted)
+    return evaluations
+
+
 def _counting_renders(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     renders: list[object] = []
 
@@ -120,10 +133,20 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     assert envelope["facts"] is not None
     done = operations.get(claimed.id)
     assert done is not None and done.state == "done"
+    evaluations = _counting_evaluations(monkeypatch)
     again = _post(client, tree)
     assert again.status_code == 200, again.text
-    # The answer stored while the root's facts were absent gives way to one over its facts.
+    # The answer stored while the root's facts were absent answers, computing nothing, with
+    # the facts its root carries now.
+    assert evaluations == []
+    assert again.json()["ref"] == first["ref"]
     assert again.json()["summary"]["move_facts"]["dimensionless"] is False
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.analysis_answer", ())
+    recomputed = _post(client, tree)
+    assert recomputed.status_code == 200, recomputed.text
+    assert len(evaluations) == 1
+    assert again.json() == recomputed.json()
 
 
 def test_the_refill_reads_the_facts_the_render_would_have_read(
@@ -353,3 +376,51 @@ def test_a_link_re_rendered_to_new_bytes_queues_a_refill_of_its_own(
         )
         is RefillOutcome.NOTHING
     )
+
+
+def _summed_links(store: FakeVersionRecordDatasetStore) -> list[tuple[str, dict[str, Any]]]:
+    """The digest and the stored move facts of each link of the root's summed file."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT artifact_digest, rendering, move_facts FROM datasets.version_artifact "
+            "WHERE move_facts IS NOT NULL",
+            (),
+        )
+    return [
+        (row["artifact_digest"], row["move_facts"]) for row in rows if "groupby" in row["rendering"]
+    ]
+
+
+def test_a_refill_whose_first_queue_failed_is_queued_by_the_next_serve_of_the_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The render's queue finds the backlog full, so no refill row is written and the link
+    keeps its deferred read. The next analysis serves the same linked file, which queues the
+    refill, and the worker stores the facts with that link, whose bytes stay the ones served."""
+
+    def full(*_args: object, **_kwargs: object) -> object:
+        raise OperationBacklogFull(in_flight=20, limit=20)
+
+    with monkeypatch.context() as admission:
+        admission.setattr(LiveOperationStore, "create_or_get", full)
+        client, store, tree, _first, deps, operations, tasks = _deferred_rig(admission)
+    assert _refill_identities(operations, tasks) == []
+    ((digest, deferred),) = _summed_links(store)
+    assert deferred.get("deferred") == {"attempts": 0, "graph": False}
+    renders = _counting_renders(monkeypatch)
+
+    served = _post(client, tree)
+
+    assert served.status_code == 200, served.text
+    assert renders == []
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == digest
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+    ((refilled_digest, refilled),) = _summed_links(store)
+    assert refilled_digest == digest
+    assert refilled["facts"] is not None
+    # A served link storing a read queues nothing more.
+    assert _post(client, tree).status_code == 200
+    assert len(_refill_identities(operations, tasks)) == 1

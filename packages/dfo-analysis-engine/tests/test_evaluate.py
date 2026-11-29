@@ -19,7 +19,13 @@ from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.engine.aggregate import run_aggregate
 from dfo_analysis_engine.engine.paired import run_paired_compare
 from dfo_analysis_engine.engine.rank import run_rank
-from dfo_analysis_engine.evaluate import Policy, RootFrame, evaluate, latest_period_of
+from dfo_analysis_engine.evaluate import (
+    Policy,
+    RootFrame,
+    carried_through,
+    evaluate,
+    latest_period_of,
+)
 from dfo_analysis_engine.execution_identity import current_execution_identity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import (
@@ -139,13 +145,13 @@ def test_a_summary_states_the_verbs_counts_as_json() -> None:
     assert summary["execution_identity"]["engine_version"] == "0.9.1"
 
 
-def _reporter_years(cells: list[tuple[str, str, float]]) -> Frame:
-    """A frame of `(reporter, year, value)` cells of one ODA variable."""
+def _reporter_years(cells: list[tuple[str, str, float]], *, stat_var: str = "dcid:Oda") -> Frame:
+    """A frame of `(reporter, year, value)` cells of one variable, ODA by default."""
     return Frame.build(
         role_keys=["reporter"],
         rows=[
             {
-                "stat_var": "dcid:Oda",
+                "stat_var": stat_var,
                 "reporter": reporter,
                 "time_period": year,
                 "value": value,
@@ -615,3 +621,114 @@ def test_allow_sparse_breakdowns_publishes_the_groups_and_periods_the_data_holds
     assert aggregated.step is not None and ranked.step is not None
     assert aggregated.step.kept["groups"] == 8
     assert {(entry.periods, entry.of) for entry in ranked.step.entity_coverage} == {(1, 4)}
+
+
+_YEARS = ("2019", "2020", "2021", "2022")
+_REPORTERS = ("dcid:USA", "dcid:GBR", "dcid:FRA")
+
+
+def _facts_trees() -> dict[str, dict[str, Any]]:
+    """Trees whose verbs carry their roots' facts each way a `calls.CarryRule` reads them."""
+    keyed = {"numerator_by": ["reporter"], "denominator_by": {"reporter": "reporter"}}
+    return {
+        "aggregate": _node(
+            "aggregate",
+            {"frame_ref": _root(0)},
+            aggregation="sum",
+            group_by=["reporter", "time_period"],
+        ),
+        "rank_of_aggregate": _node(
+            "rank",
+            {
+                "frame_ref": _node(
+                    "aggregate",
+                    {"frame_ref": _root(0)},
+                    aggregation="sum",
+                    group_by=["reporter", "time_period"],
+                )
+            },
+            rank_by=["reporter"],
+            aggregation="sum",
+        ),
+        "share_of": _node(
+            "share_of", {"frame_ref": _root(0), "denominator_frame_ref": _root(1)}, **keyed
+        ),
+        "quotient_of": _node(
+            "quotient_of", {"frame_ref": _root(0), "denominator_frame_ref": _root(1)}, **keyed
+        ),
+        "relative_growth": _node(
+            "growth",
+            {"frame_ref": _root(0)},
+            window_start="2019",
+            window_end="2022",
+            entity_by=["reporter"],
+            change="relative",
+        ),
+        "join": _node(
+            "join",
+            {"frame_ref": _root(0), "right_frame_ref": _root(1)},
+            join_keys=["reporter"],
+        ),
+    }
+
+
+_ROOT_FACTS = {
+    "unknown": (calls.CarriedFacts(), calls.CarriedFacts()),
+    "stated": (
+        calls.CarriedFacts(
+            additive_across_entities=True, dimensionless=False, complete_through="2020"
+        ),
+        calls.CarriedFacts(
+            additive_across_entities=True, dimensionless=False, complete_through="2021"
+        ),
+    ),
+    "mixed": (
+        calls.CarriedFacts(
+            additive_across_entities=False, dimensionless=True, complete_through=None
+        ),
+        calls.CarriedFacts(
+            additive_across_entities=True, dimensionless=None, complete_through="2022"
+        ),
+    ),
+}
+
+
+@pytest.mark.parametrize("tree", list(_facts_trees()))
+@pytest.mark.parametrize(
+    ("computed_under", "read_under"),
+    [("unknown", "stated"), ("unknown", "mixed"), ("stated", "mixed"), ("mixed", "unknown")],
+)
+def test_a_results_facts_restated_under_new_root_facts_are_those_a_recompute_states(
+    tree: str, computed_under: str, read_under: str
+) -> None:
+    """A tree computed under one set of root facts gives the frame it gives under any other,
+    and its move facts restated under the other set (`calls.restated_facts` over
+    `carried_through`) are, member for member and each shape's refusal code among them, the
+    facts the tree computed under that set states."""
+    aid = _reporter_years([(r, y, 10.0) for r in _REPORTERS for y in _YEARS])
+    income = _reporter_years(
+        [(r, y, 100.0) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Gni"
+    )
+
+    def evaluated(facts: str) -> Any:
+        left, right = _ROOT_FACTS[facts]
+        return evaluate(
+            _facts_trees()[tree],
+            {
+                0: RootFrame(ref=_ROOT, frame=aid, carried=left),
+                1: RootFrame(ref=_OTHER_ROOT, frame=income, carried=right),
+            },
+        )
+
+    stored, recomputed = evaluated(computed_under), evaluated(read_under)
+    left, right = _ROOT_FACTS[read_under]
+
+    assert stored.ref == recomputed.ref
+    assert frame_sha256(stored.frame) == frame_sha256(recomputed.frame)
+    assert "move_facts" in recomputed.summary
+    restated = calls.restated_facts(
+        stored.summary["move_facts"],
+        carried=carried_through(stored.carry, {0: left, 1: right}),
+        periods=sorted(set(stored.frame.table.column("time_period").to_pylist())),
+    )
+    assert restated == recomputed.summary["move_facts"]

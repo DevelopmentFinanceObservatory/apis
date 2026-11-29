@@ -140,6 +140,7 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import facts_stamp
+from datasets_api.operations.move_facts_refill import queue_served_refills
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
 from datasets_api.recipe_store import RecipeReader
@@ -1219,8 +1220,8 @@ class LiveRootSource:
         party-kind cells is named by the stamp a render under the serving code index writes
         (`versions.enrichment_stamp` over the version's roles), the stamp a read of the
         rendered file names. The root carries the facts the version's link of
-        `rendering_keys` stores (`_linked_facts`), as a read of the file does, so its request
-        key matches the key of one that reads the file."""
+        `rendering_keys` stores (`_linked_facts`), as a read of the file does, so a stored answer
+        states the facts a read of the file states (`analysis.restated_summary`)."""
         spec_id = root.spec_id
         manifest = (
             stored
@@ -1532,7 +1533,18 @@ class LiveRootSource:
         """The root `manifest`, the version `content_version`, read with `options`. A groupby's
         version names `base`, the dataset version it was made from, else its record's base.
         `stamp` names a file `manifest` does not list (`_root`), whose link stores
-        `move_facts`."""
+        `move_facts`. A file `manifest` lists from a link that stores a deferred read of its
+        move facts queues their refill (`operations.move_facts_refill.queue_served_refills`),
+        so a refill whose first queue failed is queued by the next read of the root; a
+        verification (`render` false) queues nothing."""
+        if self._render and any(entry.move_facts_deferred for entry in manifest.artifacts):
+            queue_served_refills(
+                self._deps,
+                subject_id=spec_id,
+                content_version=content_version,
+                artifacts=manifest.artifacts,
+                stamp=facts_stamp(self._deps.code_index),
+            )
         artifact = _data_artifact(manifest) if options.get("columns") else None
         root = _root(
             spec_id=spec_id,

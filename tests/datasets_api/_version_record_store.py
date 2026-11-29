@@ -147,6 +147,7 @@ CREATE TABLE datasets.analysis_answer (
     subject_id TEXT NOT NULL,
     content_version TEXT NOT NULL,
     body TEXT NOT NULL,
+    facts_basis TEXT,
     recorded_at TEXT NOT NULL
 );
 CREATE TABLE datasets.export (
@@ -302,6 +303,7 @@ _JSON_COLUMNS = frozenset(
         "recipe",
         "swept_recipe",
         "body",
+        "facts_basis",
         "record",
         "dependencies",
         "selection",

@@ -178,6 +178,28 @@ class UntypedCodeGroupError(Exception):
 
 _ISO_SUFFIXES = ("_iso2", "_iso3")
 
+type KeyedColumn = tuple[str, str]
+"""A column a verb keys an input on, and the parameter naming it."""
+
+
+def _iso_role(frame: Frame, column: str) -> str | None:
+    """The role `frame` holds whose ISO code column `column` is, else `None`."""
+    return next(
+        (
+            column.removesuffix(suffix)
+            for suffix in _ISO_SUFFIXES
+            if column.endswith(suffix) and column.removesuffix(suffix) in frame.columns
+        ),
+        None,
+    )
+
+
+def _untyped(table: pa.Table, column: str) -> pa.Table:
+    """The rows of `table` whose `column` reads `untyped`."""
+    return table.filter(
+        pc.equal(table.column(column).cast(pa.string()), pa.scalar(UNTYPED, pa.string()))
+    )
+
 
 def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str]) -> None:
     """Raise `UntypedCodeGroupError` for the first of `keys`, the columns a verb keys `frame`
@@ -189,22 +211,93 @@ def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str]) -> None:
     `partition_by`, `join`'s keys, the paired `compare` and `sum_of`'s `on`, and `share_of`
     and `quotient_of`'s `numerator_by` and `denominator_by`."""
     for column, parameter in keys.items():
-        role = next(
-            (
-                column.removesuffix(suffix)
-                for suffix in _ISO_SUFFIXES
-                if column.endswith(suffix) and column.removesuffix(suffix) in frame.columns
-            ),
-            None,
-        )
+        role = _iso_role(frame, column)
         if role is None or role in keys or column not in frame.columns:
             continue
-        untyped = frame.table.filter(
-            pc.equal(frame.table.column(column).cast(pa.string()), pa.scalar(UNTYPED, pa.string()))
-        )
-        places = distinct(untyped, role)
+        places = distinct(_untyped(frame.table, column), role)
         if len(places) > 1:
             raise UntypedCodeGroupError(column, parameter=parameter, role=role, places=places)
+
+
+class UntypedCodeMatchError(Exception):
+    """A key of a two-input verb, named by its `parameter`, pairs an ISO code column of a role
+    (`<role>_iso2` or `<role>_iso3`) with a column of the other input, and some key tuple both
+    inputs hold reads `untyped` there, the code of a place with none. The key pairs no
+    place-identifier column of the two, so the match cannot tell which places it equates, and
+    `places` are the places the matched tuples hold on either side, sorted."""
+
+    def __init__(self, column: str, *, parameter: str, role: str, places: Sequence[str]) -> None:
+        self.column = column
+        self.parameter = parameter
+        self.role = role
+        self.places = tuple(places)
+        super().__init__(
+            f"{parameter} column {column!r} matches {UNTYPED!r} across inputs "
+            f"for places {list(self.places)!r}"
+        )
+
+
+def _untyped_key_tuples(
+    frame: Frame, columns: Sequence[str], *, position: int, role: str | None
+) -> pa.Table:
+    """The key tuples over `columns` of `frame`'s rows reading `untyped` at `position`, as
+    string columns `key_<i>`, each beside its row's `role` value as `place`."""
+    rows = _untyped(frame.table, columns[position])
+    return pa.table(
+        {
+            **{f"key_{i}": rows.column(c).cast(pa.string()) for i, c in enumerate(columns)},
+            "place": rows.column(role).cast(pa.string())
+            if role is not None
+            else pa.nulls(rows.num_rows, pa.string()),
+        }
+    )
+
+
+def refuse_untyped_code_matches(
+    left: Frame, right: Frame, pairs: Sequence[tuple[KeyedColumn, KeyedColumn]]
+) -> None:
+    """Raise `UntypedCodeMatchError` for the first of `pairs`, a two-input verb's key
+    position by position as the left input's column beside the right input's, at which an ISO
+    code column of either side reads `untyped` in a key tuple both inputs hold. A match there
+    equates places with no code, so it stands only when the key pairs the left ISO column's
+    role with the right one's at another position: the tuples then also match on the place
+    identifier. A column an input lacks is the verb's own check to refuse. The two-input
+    verbs run this beside `refuse_untyped_code_groups` on each input
+    (`calls.refuse_untyped_pairing`)."""
+    left_columns = [column for (column, _), _ in pairs]
+    right_columns = [column for _, (column, _) in pairs]
+    if not set(left_columns) <= set(left.columns) or not set(right_columns) <= set(right.columns):
+        return
+    paired = set(zip(left_columns, right_columns, strict=True))
+    keys = [f"key_{i}" for i in range(len(pairs))]
+    for position, ((left_column, left_parameter), (right_column, right_parameter)) in enumerate(
+        pairs
+    ):
+        left_role = _iso_role(left, left_column)
+        right_role = _iso_role(right, right_column)
+        if (left_role is None and right_role is None) or (left_role, right_role) in paired:
+            continue
+        matched = _untyped_key_tuples(left, left_columns, position=position, role=left_role).join(
+            _untyped_key_tuples(right, right_columns, position=position, role=right_role),
+            keys=keys,
+            join_type="inner",
+            left_suffix="_left",
+            right_suffix="_right",
+        )
+        if matched.num_rows == 0:
+            continue
+        places = {
+            place
+            for column in ("place_left", "place_right")
+            for place in matched.column(column).to_pylist()
+            if place is not None
+        }
+        column, parameter, role = (
+            (left_column, left_parameter, left_role)
+            if left_role is not None
+            else (right_column, right_parameter, cast("str", right_role))
+        )
+        raise UntypedCodeMatchError(column, parameter=parameter, role=role, places=sorted(places))
 
 
 class StatVarUnresolvedError(Exception):

@@ -50,12 +50,14 @@ from dfo_analysis_engine.calls import (
     DEFAULT_COVERAGE_FLOOR,
     DEFAULT_MAX_FRAME_ROWS,
     CarriedFacts,
+    CarryRule,
     DroppedSeries,
     Input,
     VerbCall,
     admit,
     build_op_spec,
     call_verb,
+    carry,
 )
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -65,7 +67,15 @@ from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Ref
 from dfo_analysis_engine.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.steps import Step
 
-__all__ = ["EvaluatedStep", "Evaluation", "Policy", "RootFrame", "evaluate", "latest_period_of"]
+__all__ = [
+    "EvaluatedStep",
+    "Evaluation",
+    "Policy",
+    "RootFrame",
+    "carried_through",
+    "evaluate",
+    "latest_period_of",
+]
 
 _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
@@ -131,7 +141,10 @@ class Evaluation:
     computed: each derived node with its `frame` pair and its canonical op-spec
     over its inputs' pairs, and each root node with its root frame's pair.
     `steps` holds every derived node's call, in `recipe.derived_nodes` order,
-    so a reader sees what each step of the tree dropped, not the top's alone."""
+    so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
+    the top's facts were read from the roots' (`carried_through`): each derived node as
+    `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in slot order, and each
+    root node as `{"root": i}`."""
 
     ref: FrameRef
     frame: Frame
@@ -141,6 +154,7 @@ class Evaluation:
     summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
+    carry: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 def evaluate(
@@ -165,7 +179,7 @@ def evaluate(
     roots = _admitted_roots(_root_indices(recipe), input_frames)
     periods = _latest_period(recipe, roots)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
-    call, tree = walk.derived(recipe)
+    call, tree, carried = walk.derived(recipe)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -175,6 +189,19 @@ def evaluate(
         summary=call.summary,
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
+        carry=carried,
+    )
+
+
+def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:
+    """The facts the top result of a tree carries when its roots carry `roots`, each root
+    index's facts, read under `tree`, the tree's `Evaluation.carry`, node by node as `evaluate`
+    reads them (`calls.carry`). A tree's rows decide no part of them, so a result computed
+    under other root facts carries these once its roots state them."""
+    if "root" in tree:
+        return roots[tree["root"]]
+    return carry(
+        CarryRule(**tree["rule"]), [carried_through(node, roots) for node in tree["inputs"]]
     )
 
 
@@ -312,22 +339,25 @@ class _Walk:
     steps: list[EvaluatedStep] = field(default_factory=list)
     reached: int = 0
 
-    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any]]:
-        """`node` computed, and its computed tree. Nodes are numbered as they are reached,
-        before their inputs, which is `recipe.derived_nodes` order."""
+    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
+        """`node` computed, its computed tree, and how its facts were carried from its roots'
+        (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
+        which is `recipe.derived_nodes` order."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
         pairs: dict[str, dict[str, str]] = {}
         trees: dict[str, dict[str, Any]] = {}
+        carries: dict[str, dict[str, Any]] = {}
         for slot, child in node["inputs"].items():
             if "root" in child:
                 root = self.roots[child["root"]]
                 inputs[slot] = root.input
                 pairs[slot] = pair(root.ref)
                 trees[slot] = {"frame": pair(root.ref), "root": child["root"]}
+                carries[slot] = {"root": child["root"]}
             else:
-                call, trees[slot] = self.derived(child)
+                call, trees[slot], carries[slot] = self.derived(child)
                 inputs[slot] = call.as_input()
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
@@ -365,4 +395,9 @@ class _Walk:
                 step=call.step,
             )
         )
-        return call, tree
+        rule = call.carry_rule
+        carried = {
+            "rule": {"additive": rule.additive, "dimensionless": rule.dimensionless},
+            "inputs": list(carries.values()),
+        }
+        return call, tree, carried

@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 import pytest
 
+import datasets_api.analysis as analysis
 import datasets_api.analysis_roots as analysis_roots
 import datasets_api.current as current
 import datasets_api.doors.analysis as analysis_door
@@ -277,34 +278,50 @@ def test_a_render_stating_every_fact_unknown_drops_the_facts_its_records_stated(
     assert carried == [CarriedFacts()]
 
 
-def test_an_answer_is_stored_under_the_key_of_the_facts_it_states(
+def test_an_answer_is_stored_under_its_request_key_and_read_under_its_roots_facts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The request is keyed on the facts its records state; its render at locate reads other
-    facts from the file. The body states the facts the render read and is stored under the
-    key of those facts, so no request keyed on the records' facts reads it."""
+    """The render at locate reads facts other than those the records state. The answer states
+    the facts the render read and is stored under the request key, which keys no facts. The
+    next request under that key answers the stored body, computing nothing, with the facts
+    its own roots carry."""
     rig = _Rig(monkeypatch)
     rig.age_rendered_files()
     source = analysis_roots.LiveRootSource
     rendered = source._rendered
     read = CarriedFacts(additive_across_entities=True, dimensionless=True, complete_through=None)
+    stated: list[CarriedFacts | None] = []
 
     def other_facts(self: Any, root: Any, deferred: Any) -> Any:
         made = rendered(self, root, deferred)
         assert made.carried != read
+        stated.append(made.carried)
         return dataclasses.replace(made, carried=read)
 
     monkeypatch.setattr(source, "_rendered", other_facts)
+    first = rig.stored(_UNSUMMED)
+    evaluations: list[object] = []
+    evaluate = analysis.evaluate
+    monkeypatch.setattr(
+        analysis, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
+    )
+    second = rig.stored(_UNSUMMED)
 
-    response = rig.stored(_UNSUMMED)
-
-    assert response.status_code == 200, response.text
-    assert response.json()["summary"]["move_facts"]["dimensionless"] is True
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["summary"]["move_facts"]["dimensionless"] is True
     with rig.store.transaction() as tx:
         rows = tx.fetch_all("SELECT request_key FROM datasets.analysis_answer", ())
-    (prepared_key,) = rig.keys
-    assert len(rows) == 1
-    assert rows[0]["request_key"] != prepared_key
+    assert [row["request_key"] for row in rows] == rig.keys[:1] == rig.keys[1:]
+    assert evaluations == []
+    assert second.json()["ref"] == first.json()["ref"]
+    (facts,) = stated
+    assert facts is not None
+    moved = second.json()["summary"]["move_facts"]
+    assert (moved["dimensionless"], moved["additive_across_entities"]) == (
+        facts.dimensionless,
+        facts.additive_across_entities,
+    )
 
 
 def test_a_stored_miss_refuses_a_head_revoked_after_keying(

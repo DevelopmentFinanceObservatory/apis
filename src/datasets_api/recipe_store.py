@@ -33,10 +33,10 @@ it; the released recipe is still read by its pair.
 
 An analysis answer (`AnswerRecord`) is the 200 body of `POST /api/datasets/analysis`, kept in
 `datasets.analysis_answer` under the run's request key (`datasets_api.analysis.request_key`)
-beside the frame pair it names. `write_answer` replaces the key's row, so a recomputed answer
-stands in for one whose frame file is no longer served. `read_answer` with `summary` false
-reads the body without its `summary`, removed by the query, for a request that does not ask
-for it.
+beside the frame pair it names and its facts basis (`datasets_api.analysis.facts_basis`).
+`write_answer` replaces the key's row, so a recomputed answer stands in for one whose frame
+file is no longer served. `read_answer` with `summary` false reads the body without its
+`summary`, removed by the query, and no facts basis, for a request that does not ask for it.
 
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 """
@@ -116,7 +116,9 @@ class RecipeWritten:
 
 @dataclass(frozen=True)
 class AnswerRecord:
-    """An analysis run's 200 body under its request key, and the frame pair it names. A read
+    """An analysis run's 200 body under its request key, the frame pair it names, and the
+    facts basis its summary's move facts are read again under
+    (`datasets_api.analysis.facts_basis`), `None` for a body whose summary states none. A read
     also gives `recipe`, the `normal_form_hash` and `replay_key` the pair's stored recipe holds
     now, `None` when the pair holds none; a write leaves it unset."""
 
@@ -124,6 +126,7 @@ class AnswerRecord:
     spec_id: str
     content_version: str
     body: Mapping[str, object]
+    facts_basis: Mapping[str, object] | None = None
     recipe: Mapping[str, str] | None = None
 
 
@@ -741,7 +744,7 @@ class LiveRecipeStore:
         # The top step's summary grows with the frame (an aggregate's `group_summaries` holds
         # one entry per row, megabytes for a sum by recipient and purpose), so a lean read
         # drops it in the database and neither sends nor parses it.
-        body = "body" if summary else "body - 'summary' AS body"
+        body = "body, facts_basis" if summary else "body - 'summary' AS body"
         # The pair's recipe hashes ride in the same read, so a body naming hashes its pair no
         # longer holds is told apart without another round trip.
         held = (
@@ -763,6 +766,7 @@ class LiveRecipeStore:
             spec_id=cast(str, row["subject_id"]),
             content_version=cast(str, row["content_version"]),
             body=cast(Mapping[str, object], row["body"]),
+            facts_basis=cast("Mapping[str, object] | None", row.get("facts_basis")),
             recipe=None
             if row["recipe_normal_form_hash"] is None
             else {
@@ -778,17 +782,19 @@ class LiveRecipeStore:
             with self._store.transaction() as tx:
                 tx.execute(
                     "INSERT INTO datasets.analysis_answer "
-                    "(request_key, subject_id, content_version, body, recorded_at) "
-                    "VALUES (%s, %s, %s, %s, %s) "
+                    "(request_key, subject_id, content_version, body, facts_basis, recorded_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s) "
                     "ON CONFLICT (request_key) DO UPDATE SET "
                     "subject_id = EXCLUDED.subject_id, "
                     "content_version = EXCLUDED.content_version, "
-                    "body = EXCLUDED.body, recorded_at = EXCLUDED.recorded_at",
+                    "body = EXCLUDED.body, facts_basis = EXCLUDED.facts_basis, "
+                    "recorded_at = EXCLUDED.recorded_at",
                     (
                         record.request_key,
                         record.spec_id,
                         record.content_version,
                         dict(record.body),
+                        None if record.facts_basis is None else dict(record.facts_basis),
                         self._now(),
                     ),
                 )

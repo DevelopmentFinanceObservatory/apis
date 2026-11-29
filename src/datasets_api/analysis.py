@@ -121,12 +121,14 @@ answer, and records an engine refusal or a cap the computation meets as its outc
 
 A run is prepared (`prepare_analysis`) before any frame is read: its roots resolved and its
 request key (`request_key`) taken, a hash of the working tree as sent, each resolved root's
-record and version (with the base version a sum read), the facts each root's move facts carry,
-`latest`, the engine's execution identity and the answer format (`ANSWER_FORMAT`), so a root
-whose file gains its facts answers a body whose `summary.move_facts` carries them. The run (`run_prepared`) stores its 200
-body under that key (`RecipeStore.write_answer`) once its frame is stored, so a later request
-with the same key answers the stored body (`stored_answer`) while the frame file it names is
-still served, reading no frame. A taken-down
+record and version (with the base version a sum read), `latest`, the engine's execution identity
+and the answer format (`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200 body under that
+key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basis
+(`facts_basis`), so a later request with the same key answers the stored body
+(`stored_answer`) while the frame file it names is still served, reading no frame. The roots'
+move facts decide no number and key nothing: the stored body's `summary.move_facts` is read
+again under the facts the request's roots carry (`restated_summary`), so a root whose file
+gains its facts answers the stored body with them. A taken-down
 output pair refuses `snapshot_revoked` on both paths, a stored answer and a run that would reuse
 the stored frame, as a derived read of the pair does.
 
@@ -239,11 +241,13 @@ from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
-from dfo_analysis_engine.calls import CarriedFacts, admit
+from dfo_analysis_engine.calls import CarriedFacts, admit, restated_facts
+from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.evaluate import (
     Evaluation,
     Policy,
     RootFrame,
+    carried_through,
     evaluate,
     latest_period_of,
 )
@@ -2739,13 +2743,15 @@ def locate_roots(
 @dataclass(frozen=True, kw_only=True)
 class Computed:
     """A tree computed and not stored: the engine's evaluation, the roots it read in the
-    recipe's order, the `stat_var` values of each root's frame by its index in the tree, and
-    the output digest of its frame."""
+    recipe's order, the `stat_var` values of each root's frame by its index in the tree, the
+    output digest of its frame, and the facts basis its stored answer keeps
+    (`facts_basis`)."""
 
     evaluation: Evaluation
     roots: tuple[ResolvedRoot, ...]
     root_variables: Mapping[int, frozenset[str]]
     output_digest: str
+    facts_basis: Mapping[str, Any] | None = None
 
 
 def _read_roots(resolved: Sequence[LocatedRoot], *, source: RootSource, cap: int) -> list[Frame]:
@@ -2899,7 +2905,48 @@ def _evaluated_tree(
         roots=tuple(ordered),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
+        facts_basis=facts_basis(evaluation, order),
     )
+
+
+def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] | None:
+    """What a stored answer keeps to state its result's move facts under the facts its roots
+    state when it is read (`restated_summary`), `None` when its summary states none:
+    `carry`, how the result's facts were read from its roots' (`Evaluation.carry`); `roots`,
+    the position among the request's resolved roots of each root index `carry` names
+    (`order`); and `periods`, the result's distinct periods, which its
+    `periods.complete_through` reads."""
+    if "move_facts" not in evaluation.summary:
+        return None
+    return {
+        "carry": evaluation.carry,
+        "roots": list(order),
+        "periods": distinct(evaluation.frame.table, "time_period"),
+    }
+
+
+def restated_summary(
+    summary: Mapping[str, Any],
+    basis: Mapping[str, Any] | None,
+    resolved: Sequence[ResolvedRoot],
+) -> dict[str, Any]:
+    """`summary`, a stored answer's, with its `move_facts` read again under the facts
+    `resolved`, the request's roots, carry now, through `basis` (`facts_basis`)
+    (`dfo_analysis_engine.calls.restated_facts`): the answer's numbers read no fact, so a root
+    whose facts a refill stored answers the stored body with the facts a recompute states. A
+    summary with no facts, or no basis, stands."""
+    facts = summary.get("move_facts")
+    if basis is None or not isinstance(facts, Mapping):
+        return dict(summary)
+    roots = {
+        index: resolved[position].carried or CarriedFacts()
+        for index, position in enumerate(basis["roots"])
+    }
+    carried = carried_through(basis["carry"], roots)
+    return {
+        **summary,
+        "move_facts": restated_facts(facts, carried=carried, periods=basis["periods"]),
+    }
 
 
 SUMMED_READ: Mapping[str, Any] = {"by": ["time_period"], "op": "sum"}
@@ -2993,8 +3040,9 @@ def compute_analysis(
 # code dcids in `stat_var_<axis>` cells (`datasets_api.decode`). Format 5 reads a party's kind
 # on a declared composite's root rows over the composite's component tables
 # (`code_index.types.PartyRow.kinds_over`), so a verb leaves out a party those tables declare a
-# total, as it leaves out any total.
-ANSWER_FORMAT = "analysis_answer/5"
+# total, as it leaves out any total. Format 6 keys no root's move facts and keeps the facts basis
+# beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
+ANSWER_FORMAT = "analysis_answer/6"
 
 
 def _keyed_tree(node: object) -> object:
@@ -3013,22 +3061,20 @@ def request_key(
 ) -> str:
     """The key a run's answer is stored under: the sha256 of the canonical JSON of the working
     tree, each resolved root's record and the version it reads (`ResolvedRoot.version`, with
-    the base version a sum read), the facts each root's move facts carry
-    (`ResolvedRoot.carried`), `latest`, the execution identity and `ANSWER_FORMAT`. Two
-    requests under one key compute one frame and answer one body, so a body's `derived_roots`
-    names the base each root was read through, and its `summary.move_facts` reads the facts
-    its roots state now: a root whose file gains its facts, or states others under a new code
-    index, keys a new answer, which the next run computes once. The stored body cannot take
-    them at serve, since a result's `periods.complete_through` reads the result's periods,
-    which only its frame holds. A `latest: "stored"` request is keyed with
-    `latest` false, over the versions its roots resolved to, so it shares its key with a pinned
-    request naming them (`prepare_analysis`)."""
+    the base version a sum read), `latest`, the execution identity and `ANSWER_FORMAT`, all a
+    result's numbers read. Two requests under one key compute one frame and answer one body,
+    so a body's `derived_roots` names the base each root was read through. The facts each
+    root's move facts carry (`ResolvedRoot.carried`) decide no number, so they key nothing: a
+    stored answer states its `summary.move_facts` under the facts its roots state when it is
+    read (`restated_summary`), and a root whose file gains its facts answers the stored body.
+    A `latest: "stored"` request is keyed with `latest` false, over the versions its roots
+    resolved to, so it shares its key with a pinned request naming them
+    (`prepare_analysis`)."""
     preimage = {
         "answer_format": ANSWER_FORMAT,
         "tree": _keyed_tree(working),
         "roots": [dict(root.record) for root in resolved],
         "versions": [root.version() for root in resolved],
-        "carried": [None if root.carried is None else asdict(root.carried) for root in resolved],
         "latest": latest,
         "execution_identity": current_execution_identity().canonical_string(),
     }
@@ -3118,6 +3164,10 @@ def stored_answer(
         # them, would hand out a ref no replay finds, so it is a miss whatever wrote it.
         if stored.recipe is None or dict(member["spec"]["recipe"]) != dict(stored.recipe):
             return None
+        if "summary" in body:
+            body["summary"] = restated_summary(
+                body["summary"], stored.facts_basis, prepared.resolved
+            )
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
         return body
@@ -3132,11 +3182,9 @@ def run_prepared(
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
     trace_id: str | None = None,
 ) -> AnalysisResult:
-    """Compute and store `prepared`'s tree, then store its body under the request key of its
-    located roots, the key of the facts the body states: a root resolved from records that its
-    render reads with other facts (`analysis_roots.LiveRootSource._rendered`) keys the body
-    anew, which a request resolving the facts the render recorded then reads. Every other run
-    stores under `prepared.key`.
+    """Compute and store `prepared`'s tree, then store its body under `prepared.key` with its
+    facts basis (`facts_basis`), so a later request under the key states the facts its own
+    roots carry (`stored_answer`).
 
     Raises:
         AnalysisRefused: The engine refuses the tree.
@@ -3145,14 +3193,6 @@ def run_prepared(
     """
     with phase("locate_roots"):
         located = locate_roots(prepared.resolved, source=source, cap=bounds.max_root_rows)
-    answer_key = (
-        prepared.key
-        if all(
-            root.carried == resolved.carried
-            for root, resolved in zip(located, prepared.resolved, strict=True)
-        )
-        else request_key(prepared.working, located, latest=prepared.latest)
-    )
     with permit():
         computed = _evaluated(
             prepared.working,
@@ -3189,10 +3229,11 @@ def run_prepared(
     with phase("write_answer"):
         stores.recipe_store.write_answer(
             AnswerRecord(
-                request_key=answer_key,
+                request_key=prepared.key,
                 spec_id=evaluation.ref.spec_id,
                 content_version=evaluation.ref.content_version,
                 body=result.body(),
+                facts_basis=computed.facts_basis,
             )
         )
     return result

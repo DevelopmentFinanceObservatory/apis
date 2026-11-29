@@ -17,7 +17,10 @@ under a new submission, and a `pending` row whose task create was lost, which a 
 claims once it has waited `ENQUEUE_RECOVERY_SECONDS`. A new row leaves half of
 `DATASETS_OPERATION_BACKLOG_MAX` free, and the task create waits at most
 `HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A full backlog, a store error or a failed create is
-logged and fails nothing.
+logged and fails nothing. The deferred read is the refill's record, written with the link: a
+read of an analysis root that lists the file from a link storing it queues the refill again
+(`queue_served_refills`, from `analysis_roots.LiveRootSource`), so a failed queue or a row
+failed retryable is recovered by the next read while the link keeps serving the file.
 
 The worker reads the facts (`refill_move_facts`) under one materialise permit: the version's
 stored frame (`render.linked_stored_frame`) and the linked file's bytes, whose row groups go
@@ -36,7 +39,8 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
@@ -50,6 +54,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.default_enrichment import coverage_roles
 from datasets_api.manifest import provenance_refs_of
 from datasets_api.manifest_models import (
+    ArtifactEntryModel,
     CoverageModel,
     deferred_move_facts,
     move_facts_deferral,
@@ -164,32 +169,22 @@ def queue_move_facts_refill(
 ) -> None:
     """Queue the refill of `artifact`'s link under `{subject_id, content_version}`, once it is
     recorded, when the link as written stores `artifact`'s deferred read
-    (`manifest_models.deferred_move_facts`), unless a row for the link, the file and the
+    (`manifest_models.deferred_move_facts`), unless a live row for the link, the file and the
     stamp is on record. A link that kept other bytes, or kept a stored read over the deferred
     one (`version_store._keeps_stored_facts`), queues nothing. See the module docstring.
     Every failure is logged and swallowed."""
     stored = artifact.move_facts
     stamp = stored.get("stamp") if stored is not None else None
-    reader = deps.snapshot_reader
     if (
-        isinstance(deps.operation_store, NullOperationStore)
-        or reader is None
+        not _queues(deps)
         or not isinstance(stamp, str)
         or move_facts_deferral(stored, artifact_digest=artifact.artifact_digest, stamp=stamp)
         is None
     ):
         return
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
-    identity = refill_identity(
-        subject_id=subject_id,
-        content_version=content_version,
-        rendering_key=key,
-        artifact_digest=artifact.artifact_digest,
-        stamp=stamp,
-    )
-    options = HEAD_CHECK_OPTIONS.model_dump(mode="json")
-    operation_store = deps.operation_store
-    try:
+    with _logged_failure(subject_id):
+        reader = cast("SnapshotReader", deps.snapshot_reader)
         written = next(
             (
                 location
@@ -198,54 +193,134 @@ def queue_move_facts_refill(
             ),
             None,
         )
-        if (
-            written is None
-            or written.artifact_digest != artifact.artifact_digest
-            or move_facts_deferral(
-                written.move_facts, artifact_digest=artifact.artifact_digest, stamp=stamp
+        if written is not None and written.artifact_digest == artifact.artifact_digest:
+            _queue_link(
+                deps,
+                subject_id=subject_id,
+                content_version=content_version,
+                written=written,
+                stamp=stamp,
             )
-            is None
-        ):
-            return
-        build_id = catalogue_build_id()
-        before = operation_store.get(
-            compute_operation_id(
-                request_identity=identity, origin_catalogue_build_id=build_id, options=options
+
+
+def queue_served_refills(
+    deps: RefillQueueDeps,
+    *,
+    subject_id: str,
+    content_version: str,
+    artifacts: Iterable[ArtifactEntryModel],
+    stamp: str,
+) -> None:
+    """Queue the refill of each link of `{subject_id, content_version}` that serves one of
+    `artifacts`, a stored version's listed files, and stores a deferred read of it under
+    `stamp`, the serving index's (`ArtifactEntryModel.move_facts_deferred`), unless a live row
+    for the link, the file and the stamp is on record. The deferred read is written with the
+    link, so a refill whose first queue failed, for a full backlog, a store error or a lost
+    task create, or whose row failed retryable, is queued by the next read of the file. A
+    read listing no deferred file reads nothing. Every failure is logged and swallowed."""
+    deferred = {
+        artifact.artifact_digest
+        for artifact in artifacts
+        if artifact.move_facts_deferred and artifact.move_facts_stamp is None
+    }
+    if not deferred or not _queues(deps):
+        return
+    with _logged_failure(subject_id):
+        reader = cast("SnapshotReader", deps.snapshot_reader)
+        links = {
+            location.rendering_key: location
+            for location in reader.read_artifact_locations(subject_id, content_version)
+            if location.artifact_digest in deferred
+        }
+        for written in links.values():
+            _queue_link(
+                deps,
+                subject_id=subject_id,
+                content_version=content_version,
+                written=written,
+                stamp=stamp,
             )
-        )
-        if before is None or (before.state == "failed" and before.retryable):
-            operation = operation_store.create_or_get(
-                request_identity=identity,
-                options=options,
-                coverage_stamp="",
-                origin_catalogue_build_id=build_id,
-                estimate=_ZERO_ESTIMATE,
-                headroom=deps.settings.operation_backlog_max // HEAD_CHECK_HEADROOM_SHARE,
-            )
-            # A row a concurrent queue wrote is that queue's to create a task for.
-            if before is not None and before.submission_count == operation.submission_count:
-                return
-        elif before.state == "pending" and before.dispatched_at is None:
-            claimed = operation_store.claim_dispatch_retry(
-                before.id, submission_count=before.submission_count, retry_after=_RECOVERY
-            )
-            if claimed is None:
-                return
-            operation = claimed
-        else:
-            return
-        dispatch_if_due(
-            operation,
-            operation_store=operation_store,
-            task_client=deps.task_client,
-            timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
-        )
+
+
+def _queues(deps: RefillQueueDeps) -> bool:
+    return not isinstance(deps.operation_store, NullOperationStore) and (
+        deps.snapshot_reader is not None
+    )
+
+
+@contextmanager
+def _logged_failure(subject_id: str) -> Iterator[None]:
+    try:
+        yield
     except OperationBacklogFull as exc:
         logger.warning("Datasets move facts refill of %r not queued: %s", subject_id, exc)
     except Exception:
         logger.warning(
             "Datasets move facts refill of %r failed to queue", subject_id, exc_info=True
         )
+
+
+def _queue_link(
+    deps: RefillQueueDeps,
+    *,
+    subject_id: str,
+    content_version: str,
+    written: StoredArtifactLocation,
+    stamp: str,
+) -> None:
+    """Queue the refill of `written`, a link as stored, when it stores a deferred read of its
+    file under `stamp` and no row for it is live: create a missing row, reset a retryable
+    failed one, or claim a `pending` row whose task create was lost once it has waited
+    `ENQUEUE_RECOVERY_SECONDS`."""
+    if (
+        move_facts_deferral(
+            written.move_facts, artifact_digest=written.artifact_digest, stamp=stamp
+        )
+        is None
+    ):
+        return
+    identity = refill_identity(
+        subject_id=subject_id,
+        content_version=content_version,
+        rendering_key=written.rendering_key,
+        artifact_digest=written.artifact_digest,
+        stamp=stamp,
+    )
+    options = HEAD_CHECK_OPTIONS.model_dump(mode="json")
+    operation_store = deps.operation_store
+    build_id = catalogue_build_id()
+    before = operation_store.get(
+        compute_operation_id(
+            request_identity=identity, origin_catalogue_build_id=build_id, options=options
+        )
+    )
+    if before is None or (before.state == "failed" and before.retryable):
+        operation = operation_store.create_or_get(
+            request_identity=identity,
+            options=options,
+            coverage_stamp="",
+            origin_catalogue_build_id=build_id,
+            estimate=_ZERO_ESTIMATE,
+            headroom=deps.settings.operation_backlog_max // HEAD_CHECK_HEADROOM_SHARE,
+        )
+        # A row a concurrent queue wrote is that queue's to create a task for.
+        if before is not None and before.submission_count == operation.submission_count:
+            return
+    elif before.state == "pending" and before.dispatched_at is None:
+        claimed = operation_store.claim_dispatch_retry(
+            before.id, submission_count=before.submission_count, retry_after=_RECOVERY
+        )
+        if claimed is None:
+            return
+        operation = claimed
+    else:
+        return
+    dispatch_if_due(
+        operation,
+        operation_store=operation_store,
+        task_client=deps.task_client,
+        timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
+    )
 
 
 class RefillOutcome(StrEnum):
@@ -460,6 +535,7 @@ __all__ = [
     "RefillOutcome",
     "RefillTarget",
     "queue_move_facts_refill",
+    "queue_served_refills",
     "refill_identity",
     "refill_move_facts",
     "refill_target",

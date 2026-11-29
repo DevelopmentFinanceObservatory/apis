@@ -61,7 +61,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from time import monotonic
-from typing import Any, assert_never, cast, overload
+from typing import Any, Literal, assert_never, cast, overload
 
 import rfc8785
 from dfo_frame_grammar import Frame
@@ -81,11 +81,14 @@ from dfo_analysis_engine.call_steps import call_step
 from dfo_analysis_engine.engine.aggregate import (
     AggregateGrid,
     CheckedAggregateInput,
+    KeyedColumn,
     UntypedCodeGroupError,
+    UntypedCodeMatchError,
     aggregate_grid,
     checked_aggregate_input,
     reduce_aggregate,
     refuse_untyped_code_groups,
+    refuse_untyped_code_matches,
 )
 from dfo_analysis_engine.engine.columnar import count_distinct, distinct
 from dfo_analysis_engine.engine.common import (
@@ -164,6 +167,7 @@ __all__ = [
     "DEFAULT_COVERAGE_FLOOR",
     "DEFAULT_MAX_FRAME_ROWS",
     "CarriedFacts",
+    "CarryRule",
     "CheckedAggregateCall",
     "CheckedRankCall",
     "DerivedMarker",
@@ -175,11 +179,14 @@ __all__ = [
     "call_verb",
     "canonical_columns",
     "canonical_predicates",
+    "carry",
+    "carry_rule",
     "checked_call",
     "derive_frame_content_version",
     "mint_identity",
     "move_facts",
     "op_spec_hash_checked",
+    "restated_facts",
 ]
 
 # The least share of the expected grid an `aggregate` or `rank` result covers.
@@ -246,7 +253,7 @@ def _merged_marker(
 @dataclass(frozen=True, kw_only=True)
 class CarriedFacts:
     """The facts about a frame's measure and periods that its rows cannot state,
-    carried from its roots through each verb (`_carried`). Each is None where no
+    carried from its roots through each verb (`carry`). Each is None where no
     root states it.
 
     `additive_across_entities` is whether a sum over the frame's entities is a
@@ -492,6 +499,32 @@ def refuse_untyped_keys(frame: Input, keys: Mapping[str, str]) -> None:
         ) from exc
 
 
+def refuse_untyped_pairing(
+    left: Input, right: Input, pairs: Sequence[tuple[KeyedColumn, KeyedColumn]]
+) -> None:
+    """Refuse a two-input verb keyed on `pairs`, its key position by position as the left
+    input's column and parameter beside the right input's, whose key merges places with no
+    ISO code within an input (`refuse_untyped_keys`) or matches them across the two
+    (`engine.aggregate.refuse_untyped_code_matches`). `join`, the paired `compare` and
+    `sum_of`, and `share_of` and `quotient_of` over a keyed denominator run it before their
+    engine runs.
+
+    Raises:
+        AnalysisRefused: `role_ambiguous` (`Refusal.untyped_code_group`,
+            `Refusal.untyped_code_match`).
+    """
+    refuse_untyped_keys(left, dict(column for column, _ in pairs))
+    refuse_untyped_keys(right, dict(column for _, column in pairs))
+    try:
+        refuse_untyped_code_matches(left.frame, right.frame, pairs)
+    except UntypedCodeMatchError as exc:
+        raise AnalysisRefused(
+            Refusal.untyped_code_match(
+                parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
+            )
+        ) from exc
+
+
 def _keyed(parameter: str, columns: Iterable[str]) -> dict[str, str]:
     return dict.fromkeys(columns, parameter)
 
@@ -627,7 +660,8 @@ class VerbCall:
     `ref` is the result's `{ops_, ocv_}` pair, `frame_content_version` its
     frame's `cv_`, and `canonical_op_spec` the parsed RFC 8785 op-spec its id is
     minted over. `time`, `marker`, `components` and `carried` are what a next
-    call reads beside the rows (`as_input`). `summary` is described in the module docstring.
+    call reads beside the rows (`as_input`), and `carry_rule` how `carried` was read from the
+    call's inputs' (`carry`). `summary` is described in the module docstring.
     `dropped` is every series the call dropped for a data gap, record by record, and `step`
     the call's step record (`call_steps.call_step`), `None` when it could not be built."""
 
@@ -641,6 +675,7 @@ class VerbCall:
     marker: DerivedMarker | None
     components: tuple[CompositeComponent, ...]
     carried: CarriedFacts
+    carry_rule: CarryRule
     summary: dict[str, Any] = field(repr=False)
     dropped: tuple[DroppedSeries, ...] = field(default=(), repr=False)
     step: Step | None = field(repr=False)
@@ -746,7 +781,8 @@ def _finished(
     exclusions = _exclusions(outcome.result.exclusions)
     time = _merged_time(outcome.own_interval, inputs)
     role_keys, stat_var_count = observed_shape(frame)
-    carried = _carried(op_spec, inputs, marker=outcome.marker)
+    rule = carry_rule(op_spec, marker=outcome.marker)
+    carried = carry(rule, [frame.carried for frame in inputs])
     canonical_text = canonicalize_op_spec(op_spec)
     canonical = json.loads(canonical_text)
     shape = VerbResult(
@@ -796,6 +832,7 @@ def _finished(
         marker=outcome.marker,
         components=components,
         carried=carried,
+        carry_rule=rule,
         summary=summary,
         dropped=_dropped(outcome.result.exclusions),
         step=_step(
@@ -838,40 +875,62 @@ def _agreed(values: Sequence[bool | None]) -> bool | None:
     return True if values and all(values) else None
 
 
-def _carried(
-    op_spec: OpSpecVariant, inputs: Sequence[Input], *, marker: DerivedMarker | None
-) -> CarriedFacts:
-    """The facts a call's result carries from `inputs`, under `marker`, its own.
+@dataclass(frozen=True, kw_only=True)
+class CarryRule:
+    """How a call's result carries its inputs' facts (`carry`), fixed by its op-spec and its
+    marker (`carry_rule`). `additive` is `"inputs"` for a result additive where every input
+    is, `"never"` for one that is not. `dimensionless` is `"inputs"` for a result
+    dimensionless where every input is, `"always"` for one that is, and `"unknown"` for one
+    nothing states it for. A result is complete through its earliest input's period whatever
+    the rule."""
+
+    additive: Literal["inputs", "never"]
+    dimensionless: Literal["inputs", "always", "unknown"]
+
+
+def carry_rule(op_spec: OpSpecVariant, *, marker: DerivedMarker | None) -> CarryRule:
+    """The `CarryRule` of a call of `op_spec` whose result carries `marker`.
 
     A result is additive where every input is when its verb is one of `_ADDITIVE_VERBS`
     (`aggregate`, `compare`, `filter`, absolute `growth`, `join`, `rank` and `sum_of`), its
     aggregation one of `_ADDITIVE_AGGREGATIONS` (`sum` or none) and its values are no rank
     positions. Any other result is not additive: a `share_of`, a `quotient_of`, a relative
     `growth`, rank positions, and a reduction by `mean`, `max` or `min`. It is dimensionless
-    where its marker says so
-    (a share or a relative growth); a quotient's composed unit and rank
-    positions leave it unknown, and otherwise it is dimensionless where every
-    input is. It is complete through its earliest input's period, so a result
-    period after any input's is not complete.
+    where its marker says so (a share or a relative growth); a quotient's composed unit and
+    rank positions leave it unknown, and otherwise it is dimensionless where every input is.
     """
-    carried = [frame.carried for frame in inputs]
     ordinal = marker is not None and marker.ordinal
     aggregation = getattr(op_spec, "aggregation", None)
-    if (
-        str(op_spec.verb) not in _ADDITIVE_VERBS
-        or _ratio_result(op_spec)
-        or ordinal
-        or aggregation not in _ADDITIVE_AGGREGATIONS
-    ):
-        additive: bool | None = False
-    else:
-        additive = _agreed([facts.additive_across_entities for facts in carried])
+    additive_verb = (
+        str(op_spec.verb) in _ADDITIVE_VERBS
+        and not _ratio_result(op_spec)
+        and not ordinal
+        and aggregation in _ADDITIVE_AGGREGATIONS
+    )
+    dimensionless: Literal["inputs", "always", "unknown"] = "inputs"
     if marker is not None and marker.dimensionless:
-        dimensionless: bool | None = True
+        dimensionless = "always"
     elif ordinal or str(op_spec.verb) == "quotient_of":
-        dimensionless = None
-    else:
-        dimensionless = _agreed([facts.dimensionless for facts in carried])
+        dimensionless = "unknown"
+    return CarryRule(additive="inputs" if additive_verb else "never", dimensionless=dimensionless)
+
+
+def carry(rule: CarryRule, carried: Sequence[CarriedFacts]) -> CarriedFacts:
+    """The facts a result of `rule` carries from its inputs' `carried`: additive and
+    dimensionless as `rule` says, and complete through the earliest input's period, so a
+    result period after any input's is not complete."""
+    additive = (
+        _agreed([facts.additive_across_entities for facts in carried])
+        if rule.additive == "inputs"
+        else False
+    )
+    match rule.dimensionless:
+        case "always":
+            dimensionless: bool | None = True
+        case "unknown":
+            dimensionless = None
+        case "inputs":
+            dimensionless = _agreed([facts.dimensionless for facts in carried])
     bounds = [_readable_bound(facts.complete_through) for facts in carried]
     complete_through = (
         None
@@ -955,16 +1014,9 @@ def _result_facts(
         )
         return None
     deadline = monotonic() + RESULT_FACTS_BUDGET_S
-    bound = carried.complete_through
     try:
-        partial = (
-            None
-            if bound is None
-            else [
-                period
-                for period in distinct(frame.table, TIME_PERIOD_COLUMN)
-                if _period_end_key(period) > _period_end_key(bound)
-            ]
+        partial = _partial_periods(
+            distinct(frame.table, TIME_PERIOD_COLUMN), carried.complete_through
         )
         return move_facts(
             frame,
@@ -994,6 +1046,34 @@ def _result_facts(
             exc_info=True,
         )
         return None
+
+
+def _partial_periods(periods: Sequence[str], bound: str | None) -> list[str] | None:
+    """`periods` that end after `bound`, a result's `CarriedFacts.complete_through`, which
+    are partial; None when no bound is stated, which leaves every period partial."""
+    if bound is None:
+        return None
+    return [period for period in periods if _period_end_key(period) > _period_end_key(bound)]
+
+
+def restated_facts(
+    facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Sequence[str]
+) -> dict[str, Any]:
+    """`facts`, the JSON of a result's move facts (`VerbResult.move_facts`), with the parts
+    its roots' facts decide read again from `carried`, the facts the result carries now
+    (`carry`): `additive_across_entities`, `dimensionless` and `periods.complete_through`,
+    over `periods`, the result's distinct periods, as `_result_facts` reads them. Every other
+    member, each shape's refusal code among them, reads the result's rows alone, so it
+    stands."""
+    complete_through = period_facts(
+        periods, _partial_periods(periods, carried.complete_through)
+    ).complete_through
+    return {
+        **facts,
+        "additive_across_entities": carried.additive_across_entities,
+        "dimensionless": carried.dimensionless,
+        "periods": {**facts["periods"], "complete_through": complete_through},
+    }
 
 
 # The pair each call shape `move_facts` checks names its frame by. A check mints no id.
@@ -1477,8 +1557,9 @@ def _slice_pair(op_spec: CompareOpSpec | SumOfOpSpec, left: Input, right: Input)
         "right_pinned_unit": op_spec.right_unit,
     }
     if op_spec.on:
-        refuse_untyped_keys(left, _keyed("on", op_spec.on))
-        refuse_untyped_keys(right, _keyed("on", op_spec.on.values()))
+        refuse_untyped_pairing(
+            left, right, [((mine, "on"), (theirs, "on")) for mine, theirs in op_spec.on.items()]
+        )
         paired = run_paired_compare if compare else run_paired_sum_of
         result = _run(
             str(op_spec.verb),
@@ -1591,6 +1672,20 @@ def _refuse_untyped_two_sided(
     *,
     numerator_by: Sequence[str],
 ) -> None:
+    """A keyed denominator pairs each `numerator_by` column with its `denominator_by` column
+    (`refuse_untyped_pairing`). A pooled denominator matches no key, and a `denominator_by`
+    that leaves a `numerator_by` column out is the engine's to refuse, so there each side's
+    keys are checked alone."""
+    if op_spec.denominator_by and set(numerator_by) <= set(op_spec.denominator_by):
+        refuse_untyped_pairing(
+            numerator,
+            denominator,
+            [
+                ((c, "numerator_by"), (op_spec.denominator_by[c], "denominator_by"))
+                for c in numerator_by
+            ],
+        )
+        return
     refuse_untyped_keys(numerator, _keyed("numerator_by", numerator_by))
     refuse_untyped_keys(
         denominator,
@@ -1600,13 +1695,18 @@ def _refuse_untyped_two_sided(
 
 def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> _Outcome:
     join_keys = canonical_columns(op_spec.join_keys, description="join_keys")
-    refuse_untyped_keys(left, _keyed("join_keys", join_keys))
-    refuse_untyped_keys(
+    refuse_untyped_pairing(
+        left,
         right,
-        {
-            op_spec.right_keys.get(c, c): "right_keys" if c in op_spec.right_keys else "join_keys"
+        [
+            (
+                (c, "join_keys"),
+                (op_spec.right_keys[c], "right_keys")
+                if c in op_spec.right_keys
+                else (c, "join_keys"),
+            )
             for c in join_keys
-        },
+        ],
     )
     result = _run(
         "join",
