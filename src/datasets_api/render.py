@@ -548,22 +548,36 @@ def _fold_permits() -> threading.BoundedSemaphore:
     return threading.BoundedSemaphore(DatasetsBuildSettings.from_env().groupby_fold_max_concurrency)
 
 
+@cache
+def _facts_fold_permits() -> threading.BoundedSemaphore:
+    """The process's permits for the summed read a frame-layout file's move facts make
+    (`check_summed_read`), `DatasetsBuildSettings.move_facts_fold_max_concurrency` of them,
+    apart from the collapses' (`_fold_permits`), so no collapse waits on the facts. Read from
+    the environment once, at the first facts' read."""
+    return threading.BoundedSemaphore(
+        DatasetsBuildSettings.from_env().move_facts_fold_max_concurrency
+    )
+
+
 @contextmanager
-def _fold_permit(deadline: float | None, *, wait: bool = True) -> Iterator[None]:
+def _facts_fold_permit() -> Iterator[None]:
+    """Holds one of the facts' fold permits (`_facts_fold_permits`) for the block when one is
+    free, and raises `FoldPermitBusy` otherwise: the facts wait for nothing."""
+    permits = _facts_fold_permits()
+    if not permits.acquire(blocking=False):
+        raise FoldPermitBusy("no move facts fold permit is free")
+    try:
+        yield
+    finally:
+        permits.release()
+
+
+@contextmanager
+def _fold_permit(deadline: float | None) -> Iterator[None]:
     """Holds one of the process's fold permits (`_fold_permits`) for the block. The wait ends
     at the earlier of `deadline` and the bound request deadline, raising
-    `FoldPermitWaitExpired` when it passes first. With neither, it waits for a permit. With
-    `wait` false it takes a permit only when one is free, and raises `FoldPermitBusy`
-    otherwise."""
+    `FoldPermitWaitExpired` when it passes first. With neither, it waits for a permit."""
     permits = _fold_permits()
-    if not wait:
-        if not permits.acquire(blocking=False):
-            raise FoldPermitBusy("no groupby fold permit is free")
-        try:
-            yield
-        finally:
-            permits.release()
-        return
     ends = bounded_deadline(deadline)
     acquired = (
         permits.acquire()
@@ -824,8 +838,8 @@ def _reshape_groupby_collapse(
             lookup=decode_lookup,
         )
         # One fold permit covers the collapse from its first read of a slice to its output.
-        # A check-only fold, the move facts', takes one only when one is free.
-        with _fold_permit(deadline, wait=not check_only):
+        # A check-only fold, the move facts', takes one of the facts' own permits.
+        with _facts_fold_permit() if check_only else _fold_permit(deadline):
             # The fold codes each slice as it arrives and keeps none, and coding refuses
             # nothing, so a frame past the fold ceiling refuses at the slice that crosses it
             # (`_within_fold_ceiling`), before any check.
@@ -2949,8 +2963,9 @@ def requests_default_enrichment_alone(
 
 _MOVE_FACTS_BUDGET_S = 2.0
 """The longest a render's move facts may take once its file is written
-(`move_facts_deadline`). The type read stops at it, the summed read, which takes a fold
-permit only when one is free, checks it before each slice it codes and each stage it folds, and
+(`move_facts_deadline`). The type read stops at it, the summed read, which takes one of the
+facts' own fold permits only when one is free, checks it before each slice it codes and each
+stage it folds, and
 the facts check it again once the fold ends and before the engine's checks
 (`move_facts.MoveFactsTap`). A check that finds it passed skips the facts. A step that starts
 before it can end past it, so the facts end at most one step late: a stage of the fold, the
@@ -3006,8 +3021,9 @@ def with_root_enrichment(
     `provenance`.
 
     A graph field is read against `deadline`, the facts' own (`move_facts_deadline`); party
-    fields come from the code index whatever the deadline. `None` when a graph field is
-    missing and the read fails before `deadline`, or an earlier read of `reads` did.
+    fields come from the code index whatever the deadline and whatever `reads` failed. `None`
+    when a graph field is missing and its read fails before `deadline`, or an earlier read of
+    `reads` did.
 
     Raises:
         TimeoutError: A graph field is missing and `deadline` passes before or during its read.
@@ -3032,7 +3048,8 @@ def with_root_enrichment(
     ]
     if not missing:
         return cells
-    if any(field_name not in PARTY_FIELDS for _, field_name in missing):
+    reads_graph = any(field_name not in PARTY_FIELDS for _, field_name in missing)
+    if reads_graph:
         if deadline <= _monotonic():
             raise TimeoutError("the move facts' deadline passed before their type read")
         reads = replace(reads, deadline=deadline)
@@ -3056,7 +3073,9 @@ def with_root_enrichment(
         collapse=None,
         code_index=code_index,
     ).table
-    if reads.failed:
+    # Party fields read no graph, so only a graph field reads a failure, this read's or an
+    # earlier one of the render's.
+    if reads_graph and reads.failed:
         if deadline <= _monotonic():
             raise TimeoutError("the move facts' deadline passed during their type read")
         return None
@@ -3084,15 +3103,15 @@ def check_summed_read(
     passes over (`_SUMMED_READ`), as `_reshape_stream` runs them for a render of that groupby,
     and returns the fold of a sum that passes them. It builds no output. `None`
     when the frame holds no row, or the groupby sums no `stat_var` and the frame's StatVars
-    with rows number one at most. The read takes a fold permit only when one is free, so it
-    never delays a collapse waiting for one, and ends by `deadline`: its fold stops within one
-    slice or one stage of it.
+    with rows number one at most. The read takes one of the facts' own fold permits
+    (`_facts_fold_permits`) when one is free, so it never delays a collapse and never waits,
+    and ends by `deadline`: its fold stops within one slice or one stage of it.
 
     Raises:
         RollupNotSummableError: As the summed read refuses, before or during its fold.
         ValueError: A group the expected population does not describe, as the read raises.
         OverCeilingError: The frame holds more than `fold_max_rows` rows.
-        FoldPermitBusy: No fold permit was free; the read waits for none.
+        FoldPermitBusy: No facts' fold permit was free; the read waits for none.
         FoldDeadlinePassed: `deadline` passed while the fold ran.
     """
     chunks = _reslice_chunks(frame_chunks)

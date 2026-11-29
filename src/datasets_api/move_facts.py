@@ -137,9 +137,14 @@ def served_partial_years(
     )
 
 
-def _year(period: str) -> int | None:
-    head = period[:4]
-    return int(head) if head.isdigit() else None
+def _years(period: str) -> range:
+    """The years `period` covers: a point's own, or every year from a span's start to its
+    end (`2018/2022`), none for a period that names no year."""
+    start, _, end = period.partition("/")
+    first, last = start[:4], (end or start)[:4]
+    if not (first.isdigit() and last.isdigit()):
+        return range(0)
+    return range(int(first), int(last) + 1)
 
 
 class _Cells:
@@ -173,6 +178,12 @@ class _Cells:
             self._held, self._over = None, True
         else:
             self._held = merged
+
+    @property
+    def over(self) -> bool:
+        """Whether the rows added number more than `MOVE_FACTS_MAX_CELLS`, which no later
+        table undoes."""
+        return self._over
 
     def table(self) -> pa.Table | None:
         """The distinct rows added, `None` past `MOVE_FACTS_MAX_CELLS` or when none were."""
@@ -246,13 +257,18 @@ class MoveFactsTap:
             # A sum that is no grammar frame (`groupby.yields_grammar_frame`), which no root
             # reads as a frame.
             self._read_by_roots = False
-        if not self._read_by_roots:
+        if not self._read_by_roots or self._capped():
             return
         try:
             self._add_cells(group)
         except Exception:
             logger.exception("%s subject_id=%s", MOVE_FACTS_FAILED_MARKER, self._subject_id)
             self._read_by_roots = False
+
+    def _capped(self) -> bool:
+        """Whether every read the facts may describe holds more than `MOVE_FACTS_MAX_CELLS`
+        cells, so the file states none and the tap reads no more of it."""
+        return self._cells.over and (self._group_cells is None or self._group_cells.over)
 
     def _add_cells(self, group: pa.Table) -> None:
         if self._value is None:
@@ -274,7 +290,7 @@ class MoveFactsTap:
                 kept.set_column(
                     kept.schema.get_field_index(STAT_VAR_COLUMN),
                     STAT_VAR_COLUMN,
-                    pa.array([f"dcid:{self._subject_id}"] * kept.num_rows, pa.string()),
+                    pa.repeat(pa.scalar(f"dcid:{self._subject_id}", pa.string()), kept.num_rows),
                 )
             )
 
@@ -292,6 +308,8 @@ class MoveFactsTap:
             return None
 
     def _facts(self, deadline: float) -> MoveFactsModel | None:
+        if self._capped():
+            return self._skipped()
         summed_read = None
         cells: pa.Table | None = None
         rows: int | None = self._rows
@@ -304,9 +322,9 @@ class MoveFactsTap:
                     refusal=refused.precondition, stat_vars=len(self._stat_vars)
                 )
             except FoldPermitBusy:
-                # Every fold permit is held, by mints the facts must not delay.
+                # Every facts' fold permit is held, by the facts of other renders.
                 logger.info(
-                    "%s subject_id=%s rows=%s: no fold permit was free for the summed read",
+                    "%s subject_id=%s rows=%s: no move facts fold permit was free for the summed read",
                     MOVE_FACTS_SKIPPED_MARKER,
                     self._subject_id,
                     self._rows,
@@ -343,7 +361,9 @@ class MoveFactsTap:
             )
             return None
         frame = frame_from_frame_layout_table(
-            cells.append_column(self._value, pa.array([1.0] * cells.num_rows, self._value.type))
+            cells.append_column(
+                self._value, pa.repeat(pa.scalar(1.0, self._value.type), cells.num_rows)
+            )
         )
         units = Units.of(frame.table).declared() if frame.num_rows else []
         if self._clock() >= deadline:
@@ -412,5 +432,5 @@ class MoveFactsTap:
         return [
             period
             for period in distinct(frame.table, TIME_PERIOD_COLUMN)
-            if _year(period) in self._partial_years
+            if not self._partial_years.isdisjoint(_years(period))
         ]

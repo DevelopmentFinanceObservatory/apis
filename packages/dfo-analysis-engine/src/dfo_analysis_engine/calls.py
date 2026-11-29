@@ -783,9 +783,16 @@ def _finished(
     )
 
 
-# The verbs whose result is a ratio or a change of its inputs' values, so a sum of
-# it over entities is no total of a measure.
-_NOT_ADDITIVE_VERBS = frozenset({"share_of", "quotient_of", "growth"})
+# The verbs whose result is a ratio of its inputs' values, so a sum of it over entities is
+# no total of a measure. A relative `growth` is one too; an absolute one is a difference of
+# two values of the measure, whose sum over entities is the difference of their totals.
+_RATIO_VERBS = frozenset({"share_of", "quotient_of"})
+
+
+def _ratio_result(op_spec: OpSpecVariant) -> bool:
+    return str(op_spec.verb) in _RATIO_VERBS or (
+        isinstance(op_spec, GrowthOpSpec) and op_spec.change == "relative"
+    )
 
 
 def _agreed(values: Sequence[bool | None]) -> bool | None:
@@ -801,8 +808,8 @@ def _carried(
     """The facts a call's result carries from `inputs`, under `marker`, its own.
 
     A result is additive where every input is, unless it is a share, a quotient
-    or a growth, its values are rank positions, or it reduces each group by an
-    aggregation other than `sum`. It is dimensionless where its marker says so
+    or a relative growth, its values are rank positions, or it reduces each group by an
+    aggregation other than `sum`. An absolute growth is additive where its input is. It is dimensionless where its marker says so
     (a share or a relative growth); a quotient's composed unit and rank
     positions leave it unknown, and otherwise it is dimensionless where every
     input is. It is complete through its earliest input's period, so a result
@@ -811,7 +818,7 @@ def _carried(
     carried = [frame.carried for frame in inputs]
     ordinal = marker is not None and marker.ordinal
     aggregation = getattr(op_spec, "aggregation", None)
-    if str(op_spec.verb) in _NOT_ADDITIVE_VERBS or ordinal or aggregation not in (None, "sum"):
+    if _ratio_result(op_spec) or ordinal or aggregation not in (None, "sum"):
         additive: bool | None = False
     else:
         additive = _agreed([facts.additive_across_entities for facts in carried])

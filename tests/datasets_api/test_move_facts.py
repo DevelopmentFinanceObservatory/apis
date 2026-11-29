@@ -301,11 +301,13 @@ def _checked_refusal(
     return None
 
 
-def _tap(index: CodeIndex, *, summed: bool) -> move_facts.MoveFactsTap:
+def _tap(
+    index: CodeIndex, *, summed: bool, partial_years: frozenset[int] | None = None
+) -> move_facts.MoveFactsTap:
     return move_facts.MoveFactsTap(
         code_index=index,
         resolved_stat_var_refs=("dcid:SV_A", "dcid:SV_B"),
-        partial_years=None,
+        partial_years=partial_years,
         subject_id="spec_move_facts",
         identity={},
         stated_five_tuples={},
@@ -374,6 +376,53 @@ def test_a_summed_read_s_group_cells_keep_a_role_after_a_column_dropped_ahead_of
     ]
 
 
+def test_a_tap_past_both_caps_reads_no_more_cells(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Once the file's cells and its summed read's group cells both pass the cap, the file
+    states no facts, so the tap scans no later row group and runs no summed read."""
+    monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", 2)
+    monkeypatch.setattr(move_facts, "_SLICE_ROWS", 1)
+    tap = _tap(_index(_A, _B), summed=True)
+    group = pa.table(
+        {name: [row[at] for row in _rows(("SV_A", "SV_B"))] for at, name in enumerate(_COLUMNS)}
+    )
+    tap.add(group)
+    scans: list[str] = []
+    for name in ("_distinct", "distinct"):
+        scan = getattr(move_facts, name)
+        monkeypatch.setattr(
+            move_facts,
+            name,
+            lambda *args, name=name, scan=scan: scans.append(name) or scan(*args),
+        )
+
+    tap.add(group)
+
+    assert scans == []
+    assert tap.facts(deadline=time.monotonic() + 60) is None
+
+
+def test_a_span_covering_a_partial_year_is_partial() -> None:
+    """A span is partly reported when any year it covers is, its end year included, so the
+    complete periods stop before the span that reaches 2023."""
+    tap = _tap(_index(_A), summed=False, partial_years=frozenset({2023}))
+    tap.add(
+        pa.table(
+            {
+                "stat_var": ["dcid:SV_A", "dcid:SV_A"],
+                "recipient": ["country/KEN", "country/KEN"],
+                "time_period": ["2015/2019", "2020/2023"],
+                "value": [1.0, 2.0],
+                "unit": ["USD", "USD"],
+            }
+        )
+    )
+
+    facts = tap.facts(deadline=time.monotonic() + 60)
+
+    assert facts is not None
+    assert (facts.periods.last, facts.periods.complete_through) == ("2020/2023", "2015/2019")
+
+
 def test_the_summed_read_of_a_frame_of_no_rows_is_none() -> None:
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
 
@@ -409,22 +458,49 @@ def test_summed_read_states_the_refusal_the_summed_read_makes(case: str) -> None
         assert facts.summed_read.refusal == expected
 
 
-def test_a_summed_read_with_no_fold_permit_free_waits_for_none(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """While other collapses hold every fold permit of the process, the facts' summed read
-    takes none and waits for none, so no groupby mint queues behind the facts. The file
-    states no facts, logged as skipped with no traceback, and the render returns at once
-    though its deadline leaves the facts 30 s."""
-    caplog.set_level(logging.INFO, logger=move_facts.__name__)
-    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
-    permits = render._fold_permits()
+def _holding_every(permits: Any) -> int:
     held = 0
     while permits.acquire(blocking=False):
         held += 1
+    return held
+
+
+def _releasing(permits: Any, held: int) -> None:
+    for _ in range(held):
+        permits.release()
+
+
+def test_a_mint_holding_every_fold_permit_leaves_the_facts_summed_read_free() -> None:
+    """The facts' summed read runs on permits of its own, so while groupby mints hold every
+    fold permit of the process the file still states its summed read."""
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+    permits = render._fold_permits()
+    held = _holding_every(permits)
+    try:
+        rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE)
+    finally:
+        _releasing(permits, held)
+
+    assert held >= 1
+    facts = rendered.artifact.move_facts
+    assert facts is not None
+    assert facts.summed_read == manifest_models.SummedReadModel(refusal=None, stat_vars=2)
+
+
+def test_facts_holding_every_facts_permit_leave_a_groupby_mint_free(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """While other renders' facts hold every facts' fold permit, a groupby mint sums at once
+    on its own permit, and a file's facts take none and wait for none: the file states no
+    facts, logged as skipped with no traceback, though the deadline leaves them 30 s."""
+    caplog.set_level(logging.INFO, logger=move_facts.__name__)
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+    permits = render._facts_fold_permits()
+    held = _holding_every(permits)
     try:
         started = time.monotonic()
-        rendered = _render(
+        summed = _render(index, stat_vars, provenance_refs, options=_SUMMED)
+        unsummed = _render(
             index,
             stat_vars,
             provenance_refs,
@@ -433,16 +509,16 @@ def test_a_summed_read_with_no_fold_permit_free_waits_for_none(
         )
         took = time.monotonic() - started
     finally:
-        for _ in range(held):
-            permits.release()
+        _releasing(permits, held)
 
     assert held >= 1
     assert took < 1.0
-    assert rendered.artifact.move_facts is None
+    assert summed.derived is not None and summed.derived.summed
+    assert unsummed.artifact.move_facts is None
     assert [(record.getMessage(), record.exc_info) for record in caplog.records] == [
         (
             f"{move_facts.MOVE_FACTS_SKIPPED_MARKER} subject_id=spec_move_facts rows=12: no "
-            "fold permit was free for the summed read",
+            "move facts fold permit was free for the summed read",
             None,
         )
     ]
@@ -1251,6 +1327,40 @@ def test_cells_whose_default_enrichment_cannot_be_read_have_no_root_view(failed:
     else:
         assert enriched is not None
         assert enriched.column("observationAbout_type").to_pylist() == ["Country"]
+
+
+def test_cells_lacking_only_party_fields_read_them_after_a_failed_graph_read() -> None:
+    """Party fields come from the code index, not the graph, so cells holding their role's
+    type read the party fields they lack though an earlier graph read of the render failed."""
+    cells = pa.table(
+        {
+            "stat_var": ["dcid:SV_A"],
+            "financingProvider": ["country/FRA"],
+            "financingProvider_type": ["Country"],
+            "time_period": ["2021"],
+        }
+    )
+    reads = render._RenderReads(
+        enrichment=EnrichmentLookup(cast(GraphReader, FakeMintGraphReader())),
+        parties={},
+        known={},
+        deadline=None,
+        failed=True,
+    )
+
+    enriched = render.with_root_enrichment(
+        cells,
+        roles=("financingProvider",),
+        entity_columns=("financingProvider",),
+        reads=reads,
+        code_index=None,
+        deadline=time.monotonic() + 60.0,
+    )
+
+    assert enriched is not None
+    assert {"party_kind", "party_class", "party_whole"} <= {
+        name.removeprefix("financingProvider_") for name in enriched.column_names
+    }
 
 
 class _FailingTypeGraph(FakeMintGraphReader):

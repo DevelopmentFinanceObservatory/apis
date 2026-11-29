@@ -534,6 +534,27 @@ def test_a_root_whose_stored_bound_is_no_period_leaves_its_periods_incomplete(
     assert any("not a period" in record.getMessage() for record in caplog.records)
 
 
+@pytest.mark.parametrize(("change", "additive"), [("absolute", True), ("relative", False)])
+def test_an_absolute_growth_keeps_additivity_and_a_relative_one_drops_it(
+    change: str, additive: bool
+) -> None:
+    """An absolute growth is a difference of two values of the measure, so its sum over
+    places is the difference of their totals; a relative one is a ratio."""
+    call = _called(
+        {
+            "verb": "growth",
+            "window_start": "2021",
+            "window_end": "2023",
+            "entity_by": [_PLACE],
+            "change": change,
+        },
+        _places(_COUNTRIES),
+    )
+
+    assert call.carried.additive_across_entities is additive
+    assert _summary_facts(call).additive_across_entities is additive
+
+
 def test_a_sum_carries_additivity_and_a_share_drops_it() -> None:
     summed = _called(
         {"verb": "aggregate", "group_by": [_PLACE, "time_period"], "aggregation": "sum"},
