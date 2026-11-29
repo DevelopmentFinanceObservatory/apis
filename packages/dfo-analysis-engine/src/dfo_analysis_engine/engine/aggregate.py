@@ -583,6 +583,46 @@ def aggregate_grid(
     )
 
 
+def _group_keys(
+    keys: pa.Table, columns: Sequence[str], *, count: int
+) -> list[tuple[tuple[str, str], ...]]:
+    """Each group's key as `(column, value)` pairs in `columns` order, one pair built per
+    distinct value of a column, a null among them, and shared by the groups holding it."""
+    if not columns:
+        return [()] * count
+    per_column = []
+    for column in columns:
+        encoded = array_kernel(
+            "dictionary_encode", keys.column(column).combine_chunks(), null_encoding="encode"
+        )
+        assert isinstance(encoded, pa.DictionaryArray)
+        pairs = [(column, value) for value in encoded.dictionary.to_pylist()]  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        codes = cast("list[int]", encoded.indices.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        per_column.append([pairs[code] for code in codes])
+    return list(zip(*per_column, strict=True))
+
+
+def _key_order(
+    keys: pa.Table, columns: Sequence[str], group_keys: Sequence[tuple[tuple[str, str], ...]]
+) -> list[int]:
+    """The groups in order of their keys, as `sorted` orders the `group_keys` tuples. Arrow
+    sorts string columns by UTF-8 bytes, which order as Python orders the code points, so
+    the sort runs in Arrow unless a key column is not a string column or holds a null."""
+    if (
+        all(
+            pa.types.is_string(keys.schema.field(column).type)
+            and keys.column(column).null_count == 0
+            for column in columns
+        )
+        and columns
+    ):
+        order = array_kernel(
+            "sort_indices", keys, sort_keys=[(column, "ascending") for column in columns]
+        )
+        return cast("list[int]", order.to_pylist())
+    return sorted(range(len(group_keys)), key=group_keys.__getitem__)
+
+
 def reduce_aggregate(
     checked: CheckedAggregateInput,
     grid: AggregateGrid,
@@ -602,9 +642,8 @@ def reduce_aggregate(
     key_columns = tuple(dict.fromkeys(group_by))
     groups = grid.groups
     members = group_members(table, groups)
-    keys = {
-        column: cast("list[str]", groups.keys.column(column).to_pylist()) for column in key_columns
-    }
+    periods, values, codes = members.periods, members.values, members.period_codes
+    group_keys = _group_keys(groups.keys, key_columns, count=groups.count)
 
     # Under sum or mean with `time_period` outside `group_by`, every output
     # row carries the one label covering every period the call collapsed,
@@ -613,30 +652,42 @@ def reduce_aggregate(
     # period its value came from. A grouped `time_period` is overwritten by
     # the group's own key below.
     period_label = (
-        span_label(members.periods)
+        span_label(periods)
         if aggregation in ("sum", "mean") and TIME_PERIOD_COLUMN not in key_columns
         else None
     )
+    picks = aggregation in ("max", "min")
     output_periods: list[str] = []
     output_values: list[float] = []
     summaries: list[GroupSummary] = []
+    offsets = groups.offsets
     for group in range(groups.count):
-        group_key_map = {column: values[group] for column, values in keys.items()}
-        values, period_codes = members.of(group)
-        result_value, value_code = _reduce(values, period_codes, aggregation=aggregation)
+        start, end = offsets[group], offsets[group + 1]
+        if end - start == 1:
+            # One member reduces to itself. Its sum is `summed_total([value])`, Python's
+            # `sum` from `0`, which is `0.0 + value`: the same double, `-0.0` turning to `0.0`.
+            result_value = values[start] if picks else values[start] + 0.0
+            first_code = last_code = codes[start]
+            value_code = first_code if picks else None
+        else:
+            group_values, period_codes = values[start:end], codes[start:end]
+            result_value, value_code = _reduce(group_values, period_codes, aggregation=aggregation)
+            first_code, last_code = min(period_codes), max(period_codes)
         if not math.isfinite(result_value):
-            raise NonFiniteAggregateResultError(group_key=group_key_map, aggregation=aggregation)
+            raise NonFiniteAggregateResultError(
+                group_key=dict(group_keys[group]), aggregation=aggregation
+            )
 
-        time_period_max = members.periods[max(period_codes)]
-        value_period = None if value_code is None else members.periods[value_code]
+        time_period_max = periods[last_code]
+        value_period = None if value_code is None else periods[value_code]
         output_periods.append(value_period or period_label or time_period_max)
         output_values.append(result_value)
         summaries.append(
             GroupSummary(
-                group_key=tuple(group_key_map.items()),
+                group_key=group_keys[group],
                 value=result_value,
-                row_count=len(values),
-                time_period_min=members.periods[min(period_codes)],
+                row_count=end - start,
+                time_period_min=periods[first_code],
                 time_period_max=time_period_max,
                 value_period=value_period,
             )
@@ -668,13 +719,15 @@ def reduce_aggregate(
         skipped_cell_count=grid.skipped_cell_count,
         expected_cell_count=grid.expected_cell_count,
         present_cell_count=grid.present_cell_count,
-        group_summaries=tuple(sorted(summaries, key=lambda summary: summary.group_key)),
-        collapsed_periods=tuple(members.periods),
+        group_summaries=tuple(
+            summaries[group] for group in _key_order(groups.keys, key_columns, group_keys)
+        ),
+        collapsed_periods=tuple(periods),
         period_label=period_label,
         entity_count=(
             entity_counts(table, keys=(), entity_columns=grouped).get((), 0) if grouped else None
         ),
-        period_entities=tuple((period, per_period[(period,)]) for period in members.periods),
+        period_entities=tuple((period, per_period[(period,)]) for period in periods),
         exclusions=exclusions,
         pooled_parties=summed_parties,
         floor_grid=grid.floor_grid,

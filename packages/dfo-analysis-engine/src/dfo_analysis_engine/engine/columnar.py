@@ -8,9 +8,9 @@ each group's rows keep their order in the input table.
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import cast
 
 import pyarrow as pa
@@ -107,16 +107,21 @@ def entity_counts(
     """How many entities each group of `table` under `keys` holds: the
     distinct value combinations across `entity_columns` among its rows, one
     when `entity_columns` names no column outside `keys`. A group with no row
-    is absent."""
+    is absent. Groups appear in order of their first row in `table`."""
     combined = group_rows(table, tuple(dict.fromkeys((*keys, *entity_columns))))
     if not combined.count:
         return {}
     if not keys:
         return {(): combined.count}
-    groups = zip(
-        *(cast("list[str]", combined.keys.column(key).to_pylist()) for key in keys), strict=True
+    # `combined.keys` lists the combinations in first-row order, so grouping
+    # it again by `keys` orders each group by its first row in `table` and
+    # holds one row per entity of the group.
+    groups = group_rows(combined.keys, keys)
+    counts = [end - start for start, end in pairwise(groups.offsets)]
+    names = zip(
+        *(cast("list[str]", groups.keys.column(key).to_pylist()) for key in keys), strict=True
     )
-    return dict(Counter(groups))
+    return dict(zip(names, counts, strict=True))
 
 
 def keys_unique(table: pa.Table, keys: Sequence[str]) -> bool:

@@ -8,8 +8,9 @@ import json
 import math
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, FrameError
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from frame_fixtures import (
     multi_unit_frame,
@@ -620,3 +621,16 @@ def test_a_sum_over_a_frame_mixing_a_composed_and_a_plain_unit_refuses_as_hetero
 
     with pytest.raises(UnitHeterogeneousError):
         run_aggregate(frame, group_by=["reporter"], aggregation="sum")
+
+
+@pytest.mark.parametrize("aggregation", ["sum", "max"])
+def test_a_null_role_cell_in_group_by_refuses_at_the_output_frame(aggregation: str) -> None:
+    """A stored frame (`Frame.from_table`) can hold a null role cell, which no output frame
+    may hold, so grouping by that role refuses with the frame grammar's own error."""
+    built = _frame([_row(reporter="dcid:USA", year="2020"), _row(reporter="dcid:USA", year="2021")])
+    position = built.table.schema.get_field_index("reporter")
+    table = built.table.set_column(position, "reporter", pa.array([None, None], pa.string()))
+    frame = Frame.from_table(columns=built.columns, table=table)
+
+    with pytest.raises(FrameError):
+        run_aggregate(frame, group_by=["reporter", "time_period"], aggregation=aggregation)
