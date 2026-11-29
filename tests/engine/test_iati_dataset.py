@@ -15,6 +15,7 @@ does not report as nothing.
 from __future__ import annotations
 
 import dataclasses
+import logging
 import re
 from collections.abc import Callable, Iterator, Sequence
 
@@ -22,7 +23,7 @@ import pytest
 
 from code_index.members import absent_member_reads_zero
 from code_index.shared import get_index
-from code_index.types import summable_axes
+from code_index.types import PartyWord, summable_axes
 from materialise.reshape import (
     ExpectedPopulation,
     RollupNotSummableError,
@@ -45,7 +46,7 @@ from search.engine.clients.graph import DetectedSV, with_rival_families
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
 from search.engine.degraded_reads import note_degraded_read
-from search.engine.departures import dataset_defaulted
+from search.engine.departures import dataset_defaulted, measure_not_applied
 from search.engine.enrichment import late_departures, part_sources
 from search.engine.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from search.engine.events import ObservationsEvent
@@ -593,32 +594,38 @@ def test_the_defaulted_answer_is_the_answer_to_the_question_naming_iati():
 
 @pytest.mark.usefixtures("listing")
 @pytest.mark.parametrize(
-    "crs",
+    ("crs", "skipped"),
     [
-        [_CRS_TO_KENYA, (_CRS_DISBURSEMENTS, "crs", _GBR, _UGA, [2026])],
-        [],
+        ([_CRS_TO_KENYA, (_CRS_DISBURSEMENTS, "crs", _GBR, _UGA, [2026])], "default_holds_window"),
+        ([], "default_years_unknown"),
     ],
     ids=["crs-reaches-2026-elsewhere", "crs-holds-no-year"],
 )
 def test_no_second_pass_while_the_crs_series_reach_the_window_anywhere(
-    monkeypatch: pytest.MonkeyPatch, crs: list[CoverageRow]
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    crs: list[CoverageRow],
+    skipped: str,
 ):
     """The second pass reads the CRS shape's last year over every place. One CRS series
     reaching 2026, here the UK's disbursements to Uganda, keeps "disbursements to Kenya in
     2026" with the CRS's no data, and so does a CRS shape whose series the coverage holds
-    no year of."""
+    no year of. The pass's log line tells the two apart."""
     _patch_coverage(monkeypatch, crs)
     recalls = _recalls(monkeypatch)
     llm = _DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
-    response = _resolve(
-        "disbursements to Kenya in 2026",
-        llm,
-        _graph("disbursements", _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS),
-    )
+    with caplog.at_level(logging.DEBUG, logger=pipeline_module.__name__):
+        response = _resolve(
+            "disbursements to Kenya in 2026",
+            llm,
+            _graph("disbursements", _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS),
+        )
 
     assert recalls == [None]
     _no_observations(response)
+    (line,) = [m for m in caplog.messages if m.startswith("default_after_others ")]
+    assert f" outcome=skipped:{skipped} " in line
 
 
 def _no_defaulted(response) -> None:
@@ -948,6 +955,82 @@ def test_a_doubted_iati_answer_leaves_the_crs_no_data_standing(monkeypatch: pyte
     _on_the_second_pass(monkeypatch, doubted)
 
     _no_defaulted(_kenya_2026())
+
+
+@pytest.mark.usefixtures("listing")
+def test_an_iati_answer_dropping_the_purpose_leaves_the_crs_no_data_standing(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The CRS binds purpose 12320 for "tobacco use control disbursements to Kenya in
+    2026" and finds no data. An IATI pass that ends definite on disbursements for every
+    purpose, on the same measure values, leaves IATI's shape's purpose open, so it answers
+    another question and the CRS's no data stands."""
+    run_phases = pipeline_module._run_phases
+    second: list[RegionResult] = []
+
+    async def dropping(state: ResolveState):
+        if state.scope is not None and state.scope.named:
+            # The pass reads the part without its purpose words, so it reads every purpose.
+            state.variable = state.detect_query = "disbursements"
+            state.query_text, state.qualifiers = None, None
+            state.dropped_qualifier_phrases, state.unclaimed = [], ()
+            second.append(await run_phases(state))
+            return second[-1]
+        return await run_phases(state)
+
+    monkeypatch.setattr(pipeline_module, "_run_phases", dropping)
+    variable = "tobacco use control disbursements"
+    llm = _DefaultSeatLLM(variable, date=_IN_2026, entities=(_TO_KENYA,))
+
+    response = _resolve(
+        f"{variable} to Kenya in 2026",
+        llm,
+        _graph(variable, _IATI_DISBURSEMENTS, _CRS_TOBACCO_CONTROL),
+    )
+
+    assert [result.status for result in second] == ["definite"]
+    _no_defaulted(response)
+
+
+@pytest.mark.usefixtures("listing")
+def test_an_iati_answer_departing_from_the_question_leaves_the_crs_no_data_standing(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An IATI answer to "disbursements to Kenya in 2026" that binds what the CRS bound but
+    carries a departure answering another question, here `measure_not_applied`, gives way
+    to the CRS's no data."""
+    run_phases = pipeline_module._run_phases
+    fact = measure_not_applied(asked="tobacco use control", property_dcid="crsPurpose")
+
+    async def departing(state: ResolveState):
+        result = await run_phases(state)
+        if state.scope is None or not state.scope.named:
+            return result
+        assert result.status == "definite", result
+        raised = {**result.departure_facts, ("query_qualifier_dropped", fact.asked): fact}
+        return dataclasses.replace(result, departure_facts=raised)
+
+    monkeypatch.setattr(pipeline_module, "_run_phases", departing)
+
+    _no_defaulted(_kenya_2026())
+
+
+@pytest.mark.usefixtures("listing")
+def test_a_party_word_part_runs_one_second_pass(monkeypatch: pytest.MonkeyPatch):
+    """A part stating a party word is read with it first, and that reading is withdrawn when
+    it does not bind the party. The second pass runs on the reading without party words
+    alone, so "disbursements to Kenya in 2026" stating the FCDO's word runs it once and
+    answers from IATI."""
+    fcdo = PartyWord(word="fcdo", measured_property="amount", axis="origin", party=_FCDO_PARTY)
+    monkeypatch.setattr(pipeline_module, "stated_party_words", lambda state: (fcdo,))
+    recalls = _recalls(monkeypatch)
+
+    response = _kenya_2026()
+
+    assert [scope.allowed for scope in recalls if scope is not None] == [{_IATI}]
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    assert "dataset_defaulted" in [departure.code for departure in part.departures]
 
 
 @pytest.mark.usefixtures("listing")

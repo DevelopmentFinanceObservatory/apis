@@ -24,6 +24,8 @@ from origin_catalogue import (
     recording_un_blocked_places,
     scoped_reads,
 )
+from search.catalogue.check import REFUSING_DEPARTURES
+from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM, recording_llm_usage, sum_usage
@@ -36,7 +38,7 @@ from search.engine.degraded_reads import (
     note_degraded_read,
     recording_degraded_reads,
 )
-from search.engine.departures import dataset_defaulted, warning_key
+from search.engine.departures import dataset_defaulted, spec_departure_facts, warning_key
 from search.engine.envelope import now_ms
 from search.engine.errors import (
     RATE_TABLE_REFUSALS,
@@ -131,6 +133,7 @@ from search.models import (
     SourceMention,
     Warning,
 )
+from search.render.labels import join_labels
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope
 from search.scope.state import ScopeIntake
@@ -287,8 +290,10 @@ async def resolve_variable(
     `no_observations`, for years after the last year our elected shape's datasets publish,
     a further pass resolves the part again within the datasets that declare
     `default_after_others` and publish those years, on the time left before the deadline,
-    and its answer stands when it is definite, undoubted and reads the same measure
-    (`_default_after_others`). A part whose UN leg failed or was late and that
+    and its answer stands when it is definite, undoubted, reads the same measure, applies
+    what our pass's reading bound and departs from the question in no way that answers
+    another (`_default_after_others`). Only the reading without party words runs that
+    pass. A part whose UN leg failed or was late and that
     the UN pass could have changed carries `un_system_unavailable`, which keeps the
     response out of the response cache. With `SEARCH_UN_ON_FIRST_MENU`, a part holding no
     strong shape of its own waits for the UN leg and its menu also holds the UN pool's
@@ -455,21 +460,25 @@ async def resolve_variable(
                                 party_words_off=True,
                             ),
                         )
-                        enter_phase("default_after_others")
-                        result = await _default_after_others(
-                            result,
-                            first=state,
-                            deadline=_options.deadline,
-                            scoped_state=lambda scope, bound: new_state(
-                                pool="ours",
-                                emit=None,
-                                deadline=bound,
-                                timing={},
-                                party_words_off=party_words_off,
-                                scope=scope,
-                                recall_detection=None,
-                            ),
-                        )
+                        # A party reading stands only when it answers (`binds_each_party`),
+                        # and the pass runs only on a no-data answer, so it runs on the
+                        # reading without party words alone, the one no reading replaces.
+                        if party_words_off:
+                            enter_phase("default_after_others")
+                            result = await _default_after_others(
+                                result,
+                                first=state,
+                                deadline=_options.deadline,
+                                scoped_state=lambda scope, bound: new_state(
+                                    pool="ours",
+                                    emit=None,
+                                    deadline=bound,
+                                    timing={},
+                                    party_words_off=True,
+                                    scope=scope,
+                                    recall_detection=None,
+                                ),
+                            )
                     finally:
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
@@ -819,7 +828,9 @@ def _default_after_others_plan(
     if window is None or start is None:
         return "no_start_year"
     last = max(years_held_anywhere(first, elected), default=None)
-    if last is None or last >= start:
+    if last is None:
+        return "default_years_unknown"
+    if last >= start:
         return "default_holds_window"
     first_year, end = start, window.end_year
     index = get_index()
@@ -891,7 +902,9 @@ async def _default_after_others(
     its pick (`BindResult.none_first`), its elected shape names its datasets, and the
     members its bindings elect share the measure values of those our pass's bindings
     elect, such as flow type and netting basis (`coverage_series.elected_measure_values`);
-    either side's values being unknown keeps `result`. A standing answer carries
+    either side's values being unknown keeps `result`. It also binds every property our
+    pass's bindings bind and its shape declares to the same codes, and carries no departure
+    in `REFUSING_DEPARTURES` (`_defaulted_fact`). A standing answer carries
     `dataset_defaulted` (`departures.dataset_defaulted`) among its unwarned departures
     (`RegionResult.inferred_facts`), naming both datasets by their index labels and the
     last year of ours, and the `un_system_unavailable` warnings `result` carries, since the
@@ -985,7 +998,12 @@ def _defaulted_fact(
 ) -> tuple[DepartureFact | None, str]:
     """The `dataset_defaulted` departure of `second`, the answer of the pass resolving
     `state`, when it stands in place of our pass's (`first`), or `None`, and the outcome
-    the pass's log line names."""
+    the pass's log line names.
+
+    `second` stands when it is `definite`, undoubted, shares our pass's measure values,
+    applies every binding of our pass's reading on a property its own shape declares
+    (`_applies_bindings`), and carries no departure that answers another question
+    (`REFUSING_DEPARTURES`, read by `_refusing_departures`)."""
     if second.status != "definite":
         return None, f"kept:{second.status}/{second.no_data_reason}"
     if state.bind_decision is not None and state.bind_decision.none_first:
@@ -995,9 +1013,11 @@ def _defaulted_fact(
     if ours is None or theirs is None or ours.values != theirs.values:
         return None, "kept:measure_differs"
     elected = state.shape_draft
-    shown = (
-        ", ".join(source_label(dataset) for dataset in elected.datasets or ()) if elected else ""
-    )
+    if elected is None or not _applies_bindings(first.bindings, state.bindings, elected):
+        return None, "kept:binding_dropped"
+    if departed := _refusing_departures(second):
+        return None, f"kept:departed:{','.join(departed)}"
+    shown = join_labels([source_label(dataset) for dataset in elected.datasets or ()])
     if not shown:
         return None, "kept:no_dataset"
     fact = dataset_defaulted(
@@ -1006,6 +1026,43 @@ def _defaulted_fact(
         last_year=plan.last_year,
     )
     return fact, "answered"
+
+
+def _applies_bindings(
+    ours: Sequence[SlotBindingDraft], theirs: Sequence[SlotBindingDraft], shape: ShapeDraft
+) -> bool:
+    """Whether `theirs` binds every property `ours` binds to a value or a set, and `shape`
+    declares, to the same codes. "Tobacco use control disbursements" binds the CRS purpose
+    12320; an answer leaving that purpose open, or binding another, reads another question."""
+    declared = {key.property_dcid for key in shape.slot_keys if key.property_dcid is not None}
+    bound = {
+        binding.property_dcid: frozenset(binding.value_dcids)
+        for binding in theirs
+        if binding.kind in ("value", "set") and binding.property_dcid is not None
+    }
+    return all(
+        bound.get(binding.property_dcid) == frozenset(binding.value_dcids)
+        for binding in ours
+        if binding.kind in ("value", "set")
+        and binding.property_dcid is not None
+        and binding.property_dcid in declared
+    )
+
+
+def _refusing_departures(result: RegionResult) -> tuple[str, ...]:
+    """The codes in `REFUSING_DEPARTURES` among the departures `result` raised beside its
+    warnings, those no warning discloses, and those read off its Specs, in that order.
+
+    Every raised fact counts, whether or not its warning reaches the part, since the
+    envelope's warnings that may keep one are not known yet. The Specs are read without the
+    part's operations: our pass runs none of them either, so an operation not run says
+    nothing about which answer stands."""
+    facts = [
+        *result.departure_facts.values(),
+        *result.inferred_facts,
+        *(fact for spec in result.specs for fact in spec_departure_facts(spec, operations=())),
+    ]
+    return tuple(dict.fromkeys(fact.code for fact in facts if fact.code in REFUSING_DEPARTURES))
 
 
 def _log_default_after_others(
