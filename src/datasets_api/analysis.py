@@ -2620,8 +2620,9 @@ def _evaluated_tree(
     # before the roots are numbered, so a root only a dropped inner anchor read is not kept.
     translated = engine.tree(working)
     tree, order = _renumbered(dict(canonical_tree(translated)), len(resolved))
-    if _ANCHOR_ROOTS in tree and _ANCHOR_ROOTS not in translated:
-        # Derived anchor roots are listed in root order, which numbering has just set.
+    if _ANCHOR_ROOTS in tree and not translated.get(_ANCHOR_ROOTS):
+        # Derived anchor roots, those of a top node stating none or `[]`, are listed in root
+        # order, which numbering has just set.
         tree[_ANCHOR_ROOTS] = sorted(tree[_ANCHOR_ROOTS], key=lambda node: node["root"])
     ordered = [resolved[index] for index in order]
     frames = [frames[index] for index in order]

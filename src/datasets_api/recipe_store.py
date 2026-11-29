@@ -59,7 +59,7 @@ from dfo_frame_grammar.grammar import (
 
 from dataset_store import DatasetStore, Transaction
 from datasets_api.refusals import classify_datasets_refusal
-from datasets_api.root_options import stated_options
+from datasets_api.root_options import UNREADABLE_BODY, options_malformed, stated_options
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
 from dfo_analysis_engine.recipe import (
@@ -70,7 +70,6 @@ from dfo_analysis_engine.recipe import (
     replay_key,
     root_identity,
 )
-from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import anchor_roots_of
 from dfo_platform import ProblemSpec
 from dfo_platform.problem import Refusal
@@ -297,7 +296,8 @@ def canonical_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
     numbered in the order a depth-first walk first reaches them, slots in
     `recipe.input_slots` order and then the top node's anchor roots, `roots` in that order
     with any no node reaches left out, and each anchor root naming its root's frame. Anchor
-    roots the top node did not name are listed in root order.
+    roots the top node did not name, an empty `anchor_roots` naming none, are listed in root
+    order.
 
     The route numbers its roots by the same walk before it evaluates (`analysis._renumbered`),
     so a row the task hoists and the route's own write of its request store one recipe.
@@ -314,7 +314,9 @@ def canonical_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
     numbered = _numbered(canonical, order)
     if _ANCHOR_ROOTS in numbered:
         anchors = numbered[_ANCHOR_ROOTS]
-        if _ANCHOR_ROOTS not in tree:
+        if not tree.get(_ANCHOR_ROOTS):
+            # Anchor roots the top node did not state, `[]` stating none as an absent member
+            # does, which `anchor_roots_of` derived.
             anchors = sorted(anchors, key=lambda node: node["root"])
         numbered[_ANCHOR_ROOTS] = [
             {
@@ -385,7 +387,7 @@ def names_same_recipe(
         if recipe_hashes(incoming) != (record.normal_form_hash, record.replay_key):
             return False
         return recipe_hashes(canonical_recipe(stored)) == recipe_hashes(canonical_recipe(incoming))
-    except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
+    except UNREADABLE_BODY:
         # A body that is no recipe tree the engine reads names no recipe the other could
         # match, and the write diverges as a differing hash does.
         return False
@@ -434,7 +436,8 @@ class FormFault(StrEnum):
     # Its anchor roots or root order differ from `canonical_recipe`'s, or the engine cannot
     # place them.
     TREE = "tree_not_canonical"
-    # A root's options differ from `root_options.stated_options`, or are no object.
+    # A root's options differ from `root_options.stated_options`, are no object, or state
+    # `columns` or `groupby.by` that are no list of names (`root_options.options_malformed`).
     ROOT_OPTIONS = "root_options_not_canonical"
     # A root's `options.columns` name `LEGACY_KIND_COLUMN`.
     KIND_COLUMN = "kind_column"
@@ -448,20 +451,24 @@ class FormFault(StrEnum):
 
 def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
     """How the recipe `body` falls short of the canonical form `RECIPE_FORM` names, in
-    `FormFault` order, empty when it is in that form. The test reads `body` alone."""
+    `FormFault` order, empty when it is in that form. The test reads `body` alone and is
+    total: a body that is no recipe, such as a tree naming a root index past its `roots`,
+    holds a fault, and the test raises nothing a body can cause (`UNREADABLE_BODY`)."""
     found: set[FormFault] = set()
     try:
         if canonical_recipe(body) != body:
             found.add(FormFault.TREE)
-    except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
+    except UNREADABLE_BODY:
         found.add(FormFault.TREE)
     roots = body.get("roots")
+    if not isinstance(roots, list):
+        found.add(FormFault.TREE)
     for root in roots if isinstance(roots, list) else ():
         options = root.get("options") if isinstance(root, Mapping) else None
         if not isinstance(options, Mapping):
             found.add(FormFault.ROOT_OPTIONS)
             continue
-        if stated_options(options) != options:
+        if options_malformed(options) or stated_options(options) != options:
             found.add(FormFault.ROOT_OPTIONS)
         columns = options.get("columns")
         if isinstance(columns, list) and LEGACY_KIND_COLUMN in columns:
@@ -472,7 +479,7 @@ def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
     try:
         if isinstance(tree, Mapping) and pins_without_basis(tree):
             found.add(FormFault.PIN_WITHOUT_BASIS)
-    except (KeyError, TypeError, AttributeError):
+    except UNREADABLE_BODY:
         # A tree the walk cannot read is no tree the engine reads either.
         found.add(FormFault.TREE)
     return [fault for fault in FormFault if fault in found]
@@ -511,16 +518,18 @@ def side_without_basis(side: object) -> bool:
     )
 
 
-def _refused_form(record: RecipeRecord) -> RecipeFormRefused | None:
+def form_refusal(record: RecipeRecord) -> RecipeFormRefused | None:
     """The refusal of `record` when its body states `RECIPE_FORM` but holds a `FormFault` or
-    is written under hashes it does not give, `None` for any other record."""
+    is written under hashes it does not give, `None` for any other record. It reads `record`
+    alone, so a publish asks it before it writes anything (`doors.publish.publish_built_frame`)
+    and `write_recipe` asks it again."""
     body = cast("Mapping[str, Any]", record.body)
     if body.get("schema_version") != RECIPE_FORM:
         return None
     faults = form_faults(body)
     try:
         hashes = recipe_hashes(body)
-    except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
+    except UNREADABLE_BODY:
         hashes = None
     if hashes != (record.normal_form_hash, record.replay_key):
         faults.append(FormFault.HASHES)
@@ -605,7 +614,7 @@ class LiveRecipeStore:
         self._now = now
 
     def write_recipe(self, record: RecipeRecord) -> RecipeWritten:
-        if (refused := _refused_form(record)) is not None:
+        if (refused := form_refusal(record)) is not None:
             raise refused
         recorded_at = self._now()
         failure: str | None = None

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -537,6 +538,22 @@ def _canonical(**overrides: object) -> dict[str, object]:
     return {**body, "normal_form_hash": normal, "replay_key": key}
 
 
+_ROUTE_OPTIONS = {"format": "parquet", "bundle": False, "layout": "frame"}
+
+
+def _malformed(*, options: object = None, root: int = 0) -> dict[str, object]:
+    """`_canonical()` with its one root's `options`, or the index its tree's root names,
+    replaced after the hashes are taken, so the body is no recipe the hashes can read."""
+    body = _canonical()
+    tree = cast("dict[str, Any]", body["tree"])
+    roots = cast("list[dict[str, Any]]", body["roots"])
+    return {
+        **body,
+        "tree": {**tree, "inputs": {"frame_ref": {"root": root}}},
+        "roots": [{**roots[0], "options": roots[0]["options"] if options is None else options}],
+    }
+
+
 @pytest.mark.parametrize(
     ("body", "faults"),
     [
@@ -561,17 +578,45 @@ def _canonical(**overrides: object) -> dict[str, object]:
             ),
             ["root_options_not_canonical"],
         ),
+        (
+            _malformed(options={**_ROUTE_OPTIONS, "columns": 5}),
+            ["root_options_not_canonical", "hashes_not_reproduced"],
+        ),
+        (
+            _malformed(options={**_ROUTE_OPTIONS, "groupby": {"by": ["a", 1], "sum": "value"}}),
+            ["root_options_not_canonical", "hashes_not_reproduced"],
+        ),
+        (
+            _malformed(root=3),
+            ["tree_not_canonical", "hashes_not_reproduced"],
+        ),
     ],
-    ids=["opaque", "other-hashes", "unsorted-columns"],
+    ids=[
+        "opaque",
+        "other-hashes",
+        "unsorted-columns",
+        "columns-not-a-list",
+        "groupby-by-mixed-types",
+        "root-index-out-of-range",
+    ],
 )
 def test_a_schema_version_2_recipe_outside_the_canonical_form_is_refused(
     deps: _Deps, body: dict[str, object], faults: list[str]
 ) -> None:
+    """A publish carrying such a recipe is refused before it writes anything, so no version or
+    file is left behind; a PUT onto a published frame is refused the same way."""
     client = deps.client()
-    deps.publish(client)
 
-    put = client.put(_RECIPE_PATH, json=body, headers=_AUTH_HEADERS)
     published = deps.publish(client, recipe=body)
+
+    with deps.store.transaction() as tx:
+        written = {
+            table: tx.fetch_one(f"SELECT COUNT(*) AS n FROM datasets.{table}", ())
+            for table in ("version_record", "artifact_inventory", "artifact_location")
+        }
+    assert {table: row and row["n"] for table, row in written.items()} == dict.fromkeys(written, 0)
+    deps.publish(client)
+    put = client.put(_RECIPE_PATH, json=body, headers=_AUTH_HEADERS)
 
     for response in (put, published):
         assert (response.status_code, response.json()["code"]) == (400, "request_invalid")

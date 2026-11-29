@@ -10,7 +10,7 @@ import dataclasses
 import functools
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
 
@@ -312,7 +312,7 @@ def test_a_rewrite_that_keeps_its_own_replay_key_is_normalised(
     [
         (
             ["--dry-run", "--runner-since", "2026-01-01T00:00:00Z"],
-            {"dry_run": True, "bases": {}},
+            {"dry_run": True, "bases": [], "shared": []},
         ),
         (
             [
@@ -322,11 +322,19 @@ def test_a_rewrite_that_keeps_its_own_replay_key_is_normalised(
                 "ops_a@ocv_a=donor",
                 "--basis",
                 "ops_b@ocv_b=recipient",
+                "--shared",
+                "ops_c@ocv_c=true",
+                "--shared",
+                "ops_d@ocv_d=false",
             ],
-            {"dry_run": False, "bases": {"ops_a@ocv_a": "donor", "ops_b@ocv_b": "recipient"}},
+            {
+                "dry_run": False,
+                "bases": [("ops_a@ocv_a", "donor"), ("ops_b@ocv_b", "recipient")],
+                "shared": [("ops_c@ocv_c", True), ("ops_d@ocv_d", False)],
+            },
         ),
     ],
-    ids=["dry-run", "bases"],
+    ids=["dry-run", "flags"],
 )
 def test_normalise_recipes_exits_non_zero_when_it_skips_a_recipe(
     monkeypatch: pytest.MonkeyPatch, argv: list[str], expected: dict[str, Any]
@@ -356,8 +364,17 @@ def test_normalise_recipes_exits_non_zero_when_it_skips_a_recipe(
         ["--runner-since", "2026-01-01T00:00:00"],
         ["--runner-since", "2026-01-01T00:00:00Z", "--basis", "ops_a@ocv_a=market"],
         ["--runner-since", "2026-01-01T00:00:00Z", "--basis", "ops_a=donor"],
+        ["--runner-since", "2026-01-01T00:00:00Z", "--shared", "ops_a@ocv_a=yes"],
+        ["--runner-since", "2026-01-01T00:00:00Z", "--shared", "ops_a=true"],
     ],
-    ids=["no-runner-since", "no-offset", "unknown-basis", "no-content-version"],
+    ids=[
+        "no-runner-since",
+        "no-offset",
+        "unknown-basis",
+        "no-content-version",
+        "unknown-mark",
+        "shared-no-content-version",
+    ],
 )
 def test_normalise_recipes_refuses_a_flag_it_cannot_read(argv: list[str]):
     with pytest.raises(SystemExit) as exited:
@@ -684,16 +701,21 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
 
 
 @pytest.mark.parametrize(
-    ("pair", "basis", "refusal"),
+    ("bases", "refusals"),
     [
-        ("ops_other@ocv_other", "donor", "pair_not_held"),
+        ([("ops_other@ocv_other", "donor")], ["pair_not_held"]),
         # The pins' roots deflated on the donor's and the recipient's prices alone.
-        ("ops_pinned@ocv_pinned", "national", "basis_not_candidate"),
+        ([("ops_pinned@ocv_pinned", "national")], ["basis_not_candidate"]),
+        # Either would settle the pin, and the run takes neither over the other.
+        (
+            [("ops_pinned@ocv_pinned", "donor"), ("ops_pinned@ocv_pinned", "recipient")],
+            ["pair_repeated", "pair_repeated"],
+        ),
     ],
-    ids=["pair-not-held", "basis-not-candidate"],
+    ids=["pair-not-held", "basis-not-candidate", "pair-repeated"],
 )
 def test_a_basis_the_run_cannot_apply_refuses_the_run_before_it_writes(
-    capsys: pytest.CaptureFixture[str], pair: str, basis: str, refusal: str
+    capsys: pytest.CaptureFixture[str], bases: list[tuple[str, str]], refusals: list[str]
 ):
     stores = Stores()
     _pinned(
@@ -707,12 +729,13 @@ def test_a_basis_the_run_cannot_apply_refuses_the_run_before_it_writes(
     )
     before = _stored(stores)
 
-    assert _run(stores, bases={pair: basis}) == 1
+    assert _run(stores, bases=bases) == 1
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     events = {line["event"]: line for line in lines}
     assert events["datasets_recipes_normalise_refused"]["bases_refused"] == [
         {"pair": pair, "basis": basis, "reason": refusal}
+        for (pair, basis), refusal in zip(bases, refusals, strict=True)
     ]
     assert "datasets_recipes_normalised" not in events
     assert _stored(stores) == before
@@ -935,7 +958,8 @@ def _run(
     dry_run: bool = False,
     allow_moved_periods: bool = False,
     runner_since: datetime = _RUNNER_SINCE,
-    bases: dict[str, Any] | None = None,
+    bases: dict[str, Any] | Sequence[tuple[str, Any]] = (),
+    shared: Sequence[tuple[str, bool]] = (),
 ) -> int:
     return run_normalise_recipes(
         datasets=stores.store,
@@ -943,7 +967,8 @@ def _run(
         runner_since=runner_since,
         dry_run=dry_run,
         allow_moved_periods=allow_moved_periods,
-        bases=bases,
+        bases=list(bases.items()) if isinstance(bases, dict) else bases,
+        shared=shared,
     )
 
 
@@ -1852,6 +1877,125 @@ def test_a_row_from_before_the_count_is_listed_and_left_at_version_1(
     assert _run(stores, dry_run=dry_run, runner_since=stores.now) == 0
     capsys.readouterr()
     assert (_stored(stores) == before) is dry_run
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_a_row_from_before_the_count_is_settled_by_the_mark_its_flag_gives(
+    capsys: pytest.CaptureFixture[str], shared: bool
+):
+    """`--shared` gives a `count_unrecorded` row's roots their `rendering_shared` mark, and
+    the row is written at version 2 with it, as a copy of a data-mcp mint record."""
+    stores = Stores()
+    sorted_by = {"by": ["origin", "time_period"], "op": "sum"}
+    uncounted = {k: v for k, v in _mint_copy(groupby=sorted_by).items() if k != "stat_var_count"}
+    old = _kind_recipe(stores, [uncounted])
+    runner_since = stores.now + timedelta(days=1)
+
+    assert _run(stores, runner_since=runner_since, shared=[("ops_pinned@ocv_pinned", shared)]) == 0
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert (summary["count_unrecorded"], summary["shared_applied"]) == (0, 1)
+    assert summary["frozen_recipes"] == int(shared)
+    (row,) = _stored(stores)
+    assert [root["rendering_shared"] for root in row["recipe"]["roots"]] == [shared]
+    assert row["recipe"]["schema_version"] == 2
+    assert recipe_store.form_faults(row["recipe"]) == []
+    assert row["recipe"]["normal_form_hash"] == old["normal_form_hash"]
+
+
+@pytest.mark.parametrize(
+    ("shared", "runner_days", "refusals"),
+    [
+        ([("ops_other@ocv_other", True)], 1, ["pair_not_held"]),
+        # Recorded after the runner first wrote, the row is the runner's own.
+        ([("ops_pinned@ocv_pinned", True)], 0, ["shared_unneeded"]),
+        (
+            [("ops_pinned@ocv_pinned", True), ("ops_pinned@ocv_pinned", False)],
+            1,
+            ["pair_repeated", "pair_repeated"],
+        ),
+    ],
+    ids=["pair-not-held", "shared-unneeded", "pair-repeated"],
+)
+def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
+    capsys: pytest.CaptureFixture[str],
+    shared: list[tuple[str, bool]],
+    runner_days: int,
+    refusals: list[str],
+):
+    stores = Stores()
+    uncounted = {k: v for k, v in _mint_copy().items() if k != "stat_var_count"}
+    _kind_recipe(stores, [uncounted])
+    before = _stored(stores)
+
+    runner_since = stores.now + timedelta(days=runner_days)
+    assert _run(stores, runner_since=runner_since, shared=shared) == 1
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    events = {line["event"]: line for line in lines}
+    assert events["datasets_recipes_normalise_refused"]["shared_refused"] == [
+        {"pair": pair, "shared": mark, "reason": refusal}
+        for (pair, mark), refusal in zip(shared, refusals, strict=True)
+    ]
+    assert "datasets_recipes_normalised" not in events
+    assert _stored(stores) == before
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.parametrize(
+    ("malformed", "error"),
+    [
+        (
+            lambda recipe: {
+                **recipe,
+                "tree": {**recipe["tree"], "inputs": {"frame_ref": _root(5)}},
+            },
+            "IndexError",
+        ),
+        (
+            lambda recipe: {**recipe, "roots": [{**recipe["roots"][0], "dataset": None}]},
+            "TypeError",
+        ),
+        (
+            lambda recipe: {
+                **recipe,
+                "tree": _op("aggregate", {"frame_ref": _root(0)}, unit={"currency": 7}),
+            },
+            "FrameError",
+        ),
+    ],
+    ids=["root-index-out-of-range", "root-dataset-null", "pin-unparsed"],
+)
+def test_a_row_the_rewrite_cannot_read_is_listed_and_the_others_run(
+    capsys: pytest.CaptureFixture[str], dry_run: bool, malformed: Any, error: str
+):
+    """One malformed row takes `form_unreached`, naming the class of what reading it raised,
+    and stays as stored, while the run writes every other row."""
+    stores = Stores()
+    good = _kind_recipe(
+        stores,
+        [_legacy_root(_PLACE, ["kind", "observationAbout_type"])],
+        pair=("ops_good", "ocv_good"),
+    )
+    bad = malformed(_kind_recipe(stores, [_legacy_root(_PLACE, ["kind"])]))
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s WHERE subject_id = %s",
+            (bad, "ops_pinned"),
+        )
+
+    assert _run(stores, dry_run=dry_run) == 1
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert skip["spec_id"] == "ops_pinned"
+    assert (skip["reasons"][-1], skip["error"]) == ("form_unreached", error)
+    assert (summary["recipes"], summary["normalised"]) == (2, 1)
+    rows = {row["subject_id"]: row for row in _stored(stores)}
+    assert rows["ops_pinned"]["recipe"] == bad
+    assert (rows["ops_good"]["recipe"] == good) is dry_run
 
 
 def test_a_judged_root_keeps_its_decision_so_a_second_run_changes_nothing(
@@ -3007,3 +3151,113 @@ def test_a_rewrite_that_misses_the_canonical_form_is_listed_with_its_faults(
     }
     assert _stored(stores) == before
     assert old in [row["recipe"] for row in before]
+
+
+def _swapped(node: dict[str, Any]) -> dict[str, Any]:
+    """`node` with root indices 0 and 1 exchanged, its anchor roots included."""
+    if "root" in node:
+        return {**node, "root": 1 - node["root"]}
+    swapped = {**node, "inputs": {slot: _swapped(child) for slot, child in node["inputs"].items()}}
+    if "anchor_roots" in node:
+        swapped["anchor_roots"] = [_swapped(anchor) for anchor in node["anchor_roots"]]
+    return swapped
+
+
+@pytest.mark.parametrize("stated", ["absent", "empty"])
+def test_an_empty_anchor_roots_names_none_as_an_absent_one_does(stated: str):
+    """A top node stating `anchor_roots: []` over roots stored out of walk order takes the
+    derived anchor roots in root order, as one stating none does, so both hash as the route's
+    row."""
+    stores = Stores()
+    request = {
+        "tree": step(
+            "quotient_of",
+            _rolling(_aid(AID_V1)),
+            _rolling(_aid(AID_V2)),
+            on={"destination": "destination"},
+        )
+    }
+    routed = _routed(stores, request)["recipe"]
+    assert len(routed["tree"]["anchor_roots"]) == 2
+    tree = {key: value for key, value in routed["tree"].items() if key != "anchor_roots"}
+    if stated == "empty":
+        tree["anchor_roots"] = []
+    legacy = {**routed, "tree": _swapped(tree), "roots": routed["roots"][::-1]}
+
+    canonical = recipe_store.canonical_recipe(legacy)
+
+    assert canonical["tree"] == routed["tree"]
+    assert canonical["roots"] == routed["roots"]
+    assert recipe_store.recipe_hashes(canonical) == recipe_store.recipe_hashes(routed)
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_key_the_route_takes_after_the_holder_check_leaves_that_row_held(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, dry_run: bool
+):
+    """A live row that takes a row's new replay key between the run's holder check and its
+    write trips the key's unique index. The run rolls that row's write back alone, lists it
+    as `replay_key_held` naming the row that took the key, and writes the others."""
+    stores = Stores()
+    raced = _kind_recipe(stores, [_legacy_root(_PLACE, ["kind"])])
+    _kind_recipe(
+        stores,
+        [_legacy_root(_PLACE, ["kind", "observationAbout_type"])],
+        pair=("ops_other", "ocv_other"),
+    )
+    real = maintenance._write_upgrade
+
+    def raced_write(tx: Any, plan: Any, **kwargs: Any) -> Any:
+        if plan.spec_id == "ops_pinned":
+            # The analysis route stores the same computation under its own pair.
+            tx.execute(
+                "INSERT INTO datasets.frame_recipe (subject_id, content_version, "
+                "normal_form_hash, replay_key, recipe, recorded_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    "ops_route",
+                    "ocv_route",
+                    plan.upgraded["normal_form_hash"],
+                    plan.upgraded["replay_key"],
+                    plan.upgraded,
+                    stores.now,
+                ),
+            )
+        return real(tx, plan, **kwargs)
+
+    monkeypatch.setattr(maintenance, "_write_upgrade", raced_write)
+
+    assert _run(stores, dry_run=dry_run) == 1
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert {key: skip[key] for key in ("spec_id", "reason", "holder")} == {
+        "spec_id": "ops_pinned",
+        "reason": "replay_key_held",
+        "holder": "ops_route@ocv_route",
+    }
+    assert (summary["normalised"], summary["replay_key_held"]) == (1, 1)
+    rows = {row["subject_id"]: row for row in _stored(stores)}
+    assert rows["ops_pinned"]["recipe"] == raced
+    assert rows["ops_other"]["recipe"].get("schema_version") == (None if dry_run else 2)
+
+
+def test_a_root_a_shared_mark_settles_is_widened_as_a_copied_mint_record_is(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A `--shared` row's roots are copies of data-mcp mint records, so a flow root recorded
+    with no columns gains the flow enrichment data-mcp's former replay sent for it, where a
+    runner root would keep its columns."""
+    stores = Stores()
+    copy = _legacy_root(_FLOW, [])
+    uncounted = {k: v for k, v in copy.items() if k not in ("stat_var_count", "rendering_shared")}
+    _kind_recipe(stores, [uncounted])
+    runner_since = stores.now + timedelta(days=1)
+
+    assert _run(stores, runner_since=runner_since, shared=[("ops_pinned@ocv_pinned", False)]) == 0
+
+    capsys.readouterr()
+    (row,) = _stored(stores)
+    (root,) = row["recipe"]["roots"]
+    assert (root["options"].get("columns"), root["rendering_shared"]) == (_FLOW_COLUMNS, False)
