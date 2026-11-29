@@ -143,13 +143,20 @@ class RollupNotSummableError(MaterialisationError):
     is one of `"facet_axis"`, `"not_declared_summable"`,
     `"unique_input_grain"`, `"facet_homogeneity"`, `"parent_child_overlap"`,
     `"missing_members"`, or `"finite_total"` -- the message always names
-    both.
+    both. `cell` maps each cell column to its value for the one cell that
+    breaks the precondition, where the refusal names one, else is `None`.
     """
 
     code = "rollup_not_summable"
     status = 422
 
-    def __init__(self, *args: object, axis: str, precondition: str) -> None:
+    def __init__(
+        self,
+        *args: object,
+        axis: str,
+        precondition: str,
+        cell: Mapping[str, object] | None = None,
+    ) -> None:
         # The structured issue lets clients branch on the axis without parsing the detail.
         super().__init__(
             *args,
@@ -158,6 +165,7 @@ class RollupNotSummableError(MaterialisationError):
         )
         self.axis = axis
         self.precondition = precondition
+        self.cell = cell
 
 
 class ColumnNotDroppableError(MaterialisationError):

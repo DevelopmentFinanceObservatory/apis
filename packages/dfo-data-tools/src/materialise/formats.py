@@ -105,6 +105,21 @@ class ArrowRows:
     columns: tuple[str, ...]
     table: pa.Table
 
+    def __post_init__(self) -> None:
+        """Refuses a column other than `value` and `unit` that does not hold text, since the
+        writers type it `string` from its Arrow type alone (`_frame_field_type`)."""
+        schema = self.table.schema
+        if untyped := [
+            f"{column} ({schema.field(column).type})"
+            for column in self.columns
+            if column not in (VALUE_COLUMN, UNIT_COLUMN)
+            and not _is_text_column(schema.field(column).type)
+        ]:
+            raise MaterialisationUsageError(
+                f"ArrowRows columns other than {VALUE_COLUMN!r} and {UNIT_COLUMN!r} must hold "
+                f"text, got {', '.join(untyped)}"
+            )
+
     @cached_property
     def rows(self) -> tuple[tuple[object, ...], ...]:
         return tuple(canonical_frame_rows(self.table))
@@ -144,7 +159,8 @@ class Rendering:
     `column_types` maps a column name to the Table Schema type (`integer`, `number`, `boolean`
     or `string`) the caller fixes for it. CSV, Parquet and Table Schema give that column its
     type whatever its cells hold, so a table with no rows types it as a table with rows does.
-    Every other column is typed from the first chunk's cells."""
+    Every other column of a `Frame` or `ArrowRows` chunk is typed from the first chunk's Arrow
+    schema (`_frame_field_type`), and of any other chunk from the first chunk's cells."""
 
     friendly_headers: Mapping[str, str] | None = None
     column_types: Mapping[str, str] | None = None
@@ -608,14 +624,16 @@ def _append_sheet(sheet: WriteOnlyWorksheet, *, headers: list[str], chunks: Iter
 
 
 def _cell_kind(value: object) -> str:
-    """Classifies `bool` separately from `int`, which it subclasses. Unknown types are `any`."""
+    """Classifies `bool` separately from `int`, which it subclasses. A `UnitRequest` or
+    `ComposedUnit` cell is `string`, since every writer gives it as its `_cell_text`. Unknown
+    types are `any`."""
     if isinstance(value, bool):
         return "boolean"
     if isinstance(value, int):
         return "integer"
     if isinstance(value, float):
         return "number"
-    if isinstance(value, str):
+    if isinstance(value, (str, UnitRequest, ComposedUnit)):
         return "string"
     return "any"
 
@@ -642,12 +660,13 @@ def _infer_column_type(values: Iterable[object]) -> str:
 
 
 def _frame_field_type(frame: Frame | ArrowRows, column: str) -> str:
-    """`_infer_column_type` of a `Frame` or `ArrowRows` column, known with no cell built but the
-    distinct units: `canonical_frame_schema` fixes `value` as a float and every other column but
-    `unit` as strings or, for `status`, nulls, and `ArrowRows` adds only string columns."""
+    """`_infer_column_type` of a `Frame` or `ArrowRows` column, known from its Arrow type and
+    null count with no cell built: `canonical_frame_schema` fixes `value` as a float, `unit` as
+    a struct whose every cell, a ref or a structured unit, is `string` to `_cell_kind`, and every
+    other column as strings or, for `status`, nulls, and `ArrowRows` holds only text columns
+    besides. So a chunk types `unit` as every chunk of its frame would, whatever units it
+    holds."""
     cells = frame.table.column(column)
-    if column == UNIT_COLUMN:
-        return _infer_column_type(unit_cells(cells, unit_codes(cells)))
     if cells.null_count == len(cells):
         return "any"
     return "number" if column == VALUE_COLUMN else "string"
@@ -697,11 +716,12 @@ _ARROW_TYPES: Mapping[str, pa.DataType] = {
 
 def _coerce_cell(value: object, kind: str) -> object:
     """Matches Arrow's column coercion without building an array in the CSV writer.
-    Stringifies non-string values in `any` columns with `_cell_text` and casts integers to floats
-    in `number` columns, excluding `bool`. Nulls and other values pass through unchanged."""
+    Stringifies non-string values in `string` and `any` columns with `_cell_text` and casts
+    integers to floats in `number` columns, excluding `bool`. Nulls and other values pass through
+    unchanged."""
     if value is None:
         return None
-    if kind == "any" and not isinstance(value, str):
+    if kind in ("string", "any") and not isinstance(value, str):
         return _cell_text(value)
     if kind == "number" and isinstance(value, int) and not isinstance(value, bool):
         return float(value)

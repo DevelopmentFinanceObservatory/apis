@@ -30,6 +30,7 @@ from materialise.formats import (
     EXCEL_MAX_CELL_CHARS,
     EXCEL_MAX_COLUMNS,
     FRAME1_MEDIA_TYPE,
+    ArrowRows,
     ExcelIllegalCharacterError,
     ExcelLimitError,
     ParquetSizeBoundError,
@@ -363,6 +364,61 @@ def test_a_frame_writes_what_its_rows_write_and_never_builds_them(unit, monkeypa
 
     assert (csv_bytes, schema) == expected
     assert _excel_cells(excel) == excel_cells
+
+
+_REF_UNIT_FRAME = build_frame(
+    role_keys=("recipient",),
+    rows=[
+        {
+            "stat_var": "dcid:Exemplar",
+            "recipient": "country/TGO",
+            "time_period": "2015",
+            "value": 1.5,
+            "unit": "USDollar",
+        }
+    ],
+)
+_CONVERTED_UNIT_FRAME = build_frame(
+    role_keys=("recipient",),
+    rows=[
+        {
+            "stat_var": "dcid:Exemplar",
+            "recipient": "country/GHA",
+            "time_period": "2015",
+            "value": 2.5,
+            "unit": {"currency": "EUR", "prices": "constant", "base_year": 2024},
+        }
+    ],
+)
+
+
+@pytest.mark.parametrize("converted_first", [False, True], ids=["ref-first", "converted-first"])
+def test_a_frame_s_unit_column_is_typed_alike_whichever_chunk_comes_first(converted_first):
+    """A chunk of ref units ahead of a chunk of converted units types `unit` as the reverse
+    order does, so every writer gives each unit as its canonical text."""
+    chunks = (_REF_UNIT_FRAME, _CONVERTED_UNIT_FRAME)
+    if converted_first:
+        chunks = chunks[::-1]
+    rendering = Rendering(column_types={"value": "number"})
+    converted = '{"base_year":2024,"currency":"EUR","prices":"constant"}'
+    expected = [converted, "USDollar"] if converted_first else ["USDollar", converted]
+
+    parquet = pq.read_table(io.BytesIO(write_parquet(chunks, rendering=rendering).data))
+    csv_rows = list(
+        csv.DictReader(io.StringIO(write_csv(chunks, rendering=rendering).data.decode()))
+    )
+    schema = table_schema_for(chunks[0], rendering=rendering)
+
+    assert parquet.column("unit").to_pylist() == expected
+    assert [row["unit"] for row in csv_rows] == expected
+    assert {field["name"]: field["type"] for field in schema["fields"]}["unit"] == "string"
+
+
+def test_arrow_rows_refuses_a_column_that_holds_no_text():
+    table = _REF_UNIT_FRAME.table.append_column("count", pa.array([1], pa.int64()))
+
+    with pytest.raises(MaterialisationUsageError):
+        ArrowRows(columns=(*_REF_UNIT_FRAME.columns, "count"), table=table)
 
 
 def test_table_schema_for_infers_types_from_cells_not_headers():

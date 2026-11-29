@@ -539,11 +539,10 @@ def test_a_spliced_refusal_names_the_first_noted_cell_whatever_arrow_s_group_ord
     with pytest.raises(RollupNotSummableError) as missing:
         lacking.refuse_missing()
 
-    assert overlap.value.precondition == "spliced_overlap"
-    assert "'time_period': '2017'" in str(overlap.value)
-    assert missing.value.precondition == "missing_members"
+    first_cell = {"financingProvider": _PROVIDER, "time_period": "2017"}
+    assert (overlap.value.precondition, overlap.value.cell) == ("spliced_overlap", first_cell)
+    assert (missing.value.precondition, missing.value.cell) == ("missing_members", first_cell)
     assert twin in str(missing.value)
-    assert "'time_period': '2017'" in str(missing.value)
 
 
 def test_a_spliced_row_with_no_stat_var_is_refused_unless_absence_reads_zero():

@@ -337,6 +337,7 @@ class SpliceCheck:
             "values are not added",
             axis=_STAT_VAR_COLUMN,
             precondition="spliced_overlap",
+            cell=first,
         )
 
     def refuse_missing(self) -> None:
@@ -372,6 +373,7 @@ class SpliceCheck:
                     "not declared missing members as zero",
                     axis=_STAT_VAR_COLUMN,
                     precondition="missing_members",
+                    cell=group,
                 )
 
     def _codes(self, ref: str) -> str:
