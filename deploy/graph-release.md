@@ -100,6 +100,8 @@ The origin view (`graph_release.origin`) gives the origin catalogue its DFO half
 
 Rolling back the apis service, the datasets worker or the search catalogue job to an older image needs the environment that image reads. An image older than `4be674b7d` cannot open a release. Images from `4be674b7d` read `GRAPH_RELEASE_COVERAGE`, and images from `7175fe98e` also read `GRAPH_RELEASE_ORIGIN`; each serves from the release only with its flags set to `1`. The `infra` repository therefore keeps `GRAPH_RELEASE_URI`, `GRAPH_RELEASE_COVERAGE=1` and `GRAPH_RELEASE_ORIGIN=1` set on all three, though the current image reads only `GRAPH_RELEASE_URI`. `4be674b7d` is the oldest image a rollback can reach.
 
+A rollback outside the deploy workflow to an image of the previous format starts only if a release of that format was published, which holds only when the previous format's PR deployed on its own first. When two format bumps reach dev in one deploy, the earlier format has no pointer and that image fails at startup.
+
 ## Environment
 
 - `GRAPH_RELEASE_URI`: required, `gs://` or `file://`, on the builder and every serving process.

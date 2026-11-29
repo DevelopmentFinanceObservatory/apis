@@ -452,6 +452,35 @@ def test_pruning_keeps_each_format_s_pointer_release_and_newest_ten(
     assert read_pointer(bucket.root, format_version=version) == Pointer(foreign[0].release_id)
 
 
+def test_a_publish_at_a_new_format_leaves_the_older_format_s_pointer_and_release_in_place(
+    bucket, tmp_path
+):
+    """A job on a new format writes only under its own pointer: an older format's pointer, its
+    manifest and every part the manifest names stay as they were, so a rollback to the older
+    image still opens its release."""
+    older = FORMAT - 1
+    staged, manifest = _release(tmp_path / "older", revision="older", blocks="older")
+    payload = json.dumps({**json.loads(manifest.to_json()), "format": older}).encode()
+    manifest_path = f"manifests/{manifest.release_id}.json"
+    write_uri_bytes(f"{bucket.root}/{manifest_path}", payload)
+    for part in staged:
+        write_uri_bytes(part_uri(bucket.root, part.ref), part.path.read_bytes())
+    write_uri_bytes(
+        pointer_uri(bucket.root, format_version=older), Pointer(manifest.release_id).to_json()
+    )
+    before = read_pointer(bucket.root, format_version=older)
+
+    current_staged, current = _release(tmp_path / "current", revision="current", blocks="current")
+    assert _publish(bucket.root, current_staged, current) is PublishStatus.PUBLISHED
+    prune_releases(bucket.root, now=time.time() + KEEP_SECONDS + 3600)
+
+    assert before == Pointer(manifest.release_id)
+    assert read_pointer(bucket.root, format_version=older) == before
+    assert read_uri_bytes(f"{bucket.root}/{manifest_path}") == payload
+    remaining = _objects(bucket.root)
+    assert {f"parts/{ref.file_name}" for ref in manifest.parts} <= remaining
+
+
 def test_pruning_keeps_every_manifest_younger_than_a_day(bucket, tmp_path):
     for index in range(KEEP_RELEASES + 2):
         staged, manifest = _release(tmp_path / str(index), revision=f"rev-{index}", blocks=index)

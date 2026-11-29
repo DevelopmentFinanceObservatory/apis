@@ -20,9 +20,9 @@ null, so a new column, part or manifest field ships without a format change.
 A changed type, key, sort order or mask definition, a removed part, or a
 field a reader newly requires bumps `FORMAT`. Format 3 requires `types` on
 every code index party row. Format 4 keys a code index dataset row by `id`,
-lists the datasets of a StatVar row under `datasets`, requires a `members` list on every
-code index dataset row, and lists a code index declaration's defaults in order under
-`defaults`.
+lists the datasets of a StatVar row under `datasets`, and requires a `members` list on every
+code index dataset row. Format 5 lists a code index declaration's defaults in order under
+`defaults`, where format 4 carries one `default`.
 
 `write_part` and `write_blob_part` stage files locally and upload nothing;
 `graph_release.publish` is the only code that writes to the bucket.
@@ -53,7 +53,7 @@ from dfo_platform.executor import map_in_threads
 
 logger = logging.getLogger(__name__)
 
-FORMAT: Final[int] = 4
+FORMAT: Final[int] = 5
 
 FETCH_WORKERS: Final[int] = 8
 """Parts `open_release` downloads at once. Each download streams one GCS object to a file
