@@ -57,7 +57,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from time import monotonic
@@ -81,9 +81,11 @@ from dfo_analysis_engine.call_steps import call_step
 from dfo_analysis_engine.engine.aggregate import (
     AggregateGrid,
     CheckedAggregateInput,
+    UntypedCodeGroupError,
     aggregate_grid,
     checked_aggregate_input,
     reduce_aggregate,
+    refuse_untyped_code_groups,
 )
 from dfo_analysis_engine.engine.columnar import count_distinct, distinct
 from dfo_analysis_engine.engine.common import (
@@ -471,6 +473,29 @@ def _run[T](verb: str, engine: Callable[[], T], inputs: Sequence[Input]) -> T:
         raise AnalysisRefused(composite_refusal(refusal, components)) from exc
 
 
+def refuse_untyped_keys(frame: Input, keys: Mapping[str, str]) -> None:
+    """Refuse a keyed verb whose `keys`, the columns it keys `frame` on mapped to the parameter
+    naming each, merge places with no ISO code (`engine.aggregate.refuse_untyped_code_groups`).
+    Every keyed verb runs it on each input it keys: `aggregate` and `rank` after the engine's
+    input checks, the two-input verbs before their engine runs.
+
+    Raises:
+        AnalysisRefused: `role_ambiguous` (`Refusal.untyped_code_group`).
+    """
+    try:
+        refuse_untyped_code_groups(frame.frame, keys)
+    except UntypedCodeGroupError as exc:
+        raise AnalysisRefused(
+            Refusal.untyped_code_group(
+                parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
+            )
+        ) from exc
+
+
+def _keyed(parameter: str, columns: Iterable[str]) -> dict[str, str]:
+    return dict.fromkeys(columns, parameter)
+
+
 def _require_measured(inputs: Sequence[tuple[str, Input]]) -> None:
     """Refuse `derived_input_ordinal` for the first of `inputs` holding rank positions."""
     for label, frame in inputs:
@@ -795,6 +820,17 @@ def _ratio_result(op_spec: OpSpecVariant) -> bool:
     )
 
 
+# The verbs whose result is additive where every input is: an `aggregate` or a `rank` that
+# reduces by `_ADDITIVE_AGGREGATIONS` and, for a `rank`, answers values rather than positions,
+# an absolute `growth`, and `compare`, `filter`, `join` and `sum_of`. `share_of`,
+# `quotient_of` and a relative `growth` are ratios (`_RATIO_VERBS`) and never additive.
+_ADDITIVE_VERBS = frozenset({"aggregate", "compare", "filter", "growth", "join", "rank", "sum_of"})
+
+# The aggregations that keep additivity: `sum`, and none, as a `rank` that reduces nothing
+# reads. `mean`, `max` and `min` are not additive.
+_ADDITIVE_AGGREGATIONS = frozenset({None, "sum"})
+
+
 def _agreed(values: Sequence[bool | None]) -> bool | None:
     """True when every value is True, False when any is False, else None."""
     if False in values:
@@ -807,9 +843,12 @@ def _carried(
 ) -> CarriedFacts:
     """The facts a call's result carries from `inputs`, under `marker`, its own.
 
-    A result is additive where every input is, unless it is a share, a quotient
-    or a relative growth, its values are rank positions, or it reduces each group by an
-    aggregation other than `sum`. An absolute growth is additive where its input is. It is dimensionless where its marker says so
+    A result is additive where every input is when its verb is one of `_ADDITIVE_VERBS`
+    (`aggregate`, `compare`, `filter`, absolute `growth`, `join`, `rank` and `sum_of`), its
+    aggregation one of `_ADDITIVE_AGGREGATIONS` (`sum` or none) and its values are no rank
+    positions. Any other result is not additive: a `share_of`, a `quotient_of`, a relative
+    `growth`, rank positions, and a reduction by `mean`, `max` or `min`. It is dimensionless
+    where its marker says so
     (a share or a relative growth); a quotient's composed unit and rank
     positions leave it unknown, and otherwise it is dimensionless where every
     input is. It is complete through its earliest input's period, so a result
@@ -818,7 +857,12 @@ def _carried(
     carried = [frame.carried for frame in inputs]
     ordinal = marker is not None and marker.ordinal
     aggregation = getattr(op_spec, "aggregation", None)
-    if _ratio_result(op_spec) or ordinal or aggregation not in (None, "sum"):
+    if (
+        str(op_spec.verb) not in _ADDITIVE_VERBS
+        or _ratio_result(op_spec)
+        or ordinal
+        or aggregation not in _ADDITIVE_AGGREGATIONS
+    ):
         additive: bool | None = False
     else:
         additive = _agreed([facts.additive_across_entities for facts in carried])
@@ -899,7 +943,8 @@ def _result_facts(
     more than `RESULT_FACTS_MAX_CELLS` rows, or when they cannot end within
     `RESULT_FACTS_BUDGET_S`. The facts describe a result and refuse nothing. Its periods
     after `carried.complete_through` are partial, and every one is when no root states
-    that bound."""
+    that bound. A root's bound is the last period before its first partial one, so a
+    partial run in the middle of its series marks every later period partial (C190)."""
     if frame.num_rows > RESULT_FACTS_MAX_CELLS:
         logger.info(
             "No move facts for a %s result of %d rows, past %d content_version=%s",
@@ -1256,6 +1301,7 @@ def checked_call(
                 ),
                 [frame],
             )
+            refuse_untyped_keys(frame, _keyed("group_by", group_by))
             grid = aggregate_grid(
                 checked,
                 group_by=group_by,
@@ -1289,6 +1335,9 @@ def checked_call(
                     pinned_unit=op_spec.unit,
                 ),
                 [frame],
+            )
+            refuse_untyped_keys(
+                frame, {**_keyed("partition_by", partition_by), **_keyed("rank_by", rank_by)}
             )
             window = _run(
                 "rank",
@@ -1428,6 +1477,8 @@ def _slice_pair(op_spec: CompareOpSpec | SumOfOpSpec, left: Input, right: Input)
         "right_pinned_unit": op_spec.right_unit,
     }
     if op_spec.on:
+        refuse_untyped_keys(left, _keyed("on", op_spec.on))
+        refuse_untyped_keys(right, _keyed("on", op_spec.on.values()))
         paired = run_paired_compare if compare else run_paired_sum_of
         result = _run(
             str(op_spec.verb),
@@ -1458,6 +1509,7 @@ def _share_of(op_spec: ShareOfOpSpec, numerator: Input, denominator: Input) -> _
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
     )
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
+    _refuse_untyped_two_sided(op_spec, numerator, denominator, numerator_by=numerator_by)
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     result = _run(
         "share_of",
@@ -1492,6 +1544,7 @@ def _quotient_of(op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input
                 Refusal.quotient_of_side_unit_unsupported(side=side, reason="dimensionless")
             )
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
+    _refuse_untyped_two_sided(op_spec, numerator, denominator, numerator_by=numerator_by)
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     result = _run(
         "quotient_of",
@@ -1531,8 +1584,30 @@ def _quotient_of(op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input
     )
 
 
+def _refuse_untyped_two_sided(
+    op_spec: ShareOfOpSpec | QuotientOfOpSpec,
+    numerator: Input,
+    denominator: Input,
+    *,
+    numerator_by: Sequence[str],
+) -> None:
+    refuse_untyped_keys(numerator, _keyed("numerator_by", numerator_by))
+    refuse_untyped_keys(
+        denominator,
+        _keyed("denominator_by", (op_spec.denominator_by.get(c, c) for c in numerator_by)),
+    )
+
+
 def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> _Outcome:
     join_keys = canonical_columns(op_spec.join_keys, description="join_keys")
+    refuse_untyped_keys(left, _keyed("join_keys", join_keys))
+    refuse_untyped_keys(
+        right,
+        {
+            op_spec.right_keys.get(c, c): "right_keys" if c in op_spec.right_keys else "join_keys"
+            for c in join_keys
+        },
+    )
     result = _run(
         "join",
         lambda: run_join(

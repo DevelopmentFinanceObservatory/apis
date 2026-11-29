@@ -277,6 +277,36 @@ def test_a_render_stating_every_fact_unknown_drops_the_facts_its_records_stated(
     assert carried == [CarriedFacts()]
 
 
+def test_an_answer_is_stored_under_the_key_of_the_facts_it_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The request is keyed on the facts its records state; its render at locate reads other
+    facts from the file. The body states the facts the render read and is stored under the
+    key of those facts, so no request keyed on the records' facts reads it."""
+    rig = _Rig(monkeypatch)
+    rig.age_rendered_files()
+    source = analysis_roots.LiveRootSource
+    rendered = source._rendered
+    read = CarriedFacts(additive_across_entities=True, dimensionless=True, complete_through=None)
+
+    def other_facts(self: Any, root: Any, deferred: Any) -> Any:
+        made = rendered(self, root, deferred)
+        assert made.carried != read
+        return dataclasses.replace(made, carried=read)
+
+    monkeypatch.setattr(source, "_rendered", other_facts)
+
+    response = rig.stored(_UNSUMMED)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["summary"]["move_facts"]["dimensionless"] is True
+    with rig.store.transaction() as tx:
+        rows = tx.fetch_all("SELECT request_key FROM datasets.analysis_answer", ())
+    (prepared_key,) = rig.keys
+    assert len(rows) == 1
+    assert rows[0]["request_key"] != prepared_key
+
+
 def test_a_stored_miss_refuses_a_head_revoked_after_keying(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

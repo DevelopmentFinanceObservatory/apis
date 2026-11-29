@@ -76,6 +76,7 @@ from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
     RefillOutcome,
+    RefillTarget,
     refill_move_facts,
     refill_target,
 )
@@ -226,8 +227,7 @@ def run_operation(
             deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
         _run_move_facts_refill(
             operation,
-            key=refill[0],
-            stamp=refill[1],
+            target=refill,
             deps=deps,
             store=operation_store,
             is_final_attempt=is_final_attempt,
@@ -505,8 +505,7 @@ def _run_renewal(
 def _run_move_facts_refill(
     operation: Operation,
     *,
-    key: str,
-    stamp: str,
+    target: RefillTarget,
     deps: DefinitionDeps,
     store: OperationStore,
     is_final_attempt: bool,
@@ -525,8 +524,7 @@ def _run_move_facts_refill(
         outcome = refill_move_facts(
             subject_id=subject_id,
             content_version=content_version,
-            key=key,
-            stamp=stamp,
+            target=target,
             deps=deps,
             final=is_final_attempt,
         )

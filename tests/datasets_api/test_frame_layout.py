@@ -76,6 +76,21 @@ def test_a_root_with_a_label_its_render_left_empty_is_read() -> None:
     assert response.status_code == 200, response.text
 
 
+def _keyed_spec(verb: str, keys: list[str], ref: dict[str, str]) -> dict[str, object]:
+    """A call of `verb` keyed on `keys`, with `time_period` where the verb keys periods."""
+    match verb:
+        case "aggregate":
+            return {"group_by": [*keys, "time_period"], "aggregation": "sum"}
+        case "rank":
+            return {"rank_by": keys, "aggregation": "sum"}
+        case _:
+            return {"join_keys": keys, "right_frame_ref": ref}
+
+
+@pytest.mark.parametrize(
+    ("verb", "parameter"),
+    [("aggregate", "group_by"), ("rank", "rank_by"), ("join", "join_keys")],
+)
 @pytest.mark.parametrize(
     ("places", "group_by", "refused"),
     [
@@ -88,16 +103,41 @@ def test_a_root_with_a_label_its_render_left_empty_is_read() -> None:
     ],
 )
 def test_a_step_over_an_iso_column_refuses_an_untyped_group_of_several_places(
-    places: list[str], group_by: list[str], refused: bool
+    verb: str, parameter: str, places: list[str], group_by: list[str], refused: bool
 ) -> None:
-    """Places with no ISO code read `untyped`, so a step over the column whose `untyped`
-    group holds several places refuses `role_ambiguous`, naming the role that keeps them
-    apart. Grouping by the role beside it passes."""
+    """Places with no ISO code read `untyped`, so a step keyed on the column whose `untyped`
+    group holds several places refuses `role_ambiguous`, naming the parameter and the role
+    that keeps them apart, in every keyed verb. Keying by the role beside it passes."""
     ref = {"spec_id": "spec_" + "c" * 32, "content_version": "cv_" + "3" * 32}
-    frame = frame_from_frame_layout_table(
+
+    def admitted(stat_var: str) -> object:
+        return admit(_iso_frame(places, stat_var), content_version=ref["content_version"])
+
+    spec = build_op_spec(
+        {"verb": verb, "frame_ref": ref, **_keyed_spec(verb, ["recipient_iso3", *group_by], ref)}
+    )
+    inputs = {"frame_ref": admitted("dcid:SV_A")}
+    if verb == "join":
+        inputs["right_frame_ref"] = admitted("dcid:SV_B")
+
+    def call() -> object:
+        return call_verb(spec, inputs)
+
+    if not refused:
+        call()
+        return
+    with pytest.raises(AnalysisRefused) as raised:
+        call()
+    assert raised.value.code is RefusalCode.ROLE_AMBIGUOUS
+    fix = raised.value.refusal.fix
+    assert (fix["parameter"], fix["places"]) == (parameter, ["DACCountriesTotal", "africa"])
+
+
+def _iso_frame(places: list[str], stat_var: str) -> object:
+    return frame_from_frame_layout_table(
         pa.table(
             {
-                "stat_var": ["dcid:SV_A"] * 3,
+                "stat_var": [stat_var] * 3,
                 "recipient": places,
                 "time_period": ["2020"] * 3,
                 "value": [1.0, 2.0, 4.0],
@@ -108,22 +148,3 @@ def test_a_step_over_an_iso_column_refuses_an_untyped_group_of_several_places(
             }
         )
     )
-    spec = build_op_spec(
-        {
-            "verb": "aggregate",
-            "group_by": ["recipient_iso3", *group_by, "time_period"],
-            "aggregation": "sum",
-            "frame_ref": ref,
-        }
-    )
-
-    def call() -> object:
-        return call_verb(spec, {"frame_ref": admit(frame, content_version=ref["content_version"])})
-
-    if not refused:
-        call()
-        return
-    with pytest.raises(AnalysisRefused) as raised:
-        call()
-    assert raised.value.code is RefusalCode.ROLE_AMBIGUOUS
-    assert raised.value.refusal.fix["places"] == ["DACCountriesTotal", "africa"]

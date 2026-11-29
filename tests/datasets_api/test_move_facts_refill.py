@@ -10,18 +10,23 @@ from typing import Any
 
 import pytest
 
+from artifact_store import Tier
 from datasets_api import current, render, serve
+from datasets_api.manifest_models import deferred_move_facts
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations import move_facts_refill
 from datasets_api.operations.move_facts_refill import (
     MAX_REFILL_ATTEMPTS,
     REFILL_MARKER,
     RefillOutcome,
+    queue_move_facts_refill,
     refill_move_facts,
+    refill_target,
 )
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.render import FileMoveFacts, RenderedDefinition, render_and_store
+from datasets_api.versions import ArtifactRecord
 
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _post, _rig
@@ -156,12 +161,14 @@ def test_a_read_deferred_on_every_attempt_settles_a_stamped_null(
         and REFILL_MARKER in operation.request_identity
     ]
 
+    target = refill_target(identity)
+    assert target is not None
+
     def attempt() -> RefillOutcome:
         return refill_move_facts(
             subject_id=identity["subject_id"],
             content_version=identity["content_version"],
-            key=identity[REFILL_MARKER],
-            stamp=identity["stamp"],
+            target=target,
             deps=deps,
             final=False,
         )
@@ -271,3 +278,78 @@ def test_a_mint_that_deferred_its_facts_gains_its_summed_read_through_the_refill
     assert refilled["facts"] is not None
     assert refilled["facts"]["summed_read"] == {"refusal": None, "stat_vars": 2}
     assert refilled["facts"] == minted["facts"]
+
+
+def _refill_identities(operations: LiveOperationStore, tasks: FakeTaskClient) -> list[Any]:
+    return [
+        operation.request_identity
+        for operation_id, _ in tasks.enqueued
+        if (operation := operations.get(operation_id)) is not None
+        and REFILL_MARKER in operation.request_identity
+    ]
+
+
+def test_a_link_re_rendered_to_new_bytes_queues_a_refill_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Once the refill has read the facts of the summed file, its file ages out and a render
+    links new bytes with a deferred read: those bytes queue a refill of their own, which the
+    refill of the old bytes does not answer. A write the link did not keep queues nothing."""
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+    (identity,) = _refill_identities(operations, tasks)
+    subject_id, content_version = identity["subject_id"], identity["content_version"]
+    reader = deps.snapshot_reader
+    (location,) = [
+        location
+        for location in reader.read_artifact_locations(subject_id, content_version)
+        if location.rendering_key == identity[REFILL_MARKER]
+    ]
+
+    def write(digest: str) -> None:
+        link = ArtifactRecord(
+            artifact_digest=digest,
+            rendering=location.rendering,
+            media_type=location.media_type,
+            enrichment_digest=deps.code_index.enrichment_digest,
+            move_facts=deferred_move_facts(
+                artifact_digest=digest, stamp=identity["stamp"], attempts=0, graph=False
+            ),
+        )
+        deps.version_writer.record_artifact(
+            subject_id=subject_id, content_version=content_version, artifact=link
+        )
+        queue_move_facts_refill(
+            deps, subject_id=subject_id, content_version=content_version, artifact=link
+        )
+
+    def stored(data: bytes) -> str:
+        return deps.artifact_store.put(data, tier=Tier.working).digest
+
+    # The old bytes are servable, so the link keeps them and the stored facts.
+    write(stored(b"other bytes"))
+    assert len(_refill_identities(operations, tasks)) == 1
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest = %s",
+            ("2000-01-01T00:00:00+00:00", location.artifact_digest),
+        )
+    replaced = stored(b"new bytes")
+    write(replaced)
+
+    old, new = _refill_identities(operations, tasks)
+    assert (old["artifact_digest"], new["artifact_digest"]) == (location.artifact_digest, replaced)
+    old_target = refill_target(old)
+    assert old_target is not None
+    assert (
+        refill_move_facts(
+            subject_id=subject_id,
+            content_version=content_version,
+            target=old_target,
+            deps=deps,
+            final=False,
+        )
+        is RefillOutcome.NOTHING
+    )

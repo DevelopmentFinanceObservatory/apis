@@ -54,7 +54,6 @@ from dfo_analysis_engine.engine.aggregate import (
     NonFiniteAggregateResultError,
     UnknownGroupByColumnError,
     UnsupportedAggregationError,
-    UntypedCodeGroupError,
 )
 from dfo_analysis_engine.engine.aggregate import (
     StatVarUnresolvedError as AggregateStatVarUnresolvedError,
@@ -381,20 +380,22 @@ class Refusal:
         )
 
     @classmethod
-    def untyped_code_group(cls, *, column: str, role: str, places: list[str]) -> Self:
-        """`role_ambiguous` for a `group_by` over `column`, an ISO code column of `role`, whose
-        places with no code read `untyped` and number more than one: the column has no grain
-        that keeps them apart, and grouping by `role` beside it, or in its place, is the fix.
-        `places` are the places the `untyped` group holds, sorted."""
+    def untyped_code_group(
+        cls, *, parameter: str, column: str, role: str, places: list[str]
+    ) -> Self:
+        """`role_ambiguous` for a verb keyed by `parameter` on `column`, an ISO code column of
+        `role`, whose places with no code read `untyped` and number more than one: the column
+        has no grain that keeps them apart, and keying by `role` beside it, or in its place, is
+        the fix. `places` are the places the `untyped` key holds, sorted."""
         return cls(
             code=RefusalCode.ROLE_AMBIGUOUS,
             message=(
-                f"group_by {column!r} reads 'untyped' for {len(places)} places with no code "
-                f"({places[:5]}), so their group would add up places it cannot tell apart. "
-                f"Group by {role!r} beside it, or in its place."
+                f"{parameter} {column!r} reads 'untyped' for {len(places)} places with no code "
+                f"({places[:5]}), so its key would merge places it cannot tell apart. "
+                f"Key by {role!r} beside it, or in its place."
             ),
             fix={
-                "parameter": "group_by",
+                "parameter": parameter,
                 "columns": [column],
                 "available": [role],
                 "places": places,
@@ -1537,7 +1538,6 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FacetHeterogeneousError,
             NonFiniteAggregateResultError,
             PlaceLevelsMixedError,
-            UntypedCodeGroupError,
         )
     ),
     "growth": _Vocabulary(
@@ -1664,10 +1664,6 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
         case UnknownGroupByColumnError():
             return Refusal.role_ambiguous(
                 parameter="group_by", columns=list(exc.columns), available=list(exc.available)
-            )
-        case UntypedCodeGroupError():
-            return Refusal.untyped_code_group(
-                column=exc.column, role=exc.role, places=list(exc.places)
             )
         case UnknownEntityColumnError():
             return Refusal.role_ambiguous(

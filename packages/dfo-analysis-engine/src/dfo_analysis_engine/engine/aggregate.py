@@ -46,7 +46,7 @@ them to a `Refusal` once, at the top.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -161,27 +161,34 @@ class UnknownGroupByColumnError(Exception):
 
 
 class UntypedCodeGroupError(Exception):
-    """A `group_by` entry is an ISO code column of a role the frame holds (`<role>_iso2` or
-    `<role>_iso3`) whose `untyped` cells, the places with no code, belong to more than one
-    place, so the group would add up places the column cannot tell apart."""
+    """A key column of a keyed verb, named by its `parameter`, is an ISO code column of a role
+    the frame holds (`<role>_iso2` or `<role>_iso3`) whose `untyped` cells, the places with no
+    code, belong to more than one place, so the key would merge places the column cannot tell
+    apart."""
 
-    def __init__(self, column: str, *, role: str, places: Sequence[str]) -> None:
+    def __init__(self, column: str, *, parameter: str, role: str, places: Sequence[str]) -> None:
         self.column = column
+        self.parameter = parameter
         self.role = role
         self.places = tuple(places)
         super().__init__(
-            f"group_by column {column!r} reads {UNTYPED!r} for {len(self.places)} places"
+            f"{parameter} column {column!r} reads {UNTYPED!r} for {len(self.places)} places"
         )
 
 
 _ISO_SUFFIXES = ("_iso2", "_iso3")
 
 
-def refuse_untyped_code_groups(frame: Frame, group_by: Sequence[str]) -> None:
-    """Raise `UntypedCodeGroupError` for the first `group_by` entry that is an ISO code column
-    of a role `frame` holds and whose `untyped` cells name more than one place of that role.
-    Kept with the role column, the places stay apart, so such a group-by passes."""
-    for column in group_by:
+def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str]) -> None:
+    """Raise `UntypedCodeGroupError` for the first of `keys`, the columns a verb keys `frame`
+    on, each mapped to the parameter naming it, that is an ISO code column of a role `frame`
+    holds and whose `untyped` cells name more than one place of that role. Keyed with the role
+    column too, the places stay apart, so such keys pass. A key `frame` lacks is the verb's own
+    check to refuse. Every keyed verb runs this on each input it keys
+    (`calls.refuse_untyped_keys`): `aggregate`'s `group_by`, `rank`'s `rank_by` and
+    `partition_by`, `join`'s keys, the paired `compare` and `sum_of`'s `on`, and `share_of`
+    and `quotient_of`'s `numerator_by` and `denominator_by`."""
+    for column, parameter in keys.items():
         role = next(
             (
                 column.removesuffix(suffix)
@@ -190,14 +197,14 @@ def refuse_untyped_code_groups(frame: Frame, group_by: Sequence[str]) -> None:
             ),
             None,
         )
-        if role is None or role in group_by:
+        if role is None or role in keys or column not in frame.columns:
             continue
         untyped = frame.table.filter(
             pc.equal(frame.table.column(column).cast(pa.string()), pa.scalar(UNTYPED, pa.string()))
         )
         places = distinct(untyped, role)
         if len(places) > 1:
-            raise UntypedCodeGroupError(column, role=role, places=places)
+            raise UntypedCodeGroupError(column, parameter=parameter, role=role, places=places)
 
 
 class StatVarUnresolvedError(Exception):
@@ -377,7 +384,6 @@ def checked_aggregate_input(
 
     if not frame.num_rows:
         raise StatVarUnresolvedError(reason="the input frame carries no rows")
-    refuse_untyped_code_groups(frame, group_by)
     pooled = pooled_roles(frame, group_by)
     require_one_place_level(frame, pooled)
     frame, party_exclusions = without_party_totals(frame, pooled)

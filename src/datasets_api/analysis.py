@@ -3132,7 +3132,11 @@ def run_prepared(
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
     trace_id: str | None = None,
 ) -> AnalysisResult:
-    """Compute and store `prepared`'s tree, then store its body under its request key.
+    """Compute and store `prepared`'s tree, then store its body under the request key of its
+    located roots, the key of the facts the body states: a root resolved from records that its
+    render reads with other facts (`analysis_roots.LiveRootSource._rendered`) keys the body
+    anew, which a request resolving the facts the render recorded then reads. Every other run
+    stores under `prepared.key`.
 
     Raises:
         AnalysisRefused: The engine refuses the tree.
@@ -3141,6 +3145,14 @@ def run_prepared(
     """
     with phase("locate_roots"):
         located = locate_roots(prepared.resolved, source=source, cap=bounds.max_root_rows)
+    answer_key = (
+        prepared.key
+        if all(
+            root.carried == resolved.carried
+            for root, resolved in zip(located, prepared.resolved, strict=True)
+        )
+        else request_key(prepared.working, located, latest=prepared.latest)
+    )
     with permit():
         computed = _evaluated(
             prepared.working,
@@ -3177,7 +3189,7 @@ def run_prepared(
     with phase("write_answer"):
         stores.recipe_store.write_answer(
             AnswerRecord(
-                request_key=prepared.key,
+                request_key=answer_key,
                 spec_id=evaluation.ref.spec_id,
                 content_version=evaluation.ref.content_version,
                 body=result.body(),

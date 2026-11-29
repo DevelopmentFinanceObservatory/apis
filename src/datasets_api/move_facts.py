@@ -96,9 +96,16 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 MOVE_FACTS_MAX_CELLS = 100_000
-"""The most cells the tap holds of either read, unsummed or summed. At the cap the tap adds
-about 90 MB of Arrow memory and about 120 MB of resident memory to a render. A frame of one StatVar holds a cell per row, and the summed read
-of a CRS family over 150 recipients, 30 donors and 20 years holds at most 90,000."""
+"""The most cells the tap holds of either read, unsummed or summed. A frame of one StatVar
+holds a cell per row, and the summed read of a CRS family over 150 recipients, 30 donors and
+20 years holds at most 90,000. The tap holds two buffers (`_Cells`): the unsummed cells, and,
+once a second StatVar is seen, the summed read's group cells, started from the unsummed cells
+held then. A file whose first StatVars hold more than the cap before a second is seen states
+no summed read's facts. At the cap each buffer holds about 11 MB of Arrow memory for a
+nine-column CRS cell schema, and a merge reads at most a quarter more rows than the cap, so a
+file of two or more StatVars peaks at about 23 MB in its buffers and a file of one StatVar at
+about 11 MB. The tap as a whole, its enrichment and type reads with its buffers, adds about
+90 MB of Arrow memory and about 120 MB of resident memory to a render at the cap."""
 
 # Logged, with the subject, when a file's move facts could not be read; the file is linked
 # with none.
@@ -169,11 +176,11 @@ class _Cells:
     and merged into the held cells once a quarter of the cap is pending, so a merge reads
     at most a quarter more rows than the cap."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, over: bool = False) -> None:
         self._held: pa.Table | None = None
         self._pending: list[pa.Table] = []
         self._pending_rows = 0
-        self._over = False
+        self._over = over
 
     def add(self, table: pa.Table) -> None:
         for start in range(0, table.num_rows, _SLICE_ROWS):
@@ -262,7 +269,9 @@ class MoveFactsTap:
         self._summed_read = summed_read
         self._clock = clock
         self._cells = _Cells()
-        self._group_cells = _Cells() if summed_read is not None else None
+        # Built once a second StatVar is seen, since only a frame of two or more is read
+        # summed (`_group_cells_of`).
+        self._group_cells: _Cells | None = None
         self._collapsed = frozenset(
             f"{STAT_VAR_COLUMN}_{code_system}"
             for code_system in summable_axes(code_index.declarations)
@@ -293,7 +302,9 @@ class MoveFactsTap:
     def _capped(self) -> bool:
         """Whether every read the facts may describe holds more than `MOVE_FACTS_MAX_CELLS`
         cells, so the file states none and the tap reads no more of it."""
-        return self._cells.over and (self._group_cells is None or self._group_cells.over)
+        return self._cells.over and (
+            self._summed_read is None or self._group_cells is None or self._group_cells.over
+        )
 
     def _add_cells(self, group: pa.Table) -> None:
         if self._value is None:
@@ -302,22 +313,36 @@ class MoveFactsTap:
         if self._schema is None:
             self._schema = cells.schema
         self._stat_vars.update(distinct(cells, STAT_VAR_COLUMN))
+        if (
+            self._summed_read is not None
+            and self._group_cells is None
+            and len(self._stat_vars) >= 2
+        ):
+            # The cells held before this group start the group cells. Past the cap they are
+            # gone, so the group cells, which the same rows describe, are over too.
+            held = self._cells.table()
+            self._group_cells = _Cells(over=self._cells.over)
+            if held is not None:
+                self._group_cells.add(self._group_cells_of(held))
         self._cells.add(cells)
         if self._group_cells is not None:
-            kept = cells.drop_columns(
-                [
-                    name
-                    for name in cells.column_names
-                    if name in self._collapsed or name == _METHOD_COLUMN
-                ]
-            )
-            self._group_cells.add(
-                kept.set_column(
-                    kept.schema.get_field_index(STAT_VAR_COLUMN),
-                    STAT_VAR_COLUMN,
-                    pa.repeat(pa.scalar(f"dcid:{self._subject_id}", pa.string()), kept.num_rows),
-                )
-            )
+            self._group_cells.add(self._group_cells_of(cells))
+
+    def _group_cells_of(self, cells: pa.Table) -> pa.Table:
+        """`cells` as cells of the summed read: under the subject's own StatVar, with no
+        collapsed axis and no method."""
+        kept = cells.drop_columns(
+            [
+                name
+                for name in cells.column_names
+                if name in self._collapsed or name == _METHOD_COLUMN
+            ]
+        )
+        return kept.set_column(
+            kept.schema.get_field_index(STAT_VAR_COLUMN),
+            STAT_VAR_COLUMN,
+            pa.repeat(pa.scalar(f"dcid:{self._subject_id}", pa.string()), kept.num_rows),
+        )
 
     def facts(self, *, deadline: float) -> MoveFactsModel | None:
         """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the
