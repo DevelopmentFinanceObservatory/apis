@@ -40,6 +40,7 @@ from presentation_store.shares import (
 )
 from presentation_store.store import (
     LivePresentationStore,
+    count_drawing_heads,
     described_heads,
     rehash_derived_rendering,
 )
@@ -962,6 +963,48 @@ def test_rehash_derived_rendering_moves_only_the_revisions_drawing_the_frame(liv
         f"cmp_other_frame_{suffix}": old,
         f"cmp_other_hash_{suffix}": f"rnf_x_{suffix}",
     }
+
+
+def test_count_drawing_heads_counts_each_components_latest_revision(live_store):
+    """`datasets-maintenance normalise-recipes` counts the cards a frozen recipe reaches by
+    each component's head alone, read through `DISTINCT ON` among the pair's components."""
+    _apply()
+    suffix = secrets.token_hex(4)
+    frame = {"spec_id": f"ops_{suffix}", "content_version": f"ocv_{suffix}"}
+    held = f"rnf_held_{suffix}"
+    revisions = {
+        # Both revisions draw the frame under the hash: one head.
+        f"cmp_drawn_{suffix}": [(frame, held), (frame, held)],
+        # The head moved to another hash.
+        f"cmp_moved_{suffix}": [(frame, held), (frame, f"rnf_x_{suffix}")],
+        # Another frame under the same hash.
+        f"cmp_other_{suffix}": [({**frame, "content_version": f"ocv_x_{suffix}"}, held)],
+    }
+    with live_store.transaction() as tx:
+        for component_id, drawn in revisions.items():
+            _seed_component(tx, component_id)
+            for revision, (frame_ref, normal_hash) in enumerate(drawn, start=1):
+                tx.execute(
+                    "INSERT INTO presentation.component_revision (component_id, revision, "
+                    "stored_intent, resolved_payload, catalog_version, schema_version, "
+                    "frame_rendering) VALUES (%s, %s, %s, %s, 'test', 1, %s)",
+                    (
+                        component_id,
+                        revision,
+                        {"type": "line_chart", "frame_ref": frame_ref},
+                        {},
+                        {"normal_form_hash": normal_hash},
+                    ),
+                )
+
+    heads = count_drawing_heads(
+        live_store,
+        spec_id=frame["spec_id"],
+        content_version=frame["content_version"],
+        normal_form_hash=held,
+    )
+
+    assert heads == 1
 
 
 def test_described_heads_lists_each_head_carrying_a_description_and_a_frame(live_store):

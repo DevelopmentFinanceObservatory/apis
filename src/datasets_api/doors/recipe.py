@@ -97,9 +97,14 @@ class RecipeWriteResponse(BaseModel):
     created: bool = Field(
         description=(
             "true when this call stored the recipe; false when the frame already held a "
-            "recipe with the same normal_form_hash and replay_key"
+            "recipe with the same normal_form_hash and replay_key, or one naming the same "
+            "recipe in canonical form"
         )
     )
+    normal_form_hash: str = Field(
+        description="the normal_form_hash the frame's stored recipe holds, which names its cards"
+    )
+    replay_key: str = Field(description="the replay_key the frame's stored recipe holds")
 
 
 class ReplayedFrameResponse(BaseModel):
@@ -170,7 +175,11 @@ def build_recipe_door(
             recipe=body,
         )
         response = RecipeWriteResponse(
-            spec_id=spec_id, content_version=content_version, created=written.created
+            spec_id=spec_id,
+            content_version=content_version,
+            created=written.created,
+            normal_form_hash=written.normal_form_hash,
+            replay_key=written.replay_key,
         )
         return JSONResponse(
             response.model_dump(mode="json"), headers={"Server-Timing": server_timing}

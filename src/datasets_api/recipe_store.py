@@ -326,22 +326,26 @@ def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
 def names_same_recipe(
     stored: Mapping[str, Any], *, stored_hashes: tuple[str, str], record: RecipeRecord
 ) -> bool:
-    """Whether the stored recipe body `stored`, whose row holds `stored_hashes`, is `record`'s
-    recipe as the runner now writes it: the body reproduces the row's own hashes, and with the
-    anchors in canonical form (`canonical_recipe`) hashes to `record`'s
-    `normal_form_hash` and `replay_key` (`recipe_hashes`). That is the equivalence a repeat
-    write already rests on, so display members, `left_out` and root record members the hashes
-    leave out do not count, and a row whose hashes its own body does not give stays divergent. A rolling recipe
-    stored before the runner derived its anchors names the frame the runner now computes, and
-    stands until `maintenance normalise-recipes` rewrites the row and its cards together."""
+    """Whether the stored recipe body `stored`, whose row holds `stored_hashes`, and `record`
+    name one recipe: each body reproduces its own hashes, and the two hash alike in the
+    canonical form the runner stores (`canonical_recipe`, `recipe_hashes`). That is the
+    equivalence a repeat write already rests on, so display members, `left_out` and root
+    record members the hashes leave out do not count, and a body whose hashes it does not
+    give itself stays divergent. The test is symmetric: a canonical write meets a row stored
+    before the runner placed anchors or numbered roots so, and a writer that still sends that
+    form meets the row `maintenance normalise-recipes` rewrote. Options the task rewrites
+    from a root version's roles, such as the legacy `kind` column, are no part of the
+    canonical form, so a write still naming them diverges from a rewritten row."""
     try:
         if recipe_hashes(stored) != stored_hashes:
             return False
-        canonical = canonical_recipe(stored)
-        return recipe_hashes(canonical) == (record.normal_form_hash, record.replay_key)
+        incoming = cast("Mapping[str, Any]", record.body)
+        if recipe_hashes(incoming) != (record.normal_form_hash, record.replay_key):
+            return False
+        return recipe_hashes(canonical_recipe(stored)) == recipe_hashes(canonical_recipe(incoming))
     except (KeyError, TypeError, AttributeError, ValueError, AnalysisRefused):
-        # A stored body that is no recipe tree the engine reads names no recipe the write
-        # could match, and its write diverges as a differing hash does.
+        # A body that is no recipe tree the engine reads names no recipe the other could
+        # match, and the write diverges as a differing hash does.
         return False
 
 

@@ -167,6 +167,7 @@ _OUTCOMES = (
     "basis_undetermined",
     "root_unresolved",
     "anchor_undetermined",
+    "changed_under_run",
 )
 # The members of every root request the analysis route writes.
 _FRAME_LAYOUT = {"format": "parquet", "bundle": False, "layout": "frame"}
@@ -2468,14 +2469,15 @@ def test_a_root_missing_its_options_or_frame_names_no_groupby(missing: str):
     assert maintenance._names_its_groupby(root) is False
 
 
-@pytest.mark.parametrize("mode", ["dry-run", "stopped", "allowed", "skipped"])
+@pytest.mark.parametrize("mode", ["dry-run", "stopped", "superseded", "allowed", "skipped"])
 def test_a_real_run_stops_before_writing_while_a_hoist_moves_a_period(
     capsys: pytest.CaptureFixture[str], mode: str
 ):
     """A hoist that changes the roots a tree's latest period is taken over leaves its stored
     frame under another period, which a rerun of its request diverges from under the same
     pair. The dry run counts it, and a real run refuses before it writes anything unless the
-    override is given. A row the run skips counts apart and stops nothing."""
+    override is given, a superseded row's as a live one's, since a card can draw either. A row
+    the run skips counts apart and stops nothing."""
     stores = Stores()
     _hold_aid(stores)
     routed = _routed_after(stores, _ROUTE_WRITES["rolling-over-derived-rolling"])
@@ -2484,13 +2486,15 @@ def test_a_real_run_stops_before_writing_while_a_hoist_moves_a_period(
         # Stored hashes its recipe does not give skip it as unreproducible.
         legacy = {**legacy, "replay_key": "rpk_" + "0" * 32}
     _store_recipe(stores, routed["subject_id"], routed["content_version"], legacy)
+    if mode == "superseded":
+        _supersede(stores, routed["subject_id"])
     before = _stored(stores)
 
     skipped = _run(stores, dry_run=mode == "dry-run", allow_moved_periods=mode == "allowed")
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     events = {line["event"]: line for line in lines}
-    if mode == "stopped":
+    if mode in ("stopped", "superseded"):
         assert skipped == 1
         refused = events["datasets_recipes_normalise_refused"]
         assert (refused["periods_moved"], refused["unshaped_roots"]) == (1, 0)
@@ -2684,11 +2688,24 @@ def test_a_tree_with_no_rolling_step_takes_its_root_rewrites_whatever_its_predic
     assert "kind" not in root["options"]["columns"]
 
 
+@pytest.mark.parametrize("basis", ["determined", "undetermined"])
 def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the_run(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, basis: str
 ):
     """The frozen counts name the cards frozen after the run: a recipe the run rewrites with a
-    root it marks shared counts there, and nothing counts among the skipped."""
+    root it marks shared counts there, and nothing counts among the skipped. One skipped as
+    `basis_undetermined` takes its other rewrites but keeps its pins for another run, so it
+    counts among the skipped."""
+    if basis == "undetermined":
+        real = maintenance._normalised_recipe
+        undetermined = maintenance._BasisUndetermined(
+            parameter="unit", roots=[], cause=maintenance.BasisCause.NO_BASIS
+        )
+
+        def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
+            return dataclasses.replace(real(recipe, **kwargs), undetermined=undetermined)
+
+        monkeypatch.setattr(maintenance, "_normalised_recipe", scripted)
     stores = Stores()
     bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
     pair = (bare["subject_id"], bare["content_version"])
@@ -2699,14 +2716,189 @@ def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the
     presentation = FakePresentationStore()
     presentation.state.component_revisions["cmp_drawn"] = [_revision(*pair, normal, 1)]
 
-    assert _run(stores, presentation, dry_run=True) == 0
+    skipped = basis == "undetermined"
+    assert _run(stores, presentation, dry_run=True) == int(skipped)
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     keys = ("normalised", "frozen_recipes", "frozen_cards", "frozen_skipped_recipes")
     assert {key: summary[key] for key in keys} == {
-        "normalised": 1,
-        "frozen_recipes": 1,
-        "frozen_cards": 1,
-        "frozen_skipped_recipes": 0,
+        "normalised": int(not skipped),
+        "frozen_recipes": int(not skipped),
+        "frozen_cards": int(not skipped),
+        "frozen_skipped_recipes": int(skipped),
     }
+
+
+def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A route-stored canonical row and the body a writer from before the canonical form
+    sends for its frame: `anchorless`, a rolling tree naming no anchor roots, or
+    `inner-anchored`, a derived root's anchors on its node and roots numbered there, out of
+    the route's walk order."""
+    if legacy == "anchorless":
+        canonical = _routed(stores, {"tree": _RANKED})
+        body = {key: value for key, value in canonical["recipe"].items() if key not in _HASHES}
+        body["tree"] = {k: v for k, v in body["tree"].items() if k != "anchor_roots"}
+        normal, key = _hashes(body)
+        return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
+    _hold_aid(stores)
+    canonical = _routed_after(stores, _ROUTE_WRITES["stated-anchors-over-derived"])
+    body = _inner_anchored(canonical, [0, 2])
+    assert body["roots"] != canonical["recipe"]["roots"]
+    return canonical, body
+
+
+@pytest.mark.parametrize("legacy", ["anchorless", "inner-anchored"])
+@pytest.mark.parametrize("stored_form", ["canonical", "legacy"])
+def test_a_legacy_and_a_canonical_write_of_one_recipe_meet_in_either_order(
+    legacy: str, stored_form: str
+):
+    """The write path compares both bodies in canonical form, so a writer still sending the
+    form from before the canonical rule meets a row the task rewrote, and a canonical write
+    meets a row stored in that form; the write answers the stored row's hashes and leaves the
+    row as it is."""
+    stores = Stores()
+    canonical, legacy_body = _legacy_and_canonical(stores, legacy)
+    pair = (canonical["subject_id"], canonical["content_version"])
+    stored, incoming = (
+        (canonical["recipe"], legacy_body)
+        if stored_form == "canonical"
+        else (legacy_body, canonical["recipe"])
+    )
+    _store_recipe(stores, *pair, dict(stored))
+    before = _stored(stores)
+
+    written = stores.recipe_store.write_recipe(
+        recipe_store.RecipeRecord(
+            spec_id=pair[0],
+            content_version=pair[1],
+            normal_form_hash=incoming["normal_form_hash"],
+            replay_key=incoming["replay_key"],
+            body=incoming,
+        )
+    )
+
+    assert incoming["replay_key"] != stored["replay_key"]
+    assert written == recipe_store.RecipeWritten(
+        created=False,
+        normal_form_hash=stored["normal_form_hash"],
+        replay_key=stored["replay_key"],
+    )
+    assert _stored(stores) == before
+
+
+def test_a_row_changed_between_the_plan_and_the_write_is_left_with_its_cards(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    """A concurrent writer that moves a row's replay key after the run planned it leaves the
+    run's write matching nothing, so the row is skipped as `changed_under_run`, its cards keep
+    their hash and the row stays as that writer left it."""
+    stores = Stores()
+    analysed = _analysed(stores)
+    old = _unsorted(analysed["recipe"])
+    pair = (analysed["subject_id"], analysed["content_version"])
+    _store_recipe(stores, *pair, old)
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision(*pair, old["normal_form_hash"], 1)
+    ]
+    cards = json.dumps(presentation.state.component_revisions, sort_keys=True)
+    moved = "rpk_" + "f" * 32
+    real = maintenance._in_key_order
+
+    def planned_then_moved(plans: Any) -> Any:
+        with stores.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.frame_recipe SET replay_key = %s WHERE subject_id = %s",
+                (moved, pair[0]),
+            )
+        return real(plans)
+
+    monkeypatch.setattr(maintenance, "_in_key_order", planned_then_moved)
+
+    assert _run(stores, presentation) == 1
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"]
+    assert (summary["changed_under_run"], summary["normalised"], summary["revisions"]) == (1, 0, 0)
+    assert skip["reason"] == "changed_under_run"
+    assert json.dumps(presentation.state.component_revisions, sort_keys=True) == cards
+    (row,) = _stored(stores)
+    assert (row["replay_key"], row["recipe"]) == (moved, old)
+
+
+def test_an_anchor_root_the_rule_does_not_read_is_never_resolved():
+    """A derived root's stored tree whose node below the top names anchor roots the top's own
+    anchors shadow reads none of them, so their root is never resolved and a run waits on no
+    build of its dataset."""
+    stores = Stores()
+    _hold_aid(stores)
+    routed = _routed_after(stores, _ROUTE_WRITES["rolling-over-derived-rolling"])
+    recipe = {key: value for key, value in routed["recipe"].items() if key not in _HASHES}
+    population = dataset(POPULATION, POPULATION_V1)
+    shadowed = {
+        "schema_version": 1,
+        "frame": population,
+        "dataset": population,
+        "options": {},
+        "scope": {},
+    }
+    recipe["roots"] = [*recipe["roots"], shadowed]
+    inner = recipe["tree"]["inputs"]["frame_ref"]
+    anchor = {"frame": shadowed["frame"], "root": len(recipe["roots"]) - 1}
+    recipe["tree"] = {
+        **recipe["tree"],
+        "inputs": {**recipe["tree"]["inputs"], "frame_ref": {**inner, "anchor_roots": [anchor]}},
+    }
+    normal, key = _hashes(recipe)
+    pair = (routed["subject_id"], routed["content_version"])
+    _store_recipe(stores, *pair, {**recipe, "normal_form_hash": normal, "replay_key": key})
+    pending = source(stores, pending={POPULATION: "op_population"})
+
+    run_analysis(
+        AnalysisRequest.model_validate(
+            {"tree": {"spec_id": pair[0], "content_version": pair[1]}, "latest": True}
+        ),
+        source=pending,
+        stores=stores.analysis(),
+    )
+
+    assert POPULATION not in {spec_id for spec_id, _given, _latest in pending.resolved}
+
+
+def _key_plan(name: str, old: str, new: str) -> Any:
+    return maintenance._Plan(
+        spec_id=name,
+        content_version="ocv_" + name,
+        stored={},
+        old_hash="rnf_" + name,
+        old_key=old,
+        live=True,
+        found=None,  # ty: ignore[invalid-argument-type] -- the order reads no rewrite
+        whole=False,
+        unreproducible=False,
+        new_hash="rnf_new_" + name,
+        new_key=new,
+    )
+
+
+@pytest.mark.parametrize(
+    ("plans", "expected"),
+    [
+        # The claimer of K8 comes after the row giving it up.
+        ([("x", "K7", "K8"), ("y", "K8", "K9")], ["y", "x"]),
+        # A cycle keeps its table order, beside a row it does not touch.
+        ([("a", "K1", "K2"), ("b", "K2", "K1"), ("c", "K5", "K6")], ["a", "b", "c"]),
+        # A row waiting on a cycle comes after it.
+        ([("w", "K0", "K1"), ("a", "K1", "K2"), ("b", "K2", "K1")], ["a", "b", "w"]),
+    ],
+    ids=["chain", "cycle", "into-cycle"],
+)
+def test_rows_are_rewritten_after_the_rows_whose_keys_they_take(
+    plans: list[tuple[str, str, str]], expected: list[str]
+):
+    ordered = maintenance._in_key_order([_key_plan(*plan) for plan in plans])
+
+    assert [plan.spec_id for plan in ordered] == expected
