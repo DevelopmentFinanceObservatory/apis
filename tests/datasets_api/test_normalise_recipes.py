@@ -17,7 +17,12 @@ import pytest
 import rfc8785
 
 from datasets_api import analysis_roots, maintenance, recipe_store
-from datasets_api.analysis import AnalysisRequest, run_analysis
+from datasets_api.analysis import (
+    AnalysisRequest,
+    prepare_analysis,
+    run_analysis,
+    stored_answer,
+)
 from datasets_api.analysis_roots import frame_ref_under
 from datasets_api.maintenance import main, run_normalise_recipes
 from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
@@ -1534,7 +1539,9 @@ def test_a_stored_row_whose_recipe_hashes_as_the_write_does_once_anchored_stands
         )
     )
 
-    assert created is False
+    assert created == recipe_store.RecipeWritten(
+        created=False, normal_form_hash=normal, replay_key=key
+    )
     assert _stored(stores) == before
 
 
@@ -1774,7 +1781,7 @@ def test_a_runner_root_is_never_marked_and_a_root_of_neither_shape_is_counted(
 ):
     """A root the runner recorded states its rendering, whatever its version holds, and is not
     judged; a root with a file digest and no count is neither shape, and is counted, not
-    judged."""
+    judged. The recipe is left as it is, so its unshaped root counts apart from the stop's."""
     stores = Stores()
     sorted_by = {"by": ["origin", "time_period"], "op": "sum"}
     copy = _mint_copy(groupby=sorted_by)
@@ -1784,12 +1791,16 @@ def test_a_runner_root_is_never_marked_and_a_root_of_neither_shape_is_counted(
     before = _stored(stores)
 
     assert _run(stores, dry_run=True) == 0
-    assert _shared_summary(capsys) == {
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    keys = ("normalised", "unchanged", "shared_roots", "judged_roots")
+    assert {key: summary[key] for key in (*keys, "unshaped_roots", "unshaped_roots_skipped")} == {
         "normalised": 0,
         "unchanged": 1,
         "shared_roots": 0,
         "judged_roots": 0,
-        "unshaped_roots": 1,
+        "unshaped_roots": 0,
+        "unshaped_roots_skipped": 1,
     }
     assert _stored(stores) == before
 
@@ -1982,11 +1993,22 @@ def test_a_recipe_skipped_with_its_roots_migrated_takes_its_marks_under_its_stor
         "judged_roots": 1,
         "unmarked_recipes": 0,
     }
-    frozen = ("frozen_recipes", "frozen_cards", "frozen_revisions")
+    # The recipe is skipped, so its frozen cards count apart from those after the run.
+    frozen = (
+        "frozen_recipes",
+        "frozen_cards",
+        "frozen_revisions",
+        "frozen_skipped_recipes",
+        "frozen_skipped_cards",
+        "frozen_skipped_revisions",
+    )
     assert {key: summary[key] for key in frozen} == {
-        "frozen_recipes": 1,
-        "frozen_cards": 1,
-        "frozen_revisions": 3,
+        "frozen_recipes": 0,
+        "frozen_cards": 0,
+        "frozen_revisions": 0,
+        "frozen_skipped_recipes": 1,
+        "frozen_skipped_cards": 1,
+        "frozen_skipped_revisions": 3,
     }
     (row,) = _stored(stores)
     assert row["recipe"]["roots"] == [{**root, "rendering_shared": True}]
@@ -2069,20 +2091,24 @@ def test_a_recipe_its_marks_alone_change_counts_unchanged_and_moves_no_card(
     assert json.dumps(presentation.state.component_revisions, sort_keys=True) == cards
 
 
+@pytest.mark.parametrize("mover_first", [True, False], ids=["mover-first", "claimer-first"])
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_a_key_an_earlier_rewrite_frees_is_free_on_the_dry_run_too(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, dry_run: bool
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    dry_run: bool,
+    mover_first: bool,
 ):
-    """When an earlier recipe moves from K1 to K2 and a later one's rewrite takes K1, the real
-    run finds K1 free, so the dry run, whose store still holds K1 on the earlier row, ignores
-    that holder."""
+    """When one recipe moves from K1 to K2 and another's rewrite takes K1, the real run finds
+    K1 free, so the dry run, whose store still holds K1 on the moving row, ignores that
+    holder. The run rewrites the moving row first whatever the table order, so one run
+    migrates both."""
     stores = Stores()
-    first = _kind_recipe(
-        stores, [_legacy_root(_PLACE, ["observationAbout_type"])], pair=("ops_a", "ocv_a")
-    )
-    second = _kind_recipe(
-        stores, [_legacy_root(_PLACE, ["observationAbout_label"])], pair=("ops_b", "ocv_b")
-    )
+    pairs = [("ops_a", "ocv_a"), ("ops_b", "ocv_b")]
+    if not mover_first:
+        pairs.reverse()
+    first = _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_type"])], pair=pairs[0])
+    second = _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_label"])], pair=pairs[1])
     body = {key: value for key, value in first.items() if key not in _HASHES}
     # The earlier recipe moves to a key of its own; the later one's rewrite is the earlier
     # recipe as stored, under its key K1.
@@ -2103,8 +2129,8 @@ def test_a_key_an_earlier_rewrite_frees_is_free_on_the_dry_run_too(
     assert (summary["normalised"], summary["replay_key_held"]) == (2, 0)
     if not dry_run:
         rows = {row["subject_id"]: row for row in _stored(stores)}
-        assert rows["ops_b"]["replay_key"] == first["replay_key"]
-        assert rows["ops_a"]["replay_key"] != first["replay_key"]
+        assert rows[pairs[1][0]]["replay_key"] == first["replay_key"]
+        assert rows[pairs[0][0]]["replay_key"] != first["replay_key"]
 
 
 # Anchor roots on the top node alone.
@@ -2442,18 +2468,21 @@ def test_a_root_missing_its_options_or_frame_names_no_groupby(missing: str):
     assert maintenance._names_its_groupby(root) is False
 
 
-@pytest.mark.parametrize("mode", ["dry-run", "stopped", "allowed"])
+@pytest.mark.parametrize("mode", ["dry-run", "stopped", "allowed", "skipped"])
 def test_a_real_run_stops_before_writing_while_a_hoist_moves_a_period(
     capsys: pytest.CaptureFixture[str], mode: str
 ):
     """A hoist that changes the roots a tree's latest period is taken over leaves its stored
     frame under another period, which a rerun of its request diverges from under the same
     pair. The dry run counts it, and a real run refuses before it writes anything unless the
-    override is given."""
+    override is given. A row the run skips counts apart and stops nothing."""
     stores = Stores()
     _hold_aid(stores)
     routed = _routed_after(stores, _ROUTE_WRITES["rolling-over-derived-rolling"])
     legacy = _inner_anchored(routed, [0])
+    if mode == "skipped":
+        # Stored hashes its recipe does not give skip it as unreproducible.
+        legacy = {**legacy, "replay_key": "rpk_" + "0" * 32}
     _store_recipe(stores, routed["subject_id"], routed["content_version"], legacy)
     before = _stored(stores)
 
@@ -2468,8 +2497,14 @@ def test_a_real_run_stops_before_writing_while_a_hoist_moves_a_period(
         assert "datasets_recipes_normalised" not in events
         assert _stored(stores) == before
         return
+    summary = events["datasets_recipes_normalised"]
+    if mode == "skipped":
+        assert skipped == 1
+        assert (summary["periods_moved"], summary["periods_moved_skipped"]) == (0, 1)
+        assert _stored(stores) == before
+        return
     assert skipped == 0
-    assert events["datasets_recipes_normalised"]["periods_moved"] == 1
+    assert (summary["periods_moved"], summary["periods_moved_skipped"]) == (1, 0)
     assert (_stored(stores) == before) is (mode == "dry-run")
 
 
@@ -2565,3 +2600,113 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
     rows = {(row["subject_id"], row["content_version"]): row for row in _stored(stores)}
     assert rows[pair] == hoisted
     assert moved in rows
+
+
+def _answered(stores: Stores, request: dict[str, Any]) -> dict[str, Any] | None:
+    prepared = prepare_analysis(AnalysisRequest.model_validate(request), source=source(stores))
+    return stored_answer(prepared, stores=stores.analysis())
+
+
+def test_an_answer_cached_before_the_task_names_the_rewritten_hashes_after_it(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A bare request run before the task against an anchorless row caches a ref naming that
+    row's hashes. The task rewrites the cached answer in the row's own transaction, so the
+    same request then answers from the cache with the rewritten hashes."""
+    stores = Stores()
+    routed = _routed(stores, {"tree": _RANKED})
+    bare = _stored_without_anchor_roots(stores, routed)
+    with stores.store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.analysis_answer", ())
+    run_analysis(
+        AnalysisRequest.model_validate({"tree": _RANKED}),
+        source=source(stores),
+        stores=stores.analysis(),
+    )
+    before = _answered(stores, {"tree": _RANKED})
+    assert before is not None
+    (member,) = before["ref"]["members"]
+    assert member["spec"]["recipe"]["replay_key"] == bare["replay_key"]
+
+    assert _run(stores) == 0
+    summary = _kind_summary(capsys)
+
+    assert summary["normalised"] == 1
+    after = _answered(stores, {"tree": _RANKED})
+    assert after is not None
+    (member,) = after["ref"]["members"]
+    assert member["spec"]["recipe"] == {
+        "normal_form_hash": routed["normal_form_hash"],
+        "replay_key": routed["replay_key"],
+    }
+    assert {key: value for key, value in after.items() if key != "ref"} == {
+        key: value for key, value in before.items() if key != "ref"
+    }
+
+
+@pytest.mark.parametrize("held", ["other", "none"])
+def test_a_cached_answer_naming_hashes_its_pair_does_not_hold_is_a_miss(held: str):
+    stores = Stores()
+    routed = _routed(stores, {"tree": _RANKED})
+    assert _answered(stores, {"tree": _RANKED}) is not None
+    with stores.store.transaction() as tx:
+        if held == "none":
+            tx.execute("DELETE FROM datasets.frame_recipe", ())
+        else:
+            tx.execute(
+                "UPDATE datasets.frame_recipe SET replay_key = %s WHERE subject_id = %s",
+                ("rpk_" + "0" * 32, routed["subject_id"]),
+            )
+
+    assert _answered(stores, {"tree": _RANKED}) is None
+
+
+def test_a_tree_with_no_rolling_step_takes_its_root_rewrites_whatever_its_predicates(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A tree with no rolling op-spec takes no period, so a predicate the period walk cannot
+    read, a `category_match` naming no column, leaves its `kind` and sort rewrites to land."""
+    stores = Stores()
+    recipe = _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_type", "kind"])])
+    tree = _op("filter", {"frame_ref": recipe["tree"]}, predicates=[{"kind": "category_match"}])
+    body = {key: value for key, value in recipe.items() if key not in _HASHES} | {"tree": tree}
+    normal, key = _hashes(body)
+    _store_recipe(
+        stores, "ops_pinned", "ocv_pinned", {**body, "normal_form_hash": normal, "replay_key": key}
+    )
+
+    assert _run(stores) == 0
+
+    summary = _kind_summary(capsys)
+    assert (summary["normalised"], summary["kind_recipes"]) == (1, 1)
+    (row,) = _stored(stores)
+    (root,) = row["recipe"]["roots"]
+    assert "kind" not in root["options"]["columns"]
+
+
+def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the_run(
+    capsys: pytest.CaptureFixture[str],
+):
+    """The frozen counts name the cards frozen after the run: a recipe the run rewrites with a
+    root it marks shared counts there, and nothing counts among the skipped."""
+    stores = Stores()
+    bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
+    pair = (bare["subject_id"], bare["content_version"])
+    recipe = {key: value for key, value in bare["recipe"].items() if key not in _HASHES}
+    recipe["roots"] = [{**root, "stat_var_count": 1} for root in recipe["roots"]]
+    normal, key = _hashes(recipe)
+    _store_recipe(stores, *pair, {**recipe, "normal_form_hash": normal, "replay_key": key})
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [_revision(*pair, normal, 1)]
+
+    assert _run(stores, presentation, dry_run=True) == 0
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    keys = ("normalised", "frozen_recipes", "frozen_cards", "frozen_skipped_recipes")
+    assert {key: summary[key] for key in keys} == {
+        "normalised": 1,
+        "frozen_recipes": 1,
+        "frozen_cards": 1,
+        "frozen_skipped_recipes": 0,
+    }

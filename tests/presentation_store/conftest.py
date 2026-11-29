@@ -243,11 +243,11 @@ class FakeTransaction:
 
         if sql.startswith("SELECT count(*) AS heads FROM (SELECT DISTINCT ON (component_id) "):
             # `presentation_store.store.count_drawing_heads`.
-            rendering, pair = (json.loads(cast(str, param)) for param in params)
+            drawn, rendering, pair = (json.loads(cast(str, param)) for param in params)
             heads = [
                 max(rows, key=lambda row: row["revision"])
                 for rows in s.component_revisions.values()
-                if rows
+                if any(row["stored_intent"].get("frame_ref") == drawn for row in rows)
             ]
             drawing = [
                 head

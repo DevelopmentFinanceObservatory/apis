@@ -466,12 +466,16 @@ def count_drawing_heads(
     pair = json.dumps({"spec_id": spec_id, "content_version": content_version})
     rendering = json.dumps({"normal_form_hash": normal_form_hash})
     with store.transaction() as tx:
+        # The heads are taken among the components some revision of which draws the pair, so
+        # the read stays on that pair's revisions.
         row = tx.fetch_one(
             "SELECT count(*) AS heads FROM (SELECT DISTINCT ON (component_id) frame_rendering, "
-            "stored_intent FROM presentation.component_revision "
+            "stored_intent FROM presentation.component_revision WHERE component_id IN "
+            "(SELECT component_id FROM presentation.component_revision "
+            "WHERE stored_intent -> 'frame_ref' = %s::jsonb) "
             "ORDER BY component_id, revision DESC) AS head "
             "WHERE frame_rendering = %s::jsonb AND stored_intent -> 'frame_ref' = %s::jsonb",
-            (rendering, pair),
+            (pair, rendering, pair),
         )
     return 0 if row is None else int(cast(int, row["heads"]))
 

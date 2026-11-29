@@ -1106,13 +1106,13 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
             body={"replay_key": replay_key},
         )
 
-    assert recipes.write_recipe(record(old))
+    assert recipes.write_recipe(record(old)).created
     with pytest.raises(ReplayKeyHeld):
         recipes.write_recipe(record(new))
     recipes.supersede_replay(replay_key=replay_key, spec_id=old, content_version="ocv1")
 
-    assert recipes.write_recipe(record(new))
-    assert not recipes.write_recipe(record(old))
+    assert recipes.write_recipe(record(new)).created
+    assert not recipes.write_recipe(record(old)).created
     assert recipes.read_replay(replay_key=replay_key) == ReplayedFrame(
         spec_id=new, content_version="ocv1"
     )

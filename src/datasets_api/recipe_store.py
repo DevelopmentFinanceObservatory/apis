@@ -77,13 +77,27 @@ class ReplayedFrame:
 
 
 @dataclass(frozen=True)
+class RecipeWritten:
+    """A recipe write's outcome: whether it created the pair's row, and the
+    `normal_form_hash` and `replay_key` the row holds, the write's own or those of a stored
+    row naming the same recipe (`names_same_recipe`)."""
+
+    created: bool
+    normal_form_hash: str
+    replay_key: str
+
+
+@dataclass(frozen=True)
 class AnswerRecord:
-    """An analysis run's 200 body under its request key, and the frame pair it names."""
+    """An analysis run's 200 body under its request key, and the frame pair it names. A read
+    also gives `recipe`, the `normal_form_hash` and `replay_key` the pair's stored recipe holds
+    now, `None` when the pair holds none; a write leaves it unset."""
 
     request_key: str
     spec_id: str
     content_version: str
     body: Mapping[str, object]
+    recipe: Mapping[str, str] | None = None
 
 
 class RecipeRefusal(Refusal):
@@ -162,9 +176,9 @@ class RecipeReader(Protocol):
 
 
 class RecipeStore(RecipeReader, Protocol):
-    def write_recipe(self, record: RecipeRecord) -> bool:
-        """Store the pair's recipe once and index its replay key. Return `True` only when this
-        call creates the row. A stored recipe that hashes as `record` does once in canonical
+    def write_recipe(self, record: RecipeRecord) -> RecipeWritten:
+        """Store the pair's recipe once and index its replay key. Return whether this call
+        creates the row and the hashes the row holds. A stored recipe that hashes as `record` does once in canonical
         form (`canonical_recipe`, `names_same_recipe`) stands as stored, as an identical one
         does.
 
@@ -331,7 +345,7 @@ def names_same_recipe(
         return False
 
 
-def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> bool:
+def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> RecipeWritten:
     """Insert `record`, or compare it with the row that kept the insert out.
 
     `ON CONFLICT DO NOTHING` covers both the pair's primary key and the unique replay key, and
@@ -355,7 +369,9 @@ def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetim
         (*pair, record.normal_form_hash, record.replay_key, dict(record.body), recorded_at),
     )
     if inserted is not None:
-        return True
+        return RecipeWritten(
+            created=True, normal_form_hash=record.normal_form_hash, replay_key=record.replay_key
+        )
     stored = tx.fetch_one(
         "SELECT normal_form_hash, replay_key, recipe FROM datasets.frame_recipe "
         "WHERE subject_id = %s AND content_version = %s",
@@ -377,19 +393,24 @@ def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetim
             holder_spec_id=cast(str, holder["subject_id"]),
             holder_content_version=cast(str, holder["content_version"]),
         )
+    held = RecipeWritten(
+        created=False,
+        normal_form_hash=cast(str, stored["normal_form_hash"]),
+        replay_key=cast(str, stored["replay_key"]),
+    )
     differs = any(stored[field] != getattr(record, field) for field in _HASH_MEMBERS)
     if differs and names_same_recipe(
         cast("Mapping[str, Any]", stored["recipe"]),
-        stored_hashes=(cast(str, stored["normal_form_hash"]), cast(str, stored["replay_key"])),
+        stored_hashes=(held.normal_form_hash, held.replay_key),
         record=record,
     ):
-        return False
+        return held
     for field in _HASH_MEMBERS:
         if stored[field] != getattr(record, field):
             raise RecipeDiverges(
                 spec_id=record.spec_id, content_version=record.content_version, field=field
             )
-    return False
+    return held
 
 
 class LiveRecipeStore:
@@ -397,15 +418,15 @@ class LiveRecipeStore:
         self._store = store
         self._now = now
 
-    def write_recipe(self, record: RecipeRecord) -> bool:
+    def write_recipe(self, record: RecipeRecord) -> RecipeWritten:
         recorded_at = self._now()
         failure: str | None = None
         sqlstate: str | None = None
         refusal: RecipeRefusal | None = None
-        created = False
+        written: RecipeWritten | None = None
         try:
             with self._store.transaction() as tx:
-                created = _write_recipe(tx, record, recorded_at=recorded_at)
+                written = _write_recipe(tx, record, recorded_at=recorded_at)
         except RecipeRefusal as exc:
             refusal = exc
         except Exception as exc:
@@ -419,7 +440,10 @@ class LiveRecipeStore:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         if refusal is not None:
             raise refusal
-        return created
+        # The transaction either returned an outcome or raised, which the branches above
+        # re-raise.
+        assert written is not None
+        return written
 
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         row = self._fetch_one(
@@ -477,9 +501,17 @@ class LiveRecipeStore:
         # one entry per row, megabytes for a sum by recipient and purpose), so a lean read
         # drops it in the database and neither sends nor parses it.
         body = "body" if summary else "body - 'summary' AS body"
+        # The pair's recipe hashes ride in the same read, so a body naming hashes its pair no
+        # longer holds is told apart without another round trip.
+        held = (
+            "(SELECT {column} FROM datasets.frame_recipe AS recipe "
+            "WHERE recipe.subject_id = answer.subject_id "
+            "AND recipe.content_version = answer.content_version) AS recipe_{column}"
+        )
         row = self._fetch_one(
-            f"SELECT subject_id, content_version, {body} FROM datasets.analysis_answer "
-            "WHERE request_key = %s",
+            f"SELECT subject_id, content_version, {body}, "
+            f"{held.format(column='normal_form_hash')}, {held.format(column='replay_key')} "
+            "FROM datasets.analysis_answer AS answer WHERE request_key = %s",
             (request_key,),
             reading=f"analysis answer {request_key!r}",
         )
@@ -490,6 +522,12 @@ class LiveRecipeStore:
             spec_id=cast(str, row["subject_id"]),
             content_version=cast(str, row["content_version"]),
             body=cast(Mapping[str, object], row["body"]),
+            recipe=None
+            if row["recipe_normal_form_hash"] is None
+            else {
+                "normal_form_hash": cast(str, row["recipe_normal_form_hash"]),
+                "replay_key": cast(str, row["recipe_replay_key"]),
+            },
         )
 
     def write_answer(self, record: AnswerRecord) -> None:
