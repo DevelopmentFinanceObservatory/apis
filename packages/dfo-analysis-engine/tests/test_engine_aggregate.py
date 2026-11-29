@@ -183,8 +183,9 @@ def test_row_key_order_and_group_by_order_perturbation_produce_an_equivalent_res
 
 
 def test_fsum_is_used_not_a_naive_running_sum() -> None:
-    """At this magnitude a naive `+=` loses precision that `math.fsum` doesn't --
-    proof the engine actually calls `fsum` rather than an accumulator loop."""
+    """At this magnitude a naive `+=` loses precision that `sums.summed_total`
+    (`math.fsum`) doesn't -- proof the engine totals through it rather than an
+    accumulator loop."""
     values = [1e16, 1.0, 1.0, 1.0]
     frame = _frame([_row(year=str(2017 + i), value=v) for i, v in enumerate(values)])
 

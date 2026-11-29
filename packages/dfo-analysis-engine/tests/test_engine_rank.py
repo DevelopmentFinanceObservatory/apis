@@ -635,7 +635,7 @@ def test_heterogeneous_unit_frame_refuses() -> None:
 
 
 def test_aggregated_ranking_excludes_unitless_rows_like_aggregate_does() -> None:
-    """The same `math.fsum` reduction `aggregate` already applies this
+    """The same `sums.summed_total` reduction `aggregate` already applies this
     policy to: ETH's own unitless row must not be silently ranked inside a
     result the output frame labels `dcid:USDollar`."""
     frame = unit_and_unitless_row_frame()

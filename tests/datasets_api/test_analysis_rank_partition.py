@@ -60,11 +60,11 @@ def test_an_aggregate_and_rank_setting_no_new_parameter_keep_their_recipe_ids() 
 # minted over op-specs that hold no `partition_by` or `allow_sparse_breakdowns` key.
 _RANK_IDS = (
     {
-        "spec_id": "ops_8865ccdc96b3eee97eb92e4faf4b9aba",
+        "spec_id": "ops_ecde33831cc973128790f5b080445c96",
         "recipe": {
             "normal_form_hash": "rnf_6631d4431b29d528ac56a82cfe662fce",
-            "replay_key": "rpk_7f7bb75e837976eb8f7c3bcc0ce687a5",
+            "replay_key": "rpk_ea065974441e14663ca9b6a7e7b5c79f",
         },
     },
-    "ocv_2f4fededb1df976916943072037db5b1",
+    "ocv_1390d5cbc2fd053b0ad278056f46142c",
 )

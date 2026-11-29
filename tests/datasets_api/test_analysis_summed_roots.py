@@ -394,13 +394,13 @@ def test_a_root_of_one_stat_var_keeps_its_recipe_ids() -> None:
 # The ids of this tree's frame, minted from a read that states no groupby.
 _SOLE_IDS = (
     {
-        "spec_id": "ops_cf43c144c590d70e0fea448d3014c98e",
+        "spec_id": "ops_e5e7cb6ede26da9a0b592e903e5fe2b2",
         "recipe": {
             "normal_form_hash": "rnf_c7a657e19e68385b52e938965d1deee6",
-            "replay_key": "rpk_01fb5702f53e2161237ab2d4215170d8",
+            "replay_key": "rpk_bc9c6e02f0107f1ea1357bce614ff265",
         },
     },
-    "ocv_29774a0010989946ebafe1bc5d396142",
+    "ocv_de41a1c3596d7a29101d90ff6626e351",
 )
 
 

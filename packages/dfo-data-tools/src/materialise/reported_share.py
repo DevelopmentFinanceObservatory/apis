@@ -26,6 +26,7 @@ past its row ceiling (`YearTotals.capped`) states no share.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -113,8 +114,9 @@ class YearTotals:
 def reported_share(totals: Sequence[YearTotals], *, year: int) -> ReportedShareFigure | None:
     """The share of `year` reported against the year before, over `totals` together (module
     docstring). `None` when any of `totals` is `capped`, when no series holds the year before,
-    or on the `value` basis when the year before sums to zero or below or the year sums below
-    zero. A share above 1 stands."""
+    or on the `value` basis when the year before sums to zero or below, the year sums below
+    zero, either total is not finite (past the float range, or NaN), or the quotient is not
+    finite. A share above 1 stands."""
     held = YearTotals()
     for one in totals:
         held.add(one)
@@ -124,9 +126,12 @@ def reported_share(totals: Sequence[YearTotals], *, year: int) -> ReportedShareF
     if held.additive and len(held.units) <= 1:
         before = held.value.get(against, ExactTotal()).total()
         reported = held.value.get(year, ExactTotal()).total()
-        if before <= 0 or reported < 0:
+        if not (math.isfinite(before) and math.isfinite(reported)) or before <= 0 or reported < 0:
             return None
-        return ReportedShareFigure(basis="value", share=reported / before, against=against)
+        share = reported / before
+        if not math.isfinite(share):
+            return None
+        return ReportedShareFigure(basis="value", share=share, against=against)
     return ReportedShareFigure(
         basis="series", share=held.series.get(year, 0) / held.series[against], against=against
     )
@@ -239,7 +244,6 @@ def _unit_refs(units: pa.ChunkedArray) -> pa.StructArray:
     return pa.StructArray.from_arrays([refs], names=["ref"], mask=absent)
 
 
-_SIGN_BIT: Final = pa.scalar(-(1 << 63), pa.int64())
 _MAGNITUDE_BITS: Final = pa.scalar((1 << 63) - 1, pa.int64())
 _FRACTION_BITS: Final = 52
 _EXPONENT_FIELD: Final = 0x7FF

@@ -5,6 +5,7 @@ partial entries a collapse and a composite keep (`manifest.collapsed_incomplete_
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Mapping
 from dataclasses import replace
@@ -14,11 +15,11 @@ from typing import cast
 import pytest
 
 from datasets_api.manifest import collapsed_incomplete_after, incomplete_after
-from dfo_analysis_engine.sums import summed_total
+from dfo_analysis_engine.sums import ExactTotal, summed_total
 from materialise import MaterialisationResult
 from materialise.frame_build import build_frame
 from materialise.generation import elected_entities
-from materialise.reported_share import YearTotalsFold, reported_share
+from materialise.reported_share import YearTotals, YearTotalsFold, reported_share
 from materialise.statistics import (
     SeriesFigures,
     SeriesStatisticsSink,
@@ -156,6 +157,24 @@ def test_a_partial_entry_states_how_much_of_its_year_is_reported(
             {"basis": "value", "share": 1.5, "against": 2024},
             id="a-partial-year-above-the-prior-year-states-a-share-above-one",
         ),
+        pytest.param(
+            [
+                _row(_AID, "MWI", 2024, 100.0),
+                _row(_AID, "MWI", 2025, 1.0e308),
+                _row(_AID, "KEN", 2025, 1.0e308),
+            ],
+            None,
+            id="a-partial-year-past-the-float-range-states-no-share",
+        ),
+        pytest.param(
+            [
+                _row(_AID, "MWI", 2024, 1.0e308),
+                _row(_AID, "KEN", 2024, 1.0e308),
+                _row(_AID, "MWI", 2025, 1.0),
+            ],
+            None,
+            id="a-prior-year-past-the-float-range-states-no-share",
+        ),
     ],
 )
 def test_a_value_share_states_only_a_meaningful_ratio(
@@ -168,6 +187,18 @@ def test_a_value_share_states_only_a_meaningful_ratio(
         assert "reported_share" not in entry
     else:
         assert entry["reported_share"] == pytest.approx(share)
+
+
+def test_a_year_total_that_is_nan_states_no_share() -> None:
+    """A raw observation can carry NaN past `build_frame`'s check (`fold_observations`), and
+    its year's total is NaN, which no share states."""
+    totals = YearTotals(series={2024: 1, 2025: 1})
+    totals.value[2024] = ExactTotal()
+    totals.value[2024].add(100.0)
+    totals.value[2025] = ExactTotal()
+    totals.value[2025].add(math.nan)
+
+    assert reported_share([totals], year=2025) is None
 
 
 def test_a_partial_entry_with_no_prior_year_states_no_share() -> None:
