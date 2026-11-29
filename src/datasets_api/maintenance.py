@@ -303,7 +303,8 @@ its groupby (`_names_its_groupby`). Before data-mcp named a groupby in a pair, a
 unsummed request over a version one StatVar contributes to reached one pair, and the recipe
 copied the first request's record; data-mcp's replay refuses a marked root once its version's
 renderings differ, and refuses every root marked true, so the dry run counts the recipes
-holding one (`frozen_recipes`) and the card revisions drawing them (`frozen_cards`). A root
+holding one (`frozen_recipes`), the cards whose latest revision draws them (`frozen_cards`),
+and every revision drawing them (`frozen_revisions`). A root
 the runner recorded states its rendering and is never judged. A root of neither shape, with no
 `stat_var_count` and members beyond those the runner writes, stops a real run before it writes
 unless `--allow-unshaped` is given. A
@@ -344,14 +345,21 @@ and `groupby.by` sorted. Options the route's request cannot say, a member outsid
 their `groupby.by` sorted, unless the `kind` or flow rewrite changes the root's columns, when
 the recipe is skipped.
 
-A tree with a rolling op-spec and no node naming `anchor_roots` gets them on its top node: the
-roots its rolling periods are taken over (`recipe_store.derived_anchor_roots`), each
-`{"frame", "root"}`, as the analysis route stores a request whose `anchor_roots` name those
-roots, which is how data-mcp calls every rolling step. The route gives a rolling request naming
-none the same roots by the same function, so a request without them run after the task stores
-the rewritten recipe. Until then, and for a recipe the task skips, the route accepts the
-anchorless row as stored (`recipe_store.names_same_recipe`). Without them a replay's request names another normal form under the same
-frame pair, which the route refuses. A unit an op-spec pins
+Every tree is rewritten to the canonical form the analysis route stores
+(`recipe_store.canonical_recipe`): its `anchor_roots` on its top node alone, each
+`{"frame", "root"}`, and its roots numbered as the route numbers them. A top node naming
+`anchor_roots` keeps them. Otherwise the top node takes, along each rolling path, the anchor
+roots of the nearest node below it that names them, else that path's rolling roots
+(`dfo_analysis_engine.rolling.anchor_roots_of`), and every inner `anchor_roots` is removed. A
+rolling tree naming none thus gets its rolling roots, as the route stores a request whose
+`anchor_roots` name those roots, which is how data-mcp calls every rolling step. A tree over a
+derived root the route stored with that root's anchor roots on its node is hoisted
+(`anchors_hoisted`), and where the roots its period is taken over change from the union the
+engine read before (`periods_moved`), the stored frame was computed under another period. The
+route places anchors by the same function, so the request run after the task stores the
+rewritten recipe. Until then, and for a recipe the task skips, the route accepts the row as
+stored (`recipe_store.names_same_recipe`). Without the rewrite a replay's request names
+another normal form under the same frame pair, which the route refuses. A unit an op-spec pins
 in `unit`, `left_unit`, `right_unit`, `numerator_unit` or `denominator_unit`
 (`dfo_analysis_engine.op_spec.PinnedUnit`) with a constant-price side and no basis gets the
 basis of the roots feeding that parameter: `left_unit` and `numerator_unit` the roots under
@@ -390,7 +398,7 @@ applicable reason in `reasons`, the `replay_key` it computes, left out when it c
 the `holder` of a held key, every unresolved root with its cause in `unresolved_roots`, the
 `anchor_cause`, and an undetermined pin's `parameter`, `roots` and `cause`. It writes one
 `datasets_recipes_normalised` line with the counts, `kind_roots`, `kind_recipes`,
-`anchor_recipes`, `widened_roots`, `widened_recipes`, `noncanonical_roots`, `judged_roots`
+`anchor_recipes`, `anchors_hoisted`, `periods_moved`, `widened_roots`, `widened_recipes`, `noncanonical_roots`, `judged_roots`
 (the roots it writes the mark on), `shared_roots` (those it marks true) and `unshaped_roots` (the roots of neither record shape: no
 `stat_var_count` and members beyond those the runner writes) among them, the
 widened counts naming the roots and recipes a flow root's legacy request gives the flow
@@ -548,7 +556,7 @@ from datasets_api.recipe_replay import (
     StoredRootSource,
     replay_recipe,
 )
-from datasets_api.recipe_store import LiveRecipeStore, recipe_hashes, stored_anchor_roots
+from datasets_api.recipe_store import LiveRecipeStore, canonical_recipe, recipe_hashes
 from datasets_api.reconciliation import sweep
 from datasets_api.recorded_rendering import (
     derived_version_sums,
@@ -588,7 +596,9 @@ from datasets_api.warning_backfill import (
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
 from dfo_analysis_engine.place_type import type_column
+from dfo_analysis_engine.recipe import derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.rolling import rolling_roots
 from dfo_platform.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_platform.roles import AXIS_LABELS, ROLE_AXES
 from dfo_platform.store_errors import extract_sqlstate, store_failure_is_permanent
@@ -2562,20 +2572,60 @@ def _noncanonical_roots(recipe: Mapping[str, Any]) -> int:
     )
 
 
-def _with_anchor_roots(
-    tree: Mapping[str, Any], *, roots: Sequence[Mapping[str, Any]]
-) -> tuple[Mapping[str, Any], AnchorCause | None]:
-    """`tree` with its top node naming the `anchor_roots` the analysis route gives a rolling
-    tree naming none, each with the frame of its record in `roots`, as the route stores them
-    (`recipe_store.stored_anchor_roots`). `tree` itself when it names anchor roots or holds no
-    rolling op-spec, or, with the cause, when the engine refuses to give them."""
+@dataclass(frozen=True)
+class _Anchoring:
+    """What the anchor rewrite makes of a stored recipe: `recipe`, the recipe itself when it
+    changes nothing; `cause`, why the engine gives no anchor roots; `filled`, whether a rolling tree
+    naming none gets them; `hoisted`, whether anchor roots below the top are removed; and
+    `periods_moved`, whether the roots its latest period is taken over change from those the
+    engine read before it placed anchor roots on the top node alone."""
+
+    recipe: Mapping[str, Any]
+    cause: AnchorCause | None = None
+    filled: bool = False
+    hoisted: bool = False
+    periods_moved: bool = False
+
+
+def _with_anchor_roots(recipe: Mapping[str, Any]) -> _Anchoring:
+    """`recipe` in the canonical form the analysis route stores
+    (`recipe_store.canonical_recipe`): its anchor roots on its top node alone, those of a
+    rolling tree naming none derived, those below the top hoisted along each rolling path and
+    removed, and its roots numbered as the route numbers them. With the cause, `recipe` itself
+    when the engine refuses to give them."""
+    tree = cast(Mapping[str, Any], recipe["tree"])
     try:
-        anchors = stored_anchor_roots(tree, roots)
+        canonical = canonical_recipe(recipe)
+        before = _former_period_roots(tree)
     except AnalysisRefused:
-        return tree, AnchorCause.ROLLING_ROOTS_REFUSED
-    if anchors is None:
-        return tree, None
-    return {**tree, _ANCHOR_ROOTS: anchors}, None
+        return _Anchoring(recipe=recipe, cause=AnchorCause.ROLLING_ROOTS_REFUSED)
+    if canonical is recipe:
+        return _Anchoring(recipe=recipe)
+    roots = cast(Sequence[Mapping[str, Any]], recipe["roots"])
+    named = [node for node in derived_nodes(tree) if _ANCHOR_ROOTS in node]
+    # The period roots compared as the root records they name, since the rewrite renumbers.
+    after = {
+        _root_key(canonical["roots"][node["root"]])
+        for node in canonical["tree"].get(_ANCHOR_ROOTS, ())
+    }
+    return _Anchoring(
+        recipe=canonical,
+        filled=not named and _ANCHOR_ROOTS in canonical["tree"],
+        hoisted=any(node is not tree for node in named),
+        periods_moved=bool(named) and {_root_key(roots[index]) for index in before} != after,
+    )
+
+
+def _root_key(root: Mapping[str, Any]) -> str:
+    """The root record `root` as one comparable string."""
+    return rfc8785.dumps(root).decode()
+
+
+def _former_period_roots(tree: Mapping[str, Any]) -> set[int]:
+    """The roots the engine took `tree`'s latest period over before it read the top node's
+    anchor roots alone: those every node names, else the rolling roots."""
+    named = [root for node in derived_nodes(tree) for root in node.get(_ANCHOR_ROOTS, ())]
+    return {node["root"] for node in named or rolling_roots(tree)}
 
 
 _ANCHOR_ROOTS = "anchor_roots"
@@ -2806,12 +2856,16 @@ def run_normalise_recipes(
     `replay_key` is left out when the recipe computes no new one. The summary's `kind_roots`
     and `kind_recipes` count the roots and recipes whose `kind` the run rewrites,
     `widened_roots` and `widened_recipes` the other roots and their recipes it gives the flow
-    enrichment, `anchor_recipes` the recipes it gives `anchor_roots`, or with `dry_run` would, and
+    enrichment, `anchor_recipes` the recipes it gives `anchor_roots`, or with `dry_run` would,
+    `anchors_hoisted` those whose inner `anchor_roots` it moves to the top node, and
+    `periods_moved` those among them whose latest-period roots change, and
     `noncanonical_roots` the roots of unchanged recipes whose options the route's request can
     say but differ from it, zero when the rewrite misses none. `judged_roots` counts the
     mint-record copies it writes `RENDERING_SHARED` on, or with `dry_run` would,
     `shared_roots` those it marks true, and `unshaped_roots` the roots read that are neither a
-    mint-record copy nor a runner record (`_unshaped`).
+    mint-record copy nor a runner record (`_unshaped`). `frozen_cards` counts the components
+    whose latest revision draws a recipe holding a root data-mcp's replay refuses, and
+    `frozen_revisions` every revision drawing one.
 
     The revisions move first, in the Presentation database, then the recipe row, in the
     Datasets one, so a run stopped between the two leaves the recipe to the next run. With
@@ -2845,7 +2899,7 @@ def run_normalise_recipes(
     normalised = unchanged = revisions = kind_roots = kind_recipes = anchor_recipes = 0
     widened_roots = widened_recipes = 0
     noncanonical_roots = shared_roots = judged_roots = unmarked_recipes = 0
-    frozen_recipes = frozen_cards = 0
+    frozen_recipes = frozen_cards = frozen_revisions = anchors_hoisted = periods_moved = 0
     # The replay key each live recipe the run rewrites takes, to the recipe's pair, and the keys
     # those recipes held before, which the run has freed: a dry run, which writes no key, reads
     # a row still holding a freed key, which the real run has already moved.
@@ -2950,16 +3004,20 @@ def run_normalise_recipes(
             final = marks if marks is not None else stored
             if _holds_shared_root(final):
                 frozen_recipes += 1
-                frozen_cards += _drawing_revisions(
+                heads, drawn = _drawing(
                     presentation, spec_id=spec_id, content_version=content_version, hash_=old_hash
                 )
+                frozen_cards += heads
+                frozen_revisions += drawn
             continue
         if skip is None:
             normalised += 1
         if roots_of_kind := _kind_roots(stored):
             kind_roots += roots_of_kind
             kind_recipes += 1
-        anchor_recipes += found.anchored
+        anchor_recipes += found.anchoring.filled
+        anchors_hoisted += found.anchoring.hoisted
+        periods_moved += found.anchoring.periods_moved
         shared_roots += found.shared
         judged_roots += found.judged
         if found.widened:
@@ -2973,9 +3031,11 @@ def run_normalise_recipes(
                 vacated.add(old_key)
         if _holds_shared_root(rewritten):
             frozen_recipes += 1
-            frozen_cards += _drawing_revisions(
+            heads, drawn = _drawing(
                 presentation, spec_id=spec_id, content_version=content_version, hash_=old_hash
             )
+            frozen_cards += heads
+            frozen_revisions += drawn
         if new_hash != old_hash:
             revisions += rehash_derived_rendering(
                 presentation,
@@ -3020,6 +3080,9 @@ def run_normalise_recipes(
         unmarked_recipes=unmarked_recipes,
         frozen_recipes=frozen_recipes,
         frozen_cards=frozen_cards,
+        frozen_revisions=frozen_revisions,
+        anchors_hoisted=anchors_hoisted,
+        periods_moved=periods_moved,
         unshaped_roots=unshaped_roots,
         **{reason.value: count for reason, count in skipped.items()},
     )
@@ -3032,14 +3095,18 @@ def _holds_shared_root(recipe: Mapping[str, Any]) -> bool:
     return any(root.get(RENDERING_SHARED) is True for root in recipe["roots"])
 
 
-def _drawing_revisions(
+def _drawing(
     presentation: DatasetStore, *, spec_id: str, content_version: str, hash_: str
-) -> int:
-    """How many card revisions draw the frame `spec_id`, `content_version` under the recipe
-    hash `hash_`, the revisions a rehash of it moves (`rehash_derived_rendering`)."""
-    from presentation_store.store import rehash_derived_rendering
+) -> tuple[int, int]:
+    """How many cards draw the frame `spec_id`, `content_version` under the recipe hash
+    `hash_`, each component's head revision alone (`count_drawing_heads`), and how many of
+    their revisions do, the revisions a rehash of it moves (`rehash_derived_rendering`)."""
+    from presentation_store.store import count_drawing_heads, rehash_derived_rendering
 
-    return rehash_derived_rendering(
+    heads = count_drawing_heads(
+        presentation, spec_id=spec_id, content_version=content_version, normal_form_hash=hash_
+    )
+    revisions = rehash_derived_rendering(
         presentation,
         spec_id=spec_id,
         content_version=content_version,
@@ -3047,6 +3114,7 @@ def _drawing_revisions(
         new_hash=hash_,
         dry_run=True,
     )
+    return heads, revisions
 
 
 def _write_marks(
@@ -3115,7 +3183,7 @@ class _Normalised:
     `recipe` is the rewritten recipe, `None` when nothing changes it. `undetermined` is the
     pin whose roots give no basis or several, `unresolved` every root whose rewrite needs its
     version's roles that it cannot rewrite, with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
-    none, `anchored` whether `recipe` gives it them, and `widened` how many roots naming no
+    none, `anchoring` what the anchor rewrite makes of its tree, and `widened` how many roots naming no
     `kind` it gives the flow enrichment, `shared` how many roots it marks `RENDERING_SHARED`
     true, `judged` how many roots it writes `RENDERING_SHARED` on, `marked` the stored
     recipe with those marks alone, `None` when it judges none, and `roots_pending` whether its
@@ -3126,7 +3194,7 @@ class _Normalised:
     undetermined: _BasisUndetermined | None
     unresolved: list[tuple[str, RootCause]]
     anchor_cause: AnchorCause | None
-    anchored: bool
+    anchoring: _Anchoring
     widened: int
     shared: int
     judged: int
@@ -3153,10 +3221,11 @@ def _normalised_recipe(
     rooted, unresolved, widened = _with_canonical_roots(recipe, root_roles=root_roles)
     roots_pending = rooted is not None or bool(unresolved)
     rewritten: dict[str, Any] = dict(recipe) if rooted is None else rooted
-    tree, anchor_cause = _with_anchor_roots(rewritten["tree"], roots=rewritten["roots"])
-    anchored = tree is not rewritten["tree"]
-    if anchored:
-        rewritten = {**rewritten, "tree": tree}
+    anchoring = _with_anchor_roots(rewritten)
+    anchor_cause = anchoring.cause
+    anchored = anchoring.recipe is not rewritten
+    rewritten = dict(anchoring.recipe)
+    tree = rewritten["tree"]
     changed = rewritten if rooted is not None or anchored else None
     try:
         pinned = _basis_pinned(tree, roots=rewritten["roots"], root_bases=root_bases)
@@ -3166,7 +3235,7 @@ def _normalised_recipe(
             undetermined=undetermined,
             unresolved=unresolved,
             anchor_cause=anchor_cause,
-            anchored=anchored,
+            anchoring=anchoring,
             widened=widened,
             shared=shared,
             judged=judged,
@@ -3180,7 +3249,7 @@ def _normalised_recipe(
         undetermined=None,
         unresolved=unresolved,
         anchor_cause=anchor_cause,
-        anchored=anchored,
+        anchoring=anchoring,
         widened=widened,
         shared=shared,
         judged=judged,

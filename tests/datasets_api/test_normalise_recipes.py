@@ -7,6 +7,7 @@ Presentation store fake."""
 from __future__ import annotations
 
 import dataclasses
+import functools
 import hashlib
 import json
 from collections.abc import Mapping
@@ -20,11 +21,27 @@ from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.analysis_roots import frame_ref_under
 from datasets_api.maintenance import main, run_normalise_recipes
 from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
-from dfo_analysis_engine.recipe import normal_form, normal_form_hash, replay_key, root_identity
+from dfo_analysis_engine.recipe import (
+    derived_nodes,
+    normal_form,
+    normal_form_hash,
+    replay_key,
+    root_identity,
+)
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from tests.presentation_store.conftest import FakePresentationStore
 
-from ._analysis_doubles import AID, AID_V1, AID_V2, Stores, dataset, source, step
+from ._analysis_doubles import (
+    AID,
+    AID_V1,
+    AID_V2,
+    POPULATION,
+    POPULATION_V1,
+    Stores,
+    dataset,
+    source,
+    step,
+)
 
 # Every flow enrichment column, out of order: a flow root's request the run only sorts.
 _COLUMNS = [
@@ -1556,7 +1573,7 @@ def test_a_rolling_tree_whose_rolling_roots_the_engine_refuses_is_left_as_it_is(
     def refused(tree: object) -> list[Any]:
         raise AnalysisRefused(Refusal.op_spec_invalid(detail="a predicate must be an object"))
 
-    monkeypatch.setattr(recipe_store, "rolling_roots", refused)
+    monkeypatch.setattr(recipe_store, "anchor_roots_of", refused)
 
     skipped = _run(stores)
 
@@ -1921,7 +1938,16 @@ def test_a_recipe_skipped_with_its_roots_migrated_takes_its_marks_under_its_stor
     old = {**recipe, "normal_form_hash": normal, "replay_key": "rpk_" + "0" * 32}
     _store_recipe(stores, *pair, old)
     presentation = FakePresentationStore()
-    presentation.state.component_revisions["cmp_drawn"] = [_revision(*pair, normal, 1)]
+    # Both revisions draw the frame, the component's latest among them; another component's
+    # head draws another hash.
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision(*pair, normal, 1),
+        _revision(*pair, normal, 2),
+    ]
+    presentation.state.component_revisions["cmp_moved"] = [
+        _revision(*pair, normal, 1),
+        _revision(*pair, "nfh_other", 2),
+    ]
     cards = json.dumps(presentation.state.component_revisions, sort_keys=True)
 
     assert _run(stores, presentation) == 1
@@ -1934,9 +1960,11 @@ def test_a_recipe_skipped_with_its_roots_migrated_takes_its_marks_under_its_stor
         "judged_roots": 1,
         "unmarked_recipes": 0,
     }
-    assert {key: summary[key] for key in ("frozen_recipes", "frozen_cards")} == {
+    frozen = ("frozen_recipes", "frozen_cards", "frozen_revisions")
+    assert {key: summary[key] for key in frozen} == {
         "frozen_recipes": 1,
         "frozen_cards": 1,
+        "frozen_revisions": 3,
     }
     (row,) = _stored(stores)
     assert row["recipe"]["roots"] == [{**root, "rendering_shared": True}]
@@ -2055,3 +2083,231 @@ def test_a_key_an_earlier_rewrite_frees_is_free_on_the_dry_run_too(
         rows = {row["subject_id"]: row for row in _stored(stores)}
         assert rows["ops_b"]["replay_key"] == first["replay_key"]
         assert rows["ops_a"]["replay_key"] != first["replay_key"]
+
+
+# Anchor roots on the top node alone.
+
+
+def _rolling(root: dict[str, Any]) -> dict[str, Any]:
+    return step(
+        "rank",
+        root,
+        rank_by=["destination"],
+        window_start=_LATEST,
+        window_end=_LATEST,
+        rolling={"population": [{"spec_id": AID, "bindings": {}}]},
+    )
+
+
+def _aid(content_version: str) -> dict[str, Any]:
+    return {**dataset(AID, content_version), "rendering": {"columns": _COLUMNS}}
+
+
+def _derive(stores: Stores, request: dict[str, Any]) -> dict[str, str]:
+    """The derived root naming the frame the analysis route stores for `request`."""
+    ref = run_analysis(
+        AnalysisRequest.model_validate(request), source=source(stores), stores=stores.analysis()
+    ).evaluation.ref
+    return {"spec_id": ref.spec_id, "content_version": ref.content_version}
+
+
+def _over(derived: dict[str, str], content_version: str) -> dict[str, Any]:
+    """A quotient of `derived` by a rolling path over its own aid root."""
+    return step(
+        "quotient_of",
+        derived,
+        _rolling(_aid(content_version)),
+        on={"destination": "destination"},
+    )
+
+
+def _over_rolling(stores: Stores) -> dict[str, Any]:
+    """A rolling path of its own over a derived rolling root, which takes its period over
+    the root its tree reads."""
+    return {"tree": _over(_derive(stores, {"tree": _rolling(_aid(AID_V1))}), AID_V2)}
+
+
+def _over_stated(stores: Stores) -> dict[str, Any]:
+    """A rolling path of its own over a derived rolling root whose request named an anchor
+    root outside its tree."""
+    stated = {"tree": _rolling(_aid(AID_V1)), "anchor_roots": [_aid(AID_V1), _aid(AID_V2)]}
+    return {"tree": _over(_derive(stores, stated), AID_V1)}
+
+
+_ROUTE_WRITES: dict[str, Any] = {
+    "flow-columns": lambda stores: {"tree": _SUMMED},
+    "flow-groupby": lambda stores: {
+        "tree": _summed({"columns": _COLUMNS, "groupby": {"by": _BY, "op": "sum"}})
+    },
+    "default-columns": lambda stores: {"tree": _summed({})},
+    "stored-frame": lambda stores: {"tree": _summed({"columns": []})},
+    "without-party-totals": lambda stores: {"tree": _summed({"without_party_totals": True})},
+    "non-flow": lambda stores: {
+        "tree": step(
+            "quotient_of",
+            dataset(AID, AID_V1),
+            dataset(POPULATION, POPULATION_V1),
+            on={"destination": "place"},
+        )
+    },
+    "rolling": lambda stores: {"tree": _RANKED},
+    "rolling-anchored": lambda stores: {"tree": _RANKED, "anchor_roots": [_ANCHOR]},
+    "fixed-over-derived": lambda stores: {
+        "tree": step(
+            "aggregate",
+            _derive(stores, {"tree": _SUMMED}),
+            aggregation="sum",
+            group_by=["destination"],
+        )
+    },
+    "rolling-over-derived-rolling": _over_rolling,
+    "stated-anchors-over-derived": _over_stated,
+}
+
+
+@pytest.mark.parametrize("write", list(_ROUTE_WRITES), ids=list(_ROUTE_WRITES))
+def test_every_recipe_the_route_writes_is_a_fixed_point_of_the_task(write: str):
+    stores = Stores()
+    _hold_aid(stores)
+    request = _ROUTE_WRITES[write](stores)
+    result = run_analysis(
+        AnalysisRequest.model_validate(request), source=source(stores), stores=stores.analysis()
+    )
+    snapshots = maintenance.LiveSnapshotReader(store=stores.store)
+
+    rows = _stored(stores)
+
+    # The tree the route evaluated and answers with is the one it stores.
+    (own,) = [row for row in rows if row["subject_id"] == result.evaluation.ref.spec_id]
+    answered = {key: value for key, value in result.evaluation.tree.items() if key != "frame"}
+    stored = {key: value for key, value in own["recipe"]["tree"].items() if key != "frame"}
+    assert answered == stored, write
+    for row in rows:
+        found = maintenance._normalised_recipe(
+            row["recipe"],
+            root_bases=functools.partial(maintenance._root_bases, snapshots),
+            root_roles=functools.partial(maintenance._root_roles, snapshots),
+            raw_single=functools.partial(maintenance._raw_single, snapshots),
+        )
+        assert found.recipe is None, write
+        tree = row["recipe"]["tree"]
+        if "root" not in tree:
+            inner = [
+                node for node in derived_nodes(tree) if node is not tree and "anchor_roots" in node
+            ]
+            assert inner == [], write
+
+
+def _top_anchor_frames(row: dict[str, Any]) -> list[str]:
+    roots = row["recipe"]["roots"]
+    return [
+        roots[node["root"]]["dataset"]["content_version"]
+        for node in row["recipe"]["tree"]["anchor_roots"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("write", "frames"),
+    [
+        # The derived root's own anchor and the path over the second version.
+        ("rolling-over-derived-rolling", [AID_V1, AID_V2]),
+        # The derived root's stated anchors, the second version outside its tree included,
+        # and the path over the first version.
+        ("stated-anchors-over-derived", [AID_V1, AID_V1, AID_V2]),
+    ],
+)
+def test_a_tree_over_a_derived_rolling_root_anchors_each_rolling_path(
+    write: str, frames: list[str]
+):
+    stores = Stores()
+    _hold_aid(stores)
+
+    row = _routed_after(stores, _ROUTE_WRITES[write])
+
+    assert _top_anchor_frames(row) == frames
+
+
+def _routed_after(stores: Stores, write: Any) -> dict[str, Any]:
+    """The row the analysis route stores for the request `write` builds, beside the rows of
+    the derived roots it builds first."""
+    request = write(stores)
+    before = {(row["subject_id"], row["content_version"]) for row in _stored(stores)}
+    run_analysis(
+        AnalysisRequest.model_validate(request), source=source(stores), stores=stores.analysis()
+    )
+    (row,) = [
+        row for row in _stored(stores) if (row["subject_id"], row["content_version"]) not in before
+    ]
+    return row
+
+
+def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
+    """`row`'s recipe as the route stored it while it kept a derived root's anchor roots on
+    the derived root's node, `inner` the roots they named, and its roots numbered by a walk
+    reaching them there: the top node names none."""
+    recipe = {key: value for key, value in row["recipe"].items() if key not in _HASHES}
+    roots = recipe["roots"]
+    tree = {key: value for key, value in recipe["tree"].items() if key != "anchor_roots"}
+    derived = tree["inputs"]["frame_ref"]
+    anchors = [{"frame": roots[index]["frame"], "root": index} for index in inner]
+    tree["inputs"] = {**tree["inputs"], "frame_ref": {**derived, "anchor_roots": anchors}}
+    order: list[int] = []
+    numbered = recipe_store._numbered(tree, order)
+    recipe |= {"tree": numbered, "roots": [roots[index] for index in order]}
+    normal, key = _hashes(recipe)
+    return {**recipe, "normal_form_hash": normal, "replay_key": key}
+
+
+@pytest.mark.parametrize(
+    ("write", "inner", "moved"),
+    [
+        # The period was taken over the derived root's anchor alone, not the other path's.
+        ("rolling-over-derived-rolling", [0], 1),
+        # The stated anchors already named every frame the other path reads.
+        ("stated-anchors-over-derived", [0, 2], 0),
+    ],
+)
+def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_routes_recipe(
+    capsys: pytest.CaptureFixture[str], write: str, inner: list[int], moved: int
+):
+    """A tree the route stored with a derived root's `anchor_roots` on that root's node, the
+    top node naming none, is rewritten to the recipe the route now stores for its request, and
+    its cards follow; the run counts the hoist, and the period move where the roots its period
+    is taken over change."""
+    stores = Stores()
+    _hold_aid(stores)
+    request = _ROUTE_WRITES[write](stores)
+    routed = _routed_after(stores, lambda stores: request)
+    pair = (routed["subject_id"], routed["content_version"])
+    legacy = _inner_anchored(routed, inner)
+    assert legacy["roots"] != routed["recipe"]["roots"] or inner == [0]
+    _store_recipe(stores, *pair, legacy)
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision(*pair, legacy["normal_form_hash"], 1)
+    ]
+
+    assert _run(stores, presentation) == 0
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    keys = ("normalised", "anchor_recipes", "anchors_hoisted", "periods_moved", "revisions")
+    assert {key: summary[key] for key in keys} == {
+        "normalised": 1,
+        "anchor_recipes": 0,
+        "anchors_hoisted": 1,
+        "periods_moved": moved,
+        "revisions": 1,
+    }
+    row = next(
+        row for row in _stored(stores) if (row["subject_id"], row["content_version"]) == pair
+    )
+    assert row == routed
+    assert presentation.state.component_revisions["cmp_drawn"][0]["frame_rendering"] == {
+        "normal_form_hash": routed["normal_form_hash"]
+    }
+    before = _stored(stores)
+    run_analysis(
+        AnalysisRequest.model_validate(request), source=source(stores), stores=stores.analysis()
+    )
+    assert _stored(stores) == before

@@ -18,7 +18,8 @@ population list every rolling op-spec carries. A derived node may name the
 roots the period is taken over instead, in `anchor_roots`, a list of root nodes
 no slot reads: the roots a caller found the period over beside this tree, such
 as both sides of a pairing whose one side the tree grows. The period is then
-taken over the anchor roots of every node, and over no other root. Rolling op-specs that carry
+taken over the roots `rolling.anchor_roots_of` gives: the top node's anchor roots, or, along
+each rolling path, those of the nearest node naming them, else the path's rolling roots. Rolling op-specs that carry
 different lists refuse `rolling_populations_differ`, even where the lists give
 one period, since the recipe then names no single latest period. Under
 `Policy(latest=False)` each rolling literal must already be the latest period
@@ -60,7 +61,7 @@ from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import Populations
 from dfo_analysis_engine.recipe import derived_nodes, pair, rolling_places
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
-from dfo_analysis_engine.rolling import canonical_populations, rolling_roots
+from dfo_analysis_engine.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.steps import Step
 
 __all__ = ["EvaluatedStep", "Evaluation", "Policy", "RootFrame", "evaluate", "latest_period_of"]
@@ -188,11 +189,6 @@ def _root_indices(tree: Mapping[str, Any]) -> Iterator[int]:
         yield from _root_indices(node)
 
 
-def _anchor_roots(tree: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The anchor root nodes every derived node of `tree` names, in walk order."""
-    return [root for node in derived_nodes(tree) for root in node.get(_ANCHOR_ROOTS, ())]
-
-
 def latest_period_of(
     tree: Mapping[str, Any], input_frames: Mapping[int, RootFrame]
 ) -> ResolvedPeriods | None:
@@ -204,7 +200,7 @@ def latest_period_of(
             do not parse, or the anchor's own refusals.
         ValueError: A root the period is taken over has no frame.
     """
-    reached = (node["root"] for node in _anchor_roots(tree) or rolling_roots(tree))
+    reached = (node["root"] for node in anchor_roots_of(tree))
     return _latest_period(tree, _admitted_roots(reached, input_frames))
 
 
@@ -244,7 +240,7 @@ def _latest_period(tree: Mapping[str, Any], roots: Mapping[int, _Root]) -> Resol
     except (ValidationError, ValueError, KeyError, TypeError) as exc:
         raise AnalysisRefused(Refusal.op_spec_invalid(detail=f"rolling.population: {exc}")) from exc
     reached: dict[tuple[str, str], tuple[str, Input]] = {}
-    for node in _anchor_roots(tree) or rolling_roots(tree):
+    for node in anchor_roots_of(tree):
         root = roots[node["root"]]
         reached.setdefault(
             (root.ref.spec_id, root.ref.content_version), (root.ref.spec_id, root.input)

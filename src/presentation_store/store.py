@@ -54,7 +54,13 @@ from presentation_store.store_errors import (
     violated_constraint,
 )
 
-__all__ = ["DescribedHead", "LivePresentationStore", "described_heads", "rehash_derived_rendering"]
+__all__ = [
+    "DescribedHead",
+    "LivePresentationStore",
+    "count_drawing_heads",
+    "described_heads",
+    "rehash_derived_rendering",
+]
 
 _REVISION_COLUMNS = (
     "revision, stored_intent, resolved_payload, catalog_version, schema_version, "
@@ -449,6 +455,25 @@ def rehash_derived_rendering(
                 (json.dumps({"normal_form_hash": new_hash}), old, pair),
             )
     return len(rows)
+
+
+def count_drawing_heads(
+    store: DatasetStore, *, spec_id: str, content_version: str, normal_form_hash: str
+) -> int:
+    """How many components' head revisions, each component's latest, draw the derived frame
+    `spec_id`, `content_version` under the recipe hash `normal_form_hash`: the cards a change
+    to that recipe reaches now, where `rehash_derived_rendering` moves every revision."""
+    pair = json.dumps({"spec_id": spec_id, "content_version": content_version})
+    rendering = json.dumps({"normal_form_hash": normal_form_hash})
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT count(*) AS heads FROM (SELECT DISTINCT ON (component_id) frame_rendering, "
+            "stored_intent FROM presentation.component_revision "
+            "ORDER BY component_id, revision DESC) AS head "
+            "WHERE frame_rendering = %s::jsonb AND stored_intent -> 'frame_ref' = %s::jsonb",
+            (rendering, pair),
+        )
+    return 0 if row is None else int(cast(int, row["heads"]))
 
 
 @dataclass(frozen=True)
