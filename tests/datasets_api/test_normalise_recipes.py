@@ -154,6 +154,7 @@ def _revision(spec_id: str, content_version: str, normal_hash: str, revision: in
 
 _OUTCOMES = (
     "normalised",
+    "superseded",
     "unchanged",
     "replay_key_held",
     "unreproducible",
@@ -268,6 +269,11 @@ def test_a_recipe_it_cannot_normalise_safely_is_reported_and_left_as_it_is(
         old = {**old, "replay_key": "rpk_" + "0" * 32}
     # The same tree stored unsorted under an earlier frame of its own.
     _store_recipe(stores, "ops_earlier", "ocv_earlier", old)
+    if reason == "replay_key_held":
+        # A holder whose body does not reproduce its hashes is no proof the two rows store one
+        # recipe, so the earlier row is not retired beside it.
+        holder = {**analysed["recipe"], "execution_identity": "engine-other"}
+        _store_recipe(stores, analysed["subject_id"], analysed["content_version"], holder)
     if reason == "unreproducible":
         with stores.store.transaction() as tx:
             tx.execute(
@@ -1466,18 +1472,26 @@ def test_a_rolling_tree_naming_no_anchor_roots_gets_the_routes_anchor_roots(
 def test_the_route_accepts_a_stored_rolling_recipe_lacking_only_its_derived_anchor_roots():
     """A rolling recipe stored before the route gave a tree naming no `anchor_roots` its
     rolling roots names the frame the route now computes, so the same request runs against it
-    and leaves the row as stored, for `normalise-recipes` to rewrite with its cards."""
+    and leaves the row as stored, for `normalise-recipes` to rewrite with its cards. The ref it
+    answers names the stored row's hashes, which a replay finds."""
     stores = Stores()
-    bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
+    routed = _routed(stores, {"tree": _RANKED})
+    bare = _stored_without_anchor_roots(stores, routed)
     assert "anchor_roots" not in bare["recipe"]["tree"]
+    assert bare["replay_key"] != routed["replay_key"]
 
-    run_analysis(
+    result = run_analysis(
         AnalysisRequest.model_validate({"tree": _RANKED}),
         source=source(stores),
         stores=stores.analysis(),
     )
 
     assert _stored(stores) == [bare]
+    (member,) = result.ref()["members"]
+    assert member["spec"]["recipe"] == {
+        "normal_form_hash": bare["normal_form_hash"],
+        "replay_key": bare["replay_key"],
+    }
 
 
 def test_a_stored_row_whose_recipe_hashes_as_the_write_does_once_anchored_stands():
@@ -2311,3 +2325,110 @@ def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_rout
         AnalysisRequest.model_validate(request), source=source(stores), stores=stores.analysis()
     )
     assert _stored(stores) == before
+
+
+def _window(stores: Stores) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The route's canonical row for `_RANKED`, stored again by the route beside an anchorless
+    legacy row under an earlier pair, as a run between the route's deploy and the task's
+    stores it, and that legacy recipe."""
+    canonical = _routed(stores, {"tree": _RANKED})
+    legacy = {key: value for key, value in canonical["recipe"].items() if key not in _HASHES}
+    legacy["tree"] = {k: v for k, v in legacy["tree"].items() if k != "anchor_roots"}
+    normal, key = _hashes(legacy)
+    legacy |= {"normal_form_hash": normal, "replay_key": key}
+    with stores.store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.frame_recipe", ())
+    _store_recipe(stores, "ops_earlier", "ocv_earlier", legacy)
+    # The window: the route misses the legacy key and stores the canonical recipe again.
+    run_analysis(
+        AnalysisRequest.model_validate({"tree": _RANKED}),
+        source=source(stores),
+        stores=stores.analysis(),
+    )
+    rows = {row["subject_id"]: row for row in _stored(stores)}
+    assert rows[canonical["subject_id"]] == canonical
+    return canonical, legacy
+
+
+def test_a_holder_whose_body_does_not_give_its_own_hashes_keeps_the_held_skip(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A holder retires another row only when its stored body gives its own hashes, so a row
+    whose body is the legacy recipe under the canonical hashes proves nothing."""
+    stores = Stores()
+    canonical, legacy = _window(stores)
+    body = {**legacy, **{key: canonical[key] for key in _HASHES}}
+    _store_recipe(stores, canonical["subject_id"], canonical["content_version"], body)
+
+    assert _run(stores) == 2
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert (summary["superseded"], summary["replay_key_held"]) == (0, 1)
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_row_the_route_stored_again_under_the_canonical_key_is_retired_beside_it(
+    capsys: pytest.CaptureFixture[str], dry_run: bool
+):
+    """Between the route's deploy and the task's run, a rolling request whose anchorless row
+    sits under an earlier pair misses its replay key, so the route stores the canonical recipe
+    again under its own pair. The task then finds the old row's new key held by a row storing
+    the same recipe: it retires the old row under that recipe and moves its cards to its hash,
+    and a second run changes nothing."""
+    stores = Stores()
+    canonical, legacy = _window(stores)
+    normal = legacy["normal_form_hash"]
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_earlier"] = [
+        _revision("ops_earlier", "ocv_earlier", normal, 1)
+    ]
+    before = _stored(stores)
+
+    assert _run(stores, presentation, dry_run=dry_run) == 0
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    keys = ("superseded", "normalised", "unchanged", "replay_key_held", "revisions")
+    assert {key: summary[key] for key in keys} == {
+        "superseded": 1,
+        "normalised": 0,
+        "unchanged": 1,
+        "replay_key_held": 0,
+        "revisions": 1,
+    }
+    if dry_run:
+        assert _stored(stores) == before
+        return
+    with stores.store.transaction() as tx:
+        retired = tx.fetch_one(
+            "SELECT normal_form_hash, replay_key, recipe, superseded_at "
+            "FROM datasets.frame_recipe WHERE subject_id = %s",
+            ("ops_earlier",),
+        )
+    assert retired is not None
+    assert retired["superseded_at"] is not None
+    assert (retired["normal_form_hash"], retired["replay_key"]) == (
+        canonical["normal_form_hash"],
+        canonical["replay_key"],
+    )
+    assert retired["recipe"] == canonical["recipe"]
+    assert presentation.state.component_revisions["cmp_earlier"][0]["frame_rendering"] == {
+        "normal_form_hash": canonical["normal_form_hash"]
+    }
+    assert stores.recipe_store.read_replay(replay_key=canonical["replay_key"]) is not None
+    settled = _stored(stores)
+    assert _run(stores, presentation) == 0
+    assert _stored(stores) == settled
+
+
+@pytest.mark.parametrize("missing", ["options", "frame"])
+def test_a_root_missing_its_options_or_frame_names_no_groupby(missing: str):
+    root = {
+        "dataset": dataset(AID, AID_V1),
+        "frame": dataset(AID, "cv_" + "9" * 32),
+        "options": {"groupby": {"by": _BY, "op": "sum"}},
+    }
+    del root[missing]
+
+    assert maintenance._names_its_groupby(root) is False

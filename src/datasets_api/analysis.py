@@ -873,11 +873,12 @@ class AnalysisResult:
     roots: tuple[ResolvedRoot, ...]
     resolved_periods: tuple[dict[str, Any], ...]
     created: bool
+    recipe: Mapping[str, str]
 
     def ref(self) -> dict[str, Any]:
-        """The format 2 ref naming the stored frame."""
+        """The format 2 ref naming the stored frame, with the hashes its stored recipe holds."""
         evaluation = self.evaluation
-        recipe = _recipe_hashes(evaluation, self.roots)
+        recipe = dict(self.recipe)
         return {
             "format_version": 2,
             "members": [
@@ -2134,13 +2135,15 @@ def _frame_content_version(stores: AnalysisStores, ref: FrameRef, held: _HeldFil
 
 @dataclass(frozen=True)
 class _StoredFrame:
-    """The frame a run answers: its pair, its frame file's digest, its frame-grammar `cv_`, and
-    whether the run published it."""
+    """The frame a run answers: its pair, its frame file's digest, its frame-grammar `cv_`,
+    whether the run published it, and the `normal_form_hash` and `replay_key` the pair's stored
+    recipe holds (`_held_hashes`)."""
 
     ref: FrameRef
     artifact_digest: str
     frame_content_version: str
     created: bool
+    recipe: Mapping[str, str]
 
 
 def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) -> _StoredFrame:
@@ -2185,7 +2188,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
         ref, artifact_digest, frame_content_version = replayed
     try:
         if artifact_digest is not None:
-            write_frame_recipe(
+            written = write_frame_recipe(
                 recipe_store=stores.recipe_store,
                 spec_id=ref.spec_id,
                 content_version=ref.content_version,
@@ -2196,6 +2199,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
                 artifact_digest=artifact_digest,
                 frame_content_version=frame_content_version,
                 created=False,
+                recipe=_held_hashes(stores, ref, recipe, written=written),
             )
         published = publish_built_frame(
             frame=evaluation.frame,
@@ -2230,7 +2234,27 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
         artifact_digest=published.artifact_digest,
         frame_content_version=frame_content_version,
         created=published.created,
+        recipe=_held_hashes(stores, ref, recipe, written=published.created),
     )
+
+
+def _held_hashes(
+    stores: AnalysisStores, ref: FrameRef, recipe: Recipe, *, written: bool
+) -> dict[str, str]:
+    """The `normal_form_hash` and `replay_key` the recipe stored at `ref` holds: `recipe`'s own
+    when this run wrote it, else the stored row's, which the store keeps where it holds a recipe
+    that names the same computation under other hashes (`recipe_store.names_same_recipe`), so a
+    ref names the hashes a replay finds."""
+    stored = (
+        None
+        if written
+        else stores.recipe_store.read_recipe(
+            spec_id=ref.spec_id, content_version=ref.content_version
+        )
+    )
+    if stored is None:
+        return {"normal_form_hash": recipe.normal_form_hash, "replay_key": recipe.replay_key}
+    return {"normal_form_hash": stored.normal_form_hash, "replay_key": stored.replay_key}
 
 
 _CONFLICT = "publish_conflict"
@@ -2868,6 +2892,7 @@ def run_prepared(
             rule=None if evaluation.resolved_periods is None else evaluation.resolved_periods.rule,
         ),
         created=stored.created,
+        recipe=stored.recipe,
     )
     with phase("write_answer"):
         stores.recipe_store.write_answer(
