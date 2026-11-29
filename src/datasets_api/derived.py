@@ -69,7 +69,7 @@ from datasets_api.manifest_models import CitationModel, CitationSource, Retentio
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import TRACE_KEY
 from datasets_api.publish_models import Recipe
-from datasets_api.recipe_store import RecipeReader, RecipeRecord
+from datasets_api.recipe_store import RecipeReader, RecipeRecord, read_checked_recipe
 from datasets_api.render import (
     frame_file_location,
     refuse_frame1_past_decode_bound,
@@ -254,7 +254,9 @@ class DerivedManifestFacts:
 
 
 def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -> Recipe | None:
-    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
+    record = read_checked_recipe(
+        reads.recipe_reader, spec_id=spec_id, content_version=content_version
+    )
     return None if record is None else Recipe.model_validate(record.body)
 
 

@@ -446,11 +446,13 @@ class OrderedThresholdPredicate(BaseModel):
         """A numeric operand must be finite. A string operand against
         `time_period` must be a well-formed period string; a string operand
         against any other column passes through unchecked here. A relative
-        year is a `time_period` threshold's value; `_rolling_governs_a_period`
-        refuses one beside `rolling`."""
+        year is a `time_period` threshold's value, which follows the latest
+        period with no `rolling` beside it."""
         if isinstance(self.value, RelativeYear):
             if self.column != TIME_PERIOD_COLUMN:
                 raise ValueError(f"a relative year is a {TIME_PERIOD_COLUMN} threshold's value")
+            if self.rolling is not None:
+                raise ValueError("a relative year already follows the latest period")
         elif isinstance(self.value, str):
             if self.column == TIME_PERIOD_COLUMN:
                 validate_time_period(self.value)

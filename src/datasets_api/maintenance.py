@@ -482,7 +482,9 @@ from datasets_api.warning_backfill import (
 )
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
+from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.recipe import (
+    check_rolling_entries,
     normal_form,
     normal_form_hash,
     replay_key,
@@ -2198,6 +2200,9 @@ class RecipeSkip(StrEnum):
     # A pin of a constant-price unit without its basis whose roots give no basis or several, or
     # a root whose stored version cannot tell (`_root_bases`).
     BASIS_UNDETERMINED = "basis_undetermined"
+    # A rolling entry or predicate list that does not parse, a corrupt recipe
+    # (`dfo_analysis_engine.recipe.check_rolling_entries`).
+    ROLLING_ENTRY_INVALID = "rolling_entry_invalid"
 
 
 class BasisCause(StrEnum):
@@ -2288,6 +2293,19 @@ def run_normalise_recipes(
         old_hash, old_key = str(row["normal_form_hash"]), str(row["replay_key"])
         new_key: str | None = None
         skip: RecipeSkip | None = None
+        try:
+            check_rolling_entries(stored["tree"])
+        except ParameterInvalid as exc:
+            skipped[RecipeSkip.ROLLING_ENTRY_INVALID] += 1
+            emit(
+                "datasets_recipe_normalise_skipped",
+                severity="WARNING",
+                spec_id=spec_id,
+                content_version=content_version,
+                reason=RecipeSkip.ROLLING_ENTRY_INVALID.value,
+                at=exc.at,
+            )
+            continue
         rewritten, undetermined = _normalised_recipe(stored, root_bases=root_bases)
         if rewritten is not None:
             new_hash, new_key = _recipe_hashes(rewritten)

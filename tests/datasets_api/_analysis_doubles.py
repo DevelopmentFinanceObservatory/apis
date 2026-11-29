@@ -3,6 +3,7 @@ SQLite-backed dataset store, so the runner publishes and writes recipes through 
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -27,7 +28,7 @@ from datasets_api.analysis import (
     recorded_dataset_root,
 )
 from datasets_api.analysis_roots import mint_options
-from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.recipe_store import LiveRecipeStore, read_checked_recipe
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.frame_build import build_frame
@@ -193,7 +194,7 @@ class FakeRootSource:
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
         if self.recipes is None:
             return None
-        record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
+        record = read_checked_recipe(self.recipes, spec_id=spec_id, content_version=content_version)
         return None if record is None else record.body
 
     def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
@@ -279,3 +280,18 @@ def ref_of(*members: tuple[str, str]) -> dict[str, Any]:
             for spec_id, content_version in members
         ],
     }
+
+
+def strip_rolling_rule(stores: Stores, *, spec_id: str, content_version: str) -> None:
+    """Drop `rule` from `rolling.window_start` in the pair's stored recipe, a growth over a
+    rolling window, so that entry no longer parses as a `RollingRef`."""
+    record = stores.recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
+    assert record is not None
+    recipe = copy.deepcopy(dict(record.body))
+    del recipe["tree"]["op_spec"]["parameters"]["rolling"]["window_start"]["rule"]
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (recipe, spec_id, content_version),
+        )

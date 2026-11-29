@@ -86,6 +86,7 @@ from dfo_analysis_engine.op_spec import ParameterInvalid, RollingRef
 __all__ = [
     "RECIPE_SCHEMA_VERSION",
     "RollingRefInvalid",
+    "check_rolling_entries",
     "derived_nodes",
     "input_slots",
     "normal_form",
@@ -156,8 +157,8 @@ def parse_rolling_ref(value: object, *, at: str) -> RollingRef | None:
 
 
 def _overlay_refs(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingRef]]:
-    """Each member of `parameters`' rolling overlay that is a rolling reference, by name.
-    `population` is a list, so it is never one."""
+    """Each member of `parameters`' rolling overlay that is a rolling reference, by name:
+    each object in the overlay. `population` is a list and yields nothing."""
     overlay = parameters.get(_ROLLING)
     if not isinstance(overlay, Mapping):
         return
@@ -275,6 +276,7 @@ def rolling_places[P: Mapping[str, Any]](
     Raises:
         RollingRefInvalid: an object in the overlay or a predicate's `rolling` that
             does not parse as `RollingRef`.
+        ParameterInvalid: `predicates` is a string or no sequence.
     """
     for name, ref in _overlay_refs(parameters):
         yield parameters, name, ref
@@ -285,13 +287,34 @@ def rolling_places[P: Mapping[str, Any]](
 
 
 def _predicates(parameters: Mapping[str, Any]) -> Iterator[tuple[int, Any]]:
-    """Each of `parameters`' predicates that is an object, with its index; none for an
-    unset or null list. A malformed list is the op-spec model's to refuse."""
+    """Each of `parameters`' predicates that is an object, with its index. Unset or
+    null `predicates` hold none. An entry that is no object is the op-spec model's to
+    refuse.
+
+    Raises:
+        ParameterInvalid: `predicates` is a string or no sequence.
+    """
     predicates = parameters.get("predicates")
-    if isinstance(predicates, list):
-        for index, predicate in enumerate(predicates):
-            if isinstance(predicate, Mapping):
-                yield index, predicate
+    if predicates is None:
+        return
+    if isinstance(predicates, str | bytes) or not isinstance(predicates, Sequence):
+        raise ParameterInvalid("predicates", TypeError("predicates is a list of objects"))
+    for index, predicate in enumerate(predicates):
+        if isinstance(predicate, Mapping):
+            yield index, predicate
+
+
+def check_rolling_entries(tree: Mapping[str, Any]) -> None:
+    """Parse every rolling entry of a stored recipe's `tree` (`rolling_places`), so a
+    corrupt one is found once, when the recipe is read, before anything walks it.
+
+    Raises:
+        ParameterInvalid: an entry, or a predicate list, that does not parse;
+            `RollingRefInvalid` for a rolling entry.
+    """
+    for node in derived_nodes(tree):
+        for _ in rolling_places(node["op_spec"]["parameters"]):
+            pass
 
 
 def rolling_literals(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingRef]]:

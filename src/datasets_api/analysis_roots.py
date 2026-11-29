@@ -147,7 +147,7 @@ from datasets_api.manifest_models import ArtifactEntryModel, CoverageModel, Mani
 from datasets_api.mint_models import MintOptions
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
-from datasets_api.recipe_store import RecipeReader
+from datasets_api.recipe_store import RecipeReader, read_checked_recipe
 from datasets_api.recorded_rendering import MintingOptions, mintings_rendered_under
 from datasets_api.render import (
     check_options_supported,
@@ -1759,7 +1759,9 @@ class LiveRootSource:
         )
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
-        record = self._recipes.read_recipe(spec_id=spec_id, content_version=content_version)
+        record = read_checked_recipe(
+            self._recipes, spec_id=spec_id, content_version=content_version
+        )
         return None if record is None else record.body
 
     def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:

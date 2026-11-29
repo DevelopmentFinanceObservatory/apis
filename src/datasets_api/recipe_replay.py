@@ -81,7 +81,7 @@ from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.derived import root_rendering
 from datasets_api.mint_models import MintOptions
 from datasets_api.output_digest import minted_variable_names, output_digest
-from datasets_api.recipe_store import RecipeReader
+from datasets_api.recipe_store import RecipeReader, read_checked_recipe
 from datasets_api.render import (
     artifact_rendering,
     complete_rendering,
@@ -132,7 +132,7 @@ class StoredRootSource:
         return None
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
-        record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
+        record = read_checked_recipe(self.recipes, spec_id=spec_id, content_version=content_version)
         return None if record is None else record.body
 
     def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:

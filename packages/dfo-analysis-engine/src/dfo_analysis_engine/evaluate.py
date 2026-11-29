@@ -58,8 +58,8 @@ from dfo_analysis_engine.calls import (
 )
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.op_spec import Populations, RollingRef
-from dfo_analysis_engine.recipe import RollingRefInvalid, derived_nodes, pair, rolling_places
+from dfo_analysis_engine.op_spec import ParameterInvalid, Populations, RollingRef
+from dfo_analysis_engine.recipe import derived_nodes, pair, rolling_places
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
 from dfo_analysis_engine.rolling import canonical_populations, rolling_roots
 from dfo_analysis_engine.steps import Step
@@ -262,12 +262,12 @@ def _anchored(parameters: Mapping[str, Any], *, period: str, latest: bool) -> di
         AnalysisRefused: `rolling_anchor_unresolved`, with detail `literal_differs`
             for a literal that is not the period at its offset, or
             `literal_unshiftable` for an offset that moves the period off the calendar;
-            `op_spec_invalid` for an overlay entry that is no rolling reference.
+            `op_spec_invalid` for a rolling entry or predicate list that does not parse.
     """
     anchored = copy.deepcopy(dict(parameters))
     try:
         places = list(rolling_places(anchored))
-    except RollingRefInvalid as exc:
+    except ParameterInvalid as exc:
         raise refused_parameter(exc) from exc
     for holder, key, reference in places:
         place = key if holder is anchored else f"the {holder['op']} threshold on {holder['column']}"

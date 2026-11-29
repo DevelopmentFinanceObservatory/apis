@@ -661,3 +661,18 @@ def test_an_op_spec_holding_a_relative_year_no_latest_period_filled_is_refused(
         evaluate(node(), {0: RootFrame(ref=_ROOT, frame=frame)})
 
     assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+
+
+def test_a_model_level_error_takes_the_parameters_location_alone() -> None:
+    predicate = {
+        "kind": "ordered_threshold",
+        "column": "value",
+        "op": "gte",
+        "value": {"anchor": "latest", "offset": 0},
+    }
+    parameters = {"predicates": [predicate]}
+
+    with pytest.raises(AnalysisRefused) as raised:
+        calls.lift_relative_years(parameters)
+
+    assert raised.value.refusal.fix["detail"].startswith("predicates.0: ")

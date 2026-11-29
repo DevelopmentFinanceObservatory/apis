@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.recipe import (
     RollingRefInvalid,
     normal_form,
@@ -225,3 +226,14 @@ def test_a_stored_rolling_entry_that_is_no_rolling_ref_raises(
     assert raised.value.at == at
     with pytest.raises(RollingRefInvalid):
         normal_form(node, _ROOTS)
+
+
+def test_rolling_places_read_any_sequence_of_predicates_and_refuse_a_string() -> None:
+    predicate = {"kind": "ordered_threshold", "column": "time_period", "op": "gte"}
+    rolling = {**predicate, "value": "2023", "rolling": _LATEST}
+
+    assert [key for _, key, _ in rolling_places({"predicates": (predicate, rolling)})] == ["value"]
+    assert list(rolling_places({"predicates": None})) == []
+    with pytest.raises(ParameterInvalid) as raised:
+        list(rolling_places({"predicates": "gte"}))
+    assert raised.value.at == "predicates"

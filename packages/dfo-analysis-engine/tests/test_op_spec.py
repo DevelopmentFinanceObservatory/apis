@@ -845,6 +845,13 @@ def test_a_relative_year_out_of_place_or_order_is_refused(build: Callable[[], ob
         build()
 
 
+def test_a_relative_threshold_beside_rolling_is_refused_as_already_following_the_latest() -> None:
+    with pytest.raises(ValidationError) as raised:
+        _filter(_threshold(value=RELATIVE, rolling=LATEST), rolling=_rolling())
+
+    assert "a relative year already follows the latest period" in str(raised.value)
+
+
 def test_a_relative_year_lifts_into_the_rolling_reference_of_the_frame_grammars_rule() -> None:
     assert RelativeYear(anchor="latest", offset=-4).as_rolling_ref() == RollingRef(
         anchor="latest", offset=-4, rule=ANCHOR_RULE

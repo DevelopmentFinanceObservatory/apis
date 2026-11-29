@@ -24,6 +24,12 @@ reads the body without its `summary`, removed by the query, for a request that d
 for it.
 
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
+
+The store keeps `tree` as sent, whatever its shape. A reader that walks the tree's rolling
+entries reads the recipe through `read_checked_recipe`, which parses every entry first
+(`dfo_analysis_engine.recipe.check_rolling_entries`) and raises `StoredRecipeInvalid`
+naming the first that does not parse. The analysis runner's root sources and the derived
+manifest read through it.
 """
 
 from __future__ import annotations
@@ -38,6 +44,8 @@ from dataset_store import DatasetStore, Transaction
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
+from dfo_analysis_engine.op_spec import ParameterInvalid
+from dfo_analysis_engine.recipe import check_rolling_entries
 from dfo_platform import ProblemSpec
 from dfo_platform.problem import Refusal
 from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
@@ -143,6 +151,24 @@ class ReplayKeyHeld(RecipeRefusal):
         )
 
 
+class StoredRecipeInvalid(Refusal):
+    """A stored recipe holds a rolling entry, or a predicate list, that does not parse
+    (`check_rolling_entries`). A recipe is stored from an op-spec the engine validated, so
+    this is a corrupt store. Maps to non-retryable `internal_error` (500), logged with the
+    frame's identity and the entry's location."""
+
+    code = "internal_error"
+
+    def __init__(self, *, spec_id: str, content_version: str, at: str) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        self.at = at
+        super().__init__(
+            f"spec_id {spec_id!r} content_version {content_version!r} stores a recipe whose "
+            f"{at} does not parse"
+        )
+
+
 class RecipeReader(Protocol):
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         """Return the pair's stored recipe, or `None` when it holds none."""
@@ -179,6 +205,34 @@ class RecipeStore(RecipeReader, Protocol):
     def write_answer(self, record: AnswerRecord) -> None:
         """Store `record` under its request key, replacing the key's row."""
         ...
+
+
+def read_checked_recipe(
+    reader: RecipeReader, *, spec_id: str, content_version: str
+) -> RecipeRecord | None:
+    """The pair's stored recipe, as `reader.read_recipe` gives it, with every rolling entry
+    of its tree parsed.
+
+    Raises:
+        StoredRecipeInvalid: An entry, or a predicate list, does not parse.
+    """
+    record = reader.read_recipe(spec_id=spec_id, content_version=content_version)
+    if record is None:
+        return None
+    try:
+        check_rolling_entries(cast(Mapping[str, object], record.body["tree"]))
+    except ParameterInvalid as exc:
+        logger.error(
+            "stored recipe of %s %s does not parse at %s: %s",
+            spec_id,
+            content_version,
+            exc.at,
+            exc.error,
+        )
+        raise StoredRecipeInvalid(
+            spec_id=spec_id, content_version=content_version, at=exc.at
+        ) from exc
+    return record
 
 
 def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> bool:

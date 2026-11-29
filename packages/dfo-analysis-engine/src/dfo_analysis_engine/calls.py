@@ -62,6 +62,7 @@ from dfo_frame_grammar.grammar import (
     parse_time_period,
 )
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 
 from dfo_analysis_engine.artifact import Exclusion, Interval, Observation, Time
 from dfo_analysis_engine.call_steps import call_step
@@ -312,13 +313,18 @@ def _validation_detail(exc: ValidationError) -> str:
     lines = []
     for error in exc.errors():
         location = ".".join(str(part) for part in error["loc"])
-        line = f"{location}: {error['msg']}"
-        if "input" in error:
-            rendered_input = repr(error["input"])
-            if len(rendered_input) <= _MAX_RENDERED_INPUT_CHARS:
-                line = f"{line} (got {rendered_input})"
-        lines.append(line)
+        lines.append(f"{location}: {_error_line(error)}")
     return "\n".join(lines)
+
+
+def _error_line(error: ErrorDetails) -> str:
+    """`error`'s message, and the offending input when its `repr` is short enough to read."""
+    line = error["msg"]
+    if "input" in error:
+        rendered_input = repr(error["input"])
+        if len(rendered_input) <= _MAX_RENDERED_INPUT_CHARS:
+            line = f"{line} (got {rendered_input})"
+    return line
 
 
 def build_op_spec(arguments: Mapping[str, Any]) -> OpSpecVariant:
@@ -368,10 +374,11 @@ def lift_relative_years(parameters: dict[str, Any]) -> bool:
     rolling overlay, as its rolling reference (`RelativeYear.as_rolling_ref`), and
     leave the period to fill (`None`). Return whether one was.
 
-    The op-spec's own rules decide first: a relative window bound the overlay
-    also names refuses (`op_spec.check_relative_bound`), and a predicate holding
-    a relative year must parse as an `OrderedThresholdPredicate`, which takes one
-    on `time_period` alone and never beside `rolling`.
+    The op-spec's own rules decide first. A relative window bound refuses when
+    the overlay also states that bound (`op_spec.check_relative_bound`), as an
+    object or as anything else. A predicate holding a relative year must parse as
+    an `OrderedThresholdPredicate`, which takes one as a `time_period` threshold
+    that states no `rolling`.
 
     Raises:
         AnalysisRefused: `op_spec_invalid`, from the `ParameterInvalid` naming where.
@@ -382,8 +389,11 @@ def lift_relative_years(parameters: dict[str, Any]) -> bool:
             continue
         overlay = _overlay(parameters)
         at = f"{_ROLLING}.{bound}"
+        stated = overlay.get(bound)
         try:
-            check_relative_bound(bound, relative, rolling_ref(overlay.get(bound), at=at))
+            if stated is not None and not isinstance(stated, Mapping):
+                raise ValueError(f"{at} is a rolling reference object, and {bound} is relative")
+            check_relative_bound(bound, relative, rolling_ref(stated, at=at))
         except ValueError as exc:
             invalid = ParameterInvalid(at, exc)
             raise refused_parameter(invalid) from invalid
@@ -425,13 +435,16 @@ def _overlay(parameters: dict[str, Any]) -> dict[str, Any]:
 
 def refused_parameter(invalid: ParameterInvalid) -> AnalysisRefused:
     """The `op_spec_invalid` refusal of a request's `invalid` parameter, its detail
-    one line per error, each led by the parameter's location."""
+    one line per error, each led by the parameter's location and the error's own
+    location inside it, when it has one."""
     error = invalid.error
-    lines = _validation_detail(error).splitlines() if isinstance(error, ValidationError) else []
-    if not lines:
+    if not isinstance(error, ValidationError):
         return AnalysisRefused(Refusal.op_spec_invalid(detail=f"{invalid.at}: {error}"))
-    detail = "\n".join(f"{invalid.at}.{line}" for line in lines)
-    return AnalysisRefused(Refusal.op_spec_invalid(detail=detail))
+    lines = []
+    for entry in error.errors():
+        location = ".".join([invalid.at, *(str(part) for part in entry["loc"])])
+        lines.append(f"{location}: {_error_line(entry)}")
+    return AnalysisRefused(Refusal.op_spec_invalid(detail="\n".join(lines)))
 
 
 def op_spec_hash_checked(op_spec: OpSpecVariant) -> str:
