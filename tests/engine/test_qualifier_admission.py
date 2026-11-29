@@ -48,7 +48,7 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region import RegionResult
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.party_aliases import bound_party_spans
-from search.engine.region.phase_election import _vet_election
+from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import (
     _admit_qualifier_matches,
     _admit_qualifier_matches_against_elected_shape,
@@ -608,7 +608,7 @@ def test_a_term_the_elected_crs_shape_reads_in_part_is_unavailable(named_at, var
         vocabulary: own.spans for vocabulary, own in reading.by_vocabulary.items()
     }
 
-    assert _vet_election(state) is None
+    assert asyncio.run(_phase_settle(state)) is None
     assert state.settled_dataset() == crs
     state.bindings = list(state.bind_result.bindings)
 
@@ -893,7 +893,7 @@ def test_a_term_naming_codes_no_row_holds_follows_the_coverage_mode(search_setti
 
 
 # ---------------------------------------------------------------------------
-# _vet_election verifies the binder's choice for admitted ties.
+# `_phase_settle` verifies the binder's choice for admitted ties.
 # ---------------------------------------------------------------------------
 
 
@@ -944,8 +944,8 @@ def _vet_state(
 
 
 def _run_vet(state: ResolveState) -> None:
-    result = _vet_election(state)
-    assert result is None, "expected _vet_election to fall through"
+    result = asyncio.run(_phase_settle(state))
+    assert result is None, "expected _phase_settle to fall through"
     depart_requirements(state)
 
 
@@ -1002,7 +1002,7 @@ def test_vet_election_drops_a_tie_the_model_never_bound():
 def test_vet_election_zero_count_stays_silent_when_the_tie_is_owned_elsewhere():
     # variable_matched_qualifier_phrases empty here mirrors a tie found only
     # in a dropped_qualifier_phrase -- entry/raw_text.py already warns on
-    # that phrase unconditionally, so _vet_election must not warn a
+    # that phrase unconditionally, so `_phase_settle` must not warn a
     # second time.
     state = _vet_state(
         variable="ODA to Kenya",
@@ -2099,7 +2099,7 @@ def test_e2e_admitted_matches_reach_the_wire_as_forced_value_slots(caplog, monke
     # crsTypeOfFlow and crsTypeOfFinance are pinned to the admitted values
     # above, the real fixture index carries no FinancialFlow row without
     # financialFlowType=Disbursement, so the constraint measure axis election
-    # in _repair_bindings forces it. This binding is engine-authored,
+    # in `settle_shape` forces it. This binding is engine-authored,
     # not an admitted match.
     flow_type_slot = _slot("financialFlowType")
     assert flow_type_slot.binding.kind == "value"

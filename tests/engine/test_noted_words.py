@@ -1,6 +1,6 @@
 """A word a table notes (`DatasetDeclaration.noted_words`) is read on a part answering from
 that table, and the answer states the note as a ``slot_defaulted`` warning
-(`phase_rank_bind.dataset_noted_words`, `phase_election._repair_bindings`).
+(`phase_rank_bind.dataset_noted_words`, `phase_election.settle_shape`).
 
 The index and graph are those of `test_recall_reading_families`, with ONE's climate
 finance table noting "aid", "ODA" and "official development assistance", and the CRS the

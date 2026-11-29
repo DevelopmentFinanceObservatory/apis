@@ -23,7 +23,7 @@ from search.engine.qualifier_match import QualifierMatch
 from search.engine.reading_coverage import ObservedYears
 from search.engine.region.alternate_guard import leaves_price_basis_unread
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
-from search.engine.region.phase_election import _vet_election
+from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import _measure_query_matches, _phase_prune_and_rank
 from search.engine.region.pipeline import _admitted_phrases
 from search.engine.region.qualifier_readings import match_query_readings
@@ -149,8 +149,8 @@ def _run_prune_and_elect(state: ResolveState) -> None:
     assert result is None, "expected _phase_prune_and_rank to fall through"
     assert len(state.capped_shapes) == 1
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
-    result = _vet_election(state)
-    assert result is None, "expected _vet_election to fall through"
+    result = asyncio.run(_phase_settle(state))
+    assert result is None, "expected _phase_settle to fall through"
     depart_requirements(state)
 
 
@@ -416,7 +416,7 @@ def test_gross_is_met_by_the_activity_source_binding_repair_settles():
     state = _state(variable="gross domestic product of Kenya", shapes_found=[_GDP_BY_ACTIVITY])
     assert asyncio.run(_phase_prune_and_rank(state)) is None
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
-    assert _vet_election(state) is None
+    assert asyncio.run(_phase_settle(state)) is None
     settled = SlotBindingDraft(
         axis="how",
         property_dcid="activitySource",
@@ -440,7 +440,7 @@ def test_dropped_gross_is_admitted_when_the_final_answer_meets_it():
     )
     assert asyncio.run(_phase_prune_and_rank(state)) is None
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
-    assert _vet_election(state) is None
+    assert asyncio.run(_phase_settle(state)) is None
     result = RegionResult(
         variable_text=state.variable,
         status="definite",
@@ -499,7 +499,7 @@ def _elect_reading_ppp(variable: str, shape: ShapeDraft) -> ResolveState:
     state.query_qualifier_readings, owned = match_query_readings(state.variable)
     state.variable_matched_qualifier_phrases |= owned
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
-    assert _vet_election(state) is None
+    assert asyncio.run(_phase_settle(state)) is None
     depart_requirements(state)
     return state
 

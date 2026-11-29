@@ -2848,7 +2848,7 @@ def dataset_noted_words(
     Climate Finance.
 
     The coverage rule reads each such word (`_conversational_words`) and the answer states
-    each one's note (`phase_election._repair_bindings`). The family election reads one
+    each one's note (`phase_election.settle_shape`). The family election reads one
     only on a family that reads a phrase of its own codes (`_phrases_reader`), and recall
     reads none, so "aid to Kenya" draws no climate finance table into its pool."""
     datasets = declared_datasets(shape, index)

@@ -1,4 +1,4 @@
-"""Test `_resolve_query_qualifiers` through `_repair_bindings`.
+"""Test `_resolve_query_qualifiers` through `settle_shape`.
 
 Cases use the fixture code and measure indexes for real CRS terms, with
 synthetic shapes that prevent measure-family election from changing bindings.
@@ -35,7 +35,14 @@ from search.engine.interpret import Recall
 from search.engine.qualifier_match import QualifierSpan
 from search.engine.quantity import NamedDenominator
 from search.engine.region.phase_answer import _assemble_carve_outs
-from search.engine.region.phase_election import _repair_bindings, judge_coverage
+from search.engine.region.phase_election import (
+    _install,
+    _install_repaired,
+    _recording_shape_records,
+    _settle_repair,
+    judge_coverage,
+    settle_shape,
+)
 from search.engine.region.phase_rank_bind import (
     _coverage_reading,
     _nominated_words,
@@ -47,6 +54,7 @@ from search.engine.region.phase_rank_bind import (
     served_member_names,
     value_requirements,
 )
+from search.engine.region.place_roles import placed_roles
 from search.engine.region.requirements import (
     Judgement,
     Outcome,
@@ -163,6 +171,7 @@ def _state(
             unplaced=unplaced,
         ),
         shape_draft=shape_draft,
+        capped_shapes=[shape_draft],
         variable_spans_by_vocabulary=own_variable_spans(variable, shape_draft),
         variable_spans_in_every_system=read_text(
             variable, get_index(), get_measure_index()
@@ -175,8 +184,28 @@ def _run(state: ResolveState) -> list[ResolvedQualifier]:
     """Repair the bindings, then judge coverage on them as the pass does once it reaches
     its answer (`judge_coverage`), here with no read served."""
 
+    def places(shape):
+        return placed_roles(state, shape)
+
     async def run() -> None:
-        assert await _repair_bindings(state) is None, "expected _repair_bindings to fall through"
+        if state.capped_shapes:
+            settled = settle_shape(state, state.shape_draft, state.bind_result.bindings, places)
+            refused = _install(state, settled)
+        else:
+            # An elected shape off the menu has no seat to install a vetted reading on:
+            # the repair stage settles the drafts as given.
+            repair = _settle_repair(
+                state,
+                state.shape_draft,
+                state.bind_result.bindings,
+                places,
+                admitted_qualifiers=state.admitted_qualifiers,
+                menu_choices=state.menu_choices,
+                engine_authored_properties=state.measure_elected_properties,
+            )
+            with _recording_shape_records(state):
+                refused = _install_repaired(state, repair)
+        assert refused is None, "expected the settled bindings to install"
         await judge_coverage(state)
 
     asyncio.run(run())

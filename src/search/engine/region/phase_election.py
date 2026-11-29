@@ -196,19 +196,6 @@ def _place_binder(state: ResolveState) -> Callable[[ShapeDraft], PlacedRoles]:
     return lambda shape: placed_roles(state, shape)
 
 
-def _vet_election(state: ResolveState) -> RegionResult | None:
-    """Elect the shape (`_elect`), vet the reply's drafts on it (`_settle_vetted`), and
-    install what vetting settles (`_install_vetted`), or return its refusal. Binding repair
-    then reads the installed state (`_repair_bindings`). The two run the stages of
-    `settle_shape` one at a time."""
-    _elect(state)
-    vetted = _settle_vetted(
-        state, state.shape_draft, state.bind_result.bindings, _place_binder(state)
-    )
-    with _recording_shape_records(state):
-        return _install_vetted(state, vetted)
-
-
 @dataclass(frozen=True)
 class SettledShape:
     """The election's bindings of one shape under one reply's drafts (`settle_shape`), with
@@ -1471,22 +1458,6 @@ def _query_role_keys(bound: PlaceAssignment | PlaceRoleRefusal) -> RoleKeys:
     Places that refuse to bind give none, as the flagged identity of a role refusal binds no
     entity and leaves no axis open."""
     return RoleKeys() if isinstance(bound, str) else bound.role_keys
-
-
-async def _repair_bindings(state: ResolveState) -> RegionResult | None:
-    """Repair the bindings vetting installed on the elected shape (`_settle_repair`) and
-    install what the repair settles (`_install_repaired`), or return its refusal."""
-    repair = _settle_repair(
-        state,
-        state.shape_draft,
-        state.bind_result.bindings,
-        _place_binder(state),
-        admitted_qualifiers=state.admitted_qualifiers,
-        menu_choices=state.menu_choices,
-        engine_authored_properties=state.measure_elected_properties,
-    )
-    with _recording_shape_records(state):
-        return _install_repaired(state, repair)
 
 
 @dataclass(frozen=True, slots=True)

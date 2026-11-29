@@ -854,7 +854,7 @@ class UnLeg:
 
 @dataclass(frozen=True, slots=True)
 class SlotDefaultDisclosure:
-    """What one declared default that fired states (`phase_election._repair_bindings`): its
+    """What one declared default that fired states (`phase_election.settle_shape`): its
     `slot_defaulted` warnings, the normalised dropped phrases it answers, whose
     entry-level warning those replace, and the broad reading it is, if any
     (`bind_repair.apply_broad_readings`), whose broader value applies the words of its
@@ -1204,7 +1204,7 @@ class ResolveState:
     # measure and the part left its publishers out, so the UN pass, which fills gaps in our
     # catalogue, does not run (`pipeline._un_pass_skip`). A part naming a source never sets
     # it, and nor does a refusal of the election for codes or rows the part's tables lack
-    # (`phase_election._vet_election`, `phase_election._unserved_sources`).
+    # (`phase_election.settle_shape`, `phase_election._unserved_sources`).
     scope_settled: bool = False
     # The UN System Data Commons' resolve and shape derivation, started beside our pool's
     # derivation (`phase_intake._phase_derive_shapes`), `None` on the UN pass and on a part
