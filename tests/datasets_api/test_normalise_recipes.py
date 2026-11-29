@@ -3772,14 +3772,21 @@ def _drawing_presentation(pair: tuple[str, str]) -> FakePresentationStore:
     return presentation
 
 
-@pytest.mark.parametrize("answers", [True, False], ids=["presentation", "presentation-down"])
+@pytest.mark.parametrize(
+    ("down", "answers"),
+    [(None, True), ("accepts", False), ("frozen-cards", False)],
+    ids=["presentation", "presentation-down", "frozen-card-count-down"],
+)
 def test_an_accept_names_the_cards_and_live_slots_whose_analysis_it_ends(
-    capsys: pytest.CaptureFixture[str], answers: bool
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    down: str | None,
+    answers: bool,
 ):
     """Accepting a row as frozen ends every later analysis on the cards drawing its frame, so
     the run names, for each row it marks, the card heads and live share slots drawing it, and
     their totals on the summary: unknown, with the failure's class, when Presentation cannot
-    answer."""
+    answer, the frozen-card count failing first included."""
     stores = Stores()
     _two_bases(stores)
     presentation = _drawing_presentation(("ops_pinned", "ocv_pinned"))
@@ -3788,7 +3795,11 @@ def test_an_accept_names_the_cards_and_live_slots_whose_analysis_it_ends(
         def transaction(self) -> Any:
             raise PoolTimeoutError("no connection free")
 
-    assert _run(stores, presentation if answers else Down(), accepts=[_ACCEPTED]) == 0
+    if down == "frozen-cards":
+        monkeypatch.setattr(
+            maintenance, "_drawing_cards", lambda *_: ({}, PoolTimeoutError.__name__)
+        )
+    assert _run(stores, Down() if down == "accepts" else presentation, accepts=[_ACCEPTED]) == 0
 
     lines = _lines(capsys)
     (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]

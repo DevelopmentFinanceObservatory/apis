@@ -94,6 +94,7 @@ from datasets_api.render import (
     stored_frame_location,
 )
 from datasets_api.replay_verdict import recorded_roots
+from datasets_api.root_options import canonical_options
 from datasets_api.store_errors import read_stored_frame
 from datasets_api.version_store import rendering_key_under
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT
@@ -282,10 +283,22 @@ def _recorded_file(
 
     Raises:
         RootRenderingUnreadable: The frame's pair is that of neither format, on a record
-            without `artifact_digest`.
+            without `artifact_digest`, or its options state a file the runner does not read
+            (`root_options.canonical_options`), which its verdict refuses first.
     """
     options = record.get("options") or {}
-    wanted = artifact_rendering(MintOptions.model_validate(options), site=_NO_SITE)
+    dataset = FrameRef.model_validate(record["dataset"])
+    # The members the record leaves out take the route's defaults, where the runner reads them
+    # (`root_options.record_rendering`), so a data-mcp record stating the rendering alone reads
+    # the frame-layout Parquet file it read.
+    canonical = canonical_options(options)
+    if canonical is None:
+        raise RootRenderingUnreadable(
+            spec_id=dataset.spec_id,
+            content_version=dataset.content_version,
+            reason="its options state a file the runner does not read",
+        )
+    wanted = artifact_rendering(MintOptions.model_validate(canonical), site=_NO_SITE)
     if (artifact_digest := record.get("artifact_digest")) is not None:
         return next(
             (
@@ -297,7 +310,6 @@ def _recorded_file(
             ),
             None,
         )
-    dataset = FrameRef.model_validate(record["dataset"])
     stamp = record.get("enrichment_stamp")
     frame = FrameRef.model_validate(record["frame"])
     for render_format in (RENDER_FORMAT, None):
