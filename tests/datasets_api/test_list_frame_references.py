@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import pg8000.exceptions
 import pytest
+from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
 from datasets_api import maintenance
 from datasets_api.maintenance import (
@@ -22,6 +23,7 @@ from datasets_api.maintenance import (
     run_list_frame_references,
 )
 from presentation_store import provider as presentation_provider
+from tests.artifact_store.conftest import FakeGCSClient
 from tests.presentation_store.conftest import FakePresentationStore
 
 from ._analysis_doubles import Stores
@@ -456,6 +458,94 @@ def test_the_cli_writes_to_stdout_without_out(
     assert [line["disposition"] for line in lines] == ["served"]
     assert closing["references"] == 1
     assert json.loads(captured.err)["event"] == "datasets_frame_references_listed"
+
+
+_LIST = "maintenance/frame-references-20261129T120000Z.jsonl"
+
+
+def test_a_gs_out_writes_the_whole_list_to_a_new_object(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    stores, presentation, pairs = _rig(current=True)
+    _at_version_1(stores, pairs["served"])
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _wired(monkeypatch, stores, presentation)
+    gcs = FakeGCSClient()
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+
+    code = main(
+        [
+            "list-frame-references",
+            "--accept",
+            "recipe_unmigrated",
+            "--out",
+            f"gs://working-bucket/{_LIST}",
+        ]
+    )
+
+    assert code == 0
+    bucket = gcs.bucket("working-bucket")
+    assert bucket.upload_log == [_LIST]
+    *lines, closing = [json.loads(line) for line in bucket.objects[_LIST].decode().splitlines()]
+    assert [line["disposition"] for line in lines] == ["recipe_unmigrated"]
+    assert closing["references"] == 1
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [Forbidden("no storage.objects.create"), ServiceUnavailable("backend error")],
+    ids=["refused", "unavailable"],
+)
+def test_a_gs_write_that_fails_exits_2(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: Exception,
+):
+    stores, presentation, pairs = _rig(current=True)
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _wired(monkeypatch, stores, presentation)
+    gcs = FakeGCSClient()
+    gcs.bucket("working-bucket").raise_on_next_upload = failure
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+
+    assert main(["list-frame-references", "--out", f"gs://working-bucket/{_LIST}"]) == 2
+
+    assert gcs.bucket("working-bucket").objects == {}
+    events = [json.loads(line)["event"] for line in capsys.readouterr().err.splitlines()]
+    assert events == ["datasets_frame_references_listed", "datasets_maintenance_failed"]
+
+
+def test_a_gs_out_never_overwrites_an_earlier_list(monkeypatch: pytest.MonkeyPatch):
+    stores, presentation, pairs = _rig(current=True)
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _wired(monkeypatch, stores, presentation)
+    gcs = FakeGCSClient()
+    gcs.bucket("working-bucket").objects[_LIST] = b"earlier"
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+
+    assert main(["list-frame-references", "--out", f"gs://working-bucket/{_LIST}"]) == 2
+
+    assert gcs.bucket("working-bucket").objects[_LIST] == b"earlier"
+
+
+def test_a_store_failure_writes_no_gs_object(monkeypatch: pytest.MonkeyPatch):
+    stores, _, _ = _rig()
+    _wired(monkeypatch, stores, cast(FakePresentationStore, _UnreachableStore()))
+    gcs = FakeGCSClient()
+    monkeypatch.setattr(maintenance, "_storage_client", lambda: gcs)
+
+    assert main(["list-frame-references", "--out", f"gs://working-bucket/{_LIST}"]) == 2
+
+    assert gcs.bucket("working-bucket").upload_log == []
+
+
+@pytest.mark.parametrize("uri", ["gs://", "gs://working-bucket", "gs://working-bucket/dir/"])
+def test_a_gs_uri_naming_no_object_is_refused_as_a_setting_error(uri: str):
+    with pytest.raises(SystemExit) as refused:
+        main(["list-frame-references", "--out", uri])
+
+    assert refused.value.code == 2
 
 
 def test_a_missing_database_setting_exits_2(

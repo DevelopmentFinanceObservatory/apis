@@ -189,14 +189,17 @@ A stored recipe states its form in `schema_version`. Version 2 is the canonical 
 
 data-mcp before the release that reads `schema_version` refuses any recipe stating a version other than 1 as `recipe_invalid`, and that release replays version 2 alone and refuses version 1 as `recipe_not_migrated`, retryable. So data-mcp moves first, then this release, then the sweep, and between the data-mcp release and the sweep every card replay refuses `recipe_not_migrated`. This release's analysis route refuses the same way for any derived root, bare or nested, whose recipe states version 1, with `retry_mode` `retry_after_delay` and `Retry-After` 3600. A computation that stores nothing, as `verify` and `diff-recipes` run, still reads a version 1 row, except one holding a root that states a scope, which no run reads before the sweep clears it. A version 1 row the owner accepts as never replaying, with `--accept` below, refuses `recipe_frozen` (422, `do_not_retry`) instead, and its cards keep the frame they last drew. Run the steps per environment, dev before prod.
 
-1. Deploy the data-mcp release that publishes a recipe for each derived frame published without one. Point the maintenance job alone at this release's image (`gcloud run jobs update`, as in step 2) and list every card and live share slot drawing a frame, accepting the version 1 recipes the sweep will migrate:
+1. Deploy the data-mcp release that publishes a recipe for each derived frame published without one. Point the maintenance job alone at this release's image (`gcloud run jobs update`, as in step 2) and list every card and live share slot drawing a frame, accepting the version 1 recipes the sweep will migrate. The Job writes the list to a new object in the working bucket, which its runtime identity may create objects in and whose 30-day age rule removes the list; `$WORKING_BUCKET` is `dev-fin-observatory-datasets-working` in dev and `prod-fin-observatory-datasets-working` in prod. Copy the list down and hand it to dfo-ai's backfill, which publishes a recipe for each `recipe_missing` line:
 
    ```sh
+   REFERENCES="gs://$WORKING_BUCKET/maintenance/frame-references-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
    gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
-     --wait --args=list-frame-references,--accept=recipe_unmigrated
+     --wait --args=list-frame-references,--accept=recipe_unmigrated,--out=$REFERENCES
+   gcloud storage cp "$REFERENCES" references.jsonl
+   python -m harness.recipe_backfill --publish-unserved --references references.jsonl  # in dfo-ai
    ```
 
-   It writes one JSON line per reference with its `disposition`, then a `totals` line, to the execution's logs, and one `datasets_frame_references_listed` summary line. Publish a recipe for each `recipe_missing` line, so every frame a card draws holds a recipe before the sweep reads them, and run it again until it exits 0. An `artifact_missing` line names a frame no tier holds: its card or share slot cannot refresh whatever the sweep does, so settle it with its owner or accept it with `--accept=artifact_missing`.
+   Each line names a reference and its `disposition`; the last line holds the `totals`. The execution's logs carry one `datasets_frame_references_listed` summary line. `gcloud run jobs execute` fails when the listing exits 1, and the list is written either way, so copy it down regardless; it is missing only when the listing exits 2. The run refuses to overwrite an object, so each run takes a new timestamp. Run the listing again until it exits 0, so every frame a card draws holds a recipe before the sweep reads them. An `artifact_missing` line names a frame no tier holds: its card or share slot cannot refresh whatever the sweep does, so settle it with its owner or accept it with `--accept=artifact_missing`.
 
 1. Point the datasets migration job and the maintenance job alone at this release's image, leaving the services as they are, apply the migrations, and survey, dry run and settle. The sweep writes each row's pre-image to `datasets.frame_recipe_preimage` (`0052_frame_recipe_preimage.sql`), which the dry run writes and rolls back too, so the table must exist before the dry run. The migration only adds that table, and an image older than it runs unchanged beside it. The survey and the dry run write nothing, the dry run being the sweep's own transaction rolled back. `--runner-since` is when the analysis route first wrote a recipe in the environment, the creation time of the first revision of the apis service that served `POST /api/datasets/analysis`, with its UTC offset:
 
@@ -222,11 +225,14 @@ data-mcp before the release that reads `schema_version` refuses any recipe stati
 
    The `datasets_recipes_normalised` line names the run's `run_id`; keep it, since it is what `restore-recipes` takes. The run exits 1 while it leaves any `settleable` row, and 0 once every row it leaves is frozen. `SELECT count(*) FROM datasets.frame_recipe WHERE recipe ->> 'schema_version' IS DISTINCT FROM '2'` must then equal the rows its skip lines name. A count above it means a writer stored version 1 rows after the run, and a second run picks them up. A row the analysis route stored with the same replay key while the sweep ran is listed as `replay_key_held` naming that row, and a second run retires it beside the route's row. A request whose recipe write finds its replay key taken by a row the sweep moved looks for the replay once more and answers that row.
 
-1. List the references again with no `--accept`:
+1. List the references again with no `--accept`, and hand the list to dfo-ai's backfill as in step 1:
 
    ```sh
+   REFERENCES="gs://$WORKING_BUCKET/maintenance/frame-references-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
    gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
-     --wait --args=list-frame-references
+     --wait --args=list-frame-references,--out=$REFERENCES
+   gcloud storage cp "$REFERENCES" references.jsonl
+   python -m harness.recipe_backfill --publish-unserved --references references.jsonl  # in dfo-ai
    ```
 
    It exits 0 when every reference is `served`. A `recipe_unmigrated` line names a row the sweep left at version 1; a `recipe_frozen` line names a card or share slot on a recipe holding a root marked `rendering_shared` true, which data-mcp refuses to replay. Once the owner accepts the frozen rows left, `--accept=recipe_frozen` passes them, and any other disposition still fails the run.
