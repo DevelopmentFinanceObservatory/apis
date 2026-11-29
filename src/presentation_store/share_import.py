@@ -92,6 +92,9 @@ class ShareImport(BaseModel):
 
     @model_validator(mode="after")
     def _placeable(self) -> Self:
+        """The share, when its kind, mode, owner and payload fit together. The card count goes
+        unchecked: an import places a legacy share's slots as it held them, so a card share may
+        arrive with several slots. The create and replace doors bound the count."""
         if self.kind == "conversation" and self.mode == "live":
             raise ValueError("a conversation share is a snapshot, and this one is live")
         if self.kind == "search" and self.slots:

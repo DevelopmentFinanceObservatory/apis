@@ -241,9 +241,8 @@ _PUBLICATION = rule("publication")
     "vector", _PUBLICATION["vectors"], ids=[v["name"] for v in _PUBLICATION["vectors"]]
 )
 def test_publication_vector(door: _Door, vector: dict):
-    # A share step names its kind. A step from a pinned contract that names none is made as a
-    # canvas when its share is given several cards, since a card share takes one; the fallback
-    # goes once the spec-kit pin carries the share step's `kind`.
+    # A share step's `kind` sets the share's kind. Contract vectors whose share step names no
+    # kind and gives several cards run as a canvas share, since a card share takes one card.
     several = {step["share"] for step in vector["steps"] if len(step.get("cards", ())) > 1}
     shares: dict[str, tuple[str, str | None]] = {}
     for step, outcome in zip(vector["steps"], vector["outcomes"], strict=True):
