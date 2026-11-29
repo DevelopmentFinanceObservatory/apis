@@ -3245,7 +3245,9 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
     before = _stored(stores)
 
     survey = maintenance.run_survey_recipes(
-        datasets=stores.store, runner_since=stores.now + timedelta(days=1)
+        datasets=stores.store,
+        presentation=FakePresentationStore(),
+        runner_since=stores.now + timedelta(days=1),
     )
 
     (line,) = _lines(capsys)

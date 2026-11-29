@@ -1,5 +1,5 @@
 """A stored recipe computed again in one call under `selection`, which narrows the populations
-of a rolling recipe replayed under `rolling: "tree"`.
+of a rolling recipe replayed under `rolling: "tree"`, and the verdict gate it goes through.
 
 The rolling recipe is `_replay_cases`'. The roots come from a double source
 (`_analysis_doubles.FakeRootSource`); the frames, versions and recipes go through the store
@@ -8,6 +8,7 @@ SQL."""
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from typing import Any
 
 import pytest
@@ -44,6 +45,7 @@ from ._replay_cases import (
     rolling_frame,
     rolling_roots,
 )
+from ._verdict_cases import CASES, VerdictCase, hold
 from .test_analysis_door import _client
 
 _PATH = "/api/datasets/analysis"
@@ -215,6 +217,71 @@ def test_a_request_without_selection_is_keyed_by_its_other_members() -> None:
     assert plain.key == hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()
     assert narrowed.working == plain.working
     assert narrowed.key != plain.key
+
+
+# One value and one column, each spelled with a precomposed letter (NFC) and with a combining
+# mark (NFD).
+_COMPOSED = "C\u00f4te d'Ivoire"
+_DECOMPOSED = "Co\u0302te d'Ivoire"
+_REGION = "r\u00e9gion"
+
+
+@pytest.mark.parametrize(
+    ("sent", "spelled"),
+    [
+        (
+            {"financingRecipient": [_DECOMPOSED, KENYA]},
+            {"financingRecipient": [_COMPOSED, KENYA]},
+        ),
+        (
+            {_REGION: ["b"], unicodedata.normalize("NFD", _REGION): ["a", "b"]},
+            {_REGION: ["a", "b"]},
+        ),
+    ],
+    ids=["value", "column"],
+)
+def test_one_selection_in_two_spellings_keys_one_run(
+    sent: dict[str, list[str]], spelled: dict[str, list[str]]
+) -> None:
+    """`selection` is read in NFC, as the engine names a bound column and value, and columns
+    that normalise to one name are merged, so one selection keys one run however it is
+    spelled."""
+    stores = Stores()
+    roots = rolling_roots(stores)
+    frame = rolling_frame(stores, roots)
+    request = AnalysisRequest.model_validate(narrowed_request(frame, selection=sent))
+    canonical = AnalysisRequest.model_validate(narrowed_request(frame, selection=spelled))
+
+    assert request.selection == spelled
+    assert (
+        prepare_analysis(request, source=roots).key == prepare_analysis(canonical, source=roots).key
+    )
+
+
+# `root-index-past-roots` points the tree at root 1, past the one root of the table's own tree; the
+# rolling recipe holds two roots, so its body is no case of that verdict here.
+_NARROWED_CASES = [case for case in CASES if case.id != "root-index-past-roots"]
+
+
+@pytest.mark.parametrize("case", _NARROWED_CASES, ids=lambda case: case.id)
+def test_a_narrowed_replay_answers_by_its_recipes_verdict(
+    monkeypatch: pytest.MonkeyPatch, case: VerdictCase
+) -> None:
+    """A narrowed replay expands its bare derived root through the gate every run that stores
+    its answer holds an expansion to (`analysis._recipe_roots`), so a recipe whose verdict is
+    not `Replayable` refuses with the code a bare replay of it answers."""
+    stores = Stores()
+    roots = rolling_roots(stores)
+    frame = rolling_frame(stores, roots)
+    hold(stores, frame, case.change(_recipe(stores, frame)))
+
+    with _client(stores, roots, monkeypatch) as client:
+        replayed = client.post(_PATH, json=narrowed_request(frame))
+
+    if case.code is None:
+        assert replayed.status_code == 200, replayed.text
+        return
+    assert replayed.json()["code"] == case.code, replayed.text
 
 
 def test_two_instances_replaying_one_narrowed_card_at_once_store_one_frame(

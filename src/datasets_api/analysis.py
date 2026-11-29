@@ -545,11 +545,18 @@ class AnalysisRequest(BaseModel):
     def _selection_sorted(
         cls, selection: dict[str, list[str]] | None
     ) -> dict[str, list[str]] | None:
-        """`selection` with each column's values sorted and listed once, so one selection keys
-        one run."""
+        """`selection` in one spelling, so one selection keys one run: each column and value in
+        NFC, as the engine names a bound column and value
+        (`dfo_analysis_engine.rolling.canonical_bindings`), columns that normalise to one name
+        merged, and each column's values sorted and listed once."""
         if selection is None:
             return None
-        return {column: sorted(set(values)) for column, values in sorted(selection.items())}
+        merged: dict[str, set[str]] = {}
+        for column, values in selection.items():
+            merged.setdefault(unicodedata.normalize("NFC", column), set()).update(
+                unicodedata.normalize("NFC", value) for value in values
+            )
+        return {column: sorted(values) for column, values in sorted(merged.items())}
 
     @model_validator(mode="after")
     def _selection_narrows_a_rolling_replay(self) -> Self:
@@ -2062,10 +2069,9 @@ def _fill_populations(
             EngineRefusal.op_spec_invalid(detail=f"rolling.population: {exc}")
         ) from exc
     bound = _bound_columns(populations)
-    # The engine names a bound column in NFC (`dfo_analysis_engine.rolling.canonical_bindings`).
-    if unbound := [
-        column for column in selection or {} if unicodedata.normalize("NFC", column) not in bound
-    ]:
+    # The request names each column in NFC (`AnalysisRequest.selection`), as the engine names a
+    # bound column.
+    if unbound := [column for column in selection or {} if column not in bound]:
         raise AnalysisRefused(
             EngineRefusal.op_spec_invalid(
                 detail=f"selection: no rolling path's roots carry {', '.join(unbound)}"
