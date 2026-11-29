@@ -85,7 +85,7 @@ from search.engine.binders.jev_menu import describe
 from search.engine.binders.jev_request import move_questions
 from search.engine.binders.part_log import elapsed_ms
 from search.engine.clients.graph import DetectedSV, family_reads, family_ref, house_family_rows
-from search.engine.clients.llm import sum_usage
+from search.engine.clients.llm import UNCOUNTED_CALLS, sum_usage
 from search.engine.config import settings
 from search.engine.degraded_reads import DegradedReads, carry, recording_degraded_reads
 from search.engine.departures import qualifier_property
@@ -984,7 +984,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     Until the first run seats a menu, the events it sends wait (`_HeldEvents`) and the
     reads it swallows go to a record of its own: both reach the part when the run stands,
     and neither does when the phase runs again. The derivation's record reaches the part
-    with the shapes it derived. The second run reuses the first run's quantity read where
+    only where a shape it derived takes a seat on the second run's menu. The second run reuses the first run's quantity read where
     its request is unchanged, and the part's usage counts each read once
     (`_read_stated_quantity`).
     """
@@ -1017,13 +1017,17 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     held.drop()
     usage, found = state.var_usage, state.shapes_found
     _rewind(state, saved)
-    if derived is not None:
-        carry(derived)
     state.shapes_found = [*found, *added]
     state.var_usage = usage
-    return await _prune_and_rank(
+    result = await _prune_and_rank(
         state, query_text=query_text, held=None, quantity_reads=quantity_reads
     )
+    # The derivation's swallowed reads reach the part only where a derived shape takes a
+    # seat on the menu the second run seats.
+    seated_ids = {shape.shape_id for shape in state.capped_shapes}
+    if derived is not None and any(shape.shape_id in seated_ids for shape in added):
+        carry(derived)
+    return result
 
 
 class _HeldEvents:
@@ -1097,17 +1101,20 @@ async def _send_held(emit: EventSink | None, held: Sequence[Event]) -> None:
 async def _house_shapes_without_election(
     state: ResolveState, *, query_text: str | None
 ) -> tuple[list[ShapeDraft], DegradedReads | None]:
-    """The shapes of the dataset the house rule names for a part that seated no menu, none
-    when the part pins a code or its leading reading, the first shape recall holds, is no
-    house default dataset's (`CodeIndex.house_defaults`): "what share of Kenya's debt is
-    owed to China" leads with a debt series, and DAC1's flows at the tail of its recall
-    seat nothing. Each recalled five-tuple a house default dataset answers is read in
-    recall order through its first recalled shape S, and the first that yields rows gives
-    them (`_house_rows_without_election`): the
-    shapes of each family of S's five-tuple that dataset publishes, less each the measure
-    and role rules refuse (`judge_measure_and_roles`) , so "what share of Kenya's debt is owed to China"
-    runs once. The prune then judges them beside the recalled shapes. The record of the reads the derivation swallowed comes with them,
-    None when nothing was derived (`_derived_house_shapes`)."""
+    """The shapes of the dataset the house rule names for a part that seated no menu, to
+    join its recalled shapes, and the record of the reads their derivation swallowed
+    (`_derived_house_shapes`); none, and None, when nothing joins.
+
+    Nothing joins when the part pins a code or when its leading reading, the first shape
+    recall holds, is no house default dataset's (`CodeIndex.house_defaults`): "what share
+    of Kenya's debt is owed to China" leads with a debt series, so the DAC1 flows at the
+    tail of its recall seat nothing and the phase runs once. Otherwise each recalled
+    five-tuple a house default dataset answers is read in recall order through its first
+    recalled shape, and the house rule reads the part over that shape
+    (`_house_rows_without_election`). The first five-tuple whose derived shapes the measure
+    and role rules admit (`judge_measure_and_roles`) gives them; a five-tuple that yields
+    no rows, or none the rules admit, passes to the next. The prune then judges the shapes
+    beside the recalled ones, so "ODA to Kenya excluding the CRS" answers from DAC2a."""
     if state.code_pinned:
         return [], None
     index = get_index()
@@ -1145,7 +1152,8 @@ async def _house_shapes_without_election(
                 "moved": None,
             }
         )
-        return kept, lost
+        if kept:
+            return kept, lost
     return [], None
 
 
@@ -6214,6 +6222,7 @@ async def _house_dataset_seat(
     if judged is not None:
         record["nouls"] = judged.nouls
         record["decision"] = judged.call()
+        state.var_usage = sum_usage(state.var_usage, judged.usage())
     added = standing if record["verdict"] == "move" else None
     record["added"] = None if added is None else added.shape_id
     if added is None or candidate is None or reading is None:
@@ -6420,17 +6429,22 @@ def _kept_beside(
     (`same_reading`), in the menu's rank, that the prune's per-shape chain keeps beside
     `pick` and that holds a series at the part's places where the coverage reads one
     (`series_at_places`). The chain is the prune's: the measure and role rules
-    (`judge_measure_and_roles`), the codes the part pins (`judge_pinned_parts`), the open
+    (`judge_measure_and_roles`), the codes the part pins in each shape's vocabulary
+    (`judge_pinned_parts`, read from `query` where the prune read none), the open
     and undirected axes (`without_open_axis_gaps`, `on_undirected_axis`), then the
     family, party and unasked-axis rules, the rank and the collapse (`_narrowed`), reading
     `query`, the query read in their vocabularies (`_menu_reading`). The form
     rule and the score floor do not run: `same_reading` fixes what the form rule reads,
     and each shape carries `pick`'s score. None when the chain keeps none
     (`_house_dataset_seat`)."""
+    # The pinned codes are read in every vocabulary of [pick, *beside]: the part's own
+    # reading where the prune judged that vocabulary, `query`'s for the rest, so a code
+    # the part names in D's vocabulary that D does not hold refuses D as it refuses a menu
+    # shape.
     judged = judge_pinned_parts(
         state,
         judge_measure_and_roles(state, [pick, *beside]),
-        state.pinned_part_matches,
+        {**query.matches, **state.pinned_part_matches},
         state.named_measures,
         verdicts=state.measure_verdicts,
     )
@@ -6644,7 +6658,8 @@ def _moved_on_menu(
     them for every menu shape (`BindResult.redraft`, Jev), else with the drafts the move
     holds (`_held_drafts`) re-drafted onto it (`election.reelect`). The decision states the
     move as the policies state one: the shape in the pool and elected, the binder's pick
-    set aside, ``default_dataset`` fired."""
+    set aside, ``default_dataset`` fired, so the rank after the election
+    (`_elected_index`) breaks ties among the pool's other survivors alone."""
     chosen = output.chosen_shape_index
     decision = state.bind_decision
     shapes = request.shapes
@@ -6660,18 +6675,23 @@ def _moved_on_menu(
             shapes,
             request.admitted_qualifiers,
         )
-    if decision is not None and decision.policy_choice is not None:
-        pool = decision.policy_pool
+    if decision is not None:
+        # The rank after the election reads the pool less the shapes set aside
+        # (`_elected_index`), so the move holds D in the pool and sets the pick aside.
+        pool = decision.policy_pool or PolicyPool(measuring=(chosen,))
+        choice = decision.policy_choice or PolicyChoice(
+            survivor=chosen, fired=(), dropped=frozenset(), facts=()
+        )
         state.bind_decision = replace(
             decision,
-            policy_pool=None
-            if pool is None or index in pool.measuring
+            policy_pool=pool
+            if index in pool.measuring
             else replace(pool, measuring=(*pool.measuring, index)),
             policy_choice=replace(
-                decision.policy_choice,
+                choice,
                 survivor=index,
-                fired=tuple(dict.fromkeys((*decision.policy_choice.fired, "default_dataset"))),
-                dropped=decision.policy_choice.dropped | {chosen},
+                fired=tuple(dict.fromkeys((*choice.fired, "default_dataset"))),
+                dropped=(choice.dropped | {chosen}) - {index},
             ),
         )
     return moved.model_copy(
@@ -6697,6 +6717,20 @@ class _MoveJudgement:
     input_tokens: int | None = None
     usd: float | None = None
     error: str | None = None
+    output_tokens: int = 0
+
+    def usage(self) -> dict[str, int] | None:
+        """The call's token usage as the part's usage counts it (`ResolveState.var_usage`):
+        Jev's tokens under ``jev_input_tokens``, the decision model's, a Gemini API call,
+        under ``input_tokens``, and a sent call that billed no tokens it reported as one of
+        `UNCOUNTED_CALLS`. None when no call was sent."""
+        if self.error == "no_decision_model":
+            return None
+        if self.input_tokens is None:
+            return {UNCOUNTED_CALLS: 1}
+        if self.judge == "jev":
+            return {"jev_input_tokens": self.input_tokens, "jev_output_tokens": self.output_tokens}
+        return {"input_tokens": self.input_tokens, "output_tokens": 0, "cached_tokens": 0}
 
     def call(self) -> dict[str, object]:
         """The call's record on the ``house_dataset_seat`` line."""
@@ -6767,7 +6801,11 @@ async def _judge_move(
             failure = _MoveJudgement(judge=jev.name, nouls={}, ms=exc.call.ms, error=exc.kind)
         else:
             return _MoveJudgement(
-                judge=jev.name, nouls=nouls, ms=call.ms, input_tokens=call.input_tokens
+                judge=jev.name,
+                nouls=nouls,
+                ms=call.ms,
+                input_tokens=call.input_tokens,
+                output_tokens=call.output_tokens or 0,
             )
     else:
         model = settings().move_decision_model
@@ -6775,7 +6813,7 @@ async def _judge_move(
             return _MoveJudgement(judge="-", nouls={}, ms=0, error="no_decision_model")
         try:
             answers = await decide(asked, questions, settings=settings())
-        except (httpx.HTTPError, KeyError, ValueError) as exc:
+        except (httpx.HTTPError, TimeoutError, ValueError) as exc:
             failure = _MoveJudgement(
                 judge=model, nouls={}, ms=elapsed_ms(started), error=type(exc).__name__
             )

@@ -48,7 +48,7 @@ from search.engine.binders.gemini_decision import DecisionAnswers
 from search.engine.binders.jev import JevCall, JevFailure
 from search.engine.binders.jev_menu import jev_menu
 from search.engine.binders.jev_request import bind_request
-from search.engine.degraded_reads import note_degraded_read
+from search.engine.degraded_reads import DegradedReads, note_degraded_read
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_rank_bind
 from search.engine.region.pipeline import resolve_variable
@@ -1959,6 +1959,20 @@ _MOVE_IDS = [
             {"nouls": {}, "decision": {"judge": "gemini-decision-1", "error": "ConnectTimeout"}},
             id="a-failed-call",
         ),
+        pytest.param(
+            "gemini-decision-1",
+            TimeoutError(),
+            "keep",
+            {"nouls": {}, "decision": {"judge": "gemini-decision-1", "error": "TimeoutError"}},
+            id="a-call-over-its-ceiling",
+        ),
+        pytest.param(
+            "gemini-decision-1",
+            ValueError("malformed"),
+            "keep",
+            {"nouls": {}, "decision": {"judge": "gemini-decision-1", "error": "ValueError"}},
+            id="a-malformed-reply",
+        ),
     ],
 )
 def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_narrows_the_pick(
@@ -1991,7 +2005,7 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     monkeypatch.setattr(phase_rank_bind, "decide", decide)
 
     with caplog.at_level(logging.INFO):
-        _resolve(
+        result, _menu = _resolve(
             "ODA from France to Kenya",
             ["France", "Kenya"],
             variable="ODA",
@@ -2021,6 +2035,14 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     if isinstance(answer, Exception):
         line["decision"].pop("ms")
     assert line["move_slots"] == [prop for prop, _label in _CRS_SLOTS_DAC2A_LACKS]
+    # The question call's tokens join the part's usage; a failed call counts as sent.
+    assert result.llm_usage == (
+        None
+        if not model
+        else {"uncounted_calls": 1}
+        if isinstance(answer, Exception)
+        else {"input_tokens": 1200, "output_tokens": 0, "cached_tokens": 0}
+    )
     assert {key: line[key] for key in ("nouls", "decision")} == seated
 
 
@@ -2039,3 +2061,151 @@ def test_a_word_of_a_place_name_in_the_query_reads_no_code() -> None:
     )
 
     assert sorted(menu) == sorted([(_CRS_SV,), (_DAC2A_ODA_SV,)])
+
+
+@pytest.mark.parametrize(
+    ("query", "standing"),
+    [
+        pytest.param(
+            "ODA from the United States to Kenya in debt relief", True, id="a-code-d-holds"
+        ),
+        pytest.param(
+            "ODA from the United States to Kenya, imputed multilateral",
+            False,
+            id="a-code-d-does-not-hold",
+        ),
+    ],
+)
+def test_a_derived_house_shape_is_judged_on_the_codes_the_part_pins_in_its_vocabulary(
+    caplog: pytest.LogCaptureFixture, query: str, standing: bool
+) -> None:
+    """Recall holds the CRS flows alone, so the prune read the query's codes in the CRS's
+    vocabulary only. The step after the election derives DAC2a and judges it on the codes
+    the query names in DAC2a's own vocabulary: debt relief, DAC2a aid type 255, which it
+    holds, lets it stand, and imputed multilateral ODA, aid type 106, which it does not
+    hold, refuses it as the prune refuses a menu shape, so the part keeps the CRS."""
+    with caplog.at_level(logging.INFO):
+        _resolve(
+            query,
+            ["United States", "Kenya"],
+            variable="ODA",
+            recalled=((_CRS_SV, 0.9),),
+            query_text=query,
+            binder=_PickingBinder(),
+        )
+
+    (line,) = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    assert line["derived"] != []
+    assert (line["standing"] is not None) is standing
+    assert line["moved"] is standing
+
+
+@pytest.mark.parametrize(
+    ("query", "variable", "recalled", "binds", "degraded"),
+    [
+        pytest.param(
+            "bilateral ODA to Kenya",
+            "bilateral ODA",
+            (_DAC1_SV,),
+            1,
+            True,
+            id="the-derived-shape-takes-a-seat",
+        ),
+        pytest.param(
+            "ODA to Kenya, imputed multilateral",
+            "ODA",
+            (_CRS_SV, _DAC1_SV),
+            0,
+            False,
+            id="the-prune-refuses-the-derived-shape",
+        ),
+    ],
+)
+def test_a_part_with_no_election_carries_the_derivation_s_lost_reads_only_with_its_seat(
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    variable: str,
+    recalled: tuple[str, ...],
+    binds: int,
+    degraded: bool,
+) -> None:
+    """A part that seats no menu derives DAC2a's shape and runs the prune again with it. A
+    read the derivation lost marks the answer degraded where DAC2a's shape takes a seat,
+    as for "bilateral ODA to Kenya", and not where the second prune refuses it: with the
+    CRS excluded, "imputed multilateral" names DAC2a aid type 106, which the derived shape
+    does not hold, and the part refuses on DAC1's donor totals, which no derived read
+    touched."""
+    derive = phase_rank_bind._derive_pool
+
+    async def losing(state, pool, *, timings):
+        note_degraded_read("house dataset probe")
+        return await derive(state, pool, timings=timings)
+
+    monkeypatch.setattr(phase_rank_bind, "_derive_pool", losing)
+
+    result, menu = _resolve(
+        query,
+        ["Kenya"],
+        variable=variable,
+        recalled=tuple((sv, 0.9) for sv in recalled),
+        query_text=query,
+        source_scope=part_scope(excluded=[_CRS]) if _CRS_SV in recalled else None,
+        binder=_PickingBinder(),
+        binds=binds,
+    )
+
+    assert [_datasets(svs) for svs in menu] == ([{_DAC2A}] if binds else [])
+    assert result.degraded is degraded
+
+
+def test_a_part_with_no_election_reads_the_next_five_tuple_where_the_first_derives_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Recall leads with DAC1's donor totals and holds DAC1's commitments behind them, two
+    five-tuples of a house default dataset, and the part seats no menu. Where the house
+    rule's rows over the first derive no shape the measure and role rules admit, the step
+    reads the second, here given the same DAC2a rows, so DAC2a's flows join the recall and
+    the part binds them."""
+    rows_of = phase_rank_bind._house_rows_without_election
+    derive = phase_rank_bind._derived_house_shapes
+    flows: list = []
+
+    def rows(state, pick, *, query_text):
+        found = rows_of(state, pick, query_text=query_text)
+        flows.extend(found)
+        return found or tuple(flows)
+
+    calls: list[str] = []
+
+    async def derived(state, pick, rows):
+        calls.append(pick.shape_id)
+        if len(calls) == 1:
+            return [], DegradedReads()
+        return await derive(state, pick, rows)
+
+    monkeypatch.setattr(phase_rank_bind, "_house_rows_without_election", rows)
+    monkeypatch.setattr(phase_rank_bind, "_derived_house_shapes", derived)
+
+    with caplog.at_level(logging.INFO):
+        _result, menu = _resolve(
+            "ODA to Kenya",
+            ["Kenya"],
+            variable="ODA",
+            recalled=((_DAC1_SV, 0.9), (_DAC1_COMMITMENT_SV, 0.85)),
+            query_text="ODA to Kenya",
+            source_scope=part_scope(excluded=[_CRS]),
+            binder=_PickingBinder(),
+        )
+
+    lines = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    assert len(calls) == 2
+    assert lines[0]["added"] == []
+    assert [_datasets(svs) for svs in menu] == [{_DAC2A}]

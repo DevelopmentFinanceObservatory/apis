@@ -1428,3 +1428,41 @@ def test_an_unnamed_basis_value_follows_the_declared_preference(
     left outside the variable names them as one inside it does: "Germany attributed climate
     finance commitments 2022" leaves "attributed" unclaimed."""
     assert _cf_bind(shapes, variable, binder, reply, unclaimed) == elected
+
+
+def test_a_move_to_a_menu_shape_holds_through_the_rank_after_the_election():
+    """The binder elects the CRS and the house policies set aside the first of two DAC2a
+    shapes that state one reading. The move after the election takes the second, already
+    in the pool, and the rank that breaks ties among the pool's survivors
+    (`_elected_index`) keeps it: the shape the policies set aside stays aside, though the
+    menu ranks it first."""
+    aside = replace(_DAC2A, shape_id="dac2a_aside")
+    shapes = [_CRS, aside, _DAC2A]
+    state = _state(shapes, llm=_StubLLM(None), frame=_TO_UGANDA)
+    output = _reply(0, rated=(0, 1, 2))
+    state.bind_decision = BindResult(
+        output=output,
+        binder="gemini",
+        policy_pool=PolicyPool(measuring=(0, 1, 2)),
+        policy_choice=PolicyChoice(survivor=0, fired=(), dropped=frozenset({1}), facts=()),
+    )
+    request = BindRequest(
+        variable="aid",
+        shapes=shapes,
+        admitted_qualifiers=[(), (), ()],
+        query_text=None,
+        apply_policies=_HousePolicyStep(
+            shapes=shapes,
+            frame=_TO_UGANDA,
+            admitted_qualifiers=[(), (), ()],
+            availability=[],
+            code_index=get_index(),
+        ),
+    )
+
+    state.bind_result = phase_rank_bind._moved_on_menu(state, output, 2, request)
+
+    assert state.bind_result.chosen_shape_index == 2
+    assert state.bind_decision.policy_pool == PolicyPool(measuring=(0, 1, 2))
+    assert state.bind_decision.policy_choice.dropped == frozenset({0, 1})
+    assert _elected_index(state) == 2

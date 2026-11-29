@@ -11,9 +11,10 @@ as ``split-P`` and comes back under its own id.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -88,11 +89,14 @@ async def decide(
     settings: SearchSettings,
 ) -> DecisionAnswers:
     """The decision model `SearchSettings.move_decision_model`'s answers to the nouls of
-    `questions` over `state`, keyed by `questions`' own ids.
+    `questions` over `state`, keyed by `questions`' own ids. One `asyncio.timeout` at
+    `CEILING_S` bounds the whole call, connection, upload, wait and read together.
 
     Raises:
-        httpx.HTTPError: The call failed, overran `CEILING_S` or answered an error status.
-        KeyError: A question came back unanswered.
+        httpx.HTTPError: The call failed or answered an error status.
+        TimeoutError: The call overran `CEILING_S`.
+        ValueError: The reply is not the shape the API states (`_answers`), or a question
+            came back unanswered.
     """
     body = decision_body(state, questions, model=settings.move_decision_model)
     client = _CLIENTS.get(
@@ -101,12 +105,38 @@ async def decide(
         )
     )
     started = time.perf_counter()
-    response = await client.post(DECISIONS_URL, json=body)
-    response.raise_for_status()
-    reply = response.json()
-    answers = reply["answers"]
+    async with asyncio.timeout(CEILING_S):
+        response = await client.post(DECISIONS_URL, json=body)
+        response.raise_for_status()
+        reply = response.json()
+    nouls, input_tokens = _answers(reply, _noul_ids(questions))
     return DecisionAnswers(
-        nouls={qid: float(answers[_wire_id(qid)]["noul"]) for qid in _noul_ids(questions)},
-        input_tokens=int(reply.get("usage", {}).get("total_input_tokens", 0)),
+        nouls=nouls,
+        input_tokens=input_tokens,
         ms=round((time.perf_counter() - started) * 1000),
     )
+
+
+def _answers(reply: object, ids: Sequence[str]) -> tuple[dict[str, float], int]:
+    """The yes probability of each question in `ids` and the billed input tokens in
+    `reply`, a Decisions API reply: an object whose ``answers`` maps each wire id to an
+    object holding ``noul``, a number from 0 to 1, and whose optional ``usage`` holds
+    ``total_input_tokens``, a whole number.
+
+    Raises:
+        ValueError: `reply` is any other shape, or lacks an answer to one of `ids`.
+    """
+    if not isinstance(reply, dict) or not isinstance(answers := reply.get("answers"), dict):
+        raise ValueError("decision reply holds no answers object")
+    nouls: dict[str, float] = {}
+    for qid in ids:
+        answer = answers.get(_wire_id(qid))
+        noul = answer.get("noul") if isinstance(answer, dict) else None
+        if isinstance(noul, bool) or not isinstance(noul, int | float) or not 0 <= noul <= 1:
+            raise ValueError(f"decision reply answers {qid!r} with no probability")
+        nouls[qid] = float(noul)
+    usage = reply.get("usage", {})
+    tokens = usage.get("total_input_tokens", 0) if isinstance(usage, dict) else None
+    if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
+        raise ValueError("decision reply bills no whole number of input tokens")
+    return nouls, tokens

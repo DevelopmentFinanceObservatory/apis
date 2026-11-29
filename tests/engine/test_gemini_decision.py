@@ -109,7 +109,26 @@ def test_the_answers_come_back_under_their_own_question_ids(
     ("response", "error"),
     [
         pytest.param(httpx.Response(429, json={}), httpx.HTTPStatusError, id="an-error-status"),
-        pytest.param(_answers({"split-crsPurpose": 0.5}), KeyError, id="an-unanswered-question"),
+        pytest.param(_answers({"split-crsPurpose": 0.5}), ValueError, id="an-unanswered-question"),
+        pytest.param(
+            httpx.Response(
+                200,
+                json={
+                    "answers": {
+                        qid.replace("|", "-"): {"noul": None if qid == "split|crsPurpose" else 0.1}
+                        for qid in _QUESTIONS
+                    }
+                },
+            ),
+            ValueError,
+            id="a-null-noul",
+        ),
+        pytest.param(
+            httpx.Response(200, json={"answers": [{"noul": 0.1}]}),
+            ValueError,
+            id="answers-as-a-list",
+        ),
+        pytest.param(httpx.Response(200, json=[0.1, 0.2]), ValueError, id="a-list-reply"),
     ],
 )
 def test_a_call_that_does_not_answer_every_question_raises(
@@ -123,4 +142,21 @@ def test_a_call_that_does_not_answer_every_question_raises(
     _install(monkeypatch, lambda _request: response)
 
     with pytest.raises(error):
+        _decide(search_settings)
+
+
+def test_a_call_over_its_ceiling_raises_a_timeout(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+) -> None:
+    """One ceiling bounds the whole call, so a reply that trickles in under httpx's
+    per-phase timeout but past `CEILING_S` in all raises `TimeoutError`."""
+
+    async def slow(_request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.2)
+        return _answers(dict.fromkeys((qid.replace("|", "-") for qid in _QUESTIONS), 0.1))
+
+    _install(monkeypatch, slow)
+    monkeypatch.setattr(gemini_decision, "CEILING_S", 0.05)
+
+    with pytest.raises(TimeoutError):
         _decide(search_settings)
