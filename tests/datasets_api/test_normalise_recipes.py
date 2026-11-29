@@ -113,7 +113,14 @@ def _revision(spec_id: str, content_version: str, normal_hash: str, revision: in
     }
 
 
-_OUTCOMES = ("normalised", "unchanged", "replay_key_held", "unreproducible", "basis_undetermined")
+_OUTCOMES = (
+    "normalised",
+    "unchanged",
+    "replay_key_held",
+    "unreproducible",
+    "basis_undetermined",
+    "kind_unresolved",
+)
 _COUNTS = ("normalised", "revisions", "replay_key_held", "unreproducible", "basis_undetermined")
 
 
@@ -678,3 +685,195 @@ def test_every_unit_pin_of_an_op_spec_names_the_slot_feeding_it():
         for pin in pins:
             slot = maintenance._PIN_SLOTS[pin]
             assert slot is None or slot in models[name].model_fields, (name, pin, slot)
+
+
+# Roots naming the legacy `kind` column.
+
+_FLOW = "spec_" + "4" * 32
+_PLACE = "spec_" + "5" * 32
+# A root whose stored coverage does not validate, so it cannot say its roles.
+_NO_COVERAGE = "spec_" + "6" * 32
+_ROLES = {
+    _FLOW: ["financingProvider", "financingRecipient", "years"],
+    _PLACE: ["observationAbout", "years"],
+}
+
+
+def _store_coverage_root(stores: Stores, spec_id: str) -> None:
+    """Record the version `_CV` of the root `spec_id` with coverage over its `_ROLES`, and
+    `_NO_COVERAGE` with an empty coverage body."""
+    coverage = (
+        {}
+        if spec_id == _NO_COVERAGE
+        else {"rows": 1, "dimensions": [{"label": r, "count": 1} for r in _ROLES[spec_id]]}
+    )
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at, prepared_at, definition, coverage, "
+            "citation, trace, warnings) "
+            "VALUES (%s, 'spec', %s, 1, '{}', %s, %s, '{}', %s, '{}', '{}', '[]')",
+            (
+                spec_id,
+                _CV,
+                "2026-01-01T00:00:00+00:00",
+                "2026-01-01T00:00:00+00:00",
+                json.dumps(coverage),
+            ),
+        )
+
+
+def _kind_recipe(stores: Stores, roots: list[tuple[str, list[str]]]) -> dict[str, Any]:
+    """Store, under `ops_pinned`, a sum over the `_CV` versions of `roots`, each root's
+    `options.columns` as listed, recording each root but `_UNHELD`, and return it."""
+    for spec_id, _columns in roots:
+        if spec_id != _UNHELD:
+            _store_coverage_root(stores, spec_id)
+    inputs = {"frame_ref": _root(0)} | ({"right_frame_ref": _root(1)} if len(roots) > 1 else {})
+    recipe = {
+        "tree": _op("aggregate", {"frame_ref": _op("compare", inputs)}),
+        "roots": [
+            {"dataset": {"spec_id": spec_id, "content_version": _CV}, "options": {"columns": c}}
+            for spec_id, c in roots
+        ],
+        "execution_identity": "engine-1",
+    }
+    normal, key = _hashes(recipe)
+    recipe = {**recipe, "normal_form_hash": normal, "replay_key": key}
+    _store_recipe(stores, "ops_pinned", "ocv_pinned", recipe)
+    return recipe
+
+
+def _kind_summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"], summary
+    keys = ("normalised", "unchanged", "revisions", "kind_roots", "kind_recipes")
+    return {key: summary[key] for key in (*keys, "kind_unresolved")}
+
+
+@pytest.mark.parametrize(
+    ("roots", "migrated"),
+    [
+        (
+            [(_FLOW, ["kind", "financingRecipient_type"]), (_PLACE, ["observationAbout_type"])],
+            [
+                ["financingRecipient_type", "party_class", "party_kind", "party_whole"],
+                ["observationAbout_type"],
+            ],
+        ),
+        # A kind token beside a current one is listed once.
+        ([(_FLOW, ["party_kind", "kind"])], [["party_class", "party_kind", "party_whole"]]),
+        # A version holding no flow party role takes no kind columns.
+        ([(_PLACE, ["kind"])], [[]]),
+    ],
+    ids=["flow-root", "beside-party-kind", "no-party-role"],
+)
+def test_a_kind_root_gets_the_kind_columns_its_versions_roles_take(
+    capsys: pytest.CaptureFixture[str],
+    roots: list[tuple[str, list[str]]],
+    migrated: list[list[str]],
+):
+    stores = Stores()
+    old = _kind_recipe(stores, roots)
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
+    ]
+
+    def state() -> tuple[list[dict[str, Any]], str]:
+        # A fake transaction replaces the state's mappings when it commits.
+        return _stored(stores), json.dumps(presentation.state.component_revisions, sort_keys=True)
+
+    before = state()
+    counts = {
+        "normalised": 1,
+        "unchanged": 0,
+        "revisions": 1,
+        "kind_roots": 1,
+        "kind_recipes": 1,
+        "kind_unresolved": 0,
+    }
+
+    dry = run_normalise_recipes(datasets=stores.store, presentation=presentation, dry_run=True)
+
+    assert (dry, _kind_summary(capsys)) == (0, counts)
+    assert state() == before
+
+    assert run_normalise_recipes(datasets=stores.store, presentation=presentation) == 0
+    assert _kind_summary(capsys) == counts
+    (row,) = _stored(stores)
+    assert [root["options"]["columns"] for root in row["recipe"]["roots"]] == migrated
+    expected = {**old, "roots": row["recipe"]["roots"]}
+    del expected["normal_form_hash"], expected["replay_key"]
+    normal, key = _hashes(expected)
+    assert (row["normal_form_hash"], row["replay_key"]) == (normal, key)
+    assert (row["recipe"]["normal_form_hash"], row["recipe"]["replay_key"]) == (normal, key)
+    assert normal != old["normal_form_hash"]
+    assert presentation.state.component_revisions["cmp_drawn"][0]["frame_rendering"] == {
+        "normal_form_hash": normal
+    }
+
+    after = state()
+
+    assert run_normalise_recipes(datasets=stores.store, presentation=presentation) == 0
+    assert _kind_summary(capsys) == {
+        **counts,
+        "normalised": 0,
+        "unchanged": 1,
+        "revisions": 0,
+        "kind_roots": 0,
+        "kind_recipes": 0,
+    }
+    assert state() == after
+
+
+@pytest.mark.parametrize("unread", [_UNHELD, _NO_COVERAGE], ids=["unheld", "no-coverage"])
+def test_a_kind_root_whose_version_cannot_say_its_roles_is_reported_and_left_as_it_is(
+    capsys: pytest.CaptureFixture[str], unread: str
+):
+    stores = Stores()
+    # The flow root alone would be rewritten; the recipe is left whole.
+    old = _kind_recipe(stores, [(_FLOW, ["kind"]), (unread, ["kind"])])
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
+    ]
+    before = (_stored(stores), json.dumps(presentation.state.component_revisions))
+
+    skipped = run_normalise_recipes(datasets=stores.store, presentation=presentation)
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"] == 1
+    assert (skipped, summary["kind_unresolved"], summary["kind_roots"]) == (1, 1, 0)
+    assert {key: skip[key] for key in ("reason", "roots")} == {
+        "reason": "kind_unresolved",
+        "roots": [f"{unread}@{_CV}"],
+    }
+    assert (_stored(stores), json.dumps(presentation.state.component_revisions)) == before
+
+
+def test_a_recipe_naming_no_kind_reads_no_roles_and_is_left_as_it_is(
+    capsys: pytest.CaptureFixture[str],
+):
+    stores = Stores()
+    # Its root's version is not held, so a read of its roles would skip the recipe.
+    _kind_recipe(stores, [(_UNHELD, ["financingRecipient_type", "party_kind"])])
+    before = _stored(stores)
+
+    skipped = run_normalise_recipes(datasets=stores.store, presentation=FakePresentationStore())
+
+    assert (skipped, _kind_summary(capsys)) == (
+        0,
+        {
+            "normalised": 0,
+            "unchanged": 1,
+            "revisions": 0,
+            "kind_roots": 0,
+            "kind_recipes": 0,
+            "kind_unresolved": 0,
+        },
+    )
+    assert _stored(stores) == before

@@ -28,6 +28,7 @@ __all__ = [
     "KIND_COLUMNS",
     "coverage_roles",
     "enrichment_columns",
+    "kind_columns",
     "resolve_enrichment",
     "with_default_enrichment",
 ]
@@ -44,13 +45,18 @@ def coverage_roles(coverage: CoverageModel) -> tuple[str, ...]:
     )
 
 
+def kind_columns(roles: Collection[str]) -> tuple[str, ...]:
+    """The party kind, class and whole columns a frame holding `roles` is read with: all three
+    when one of `roles` is a flow party role, none otherwise."""
+    return KIND_COLUMNS if not PARTY_ROLES.isdisjoint(roles) else ()
+
+
 def enrichment_columns(roles: Collection[str]) -> tuple[str, ...]:
     """The enrichment columns a frame holding `roles` is read with by default, sorted: the type
     column of each typed role among them, and the party kind, class and whole columns when one
     is a flow party role."""
     typed = {type_column(role) for role in roles if role in TYPED_ROLES}
-    kinds = KIND_COLUMNS if not PARTY_ROLES.isdisjoint(roles) else ()
-    return tuple(sorted({*typed, *kinds}))
+    return tuple(sorted({*typed, *kind_columns(roles)}))
 
 
 def with_default_enrichment(
