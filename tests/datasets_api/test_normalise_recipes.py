@@ -96,13 +96,67 @@ def _store_recipe(stores: Stores, spec_id: str, content_version: str, recipe: di
         )
 
 
+def _store_version(
+    stores: Stores, spec_id: str, content_version: str, coverage: dict[str, Any]
+) -> None:
+    """Record the version `{spec_id, content_version}` with `coverage`."""
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at, prepared_at, definition, coverage, "
+            "citation, trace, warnings) "
+            "VALUES (%s, 'spec', %s, 1, '{}', %s, %s, '{}', %s, '{}', '{}', '[]')",
+            (
+                spec_id,
+                content_version,
+                "2026-01-01T00:00:00+00:00",
+                "2026-01-01T00:00:00+00:00",
+                json.dumps(coverage),
+            ),
+        )
+
+
+def _roles_coverage(roles: list[str]) -> dict[str, Any]:
+    return {"rows": 1, "dimensions": [{"label": role, "count": 1} for role in roles]}
+
+
+def _route_recorded(recipe: dict[str, Any]) -> dict[str, Any]:
+    """`recipe` with each root recorded as the analysis route's `_root` records it, from a file
+    the serving code index stamped, and its hashes computed again. The doubles' root source
+    names each root's frame by its dataset version."""
+    roots = [
+        analysis_roots._root(
+            spec_id=root["dataset"]["spec_id"],
+            content_version=root["dataset"]["content_version"],
+            options=root["options"],
+            artifact=None,
+            rows=1,
+            source=None,
+            stamp=_DIGEST,
+        ).record
+        for root in recipe["roots"]
+    ]
+    rebuilt = {key: value for key, value in recipe.items() if key not in _HASH_KEYS}
+    rebuilt["roots"] = roots
+    normal, key = _hashes(rebuilt)
+    return {**rebuilt, "normal_form_hash": normal, "replay_key": key}
+
+
+_HASH_KEYS = ("normal_form_hash", "replay_key")
+
+
 def _analysed(stores: Stores, tree: dict[str, Any] = _SUMMED) -> dict[str, Any]:
-    """The recipe row the analysis route stores for `tree`."""
+    """The recipe row the analysis route stores for `tree`, its roots recorded as `_root`
+    records them, over an aid version whose frame holds a party role."""
     run_analysis(
         AnalysisRequest.model_validate({"tree": tree}),
         source=source(stores),
         stores=stores.analysis(),
     )
+    (row,) = _stored(stores)
+    recipe = _route_recorded(row["recipe"])
+    _store_recipe(stores, row["subject_id"], row["content_version"], recipe)
+    _store_version(stores, AID, AID_V1, _roles_coverage(["financingRecipient", "origin", "years"]))
     (row,) = _stored(stores)
     return row
 
@@ -733,25 +787,8 @@ _ROLES = {
 def _store_coverage_root(stores: Stores, spec_id: str) -> None:
     """Record the version `_CV` of the root `spec_id` with coverage over its `_ROLES`, and
     `_NO_COVERAGE` with an empty coverage body."""
-    coverage = (
-        {}
-        if spec_id == _NO_COVERAGE
-        else {"rows": 1, "dimensions": [{"label": r, "count": 1} for r in _ROLES[spec_id]]}
-    )
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
-            "schema_version, immutable_body, recorded_at, prepared_at, definition, coverage, "
-            "citation, trace, warnings) "
-            "VALUES (%s, 'spec', %s, 1, '{}', %s, %s, '{}', %s, '{}', '{}', '[]')",
-            (
-                spec_id,
-                _CV,
-                "2026-01-01T00:00:00+00:00",
-                "2026-01-01T00:00:00+00:00",
-                json.dumps(coverage),
-            ),
-        )
+    coverage = {} if spec_id == _NO_COVERAGE else _roles_coverage(_ROLES[spec_id])
+    _store_version(stores, spec_id, _CV, coverage)
 
 
 _FRAME_LAYOUT = {"format": "parquet", "bundle": False, "layout": "frame"}
@@ -853,10 +890,38 @@ _KINDS = ["party_class", "party_kind", "party_whole"]
         ),
         # A version holding no flow party role takes no kind columns, and lists none.
         ([_legacy_root(_PLACE, ["kind"])], [_fresh_root(_PLACE, dict(_FRAME_LAYOUT))]),
+        # A root the sort alone rewrites is named and stamped again too.
+        (
+            [_legacy_root(_FLOW, ["party_kind", "financingRecipient_type"])],
+            [
+                _fresh_root(
+                    _FLOW, {**_FRAME_LAYOUT, "columns": ["financingRecipient_type", "party_kind"]}
+                )
+            ],
+        ),
+        (
+            [
+                _legacy_root(
+                    _PLACE,
+                    ["observationAbout_type"],
+                    groupby={"by": ["time_period", "observationAbout"], "op": "sum"},
+                )
+            ],
+            [
+                _fresh_root(
+                    _PLACE,
+                    {
+                        **_FRAME_LAYOUT,
+                        "columns": ["observationAbout_type"],
+                        "groupby": {"by": ["observationAbout", "time_period"], "op": "sum"},
+                    },
+                )
+            ],
+        ),
     ],
-    ids=["flow-root", "beside-party-kind", "no-party-role"],
+    ids=["flow-root", "beside-party-kind", "no-party-role", "sorted-kinds", "sorted-groupby"],
 )
-def test_a_kind_root_is_recorded_as_the_analysis_route_records_it_today(
+def test_a_rewritten_root_is_recorded_as_the_analysis_route_records_it_today(
     capsys: pytest.CaptureFixture[str],
     roots: list[dict[str, Any]],
     fresh: list[dict[str, Any] | None],
@@ -879,12 +944,13 @@ def test_a_kind_root_is_recorded_as_the_analysis_route_records_it_today(
         return _stored(stores), json.dumps(presentation.state.component_revisions, sort_keys=True)
 
     before = state()
+    kinds = sum("kind" in root["options"]["columns"] for root in roots)
     counts = {
         "normalised": 1,
         "unchanged": 0,
         "revisions": 1,
-        "kind_roots": 1,
-        "kind_recipes": 1,
+        "kind_roots": kinds,
+        "kind_recipes": int(kinds > 0),
         "kind_unresolved": 0,
     }
 
@@ -930,19 +996,25 @@ def test_a_kind_root_is_recorded_as_the_analysis_route_records_it_today(
 
 
 @pytest.mark.parametrize(
-    ("roots", "unit", "pin"),
+    ("roots", "columns", "unit", "pin"),
     [
-        ([_UNHELD, _NO_COVERAGE], None, None),
+        ([_UNHELD, _NO_COVERAGE], ["kind"], None, None),
         # The undetermined pin is named on the same line.
-        ([_FLOW, _UNHELD], _CONSTANT, "root_unread"),
+        ([_FLOW, _UNHELD], ["kind"], _CONSTANT, "root_unread"),
+        # A sort of options asking for party kinds needs the roles for the stamp.
+        ([_UNHELD], ["party_kind", "financingRecipient_type"], None, None),
     ],
-    ids=["two-unread", "with-undetermined-pin"],
+    ids=["two-unread", "with-undetermined-pin", "sorted-kinds-unread"],
 )
-def test_a_kind_root_it_cannot_record_again_is_reported_and_left_as_it_is(
-    capsys: pytest.CaptureFixture[str], roots: list[str], unit: dict | None, pin: str | None
+def test_a_root_it_cannot_record_again_is_reported_and_left_as_it_is(
+    capsys: pytest.CaptureFixture[str],
+    roots: list[str],
+    columns: list[str],
+    unit: dict | None,
+    pin: str | None,
 ):
     stores = Stores()
-    old = _kind_recipe(stores, [_legacy_root(spec_id, ["kind"]) for spec_id in roots], unit=unit)
+    old = _kind_recipe(stores, [_legacy_root(spec_id, columns) for spec_id in roots], unit=unit)
     presentation = FakePresentationStore()
     presentation.state.component_revisions["cmp_drawn"] = [
         _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
