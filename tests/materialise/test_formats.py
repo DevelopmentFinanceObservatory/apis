@@ -862,6 +862,24 @@ def test_a_frame_writes_the_parquet_digest_of_its_rows(
     assert pq.ParquetFile(io.BytesIO(arrow.data)).metadata.num_row_groups == 8
 
 
+def test_a_frame_chunk_converts_one_group_window_at_a_time(monkeypatch):
+    """A single 400-row frame chunk written in 50-row groups hands the Arrow conversion at most
+    one group's rows per call, so buffered memory is one group whatever the chunk's size."""
+    monkeypatch.setattr(materialise_formats, "_PARQUET_ROW_GROUP_ROWS", 50)
+    frame = _oracle_frame(0, 400, units=_ORACLE_UNITS)
+    converted: list[int] = []
+    convert = materialise_formats._frame_to_arrow_table
+
+    def counted(table: pa.Table, **kwargs: object) -> pa.Table:
+        converted.append(table.num_rows)
+        return convert(table, **kwargs)
+
+    monkeypatch.setattr(materialise_formats, "_frame_to_arrow_table", counted)
+    write_parquet((frame,), rendering=_PLAIN_RENDERING)
+
+    assert converted == [50] * 8
+
+
 def test_a_large_frame_writes_the_parquet_digest_of_its_rows(monkeypatch):
     """At the real group size, chunks that straddle the 100,000-row groups and columns past one
     data page write the file the rows write. 250,000 rows take about two seconds on the row

@@ -49,7 +49,12 @@ from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 from dc_sdmx.results import VALUE_COLUMN as RAW_VALUE_COLUMN
 from dfo_analysis_engine.sums import ExactTotal
 from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.columnar import distinct_combinations, grouped_in_row_order, observed_values
+from materialise.columnar import (
+    distinct_combinations,
+    grouped_in_row_order,
+    observed_values,
+    row_positions,
+)
 from materialise.held_back import source_of
 from materialise.method_status import is_projection
 
@@ -371,8 +376,8 @@ def _series_codes(table: pa.Table, columns: Sequence[str]) -> pa.Array:
         return pa.array([0] * table.num_rows, pa.int64())
     codes = pa.table({str(i): key for i, key in enumerate(keys)})
     distinct = codes.group_by(list(codes.column_names), use_threads=False).aggregate(())
-    numbered = distinct.append_column("code", pa.array(range(distinct.num_rows), pa.int64()))
-    joined = codes.append_column("row", pa.array(range(codes.num_rows), pa.int64())).join(
+    numbered = distinct.append_column("code", row_positions(distinct.num_rows))
+    joined = codes.append_column("row", row_positions(codes.num_rows)).join(
         numbered, keys=list(codes.column_names)
     )
     return joined.sort_by("row")["code"].combine_chunks()

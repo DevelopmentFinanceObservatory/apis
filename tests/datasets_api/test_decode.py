@@ -296,7 +296,8 @@ def _seeded_frame(seed: int) -> Frame:
 def _rows_enrichment_refs(
     columns: tuple[str, ...], rows: tuple[tuple[object, ...], ...], entity_columns: list[str]
 ) -> tuple[str, ...]:
-    """`render._enrichment_refs` as it read `rows`, before it read Arrow columns."""
+    """The enrichment refs `render._enrichment_refs` gives, read from every row of `rows`: each
+    `str` cell of the sorted `entity_columns`, column by column, first-seen order, once."""
     refs: list[str] = []
     seen: set[str] = set()
     for column in sorted(set(entity_columns)):

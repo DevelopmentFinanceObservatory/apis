@@ -3075,8 +3075,8 @@ version's: its series statistics, output profile, canonical frame and statistics
 (`serve._render_pass`) take at most 3.52 s over a derived frame of 2,000,000 rows (median
 2.40 to 3.04 s), and the longest fold stage 0.73 s, the slowest of 20 runs each over CRS and
 two-StatVar frames on a laptop. Together they make 4.25 s. Both scale with the host's speed,
-so the margin is twice that, rounded up to the second. With less left the facts, which no
-read needs, are skipped, and the file states none."""
+so the margin is twice 4.25 s, rounded up to 9 s. With less left the facts, which no read
+needs, are skipped, and the file states none."""
 
 
 def _monotonic() -> float:

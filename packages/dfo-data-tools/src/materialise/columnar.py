@@ -134,6 +134,13 @@ def distinct_combinations(
     return positions, combinations
 
 
+def row_positions(count: int) -> pa.Array:
+    """`0` to `count - 1` as `int64`, built in Arrow: a Python `range` of 2,000,000 rows takes
+    about 0.09 s to convert, this about 0.03 s."""
+    every = pa.repeat(pa.scalar(True), count)
+    return array_kernel("cast", array_kernel("indices_nonzero", every), pa.int64())
+
+
 # The row-position column `grouped_in_row_order` adds, named apart from any caller's column.
 _FIRST_ROW_COLUMN = "__first_row"
 
@@ -145,7 +152,7 @@ def grouped_in_row_order(
     first row in `table`. Arrow's `group_by` states no output order and, with
     `use_threads=False` too, reorders its groups once a table holds about a hundred
     distinct keys, so the order comes from each group's smallest row position."""
-    positions = pa.array(range(table.num_rows), pa.int64())
+    positions = row_positions(table.num_rows)
     grouped = (
         table.append_column(_FIRST_ROW_COLUMN, positions)
         .group_by(list(keys), use_threads=False)

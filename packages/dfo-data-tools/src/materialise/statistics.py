@@ -41,7 +41,7 @@ from dfo_frame_grammar import (
 )
 
 from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.columnar import _as_dictionary_array
+from materialise.columnar import _as_dictionary_array, row_positions
 from materialise.continued_series import ContinuedSeries, continuation_leads
 from materialise.frame_build import Frame
 from materialise.held_back import source_of
@@ -586,7 +586,7 @@ class _FiguresFold:
                     "latest_period": table.column("latest_period"),
                     "end": self._series_ends(table, _period),
                     "observations": table.column("observations"),
-                    "row": pa.array(range(table.num_rows), type=pa.int64()),
+                    "row": row_positions(table.num_rows),
                 }
             )
             .group_by(
@@ -659,7 +659,7 @@ class _FiguresFold:
                     "role": items.field("role"),
                     "ref": items.field("ref"),
                     "stat_var": pc.take(table.column("stat_var"), pc.list_parent_indices(entities)),
-                    "item": pa.array(range(len(items)), type=pa.int64()),
+                    "item": row_positions(len(items)),
                 }
             )
             .group_by(["role", "ref", "stat_var"], use_threads=False)

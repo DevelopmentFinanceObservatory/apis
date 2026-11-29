@@ -22,6 +22,7 @@ from dfo_frame_grammar import Frame
 
 from code_index.types import PartyRow
 from dfo_platform.columns import PROVENANCE_COLUMN
+from materialise.columnar import row_positions
 from materialise.enrichment import (
     ENRICHMENT_FIELDS,
     PARTY_KIND_FIELD,
@@ -538,7 +539,7 @@ def _frame_column_codes(frame: Frame, *, name: str, book: dict[object, int]) -> 
     if pa.types.is_struct(column.type):
         local, distinct_count = _struct_local_codes(column)
         # `index_in` answers each code's first position in `local`.
-        first_rows = pc.index_in(pa.array(range(distinct_count), pa.int64()), value_set=local)
+        first_rows = pc.index_in(row_positions(distinct_count), value_set=local)
         position = frame.columns.index(name)
         sample = Frame(columns=frame.columns, table=frame.table.take(first_rows)).rows
         cells = [row[position] for row in sample]

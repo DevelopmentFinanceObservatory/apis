@@ -739,17 +739,20 @@ def _is_text_column(data_type: pa.DataType) -> bool:
     )
 
 
-def _frame_arrow_column(table: pa.Table, name: str, kind: str, field: pa.Field) -> pa.Array:
+def _frame_arrow_column(
+    table: pa.Table, name: str, kind: str, field: pa.Field
+) -> pa.Array | pa.ChunkedArray:
     """Frame column `name` as `_rows_to_arrow_table` builds it from the column's cells, without
     building a cell per row. A text column typed `string` or `any` and a double column typed
     `number` cast in Arrow, since `_coerce_cell` passes their cells through. A `unit` column
     coerces each distinct cell once and takes the results back to the rows. Any other column
-    coerces every cell, as the rows would."""
+    coerces every cell, as the rows would. A double column comes back as the frame's own
+    buffers; `_row_groups` copies each group once."""
     column = table.column(name)
     if field.type == pa.string() and kind in ("string", "any") and _is_text_column(column.type):
-        return column.cast(pa.string()).combine_chunks()
+        return column.cast(pa.string())
     if field.type == pa.float64() and kind == "number" and pa.types.is_float64(column.type):
-        return column.combine_chunks()
+        return column
     if name == UNIT_COLUMN:
         codes = unit_codes(column)
         distinct = [_coerce_cell(cell, kind) for cell in unit_cells(column, codes)]
@@ -759,14 +762,14 @@ def _frame_arrow_column(table: pa.Table, name: str, kind: str, field: pa.Field) 
 
 
 def _frame_to_arrow_table(
-    frame: Frame | ArrowRows, *, field_types: Sequence[str], schema: pa.Schema
+    table: pa.Table, *, field_types: Sequence[str], schema: pa.Schema
 ) -> pa.Table:
-    """The rows of `frame` as `_rows_to_arrow_table` builds them from `iter_rows(frame)`, under
-    `schema`, built column by column from the frame's Arrow table."""
-    table = frame.table.select(list(frame.columns))
+    """The rows of `table`, a window of a `Frame` or `ArrowRows` table holding its columns in
+    order, as `_rows_to_arrow_table` builds them from `iter_rows`, under `schema`, built column
+    by column."""
     arrays = [
         _frame_arrow_column(table, name, kind, field)
-        for name, kind, field in zip(frame.columns, field_types, schema, strict=True)
+        for name, kind, field in zip(table.column_names, field_types, schema, strict=True)
     ]
     return pa.Table.from_arrays(arrays, schema=schema)
 
@@ -788,8 +791,9 @@ def _row_groups(
     """The Arrow table of each `_PARQUET_ROW_GROUP_ROWS`-row group of `chunks`' rows, in
     order, holding one group's rows at a time. All-empty chunks give no group.
 
-    A `Frame` or `ArrowRows` chunk converts in Arrow (`_frame_to_arrow_table`). Any other chunk,
-    a pivot or select table, converts its rows (`_rows_to_arrow_table`). Each group is one contiguous
+    A `Frame` or `ArrowRows` chunk converts in Arrow (`_frame_to_arrow_table`), one group's
+    window of its rows at a time, so a chunk of any size holds one group's converted rows. Any
+    other chunk, a pivot or select table, converts its rows (`_rows_to_arrow_table`). Each group is one contiguous
     Arrow chunk per column, with the cells the row conversion gives, so the Parquet bytes are
     the same either way."""
     pending: list[pa.Table] = []
@@ -812,11 +816,15 @@ def _row_groups(
     for chunk in chunks:
         if (arrow := _arrow_backed(chunk)) is not None:
             flush_rows()
-            table = _frame_to_arrow_table(arrow, field_types=field_types, schema=schema)
+            table = arrow.table.select(list(arrow.columns))
             start = 0
             while start < table.num_rows:
                 take = min(table.num_rows - start, _PARQUET_ROW_GROUP_ROWS - pending_rows)
-                pending.append(table.slice(start, take))
+                pending.append(
+                    _frame_to_arrow_table(
+                        table.slice(start, take), field_types=field_types, schema=schema
+                    )
+                )
                 pending_rows += take
                 start += take
                 if pending_rows >= _PARQUET_ROW_GROUP_ROWS:

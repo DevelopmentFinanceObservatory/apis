@@ -1,5 +1,5 @@
 """Differential tests: `compute_series_statistics_table` and the sink's figures fold against
-the string-keyed implementations they replaced, kept here as oracles.
+string-keyed oracles over the same frames.
 
 The oracle sorts on the frame's own string and float columns, joins four group-bys on
 sentinel-filled string keys, and folds figures row by row. Seeded frames cover several
