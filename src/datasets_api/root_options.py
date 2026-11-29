@@ -95,30 +95,22 @@ class DatasetRoot(BaseModel):
 
 def record_rendering(record: object) -> RootRendering | None:
     """The rendering the recipe root record `record` states, as the analysis runner reads it:
-    from its mint `options`, a mapping naming no member outside `ROOT_MINT_OPTIONS`, with
-    `columns` and `groupby.by` lists of names (`options_malformed`), in a rendering
-    `RootRendering` parses. Options left out or `null` read as `{}`, and a frame-layout member
-    of `BASE_OPTIONS` left out reads as its value there, so a record data-mcp wrote with no
-    options, or with the rendering members alone, reads the bare frame-layout Parquet; one
-    stating another file, as `format: "csv"`, does not. `None` for any record the runner does
-    not read, such as one whose options state a pivot. It reads `record` alone and raises
-    nothing a record can cause."""
+    the rendering of the route's request for its mint `options` (`canonical_options`), which
+    must be a mapping, `null` or left out reading as `{}`, with `columns` and `groupby.by` lists
+    of names (`options_malformed`). So a record data-mcp wrote with no options, or with the
+    rendering members alone, reads the bare frame-layout Parquet, and the sweep writes it as
+    that request; one stating another file, as `format: "csv"`, does not read. `None` for any
+    record the runner does not read, such as one whose options state a pivot. It reads `record`
+    alone and raises nothing a record can cause."""
     if not isinstance(record, Mapping):
         return None
     options = record.get("options")
     if options is None:
         options = {}
-    if not isinstance(options, Mapping) or not set(options) <= ROOT_MINT_OPTIONS:
+    if not isinstance(options, Mapping) or options_malformed(cast("Mapping[str, Any]", options)):
         return None
-    options = cast("Mapping[str, Any]", options)
-    if options_malformed(options):
-        return None
-    if any(options.get(key, value) != value for key, value in BASE_OPTIONS.items()):
-        return None
-    try:
-        return RootRendering.of_options(options)
-    except UNREADABLE_BODY:
-        return None
+    canonical = canonical_options(cast("Mapping[str, Any]", options))
+    return None if canonical is None else RootRendering.of_options(canonical)
 
 
 def mint_options(rendering: RootRendering) -> dict[str, Any]:
@@ -145,21 +137,24 @@ def mint_options(rendering: RootRendering) -> dict[str, Any]:
 
 _ROUTE_BASE_OPTIONS = mint_options(RootRendering(columns=()))
 """The members every root request the analysis route writes holds: the frame-layout Parquet
-file."""
+file of `BASE_OPTIONS`."""
 
 
 def canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
     """`options` as the analysis route writes a root's request (`mint_options` of
-    `RootRendering.of_options`): `columns` sorted, listed once and dropped when empty, and
+    `RootRendering.of_options`): each frame-layout member `options` leave out taken from
+    `_ROUTE_BASE_OPTIONS`, `columns` sorted, listed once and dropped when empty, and
     `groupby.by` sorted. `None` when they state a member outside `ROOT_MINT_OPTIONS` or a file
     other than the route's, which the route's request cannot say, or a rendering
-    `RootRendering` refuses, such as `columns` that are no list."""
-    if not set(options) <= ROOT_MINT_OPTIONS or any(
-        options.get(key) != value for key, value in _ROUTE_BASE_OPTIONS.items()
-    ):
+    `RootRendering` refuses. This is the one place a stated root's options are defaulted, so
+    the runner reads a root (`record_rendering`) exactly where the canonical form states it."""
+    if not set(options) <= ROOT_MINT_OPTIONS:
+        return None
+    stated = {**_ROUTE_BASE_OPTIONS, **options}
+    if any(stated[key] != value for key, value in _ROUTE_BASE_OPTIONS.items()):
         return None
     try:
-        return mint_options(RootRendering.of_options(options))
+        return mint_options(RootRendering.of_options(stated))
     except UNREADABLE_BODY:
         return None
 

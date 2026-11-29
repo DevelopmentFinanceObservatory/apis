@@ -2,8 +2,9 @@
 surface that reads a stored recipe to judge whether it replays: the analysis route's bare
 replay, the `normalise-recipes` sweep, and the frame-reference list and the survey above them.
 
-Each case changes the recipe the analysis route stores for `TREE` over the doubles' aid root,
-a canonical body at schema version 2 (`routed`), and names the verdict of the changed body,
+Each case changes the recipe the analysis route stores for its tree, `TREE` over the doubles'
+aid root unless it names `COLUMNS_TREE`, a canonical body at schema version 2 (`routed`), and
+names the verdict of the changed body,
 the code a bare replay of it answers, the code a computation storing nothing answers, as
 `diff-recipes` and `verify` run, and what the sweep does with it: `current` for a row at
 version 2, which it does not read, `written` for one it brings to version 2, and `left` for one
@@ -12,9 +13,10 @@ it leaves at version 1, listed with the case's verdict."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from datasets_api import recipe_store
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.replay_verdict import Frozen, Replayable, Settleable, Verdict
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -22,6 +24,13 @@ from dfo_analysis_engine.frame_ref import FrameRef
 from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, step
 
 TREE = step("aggregate", dataset(AID, AID_V1), aggregation="sum")
+# The same sum over the aid root read with an enrichment column, which the route records as a
+# root request stating `columns` beside the frame-layout file.
+COLUMNS_TREE = step(
+    "aggregate",
+    {**dataset(AID, AID_V1), "rendering": {"columns": ["party_kind"]}},
+    aggregation="sum",
+)
 
 # A mint scope no registered definition of the aid spec is a fixed point of, so the sweep
 # cannot clear it (`maintenance._scope_fixed_point`).
@@ -45,7 +54,8 @@ def kind_of(verdict: Verdict) -> Kind:
 class VerdictCase:
     """`change` turns the routed body into the case's body; `kind` is its verdict, `code` what
     a bare replay of it answers, `None` for 200, `computed` what a computation storing nothing
-    answers, `None` when it computes, and `swept` what the sweep does with it."""
+    answers, `None` when it computes, `swept` what the sweep does with it, and `tree` the tree
+    the route ran."""
 
     id: str
     change: Callable[[dict[str, Any]], dict[str, Any]]
@@ -53,6 +63,7 @@ class VerdictCase:
     code: str | None
     computed: str | None
     swept: Literal["current", "written", "left"]
+    tree: dict[str, Any] = field(default_factory=lambda: TREE)
 
 
 def _version_1(body: dict[str, Any]) -> dict[str, Any]:
@@ -72,10 +83,32 @@ def _scoped(body: dict[str, Any]) -> dict[str, Any]:
     return _version_1(_first_root(body, scope=SCOPE))
 
 
+def _reproducing(body: dict[str, Any]) -> dict[str, Any]:
+    """`body` at version 1 under the hashes its own tree and roots give, as data-mcp wrote a
+    row."""
+    normal, key = recipe_store.recipe_hashes(body)
+    return {**body, "schema_version": 1, "normal_form_hash": normal, "replay_key": key}
+
+
+def _first_options_as(body: dict[str, Any], options: Any) -> dict[str, Any]:
+    """`body` with its first root's options replaced by `options`, under its own hashes."""
+    return _reproducing(_first_root(body, options=options))
+
+
 def _without_options(body: dict[str, Any]) -> dict[str, Any]:
     first, *others = body["roots"]
     unstated = {key: value for key, value in first.items() if key != "options"}
     return _version_1({**body, "roots": [unstated, *others]})
+
+
+def _rendering_alone(body: dict[str, Any]) -> dict[str, Any]:
+    """`body` with its first root's options stating the rendering members alone."""
+    options = body["roots"][0]["options"]
+    rendering = {key: value for key, value in options.items() if key not in _FILE_MEMBERS}
+    return _first_options_as(body, rendering)
+
+
+_FILE_MEMBERS = ("format", "bundle", "layout")
 
 
 CASES: tuple[VerdictCase, ...] = (
@@ -83,8 +116,36 @@ CASES: tuple[VerdictCase, ...] = (
     VerdictCase(
         "unmigrated", _version_1, ("settleable", None), "recipe_not_migrated", None, "written"
     ),
-    # A root data-mcp recorded with no options reads the bare frame-layout Parquet. The row
-    # keeps the hashes of the options it held, so the sweep leaves it as `unreproducible`.
+    # A root data-mcp recorded with empty or null options, or with the rendering alone, reads
+    # the bare frame-layout Parquet, and the sweep writes the route's request for it.
+    VerdictCase(
+        "options-empty",
+        lambda body: _first_options_as(body, {}),
+        ("settleable", None),
+        "recipe_not_migrated",
+        None,
+        "written",
+    ),
+    VerdictCase(
+        "options-null",
+        lambda body: _first_options_as(body, None),
+        ("settleable", None),
+        "recipe_not_migrated",
+        None,
+        "written",
+    ),
+    VerdictCase(
+        "columns-alone",
+        _rendering_alone,
+        ("settleable", None),
+        "recipe_not_migrated",
+        None,
+        "written",
+        tree=COLUMNS_TREE,
+    ),
+    # A root with no `options` member reads the same, but the normal form reads each root's
+    # `options`, so its row has no hashes to reproduce and the sweep leaves it
+    # `unreproducible` (`dfo_analysis_engine.recipe.normal_form`).
     VerdictCase(
         "options-left-out",
         _without_options,
@@ -159,10 +220,12 @@ CASES: tuple[VerdictCase, ...] = (
 IDS = [case.id for case in CASES]
 
 
-def routed(stores: Stores, roots: FakeRootSource) -> tuple[FrameRef, dict[str, Any]]:
-    """The frame the analysis route stores for `TREE` and the recipe body it stores with it."""
+def routed(
+    stores: Stores, roots: FakeRootSource, tree: dict[str, Any] = TREE
+) -> tuple[FrameRef, dict[str, Any]]:
+    """The frame the analysis route stores for `tree` and the recipe body it stores with it."""
     frame = run_analysis(
-        AnalysisRequest.model_validate({"tree": TREE}), source=roots, stores=stores.analysis()
+        AnalysisRequest.model_validate({"tree": tree}), source=roots, stores=stores.analysis()
     ).evaluation.ref
     record = stores.recipe_store.read_recipe(
         spec_id=frame.spec_id, content_version=frame.content_version
@@ -173,10 +236,16 @@ def routed(stores: Stores, roots: FakeRootSource) -> tuple[FrameRef, dict[str, A
 
 
 def hold(stores: Stores, frame: FrameRef, body: dict[str, Any]) -> None:
-    """Hold `body` as the stored recipe of `frame`'s row, under the row's own hashes."""
+    """Hold `body` as the stored recipe of `frame`'s row, under the hashes `body` states."""
     with stores.store.transaction() as tx:
         tx.execute(
-            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "UPDATE datasets.frame_recipe SET recipe = %s, normal_form_hash = %s, replay_key = %s "
             "WHERE subject_id = %s AND content_version = %s",
-            (body, frame.spec_id, frame.content_version),
+            (
+                body,
+                body["normal_form_hash"],
+                body["replay_key"],
+                frame.spec_id,
+                frame.content_version,
+            ),
         )

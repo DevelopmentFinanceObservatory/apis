@@ -41,7 +41,7 @@ from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.config import CallerSettings
 from presentation_api.app import presentation_surface
 from presentation_api.doors.shares import SHARES_DEPS_SLOT
-from presentation_api.newest_frames import NewestNotReady, NewestPending
+from presentation_api.newest_frames import NewestNotReady, NewestPending, NewestUnreplayable
 from presentation_store import LiveShareStore, PresentationStoreUnavailable
 from tests.presentation_api.test_shares_door import _Allowances
 from tests.presentation_store.conftest import FakePresentationStore
@@ -82,14 +82,14 @@ class _Newest:
     check runs."""
 
     def __init__(self) -> None:
-        self.answer: FrameRef | NewestPending | Exception | None = None
+        self.answer: FrameRef | NewestPending | NewestUnreplayable | Exception | None = None
         self.asked: list[FrameRef] = []
         self.renderings: list[Mapping[str, object] | None] = []
         self.during: Callable[[], None] | None = None
 
     def newest(
         self, frame: FrameRef, *, rendering: Mapping[str, object] | None
-    ) -> FrameRef | NewestPending:
+    ) -> FrameRef | NewestPending | NewestUnreplayable:
         self.asked.append(frame)
         self.renderings.append(rendering)
         if (during := self.during) is not None:
@@ -677,6 +677,27 @@ def test_a_live_slot_logs_the_code_of_the_refusal_that_left_it_stale(
     assert _stated(resp)[0] == "stale"
     (record,) = [one for one in caplog.records if line in one.getMessage()]
     assert getattr(record, JSON_FIELDS_ATTR) == fields
+
+
+@pytest.mark.parametrize("code", ["recipe_not_migrated", "recipe_frozen"])
+def test_a_live_slot_whose_recipe_no_run_replays_stays_stale_without_a_traceback(
+    door: _Door, caplog: pytest.LogCaptureFixture, code: str
+):
+    """A derived card whose recipe no run replays keeps its last frame `stale`, logged with the
+    refusal's code and no traceback, and is checked again only after `FRESHNESS_WINDOW`."""
+    share = door.share(door.card(), latest=True)
+    door.newest.answer = NewestUnreplayable(code=code)
+
+    with caplog.at_level(logging.INFO, logger="presentation_api.share_slots"):
+        first = door.data(share["id"])
+    door.later(minutes=14)
+    inside = door.data(share["id"])
+
+    assert _stated(first) == _stated(inside) == ("stale", _STORED.content_version, "live")
+    assert door.newest.asked == [_STORED]
+    records = [one for one in caplog.records if one.name == "presentation_api.share_slots"]
+    assert [(one.levelno, one.exc_info) for one in records] == [(logging.INFO, None)]
+    assert getattr(records[0], JSON_FIELDS_ATTR) == {"code": code}
 
 
 def test_a_slot_whose_stored_intent_no_longer_draws_tells_its_reader_not_to_retry(door: _Door):

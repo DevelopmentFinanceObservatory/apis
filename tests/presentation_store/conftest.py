@@ -392,6 +392,40 @@ class FakeTransaction:
                 )
             return sampled[: cast(int, params[-1])]
 
+        if sql.startswith("SELECT s.id, r.revision, sl.slot, sl.component_id, "):
+            # `presentation_store.shares.live_share_frames`.
+            after, limit = params
+            live = [
+                share_id
+                for share_id in sorted(s.shares)
+                if share_id > cast(str, after)
+                and s.shares[share_id]["mode"] == "live"
+                and s.shares[share_id]["deleted_at"] is None
+            ][: cast(int, limit)]
+            rows = []
+            for share_id in live:
+                latest = max(
+                    (r["revision"] for r in s.share_revisions.get(share_id, [])), default=None
+                )
+                slots = [
+                    slot
+                    for slot in sorted(
+                        s.share_slots.get((share_id, latest), []), key=lambda row: row["slot"]
+                    )
+                    if slot["frame_spec_id"] is not None
+                ]
+                empty = {
+                    "slot": None,
+                    "component_id": None,
+                    "component_revision": None,
+                    "frame_spec_id": None,
+                    "frame_content_version": None,
+                }
+                rows.extend(
+                    {"id": share_id, "revision": latest, **slot} for slot in slots or [empty]
+                )
+            return rows
+
         if sql.startswith("UPDATE presentation.share SET mode = 'snapshot' WHERE id = %s"):
             (share_id,) = params
             s.shares[share_id]["mode"] = "snapshot"
