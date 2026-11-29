@@ -100,16 +100,22 @@ from dfo_analysis_engine.engine.aggregate import (
     refuse_sum_over_composed_unit,
 )
 from dfo_analysis_engine.engine.columnar import (
+    GroupCells,
     GroupMembers,
     Groups,
+    attribute_column,
+    cells_of,
     distinct,
+    group_cells,
     group_members,
     group_rows,
     in_periods,
     repeated,
+    reporters_of,
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
+    FACT_WHEN_SET,
     NOT_A_FACT,
     Exclusions,
     FacetSelection,
@@ -201,6 +207,9 @@ class RankResult:
     unit-less rows are left out, the periods each entity's coverage is
     measured against. `private_parties` are the `(role, party)` pairs of the
     ranked roles whose party is of the private class, which the digest tags.
+    `reporters_summed` is, under `sum`, the most overlapping reporters
+    (`run_rank`'s `overlapping_reporters`) whose rows one kept entity's value
+    adds together (`columnar.reporters_summed`), and 0 otherwise.
     """
 
     frame: Frame
@@ -221,6 +230,7 @@ class RankResult:
     window_period_count: int = 0
     private_parties: tuple[tuple[str, str], ...] = ()
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
+    reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
 
     @property
     def kept_ranks(self) -> tuple[EntityRank, ...]:
@@ -237,6 +247,38 @@ def _writes_positions(*, per_period: bool, limit: int | None) -> bool:
     """Whether a rank's output `value` is the rank position: per period
     with no `limit`. Every other rank writes the measured value."""
     return per_period and limit is None
+
+
+def _kept_members(
+    table: pa.Table,
+    *,
+    kept: Sequence[EntityRank],
+    entity_columns: Sequence[str],
+    per_period: bool,
+    overlapping: frozenset[str],
+) -> GroupCells | None:
+    """Each of `kept`'s `reporting_organisation` cell: the member every row of `table`, the
+    windowed rows, that its entity holds shares, or that its entity holds in its period under
+    `per_period` (`columnar.group_cells`), with how many of `overlapping` its rows hold. None
+    when `table` carries no such column."""
+    keys = (*entity_columns, TIME_PERIOD_COLUMN) if per_period else tuple(entity_columns)
+    groups = group_rows(table, keys)
+    cells = group_cells(table, groups, overlapping=overlapping)
+    if cells is None:
+        return None
+    group_keys = (
+        zip(*(cast("list[str]", groups.keys.column(key).to_pylist()) for key in keys), strict=True)
+        if keys
+        else [()]
+    )
+    position = {key: group for group, key in enumerate(group_keys)}
+    wanted = []
+    for er in kept:
+        named = dict(er.entity_key)
+        key = tuple(named[column] for column in entity_columns)
+        wanted.append(position[(*key, er.time_period) if per_period else key])
+    rows = pa.array(wanted, type=pa.int64())
+    return GroupCells(cells=cells.cells.take(rows), reporters=cells.reporters.take(rows))
 
 
 def _within_limit(entity_ranks: Sequence[EntityRank], limit: int | None) -> tuple[EntityRank, ...]:
@@ -529,11 +571,14 @@ def run_rank(
     limit: int | None = None,
     partition_by: Sequence[str] = (),
     allow_sparse_breakdowns: bool = False,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> RankResult:
     """Rank entities identified by `rank_by`, optionally reducing each
     entity's own rows with `aggregation` first. See the module docstring for
     the coverage and tie policies; see each raised exception's own docstring
-    for its refusal condition.
+    for its refusal condition. `overlapping_reporters` names the member
+    provenances whose accounts overlap, which `RankResult.reporters_summed`
+    counts.
 
     `per_period=False` (the default) collapses the window's rows into one
     ranking, one row per entity, whose own `value` is the measured value.
@@ -756,6 +801,14 @@ def run_rank(
         columns[UNIT_COLUMN] = unit_column(table, count=count)
     for position, column in enumerate(key_names):
         columns[column] = pa.array([er.entity_key[position][1] for er in kept], type=pa.string())
+    kept_cells = _kept_members(
+        table,
+        kept=kept,
+        entity_columns=entity_columns,
+        per_period=per_period,
+        overlapping=overlapping_reporters if aggregation == "sum" else frozenset(),
+    )
+    columns |= attribute_column(cells_of(kept_cells))
     output_frame = frame_keeping_role_types(columns, role_keys=entity_columns, source=frame)
 
     return RankResult(
@@ -777,4 +830,5 @@ def run_rank(
         window_period_count=pre_exclusion_period_count,
         private_parties=private_parties(table, entity_columns),
         floor_grid=relaxed,
+        reporters_summed=reporters_of(kept_cells),
     )

@@ -55,6 +55,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from artifact_store import ArtifactSigningError, Tier
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
+from code_index.query import CodeIndex
 from dataset_store.snapshot import (
     ArtifactNotFound,
     ServableVersion,
@@ -67,6 +68,7 @@ from dataset_store.snapshot import (
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
 from datasets_api.admission import bounded_materialise_slot
+from datasets_api.analysis import overlapping_reporters
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_snapshot import ArtifactExpired, SnapshotSigningFailed
@@ -96,7 +98,12 @@ from datasets_api.doors.files import (
 )
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
-from datasets_api.manifest_models import CitationModel, PartyTotalsLeftOutModel, RetentionModel
+from datasets_api.manifest_models import (
+    CitationModel,
+    PartyTotalsLeftOutModel,
+    RetentionModel,
+    WarningModel,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
 from datasets_api.query_options import QueryOptionsInvalid
@@ -183,6 +190,19 @@ class DerivedManifest(BaseModel):
     left_out_complete: bool | None = Field(
         description="false when the steps dropped more series than `left_out` lists"
     )
+    warnings: list[WarningModel] = Field(
+        default_factory=list,
+        description=(
+            "the warnings Analysis runs of the recipe raised (`reporters_summed`) under an "
+            "overlap policy this request serves: the store keeps a run's warnings beside the "
+            "recipe, which is written once, under the reporters the run's code index declared "
+            "overlapping, and a stored row is read when those reporters are all among the ones "
+            "this request's code index declares. Empty when no such run warned, for a frame "
+            "stored without a recipe, and for a frame a client published before any run warned. "
+            "The stored Analysis answer of the same request reads the same rule, so the two "
+            "agree"
+        ),
+    )
 
 
 def derived_reads(current: Deps) -> DerivedReads:
@@ -198,15 +218,21 @@ def derived_reads(current: Deps) -> DerivedReads:
     )
 
 
-def derived_manifest_model(*, id: str, content_version: str, current: Deps) -> DerivedManifest:
+def derived_manifest_model(
+    *, id: str, content_version: str, current: Deps, code_index: CodeIndex
+) -> DerivedManifest:
     """The `DerivedManifest` `GET /api/datasets/derived/{id}/{content_version}` answers, read
-    now, validated once, for a caller that dumps it inside its own body.
+    now under the overlap policy of `code_index`, the request's code index, validated once, for
+    a caller that dumps it inside its own body.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
     """
     facts = read_derived_manifest(
-        spec_id=id, content_version=content_version, reads=derived_reads(current)
+        spec_id=id,
+        content_version=content_version,
+        reads=derived_reads(current),
+        serving_policy=overlapping_reporters(code_index),
     )
     return DerivedManifest.model_validate(manifest_body(facts))
 
@@ -218,7 +244,7 @@ def derived_manifest(*, id: str, content_version: str, current: Deps) -> dict[st
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
     """
     return derived_manifest_model(
-        id=id, content_version=content_version, current=current
+        id=id, content_version=content_version, current=current, code_index=current.code_index
     ).model_dump(mode="json")
 
 

@@ -90,11 +90,15 @@ class Policy:
     `latest` rewrites each rolling literal to the latest period of the roots,
     where `False` requires it to be that period already. `coverage_floor` is the
     least share of the expected grid an `aggregate` or `rank` result covers, and
-    `max_frame_rows` the most rows a `join` writes."""
+    `max_frame_rows` the most rows a `join` writes. `overlapping_reporters` names
+    the member provenances, as `reporting_organisation` cells hold them, whose
+    accounts overlap, so that a value adding rows of two or more of them counts
+    them (`EvaluatedStep.reporters_summed`)."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
+    overlapping_reporters: frozenset[str] = frozenset()
 
 
 _EXACT = Policy()
@@ -106,14 +110,17 @@ class EvaluatedStep:
     order over the tree, its `verb`, the engine side each of its call's `data`
     and `other` fills where the call names them (`calls.VerbCall.summary`'s
     `sides`, `None` otherwise), the series it dropped for a data gap
-    (`calls.VerbCall.dropped`), and its step record (`calls.VerbCall.step`), whose inputs
-    name the pairs of the frames it read, `None` when it could not be built."""
+    (`calls.VerbCall.dropped`), its step record (`calls.VerbCall.step`), whose inputs
+    name the pairs of the frames it read, `None` when it could not be built, and the
+    most overlapping reporters (`Policy.overlapping_reporters`) one of its values adds
+    together (`calls.VerbCall.reporters_summed`)."""
 
     node: int
     verb: str
     sides: Mapping[str, str] | None
     dropped: tuple[DroppedSeries, ...]
     step: Step | None
+    reporters_summed: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -341,6 +348,7 @@ class _Walk:
                 inputs,
                 coverage_floor=self.policy.coverage_floor,
                 max_frame_rows=self.policy.max_frame_rows,
+                overlapping_reporters=self.policy.overlapping_reporters,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
@@ -359,6 +367,7 @@ class _Walk:
                 sides=call.summary.get("sides"),
                 dropped=call.dropped,
                 step=call.step,
+                reporters_summed=call.reporters_summed,
             )
         )
         return call, tree

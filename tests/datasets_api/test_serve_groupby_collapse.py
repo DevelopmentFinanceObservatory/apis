@@ -7,28 +7,41 @@ members differ on the synthetic summable `testAxis`.
 
 from __future__ import annotations
 
+import io
 import json
-from collections.abc import Callable
+import zipfile
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import cast
 
 import httpx
+import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame
 
 import datasets_api.serve as serve_module
 import materialise.generation as generation_module
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
+from artifact_store import LiveArtifactInventory
+from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.types import StatVarRow
-from origin_catalogue import Catalogue
+from datasets_api.warnings import reporters_summed_message
+from origin_catalogue import DFO, Catalogue
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
+from tests.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    dev_provenance_nodes,
+    documenting,
+    provenance_row,
+)
 
 from ._frame_doubles import _canonical_frame_row, _version_artifact_rows
 from ._graph_doubles import FakeMintGraphReader
+from ._release_doubles import IndexServingRelease
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_definition_door import _client
+from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _MEMBER_A = "FamilyMemberA"
 _MEMBER_B = "FamilyMemberB"
@@ -172,7 +185,7 @@ def _code_index() -> CodeIndex:
                 measurement_denominator=None,
                 observation_properties=("recipient",),
                 constraint_properties={"testAxis": "TestAxisA"},
-                provenances=("OECD_DAC2A",),
+                datasets=("OECD_DAC2A",),
             ),
             StatVarRow(
                 dcid=_MEMBER_B,
@@ -183,7 +196,7 @@ def _code_index() -> CodeIndex:
                 measurement_denominator=None,
                 observation_properties=("recipient",),
                 constraint_properties={"testAxis": "TestAxisB"},
-                provenances=("OECD_DAC2A",),
+                datasets=("OECD_DAC2A",),
             ),
         ),
     )
@@ -639,3 +652,418 @@ def test_a_summed_version_stores_the_raw_judgement_of_its_rows(
     assert summed["frame_summed"]
     assert raw["incomplete_after"] == _partial([f"dcid:{_MEMBER_A}", f"dcid:{_MEMBER_B}"], "2020")
     assert summed["incomplete_after"] == _partial([f"dcid:{spec_id}"], "2020")
+
+
+# A dataset of several member provenances: `dataset/Ledger` files member A's series under one
+# provenance and member B's under another, as a register filed by publisher does.
+# `dataset/Solo` is a declared Dataset whose one member provenance files both. `_SPLIT` files
+# member A under North at Kenya and under South at Uganda, one StatVar at two series keys.
+_LEDGER = "dataset/Ledger"
+_NORTH = "provenance/LedgerNorth"
+_SOUTH = "provenance/LedgerSouth"
+_SOLO = "dataset/Solo"
+_SOLO_MEMBER = "provenance/SoloMember"
+_MEMBERS = (_NORTH, _SOUTH, _SOLO_MEMBER)
+_FACETS_BY_MEMBER = {_NORTH: "facetNorth", _SOUTH: "facetSouth", _SOLO_MEMBER: "facetSolo"}
+_LEDGER_PUBLISHER = "dc/s/LedgerPublisher"
+_SECOND_RECIPIENT = "country/UGA"
+_RECIPIENT_LABELS = {_RECIPIENT: "Kenya", _SECOND_RECIPIENT: "Uganda"}
+
+
+@dataclass(frozen=True)
+class _Declared:
+    """A declared dataset and its 2020 rows, each a StatVar, the member provenance filing it,
+    the recipient it is filed at, and its value. `overlapping` is the dataset's
+    `members_report_overlapping_accounts`."""
+
+    dataset: str
+    rows: tuple[tuple[str, str, str, int], ...]
+    overlapping: bool = True
+
+    @property
+    def members(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(provenance for _, provenance, _, _ in self.rows))
+
+    @property
+    def recipients(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(recipient for _, _, recipient, _ in self.rows))
+
+
+def _filed(dataset: str, filed_a: str, filed_b: str) -> _Declared:
+    """`dataset` whose `filed_a` files `_MEMBER_A` (1000) and `filed_b` `_MEMBER_B` (500), both
+    at `_RECIPIENT`."""
+    return _Declared(
+        dataset, ((_MEMBER_A, filed_a, _RECIPIENT, 1000), (_MEMBER_B, filed_b, _RECIPIENT, 500))
+    )
+
+
+_TWO_MEMBERS = _filed(_LEDGER, _NORTH, _SOUTH)
+_ONE_MEMBER = _filed(_SOLO, _SOLO_MEMBER, _SOLO_MEMBER)
+_SPLIT = _Declared(
+    _LEDGER, ((_MEMBER_A, _NORTH, _RECIPIENT, 1000), (_MEMBER_A, _SOUTH, _SECOND_RECIPIENT, 400))
+)
+
+
+def _ledger_code_index(
+    declared: _Declared = _TWO_MEMBERS, *, absent_zero: bool = False
+) -> CodeIndex:
+    base = _code_index()
+    return CodeIndex(
+        stamp=base.stamp,
+        declarations=tuple(base.declarations.values()),
+        codes=base.codes,
+        statvars=tuple(replace(row, datasets=(declared.dataset,)) for row in base.statvars),
+        datasets=(
+            DatasetDeclaration(
+                id=declared.dataset,
+                label=declared.dataset.removeprefix("dataset/"),
+                description="A test register filed by publisher.",
+                opt_in=False,
+                absent_observation="zero" if absent_zero else "unknown",
+                account="provider",
+                rank=0,
+                members_report_overlapping_accounts=declared.overlapping,
+            ),
+        ),
+        dataset_members={declared.dataset: declared.members},
+    )
+
+
+def _ledger_graph(
+    *, dataset_refreshed: str | None = None, declared: _Declared = _TWO_MEMBERS
+) -> FakeMintGraphReader:
+    """The members' arcs, and each member provenance's refresh date, the later member newer.
+    The Dataset node states `dataset_refreshed` as its own when given."""
+    graph = _graph()
+    label = declared.dataset.removeprefix("dataset/")
+    return FakeMintGraphReader(
+        arcs={
+            **{member: graph._arcs[member] for member in (_MEMBER_A, _MEMBER_B)},
+            declared.dataset: {
+                "typeOf": ("Dataset",),
+                "name": (label,),
+                **({"lastDataRefreshDate": (dataset_refreshed,)} if dataset_refreshed else {}),
+            },
+            **{
+                member: {
+                    "typeOf": ("Provenance",),
+                    "isPartOf": (declared.dataset,),
+                    "lastDataRefreshDate": (refreshed,),
+                }
+                for member, refreshed in zip(
+                    declared.members, ("2026-03-01", "2026-05-01"), strict=False
+                )
+            },
+        },
+        labels={declared.dataset: label, **_RECIPIENT_LABELS},
+    )
+
+
+def _ledger_sdmx_transport(declared: _Declared = _TWO_MEMBERS) -> httpx.MockTransport:
+    body = _CSV_HEADER + "".join(
+        f"dataflow,DC:DF_OBS(1.0.0),I,{member},{recipient},USD,GrantEquivalent,"
+        f"NotApplicable,{provenance},2020,{value},,{_FACETS_BY_MEMBER[provenance]}\r\n"
+        for member, provenance, recipient, value in declared.rows
+    )
+    return httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, text=body, headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"}
+        )
+    )
+
+
+def _ledger_coverage_service(
+    declared: _Declared = _TWO_MEMBERS, *, years: Mapping[str, Sequence[int]] | None = None
+) -> FakeCoverageService:
+    """Each of `declared`'s rows as a series its member provenance files in 2020, or in the
+    years `years` gives for that StatVar."""
+    index = build_coverage_index(
+        [
+            (
+                member,
+                _FACETS_BY_MEMBER[provenance],
+                ABSENT_ENTITY,
+                recipient,
+                (years or {}).get(member, [2020]),
+            )
+            for member, provenance, recipient, _value in declared.rows
+        ],
+        role_names={
+            member: RoleNames(donor=None, recipient="recipient")
+            for member in (_MEMBER_A, _MEMBER_B)
+        },
+        facet_metadata={
+            _FACETS_BY_MEMBER[provenance]: FacetMetadata(
+                provenance_id=provenance,
+                measurement_method=_MEASUREMENT_METHOD,
+                unit=_UNIT,
+                observation_period="P1Y",
+            )
+            for provenance in declared.members
+        },
+    )
+    return FakeCoverageService(index)
+
+
+def _ledger_client(
+    *,
+    dataset_refreshed: str | None = None,
+    declared: _Declared = _TWO_MEMBERS,
+    version_store: FakeVersionRecordDatasetStore | None = None,
+    artifact_store=None,
+    absent_zero: bool = False,
+    years: Mapping[str, Sequence[int]] | None = None,
+    recipe_store=None,
+    version_lister=None,
+    settings=None,
+    release: IndexServingRelease | None = None,
+):
+    """A client serving a release whose code index declares `declared`, as a production
+    request reads its release's index, or `release` when given, storing Analysis recipes in
+    `recipe_store`, built with `settings`."""
+    return _client(
+        graph=_ledger_graph(dataset_refreshed=dataset_refreshed, declared=declared),
+        sdmx_transport=_ledger_sdmx_transport(declared),
+        version_store=version_store
+        if version_store is not None
+        else FakeVersionRecordDatasetStore(),
+        artifact_store=artifact_store,
+        release=release
+        if release is not None
+        else IndexServingRelease(_ledger_code_index(declared, absent_zero=absent_zero)),
+        coverage=_ledger_coverage_service(declared, years=years),
+        recipe_store=recipe_store,
+        version_lister=version_lister,
+        settings=settings,
+    )
+
+
+def _ledger_spec(
+    pin: dict | None = None, *, recipients: Sequence[str] = (_RECIPIENT,)
+) -> tuple[str, dict]:
+    """The Ledger identity binding `recipients`, its provenance pinned to `pin` when given."""
+    identity = {**_IDENTITY, "entities": {"recipient": list(recipients)}}
+    if pin is not None:
+        identity["facets"] = {"provenance": pin}
+    recomputed = recompute_identity(identity)
+    return recomputed.spec_id, {
+        "schema_version": 1,
+        "spec_id": recomputed.spec_id,
+        "identity": identity,
+    }
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [None, {"state": "value", "ref": _LEDGER}, {"state": "set", "refs": [_LEDGER]}],
+    ids=["unpinned", "pinned", "pinned_set"],
+)
+def test_a_mint_of_a_dataset_of_two_member_provenances_serves_both_members(pin):
+    """The read of an identity pinning the dataset is scoped to its member provenances
+    (`adapter.provenance_pin`), so it serves what the unpinned identity serves."""
+    spec_id, sidecar = _ledger_spec(pin)
+
+    manifest = _mint(_ledger_client(), spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+
+    counts = {
+        entry["ref"]: entry["observation_count"]
+        for entry in manifest["trace"]["resolved_stat_vars"]
+    }
+    assert counts == {f"dcid:{_MEMBER_A}": 1, f"dcid:{_MEMBER_B}": 1}
+    assert [
+        entry["ref"] for entry in manifest["trace"]["facets"] if entry["axis"] == "provenance"
+    ] == [_LEDGER]
+    assert "coverage_below_scope" not in {w["code"] for w in manifest["warnings"]}
+
+
+@pytest.mark.parametrize(
+    ("dataset_refreshed", "token"),
+    [(None, "2026-05-01"), ("2026-06-01", "2026-06-01"), ("2026-04-01", "2026-05-01")],
+    ids=["newest_member", "dataset_node", "member_newer_than_node"],
+)
+def test_a_dataset_of_two_member_provenances_cites_its_id_with_one_refresh_date(
+    dataset_refreshed, token
+):
+    """The source token of a dataset of several members is the newest refresh date of its
+    Dataset node and every member (`facets._probe_provenance_refresh`), so a member's new
+    import moves it."""
+    spec_id, sidecar = _ledger_spec()
+
+    manifest = _mint(
+        _ledger_client(dataset_refreshed=dataset_refreshed),
+        spec_id=spec_id,
+        sidecar=sidecar,
+        options={"bundle": False},
+    )
+
+    assert manifest["trace"]["source_revisions"] == [{"source": _LEDGER, "revision": token}]
+
+
+@pytest.mark.parametrize("target_rows", [100_000, 1], ids=["one_chunk", "chunk_per_member"])
+def test_a_sum_over_two_member_provenances_of_one_dataset_folds_to_one_total(
+    target_rows, monkeypatch: pytest.MonkeyPatch
+):
+    """The members' rows carry different provenances of one dataset, which agree
+    (`render._reshape_groupby_collapse`), so the sum is one row for the recipient."""
+    monkeypatch.setattr(generation_module, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+    spec_id, sidecar = _ledger_spec()
+
+    collapsed = _mint(
+        _ledger_client(),
+        spec_id=spec_id,
+        sidecar=sidecar,
+        options={"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
+    )
+
+    assert collapsed["coverage"]["rows"] == 1
+
+
+@pytest.mark.parametrize(
+    ("declared", "warned"),
+    [
+        pytest.param(_TWO_MEMBERS, True, id="two-members"),
+        pytest.param(_ONE_MEMBER, False, id="one-member"),
+    ],
+)
+def test_a_sum_over_two_reporting_organisations_warns_reporters_summed(
+    declared: _Declared, warned: bool
+):
+    """Both datasets declare their members reporting organisations. The sum over the
+    recipient of North's and South's rows warns `reporters_summed`, and the
+    unsummed version does not; Solo's one member files both rows, so its sum does not."""
+    spec_id, sidecar = _ledger_spec()
+    client = _ledger_client(declared=declared)
+
+    raw, summed = (
+        _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
+        for options in (
+            {"bundle": False},
+            {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
+        )
+    )
+
+    assert "reporters_summed" not in {warning["code"] for warning in raw["warnings"]}
+    assert [w["message"] for w in summed["warnings"] if w["code"] == "reporters_summed"] == (
+        [reporters_summed_message()] if warned else []
+    )
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [{"state": "value", "ref": _NORTH}, {"state": "set", "refs": [_NORTH]}],
+    ids=["value", "set"],
+)
+def test_a_pin_on_a_member_provenance_serves_that_member_alone(pin):
+    """A member pin scopes the read to that member (`adapter.provenance_pin`) and binds the
+    dataset's id on the provenance axis, so the mint serves North's member alone and cites
+    the dataset."""
+    spec_id, sidecar = _ledger_spec(pin)
+
+    manifest = _mint(_ledger_client(), spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+
+    counts = {
+        entry["ref"]: entry["observation_count"]
+        for entry in manifest["trace"]["resolved_stat_vars"]
+    }
+    assert counts == {f"dcid:{_MEMBER_A}": 1, f"dcid:{_MEMBER_B}": 0}
+    assert [
+        entry["ref"] for entry in manifest["trace"]["facets"] if entry["axis"] == "provenance"
+    ] == [_LEDGER]
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [{"state": "value", "ref": _NORTH}, {"state": "set", "refs": [_NORTH]}],
+    ids=["value", "set"],
+)
+def test_a_sum_pinned_to_a_member_leaves_out_the_series_other_members_file(pin):
+    """The pin scopes the sum to North's accounts. South files member B's series and holds
+    nothing in 2020, so B's absence from the pinned 2020 total would read unknown were South
+    in scope. Outside it, the series adds nothing and the total is North's row."""
+    spec_id, sidecar = _ledger_spec(pin)
+    client = _ledger_client(absent_zero=True, years={_MEMBER_B: [2019]})
+
+    summed = _mint(
+        client,
+        spec_id=spec_id,
+        sidecar=sidecar,
+        options={"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
+    )
+
+    assert summed["coverage"]["rows"] == 1
+
+
+def _served_texts(data: bytes) -> list[str]:
+    """`data` as text: each file of a zip, the rows of a Parquet file, else the bytes."""
+    if data.startswith(b"PK"):
+        with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+            return [text for name in bundle.namelist() for text in _served_texts(bundle.read(name))]
+    if data.startswith(b"PAR1"):
+        return [json.dumps(pq.read_table(io.BytesIO(data)).to_pylist(), default=str)]
+    return [data.decode("utf-8", errors="replace")]
+
+
+@pytest.mark.parametrize("declared", [_TWO_MEMBERS, _ONE_MEMBER], ids=["two-members", "one-member"])
+def test_a_mint_of_a_declared_dataset_names_its_members_only_as_reporters(
+    declared: _Declared, serve_catalogue: Callable[[Catalogue], None]
+):
+    """Every row, ref and citation a mint serves or stores names the dataset: its manifests,
+    traces and citations, and every file it writes (frame, CSV, bundle, summed version). The
+    dataset's citation takes the source and Data Commons its members' catalogue rows share,
+    as Search cites it. A member appears only in a file's `reporting_organisation` column:
+    each unsummed row names the member that filed it, and the sum over the recipient keeps
+    the member its rows share and names none where two members filed them."""
+    serve_catalogue(
+        FakeCatalogue(
+            provenances={
+                member: provenance_row(member, DFO, source=_LEDGER_PUBLISHER)
+                for member in declared.members
+            }
+        )
+    )
+    version_store = FakeVersionRecordDatasetStore()
+    artifacts = _InventoryRecordingArtifactStore(
+        inventory=LiveArtifactInventory(store=version_store)
+    )
+    client = _ledger_client(
+        declared=declared, version_store=version_store, artifact_store=artifacts
+    )
+    spec_id, sidecar = _ledger_spec()
+
+    manifests = [
+        _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
+        for options in (
+            {"bundle": False},
+            {"bundle": True},
+            {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
+        )
+    ]
+
+    assert [manifest["coverage"]["rows"] for manifest in manifests] == [2, 2, 1]
+    (cited,) = manifests[0]["citation"]["sources"]
+    assert (cited["ref"], cited["source"]["ref"], cited["data_commons"]["id"]) == (
+        declared.dataset,
+        _LEDGER_PUBLISHER,
+        "dfo",
+    )
+    texts = [json.dumps(manifest) for manifest in manifests]
+    assert not [member for member in _MEMBERS if any(member in text for text in texts)]
+    files = [text for data in artifacts._objects.values() for text in _served_texts(data)]
+    assert any(declared.dataset in text for text in files)
+    for text in files:
+        if any(member in text for member in _MEMBERS):
+            assert "reporting_organisation" in text
+    # The canonical frames of the version and its sum, beside the series statistics tables.
+    frames = [
+        pq.read_table(io.BytesIO(data))
+        for data in artifacts._objects.values()
+        if data.startswith(b"PAR1")
+    ]
+    reported = {
+        tuple(sorted(table.column("reporting_organisation").to_pylist(), key=str))
+        for table in frames
+        if "time_period" in table.column_names
+    }
+    filers = tuple(sorted(provenance for _, provenance, _, _ in declared.rows))
+    shared = declared.members[0] if len(declared.members) == 1 else None
+    assert reported == {filers, (shared,)}

@@ -125,7 +125,12 @@ from datasets_api.manifest import (
     stored_manifest_facts,
     stored_output_profile,
 )
-from datasets_api.manifest_models import ArtifactEntryModel, Manifest, year_coverage_counted
+from datasets_api.manifest_models import (
+    ArtifactEntryModel,
+    Manifest,
+    WarningModel,
+    year_coverage_counted,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import (
     NullOperationStore,
@@ -153,6 +158,7 @@ from datasets_api.render import (
     entity_roles,
     is_incomplete_rendering,
     is_statistics_rendering,
+    member_coverage,
     refuse_frame1_past_decode_bound,
     refuse_pivot_over_stored_caps,
     render_and_store,
@@ -851,6 +857,11 @@ def _rendered_from_frame(
         ),
         frame_mode=plan.frame_mode,
         recorded_cut=recorded_cut,
+        member_coverage=member_coverage(
+            lambda: coverage_index,
+            identity=manifest.definition.identity,
+            code_index=deps.code_index,
+        ),
     )
     return rendered, documentation_complete
 
@@ -1180,13 +1191,15 @@ class UnstoredRendering:
     party-totals cut changes the frame, else the version read. `artifact` is the rendering's
     entry and `data` its bytes. `rows` counts the rows of the version it answers. `frame` is
     the derived version's canonical frame, `None` when the rendering answers the version
-    read."""
+    read. `warnings` are the warnings its render raised, as a stored rendering's manifest
+    adds them (`reshape_warning_models`)."""
 
     content_version: str
     artifact: ArtifactEntryModel
     data: bytes
     rows: int
     frame: UnstoredFile | None
+    warnings: tuple[WarningModel, ...] = ()
 
 
 def render_unstored(
@@ -1286,6 +1299,7 @@ def render_unstored(
         data=held.objects[rendered.artifact.artifact_digest],
         rows=manifest.coverage.rows if derived is None else derived.rows,
         frame=frame,
+        warnings=reshape_warning_models(rendered.warnings),
     )
 
 

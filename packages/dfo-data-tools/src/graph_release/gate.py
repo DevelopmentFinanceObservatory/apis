@@ -132,7 +132,8 @@ class GateFinding:
     """A deterministic failure. `examples` holds a few of the rows or ids at fault, sorted.
     A finding raised for a step's own coded refusal carries that step's code in `detail_code`
     and its first offending rows in `rows` (`PlatformRefusal.detail_code`, `.rows`), at most
-    as many as `examples` holds, with `rows_omitted` counting the rest. Any other finding
+    as many as `examples` holds, with `rows_omitted` counting the rest: the refusal's rows past
+    that cut and the rows it left out itself (`PlatformRefusal.omitted`). Any other finding
     leaves `detail_code` `None`, `rows` empty and `rows_omitted` zero."""
 
     code: GateCode
@@ -159,7 +160,7 @@ class GateFinding:
             examples,
             detail_code=refusal.detail_code,
             rows=refusal.rows[:_EXAMPLES],
-            rows_omitted=max(len(refusal.rows) - _EXAMPLES, 0),
+            rows_omitted=max(len(refusal.rows) - _EXAMPLES, 0) + refusal.omitted,
         )
 
     def summary(self) -> dict[str, object]:

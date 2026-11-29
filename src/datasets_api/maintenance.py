@@ -302,7 +302,9 @@ route does, moves the card revisions drawing that frame from the old hash to the
 Presentation database (`presentation_store.store.rehash_derived_rendering`), then rewrites the
 recipe row. Each database commits on its own, revisions first, so a run stopped between them
 leaves the recipe to the next run. It skips a recipe whose stored hashes the stored recipe does
-not reproduce and one whose new replay key another frame's recipe holds. It leaves the pins of a
+not reproduce, one whose new replay key another frame's recipe holds, and one whose
+rewritten body would pass `publish_models.MAX_RECIPE_BYTES`, the bound every other recipe
+write keeps; a body at the bound that gains a pin stays as stored. It leaves the pins of a
 recipe as they are where a pin's roots give no basis or several, or a root's version cannot
 tell, and sorts that recipe's root options. Each skip (`RecipeSkip`) gets one
 `datasets_recipe_normalise_skipped` line, which for an undetermined basis also names the pin's
@@ -441,6 +443,7 @@ from datasets_api.operation_store import (
 from datasets_api.operations.worker_app import _live_deps_factory
 from datasets_api.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
 from datasets_api.party_totals import PartyTotalsCut, cut_frame
+from datasets_api.publish_models import MAX_RECIPE_BYTES, recipe_body_bytes
 from datasets_api.recipe_golden import DEFAULT_MAX_BYTES, CaseOutcome, record_case
 from datasets_api.recipe_replay import ReplayOutcome, StoredRootSource, replay_recipe
 from datasets_api.recipe_store import LiveRecipeStore
@@ -456,6 +459,7 @@ from datasets_api.render import (
     entity_roles,
     groupby_collapse_sha256,
     is_statistics_rendering,
+    member_coverage,
     render_and_store_canonical_frame,
     stored_frame_location,
 )
@@ -1773,6 +1777,13 @@ def _matched_frame_summed(
                     cast("list[Mapping[str, object]]", trace.get("facets", []))
                 ),
                 subject_id=version.subject_id,
+                member_coverage=member_coverage(
+                    get_coverage_service().current,
+                    identity=cast(
+                        "Mapping[str, object]", version.facts.definition.get("identity", {})
+                    ),
+                    code_index=code_index,
+                ),
             )
         except RollupNotSummableError:
             # Under `code_index` the groupby does not sum this frame.
@@ -2195,6 +2206,9 @@ class RecipeSkip(StrEnum):
     UNREPRODUCIBLE = "unreproducible"
     # Another frame's recipe holds the replay key the rewritten recipe computes.
     REPLAY_KEY_HELD = "replay_key_held"
+    # The rewritten body passes `publish_models.MAX_RECIPE_BYTES`, as a body at the bound does
+    # once a pin gains its basis.
+    OVER_SIZE = "over_size"
     # A pin of a constant-price unit without its basis whose roots give no basis or several, or
     # a root whose stored version cannot tell (`_root_bases`).
     BASIS_UNDETERMINED = "basis_undetermined"
@@ -2263,9 +2277,10 @@ def run_normalise_recipes(
 
     Each recipe takes one outcome, so the summary's `normalised`, `unchanged` and skip counts
     add up to its `recipes`. A recipe whose sort is unreproducible or whose new replay key
-    another recipe row holds is left whole under that reason, its line naming any undetermined
-    pin too. One whose pin alone is undetermined is `basis_undetermined`, and its sort is
-    written under the replay key its line names.
+    another recipe row holds, or whose rewritten body passes `MAX_RECIPE_BYTES`, is left whole
+    under that reason, its line naming any undetermined pin too. One whose pin alone is
+    undetermined is `basis_undetermined`, and its sort is written under the replay key its
+    line names.
 
     The revisions move first, in the Presentation database, then the recipe row, in the
     Datasets one, so a run stopped between the two leaves the recipe to the next run. With
@@ -2303,6 +2318,13 @@ def run_normalise_recipes(
                     )
                 if holder is not None:
                     skip = RecipeSkip.REPLAY_KEY_HELD
+                elif (
+                    recipe_body_bytes(
+                        {**rewritten, "normal_form_hash": new_hash, "replay_key": new_key}
+                    )
+                    > MAX_RECIPE_BYTES
+                ):
+                    skip = RecipeSkip.OVER_SIZE
         # A recipe takes one outcome. A sort it cannot take leaves it whole. Otherwise an
         # undetermined pin is its outcome, and the run writes its sort too.
         if skip is None and undetermined is not None:
