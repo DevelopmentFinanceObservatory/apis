@@ -269,6 +269,19 @@ class FakeGCSBlob:
         return self._bucket.time_created.get(self.name)
 
     @property
+    def crc32c(self) -> str | None:
+        """Return the stored bytes' CRC32C as GCS states it, base64 of the big-endian checksum,
+        or `None` when the object is absent."""
+        import base64
+
+        import google_crc32c
+
+        data = self._bucket.objects.get(self.name)
+        if data is None:
+            return None
+        return base64.b64encode(google_crc32c.value(data).to_bytes(4, "big")).decode("ascii")
+
+    @property
     def size(self) -> int | None:
         """Return the stored byte length, or `None` when the object is absent."""
         data = self._bucket.objects.get(self.name)
