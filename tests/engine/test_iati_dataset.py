@@ -138,7 +138,13 @@ def _patch_coverage(
     default the UK's disbursements to Kenya, and DAC2a the UK's net ODA to Kenya, each under
     its own provenance."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
-    members = (_IATI_DISBURSEMENTS, _IATI_EXPENDITURE, _CRS_DISBURSEMENTS, _DAC2A_NET_ODA)
+    members = (
+        _IATI_DISBURSEMENTS,
+        _IATI_EXPENDITURE,
+        _CRS_DISBURSEMENTS,
+        _DAC2A_NET_ODA,
+        *(row[0] for row in iati),
+    )
     patch_coverage(
         monkeypatch,
         [
@@ -1472,6 +1478,66 @@ def test_iati_answering_beside_the_crs_binds_what_electing_iati_binds(
     assert _sources(spec) == [_IATI]
     assert bound[_TRANSACTION_TYPE] == transaction_type
     assert not set(_CRS_PROPERTIES) & set(bound), bound
+
+
+# Other official flows, the CRS member at that flow the bind elects, which holds no series
+# at Kenya, and IATI's disbursements member at it, which the FCDO publishes to Kenya.
+_OTHER_OFFICIAL_FLOW = "CRSTypeOfFlow21"
+_CRS_OOF_DISBURSEMENTS = (
+    f"Amount_FinancialFlow_Gross_Disbursement_{_OTHER_OFFICIAL_FLOW}"
+    "_CRSTypeOfFinance1100_CRSCooperationModalityC01_CRSPurposeCode23110_Nominal"
+)
+_IATI_OOF_DISBURSEMENTS = (
+    f"Amount_FinancialFlow_Gross_Disbursement_{_DISBURSEMENT}_{_OTHER_OFFICIAL_FLOW}"
+    "_CRSTypeOfFinance110_CRSCooperationModalityB01_CRSPurposeCode99810_Nominal"
+)
+
+
+def test_a_flow_the_reply_drafts_on_an_aid_question_reaches_the_stand_in(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "aid disbursements to Kenya", with the reply drafting other official flows (21) on
+    the CRS shape, which holds no series at Kenya: IATI stands in bound to flow 21, as the
+    same reply electing IATI binds it (`assert_stand_in_replays`). The drafted flow holds
+    the slot, so no ODA default reads it open."""
+    _scoped_to_the_crs_and_iati(monkeypatch)
+    _patch_coverage(
+        monkeypatch, iati=[(_IATI_OOF_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _KEN, _IATI_YEARS)]
+    )
+    variable = "aid disbursements"
+    drafted = (
+        SlotBindingDraft(
+            axis="what",
+            property_dcid="crsTypeOfFlow",
+            kind="value",
+            value_dcids=[_OTHER_OFFICIAL_FLOW],
+        ),
+    )
+    members = (
+        _CRS_OOF_DISBURSEMENTS,
+        _CRS_DISBURSEMENTS,
+        _IATI_EXPENDITURE,
+        _IATI_DISBURSEMENTS,
+        _IATI_OOF_DISBURSEMENTS,
+    )
+
+    spec = assert_stand_in_replays(
+        monkeypatch,
+        lambda: offline_resolve(
+            make_request(f"{variable} to Kenya"),
+            graph=_graph(variable, *members),
+            llm=_ScriptedLLM(variable, entities=(_TO_KENYA,), drafted=drafted, also_plausible=[1]),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            binder=ReplyBinder(),
+        ),
+    )
+
+    bound = _bound(spec)
+    assert _sources(spec) == [_IATI]
+    assert (bound["crsTypeOfFlow"], bound[_TRANSACTION_TYPE]) == (
+        _OTHER_OFFICIAL_FLOW,
+        _DISBURSEMENT,
+    )
 
 
 # ---------------------------------------------------------------------------

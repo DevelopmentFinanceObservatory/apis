@@ -236,3 +236,36 @@ def test_a_drafted_value_the_alternates_shape_lacks_opens_or_drops_by_the_questi
         for draft in phase_place_materialise._alternate_drafts(state, shape)
     ] == [("undataAge", "unbound", [])]
     assert phase_place_materialise._named_unheld(state, shape) == dropped
+
+
+def test_an_alternate_settles_again_beside_another_elected_shape(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An alternate's settling reads the shape in play, so the memo serves it once per
+    elected shape (`phase_place_materialise._alternate_settled`): settled again after a
+    stand-in takes the elected shape's place, never reused from beside the old one."""
+    settled_beside: list[object] = []
+
+    def settle(state, shape, drafts, binder, **_kwargs):
+        settled_beside.append(state.shape_draft)
+        return object()
+
+    monkeypatch.setattr(phase_place_materialise, "settle_shape", settle)
+    monkeypatch.setattr(phase_place_materialise, "_alternate_drafts", lambda _state, _shape: [])
+    monkeypatch.setattr(phase_place_materialise, "_alternate_binder", lambda _state, _index: None)
+    elected, stand_in, alternate = object(), object(), object()
+    state = SimpleNamespace(
+        capped_shapes=[elected, stand_in, alternate],
+        shape_draft=elected,
+        alternate_settles={},
+        alternate_settles_beside=None,
+    )
+    settled = cast(ResolveState, state)
+
+    first = phase_place_materialise._alternate_settled(settled, 2)
+    again = phase_place_materialise._alternate_settled(settled, 2)
+    state.shape_draft = stand_in
+    after = phase_place_materialise._alternate_settled(settled, 2)
+
+    assert again is first and after is not first
+    assert settled_beside == [elected, stand_in]

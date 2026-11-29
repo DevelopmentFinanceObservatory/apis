@@ -1181,11 +1181,21 @@ def _derived_reading(state: ResolveState, shape: ShapeDraft) -> DerivedReading |
     if index is None or index == state.elected_index or index in state.breakdown_rivals:
         return None
     settled = _alternate_settled(state, index)
-    if settled.refusal is not None:
+    if (refusal := settled.refusal) is not None:
+        logger.info(
+            "alternate %r judged on the leg's bindings: its settled bindings refuse (%s)",
+            shape.shape_id,
+            refusal,
+        )
         return None
     repair = settled.repair
     assert repair is not None and repair.settled is not None  # set wherever none refuses
     if not isinstance(repair.place_roles, PlaceAssignment):
+        logger.info(
+            "alternate %r judged on the leg's bindings: its places do not bind (%s)",
+            shape.shape_id,
+            repair.place_roles,
+        )
         return None
     provenance = binding_provenance(settled, stray_properties=_stray_properties(state))
     served = repair.settled.shape
@@ -1379,7 +1389,11 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
     stray drafts (`ResolveState.stray_drafts`), on the properties the shape declares
     (`_alternate_drafts`). The places are the alternate's own (`_alternate_binder`). No rule
     of an earlier settling reads as engine-authored, as on the elected shape's first
-    settling. Settled once per pass (`ResolveState.alternate_settles`)."""
+    settling. Settled once per pass beside each elected shape
+    (`ResolveState.alternate_settles`)."""
+    if state.alternate_settles_beside is not state.shape_draft:
+        state.alternate_settles.clear()
+        state.alternate_settles_beside = state.shape_draft
     settled = state.alternate_settles.get(index)
     if settled is None:
         shape = state.capped_shapes[index]
@@ -1498,10 +1512,11 @@ def _walk_plan(
     it has no bindings to walk under.
 
     A breakdown of the elected shape walks under its own bindings
-    (`ResolveState.breakdown_rivals`), and a registry twin of the elected reading under
-    those of the StatVar it is offered as, its identity (`alternate_representative`, under
-    `elected_has_data`). Each judges the whole totals its places offer under those bindings
-    (`_judged_assignment`).
+    (`ResolveState.breakdown_rivals`), and a registry twin of the elected reading, by the
+    predicate that offers it through its twin members (`AlternateJudge.is_twin`,
+    `_offered_shapes`), under those of the StatVar it is offered as, its identity
+    (`alternate_representative`, under `elected_has_data`). Each judges the whole totals
+    its places offer under those bindings (`_judged_assignment`).
 
     Any other alternate walks under the bindings the election's pipeline settles the reply
     on its shape (`_alternate_settled`), and under the places that settling binds, a whole
@@ -1517,7 +1532,7 @@ def _walk_plan(
     if index in state.breakdown_rivals:
         bindings = list(state.breakdown_rivals[index])
         return _WalkPlan(shape, bindings, _judged_assignment(state, index, shape, bindings))
-    if index in state.status_plan.twins:
+    if _guard_judge(state, elected_has_data=False).is_twin(state.capped_shapes[index]):
         rep_sv = alternate_representative(
             shape, elected_bindings=state.bindings, elected_has_data=elected_has_data
         )
@@ -1541,6 +1556,11 @@ def _walk_plan(
     repair = settled.repair
     assert repair is not None and repair.settled is not None  # set wherever none refuses
     if not isinstance(repair.place_roles, PlaceAssignment):
+        logger.info(
+            "alternate %r dropped: its places do not bind (%s)",
+            shape.shape_id,
+            repair.place_roles,
+        )
         return None
     strays = _stray_properties(state)
     walked = _with_population(repair.settled.shape, shape, state.capped_shapes[index])

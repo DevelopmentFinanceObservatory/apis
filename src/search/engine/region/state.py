@@ -1477,10 +1477,13 @@ class ResolveState:
         default_factory=dict
     )
     # Each alternate's bindings as the election's pipeline settles the reply on its shape
-    # (`phase_election.settle_shape`), by capped-shape index, settled once per pass
-    # (`phase_place_materialise._alternate_settled`). Each pass, ours and the UN pass, holds
-    # a state of its own, so the index alone keys it.
+    # (`phase_election.settle_shape`), by capped-shape index, settled once per pass and
+    # elected shape (`phase_place_materialise._alternate_settled`). A settling reads the
+    # shape in play and its places, so the memo holds settlings beside one elected shape,
+    # `alternate_settles_beside`, and empties when another takes its place, as a stand-in
+    # does. Each pass, ours and the UN pass, holds a state of its own.
     alternate_settles: dict[int, SettledShape] = field(default_factory=dict)
+    alternate_settles_beside: ShapeDraft | None = None
     # The alternate guard's judges of the elected shape this pass, one per set of pins
     # (`phase_place_materialise._guard_judge`), so admission, re-election and the walks read
     # each alternate's members once.

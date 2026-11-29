@@ -394,6 +394,82 @@ def test_an_alternate_is_judged_on_the_members_its_own_bindings_select():
     assert (whole.reason, [m.dcid for m in whole.passing]) == (None, ["Amount_GDP_Female_PPP"])
 
 
+_FEMALE_GDP = _shape(
+    "GDP per capita, women",
+    "Nominal",
+    {"Amount_GDP_Female": {"activitySource": "GrossDomesticProduction", "gender": "Female"}},
+)
+_GDP_PPP_BY_GENDER = _shape(
+    "GDP per capita by gender, PPP",
+    "PurchasingPowerParity",
+    {
+        "Amount_GDP_Female_PPP": {"activitySource": "GrossDomesticProduction", "gender": "Female"},
+        "Amount_GDP_Male_PPP": {"activitySource": "GrossDomesticProduction", "gender": "Male"},
+    },
+)
+
+
+@pytest.mark.parametrize(
+    ("binding", "code", "passing"),
+    [
+        pytest.param(_binding("gender", ["Male"]), "concept:gender", [], id="its-own-value"),
+        pytest.param(
+            SlotBindingDraft(
+                axis="how",
+                property_dcid="gender",
+                kind="value",
+                value_dcids=["Male"],
+                evidence="sole_option",
+                drafted_by="reply",
+                sampled=True,
+            ),
+            None,
+            ["Amount_GDP_Female_PPP"],
+            id="a-claim-resting-on-a-recall-sample-reads-open",
+        ),
+        pytest.param(
+            _binding("gender", ["NonBinary"]), "pin:gender", [], id="a-value-no-member-holds"
+        ),
+    ],
+)
+def test_an_alternates_own_bindings_select_the_members_judged(binding, code, passing):
+    """Beside a reading of women's GDP, an alternate of a female and a male member is judged
+    on the members its own bindings select. A claim resting on a recall sample selects none
+    until the walk confirms it, so the female member passes. Bindings that select no member
+    leave the alternate nothing to offer, and it is refused."""
+    reading = DerivedReading(
+        shape=_GDP_PPP_BY_GENDER,
+        bindings=(binding,),
+        role_keys=RoleKeys(),
+        named=frozenset({"gender"}),
+    )
+    pins = query_pins("GDP per capita", quantity=quantity_requirement(["GDP per capita"]))
+
+    verdict = AlternateJudge(pins, _FEMALE_GDP, derive=lambda _shape: reading).verdict(
+        _GDP_PPP_BY_GENDER
+    )
+
+    assert (_code(verdict.reason) if verdict.reason else None) == code
+    assert [m.dcid for m in verdict.passing] == passing
+
+
+def test_offering_an_alternate_that_is_no_twin_derives_nothing():
+    """An alternate that is no registry twin of the elected reading is offered whole, and
+    offering it derives no reading (`AlternateJudge.offered`), since a derivation settles
+    the reply on the alternate's shape."""
+    derived: list[ShapeDraft] = []
+
+    def derive(shape: ShapeDraft) -> DerivedReading | None:
+        derived.append(shape)
+        return None
+
+    pins = query_pins("GDP per capita", quantity=quantity_requirement(["GDP per capita"]))
+    judge = AlternateJudge(pins, _FEMALE_GDP, derive=derive)
+
+    assert judge.offered(_GDP_PPP_BY_GENDER) is _GDP_PPP_BY_GENDER
+    assert derived == []
+
+
 def test_elected_values_widen_to_code_index_descendants():
     """A CRS sector admits an alternate whose members hold one of its sub-sectors."""
     basic_health = _shape(
