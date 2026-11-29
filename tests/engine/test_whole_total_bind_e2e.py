@@ -111,6 +111,13 @@ _DEVELOPING = "DACDevelopingCountries"
 _VARIABLE = "official development assistance"
 
 
+_CRS_ONLY = (_CRS_MEMBER,)
+"""A search that finds the CRS's member alone. A recipient question whose binder elects the
+CRS beside DAC2a moves to DAC2a, the house rule's dataset for it
+(`phase_rank_bind._house_dataset_seat`), so a test of the CRS's own reading offers the CRS
+alone."""
+
+
 def _graph(
     *,
     crs_first: bool = False,
@@ -700,7 +707,7 @@ def test_a_population_covering_its_side_on_the_crs_reads_as_every_party_it_holds
         request.getfixturevalue(source_catalogue.__name__)
     _coverage(monkeypatch)
 
-    answer = _part(_resolve(part, crs_first=True))
+    answer = _part(_resolve(part, members=_CRS_ONLY))
 
     spec = answer.spec
     assert [source.ref for source in spec.resolved.trace.resolved_sources] == [CRS_PROVENANCE]
@@ -2098,7 +2105,7 @@ def test_a_resubmitted_candidate_set_states_the_total_for_its_own_reading(
         "variable": _VARIABLE,
     }
     dac2a = _spec(_resolve(opened))
-    crs = _spec(_resolve(opened, crs_first=True))
+    crs = _spec(_resolve(opened, members=_CRS_ONLY))
     assert [source.ref for source in crs.resolved.trace.resolved_sources] == [CRS_PROVENANCE]
 
     response = offline_resolve(
@@ -2251,7 +2258,7 @@ def test_a_whole_total_named_beside_another_donor_departs_where_no_series_holds_
         "variable": _VARIABLE,
     }
 
-    answer = _part(_resolve(part, crs_first=crs_first))
+    answer = _part(_resolve(part, members=_CRS_ONLY if crs_first else None))
 
     spec = answer.spec
     source = CRS_PROVENANCE if crs_first else _DAC2A
@@ -2322,7 +2329,7 @@ def test_a_population_covering_its_side_beside_a_named_place_binds_as_named_part
         request.getfixturevalue(source_catalogue.__name__)
     _coverage(monkeypatch)
 
-    answer = _part(_resolve(part, crs_first=True))
+    answer = _part(_resolve(part, members=_CRS_ONLY))
 
     spec = answer.spec
     assert [source.ref for source in spec.resolved.trace.resolved_sources] == [CRS_PROVENANCE]
@@ -2413,7 +2420,7 @@ def test_a_whole_population_asked_member_by_member_lists_its_members(
     spec = answer.spec
     assert _origin(spec) is None
     assert spec.definition.identity.open_roles == ["origin"]
-    assert spec.spec_id == _spec(_resolve(opened, crs_first=True)).spec_id
+    assert spec.spec_id == _spec(_resolve(opened, members=_CRS_ONLY)).spec_id
     assert _group(spec, "origin") is None
     assert _whole_read(answer) is None
 
