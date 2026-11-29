@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -135,6 +136,8 @@ def test_a_summary_states_the_verbs_counts_as_json() -> None:
     assert summary["dropped_key_count"] == 0
     assert summary["right_dropped_key_count"] == 0
     assert summary["time"] == {"kind": "observation"}
+    # The analysis answer states the roots' sums beside the summary.
+    assert "stat_vars_summed" not in summary
     assert "frame" not in summary["result"]
     assert summary["execution_identity"]["engine_version"] == "0.9.1"
 
@@ -615,3 +618,46 @@ def test_allow_sparse_breakdowns_publishes_the_groups_and_periods_the_data_holds
     assert aggregated.step is not None and ranked.step is not None
     assert aggregated.step.kept["groups"] == 8
     assert {(entry.periods, entry.of) for entry in ranked.step.entity_coverage} == {(1, 4)}
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        pytest.param(
+            lambda: _node(
+                "growth",
+                {"frame_ref": _root(0)},
+                window_start={"anchor": "latest", "offset": -1},
+                window_end="2021",
+                entity_by=["reporter"],
+            ),
+            id="window-bound",
+        ),
+        pytest.param(
+            lambda: _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {
+                        "kind": "ordered_threshold",
+                        "column": "time_period",
+                        "op": "gte",
+                        "value": {"anchor": "latest", "offset": 0},
+                    }
+                ],
+            ),
+            id="threshold",
+        ),
+    ],
+)
+def test_an_op_spec_holding_a_relative_year_no_latest_period_filled_is_refused(
+    node: Callable[[], dict[str, Any]],
+) -> None:
+    """A relative year is the request's form, and the door fills it before an op-spec
+    computes: the engine computes on literal years alone."""
+    frame = _reporter_years([("dcid:USA", year, 1.0) for year in ("2020", "2021")])
+
+    with pytest.raises(AnalysisRefused) as raised:
+        evaluate(node(), {0: RootFrame(ref=_ROOT, frame=frame)})
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID

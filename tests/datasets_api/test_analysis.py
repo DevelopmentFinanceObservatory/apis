@@ -1186,6 +1186,90 @@ def test_a_rolling_argument_of_the_wrong_shape_refuses_op_spec_invalid(arguments
     assert raised.value.code is RefusalCode.OP_SPEC_INVALID
 
 
+def _growth_from(start: dict) -> dict:
+    return step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["destination"],
+        window_start=start,
+        window_end=_LATEST,
+    )
+
+
+def _filter_from(value: dict) -> dict:
+    threshold = {"kind": "ordered_threshold", "column": "time_period", "op": "gte"}
+    return step("filter", dataset(AID, AID_V1), predicates=[{**threshold, "value": value}])
+
+
+@pytest.mark.parametrize(
+    ("tree", "at"),
+    [
+        pytest.param(
+            _growth_from({**_A_YEAR_BACK, "rule": "half1"}), "window_start.rule", id="rule-stated"
+        ),
+        pytest.param(_growth_from({"anchor": "latest"}), "window_start.offset", id="no-offset"),
+        pytest.param(
+            _growth_from({"anchor": "latest", "offset": 1}), "window_start.offset", id="forward"
+        ),
+        pytest.param(
+            _filter_from({**_A_YEAR_BACK, "rule": "half1"}),
+            "predicates.0.value.rule",
+            id="threshold-rule-stated",
+        ),
+    ],
+)
+def test_a_period_given_as_an_object_parses_as_the_frame_grammars_relative_period(
+    tree: dict, at: str
+) -> None:
+    """`{anchor: "latest", offset: n}` with `n <= 0` and no other member, the engine's
+    `RelativeYear`: the rolling overlay states the rule, a relative period does not."""
+    stores = Stores()
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(stores, tree)
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+    assert raised.value.refusal.fix["detail"].startswith(f"{at}: ")
+
+
+@pytest.mark.parametrize(
+    ("arguments", "at"),
+    [
+        pytest.param(
+            {
+                "window_start": "2021",
+                "window_end": None,
+                "rolling": {"window_end": {"anchor": "latest", "offset": 0}},
+            },
+            "rolling.window_end.rule",
+            id="no-rule",
+        ),
+        pytest.param(
+            {
+                "window_start": "2021",
+                "window_end": "2022",
+                "rolling": {"window_end": {"anchor": "latest", "rule": "half1"}},
+            },
+            "rolling.window_end.offset",
+            id="no-offset",
+        ),
+    ],
+)
+def test_a_rolling_overlay_entry_parses_as_the_engines_rolling_ref(
+    arguments: dict, at: str
+) -> None:
+    """An object in a rolling overlay is a `RollingRef`, `{anchor, offset, rule}`, or the
+    request refuses naming it."""
+    stores = Stores()
+    tree = step("growth", dataset(AID, AID_V1), entity_by=["destination"], **arguments)
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(stores, tree)
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+    assert raised.value.refusal.fix["detail"].startswith(f"{at}: ")
+
+
 def test_a_null_rolling_overlay_reads_as_none_given() -> None:
     stores = Stores()
     bounds = {"window_start": _A_YEAR_BACK, "window_end": _LATEST}

@@ -103,13 +103,17 @@ from dfo_analysis_engine.op_spec import (
     GrowthOpSpec,
     JoinOpSpec,
     OpSpecAdapter,
+    OrderedThresholdPredicate,
     Predicate,
     PredicateAdapter,
     QuotientOfOpSpec,
     RankOpSpec,
+    RelativeYear,
+    RollingRef,
     ShareOfOpSpec,
     SumOfOpSpec,
 )
+from dfo_analysis_engine.recipe import RollingRefInvalid, parse_rolling_ref
 from dfo_analysis_engine.refusal import (
     AnalysisRefused,
     CompositeComponent,
@@ -136,6 +140,9 @@ __all__ = [
     "derive_frame_content_version",
     "mint_identity",
     "op_spec_hash_checked",
+    "refused_rolling_ref",
+    "relative_year",
+    "rolling_ref",
 ]
 
 # The least share of the expected grid an `aggregate` or `rank` result covers.
@@ -318,6 +325,45 @@ def build_op_spec(arguments: Mapping[str, Any]) -> OpSpecVariant:
         return OpSpecAdapter.validate_python(dict(arguments))
     except ValidationError as exc:
         raise AnalysisRefused(Refusal.op_spec_invalid(detail=_validation_detail(exc))) from exc
+
+
+def relative_year(value: object, *, at: str) -> RelativeYear | None:
+    """The `RelativeYear` a request states at `at` in place of a period, `None`
+    when `value` is a period or unset. An object there is a relative year, so
+    one that does not parse as one is refused.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, naming `at` and what fails.
+    """
+    if not isinstance(value, Mapping):
+        return None
+    try:
+        return RelativeYear.model_validate(value)
+    except ValidationError as exc:
+        raise _invalid_at(at, exc) from exc
+
+
+def rolling_ref(value: object, *, at: str) -> RollingRef | None:
+    """The `RollingRef` a request's rolling overlay states at `at`, `None` when `value`
+    states none (`recipe.parse_rolling_ref`).
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, naming `at` and what fails.
+    """
+    try:
+        return parse_rolling_ref(value, at=at)
+    except RollingRefInvalid as exc:
+        raise refused_rolling_ref(exc) from exc
+
+
+def refused_rolling_ref(exc: RollingRefInvalid) -> AnalysisRefused:
+    """The `op_spec_invalid` refusal of a request's `exc`."""
+    return _invalid_at(exc.at, exc.error)
+
+
+def _invalid_at(at: str, exc: ValidationError) -> AnalysisRefused:
+    detail = "\n".join(f"{at}.{line}" for line in _validation_detail(exc).splitlines())
+    return AnalysisRefused(Refusal.op_spec_invalid(detail=detail))
 
 
 def op_spec_hash_checked(op_spec: OpSpecVariant) -> str:
@@ -659,7 +705,8 @@ def _finished(
     )
     summary = {
         "verb": str(op_spec.verb),
-        **shape.model_dump(mode="json"),
+        # The analysis answer states `stat_vars_summed` beside the summary.
+        **shape.model_dump(mode="json", exclude={"stat_vars_summed"}),
         "parameters": canonical["parameters"],
         "execution_identity": dataclasses.asdict(execution_identity),
         "derived": None if outcome.marker is None else outcome.marker.detail(),
@@ -803,7 +850,24 @@ def _aggregate(op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float)
     )
 
 
+def _literal_year[T: str | None](name: str, value: T | RelativeYear) -> T:
+    """`value`, a literal year or unset, or the `op_spec_invalid` refusal for a
+    `RelativeYear` the analysis door did not fill: an op-spec computes on literal
+    years alone."""
+    if isinstance(value, RelativeYear):
+        raise _unfilled(name)
+    return value
+
+
+def _unfilled(name: str) -> AnalysisRefused:
+    return AnalysisRefused(
+        Refusal.op_spec_invalid(detail=f"{name} is a relative year no latest period filled")
+    )
+
+
 def _growth(op_spec: GrowthOpSpec, frame: Input) -> _Outcome:
+    window_start = _literal_year("window_start", op_spec.window_start)
+    window_end = _literal_year("window_end", op_spec.window_end)
     entity_by = canonical_columns(op_spec.entity_by, description="entity_by")
     if frame.span is not None:
         raise AnalysisRefused(Refusal.derived_input_unusable(span=frame.span))
@@ -813,8 +877,8 @@ def _growth(op_spec: GrowthOpSpec, frame: Input) -> _Outcome:
         "growth",
         lambda: run_growth(
             frame.frame,
-            window_start=op_spec.window_start,
-            window_end=op_spec.window_end,
+            window_start=window_start,
+            window_end=window_end,
             entity_by=entity_by,
             change=op_spec.change,
             pinned_unit=op_spec.unit,
@@ -828,12 +892,14 @@ def _growth(op_spec: GrowthOpSpec, frame: Input) -> _Outcome:
             [frame.marker], dimensionless=op_spec.change == "relative", inherited_stat_var=True
         ),
         own_interval=_interval(
-            start=op_spec.window_start, end=op_spec.window_end, observed=result.observed_periods
+            start=window_start, end=window_end, observed=result.observed_periods
         ),
     )
 
 
 def _rank(op_spec: RankOpSpec, frame: Input, *, coverage_floor: float) -> _Outcome:
+    window_start = _literal_year("window_start", op_spec.window_start)
+    window_end = _literal_year("window_end", op_spec.window_end)
     rank_by = canonical_columns(op_spec.rank_by, description="rank_by")
     partition_by = canonical_columns(op_spec.partition_by, description="partition_by")
     _require_measured([("this frame_ref", frame)])
@@ -843,8 +909,8 @@ def _rank(op_spec: RankOpSpec, frame: Input, *, coverage_floor: float) -> _Outco
             frame.frame,
             rank_by=rank_by,
             aggregation=op_spec.aggregation,
-            window_start=op_spec.window_start,
-            window_end=op_spec.window_end,
+            window_start=window_start,
+            window_end=window_end,
             ascending=op_spec.ascending,
             pinned_unit=op_spec.unit,
             per_period=op_spec.per_period,
@@ -879,6 +945,11 @@ def _rank(op_spec: RankOpSpec, frame: Input, *, coverage_floor: float) -> _Outco
 
 
 def _filter(op_spec: FilterOpSpec, frame: Input) -> _Outcome:
+    for predicate in op_spec.predicates:
+        if isinstance(predicate, OrderedThresholdPredicate) and isinstance(
+            predicate.value, RelativeYear
+        ):
+            raise _unfilled(f"the {predicate.column} threshold")
     predicates = canonical_predicates(op_spec.predicates)
     result = _run(
         "filter",
