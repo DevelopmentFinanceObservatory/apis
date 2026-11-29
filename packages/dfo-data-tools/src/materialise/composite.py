@@ -745,12 +745,16 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
     )
     by_cell = rows.select([_CELL, *cell_columns, _YEAR]).take(first_rows)
     kept_years = sorted(frozenset().union(*kept.values()))
-    covered = (
-        by_cell.filter(
-            array_kernel("is_in", _flat(by_cell[_YEAR]), value_set=pa.array(kept_years, pa.int64()))
+    covered = by_cell.filter(
+        array_kernel("is_in", _flat(by_cell[_YEAR]), value_set=pa.array(kept_years, pa.int64()))
+    ).select([_CELL, *cell_columns])
+    # Row sort order places a null role cell first, as `_zero_rows` sorts a member's rows.
+    covered = covered.take(
+        pc.sort_indices(
+            covered,
+            sort_keys=[(column, "ascending") for column in cell_columns],
+            null_placement="at_start",
         )
-        .select([_CELL, *cell_columns])
-        .sort_by([(column, "ascending") for column in cell_columns])
     )
 
     zero_fill = [

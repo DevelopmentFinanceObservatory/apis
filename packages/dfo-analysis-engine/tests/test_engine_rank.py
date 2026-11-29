@@ -5,6 +5,7 @@ coverage grid, and every refusal condition.
 from __future__ import annotations
 
 import json
+import math
 import tracemalloc
 from pathlib import Path
 
@@ -731,6 +732,40 @@ def test_non_finite_aggregated_result_refuses() -> None:
             frame,
             rank_by=("reporter",),
             aggregation="sum",
+            window_start=None,
+            window_end=None,
+            ascending=False,
+        )
+
+
+def _stored_frame(rows: list[dict[str, object]], *, value: float) -> Frame:
+    """`rows` as a stored frame (`Frame.from_table`) whose first row holds `value`, which no
+    built frame may hold."""
+    built = _frame(rows)
+    position = built.table.schema.get_field_index("value")
+    values = [value, *built.table.column("value").to_pylist()[1:]]
+    table = built.table.set_column(position, "value", pa.array(values, pa.float64()))
+    return Frame.from_table(columns=built.columns, table=table)
+
+
+@pytest.mark.parametrize("value", [math.inf, math.nan])
+@pytest.mark.parametrize("aggregation", ["sum", "mean", "max", "min"])
+@pytest.mark.parametrize("per_period", [True, False])
+def test_a_reduced_cell_holding_a_value_that_is_not_finite_refuses(
+    value: float, aggregation: str, *, per_period: bool
+) -> None:
+    """A cell reduced by `aggregation` that holds `inf` or NaN refuses: per period a
+    one-row cell, over the window a two-row one."""
+    frame = _stored_frame(
+        [_row(year="2020"), _row(year="2021"), _row(reporter="dcid:GBR")], value=value
+    )
+
+    with pytest.raises(NonFiniteAggregateResultError):
+        run_rank(
+            frame,
+            rank_by=("reporter",),
+            aggregation=aggregation,
+            per_period=per_period,
             window_start=None,
             window_end=None,
             ascending=False,

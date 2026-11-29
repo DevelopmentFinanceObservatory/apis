@@ -340,9 +340,9 @@ def _reduce[Period: (str, int)](
     codes, which order as the periods do. `values` and `periods` are the
     same length and never empty. Both
     callers build them from one group's own member rows. A sum whose exact
-    value exceeds the finite double range is `inf` or `-inf`, and the caller
-    converts any non-finite result to its own typed refusal carrying its own
-    group or entity context.
+    value exceeds the finite double range is `inf` or `-inf`, a `max` or `min`
+    over a NaN member is NaN, and the caller converts any non-finite result to
+    its own typed refusal carrying its own group or entity context.
     """
     if aggregation in ("sum", "mean"):
         result = summed_total(values)
@@ -350,6 +350,9 @@ def _reduce[Period: (str, int)](
             result = result / len(values)
         return result, None
 
+    # NaN compares false with every value, so `max` and `min` would pick by row order.
+    if any(map(math.isnan, values)):
+        return math.nan, None
     picker = max if aggregation == "max" else min
     winning_value = picker(values)
     winning_period = min(
@@ -663,9 +666,11 @@ def reduce_aggregate(
     offsets = groups.offsets
     for group in range(groups.count):
         start, end = offsets[group], offsets[group + 1]
-        if end - start == 1:
-            # One member reduces to itself. Its sum is `summed_total([value])`, Python's
-            # `sum` from `0`, which is `0.0 + value`: the same double, `-0.0` turning to `0.0`.
+        if end - start == 1 and math.isfinite(values[start]):
+            # One finite member reduces to itself, as `_reduce` reduces it. Its sum is
+            # `summed_total([value])`, Python's `sum` from `0`, which is `0.0 + value`: the
+            # same double, `-0.0` turning to `0.0`. A member that is not finite goes through
+            # `_reduce`, so it meets the same refusals.
             result_value = values[start] if picks else values[start] + 0.0
             first_code = last_code = codes[start]
             value_code = first_code if picks else None

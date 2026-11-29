@@ -536,11 +536,13 @@ def _rank_per_period(
     values = cast("list[float]", rows.column("value").to_pylist())
 
     # Each cell's value, in period then entity order: the order
-    # `_reduced_cell_value` meets them. One row reduces to itself.
+    # `_reduced_cell_value` meets them. One finite row reduces to itself, as
+    # `_reduce` reduces it; a row reduced by `aggregation` that is not finite
+    # goes through `_reduced_cell_value`, which refuses it.
     available = available_entity_columns(frame)
     cell_values = [values[start] + 0.0 for start in starts]
     for cell, (start, end) in enumerate(zip(starts, ends, strict=True)):
-        if end - start == 1:
+        if end - start == 1 and (aggregation is None or math.isfinite(values[start])):
             continue
         entity = cell_entities[cell]
         cell_values[cell] = (

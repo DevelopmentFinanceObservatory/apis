@@ -1,6 +1,6 @@
-"""`output_digest` against a row-wise oracle: the digest as it was computed before it read the
-frame by column, one Python row and one JCS call per row. The digest names every analysis
-output, so the columnar form must give the same bytes on every frame."""
+"""`output_digest` against a row-wise oracle (`_oracle_digest`) that reads each frame row as
+a Python list and writes the whole digest document with one JCS call. The digest names every
+analysis output, so the two must give the same bytes on every frame."""
 
 from __future__ import annotations
 

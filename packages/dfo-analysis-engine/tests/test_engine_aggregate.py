@@ -564,6 +564,32 @@ def test_non_finite_result_refuses() -> None:
     assert not math.isfinite(near_max + near_max)  # sanity: this really does overflow
 
 
+def _stored_frame(rows: list[dict[str, object]], *, value: float) -> Frame:
+    """`rows` as a stored frame (`Frame.from_table`) whose first row holds `value`, which no
+    built frame may hold."""
+    built = _frame(rows)
+    position = built.table.schema.get_field_index("value")
+    values = [value, *built.table.column("value").to_pylist()[1:]]
+    table = built.table.set_column(position, "value", pa.array(values, pa.float64()))
+    return Frame.from_table(columns=built.columns, table=table)
+
+
+@pytest.mark.parametrize("value", [math.inf, math.nan])
+@pytest.mark.parametrize("aggregation", ["sum", "mean", "max", "min"])
+@pytest.mark.parametrize("group_by", [["reporter", "time_period"], ["reporter"]])
+def test_a_group_holding_a_value_that_is_not_finite_refuses(
+    value: float, aggregation: str, group_by: list[str]
+) -> None:
+    """A one-member group (by reporter and period) and a two-member group (by reporter)
+    holding `inf` or NaN refuse, whatever the member's position under `max` and `min`."""
+    frame = _stored_frame(
+        [_row(year="2020"), _row(year="2021"), _row(reporter="dcid:GBR")], value=value
+    )
+
+    with pytest.raises(NonFiniteAggregateResultError):
+        run_aggregate(frame, group_by=group_by, aggregation=aggregation)
+
+
 @pytest.mark.parametrize(("aggregation", "expected"), [("sum", 1e308), ("mean", 1e308 / 3)])
 def test_a_sum_whose_running_total_overflows_on_the_way_is_its_exact_total(
     aggregation: str, expected: float

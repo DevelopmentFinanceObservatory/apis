@@ -433,8 +433,8 @@ def test_keep_mask_refuses_ranks_that_lack_a_facet_of_its_cells():
 
 # ---------------------------------------------------------------------------
 # Seeded oracle: the table path keeps the rows `keep_mask` keeps over the same
-# table's cells, the per-cell implementation the table path replaced, with its
-# rank fallback, under every ranking mode, at sizes up to 200k rows.
+# table's cells, with its rank fallback, under every ranking mode, at sizes up to
+# 200k rows.
 # ---------------------------------------------------------------------------
 
 _ORACLE_ROLES = ("donor", "recipient")
