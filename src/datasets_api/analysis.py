@@ -1575,7 +1575,9 @@ def _lift_rolling(parameters: dict[str, Any]) -> bool:
     """
     predicates = parameters.get("predicates", [])
     if not isinstance(predicates, list) or not all(isinstance(p, dict) for p in predicates):
-        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail="predicates: a list of objects"))
+        raise AnalysisRefused(
+            EngineRefusal.op_spec_invalid(detail="predicates: must be a list of objects")
+        )
     return lift_relative_years(parameters)
 
 

@@ -35,13 +35,12 @@ if TYPE_CHECKING:
 class StatVarsSummed(BaseModel):
     """A root a call read summed over its StatVars into one series: the dataset version
     it summed into and how many StatVars with data the sum added (its `sum_variables`
-    step's `summed.count`). A sum covers at least two StatVars.
+    step's `summed.count`). A sum covers at least two StatVars."""
 
-    The model reads tolerantly (`extra="ignore"`): a client pinned to an older engine
-    reads an answer whose entries carry a field added later, since the two services
-    deploy apart. The analysis door builds each entry from typed fields of its own, so
-    refusing extras there would catch nothing."""
-
+    # Extra fields are ignored so a client pinned to an older engine reads an answer whose
+    # entries carry a field added later, since the two services deploy apart. The analysis
+    # door builds each entry from typed fields of its own, so refusing extras there would
+    # catch nothing.
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     spec_id: str

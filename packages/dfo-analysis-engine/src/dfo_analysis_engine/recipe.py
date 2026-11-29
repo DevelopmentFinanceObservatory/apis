@@ -75,7 +75,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 import rfc8785
 from pydantic import ValidationError
@@ -298,23 +298,50 @@ def _predicates(parameters: Mapping[str, Any]) -> Iterator[tuple[int, Any]]:
     if predicates is None:
         return
     if isinstance(predicates, str | bytes) or not isinstance(predicates, Sequence):
-        raise ParameterInvalid("predicates", TypeError("predicates is a list of objects"))
+        raise ParameterInvalid("predicates", TypeError("must be a list of objects"))
     for index, predicate in enumerate(predicates):
         if isinstance(predicate, Mapping):
             yield index, predicate
 
 
-def check_rolling_entries(tree: Mapping[str, Any]) -> None:
+def check_rolling_entries(tree: object) -> None:
     """Parse every rolling entry of a stored recipe's `tree` (`rolling_places`), so a
     corrupt one is found once, when the recipe is read, before anything walks it.
+    The walk reads each node's `op_spec.parameters` and `inputs`, so a node short of
+    them is refused at its path, `tree` for the top node and `tree.inputs.data` for
+    the node in its `data` slot.
 
     Raises:
-        ParameterInvalid: an entry, or a predicate list, that does not parse;
-            `RollingRefInvalid` for a rolling entry.
+        ParameterInvalid: a node that is not an object or lacks an object at
+            `op_spec`, `op_spec.parameters` or `inputs`, or an entry or predicate
+            list that does not parse; `RollingRefInvalid` for a rolling entry.
     """
-    for node in derived_nodes(tree):
-        for _ in rolling_places(node["op_spec"]["parameters"]):
-            pass
+    _check_node(tree, at="tree")
+
+
+def _check_node(node: object, *, at: str) -> None:
+    """`check_rolling_entries` for the node at `at` and the nodes below it."""
+    node = _object_at(node, at=at)
+    if "root" in node:
+        return
+    op_spec = _object_at(node.get("op_spec"), at=f"{at}.op_spec")
+    parameters = _object_at(op_spec.get("parameters"), at=f"{at}.op_spec.parameters")
+    for _ in rolling_places(parameters):
+        pass
+    inputs = _object_at(node.get("inputs"), at=f"{at}.inputs")
+    for slot, child in inputs.items():
+        _check_node(child, at=f"{at}.inputs.{slot}")
+
+
+def _object_at(value: object, *, at: str) -> Mapping[str, Any]:
+    """`value`, which a recipe holds at `at` as an object.
+
+    Raises:
+        ParameterInvalid: `value` is not an object.
+    """
+    if not isinstance(value, Mapping):
+        raise ParameterInvalid(at, TypeError("must be an object"))
+    return cast(Mapping[str, Any], value)
 
 
 def rolling_literals(parameters: Mapping[str, Any]) -> Iterator[tuple[str, RollingRef]]:

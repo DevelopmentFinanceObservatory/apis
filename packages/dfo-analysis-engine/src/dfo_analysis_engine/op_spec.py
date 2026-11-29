@@ -33,6 +33,10 @@ overlay is hashed with the literals, so a rolling call and a fixed call over
 the same periods compute the same rows under different `ops_` ids. Nothing in
 this module reads a frame. Whoever builds the call resolves the latest period
 and writes the literals.
+
+An offset, in `RollingRef` and in `RelativeYear`, counts periods at the frame's
+grain: one year on an annual frame, one quarter on a quarterly one.
+`RelativeYear` is named for the annual frames most data holds.
 """
 
 from __future__ import annotations
@@ -142,11 +146,20 @@ class ParameterInvalid(ValueError):
         super().__init__(f"{at}: {error}")
 
 
+# The offset of a `RelativeYear`, as the model and a tool's listing describe it.
+_RELATIVE_OFFSET_DESCRIPTION = (
+    "Periods back from the latest period of the data, at the frame's grain: one year on an "
+    "annual frame, one quarter on a quarterly one. 0 is the latest period itself."
+)
+
+
 class RelativeYear(BaseModel):
-    """A year given as its distance from the latest year of the data: 0 for
-    the latest year itself, -9 for nine years before it, in the frame
-    grammar's relative-period form `{anchor: "latest", offset: n}`, which
-    states no rule.
+    """A period given as its distance from the latest period of the data, in
+    periods at the frame's grain: on an annual frame 0 is the latest year and
+    -9 the year nine years before it, and on a quarterly frame -1 is the
+    quarter before the latest. It is the frame grammar's relative-period form
+    `{anchor: "latest", offset: n}`, which states no rule. The name says year
+    because most frames are annual.
 
     A request states one in place of a window bound or a `time_period`
     threshold. The analysis door lifts it into the op-spec's `rolling`
@@ -158,7 +171,9 @@ class RelativeYear(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     anchor: Literal["latest"]
-    offset: int = Field(strict=True, ge=MIN_ROLLING_OFFSET, le=0)
+    offset: int = Field(
+        strict=True, ge=MIN_ROLLING_OFFSET, le=0, description=_RELATIVE_OFFSET_DESCRIPTION
+    )
 
     def as_rolling_ref(self) -> RollingRef:
         """The overlay entry that follows this year: its offset under `ANCHOR_RULE`."""
@@ -170,7 +185,11 @@ _RELATIVE_YEAR_SCHEMA = {
     "type": "object",
     "properties": {
         "anchor": {"const": "latest"},
-        "offset": {"type": "integer", "maximum": 0},
+        "offset": {
+            "type": "integer",
+            "maximum": 0,
+            "description": _RELATIVE_OFFSET_DESCRIPTION,
+        },
     },
     "required": ["anchor", "offset"],
     "additionalProperties": False,
@@ -382,10 +401,13 @@ def check_relative_bound(name: str, literal: object, ref: RollingRef | None) -> 
     the rolling overlay's `ref`: a relative bound follows the latest year on its own.
 
     Raises:
-        ValueError: `literal` is relative and `ref` is set.
+        ParameterInvalid: at `rolling.<name>`, when `literal` is relative and `ref`
+            is set.
     """
     if ref is not None and isinstance(literal, RelativeYear):
-        raise ValueError(f"rolling.{name} is set, but {name} is already relative")
+        raise ParameterInvalid(
+            f"rolling.{name}", ValueError(f"must be unset, since {name} is relative")
+        )
 
 
 def _window_order(start: str | RelativeYear | None, end: str | RelativeYear | None) -> int | None:

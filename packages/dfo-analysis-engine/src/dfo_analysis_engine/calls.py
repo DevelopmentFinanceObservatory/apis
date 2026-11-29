@@ -392,10 +392,9 @@ def lift_relative_years(parameters: dict[str, Any]) -> bool:
         stated = overlay.get(bound)
         try:
             if stated is not None and not isinstance(stated, Mapping):
-                raise ValueError(f"{at} is a rolling reference object, and {bound} is relative")
+                raise ParameterInvalid(at, TypeError("must be a rolling reference object"))
             check_relative_bound(bound, relative, rolling_ref(stated, at=at))
-        except ValueError as exc:
-            invalid = ParameterInvalid(at, exc)
+        except ParameterInvalid as invalid:
             raise refused_parameter(invalid) from invalid
         overlay[bound] = relative.as_rolling_ref().model_dump()
         parameters[bound] = None
@@ -429,7 +428,7 @@ def _overlay(parameters: dict[str, Any]) -> dict[str, Any]:
     if overlay is None:
         overlay = parameters[_ROLLING] = {}
     if not isinstance(overlay, dict):
-        raise AnalysisRefused(Refusal.op_spec_invalid(detail="rolling: an object"))
+        raise AnalysisRefused(Refusal.op_spec_invalid(detail="rolling: must be an object"))
     return overlay
 
 

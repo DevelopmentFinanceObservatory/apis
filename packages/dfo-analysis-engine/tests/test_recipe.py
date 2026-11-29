@@ -6,6 +6,7 @@ function.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from typing import Any
 
@@ -14,6 +15,7 @@ import pytest
 from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.recipe import (
     RollingRefInvalid,
+    check_rolling_entries,
     normal_form,
     normal_form_hash,
     replay_key,
@@ -237,3 +239,49 @@ def test_rolling_places_read_any_sequence_of_predicates_and_refuse_a_string() ->
     with pytest.raises(ParameterInvalid) as raised:
         list(rolling_places({"predicates": "gte"}))
     assert raised.value.at == "predicates"
+
+
+def _without(node: dict[str, Any], *path: str) -> dict[str, Any]:
+    """`node` with the member at `path` removed."""
+    copied = copy.deepcopy(node)
+    holder = copied
+    for key in path[:-1]:
+        holder = holder[key]
+    del holder[path[-1]]
+    return copied
+
+
+_GROWTH = _growth("2014", "2024", {"window_start": _TEN_BACK, "window_end": _LATEST})
+
+
+@pytest.mark.parametrize(
+    ("tree", "at"),
+    [
+        pytest.param(["a list"], "tree", id="tree-not-an-object"),
+        pytest.param(None, "tree", id="no-tree"),
+        pytest.param(_without(_GROWTH, "op_spec"), "tree.op_spec", id="no-op-spec"),
+        pytest.param(
+            _without(_GROWTH, "op_spec", "parameters"),
+            "tree.op_spec.parameters",
+            id="no-parameters",
+        ),
+        pytest.param({**_GROWTH, "inputs": [_ROOT_NODE]}, "tree.inputs", id="inputs-a-list"),
+        pytest.param(
+            {**_GROWTH, "inputs": {"frame_ref": "spec_a"}},
+            "tree.inputs.frame_ref",
+            id="input-not-an-object",
+        ),
+        pytest.param(
+            {**_GROWTH, "inputs": {"frame_ref": _without(_GROWTH, "op_spec")}},
+            "tree.inputs.frame_ref.op_spec",
+            id="nested-node-without-op-spec",
+        ),
+    ],
+)
+def test_a_stored_tree_without_the_objects_the_walk_reads_raises_naming_the_node(
+    tree: object, at: str
+) -> None:
+    with pytest.raises(ParameterInvalid) as raised:
+        check_rolling_entries(tree)
+
+    assert raised.value.at == at

@@ -7,6 +7,7 @@ Presentation store fake."""
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any, get_args
 
 import pytest
@@ -251,21 +252,39 @@ def test_a_recipe_it_cannot_normalise_safely_is_reported_and_left_as_it_is(
     assert (_stored(stores), json.dumps(presentation.state.component_revisions)) == before
 
 
+@pytest.mark.parametrize(
+    ("op_spec", "at"),
+    [
+        pytest.param(
+            lambda op_spec: {
+                **op_spec,
+                "parameters": {
+                    **op_spec["parameters"],
+                    "rolling": {"window_end": {"anchor": "latest", "offset": 0}},
+                },
+            },
+            "rolling.window_end",
+            id="rolling-entry-without-rule",
+        ),
+        pytest.param(
+            lambda op_spec: {key: op_spec[key] for key in op_spec if key != "parameters"},
+            "tree.op_spec.parameters",
+            id="op-spec-without-parameters",
+        ),
+    ],
+)
 def test_a_recipe_whose_rolling_entry_does_not_parse_is_counted_and_the_run_goes_on(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], op_spec: Callable[[dict], dict], at: str
 ):
-    """A corrupt rolling entry skips its recipe under `rolling_entry_invalid`, naming where,
-    and every other recipe still takes its outcome."""
+    """A corrupt rolling entry, or a node without the object the walk reads, skips its
+    recipe under `rolling_entry_invalid`, naming where, and every other recipe still takes
+    its outcome."""
     stores = Stores()
     analysed = _analysed(stores)
     tree = analysed["recipe"]["tree"]
-    parameters = {
-        **tree["op_spec"]["parameters"],
-        "rolling": {"window_end": {"anchor": "latest", "offset": 0}},
-    }
     corrupt = {
         **analysed["recipe"],
-        "tree": {**tree, "op_spec": {**tree["op_spec"], "parameters": parameters}},
+        "tree": {**tree, "op_spec": op_spec(tree["op_spec"])},
         "replay_key": "rpk_" + "c" * 32,
     }
     _store_recipe(stores, "ops_corrupt", "ocv_corrupt", corrupt)
@@ -279,7 +298,7 @@ def test_a_recipe_whose_rolling_entry_does_not_parse_is_counted_and_the_run_goes
     assert (warning["spec_id"], warning["reason"], warning["at"]) == (
         "ops_corrupt",
         "rolling_entry_invalid",
-        "rolling.window_end",
+        at,
     )
     assert (summary["recipes"], summary["unchanged"], summary["rolling_entry_invalid"]) == (2, 1, 1)
 
@@ -626,6 +645,7 @@ def test_a_pin_whose_roots_give_no_single_basis_is_reported_and_left_as_it_is(
         "roots": [f"{spec_id}@{_CV}" for spec_id in named],
         "cause": cause,
     }
+    assert "replay_key" not in skip
     assert (_stored(stores), json.dumps(presentation.state.component_revisions)) == before
 
 

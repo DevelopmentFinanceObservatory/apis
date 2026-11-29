@@ -2200,8 +2200,8 @@ class RecipeSkip(StrEnum):
     # A pin of a constant-price unit without its basis whose roots give no basis or several, or
     # a root whose stored version cannot tell (`_root_bases`).
     BASIS_UNDETERMINED = "basis_undetermined"
-    # A rolling entry or predicate list that does not parse, a corrupt recipe
-    # (`dfo_analysis_engine.recipe.check_rolling_entries`).
+    # A corrupt recipe (`dfo_analysis_engine.recipe.check_rolling_entries`): a rolling entry
+    # or predicate list that does not parse, or a tree node without the object the walk reads.
     ROLLING_ENTRY_INVALID = "rolling_entry_invalid"
 
 
@@ -2294,7 +2294,7 @@ def run_normalise_recipes(
         new_key: str | None = None
         skip: RecipeSkip | None = None
         try:
-            check_rolling_entries(stored["tree"])
+            check_rolling_entries(stored.get("tree"))
         except ParameterInvalid as exc:
             skipped[RecipeSkip.ROLLING_ENTRY_INVALID] += 1
             emit(
@@ -2333,7 +2333,7 @@ def run_normalise_recipes(
                 spec_id=spec_id,
                 content_version=content_version,
                 reason=skip.value,
-                replay_key=new_key,
+                **({} if new_key is None else {"replay_key": new_key}),
                 **(
                     {}
                     if undetermined is None

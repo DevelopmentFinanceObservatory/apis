@@ -1283,6 +1283,32 @@ def test_a_rolling_argument_the_engines_models_refuse_names_where(tree: dict, at
     assert raised.value.__cause__.at == at
 
 
+@pytest.mark.parametrize(
+    ("entry", "detail"),
+    [
+        pytest.param(
+            "latest", "rolling.window_end: must be a rolling reference object", id="non-object"
+        ),
+        pytest.param(
+            _ROLLING_LATEST,
+            "rolling.window_end: must be unset, since window_end is relative",
+            id="a-rolling-reference",
+        ),
+    ],
+)
+def test_an_overlay_entry_beside_a_relative_bound_names_its_location_once(
+    entry: object, detail: str
+) -> None:
+    tree = _growth_with(
+        window_start=_A_YEAR_BACK, window_end=_LATEST, rolling={"window_end": entry}
+    )
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(Stores(), tree)
+
+    assert raised.value.refusal.fix == {"detail": detail}
+
+
 def test_a_stored_recipe_whose_rolling_entry_does_not_parse_refuses_naming_it() -> None:
     """A derived root's stored recipe is checked when it is read: a corrupt rolling entry is
     the store's fault, named with the frame and the entry."""

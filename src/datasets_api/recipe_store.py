@@ -220,7 +220,7 @@ def read_checked_recipe(
     if record is None:
         return None
     try:
-        check_rolling_entries(cast(Mapping[str, object], record.body["tree"]))
+        check_rolling_entries(record.body.get("tree"))
     except ParameterInvalid as exc:
         logger.error(
             "stored recipe of %s %s does not parse at %s: %s",
