@@ -205,6 +205,13 @@ def _upgraded(recipe: dict[str, Any]) -> dict[str, Any]:
     return {**body, "schema_version": 2, "normal_form_hash": normal, "replay_key": key}
 
 
+def _framed(recipe: dict[str, Any]) -> dict[str, Any]:
+    """`recipe` with each root's options stating the frame-layout file, as the route's request
+    for options stating the rendering alone states it."""
+    roots = [{**root, "options": {**_FRAME_LAYOUT, **root["options"]}} for root in recipe["roots"]]
+    return {**recipe, "roots": roots}
+
+
 @pytest.mark.parametrize(
     "rendering",
     [{"columns": _COLUMNS}, {"columns": _COLUMNS, "groupby": {"by": _BY, "op": "sum"}}],
@@ -585,7 +592,7 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
     (row,) = _stored(stores)
     parameters = row["recipe"]["tree"]["op_spec"]["parameters"]
     assert {name: parameters[name] for name in migrated} == migrated
-    expected = _upgraded({**old, "tree": row["recipe"]["tree"]})
+    expected = _upgraded(_framed({**old, "tree": row["recipe"]["tree"]}))
     assert row["recipe"] == expected
     assert (row["normal_form_hash"], row["replay_key"]) == (
         expected["normal_form_hash"],
@@ -712,7 +719,7 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
     (row,) = _stored(stores)
     pin = row["recipe"]["tree"]["op_spec"]["parameters"]["unit"]
     assert pin == _with(_CONSTANT, candidates[-1])
-    assert row["recipe"] == _upgraded({**old, "tree": row["recipe"]["tree"]})
+    assert row["recipe"] == _upgraded(_framed({**old, "tree": row["recipe"]["tree"]}))
 
 
 _PAIR = "ops_pinned@ocv_pinned"
@@ -1381,12 +1388,13 @@ def test_twins_that_normalise_to_one_replay_key_keep_the_first_and_retire_the_se
     )
 
 
-def test_options_naming_no_frame_layout_file_are_sorted_and_kept(
+def test_options_naming_no_frame_layout_file_take_the_routes_request(
     capsys: pytest.CaptureFixture[str],
 ):
     """A root naming no `kind` whose options state no frame-layout member, which the runner
-    reads as the bare frame-layout Parquet (`root_options.record_rendering`), has its columns
-    sorted and listed once and `groupby.by` sorted, every other member as stored."""
+    reads as the bare frame-layout Parquet (`root_options.record_rendering`), takes the route's
+    request for them: the frame-layout file stated, its columns sorted and listed once and
+    `groupby.by` sorted (`root_options.canonical_options`)."""
     options = {
         "columns": ["b", "a", "a"],
         "groupby": {"by": ["time_period", "origin"], "op": "sum"},
@@ -1395,6 +1403,7 @@ def test_options_naming_no_frame_layout_file_are_sorted_and_kept(
     root = {**_legacy_root(_PLACE, []), "options": options}
     old = _kind_recipe(stores, [root])
     expected = {
+        **_FRAME_LAYOUT,
         **options,
         "columns": ["a", "b"],
         "groupby": {"by": ["origin", "time_period"], "op": "sum"},
@@ -3679,7 +3688,7 @@ def test_a_later_run_that_settles_an_accepted_row_writes_it_without_the_mark(
     assert _summary(capsys)["normalised"] == 1
     (row,) = _stored(stores)
     assert "frozen" not in row["recipe"]
-    assert row["recipe"] == _upgraded({**old, "tree": row["recipe"]["tree"]})
+    assert row["recipe"] == _upgraded(_framed({**old, "tree": row["recipe"]["tree"]}))
 
 
 @pytest.mark.parametrize(
@@ -3731,6 +3740,65 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
     monkeypatch.setattr("presentation_store.provider.close_shared_pool", lambda: None)
     argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}"]
     assert main([*argv, f"--accept={named[0]}"]) == 2
+
+
+def _drawing_presentation(pair: tuple[str, str]) -> FakePresentationStore:
+    """A Presentation store where two card heads and two live share slots draw `pair`: an
+    earlier revision, a snapshot share and an earlier share revision drawing it count for
+    nothing."""
+    other = ("ops_other", "ocv_other")
+    presentation = FakePresentationStore()
+    revisions = presentation.state.component_revisions
+    revisions["cmp_a"] = [_revision(*pair, "rnf_a", 1)]
+    revisions["cmp_b"] = [_revision(*other, "rnf_b", 1), _revision(*pair, "rnf_b", 2)]
+    revisions["cmp_c"] = [_revision(*pair, "rnf_c", 1), _revision(*other, "rnf_c", 2)]
+    slot = {"component_id": "cmp_a", "component_revision": 1}
+    framed = {**slot, "frame_spec_id": pair[0], "frame_content_version": pair[1]}
+    elsewhere = {**slot, "frame_spec_id": other[0], "frame_content_version": other[1]}
+    shares = {
+        "Sh_live": ("live", [[framed, framed]]),
+        "Sh_moved": ("live", [[framed], [elsewhere]]),
+        "Sh_snap": ("snapshot", [[framed]]),
+    }
+    state = presentation.state
+    for share_id, (mode, revisions_slots) in shares.items():
+        state.shares[share_id] = {"id": share_id, "mode": mode, "deleted_at": None}
+        state.share_revisions[share_id] = []
+        for revision, slots in enumerate(revisions_slots, start=1):
+            state.share_revisions[share_id].append({"revision": revision})
+            state.share_slots[(share_id, revision)] = [
+                {"slot": number, **row} for number, row in enumerate(slots, start=1)
+            ]
+    return presentation
+
+
+@pytest.mark.parametrize("answers", [True, False], ids=["presentation", "presentation-down"])
+def test_an_accept_names_the_cards_and_live_slots_whose_analysis_it_ends(
+    capsys: pytest.CaptureFixture[str], answers: bool
+):
+    """Accepting a row as frozen ends every later analysis on the cards drawing its frame, so
+    the run names, for each row it marks, the card heads and live share slots drawing it, and
+    their totals on the summary: unknown, with the failure's class, when Presentation cannot
+    answer."""
+    stores = Stores()
+    _two_bases(stores)
+    presentation = _drawing_presentation(("ops_pinned", "ocv_pinned"))
+
+    class Down:
+        def transaction(self) -> Any:
+            raise PoolTimeoutError("no connection free")
+
+    assert _run(stores, presentation if answers else Down(), accepts=[_ACCEPTED]) == 0
+
+    lines = _lines(capsys)
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    counts = (2, 2) if answers else (None, None)
+    assert (skip["card_heads"], skip["share_slots"]) == counts
+    assert (summary["accepted_card_heads"], summary["accepted_share_slots"]) == counts
+    assert summary.get("presentation_error") == (None if answers else "PoolTimeoutError")
+    (row,) = _stored(stores)
+    assert row["recipe"]["frozen"] == "basis_undetermined"
 
 
 def test_an_accept_is_judged_once_the_write_set_is_settled(capsys: pytest.CaptureFixture[str]):

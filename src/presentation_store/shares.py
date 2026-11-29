@@ -60,12 +60,16 @@ failure's SQLSTATE.
 
 `MAX_SHARE_PAYLOAD_BYTES` bounds the payload a share stores, which the shares door and the
 website import both apply through `payload_refusal`.
+
+`live_share_frames` lists the slots of each live share's latest revision that name a frame, for
+`datasets-maintenance normalise-recipes --accept`, which counts the live slots drawing each
+accepted frame.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol, cast
@@ -990,6 +994,61 @@ class LiveShareStore:
         if failure is not None:
             raise failure
         return cast("T", result)
+
+
+@dataclass(frozen=True)
+class LiveShareFrame:
+    """Slot `slot` of revision `revision`, the latest, of the live share `share_id`: the card
+    revision it holds and the frame `share_slot` records it drawing."""
+
+    share_id: str
+    revision: int
+    slot: int
+    component_id: str
+    component_revision: int
+    spec_id: str
+    content_version: str
+
+
+# One page of live shares that are not taken down, in id order, each with the slots of its
+# latest revision that name a frame. The left joins keep a share with no such slot as one row
+# of NULLs, so a page holds every share it read and the next page starts after the last.
+_LIVE_SHARE_FRAMES_SELECT = (
+    "SELECT s.id, r.revision, sl.slot, sl.component_id, sl.component_revision, "
+    "sl.frame_spec_id, sl.frame_content_version FROM (SELECT id FROM presentation.share "
+    "WHERE mode = 'live' AND deleted_at IS NULL AND id > %s ORDER BY id LIMIT %s) AS s "
+    "LEFT JOIN LATERAL (SELECT max(revision) AS revision FROM presentation.share_revision "
+    "WHERE share_id = s.id) AS r ON true LEFT JOIN presentation.share_slot sl "
+    "ON sl.share_id = s.id AND sl.revision = r.revision AND sl.frame_spec_id IS NOT NULL "
+    "ORDER BY s.id, sl.slot"
+)
+
+
+def live_share_frames(store: DatasetStore, *, page_size: int = 500) -> Iterator[LiveShareFrame]:
+    """The slots of each live share's latest revision that name a frame, in share id and then
+    slot order, read `page_size` shares to a transaction. A snapshot share, a share taken down,
+    an earlier revision, and a slot holding no card or a card that draws no frame are left
+    out."""
+    after = ""
+    while True:
+        with store.transaction() as tx:
+            rows = tx.fetch_all(_LIVE_SHARE_FRAMES_SELECT, (after, page_size))
+        for row in rows:
+            if row["frame_spec_id"] is None:
+                continue
+            yield LiveShareFrame(
+                share_id=cast(str, row["id"]),
+                revision=cast(int, row["revision"]),
+                slot=cast(int, row["slot"]),
+                component_id=cast(str, row["component_id"]),
+                component_revision=cast(int, row["component_revision"]),
+                spec_id=cast(str, row["frame_spec_id"]),
+                content_version=cast(str, row["frame_content_version"]),
+            )
+        shares = {cast(str, row["id"]) for row in rows}
+        if len(shares) < page_size:
+            return
+        after = cast(str, rows[-1]["id"])
 
 
 def _held_import(

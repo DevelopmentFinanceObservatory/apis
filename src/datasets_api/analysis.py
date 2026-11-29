@@ -655,12 +655,32 @@ class RecipeNotMigrated(Refusal):
     retryable = True
     headers = MappingProxyType({"Retry-After": str(RECIPE_SETTLE_RETRY_AFTER_S)})
 
-    def __init__(self, *, spec_id: str, content_version: str, schema_version: object) -> None:
+    def __init__(
+        self,
+        *,
+        spec_id: str,
+        content_version: str,
+        schema_version: object,
+        scoped: Mapping[str, Any] | None = None,
+    ) -> None:
+        """`scoped` is the dataset pair of the first root the recipe reads with a scope
+        (`replay_verdict.Settleable.scoped`), named in the message, `None` when none states
+        one."""
         self.spec_id = spec_id
         self.content_version = content_version
+        self.scoped = scoped
+        scope = (
+            ""
+            if scoped is None
+            else (
+                f"; its root {scoped.get('spec_id')}, {scoped.get('content_version')} states a "
+                "scope, which normalise-recipes clears only where it proves the scope a fixed "
+                "point of that root's spec, and otherwise leaves as scope_unverified"
+            )
+        )
         super().__init__(
             f"the recipe of {spec_id}, {content_version} states schema_version "
-            f"{schema_version!r}, a schema_version other than {RECIPE_FORM}; an operator "
+            f"{schema_version!r}, a schema_version other than {RECIPE_FORM}{scope}; an operator "
             "settles this recipe with normalise-recipes, and a retry then replays it"
         )
 
@@ -714,11 +734,13 @@ def _recipe_roots(
             return roots
         case tuple():
             return found
-        case Settleable():
+        case Settleable(scoped=scoped):
             raise RecipeNotMigrated(
                 spec_id=node.spec_id,
                 content_version=node.content_version,
                 schema_version=stored.get("schema_version"),
+                # Rules 1 and 2 read every root record as naming a dataset mapping.
+                scoped=None if scoped is None else stored["roots"][scoped]["dataset"],
             )
         case Frozen(reason=FrozenReason.ROOT_NOT_READ | FrozenReason.RENDERING_SHARED):
             # Both reasons name a root, whose record rules 1 and 2 read as naming a dataset pair.

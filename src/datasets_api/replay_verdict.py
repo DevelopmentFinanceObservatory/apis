@@ -62,7 +62,11 @@ class Replayable:
 @final
 @dataclass(frozen=True)
 class Settleable:
-    """A recipe outside the canonical form that `normalise-recipes` may still bring to it."""
+    """A recipe outside the canonical form that `normalise-recipes` may still bring to it.
+    `scoped` is the index in the body's `roots` of the first root record stating a scope, which
+    no run reads until the sweep proves and clears it, `None` when none states one."""
+
+    scoped: int | None = None
 
 
 @final
@@ -121,7 +125,7 @@ def replay_verdict(body: object) -> Verdict:
         return Frozen(FrozenReason.ACCEPTED, accepted=mark)
     if form:
         return Replayable(roots)
-    return Settleable()
+    return Settleable(scoped=_first(records, states_scope))
 
 
 def _read_roots(body: object) -> tuple[DatasetRoot, ...] | Frozen:

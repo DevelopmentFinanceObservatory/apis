@@ -108,7 +108,10 @@ def _with_root(**members: Any) -> dict[str, Any]:
             Frozen(FrozenReason.RENDERING_SHARED, root=0),
         ),
         # A version 1 scope waits for the sweep to prove and clear it; the form holds none.
-        ({**_with_root(scope={"window": {"kind": "all"}}), "schema_version": 1}, Settleable()),
+        (
+            {**_with_root(scope={"window": {"kind": "all"}}), "schema_version": 1},
+            Settleable(scoped=0),
+        ),
         (_with_root(scope={"window": {"kind": "all"}}), Frozen(FrozenReason.ROOT_NOT_READ, root=0)),
     ],
     ids=[
@@ -186,7 +189,10 @@ def test_a_root_record_with_no_options_reads_the_bare_frame_layout() -> None:
             {**_with_root(rendering_shared=True), "frozen": "unreproducible"},
             (DatasetRoot(**_PAIR, rendering=RootRendering(columns=())),),
         ),
-        ({**_with_root(scope={"window": {"kind": "all"}}), "schema_version": 1}, Settleable()),
+        (
+            {**_with_root(scope={"window": {"kind": "all"}}), "schema_version": 1},
+            Settleable(scoped=0),
+        ),
         (
             {
                 **_with_root(scope={"window": {"kind": "all"}}),
@@ -250,7 +256,10 @@ def test_the_verdict_is_total_over_any_json_value() -> None:
     rng = random.Random(20261129)
     bodies: list[object] = [_json(rng, 5) for _ in range(2000)]
     bodies += [_mutated(rng, _BODY) for _ in range(2000)]
-    bodies += [json.loads(json.dumps(case.change(copy.deepcopy(_BODY)))) for case in CASES]
+    for case in CASES:
+        stores = Stores()
+        _, body = routed(stores, source(stores), case.tree)
+        bodies.append(json.loads(json.dumps(case.change(body))))
 
     for body in bodies:
         verdict = replay_verdict(body)
@@ -264,7 +273,7 @@ def test_the_verdict_is_total_over_any_json_value() -> None:
 @pytest.mark.parametrize("case", CASES, ids=IDS)
 def test_each_case_body_takes_its_verdict(case: VerdictCase) -> None:
     stores = Stores()
-    _, body = routed(stores, source(stores))
+    _, body = routed(stores, source(stores), case.tree)
 
     assert kind_of(replay_verdict(case.change(body))) == case.kind
 
@@ -279,7 +288,7 @@ def test_a_bare_replay_answers_by_its_recipes_verdict(
     which no retry clears."""
     stores = Stores()
     roots = source(stores)
-    frame, body = routed(stores, roots)
+    frame, body = routed(stores, roots, case.tree)
     hold(stores, frame, case.change(body))
     pair = {"spec_id": frame.spec_id, "content_version": frame.content_version}
 
@@ -329,7 +338,7 @@ def test_a_computation_storing_nothing_reads_a_recipe_its_verdict_lets_it(
     verdict, as a run that stores its answer does."""
     stores = Stores()
     roots = source(stores)
-    frame, body = routed(stores, roots)
+    frame, body = routed(stores, roots, case.tree)
     hold(stores, frame, case.change(body))
     pair = {"spec_id": frame.spec_id, "content_version": frame.content_version}
     request = AnalysisRequest.model_validate({"tree": pair, "latest": False})
@@ -349,7 +358,7 @@ def test_the_sweep_lists_a_row_it_leaves_with_its_verdict_and_exits_by_it(
     """A row the sweep leaves at version 1 is listed with its verdict, and the run exits 1
     only when it leaves a `Settleable` row, one an operator may still settle."""
     stores = Stores()
-    frame, body = routed(stores, source(stores))
+    frame, body = routed(stores, source(stores), case.tree)
     hold(stores, frame, case.change(body))
 
     exit_status = run_normalise_recipes(
@@ -382,7 +391,7 @@ def test_the_maintenance_replays_list_a_recipe_its_verdict_refuses_and_carry_on(
     """`diff-recipes` reports a recipe a computation storing nothing refuses by its verdict as
     `roots_unreadable`, and `record-recipe-golden` skips it as `not_held`; neither stops."""
     stores = Stores()
-    frame, body = routed(stores, source(stores))
+    frame, body = routed(stores, source(stores), case.tree)
     hold(stores, frame, case.change(body))
 
     report = io.StringIO()
@@ -410,6 +419,60 @@ def test_the_maintenance_replays_list_a_recipe_its_verdict_refuses_and_carry_on(
         if "datasets_recipe_golden_recorded" in line
     ]
     assert (recorded["written"], recorded["skipped_by"]["not_held"]) == (0, 1)
+
+
+@pytest.mark.parametrize(
+    "case", [case for case in CASES if case.swept == "written"], ids=lambda case: case.id
+)
+def test_a_row_the_sweep_writes_takes_the_routes_request_and_replay_key(case: VerdictCase) -> None:
+    """A row the sweep brings to version 2 holds the root options the analysis route writes for
+    the same tree and the replay key a route run computes, so its answer and a route run's are
+    one stored answer."""
+    stores = Stores()
+    frame, body = routed(stores, source(stores), case.tree)
+    hold(stores, frame, case.change(body))
+
+    assert (
+        run_normalise_recipes(
+            datasets=stores.store,
+            presentation=FakePresentationStore(),
+            runner_since=_RUNNER_SINCE,
+        )
+        == 0
+    )
+
+    record = stores.recipe_store.read_recipe(
+        spec_id=frame.spec_id, content_version=frame.content_version
+    )
+    assert record is not None
+    assert record.body["schema_version"] == 2
+    assert [root["options"] for root in record.body["roots"]] == [
+        root["options"] for root in body["roots"]
+    ]
+    assert (record.replay_key, record.body["replay_key"]) == (body["replay_key"],) * 2
+
+
+@pytest.mark.parametrize(
+    ("case_id", "scoped"),
+    [("unmigrated", None), ("scope-unverified", {"spec_id": AID, "content_version": AID_V1})],
+)
+def test_recipe_not_migrated_names_the_scoped_root_that_holds_it_back(
+    case_id: str, scoped: dict[str, str] | None
+) -> None:
+    (case,) = [case for case in CASES if case.id == case_id]
+    stores = Stores()
+    roots = source(stores)
+    frame, body = routed(stores, roots, case.tree)
+    hold(stores, frame, case.change(body))
+    pair = {"spec_id": frame.spec_id, "content_version": frame.content_version}
+
+    with pytest.raises(RecipeNotMigrated) as raised:
+        run_analysis(
+            AnalysisRequest.model_validate({"tree": pair, "latest": False}),
+            source=roots,
+            stores=stores.analysis(),
+        )
+    assert raised.value.scoped == scoped
 
 
 def _over(frame: FrameRef) -> dict[str, Any]:

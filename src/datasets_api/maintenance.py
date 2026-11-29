@@ -346,9 +346,10 @@ its frame cannot hold. A root whose version cannot say its roles is rewritten as
 when its rewrite is the same on every role set it may hold: no flow side, or any of the flow
 party roles the mint door admits, the axis labels and every graph role the spec kit places on an
 axis. Each root's options are then written as the analysis route writes a request
-(`root_options.stated_options`): columns sorted, listed once and dropped when empty, and
-`groupby.by` sorted, every other member of options the route's request cannot say kept as
-stored.
+(`root_options.stated_options`): the frame-layout file stated where the options, left out,
+`null` or `{}` included, leave a member of it out, columns sorted, listed once and dropped when
+empty, and `groupby.by` sorted, every other member of options the route's request cannot say
+kept as stored.
 
 Every tree is rewritten to the canonical form the analysis route stores
 (`recipe_store.canonical_recipe`): its `anchor_roots` on its top node alone, each `{"frame",
@@ -400,7 +401,11 @@ row the run leaves at version 1 it writes the top-level member `frozen`
 (`recipe_store.FROZEN_MARK`), holding the row's first skip reason, in the same transaction; the
 hashes read no such member and `schema_version` stays 1, so the row's columns stand. The row's
 verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): the analysis route refuses to
-compute it again with `recipe_frozen`, and the run's exit status leaves it out. Every later run
+compute it again with `recipe_frozen`, and the run's exit status leaves it out. The mark ends
+every later analysis on the cards drawing the row's frame, so the row's skip line names
+`card_heads`, the components whose head revision draws it, and `share_slots`, the slots of live
+shares' latest revisions naming it, read from the Presentation database before the transaction
+opens, each null when that database cannot answer. Every later run
 still tries the row, and one that brings it to the canonical form, as once a `--basis` settles
 its pin, writes version 2 without the mark. An `--accept` naming a pair that holds no version 1
 row, such as a version 2 row (`pair_not_held`), or a pair named twice (`pair_repeated`), stops
@@ -455,10 +460,12 @@ Presentation database by frame pair (`presentation_store.store.count_drawing_car
 Datasets transaction opens, and null, with the class of the failure in `presentation_error`,
 when that database cannot answer; `periods_moved` and `periods_moved_skipped`; over the rows it
 leaves, `left_settleable`, `left_frozen` and `accepted`, those holding the owner's mark as the
-run leaves them, written by it for an `--accept` or by an earlier run; and `run_id`, the run's
-id, null on a dry run. It exits 1 when it leaves any `settleable` row, one an operator may still
-settle, and 0 when every row it leaves is frozen: a root the runner does not read, a root marked
-`rendering_shared`, a body the runner cannot walk, or the owner's mark.
+run leaves them, written by it for an `--accept` or by an earlier run, and
+`accepted_card_heads` and `accepted_share_slots`, the card heads and live share slots drawing
+the rows this run marked, null when the Presentation database cannot answer; and `run_id`, the
+run's id, null on a dry run. It exits 1 when it leaves any `settleable` row, one an operator may
+still settle, and 0 when every row it leaves is frozen: a root the runner does not read, a root
+marked `rendering_shared`, a body the runner cannot walk, or the owner's mark.
 In the savepoint of each rewrite the run writes the row's pre-image to
 `datasets.frame_recipe_preimage`: the run's `run_id` and `run_at`, the pair, the
 `schema_version` the old body states, the old body, hashes and `superseded_at` copied from the
@@ -531,6 +538,7 @@ import re
 import sys
 import time
 import traceback
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
@@ -3113,6 +3121,8 @@ def run_normalise_recipes(
         )
         return 1
     drawn, presentation_error = _drawing_cards(presentation, plans)
+    accepted_draws, draws_error = _accepted_draws(presentation, accepts)
+    presentation_error = presentation_error or draws_error
     run = _Run(run_id=uuid4().hex, run_at=now())
     try:
         with datasets.transaction() as tx:
@@ -3142,7 +3152,7 @@ def run_normalise_recipes(
         )
         return 1
     for skip in swept.skips:
-        _emit_skip(skip)
+        _emit_skip(skip, draws=accepted_draws)
     outcomes: dict[str, int] = dict.fromkeys(("normalised", "superseded", "unchanged"), 0)
     counts: dict[str, int] = dict.fromkeys(
         (
@@ -3205,6 +3215,8 @@ def run_normalise_recipes(
         left_settleable=settleable,
         left_frozen=len(swept.skips) - settleable,
         accepted=sum(skip.accepted is not None for skip in swept.skips),
+        # What the accepts this run wrote end: unknown when Presentation could not be read.
+        **_accepted_totals(swept.skips, accepted_draws),
     )
     return settleable
 
@@ -3247,6 +3259,61 @@ def _drawing_cards(
                 if plan.upgraded is not None and _holds_shared_root(plan.upgraded)
             }, type(exc).__name__
     return drawn, None
+
+
+@dataclass(frozen=True)
+class _Draws:
+    """What draws one frame: `card_heads`, the components whose head revision draws it
+    (`presentation_store.store.count_drawing_cards`), and `share_slots`, the slots of live
+    shares' latest revisions naming it (`presentation_store.shares.live_share_frames`)."""
+
+    card_heads: int
+    share_slots: int
+
+
+def _accepted_draws(
+    presentation: DatasetStore, accepts: Sequence[str]
+) -> tuple[dict[str, _Draws] | None, str | None]:
+    """The card heads and live share slots drawing each pair `accepts` names, by pair, read
+    before the run's transaction opens so a Presentation failure never follows a commit, and
+    `None`. An acceptance ends every later analysis on those cards, so the run reports them.
+    `None` and the class of the failure when Presentation cannot answer; empty when nothing is
+    accepted, which reads nothing."""
+    if not accepts:
+        return {}, None
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store.shares import live_share_frames
+    from presentation_store.store import count_drawing_cards
+
+    try:
+        slots = Counter(
+            f"{slot.spec_id}@{slot.content_version}" for slot in live_share_frames(presentation)
+        )
+        draws: dict[str, _Draws] = {}
+        for pair in accepts:
+            spec_id, _, content_version = pair.partition("@")
+            cards = count_drawing_cards(
+                presentation, spec_id=spec_id, content_version=content_version
+            )
+            draws[pair] = _Draws(card_heads=cards.heads, share_slots=slots[pair])
+    except _PRESENTATION_FAILURES as exc:
+        # The run writes nothing in Presentation, so its counts are reported unknown.
+        return None, type(exc).__name__
+    return draws, None
+
+
+def _accepted_totals(
+    skips: Sequence[_Skip], draws: Mapping[str, _Draws] | None
+) -> dict[str, int | None]:
+    """The summary's `accepted_card_heads` and `accepted_share_slots`: the card heads and live
+    share slots drawing the rows this run marked, each `None` when Presentation could not say."""
+    marked = [skip.plan.pair for skip in skips if skip.written is not None]
+    if draws is None:
+        return {"accepted_card_heads": None, "accepted_share_slots": None}
+    return {
+        "accepted_card_heads": sum(draws[pair].card_heads for pair in marked),
+        "accepted_share_slots": sum(draws[pair].share_slots for pair in marked),
+    }
 
 
 def _holds_copied_root(recipe: object) -> bool:
@@ -3790,8 +3857,9 @@ def _write_upgrade(
     return None
 
 
-def _emit_skip(skip: _Skip) -> None:
-    """One `datasets_recipe_normalise_skipped` line for `skip`."""
+def _emit_skip(skip: _Skip, *, draws: Mapping[str, _Draws] | None) -> None:
+    """One `datasets_recipe_normalise_skipped` line for `skip`, naming for a row this run marked
+    the card heads and live share slots drawing it (`draws`, `None` when unknown)."""
     plan, found = skip.plan, skip.plan.found
     undetermined = () if found is None else found.undetermined
     detail: dict[str, Any] = {}
@@ -3831,6 +3899,10 @@ def _emit_skip(skip: _Skip) -> None:
     # The mark the row holds, whichever rule its verdict follows, as the summary counts it.
     if skip.accepted is not None:
         detail["accepted"] = skip.accepted
+    if skip.written is not None:
+        drawing = None if draws is None else draws[skip.plan.pair]
+        detail["card_heads"] = None if drawing is None else drawing.card_heads
+        detail["share_slots"] = None if drawing is None else drawing.share_slots
     emit(
         "datasets_recipe_normalise_skipped",
         severity="WARNING",

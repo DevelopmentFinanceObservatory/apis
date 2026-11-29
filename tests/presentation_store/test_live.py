@@ -32,11 +32,13 @@ from dataset_store.migrate import apply_pending
 from presentation_store.migrate import MIGRATIONS_DIR
 from presentation_store.shares import (
     ImportedShare,
+    LiveShareFrame,
     LiveShareStore,
     ShareCard,
     ShareIdTaken,
     ShareNotFound,
     SlotCheck,
+    live_share_frames,
 )
 from presentation_store.store import (
     DrawnCards,
@@ -991,3 +993,75 @@ def test_described_heads_lists_each_head_carrying_a_description_and_a_frame(live
         (frame["spec_id"], frame["content_version"])
     }
     assert all(isinstance(head.created_at, datetime) for head in heads)
+
+
+def _share_id(suffix: str, letter: str) -> str:
+    return f"Lf{suffix[:5]}{letter}"
+
+
+def test_live_share_frames_lists_the_frame_slots_of_each_live_shares_latest_revision(
+    live_store,
+):
+    """`datasets-maintenance list-frame-references` reads the slots naming a frame in each live
+    share's latest revision, a page of shares at a time: a snapshot share, one taken down, an
+    earlier revision and an empty slot are left out, and a share with no frame slot still ends
+    its page."""
+    _apply()
+    suffix = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(5))
+    frame = (f"ops_{suffix}", f"ocv_{suffix}")
+    component = f"cmp_{suffix}"
+    shares = {
+        # Revision 1 names a frame in slot 1; revision 2 empties slot 1 and fills slot 2.
+        "a": ("live", False, [[frame], [None, frame]]),
+        "b": ("live", False, [[None]]),
+        "c": ("snapshot", False, [[frame]]),
+        "d": ("live", True, [[frame]]),
+        "e": ("live", False, [[frame, frame]]),
+    }
+    with live_store.transaction() as tx:
+        _seed_component(tx, component)
+        tx.execute(
+            "INSERT INTO presentation.component_revision (component_id, revision, "
+            "stored_intent, resolved_payload, catalog_version, schema_version) "
+            "VALUES (%s, 1, '{}', '{}', 'test', 1)",
+            (component,),
+        )
+        for letter, (mode, deleted, revisions) in shares.items():
+            share_id = _share_id(suffix, letter)
+            tx.execute(
+                "INSERT INTO presentation.share (id, kind, mode, deleted_at) "
+                "VALUES (%s, 'canvas', %s, CASE WHEN %s THEN now() END)",
+                (share_id, mode, deleted),
+            )
+            for revision, slots in enumerate(revisions, start=1):
+                tx.execute(
+                    "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, %s)",
+                    (share_id, revision),
+                )
+                for slot, pair in enumerate(slots, start=1):
+                    card = (component, 1, *pair) if pair else (None, None, None, None)
+                    tx.execute(
+                        "INSERT INTO presentation.share_slot (share_id, revision, slot, "
+                        "component_id, component_revision, frame_spec_id, "
+                        "frame_content_version) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                        (share_id, revision, slot, *card),
+                    )
+
+    listed = [
+        slot
+        for slot in live_share_frames(live_store, page_size=1)
+        if slot.share_id.startswith(f"Lf{suffix}")
+    ]
+
+    def at(letter: str, revision: int, slot: int) -> LiveShareFrame:
+        return LiveShareFrame(
+            share_id=_share_id(suffix, letter),
+            revision=revision,
+            slot=slot,
+            component_id=component,
+            component_revision=1,
+            spec_id=frame[0],
+            content_version=frame[1],
+        )
+
+    assert listed == [at("a", 2, 2), at("e", 1, 1), at("e", 1, 2)]
