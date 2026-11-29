@@ -4,7 +4,8 @@ replay, the `normalise-recipes` sweep, and the frame-reference list and the surv
 
 Each case changes the recipe the analysis route stores for `TREE` over the doubles' aid root,
 a canonical body at schema version 2 (`routed`), and names the verdict of the changed body,
-the code a bare replay of it answers, and what the sweep does with it: `current` for a row at
+the code a bare replay of it answers, the code a computation storing nothing answers, as
+`diff-recipes` and `verify` run, and what the sweep does with it: `current` for a row at
 version 2, which it does not read, `written` for one it brings to version 2, and `left` for one
 it leaves at version 1, listed with the case's verdict."""
 
@@ -43,12 +44,14 @@ def kind_of(verdict: Verdict) -> Kind:
 @dataclass(frozen=True)
 class VerdictCase:
     """`change` turns the routed body into the case's body; `kind` is its verdict, `code` what
-    a bare replay of it answers, `None` for 200, and `swept` what the sweep does with it."""
+    a bare replay of it answers, `None` for 200, `computed` what a computation storing nothing
+    answers, `None` when it computes, and `swept` what the sweep does with it."""
 
     id: str
     change: Callable[[dict[str, Any]], dict[str, Any]]
     kind: Kind
     code: str | None
+    computed: str | None
     swept: Literal["current", "written", "left"]
 
 
@@ -69,22 +72,58 @@ def _scoped(body: dict[str, Any]) -> dict[str, Any]:
     return _version_1(_first_root(body, scope=SCOPE))
 
 
+def _without_options(body: dict[str, Any]) -> dict[str, Any]:
+    first, *others = body["roots"]
+    unstated = {key: value for key, value in first.items() if key != "options"}
+    return _version_1({**body, "roots": [unstated, *others]})
+
+
 CASES: tuple[VerdictCase, ...] = (
-    VerdictCase("canonical", lambda body: body, ("replayable", None), None, "current"),
-    VerdictCase("unmigrated", _version_1, ("settleable", None), "recipe_not_migrated", "written"),
-    VerdictCase("scope-unverified", _scoped, ("settleable", None), "recipe_not_migrated", "left"),
+    VerdictCase("canonical", lambda body: body, ("replayable", None), None, None, "current"),
+    VerdictCase(
+        "unmigrated", _version_1, ("settleable", None), "recipe_not_migrated", None, "written"
+    ),
+    # A root data-mcp recorded with no options reads the bare frame-layout Parquet. The row
+    # keeps the hashes of the options it held, so the sweep leaves it as `unreproducible`.
+    VerdictCase(
+        "options-left-out",
+        _without_options,
+        ("settleable", None),
+        "recipe_not_migrated",
+        None,
+        "left",
+    ),
+    # A scope no run reads until the sweep proves and clears it, storing or not.
+    VerdictCase(
+        "scope-unverified",
+        _scoped,
+        ("settleable", None),
+        "recipe_not_migrated",
+        "recipe_not_migrated",
+        "left",
+    ),
     VerdictCase(
         "accepted",
         lambda body: {**_scoped(body), "frozen": "scope_unverified"},
         ("frozen", "accepted"),
         "recipe_frozen",
+        "recipe_frozen",
         "left",
+    ),
+    VerdictCase(
+        "scoped-at-version-2",
+        lambda body: _first_root(body, scope=SCOPE),
+        ("frozen", "root_not_read"),
+        "rendering_not_recorded",
+        "rendering_not_recorded",
+        "current",
     ),
     VerdictCase(
         "rendering-shared",
         lambda body: _version_1(_first_root(body, rendering_shared=True)),
         ("frozen", "rendering_shared"),
         "rendering_not_recorded",
+        None,
         # A marked root is a mint-record copy, whose rewrite needs its version's roles, which
         # the doubles record none of.
         "left",
@@ -94,12 +133,14 @@ CASES: tuple[VerdictCase, ...] = (
         lambda body: _version_1(_first_options(body, pivot={"index": "time_period"})),
         ("frozen", "root_not_read"),
         "rendering_not_recorded",
+        "rendering_not_recorded",
         "left",
     ),
     VerdictCase(
         "csv-at-version-2",
         lambda body: _first_options(body, format="csv"),
         ("frozen", "root_not_read"),
+        "rendering_not_recorded",
         "rendering_not_recorded",
         "current",
     ),
@@ -109,6 +150,7 @@ CASES: tuple[VerdictCase, ...] = (
             {**body, "tree": {**body["tree"], "inputs": {"frame_ref": {"root": 1}}}}
         ),
         ("frozen", "body_unreadable"),
+        "recipe_frozen",
         "recipe_frozen",
         "left",
     ),

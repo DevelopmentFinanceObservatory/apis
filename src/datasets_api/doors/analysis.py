@@ -19,12 +19,17 @@
   with its faults;
 - a problem document otherwise. An engine refusal, `several_members`, `over_ceiling` and a root
   the runner cannot read (`snapshot_not_found`, `artifact_expired`, `recipe_not_found`,
-  `rendering_not_recorded`) carry `retry_mode` and `fix` beside the code, as the engine's refusal body
-  (`dfo_analysis_engine.refusal.Refusal.as_json`) does. A derived root whose stored recipe states
-  a `schema_version` other than 2 refuses retryable `recipe_not_migrated` (503), whose detail
-  says an operator settles the recipe with `normalise-recipes` (`analysis.RecipeNotMigrated`),
-  and one whose recipe the owner accepted as frozen, or whose body is no recipe, refuses
-  `recipe_frozen` (422) with `retry_mode` `do_not_retry` and no fix (`analysis.RecipeFrozen`).
+  `rendering_not_recorded`) carry `retry_mode` and `fix` beside the code, as the engine's
+  refusal body (`dfo_analysis_engine.refusal.Refusal.as_json`) does. `snapshot_not_found` and
+  `artifact_expired` name `latest: true` as their fix; `recipe_not_found` and
+  `rendering_not_recorded`, which no version clears, name no fix and `do_not_retry`
+  (`analysis.FrameUnavailable.latest_clears`), and `rendering_not_recorded` names the root the
+  recipe cannot read. A derived root whose stored recipe states a `schema_version` other than 2
+  refuses retryable `recipe_not_migrated` (503) with `retry_mode` `retry_after_delay`, no fix
+  and `Retry-After` `analysis.RECIPE_SETTLE_RETRY_AFTER_S`, whose detail says an operator
+  settles the recipe with `normalise-recipes` (`analysis.RecipeNotMigrated`), and one whose
+  recipe the owner accepted as frozen, or whose body is no recipe, refuses `recipe_frozen`
+  (422) with `retry_mode` `do_not_retry` and no fix (`analysis.RecipeFrozen`).
 
 `POST /api/datasets/analysis/anchor` takes roots and the populations a rolling step counts over
 (`analysis.AnchorRequest`) and answers the latest period, its rule and the series it leaves out,
@@ -407,17 +412,22 @@ def _refused(exc: Exception) -> JSONResponse:
         fix = {"ceiling_kind": exc.ceiling_kind, "count": exc.count, "cap": exc.cap}
     elif isinstance(exc, RecipeFrozen):
         retry_mode, fix = RetryMode.DO_NOT_RETRY.value, {}
+    elif isinstance(exc, RecipeNotMigrated):
+        # The same request answers once an operator settles the recipe, so nothing is fixed.
+        retry_mode, fix = RetryMode.RETRY_AFTER_DELAY.value, {}
+    elif isinstance(exc, FrameUnavailable):
+        retry_mode, fix = exc.retry_mode.value, exc.fix
     else:
-        assert isinstance(exc, SeveralMembers | FrameUnavailable)
+        assert isinstance(exc, SeveralMembers)
         retry_mode, fix = _CORRECT, exc.fix
     problem = _ENVELOPE.details(
-        status=spec.status, code=spec.code, detail=spec.detail, retryable=False
+        status=spec.status, code=spec.code, detail=spec.detail, retryable=spec.retryable
     )
     return JSONResponse(
         status_code=spec.status,
         content={**problem.to_json(), "retry_mode": retry_mode, "fix": fix},
         media_type="application/problem+json",
-        headers={"Cache-Control": "no-store"},
+        headers={**(spec.headers or {}), "Cache-Control": "no-store"},
     )
 
 
@@ -741,7 +751,14 @@ def _anchor_job(
     ).model_dump(mode="json")
 
 
-_REFUSED = (AnalysisRefused, SeveralMembers, FrameUnavailable, AnalysisTooLarge, RecipeFrozen)
+_REFUSED = (
+    AnalysisRefused,
+    SeveralMembers,
+    FrameUnavailable,
+    AnalysisTooLarge,
+    RecipeFrozen,
+    RecipeNotMigrated,
+)
 
 # The longest a request waits for a thread of the analysis key executor, as the shares door waits
 # for its own. Warm keys take well under a second, so a burst of stored answers queues within it.

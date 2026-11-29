@@ -319,6 +319,9 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
             "execution_identity": recipe.execution_identity,
             "tree": recipe.tree,
             "roots": recipe.roots,
+            # The owner's mark, which tells an accepted version 1 row from one the sweep may
+            # still settle (`replay_verdict.FrozenReason.ACCEPTED`).
+            **({} if recipe.frozen is None else {"frozen": recipe.frozen}),
         },
         "resolved_periods": list(
             resolved_periods(recipe.tree, rule=None if anchor is None else anchor.rule)

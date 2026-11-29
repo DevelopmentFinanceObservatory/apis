@@ -47,7 +47,7 @@ from datasets_api.analysis import (
 from datasets_api.derived import root_rendering
 from datasets_api.output_digest import minted_variable_names, stat_vars
 from datasets_api.recipe_replay import StoredRootSource, frame_facts
-from datasets_api.replay_verdict import Frozen, recorded_roots
+from datasets_api.replay_verdict import recorded_roots
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.formats import read_canonical_frame, write_canonical_frame
 
@@ -67,8 +67,9 @@ class CaseOutcome(StrEnum):
     """What `record_case` did with one stored recipe, and why a skipped one was skipped."""
 
     WRITTEN = "written"
-    # The frame holds no recipe, or it, a root version or a root's frame is no longer held, or
-    # the recipe reads a root with options the replay does not read (`RootRenderingUnreadable`).
+    # The frame holds no recipe, or it, a root version or a root's frame is no longer held, the
+    # recipe reads a root with options the replay does not read (`RootRenderingUnreadable`), or
+    # its verdict refuses a run storing nothing (`RecipeFrozen`, `RecipeNotMigrated`).
     NOT_HELD = "not_held"
     # The frames together pass the byte limit.
     PAST_MAX_BYTES = "past_max_bytes"
@@ -91,6 +92,8 @@ def record_case(
 
     Raises:
         FrameUnavailable: A root cannot be read.
+        RecipeFrozen, RecipeNotMigrated: The recipe's verdict refuses a run storing nothing
+            (`replay_verdict.recorded_roots`).
         AnalysisTooLarge: `analysis_root_rows`, for roots past the root-row cap.
         OverCeilingError: `bytes`, for a root stored as a frame1 document past the decode bound.
     """
@@ -170,7 +173,7 @@ class FixtureRootSource:
             return None
         recipe = body["recipe"]
         roots = recorded_roots(recipe)
-        if not isinstance(roots, Frozen):
+        if isinstance(roots, tuple):
             for root, record in zip(roots, recipe["roots"], strict=True):
                 held = next(held for held in body["roots"] if held["frame"] == record["frame"])
                 self._seen.append((root, held))

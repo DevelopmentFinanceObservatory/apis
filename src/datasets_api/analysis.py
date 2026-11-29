@@ -82,8 +82,11 @@ derived root computes that recipe again under its own ids, which is how a client
 frame on its datasets' newest versions. A run that stores its answer expands a derived root, at
 any depth, only when its recipe's verdict is `Replayable` (`replay_verdict.replay_verdict`), over
 the roots that verdict names: a version 1 recipe refuses retryable `recipe_not_migrated` (503),
-a root in a rendering the runner does not reproduce `rendering_not_recorded`, and a recipe the
-owner accepted as frozen, or whose body is no recipe, `recipe_frozen` (422).
+a root in a rendering the runner does not reproduce `rendering_not_recorded`, naming that root,
+and a recipe the owner accepted as frozen, or whose body is no recipe, `recipe_frozen` (422). A
+computation that stores nothing reads any recipe whose roots the runner reads, except one
+holding a root that states a scope, which it refuses by the recipe's verdict too
+(`replay_verdict.recorded_roots`).
 With `latest` false every root is read at the version it names. With `latest` true a Spec or
 dataset root is read at its dataset's current version of the same rendering, and each rolling
 literal follows the latest period of that data. With `latest` `"stored"` (`STORED`) every Spec
@@ -145,6 +148,7 @@ import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
+from types import MappingProxyType
 from typing import Annotated, Any, Literal, Protocol, Self
 
 import rfc8785
@@ -255,6 +259,7 @@ from dfo_analysis_engine.recipe import (
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RefusalCode as EngineRefusalCode
+from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
 from dfo_analysis_engine.rolling import (
     PairingKeysUnstatedError,
     PopulationEmptyError,
@@ -562,20 +567,39 @@ class SeveralMembers(Refusal):
 
 
 class FrameUnavailable(Refusal):
-    """A root the runner cannot read. Each subclass names why under a Datasets code."""
+    """A root the runner cannot read. Each subclass names why under a Datasets code.
+    `latest_clears` is whether the same request with `latest=True`, which reads the root's
+    dataset at its current version, can answer: its message, `fix` and `retry_mode` say so, and
+    a refusal it cannot clear names no fix and `do_not_retry`."""
+
+    latest_clears: bool = True
 
     def __init__(self, *, spec_id: str, content_version: str, reason: str) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
         self.reason = reason
+        advice = (
+            " Run the analysis with latest=True to read its dataset's current version"
+            if self.latest_clears
+            else ""
+        )
         super().__init__(
-            f"the frame {spec_id}, {content_version} cannot be read: {reason}. Run the "
-            "analysis with latest=True to read its dataset's current version"
+            f"the frame {spec_id}, {content_version} cannot be read: {reason}.{advice}"
         )
 
     @property
     def fix(self) -> dict[str, Any]:
+        if not self.latest_clears:
+            return {}
         return {"spec_id": self.spec_id, "content_version": self.content_version, "latest": True}
+
+    @property
+    def retry_mode(self) -> EngineRetryMode:
+        return (
+            EngineRetryMode.CORRECT_AND_RETRY
+            if self.latest_clears
+            else EngineRetryMode.DO_NOT_RETRY
+        )
 
 
 class RootNotStored(FrameUnavailable):
@@ -591,18 +615,28 @@ class RootExpired(FrameUnavailable):
 
 
 class RootRecipeMissing(FrameUnavailable):
-    """A derived root holds no stored recipe to compute it from. Maps to `recipe_not_found`."""
+    """A derived root holds no stored recipe to compute it from, at any version of its roots.
+    Maps to `recipe_not_found`."""
 
     code = "recipe_not_found"
+    latest_clears = False
 
 
 class RootRenderingUnreadable(FrameUnavailable):
-    """A stored recipe reads a root in a rendering the runner does not reproduce: options it
-    does not read, such as a pivot (`replay_verdict.FrozenReason.ROOT_NOT_READ`), or options a
-    mint record may have copied from another request (`RENDERING_SHARED`). Maps to
-    `rendering_not_recorded`."""
+    """A stored recipe reads a root in a rendering the runner does not reproduce at any
+    version: options it does not read, such as a pivot, or a scope at `RECIPE_FORM`
+    (`replay_verdict.FrozenReason.ROOT_NOT_READ`), or options a mint record may have copied
+    from another request (`RENDERING_SHARED`). It names that root's dataset pair
+    (`replay_verdict.Frozen.root`). Maps to `rendering_not_recorded`."""
 
     code = "rendering_not_recorded"
+    latest_clears = False
+
+
+RECIPE_SETTLE_RETRY_AFTER_S = 3600
+"""The `Retry-After` of `recipe_not_migrated`. Only an operator's `normalise-recipes` run, a
+step of a release (deploy/README.md), settles the recipe, so a retry sooner than an hour finds
+it as it was."""
 
 
 class RecipeNotMigrated(Refusal):
@@ -610,13 +644,16 @@ class RecipeNotMigrated(Refusal):
     stored recipe states a `schema_version` other than `RECIPE_FORM`
     (`replay_verdict.Settleable`). Such a row's hashes are its writer's, so a bare replay of it
     would answer another recipe than the one its card holds, and its roots are unrewritten and
-    unjudged, so a recipe the run stores over them would record roots nobody judged. Maps to
-    retryable `recipe_not_migrated` (503). `maintenance normalise-recipes` settles such a row,
-    and a retry then replays it, or the owner accepts it as frozen (`--accept`), and it then
-    refuses `recipe_frozen`."""
+    unjudged, so a recipe the run stores over them would record roots nobody judged. A run
+    storing nothing refuses it too when a root states a scope, which no run reads before
+    `normalise-recipes` proves and clears it. Maps to retryable `recipe_not_migrated` (503).
+    `maintenance normalise-recipes` settles such a row, and a retry then replays it, or the
+    owner accepts it as frozen (`--accept`), and it then refuses `recipe_frozen`. Its
+    `Retry-After` is `RECIPE_SETTLE_RETRY_AFTER_S`."""
 
     code = "recipe_not_migrated"
     retryable = True
+    headers = MappingProxyType({"Retry-After": str(RECIPE_SETTLE_RETRY_AFTER_S)})
 
     def __init__(self, *, spec_id: str, content_version: str, schema_version: object) -> None:
         self.spec_id = spec_id
@@ -632,8 +669,9 @@ class RecipeFrozen(Refusal):
     """A run that stores its answer expands a derived root whose stored recipe the runner never
     computes again: the owner accepted it as frozen (`recipe_store.FROZEN_MARK`), or its body
     is no recipe the runner reads (`replay_verdict.FrozenReason.BODY_UNREADABLE`), which a run
-    storing nothing refuses the same way. Maps to `recipe_frozen` (422), which no retry clears:
-    a card drawn from the frame keeps the frame it last drew."""
+    storing nothing refuses the same way, as it does an accepted recipe holding a scoped root.
+    Maps to `recipe_frozen` (422), which no retry clears: a card drawn from the frame keeps the
+    frame it last drew."""
 
     code = "recipe_frozen"
 
@@ -657,39 +695,56 @@ def _recipe_roots(
     """The dataset roots the stored recipe `stored` of the derived root `node` is expanded
     over. A run that stores its answer expands only a `Replayable` recipe
     (`replay_verdict.replay_verdict`), at any depth of its tree; a run storing nothing, as
-    `maintenance diff-recipes` and `verify` compute, reads any recipe whose roots it reads
-    (`replay_verdict.recorded_roots`).
+    `maintenance diff-recipes` and `verify` compute, reads any recipe whose roots it reads and
+    none of whose roots states a scope (`replay_verdict.recorded_roots`), and refuses any other
+    by its verdict as a storing run does.
 
     Raises:
-        RecipeNotMigrated: Under `stores_answer`, the recipe is `Settleable`.
-        RootRenderingUnreadable: A root states a rendering the runner does not read, or under
-            `stores_answer` a root is marked `RENDERING_SHARED`.
-        RecipeFrozen: The body is no recipe the runner reads, or under `stores_answer` the
-            owner accepted it as frozen.
+        RecipeNotMigrated: The recipe is `Settleable`, under `stores_answer` or with a scoped
+            root.
+        RootRenderingUnreadable: A root states a rendering the runner does not read, or a root
+            is marked `RENDERING_SHARED` under `stores_answer` or beside a scoped root. It names
+            that root.
+        RecipeFrozen: The body is no recipe the runner reads, or the owner accepted it as
+            frozen under `stores_answer` or beside a scoped root.
     """
     found = replay_verdict(stored) if stores_answer else recorded_roots(stored)
-    if isinstance(found, Replayable):
-        return found.roots
-    if not isinstance(found, Settleable | Frozen):
-        return found
-    pair = {"spec_id": node.spec_id, "content_version": node.content_version}
     match found:
+        case Replayable(roots=roots):
+            return roots
+        case tuple():
+            return found
         case Settleable():
-            raise RecipeNotMigrated(**pair, schema_version=stored.get("schema_version"))
-        case Frozen(reason=FrozenReason.ROOT_NOT_READ):
-            raise RootRenderingUnreadable(
-                **pair, reason="its recipe reads a root with options the runner does not read"
+            raise RecipeNotMigrated(
+                spec_id=node.spec_id,
+                content_version=node.content_version,
+                schema_version=stored.get("schema_version"),
             )
-        case Frozen(reason=FrozenReason.RENDERING_SHARED):
+        case Frozen(reason=FrozenReason.ROOT_NOT_READ | FrozenReason.RENDERING_SHARED):
+            # Both reasons name a root, whose record rules 1 and 2 read as naming a dataset pair.
+            assert found.root is not None
+            dataset = stored["roots"][found.root]["dataset"]
             raise RootRenderingUnreadable(
-                **pair,
-                reason=(
-                    "its recipe copied a root's options from a mint record that may be "
-                    "another request's, so they do not name the rendering it was read in"
-                ),
+                spec_id=dataset["spec_id"],
+                content_version=dataset["content_version"],
+                reason=_UNREAD_ROOT[found.reason],
             )
         case Frozen():
-            raise RecipeFrozen(**pair, verdict=found)
+            raise RecipeFrozen(
+                spec_id=node.spec_id, content_version=node.content_version, verdict=found
+            )
+
+
+_UNREAD_ROOT = {
+    FrozenReason.ROOT_NOT_READ: (
+        "a stored recipe reads it with options the runner does not read, or with a scope"
+    ),
+    FrozenReason.RENDERING_SHARED: (
+        "a stored recipe copied its options from a mint record that may be another request's, "
+        "so they do not name the rendering it was read in"
+    ),
+}
+"""Why a root a stored recipe's verdict names (`Frozen.root`) cannot be read, by reason."""
 
 
 class AnalysisTooLarge(Refusal):
@@ -2512,7 +2567,7 @@ def plan_roots(
     `stores_answer` is whether the run stores its answer (`prepare_analysis`), so it expands a
     derived root only when its recipe is `Replayable`, at any depth (`_recipe_roots`). A run
     storing nothing, as `maintenance diff-recipes` and `verify` compute, reads any recipe whose
-    roots it reads.
+    roots it reads and none of whose roots states a scope.
 
     Raises:
         SeveralMembers: A ref input holds several members.
@@ -3378,7 +3433,9 @@ def verify_analysis(
         AnalysisTooLarge: The tree holds more than `bounds.max_nodes` nodes.
         FrameUnavailable: A derived root holds no stored recipe, or names a rendering this
             runner does not read.
-        RecipeFrozen: A derived root's recipe body is no recipe the runner reads.
+        RecipeFrozen, RecipeNotMigrated: A derived root's recipe is one whose verdict refuses a
+            run storing nothing (`_recipe_roots`): a body that is no recipe the runner reads,
+            or one holding a root that states a scope.
         SnapshotRevoked: The pair compared with is taken down.
     """
     identity = asdict(current_execution_identity())
