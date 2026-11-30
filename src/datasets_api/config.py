@@ -71,6 +71,34 @@ def frame1_decode_fitting(flat_charge: int) -> int:
     return max(1, (flat_charge - STORED_RENDER_BASE_BYTES) // FRAME1_DECODE_BYTES_PER_BYTE)
 
 
+def stored_render_bytes(rows: int, *, folds: bool, fold_max_rows: int) -> int:
+    """The bytes a render of a stored frame of `rows` rows holds: `STORED_RENDER_BASE_BYTES`
+    and `STORED_RENDER_BYTES_PER_ROW` a row, and when it `folds`, `ARROW_FOLD_BYTES_PER_ROW` a
+    row for at most `fold_max_rows` rows, since a fold refuses a frame past its ceiling before
+    it allocates (`render.refuse_past_fold_ceiling`)."""
+    folded = min(rows, fold_max_rows) if folds else 0
+    return (
+        STORED_RENDER_BASE_BYTES
+        + rows * STORED_RENDER_BYTES_PER_ROW
+        + folded * ARROW_FOLD_BYTES_PER_ROW
+    )
+
+
+def stored_render_rows_fitting(cap: int, *, folds: bool, fold_max_rows: int) -> int:
+    """The most rows of a stored frame whose render (`stored_render_bytes`) fits `cap`, 0 when
+    none does."""
+    room = cap - STORED_RENDER_BASE_BYTES
+    if room < 0:
+        return 0
+    if not folds:
+        return room // STORED_RENDER_BYTES_PER_ROW
+    folding = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
+    if fold_max_rows * folding > room:
+        return room // folding
+    rest = room - fold_max_rows * folding
+    return fold_max_rows + rest // STORED_RENDER_BYTES_PER_ROW
+
+
 def fold_rows_fitting(outside_cap: int) -> int:
     """The most frame rows a render that folds them may hold within `outside_cap`, the bytes
     outside callers may hold: `STORED_RENDER_BASE_BYTES` and `STORED_RENDER_BYTES_PER_ROW` plus
@@ -557,6 +585,18 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
                 f"got {self.groupby_fold_max_rows}"
             )
         return self
+
+    @property
+    def single_holder_bytes(self) -> int:
+        """The budget of a ledger that admits one holder at a time (`ledger.ByteLedger.single`),
+        the operations worker's and a maintenance run's: the largest charge such a process
+        prices, a build, the flat charge, or a render of a stored frame of `async_max_rows`
+        rows that folds up to `worker_groupby_fold_max_rows` of them, so every render up to
+        `async_max_rows` rows fits it."""
+        render = stored_render_bytes(
+            self.async_max_rows, folds=True, fold_max_rows=self.worker_groupby_fold_max_rows
+        )
+        return max(self.materialise_build_charge_bytes, self.materialise_flat_charge_bytes, render)
 
     @property
     def work_outside_seats(self) -> int:

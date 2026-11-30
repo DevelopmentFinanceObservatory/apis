@@ -22,7 +22,8 @@ cap or refuses it before it asks. The settings keep every configured charge with
 (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
 (`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame within the
 outside class's cap (`config.fold_rows_fitting`), and a frame1 document's decode within the flat
-charge (`config.frame1_decode_fitting`). A release swap is the one exclusive hold
+charge (`config.frame1_decode_fitting`), and a render from a stored frame whose charge passes
+its caller's class cap refuses before it asks (`current.located_frame_charge`). A release swap is the one exclusive hold
 (`ByteLedger.exclusive`): it is charged to Studio, waits for an empty ledger, holds all of it, and
 blocks every ask behind it.
 

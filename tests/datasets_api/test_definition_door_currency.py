@@ -987,7 +987,11 @@ def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(
     assert located is not None
     assert (located.media_type == FRAME1_MEDIA_TYPE) is (stored_frame == "frame1")
     charge = stored_render_charge(
-        located, rows=first_body["coverage"]["rows"], folds=False, flat_charge=0
+        located,
+        rows=first_body["coverage"]["rows"],
+        folds=False,
+        fold_max_rows=0,
+        flat_charge=0,
     )
     # A frame1 document's decode is priced at the flat charge, past its few rows' charge.
     assert asks == [DEFAULT_FLAT_CHARGE_BYTES if stored_frame == "frame1" else charge]

@@ -109,11 +109,9 @@ from datasets_api.artifact_delivery import (
 from datasets_api.capabilities import ENABLED_ENRICHMENTS
 from datasets_api.codes_materialise import CapabilityUnavailable
 from datasets_api.config import (
-    ARROW_FOLD_BYTES_PER_ROW,
-    STORED_RENDER_BASE_BYTES,
-    STORED_RENDER_BYTES_PER_ROW,
     DatasetsBuildSettings,
     Frame1DecodeSettings,
+    stored_render_bytes,
 )
 from datasets_api.decode import build_decode_plan
 from datasets_api.default_enrichment import resolve_enrichment
@@ -625,18 +623,23 @@ def refuse_past_fold_ceiling(rows: int, *, cap: int) -> None:
 
 
 def stored_render_charge(
-    location: StoredArtifactLocation, *, rows: int, folds: bool, flat_charge: int
+    location: StoredArtifactLocation,
+    *,
+    rows: int,
+    folds: bool,
+    fold_max_rows: int,
+    flat_charge: int,
 ) -> int:
     """The ledger bytes a render from the stored frame at `location` reserves, priced from its
-    recorded `rows` before it is read: the canonical render's base and share per row
-    (`config.STORED_RENDER_BASE_BYTES`, `config.STORED_RENDER_BYTES_PER_ROW`), and a fold's
-    `config.ARROW_FOLD_BYTES_PER_ROW` a row when the render `folds` it. A frame1 document
-    reserves at least `flat_charge`, which the settings keep above the decode of the largest
-    document a read decodes (`config.DatasetsBuildSettings.frame1_decode_max_bytes`): its
-    decode's transient objects are freed before the render holds its rows, so the larger of
-    the two is its peak. A charge past its caller's class cap raises `ledger.AskAboveCap`."""
-    per_row = STORED_RENDER_BYTES_PER_ROW + (ARROW_FOLD_BYTES_PER_ROW if folds else 0)
-    charge = STORED_RENDER_BASE_BYTES + rows * per_row
+    recorded `rows` before it is read (`config.stored_render_bytes`): the canonical render's
+    base and share per row, and a fold's share for at most `fold_max_rows` rows when the
+    render `folds` it. A frame1 document reserves at least `flat_charge`, which the settings
+    keep above the decode of the largest document a read decodes
+    (`config.DatasetsBuildSettings.frame1_decode_max_bytes`): its decode's transient objects
+    are freed before the render holds its rows, so the larger of the two is its peak. The
+    caller refuses a charge past its class's cap before it reserves
+    (`current.located_frame_charge`)."""
+    charge = stored_render_bytes(rows, folds=folds, fold_max_rows=fold_max_rows)
     if location.media_type == FRAME1_MEDIA_TYPE:
         return max(charge, flat_charge)
     return charge

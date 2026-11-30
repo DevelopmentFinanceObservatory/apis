@@ -107,14 +107,14 @@ from datasets_api.admission import (
 )
 from datasets_api.capabilities import build_capabilities
 from datasets_api.codes_materialise import ExcludedByRegistry
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import DatasetsBuildSettings, stored_render_rows_fitting
 from datasets_api.default_enrichment import resolve_enrichment
 from datasets_api.doors.snapshot import (
     read_snapshot_currency,
     read_snapshot_manifest,
     read_stored_version,
 )
-from datasets_api.ledger import ByteLedger
+from datasets_api.ledger import ByteLedger, CallerClass, caller_class
 from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
@@ -210,7 +210,11 @@ from materialise.dependencies import (
     refreshed_dependencies,
     run_imported_data,
 )
-from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
+from materialise.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
+    OverCeilingError,
+)
 from materialise.facets import VariableBreadthReader, bound_variable_breadth
 from materialise.formats import (
     Frame,
@@ -631,13 +635,45 @@ def located_frame_charge(
 ) -> int:
     """The ledger bytes a render of `options` from the stored frame at `location`, of `rows`
     recorded rows, reserves (`render.stored_render_charge`), by whether the render folds it
-    (`render_folds`), a frame1 document's at least the flat charge."""
-    return stored_render_charge(
+    (`render_folds`), its fold priced up to `groupby_fold_max_rows` rows and a frame1
+    document's at least the flat charge. Every render from a stored frame prices itself here
+    before it reserves.
+
+    A charge past the cap of the caller's class refuses before any reservation, so no render
+    asks the ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
+    outside class's cap here, and one whose charge fits that cap but not its own declines at
+    the reservation (`admission.bounded_materialise_slot`), since a foreground caller could
+    run it.
+
+    Raises:
+        OverCeilingError: `rows`, with the most rows such a render fits as its cap.
+    """
+    folds = render_folds(options, plan)
+    fold_max_rows = deps.settings.groupby_fold_max_rows
+    charge = stored_render_charge(
         location,
         rows=rows,
-        folds=render_folds(options, plan),
+        folds=folds,
+        fold_max_rows=fold_max_rows,
         flat_charge=deps.settings.materialise_flat_charge_bytes,
     )
+    ledger = deps.materialise_ledger
+    if ledger is None:
+        return charge
+    caller = caller_class()
+    cap = ledger.cap(CallerClass.outside if caller is CallerClass.background else caller)
+    if charge > cap:
+        most = stored_render_rows_fitting(cap, folds=folds, fold_max_rows=fold_max_rows)
+        raise OverCeilingError(
+            f"the stored frame holds {rows} rows, more than the {most} a render "
+            f"{'that groups them ' if folds else ''}can hold on this instance. Narrow the "
+            "identity (another slot binding, a shorter window) to bring the frame under the "
+            "ceiling.",
+            ceiling_kind="rows",
+            count=rows,
+            cap=most,
+        )
+    return charge
 
 
 def read_located_frame(

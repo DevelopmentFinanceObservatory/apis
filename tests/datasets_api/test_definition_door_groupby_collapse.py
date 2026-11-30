@@ -19,7 +19,14 @@ import datasets_api.current as current_module
 import datasets_api.render as render_module
 from artifact_store import LiveArtifactInventory, Tier
 from code_index import CodeIndex
-from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
+from datasets_api.background_admission import BACKGROUND_HEADER
+from datasets_api.config import (
+    DEFAULT_FRAME1_DECODE_MAX_BYTES,
+    DatasetsBuildSettings,
+    stored_render_bytes,
+    stored_render_rows_fitting,
+)
+from datasets_api.ledger import ByteLedger
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import rendering_key
 from materialise.formats import (
@@ -334,6 +341,93 @@ def test_a_groupby_head_hit_past_the_fold_ceiling_refuses_without_hashing_the_ba
     assert (got.json()["code"], got.json()["ceiling_kind"]) == ("over_ceiling", ceiling_kind)
     assert reads == decoded
     assert hashed == []
+
+
+def _recording_rows(monkeypatch: pytest.MonkeyPatch, rows: int) -> None:
+    """Every stored version loads as recording `rows` rows."""
+    load = current_module.load_stored
+
+    def loaded(**kwargs):
+        manifest = load(**kwargs)
+        coverage = manifest.coverage.model_copy(update={"rows": rows})
+        return manifest.model_copy(update={"coverage": coverage})
+
+    monkeypatch.setattr(current_module, "load_stored", loaded)
+
+
+def _spy_on_reservations(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The bytes every ledger reservation asks, waiting or not."""
+    asks: list[int] = []
+    for name in ("reserve", "try_reserve"):
+        take = getattr(ByteLedger, name)
+
+        def spy(self, ask, *args, _take=take, **kwargs):
+            asks.append(ask)
+            return _take(self, ask, *args, **kwargs)
+
+        monkeypatch.setattr(ByteLedger, name, spy)
+    return asks
+
+
+def test_a_groupby_head_hit_on_a_frame_past_what_the_outside_cap_holds_refuses_unreserved(
+    monkeypatch,
+):
+    """A groupby rendered from a stored frame recording 2,000,000 rows, the most an operation
+    stores, is priced past the outside class's cap even with its fold priced at the fold
+    ceiling, so it refuses `over_ceiling` on its rows, naming the most rows such a render
+    fits, before any reservation."""
+    settings = DatasetsBuildSettings()
+    spec_id, sidecar = _spec_id_and_sidecar()
+    client, _, _ = _collapse_client(settings)
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    _recording_rows(monkeypatch, settings.async_max_rows)
+    asks = _spy_on_reservations(monkeypatch)
+
+    got = client.get(f"/api/datasets/{spec_id}?{_GROUPBY_QUERY}")
+
+    assert got.status_code == 422, got.text
+    body = got.json()
+    outside = settings.materialise_budget_bytes - settings.materialise_studio_reserve_bytes
+    most = stored_render_rows_fitting(
+        outside, folds=True, fold_max_rows=settings.groupby_fold_max_rows
+    )
+    assert (body["code"], body["ceiling_kind"], body["count"], body["cap"]) == (
+        "over_ceiling",
+        "rows",
+        settings.async_max_rows,
+        most,
+    )
+    assert asks == []
+
+
+def test_a_background_mint_rendering_past_its_own_cap_declines_unreserved(monkeypatch):
+    """A background mint whose head-hit groupby render fits the outside class's cap but not the
+    background class's declines `mint_background_declined`, retryable by a foreground caller,
+    before any reservation."""
+    settings = DatasetsBuildSettings()
+    rows = settings.groupby_fold_max_rows
+    charge = stored_render_bytes(rows, folds=True, fold_max_rows=rows)
+    outside = settings.materialise_budget_bytes - settings.materialise_studio_reserve_bytes
+    assert settings.materialise_background_cap_bytes < charge <= outside
+    spec_id, sidecar = _spec_id_and_sidecar()
+    client, _, _ = _collapse_client(settings)
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    _recording_rows(monkeypatch, rows)
+    asks = _spy_on_reservations(monkeypatch)
+
+    got = client.post(
+        "/api/datasets",
+        json={
+            "schema_version": 1,
+            "input": {"kind": "spec_id", "spec_id": spec_id, "definition": sidecar},
+            "options": _GROUPBY_OPTIONS,
+        },
+        headers={BACKGROUND_HEADER: "background"},
+    )
+
+    assert got.status_code == 503, got.text
+    assert got.json()["constraint_id"] == "mint_background_declined"
+    assert asks == []
 
 
 def _edit_stored_trace(

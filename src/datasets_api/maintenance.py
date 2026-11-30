@@ -2710,7 +2710,7 @@ def _render_ahead() -> int:
                 timeout=build.sdmx_timeout_seconds,
             )
             stack.callback(sdmx.close)
-            ledger = ByteLedger.single(build.materialise_build_charge_bytes)
+            ledger = ByteLedger.single(build.single_holder_bytes)
             check_pool_covers_holders(holders=ledger.most_holders, pool_size=build.store_pool_size)
             deps = _live_deps_factory(
                 store=store,

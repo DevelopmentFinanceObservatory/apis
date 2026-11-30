@@ -424,8 +424,8 @@ def build_worker_app(
                         inventory=LiveArtifactInventory(store=store),
                     )
                     coverage = get_coverage_service()
-                    # One run holds a frame at a time, whatever its size.
-                    materialise_ledger = ByteLedger.single(_settings.materialise_build_charge_bytes)
+                    # One run holds a frame at a time, sized to the largest charge a run prices.
+                    materialise_ledger = ByteLedger.single(_settings.single_holder_bytes)
                     check_pool_covers_holders(
                         holders=materialise_ledger.most_holders,
                         pool_size=_settings.store_pool_size,

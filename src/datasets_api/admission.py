@@ -166,7 +166,9 @@ def bounded_materialise_slot(
 
     A background caller makes one attempt with no wait (`ByteLedger.try_reserve`), and raises
     `MintBackgroundDeclined` where a foreground caller would wait or raise `MintBackpressure`, a
-    replaced release included.
+    replaced release included. An ask above the background class's cap declines the same way
+    without an attempt, since a foreground caller may run what the background class cannot
+    hold.
 
     An outside caller leading a shared rebuild (`RebuildFlights.turn`) that a Studio caller has
     joined reserves as Studio, and one still waiting when a Studio caller joins moves to the
@@ -200,7 +202,8 @@ def bounded_materialise_slot(
     started = time.perf_counter()
     with phase("materialise_wait"):
         if background:
-            reservation = ledger.try_reserve(ask, caller=caller) if served() else None
+            fits = ask <= ledger.cap(caller)
+            reservation = ledger.try_reserve(ask, caller=caller) if fits and served() else None
         else:
             reservation = ledger.reserve(
                 ask,
