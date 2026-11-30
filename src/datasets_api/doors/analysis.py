@@ -24,8 +24,9 @@
   `artifact_expired` name `latest: true` as their fix; `recipe_not_found` and
   `rendering_not_recorded`, which no version clears, name no fix and `do_not_retry`
   (`analysis.FrameUnavailable.latest_clears`), and `rendering_not_recorded` names the root the
-  recipe cannot read. A derived root whose stored recipe states a `schema_version` other than 2
-  refuses retryable `recipe_not_migrated` (503) with `retry_mode` `retry_after_delay`, no fix
+  recipe cannot read, a root a version 1 recipe reads under a scope among them. A derived root
+  whose stored recipe states a `schema_version` other than 2, with
+  `analysis_refuse_unmigrated_recipes` on, refuses retryable `recipe_not_migrated` (503) with `retry_mode` `retry_after_delay`, no fix
   and `Retry-After` `analysis.RECIPE_SETTLE_RETRY_AFTER_S`, whose detail says an operator
   settles the recipe with `normalise-recipes` (`analysis.RecipeNotMigrated`), and one whose
   recipe the owner accepted as frozen, or whose body is no recipe, refuses `recipe_frozen`

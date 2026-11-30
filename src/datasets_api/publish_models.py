@@ -755,8 +755,29 @@ class PublishedFrameCoordinates(BaseModel):
     )
 
 
+class PublishedRecipeHashes(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    normal_form_hash: str = Field(
+        description="the normal_form_hash the frame's stored recipe holds, which names its cards"
+    )
+    replay_key: str = Field(
+        description=(
+            "the replay_key the frame's stored recipe holds, under which the replays route "
+            "finds the frame; for a recipe sent at schema_version 1, that of its canonical form"
+        )
+    )
+
+
 class PublishFrameResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1] = 1
     published: PublishedFrameCoordinates
+    recipe: PublishedRecipeHashes | None = Field(
+        default=None,
+        description=(
+            "the hashes the frame's stored recipe holds, as PUT .../recipe answers them; "
+            "null when the publish carried no recipe"
+        ),
+    )

@@ -111,9 +111,11 @@ workflow does that in order (see "Running migrations").
 
 Migration `0052_frame_recipe_preimage.sql` creates
 `datasets.frame_recipe_preimage`, where `datasets-maintenance normalise-recipes` keeps each row it rewrites as it found it and
-`restore-recipes` reads it back. The sweep's dry run writes to it too, so the
-migration must be applied before the maintenance job runs `normalise-recipes`
-on an image holding the task ([deploy/README.md](README.md), "Recipe
+`restore-recipes` reads it back. The sweep's dry run writes its pre-images to
+a temporary table, `sweep_frame_recipe_preimage`, which its rolled-back
+transaction drops, so only a run that writes needs the table: the migration
+must be applied before the maintenance job runs `normalise-recipes` without
+`--dry-run` on an image holding the task ([deploy/README.md](README.md), "Recipe
 migration to schema version 2").
 
 ## Connection budget

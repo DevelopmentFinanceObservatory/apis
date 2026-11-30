@@ -162,13 +162,14 @@ CASES: tuple[VerdictCase, ...] = (
         None,
         "left",
     ),
-    # A scope no run reads until the sweep proves and clears it, storing or not.
+    # A scope no run reads until the sweep proves and clears it, storing or not. A row the
+    # sweep left `scope_unverified` stays so, so no retry clears it.
     VerdictCase(
         "scope-unverified",
         _scoped,
         ("settleable", None),
-        "recipe_not_migrated",
-        "recipe_not_migrated",
+        "rendering_not_recorded",
+        "rendering_not_recorded",
         "left",
     ),
     VerdictCase(
