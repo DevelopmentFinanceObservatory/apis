@@ -21,6 +21,8 @@ _SERVE_COUNTS = {
     "sign_blob_calls",
     "permit_wait_ms",
 }
+# A request that builds a frame also counts the SDMX rows it read and the rows the build kept.
+_BUILD_COUNTS = _SERVE_COUNTS | {"sdmx_rows", "build_rows_kept"}
 
 
 class _ContextClient:
@@ -72,7 +74,9 @@ def test_the_bench_reports_every_request_kind_with_its_store_counts(surface):  #
         assert 200 in summary["statuses"], (kind, summary["samples"])
         assert set(summary["statuses"]) <= allowed, (kind, summary["samples"])
         assert summary["latency_ms"]["p95"] >= summary["latency_ms"]["p50"] > 0
-    for kind in ("cold_mint", "warm_mint", "cold_get", "warm_get", "concurrent_cold_mint_6"):
+    for kind in ("cold_mint", "cold_get", "concurrent_cold_mint_6"):
+        assert set(requests[kind]["counts"]) == _BUILD_COUNTS, kind
+    for kind in ("warm_mint", "warm_get"):
         assert set(requests[kind]["counts"]) == _SERVE_COUNTS, kind
     assert requests["cold_mint"]["served_from_head"] == 0
     assert requests["cold_get"]["served_from_head"] == 0

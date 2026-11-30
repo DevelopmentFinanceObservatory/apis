@@ -17,6 +17,7 @@ from datasets_api import analysis_roots
 from datasets_api.config import DatasetsBuildSettings
 from dfo_analysis_engine.engine import filter as engine_filter
 
+from ._deps_doubles import settings_with
 from ._description_doubles import read_record
 from .test_analysis_summed_roots import _aggregate, _post, _two_axis_code_index
 from .test_analysis_summed_roots import _rig as _rig_unselected
@@ -26,8 +27,8 @@ from .test_serve_groupby_collapse import _CSV_BODY, _MEMBER_A, _MEMBER_B
 def _rig(*, selects: bool = True, **kwargs: Any):
     """`test_analysis_summed_roots._rig` whose inferred sums read the codes their filters keep
     (`analysis_sum_selected_codes`), unless `selects` is false."""
-    settings = DatasetsBuildSettings.from_env().model_copy(
-        update={"analysis_sum_selected_codes": selects}
+    settings = settings_with(
+        DatasetsBuildSettings.from_env(), update={"analysis_sum_selected_codes": selects}
     )
     return _rig_unselected(settings=settings, **kwargs)
 
@@ -428,7 +429,7 @@ def test_a_stated_selection_the_code_index_cannot_serve_refuses_before_any_versi
         raise AssertionError("the root's version was looked up")
 
     monkeypatch.setattr(analysis_roots.LiveRootSource, "_at_version", unread)
-    monkeypatch.setattr(analysis_roots.LiveRootSource, "_newest", unread)
+    monkeypatch.setattr(analysis_roots.LiveRootSource, "_newest_version", unread)
     selected = _stated(root, {**_TEST_AXIS, "codes": {"testAxis": ["NoSuchCode"]}})
 
     response = _post(client, _aggregate(selected, group_by=["recipient"]))

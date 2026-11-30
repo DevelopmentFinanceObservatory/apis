@@ -24,10 +24,11 @@ from dataset_store.snapshot import (
     Revocation,
     StoredVersion,
 )
-from datasets_api.admission import MaterialisePermits
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.doors.observations import build_observations_door, observations_body
 from datasets_api.doors.pin import pin_artifact
+from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_platform.app import Surface, create_app
 from dfo_platform.doors import endpoint_exemplars
@@ -50,7 +51,7 @@ from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 from ._app_factories import offline_allowances
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, ledger_of
 from ._graph_doubles import FakeMintGraphReader
 from ._snapshot_doubles import (
     FakeSnapshotReader,
@@ -59,7 +60,7 @@ from ._snapshot_doubles import (
     _store_and_locate,
 )
 from ._version_facts import facts_from_body
-from .test_materialise_semaphore import _FrameTrackingPermits
+from .test_materialise_semaphore import _FrameTrackingLedger
 from .test_pin_door import FakeArtifactReferenceWriter
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -257,9 +258,9 @@ class _World:
         store: FakeArtifactStore | None = None,
         now: datetime = _NOW,
         base_content_version: str | None = None,
-        permits: MaterialisePermits | None = None,
+        permits: ByteLedger | None = None,
     ) -> None:
-        self.permits = permits if permits is not None else MaterialisePermits(1)
+        self.permits = permits if permits is not None else ledger_of(1)
         self.store = store if store is not None else FakeArtifactStore()
         self.reader = reader if reader is not None else FakeSnapshotReader()
         self.reader.versions[(_SPEC, _CV)] = StoredVersion(
@@ -305,7 +306,7 @@ class _World:
                 graph=self.graph,
                 code_index=_index(),
                 now=lambda: self.now,
-                materialise_semaphore=self.permits,
+                materialise_ledger=self.permits,
             )
         )
         catalogue = self.catalogue
@@ -467,18 +468,22 @@ def test_a_version_without_a_frame1_refuses_observations_unavailable():
 
 
 def test_a_frame1_document_past_the_decode_bound_refuses_before_it_is_read(frame_storage):
-    """A stored frame recorded at 250 MB is past the 216,600,000 bytes a read that decodes a
-    frame1 document alone may take, so the document refuses `over_ceiling` (`bytes`) unread, as
+    """A stored frame recorded one byte past `frame1_decode_max_bytes` is past the bound of a
+    read that decodes a frame1 document, so the document refuses `over_ceiling` (`bytes`)
+    without its object requested, as
     Presentation's frame store refuses it (`tests/presentation_store/test_frame_store.py`). Its
     record decides that, so it refuses with the materialise permit held, where a wait for the
     permit would refuse a retryable 503. A canonical frame is bounded by the rows its version
     records instead, so it serves."""
     world = _standard_world()
     csv, frame = world.reader.locations[(_SPEC, _CV)]
-    world.reader.locations[(_SPEC, _CV)] = [csv, replace(frame, size_bytes=250_000_000)]
+    world.reader.locations[(_SPEC, _CV)] = [
+        csv,
+        replace(frame, size_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES + 1),
+    ]
 
     if frame_storage == "frame1":
-        assert world.permits.acquire(timeout=0)
+        assert _hold_all(world.permits)
         response = world.get()
 
         assert response.status_code == 422, response.text
@@ -489,6 +494,11 @@ def test_a_frame1_document_past_the_decode_bound_refuses_before_it_is_read(frame
         assert frame.artifact_digest not in {digest for digest, _tier in world.store.gets}
     else:
         assert world.get().status_code == 200
+
+
+def _hold_all(ledger: ByteLedger) -> bool:
+    """Fill `ledger` for an outside caller, so a read that waited for bytes would refuse."""
+    return ledger.try_reserve(ledger.budget, caller=CallerClass.outside) is not None
 
 
 def test_a_version_past_the_row_bound_refuses_before_its_frame_is_read():
@@ -502,7 +512,7 @@ def test_a_version_past_the_row_bound_refuses_before_its_frame_is_read():
     world.reader.versions[(_SPEC, _CV)] = replace(version, facts=past)
     _csv, frame = world.reader.locations[(_SPEC, _CV)]
 
-    assert world.permits.acquire(timeout=0)
+    assert _hold_all(world.permits)
     response = world.get()
 
     assert response.status_code == 422, response.text
@@ -1049,7 +1059,7 @@ def test_the_too_large_omission_counts_the_stored_series(small_caps):
 def test_an_observations_read_frees_its_frame_before_its_permit_is_released():
     """The read loads and decodes the stored frame under one permit. When it gives the permit
     back, nothing references the frame's bytes."""
-    permits = _FrameTrackingPermits(1)
+    permits = ledger_of(1, _FrameTrackingLedger)
 
     class _TrackingStore(FakeArtifactStore):
         def get(self, *, artifact_digest: str, tier: Tier) -> bytes:

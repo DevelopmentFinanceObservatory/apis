@@ -263,7 +263,7 @@ def build_exports_door(
             PinUnitHeld,
             ExportBackpressure,
             # A derived file's slot and a render from the stored frame each raise this at the
-            # shared materialise permit.
+            # ledger reservation.
             MintBackpressure,
             DatasetsStoreUnavailable,
             *SELECTOR_RENDERING_EXCEPTION_TYPES,

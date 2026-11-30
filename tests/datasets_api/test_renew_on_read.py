@@ -25,6 +25,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.store_errors import DatasetsStoreUnavailable
 
+from ._deps_doubles import settings_with
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _post, _rig
 from .test_render_ahead import _captured_deps
@@ -239,7 +240,7 @@ def test_a_worker_whose_margin_is_smaller_than_the_readers_still_renews() -> Non
     claimed = _claimed_renewal(operations, tasks, final=False)
     digest = claimed.request_identity[RENEW_MARKER]
     worker = dataclasses.replace(
-        deps, settings=deps.settings.model_copy(update={"renew_margin_seconds": 60})
+        deps, settings=settings_with(deps.settings, update={"renew_margin_seconds": 60})
     )
 
     run_operation(operation=claimed, deps=worker, operation_store=operations)

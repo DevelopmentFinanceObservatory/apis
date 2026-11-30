@@ -46,6 +46,22 @@ CREATE TABLE datasets.operation (
     submission_attempts INTEGER,
     submission_attempts_of INTEGER
 );
+-- `maintenance.run_age_operations` deletes aged rows of this table beside aged operations,
+-- and `_version_record_store` takes it from here with the rest of this schema.
+CREATE TABLE datasets.version_sum_refusal (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    options_sha256 TEXT NOT NULL,
+    rendered_under TEXT NOT NULL,
+    fold_version INTEGER NOT NULL,
+    method_status TEXT NOT NULL,
+    axis TEXT NOT NULL,
+    precondition TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (
+        subject_id, content_version, options_sha256, rendered_under, fold_version, method_status
+    )
+);
 """
 
 _LEASE_END_SQL = "claimed_at + make_interval(secs => lease_seconds)"

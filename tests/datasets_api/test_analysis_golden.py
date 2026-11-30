@@ -28,7 +28,7 @@ from ._analysis_doubles import (
     source,
     step,
 )
-from ._frame_doubles import link_frame1_only
+from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 
 _CASES = cases(Path(__file__).parents[1] / "fixtures" / "analysis_golden")
@@ -112,8 +112,9 @@ def test_a_recorded_recipe_replays_to_its_stored_output(
 def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A root stored as a frame1 document recorded at 250 MB is past the decode bound, and the
-    recording locates every root before it reads one, so the case is skipped unread."""
+    """A root stored as a frame1 document recorded one byte past `frame1_decode_max_bytes` is
+    past the decode bound, and the recording locates every root before it reads one, so the
+    case is skipped with its document never requested."""
     stores = Stores()
     ref = _stored_quotient(stores)
     digest = link_frame1_only(
@@ -122,8 +123,9 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (250_000_000, digest),
+            (FRAME1_PAST_DECODE_CAP, digest),
         )
+    requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 
     def unread(self, root):
         raise AssertionError("a root was read")
@@ -148,4 +150,5 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
         ref.content_version,
         "bytes",
     )
+    assert requested == []
     assert recorded["skipped_by"] == {"not_held": 0, "past_max_bytes": 0, "over_ceiling": 1}
