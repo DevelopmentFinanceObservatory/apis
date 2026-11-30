@@ -24,7 +24,7 @@ class CodeRow:
     `code` is the graph `classificationCode` arc, the publisher's code, or `None` in a
     system whose enum publishes none (`CodeSystemConfig.classification_codes`), such as
     `climatePolicyObjective`, and for a code the publisher left uncoded in a coded system
-    (`CodeSystemConfig.uncoded`), such as `CRSPurposeCodeUndefined`. `label` comes from
+    (`CodeSystemConfig.uncoded`), such as `CRSPurposeCodeNotReported`. `label` comes from
     `name` without its parenthetical system suffix.
     `synonyms` comes from `alternateName` without the label. `parent` is the
     same-system `specializationOf` dcid, or `None` for roots and flat systems.

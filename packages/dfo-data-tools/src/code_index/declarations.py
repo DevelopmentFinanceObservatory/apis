@@ -163,10 +163,10 @@ LISTED_DATASETS: tuple[str, ...] = (_IDS,)
 
 # IATI StatVars declare these codes for a transaction that states no purpose, flow, finance type
 # or modality. The CRS has no such code, so none carries a `classificationCode`.
-_CRS_UNDEFINED_PURPOSE = "CRSPurposeCodeUndefined"
-_CRS_UNDEFINED_FLOW = "CRSTypeOfFlowUndefined"
-_CRS_UNDEFINED_FINANCE = "CRSTypeOfFinanceUndefined"
-_CRS_UNDEFINED_MODALITY = "CRSCooperationModalityUndefined"
+_CRS_NOT_REPORTED_PURPOSE = "CRSPurposeCodeNotReported"
+_CRS_NOT_REPORTED_FLOW = "CRSTypeOfFlowNotReported"
+_CRS_NOT_REPORTED_FINANCE = "CRSTypeOfFinanceNotReported"
+_CRS_NOT_REPORTED_MODALITY = "CRSCooperationModalityNotReported"
 
 # Exported declarations set CRS behaviour.
 # `crsTypeOfFlow` is flat, with nine root codes.
@@ -185,7 +185,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         # purpose code names it, so a question naming climate on a CRS shape refuses the
         # qualifier.
         no_vocabulary_terms=("climate",),
-        uncoded=frozenset({_CRS_UNDEFINED_PURPOSE}),
+        uncoded=frozenset({_CRS_NOT_REPORTED_PURPOSE}),
     ),
     CodeSystemConfig(
         code_system="crsTypeOfFinance",
@@ -196,7 +196,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         absent_reading="not_declared",
         declared_by_every_statvar_of=(CRS, _IATI),
         plain_name="instrument",
-        uncoded=frozenset({_CRS_UNDEFINED_FINANCE}),
+        uncoded=frozenset({_CRS_NOT_REPORTED_FINANCE}),
     ),
     CodeSystemConfig(
         code_system="crsCooperationModality",
@@ -207,7 +207,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_IATI,),
         plain_name="modality",
-        uncoded=frozenset({_CRS_UNDEFINED_MODALITY}),
+        uncoded=frozenset({_CRS_NOT_REPORTED_MODALITY}),
     ),
     CodeSystemConfig(
         code_system="crsTypeOfFlow",
@@ -231,7 +231,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         # No CRS flow type separates non-concessional flows from concessional ones, so a
         # question naming them on a CRS shape refuses the qualifier.
         no_vocabulary_terms=("non-concessional",),
-        uncoded=frozenset({_CRS_UNDEFINED_FLOW}),
+        uncoded=frozenset({_CRS_NOT_REPORTED_FLOW}),
     ),
     # Imputed multilateral and DAC2a StatVars carry `dac2aAidType`, and CRS StatVars do not. DAC2a
     # aid types nest totals over their parts ("ODA grants" under "ODA"), and a net total holds
@@ -709,7 +709,9 @@ COMPOSITES: tuple[CompositeDeclaration, ...] = (
 # `Organization` (EUROFIMA), the administrative types beside `Country` (Hong Kong, Mayotte). IDS
 # publishes World Bank regions ("Sub-Saharan Africa, excluding high income") and lending groups
 # ("IDA total") as debtors beside the countries they hold, and its unidentified creditors
-# ("bondholders", "multiple lenders") as creditors that hold no other creditor's figures.
+# ("bondholders", "multiple lenders") as creditors that hold no other creditor's figures. IATI
+# gives each publisher its own unresolved party (`IATIUnresolvedParty/fcdo`) for the provider
+# organisations it names that resolve to no node.
 PARTY_TYPE_KINDS: Mapping[str, PartyKind | None] = {
     "Country": "party",
     "Organization": "party",
@@ -721,6 +723,7 @@ PARTY_TYPE_KINDS: Mapping[str, PartyKind | None] = {
     "WorldBankRegion": "total",
     "DACRecipientUnallocatedByCountry": "residual",
     "DACUnspecifiedParty": "residual",
+    "IATIUnresolvedParty": "residual",
     "IDSUnidentifiedCreditor": "residual",
     "AdministrativeArea": None,
     "AdministrativeArea1": None,

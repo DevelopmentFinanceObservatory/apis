@@ -3309,10 +3309,10 @@ def test_the_fixture_configuration_lists_each_system_under_the_datasets_that_alw
         "climatePolicyObjective"
     ]
     assert {config.code_system: config.uncoded for config in CODE_SYSTEMS if config.uncoded} == {
-        "crsPurpose": {"CRSPurposeCodeUndefined"},
-        "crsTypeOfFinance": {"CRSTypeOfFinanceUndefined"},
-        "crsCooperationModality": {"CRSCooperationModalityUndefined"},
-        "crsTypeOfFlow": {"CRSTypeOfFlowUndefined"},
+        "crsPurpose": {"CRSPurposeCodeNotReported"},
+        "crsTypeOfFinance": {"CRSTypeOfFinanceNotReported"},
+        "crsCooperationModality": {"CRSCooperationModalityNotReported"},
+        "crsTypeOfFlow": {"CRSTypeOfFlowNotReported"},
         "iatiTransactionType": {"IATITransactionTypeSpending"},
     }
 
