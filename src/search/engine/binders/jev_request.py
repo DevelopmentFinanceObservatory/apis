@@ -357,10 +357,24 @@ def narrow_question(label: str, *, field: str, house_table: str, house_reading: 
             "instrument, 'other official flows' where it covers ODA alone).",
             "false": f"Every {label} the words imply is one the measure's reading states or "
             "the measure covers in full, as 'ODA' where it reads aid type 'official "
-            "development assistance'; or the words name a donor, recipient, year, channel or "
-            f"exclusion and no {label}.",
+            f"development assistance'; or the words name a {_other_parts(label)} and no "
+            f"{label}.",
         },
     )
+
+
+_NON_NARROWING_PARTS = ("donor", "recipient", "year", "channel", "exclusion")
+"""The parts of a query `narrow_question` names as narrowing no slot, as "aid to Uganda"
+names a recipient."""
+
+
+def _other_parts(label: str) -> str:
+    """`_NON_NARROWING_PARTS` less each the slot's noun `label` names, as a list: on a
+    channel slot, "through NGOs" names the slot itself, so the question cannot list a
+    channel among the words that narrow nothing."""
+    own = {word.casefold() for word in _WORD_RE.findall(label)}
+    parts = [part for part in _NON_NARROWING_PARTS if part not in own]
+    return f"{', '.join(parts[:-1])} or {parts[-1]}"
 
 
 def span_id(prop: Prop, value: str) -> str:

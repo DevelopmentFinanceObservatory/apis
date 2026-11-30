@@ -7,10 +7,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import cast
 
+import httpx
 import pytest
 
 from code_index.shared import get_index
@@ -24,9 +27,9 @@ from search.engine.bind import (
     bind_universal,
     rank_elected,
 )
-from search.engine.binders import BindRequest, BindResult, GeminiBinder, JevBinder
+from search.engine.binders import BindRequest, BindResult, GeminiBinder, JevBinder, gemini_decision
 from search.engine.binders.base import PolicyContractError
-from search.engine.binders.election import reelect
+from search.engine.binders.election import held_on_move, reelect
 from search.engine.binders.gemini import (
     RATED_POOL_FRACTION,
     rated_pool,
@@ -384,11 +387,14 @@ def test_a_move_to_a_shape_without_a_named_value_is_refused():
         reelect(_reply(0, _value("flowKind", "Grant")), choice, [old, new])
 
 
-def test_a_moved_election_judges_unplaced_on_the_new_shape():
+@pytest.mark.parametrize("route", ["reelect", "jev-redraft"])
+def test_a_moved_election_judges_unplaced_on_the_new_shape(route: str):
     """A phrase the reply left unplaced on the DAC2a shape is one the CRS shape admits a
     qualifier for, so once a move takes the election to the CRS it is no longer unplaced,
     and the answer reports no missing vocabulary for it. A phrase the CRS shape admits
-    nothing for stays unplaced."""
+    nothing for stays unplaced. The drafts move by a policy's re-draft, or, on Jev, which
+    keeps its answers for every menu shape, by Jev's own drafts on the CRS
+    (`BindResult.redraft`, `_take_seat`): both judge the phrases on the CRS."""
     grant = QualifierMatch(
         code_system="crsFlowKind",
         code_dcid="Grant",
@@ -399,7 +405,28 @@ def test_a_moved_election_judges_unplaced_on_the_new_shape():
     reply = _reply(0, _SOLE_AID_TYPE, unplaced=["grant", "blended"], rated=(0, 1))
     choice = PolicyChoice(survivor=1, fired=("default_dataset",), dropped=frozenset({0}), facts=())
 
-    moved = reelect(reply, choice, [_DAC2A, _CRS], [(), (_EDUCATION, grant)])
+    if route == "reelect":
+        moved = reelect(reply, choice, [_DAC2A, _CRS], [(), (_EDUCATION, grant)])
+    else:
+        state = _state([_DAC2A, _CRS], llm=_StubLLM(None), frame=_TO_UGANDA)
+        state.bind_menu_size = 2
+        state.bind_decision = BindResult(
+            output=reply,
+            binder="jev",
+            policy_pool=PolicyPool(measuring=(0, 1)),
+            policy_choice=PolicyChoice(survivor=0, fired=(), dropped=frozenset(), facts=()),
+            redraft=lambda index: [],
+        )
+        moved = phase_rank_bind._take_seat(
+            state,
+            reply,
+            _CRS,
+            read=((_EDUCATION, grant), (), ()),
+            source=0,
+            fired=("default_dataset",),
+            drafts=reply.bindings,
+            series=None,
+        )
 
     assert moved.chosen_shape_index == 1
     assert moved.unplaced == ["blended"]
@@ -1200,7 +1227,7 @@ def test_a_seat_sharing_a_dataset_with_the_pick_moves_with_the_drafts_it_reads(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A shape seated after the election from one of the pick's datasets takes the drafts
-    the move holds as one of another dataset does (`_held_drafts`): the channel drafted on
+    the move holds as one of another dataset does (`election.held_on_move`): the channel drafted on
     the pick, which it has no slot for, stays behind, and the move keeps the contract."""
     pick = _shape(
         "pick", _CHANNEL, taxonomy={"how:crsChannel": ["ChannelA"]}, datasets=(_HOUSE["sector"],)
@@ -1223,7 +1250,7 @@ def test_a_seat_sharing_a_dataset_with_the_pick_moves_with_the_drafts_it_reads(
         read=((), (), ()),
         source=0,
         fired=("default_dataset",),
-        drafts=phase_rank_bind._held_drafts(added, output.bindings),
+        drafts=held_on_move(pick, added, output.bindings),
         series=None,
     )
 
@@ -1465,7 +1492,7 @@ class _Asked:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    async def __call__(self, state, questions, *, settings) -> DecisionAnswers:
+    async def __call__(self, state, questions, *, settings, deadline=None) -> DecisionAnswers:
         self.calls.append(dict(questions))
         return DecisionAnswers(nouls=dict.fromkeys(questions, 0.1), input_tokens=0, ms=0)
 
@@ -1516,6 +1543,104 @@ def test_an_empty_decision_model_moves_only_where_nothing_needs_asking(
         (verdict, verdict == "move")
     ]
     assert lost.reads == []
+
+
+class _ByCriteria:
+    """The decision model on the Gemini route, answering each move question by the
+    criteria it is sent, for a query naming a channel ("through NGOs"): a ``narrow|``
+    question reads false where its false criterion lists a channel among the parts that
+    narrow nothing, and true otherwise; a ``split|`` question reads false."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def __call__(self, state, questions, *, settings, deadline=None) -> DecisionAnswers:
+        self.calls.append(dict(questions))
+        nouls = {}
+        for qid, question in questions.items():
+            nouls[qid] = 0.1
+            if qid.startswith("narrow|"):
+                listed = re.search(r"the words name a (.+?) and no ", question["criteria"]["false"])
+                assert listed is not None
+                nouls[qid] = 0.1 if "channel" in re.split(r", | or ", listed.group(1)) else 0.9
+        return DecisionAnswers(nouls=nouls, input_tokens=0, ms=0)
+
+
+def test_a_channel_the_query_names_keeps_the_crs_s_channel(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, search_settings
+):
+    """Gemini elects a CRS shape keying by a channel, which DAC2a, the recipient default,
+    lacks, for "aid to Uganda through NGOs". The move asks whether the query narrows the
+    measure by the channel, and the question's own text lists the parts that narrow
+    nothing without the channel it asks about (`jev_request.narrow_question`), so a judge
+    reading its criteria finds "through NGOs" narrows by channel and the CRS keeps the
+    election and the channel."""
+    search_settings(move_decision_model="gemini-decision-1")
+    monkeypatch.setattr(phase_rank_bind, "decide", judge := _ByCriteria())
+    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
+    state.query_text = "aid to Uganda through NGOs"
+
+    assert asyncio.run(_phase_bind(state)) is None
+
+    assert [sorted(call) for call in judge.calls] == [["narrow|crsChannel", "split|crsChannel"]]
+    assert _elected_index(state) == state.bind_result.chosen_shape_index == 0
+    assert [line["verdict"] for line in _seat_lines(caplog)] == ["refuse"]
+
+
+@pytest.mark.parametrize(
+    ("left", "requests", "verdict"),
+    [
+        pytest.param(None, 1, "move", id="no-deadline"),
+        pytest.param(60.0, 1, "move", id="time-left"),
+        pytest.param(-1.0, 0, "keep", id="a-deadline-passed"),
+    ],
+)
+def test_the_decision_call_runs_within_the_part_s_deadline(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    search_settings,
+    left: float | None,
+    requests: int,
+    verdict: str,
+):
+    """The decision call on the channel the CRS keys by and DAC2a lacks runs within the
+    part's deadline (`gemini_decision.decide`). With time left it goes out and its answers,
+    no split and no narrowing, move the part to DAC2a; with the deadline passed no request
+    goes out, the CRS stays, and the answer is marked degraded, since a run with more
+    time may move."""
+    search_settings(move_decision_model="gemini-decision-1")
+    sent: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        asked = json.loads(request.content)["questions"]
+        return httpx.Response(
+            200,
+            json={
+                "answers": {qid: {"type": "noul", "noul": 0.1, "confidence": 0.9} for qid in asked},
+                "usage": {"total_input_tokens": 100, "total_output_tokens": 0},
+            },
+        )
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        gemini_decision.httpx,
+        "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(answer), **kwargs),
+    )
+    monkeypatch.setattr(gemini_decision, "_CLIENTS", gemini_decision.LoopLocal())
+    monkeypatch.setattr(phase_rank_bind, "decide", gemini_decision.decide)
+    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
+    state.deadline = None if left is None else time.monotonic() + left
+
+    with recording_degraded_reads() as lost:
+        assert asyncio.run(_phase_bind(state)) is None
+
+    assert len(sent) == requests
+    assert [line["verdict"] for line in _seat_lines(caplog)] == [verdict]
+    assert bool(lost.reads) is (requests == 0)
 
 
 _DAC1_AID_TYPE = SlotKeyDraft(axis="how", property_dcid="dac1AidType", label="aid type")

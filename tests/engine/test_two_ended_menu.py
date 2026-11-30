@@ -828,7 +828,7 @@ class _Decisions:
         self.answers: dict[str, float] = {}
         self.asked: list[tuple[dict, dict]] = []
 
-    async def __call__(self, state, questions, *, settings) -> DecisionAnswers:
+    async def __call__(self, state, questions, *, settings, deadline=None) -> DecisionAnswers:
         self.asked.append((dict(state), dict(questions)))
         return DecisionAnswers(
             nouls={q: self.answers.get(q, _JevDouble.MOVE_ANSWER) for q in questions},
@@ -1561,6 +1561,41 @@ def test_a_value_the_house_dataset_reads_in_its_own_codes_moves_with_the_electio
     assert result.status == "definite"
 
 
+# A value the phrase names on a property neither the CRS flows nor DAC2a key by.
+_FEMALE = SlotBindingDraft(
+    axis="how", property_dcid="gender", kind="value", value_dcids=["Female"], evidence="mentioned"
+)
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+def test_a_value_no_table_keys_by_keeps_its_refusal_through_the_move(
+    seat: SimpleNamespace, binder: str
+) -> None:
+    """The binder drafts ODA and the female gender no table here keys by on the CRS flows
+    for "female ODA from France to Kenya". The move's questions ask only about the CRS
+    slots DAC2a lacks, so the gender is no part of the move (`election.held_on_move`):
+    DAC2a cannot hold it, the CRS keeps the election, and the answer refuses the value the
+    words name and no slot binds, as it does with no move."""
+    bound: MenuRecordingBinder | _JevDouble = (
+        _JevDouble(_CRS_SV, others=1.0, bindings=(_ODA, _FEMALE))
+        if binder == "jev"
+        else _PickingBinder(_CRS_SV, others=1.0, bindings=(_ODA, _FEMALE))
+    )
+
+    result, _menu = _resolve(
+        "female ODA from France to Kenya",
+        ["France", "Kenya"],
+        variable="female ODA",
+        recalled=((_CRS_SV, 0.9),),
+        binder=bound,
+        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (_DAC2A_ODA_SV, _FRA, _KEN)),
+    )
+
+    assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
+    assert result.no_data_reason == "qualifier_not_bound"
+    assert [q.text for q in result.unbound_qualifiers] == ["Female"]
+
+
 @pytest.mark.parametrize(
     "rule", ["without_open_axis_gaps", "on_undirected_axis", "without_unasked_axes"]
 )
@@ -1635,25 +1670,36 @@ def test_an_answer_on_the_seated_table_refuses_as_one_on_the_menu(
 
 
 @pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize(
+    "served",
+    [
+        pytest.param(((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _GHA)), id="dac2a-elsewhere"),
+        pytest.param(
+            ((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN)), id="dac2a-another-aid-type-here"
+        ),
+    ],
+)
 def test_the_election_moves_only_to_a_table_with_data_where_the_part_asks(
-    seat: SimpleNamespace, binder: str
+    seat: SimpleNamespace, binder: str, served: tuple[tuple[str, str, str], ...]
 ) -> None:
-    """The coverage holds CRS flows from France to Kenya and DAC2a's only to Ghana, so
-    "ODA from France to Kenya" keeps the CRS though the house rule names DAC2a: the family
-    election over the two reads the data at the places (`elect_five_tuple_family`) and
-    sets DAC2a's derived shape aside."""
+    """The coverage holds CRS flows from France to Kenya, and DAC2a's either only to Ghana
+    or to Kenya only on an aid type other than the total ODA "ODA" reads on DAC2a. "ODA from
+    France to Kenya" keeps the CRS, and its answer, though the house rule names DAC2a: the
+    move stands only where DAC2a holds a series at the places once the move's bindings
+    apply."""
     bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
 
-    _resolve(
+    result, _menu = _resolve(
         "ODA from France to Kenya",
         ["France", "Kenya"],
         variable="ODA",
         recalled=((_CRS_SV, 0.9),),
         binder=bound,
-        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _GHA)),
+        served=served,
     )
 
     assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
+    assert result.status == "definite"
 
 
 def test_a_seated_menu_sends_its_frame_before_the_availability_read(
@@ -1991,7 +2037,7 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     search_settings(move_decision_model=model)
     asked: list[tuple[dict, dict]] = []
 
-    async def decide(state, questions, *, settings) -> DecisionAnswers:
+    async def decide(state, questions, *, settings, deadline=None) -> DecisionAnswers:
         asked.append((dict(state), dict(questions)))
         if isinstance(answer, DecisionFailure):
             raise answer
@@ -2133,54 +2179,105 @@ def test_an_empty_decision_model_keeps_the_house_rule_and_asks_nothing(
         assert line["nouls"] == {}
 
 
-_READING_FIELDS = (
+_PART_FIELDS = (
     "query_qualifier_matches",
     "query_qualifier_ties",
     "variable_spans_by_vocabulary",
     "variable_matched_qualifier_phrases",
+    "capped_shapes",
+    "interpretations",
+    "admitted_qualifiers",
+    "admitted_ties",
+    "menu_availability",
+    "bind_decision",
 )
 
 
-def test_a_move_breaking_the_policy_contract_leaves_the_part_s_reading(
-    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("step", "query", "variable", "recalled", "seat_lines"),
+    [
+        pytest.param(
+            "_house_dataset_step",
+            "ODA from France to Kenya",
+            "ODA",
+            _CRS_SV,
+            1,
+            id="the-house-rule-s-dataset",
+        ),
+        pytest.param(
+            "_answer_on_basis_sibling",
+            "grant equivalent ODA from France to Kenya",
+            "grant equivalent ODA",
+            _CRS_GRANT_EQUIVALENT_SV,
+            0,
+            id="a-basis-sibling",
+        ),
+    ],
+)
+def test_a_move_breaking_the_policy_contract_leaves_the_part_as_it_was(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+    query: str,
+    variable: str,
+    recalled: str,
+    seat_lines: int,
 ) -> None:
-    """The derived DAC2a shape reads the part's texts in DAC2a's vocabulary for its seat,
-    and a move that then breaks the house-policy contract refuses the part with its
-    reading as it was before the step: no map holds DAC2a's matches, ties, spans or
-    phrases."""
+    """A move after the binder's call, to the house rule's dataset's derived shape or to
+    the basis sibling the house policies elected, that breaks the house-policy contract
+    refuses the part with the part as it was before the move: no map holds the target's
+    matches, ties, spans or phrases, the menu holds no seat after the binder's, and the
+    availability and the bind's decision are the binder's. The house step's seat line
+    still counts the step."""
     seen: list[tuple[dict[str, object], dict[str, object]]] = []
-    seat = phase_rank_bind._house_dataset_step
+    real = getattr(phase_rank_bind, step)
 
-    async def recorded(state, *args, **kwargs):
-        before = {name: getattr(state, name) for name in _READING_FIELDS}
-        try:
-            return await seat(state, *args, **kwargs)
-        except PolicyContractError:
-            seen.append((before, {name: getattr(state, name) for name in _READING_FIELDS}))
-            raise
+    def fields(state) -> dict[str, object]:
+        return {name: getattr(state, name) for name in _PART_FIELDS}
+
+    if step == "_house_dataset_step":
+
+        async def recorded(state, *args, **kwargs):
+            before = fields(state)
+            try:
+                return await real(state, *args, **kwargs)
+            except PolicyContractError:
+                seen.append((before, fields(state)))
+                raise
+
+    else:
+
+        def recorded(state, *args, **kwargs):
+            before = fields(state)
+            try:
+                return real(state, *args, **kwargs)
+            except PolicyContractError:
+                seen.append((before, fields(state)))
+                raise
 
     def breach(*_args, **_kwargs):
         raise PolicyContractError("house policies moved the election to a shape")
 
-    monkeypatch.setattr(phase_rank_bind, "_house_dataset_step", recorded)
+    monkeypatch.setattr(phase_rank_bind, step, recorded)
     monkeypatch.setattr(phase_rank_bind, "reelect", breach)
 
     with caplog.at_level(logging.INFO):
-        _resolve(
-            "ODA from France to Kenya",
+        result, _menu = _resolve(
+            query,
             ["France", "Kenya"],
-            variable="ODA",
-            recalled=((_CRS_SV, 0.9),),
-            query_text="ODA from France to Kenya",
-            binder=_PickingBinder(_CRS_SV, others=1.0),
+            variable=variable,
+            recalled=((recalled, 0.9),),
+            query_text=query,
+            binder=_PickingBinder(recalled, others=1.0),
         )
 
-    (line,) = [
+    lines = [
         json.loads(message.split(" ", 1)[1])
         for r in caplog.records
         if (message := r.getMessage()).startswith("house_dataset_seat ")
     ]
-    assert line["error"] == "policy_contract"
+    assert [line["error"] for line in lines] == ["policy_contract"] * seat_lines
+    assert result.no_data_reason == "variable_not_resolved"
     ((before, after),) = seen
     assert after == before
 

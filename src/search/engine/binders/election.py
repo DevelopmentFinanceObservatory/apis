@@ -61,13 +61,30 @@ def holds_values_on_its_slots(
     chosen: ShapeDraft, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> bool:
     """Whether `shape` holds what `bindings`, drafted on `chosen`, take from the phrase on
-    the properties `shape` keys by: `holds_mentioned_values` less the values named on a
-    property it lacks. Whether the query narrows the measure by such a property is asked
-    of the binder or the decision model (`phase_rank_bind._judge_move`), so DAC2a, which
-    has no CRS flow type, can answer the "ODA" the CRS flow type names."""
-    held = _slot_property_dcids(shape)
-    lacking = [d for d in mentioned_drafts(bindings) if d.property_dcid not in held]
-    return holds_mentioned_values(chosen, shape, [d for d in bindings if d not in lacking])
+    the properties `shape` keys by: `holds_mentioned_values` over the drafts a move to it
+    holds (`held_on_move`). So DAC2a, which has no CRS flow type, can answer the "ODA" the
+    CRS flow type names, and a value named on a property neither shape keys by keeps the
+    election where it is."""
+    return holds_mentioned_values(chosen, shape, held_on_move(chosen, shape, bindings))
+
+
+def held_on_move(
+    chosen: ShapeDraft, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
+) -> list[SlotBindingDraft]:
+    """`bindings`, drafted on `chosen`, less each value the phrase names on a property
+    `chosen` keys by and `shape` lacks. Whether the query narrows the measure by such a
+    property is the house move's question, asked of the binder or the decision model
+    (`phase_rank_bind._judge_move`), so a move to `shape` drops those values: DAC2a answers
+    "ODA" with its aid type 206 and drops the CRS flow type. A value named on a property
+    `chosen` lacks too is no slot the move asks about, so it stays for the qualifier check
+    to refuse, as it does on `chosen`."""
+    own, held = _slot_property_dcids(chosen), _slot_property_dcids(shape)
+    judged = [
+        d
+        for d in mentioned_drafts(bindings)
+        if d.property_dcid in own and d.property_dcid not in held
+    ]
+    return [d for d in bindings if d not in judged]
 
 
 def holds_requested_slots(
@@ -150,12 +167,19 @@ def reelect(
             _grounded_in_taxonomy(kept, shape), shape
         )
         admitted = admitted_qualifiers[elected] if admitted_qualifiers else ()
-        update["unplaced"] = [
-            phrase
-            for phrase in output.unplaced
-            if not any(_label_named_in_text(match.matched_text, phrase) for match in admitted)
-        ]
+        update["unplaced"] = still_unplaced(output.unplaced, admitted)
     return output.model_copy(update=update)
+
+
+def still_unplaced(unplaced: Sequence[str], admitted: Sequence[QualifierMatch]) -> list[str]:
+    """The phrases of `unplaced`, judged unplaced on the shape a reply elected, that no
+    qualifier `admitted` on the shape the election moved to reads (`matched_text`), since
+    that shape's vocabulary places them."""
+    return [
+        phrase
+        for phrase in unplaced
+        if not any(_label_named_in_text(match.matched_text, phrase) for match in admitted)
+    ]
 
 
 def mentioned_drafts(bindings: Sequence[SlotBindingDraft]) -> list[SlotBindingDraft]:

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 import httpx
 import pytest
@@ -167,6 +168,37 @@ def test_a_call_over_its_ceiling_raises_a_timeout(
         _decide(search_settings)
 
     assert raised.value.error == "TimeoutError"
+
+
+@pytest.mark.parametrize(
+    ("left", "error", "requests"),
+    [
+        pytest.param(0.05, "TimeoutError", 1, id="the-deadline-inside-the-ceiling"),
+        pytest.param(-1.0, "deadline", 0, id="the-deadline-passed"),
+    ],
+)
+def test_a_call_ends_at_the_caller_s_deadline(
+    monkeypatch: pytest.MonkeyPatch, search_settings, left: float, error: str, requests: int
+) -> None:
+    """The caller's deadline bounds the call where it comes before `CEILING_S`: a reply
+    slower than the time left fails on a `TimeoutError` though the ceiling has not passed,
+    and with less than `MIN_CEILING_S` left no request goes out at all."""
+
+    async def slow(_request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.2)
+        return _answers(dict.fromkeys((qid.replace("|", "-") for qid in _QUESTIONS), 0.1))
+
+    sent = _install(monkeypatch, slow)
+    monkeypatch.setattr(gemini_decision, "MIN_CEILING_S", 0.01)
+    settings = search_settings(move_decision_model="gemini-decision-1")
+
+    async def ask() -> None:
+        await decide(_STATE, _QUESTIONS, settings=settings, deadline=time.monotonic() + left)
+
+    with pytest.raises(DecisionFailure) as raised:
+        asyncio.run(ask())
+
+    assert (raised.value.error, len(sent)) == (error, requests)
 
 
 @pytest.mark.parametrize(

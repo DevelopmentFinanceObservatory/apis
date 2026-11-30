@@ -26,10 +26,10 @@ Subcommands:
   margin, the cases whose answers share none with ``plain``'s, and the ``pool_svs`` sizes
   of each arm against ``base``.
 - ``gemini-report`` prints the same agreement for the ``gemini`` arm's seat answers, the
-  seats where the verdict disagrees with the noul rule, the decision call's time, tokens
-  and cost, the drift of the Gemini binds' answers against the noise between two
-  ``gplain`` runs, and whether each seat moved and each pool kept its size, and writes
-  ``<out>/report-gemini.json``.
+  seats whose verdict contradicts the case's ``expect`` label (false allows and false
+  refusals), the decision call's time, tokens and cost, the drift of the Gemini binds'
+  answers against the noise between two ``gplain`` runs, and whether each seat moved
+  and each pool kept its size, and writes ``<out>/report-gemini.json``.
 
 Needs the Jev key, the Gemini key and the dev graph settings the corpus runs use, with
 ``SEARCH_BINDER=jev`` and ``SEARCH_JEV_TRAFFIC_PCT=100``.
@@ -357,18 +357,6 @@ def _agreement(labels: list[dict[str, Any]], runs: list[dict[str, dict]]) -> lis
     ]
 
 
-def _noul_verdict(answers: list[dict[str, float]], slots: list[list[str]]) -> str:
-    qids = [f"{kind}|{prop}" for prop, _noun in slots for kind in KINDS]
-    values = [run[qid] for run in answers for qid in qids if qid in run]
-    if not values:
-        return "unasked"
-    if max(values) >= CUTS[1]:
-        return "refuse"
-    if max(values) < CUTS[0]:
-        return "allow"
-    return "middle"
-
-
 def _answers_apart(nouls: list[dict[str, dict]], plain: list[dict[str, dict]]) -> list[str]:
     """The cases whose answers with the nouls share none with their answers without."""
 
@@ -404,31 +392,44 @@ def _pool_svs(arms: Mapping[str, list[dict[str, dict]]]) -> dict[str, Any]:
     return {"checked": checked, "differs": differs}
 
 
+def _label_misses(
+    labels: list[dict[str, Any]], runs: list[dict[str, dict]]
+) -> dict[str, list[dict[str, Any]]]:
+    """The seat verdicts that contradict their case's label (``expect``): a false allow
+    is a seat that moved (verdict ``move``) on a case labelled ``refuse``, and a false
+    refusal a seat that kept the elected table (``keep`` or ``refuse``) on a case labelled
+    ``allow``. Each names the run, the case, the verdict and the three highest answers. A
+    seat on which no shape stood gives no verdict and counts as neither."""
+    expect = {case["id"]: case["expect"] for case in labels}
+    misses: dict[str, list[dict[str, Any]]] = {"false_allows": [], "false_refusals": []}
+    for n, run in enumerate(runs, 1):
+        for case_id, row in run.items():
+            for seat in row["seats"]:
+                verdict = seat.get("verdict")
+                if verdict is None or case_id not in expect:
+                    continue
+                if expect[case_id] == "refuse" and verdict == "move":
+                    key = "false_allows"
+                elif expect[case_id] == "allow" and verdict != "move":
+                    key = "false_refusals"
+                else:
+                    continue
+                top = sorted((seat.get("nouls") or {}).items(), key=lambda item: -item[1])[:3]
+                misses[key].append({"run": n, "id": case_id, "verdict": verdict, "top": top})
+    return misses
+
+
 def gemini_report(args: argparse.Namespace) -> None:
-    """Print, for the ``gemini`` arm's seat answers, agreement with the labels, the seats
-    whose verdict disagrees with the noul rule, the decision call's time, tokens and cost, the drift of the Gemini
-    binds' answers against the noise between the two ``gplain`` runs, and whether each
-    seat moved and each pool was the same size as on ``gplain``."""
+    """Print, for the ``gemini`` arm's seat answers, agreement with the labels, the
+    seats whose verdict contradicts the case's label (`_label_misses`), the decision
+    call's time, tokens and cost, the drift of the Gemini binds' answers against the noise
+    between the two ``gplain`` runs, and whether each seat moved and each pool was the
+    same size as on ``gplain``."""
     out = Path(args.out)
     labels = load_labels()
     asked, plain = _runs(out, "gemini"), _runs(out, "gplain")
     rows = _agreement(labels, asked)
-    by_id = {case["id"]: case for case in labels}
-    disagreements = []
-    for n, run in enumerate(asked, 1):
-        for case_id, row in run.items():
-            for seat in row["seats"]:
-                if not seat.get("move_slots") or case_id not in by_id:
-                    continue
-                verdict = _noul_verdict(
-                    [seat.get("nouls", {})], [[prop, ""] for prop in seat["move_slots"]]
-                )
-                seated = "allow" if seat.get("verdict") == "move" else "refuse"
-                if verdict != seated:
-                    top = sorted(seat.get("nouls", {}).items(), key=lambda item: -item[1])[:3]
-                    disagreements.append(
-                        {"run": n, "id": case_id, "seat": seated, "nouls": verdict, "top": top}
-                    )
+    misses = _label_misses(labels, asked)
     calls = [
         seat["decision"]
         for run in asked
@@ -476,7 +477,7 @@ def gemini_report(args: argparse.Namespace) -> None:
     pairs = [(a, p) for a in asked for p in plain]
     result = {
         "agreement": rows,
-        "verdict_disagreements": disagreements,
+        **misses,
         "decision": {
             "calls": len(calls),
             "failed": len(calls) - len(answered),
@@ -526,8 +527,9 @@ def gemini_report(args: argparse.Namespace) -> None:
             f"| {row['kind']} | {row['prop']} | {row['rows']} | {row['answers']} | "
             f"{agree[0]} | {agree[1]} | {row['min_margin']:+.2f} | {len(row.get('short', []))} |"
         )
-    lines += ["", "Verdict disagreements:"]
-    lines += [f"- {d}" for d in disagreements]
+    for key, title in (("false_allows", "False allows"), ("false_refusals", "False refusals")):
+        lines += ["", f"{title}: {len(misses[key])}"]
+        lines += [f"- {miss}" for miss in misses[key]]
     for key in (
         "decision",
         "noise",

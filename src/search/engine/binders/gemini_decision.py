@@ -30,6 +30,11 @@ DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 # call has 2.5 s (`SearchSettings.jev_ceiling_s`).
 CEILING_S = 2.5
 
+# The least time left before the caller's deadline a call is sent in. The 651-case
+# corpus's calls took 0.29 s at the median, 0.52 s at the 90th percentile and 0.72 s at
+# most.
+MIN_CEILING_S = 0.5
+
 # US dollars per input token, the Decisions API's list price of $0.10 per million input
 # tokens. Output tokens are free and always zero.
 USD_PER_INPUT_TOKEN = 0.10 / 1_000_000
@@ -102,19 +107,29 @@ async def decide(
     questions: Mapping[str, JevQuestion],
     *,
     settings: SearchSettings,
+    deadline: float | None = None,
 ) -> DecisionAnswers:
     """The decision model `SearchSettings.move_decision_model`'s answers to the nouls of
-    `questions` over `state`, keyed by `questions`' own ids. One `asyncio.timeout` at
-    `CEILING_S` bounds the whole call, connection, upload, wait and read together. The
+    `questions` over `state`, keyed by `questions`' own ids. One `asyncio.timeout` bounds
+    the whole call, connection, upload, wait and read together: `CEILING_S`, or the time
+    left before `deadline` (`time.monotonic`, the part's `ResolveState.deadline`) where
+    that is less. With less than `MIN_CEILING_S` left no request goes out. The
     request is sent once its headers begin to go out, as the transport reports through
     httpx's ``trace`` extension (``send_request_headers.started``), so a stall while the
     connection opens leaves it unsent.
 
     Raises:
-        DecisionFailure: The call failed, answered an error status or overran
-            `CEILING_S` (`httpx.HTTPError`, `TimeoutError`), or the reply is not the shape
+        DecisionFailure: Too little time was left to send the call (``deadline``), the
+            call failed, answered an error status or overran its ceiling
+            (`httpx.HTTPError`, `TimeoutError`), or the reply is not the shape
             the API states, or a question came back unanswered (`ValueError`, `_answers`).
     """
+    ceiling = CEILING_S
+    if deadline is not None:
+        left = deadline - time.monotonic()
+        if left < MIN_CEILING_S:
+            raise DecisionFailure("deadline", sent=False)
+        ceiling = min(ceiling, left)
     body = decision_body(state, questions, model=settings.move_decision_model)
     client = _CLIENTS.get(
         lambda: httpx.AsyncClient(
@@ -130,7 +145,7 @@ async def decide(
 
     started = time.perf_counter()
     try:
-        async with asyncio.timeout(CEILING_S):
+        async with asyncio.timeout(ceiling):
             response = await client.post(DECISIONS_URL, json=body, extensions={"trace": trace})
             response.raise_for_status()
             reply = response.json()

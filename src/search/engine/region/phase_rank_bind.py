@@ -57,11 +57,12 @@ from search.engine.binders import (
 from search.engine.binders.base import PolicyContractError
 from search.engine.binders.code_pinned import binds_on_code, code_pinned_bind
 from search.engine.binders.election import (
+    held_on_move,
     holds_mentioned_values,
     holds_values_on_its_slots,
-    mentioned_drafts,
     reelect,
     same_reading,
+    still_unplaced,
 )
 from search.engine.binders.gemini_decision import DecisionFailure, decide
 from search.engine.binders.house_policy import (
@@ -6165,6 +6166,7 @@ def _take_seat(
     fired: Sequence[PolicyName],
     drafts: Sequence[SlotBindingDraft],
     judged: tuple[ShapeDraft, Sequence[SlotBindingDraft]] | None = None,
+    reading: _MenuReading | None = None,
     series: SeriesReader | None,
 ) -> _UniversalBindOutput:
     """`output` answering on `target`, the one writer of every seat a house policy moves
@@ -6172,41 +6174,56 @@ def _take_seat(
     (`_answer_on_basis_sibling`) and the house rule's dataset's shape
     (`_house_dataset_step`), in place of the shape at `source`.
 
-    A `target` off the menu takes the seat after it, and the menu with it is seated and
-    read as the binder's was (`_write_menu`, `_read_bind_menu` over `series`), so every
-    field the part keeps per menu shape covers it. The election's drafts are then drafted
-    onto `target`: from the binder's own answers where it keeps them for every shape of
-    its menu and `target` is on that menu (`BindResult.redraft`, Jev), else `drafts`
-    re-drafted onto it as a policy's move re-drafts them (`election.reelect`, reading
-    `target`'s own qualifiers from `read`), checked against `judged`, the shape and
-    drafts the move was judged on, where given. The decision states the move: the seat in
-    the pool with `source`'s election probability, elected, `source` set aside and the
-    seat not, and `fired` after the policies that ran in the binder's call, so the rank
-    after the election keeps it (`_elected_index`); and the seat leaves `also_plausible`.
-    Raises `PolicyContractError` when `target` does not hold a value the phrase names."""
+    The election's drafts are first drafted onto `target`, at the seat it takes: its menu
+    index, or the seat after the menu for a `target` off it. They come from the binder's
+    own answers where it keeps them for every shape of its menu and `target` is on that
+    menu (`BindResult.redraft`, Jev), with the phrases `target`'s own qualifiers (`read`)
+    place leaving `unplaced` (`election.still_unplaced`); else `drafts` re-drafted onto it
+    as a policy's move re-drafts them (`election.reelect`), checked against `judged`, the
+    shape and drafts the move was judged on, where given. A move that breaks the contract
+    raises there, before the part takes any of it.
+
+    The part then takes the move. The part's texts read in `target`'s vocabulary
+    (`reading`, `_write_menu_reading`) are written where given; a `target` off the menu
+    takes the seat after it, and the menu with it is seated and read as the binder's was
+    (`_write_menu`, `_read_bind_menu` over `series`), so every field the part keeps per
+    menu shape covers it. The decision states the move: the seat in the pool with
+    `source`'s election probability, elected, `source` set aside and the seat not, and
+    `fired` after the policies that ran in the binder's call, so the rank after the
+    election keeps it (`_elected_index`); and the seat leaves `also_plausible`.
+
+    Raises `PolicyContractError` when `target` does not hold a value the phrase names,
+    with the part's menu, reading, availability and decision as they were."""
     pool, choice = _elected_pool(state)
     decision = state.bind_decision
     assert decision is not None
     menu = state.capped_shapes
-    seat = next((i for i, shape in enumerate(menu) if shape is target), None)
-    if seat is None:
-        seat = len(menu)
-        _write_menu(state, [*menu, target])
-        _read_bind_menu(state, state.capped_shapes, series=series)
+    on_menu = next((i for i, shape in enumerate(menu) if shape is target), None)
+    seat = len(menu) if on_menu is None else on_menu
+    shapes = menu if on_menu is not None else [*menu, target]
     on_bind_menu = state.bind_menu_size is not None and seat < state.bind_menu_size
     redraft = decision.redraft if on_bind_menu else None
     if redraft is not None:
         moved = output.model_copy(
-            update={"chosen_shape_index": seat, "bindings": list(redraft(seat))}
+            update={
+                "chosen_shape_index": seat,
+                "bindings": list(redraft(seat)),
+                "unplaced": still_unplaced(output.unplaced, read[0]),
+            }
         )
     else:
         moved = reelect(
             output.model_copy(update={"bindings": list(drafts)}),
             PolicyChoice(survivor=seat, fired=(), dropped=frozenset(), facts=()),
-            state.capped_shapes,
-            [read[0] if i == seat else () for i in range(len(state.capped_shapes))],
+            shapes,
+            [read[0] if i == seat else () for i in range(len(shapes))],
             judged=judged,
         )
+    if reading is not None:
+        _write_menu_reading(state, reading)
+    if on_menu is None:
+        _write_menu(state, shapes)
+        _read_bind_menu(state, state.capped_shapes, series=series)
     election = pool.election
     state.bind_decision = replace(
         decision,
@@ -6260,20 +6277,23 @@ async def _house_dataset_step(
     graph.
 
     Every candidate passes one chain, the first that does standing (`_standing`): the
-    prune keeps it beside S (`_kept_beside`), with data at the part's places, and it holds
-    the values drafted on S on the slots it keys by (`election.holds_values_on_its_slots`).
-    So "other official flows from Germany to Brazil", whose words DAC2a's codes do not
-    read, keeps the CRS. The part's texts are read in D's vocabulary as the prune reads a
-    menu shape's (`_menu_reading`), and that reading stays only when D takes a seat, so an
-    answer on it refuses as one on a menu shape does.
+    prune keeps it beside S (`_kept_beside`), with data at the part's places; it holds the
+    values drafted on S on the slots it keys by (`election.holds_values_on_its_slots`);
+    and it holds a series at the part's places once the bindings it would answer with
+    apply (`_serves_moved_reading`). So "other official flows from Germany to Brazil",
+    whose words DAC2a's codes do not read, keeps the CRS, and so does "ODA from France to
+    Kenya" where DAC2a holds that pair only on an aid type other than the total ODA "ODA"
+    reads. The part's texts are read in D's vocabulary as the prune reads a menu shape's
+    (`_menu_reading`), and that reading stays only when D takes a seat, so an answer on it
+    refuses as one on a menu shape does.
 
     The questions on each slot S keys by and D lacks are then asked alone, of Jev on a
     part Jev bound and of the decision model on any other (`_judge_move`), and the move
     stands only when no slot needs asking or every answer is under 0.3 (`_move_verdict`).
     A question left unanswered keeps S, whether its call failed or no decision model is
     set. The election then answers on D, which takes its seat (`_take_seat`) with the
-    drafts the move holds (`_held_drafts`). Each step that names a candidate logs one
-    ``house_dataset_seat`` line (`_log_house_dataset_seat`), with ``error`` set to
+    drafts the move holds (`election.held_on_move`). Each step that names a candidate logs
+    one ``house_dataset_seat`` line (`_log_house_dataset_seat`), with ``error`` set to
     ``policy_contract`` when the move breaks the house-policy contract."""
     pool, choice = _elected_pool(state)
     menu = state.capped_shapes
@@ -6304,25 +6324,25 @@ async def _house_dataset_step(
     }
     if on_menu:
         record["menu"] = list(on_menu)
-    standing, reading = _standing(
+    candidate, reading = _standing(
         state, seat, [menu[i] for i in on_menu], output.bindings, query_text=query_text
     )
     lost = DegradedReads()
-    if standing is None and rows:
+    if candidate is None and rows:
         derived, lost = await _derive_house_shapes(state, seat.shape, rows)
         found.extend(shape.shape_id for shape in derived)
-        standing, reading = _standing(
+        candidate, reading = _standing(
             state,
             seat,
             [shape for shape in derived if same_reading(seat.shape, shape)],
             output.bindings,
             query_text=query_text,
         )
-    if standing is None or reading is None:
+    if candidate is None or reading is None:
         _log_house_dataset_seat(record)
         return output
+    standing = candidate.shape
     record["standing"] = standing.shape_id
-    candidate = _HouseCandidate.of(state, standing, reading.query)
     jev = _jev_of(state)
     judged = await _judge_move(
         state,
@@ -6345,11 +6365,6 @@ async def _house_dataset_step(
     record["added"] = standing.shape_id
     decision = state.bind_decision
     record["binder"] = jev.name if jev is not None else decision.binder if decision else None
-    # The seat reads D's matches as the part keeps them for each menu shape (`_take_seat`),
-    # so the reading is the part's during the move, and a move that breaks the contract
-    # leaves the part's reading as it was.
-    before = _written_reading(state)
-    _write_menu_reading(state, reading)
     try:
         moved = _take_seat(
             state,
@@ -6358,12 +6373,12 @@ async def _house_dataset_step(
             read=candidate.read,
             source=seat.index,
             fired=("default_dataset",),
-            drafts=_held_drafts(standing, output.bindings),
+            drafts=held_on_move(seat.shape, standing, output.bindings),
+            reading=reading,
             series=series,
         )
     except PolicyContractError:
         # A breach refuses the part (`_phase_bind`); its seat line still counts the step.
-        _restore_reading(state, before)
         record["error"] = "policy_contract"
         _log_house_dataset_seat(record)
         raise
@@ -6380,13 +6395,15 @@ def _standing(
     bindings: Sequence[SlotBindingDraft],
     *,
     query_text: str | None,
-) -> tuple[ShapeDraft | None, _MenuReading | None]:
+) -> tuple[_HouseCandidate | None, _MenuReading | None]:
     """The first of `candidates`, shapes of the dataset the house rule names, that stands
-    beside `seat`'s shape: one the prune keeps beside it (`_kept_beside`) that holds what
-    `bindings`, drafted on the election, take from the phrase on the slots it keys by
-    (`election.holds_values_on_its_slots`); and the part's texts read in the candidates'
-    vocabularies (`_menu_reading`). None for both when there are no candidates, and no
-    shape when none stands (`_house_dataset_step`)."""
+    beside `seat`'s shape, read in its own vocabulary (`_HouseCandidate`): one the prune
+    keeps beside it (`_kept_beside`) that holds what `bindings`, drafted on the election,
+    take from the phrase on the slots it keys by (`election.holds_values_on_its_slots`),
+    and that holds a series at the part's places once the bindings it would answer with
+    apply (`_serves_moved_reading`); and the part's texts read in the
+    candidates' vocabularies (`_menu_reading`). None for both when there are no
+    candidates, and no candidate when none stands (`_house_dataset_step`)."""
     if not candidates:
         return None, None
     # The part reads its texts in the vocabularies of the shapes that may join its menu,
@@ -6394,15 +6411,71 @@ def _standing(
     # takes a seat.
     reading = _menu_reading(state, candidates, query_text=query_text)
     kept = {shape.shape_id for shape in _kept_beside(state, seat.shape, candidates, reading.query)}
-    standing = next(
-        (
-            shape
-            for shape in candidates
-            if shape.shape_id in kept and holds_values_on_its_slots(seat.shape, shape, bindings)
-        ),
-        None,
-    )
-    return standing, reading
+    at_places = series_at_places(state)
+    for shape in candidates:
+        if shape.shape_id not in kept or not holds_values_on_its_slots(seat.shape, shape, bindings):
+            continue
+        candidate = _HouseCandidate.of(state, shape, reading.query)
+        if _serves_moved_reading(at_places, seat.shape, candidate, bindings):
+            return candidate, reading
+    return None, reading
+
+
+def _serves_moved_reading(
+    at_places: SeriesReader,
+    pick: ShapeDraft,
+    candidate: _HouseCandidate,
+    bindings: Sequence[SlotBindingDraft],
+) -> bool:
+    """Whether `candidate`'s shape can answer the part at its places once the move from
+    `pick` takes it, read on the bindings it would answer with (`_moved_bindings`): False
+    where the coverage holds no series there on the members those bindings keep, and where
+    it holds the family's series there only on members they exclude and none of those
+    they keep. "ODA from France to Kenya" keeps the CRS where DAC2a holds that pair only
+    on an aid type other than the total ODA "ODA" binds. True where the coverage cannot
+    tell, as for a shape that names no place."""
+    bound = at_places(candidate.shape, bindings=_moved_bindings(pick, candidate, bindings))
+    if bound is None:
+        return at_places(candidate.shape) is not True
+    return bound
+
+
+def _moved_bindings(
+    pick: ShapeDraft, candidate: _HouseCandidate, bindings: Sequence[SlotBindingDraft]
+) -> list[SlotBindingDraft]:
+    """The values `candidate`'s shape answers with once the move takes it from `pick`:
+    the drafts the move holds (`election.held_on_move`), and on each slot of the shape
+    they leave open the codes its own vocabulary reads in the part's words
+    (`_HouseCandidate.read`), else the value the slot reads by default when open
+    (`CodeSystemDeclaration.default`), as the move's questions quote that reading
+    (`_house_move_context`). A slot whose words tie between codes stays open. So "ODA"
+    binds DAC2a's aid type 206, total ODA, and DAC2a's coverage at the places is read on
+    that aid type alone."""
+    added = candidate.shape
+    held = held_on_move(pick, added, bindings)
+    bound = {d.property_dcid for d in held if d.kind in ("value", "set")}
+    matches, ties, _unheld = candidate.read
+    tied = {row.code_system for tie in ties for row in tie.rows}
+    index = get_index()
+    read: list[SlotBindingDraft] = []
+    for slot in added.slot_keys:
+        prop = slot.property_dcid
+        if prop is None or prop in bound or prop in tied:
+            continue
+        codes = list(dict.fromkeys(m.code_dcid for m in matches if m.code_system == prop))
+        declaration = index.declarations.get(prop)
+        if not codes and declaration is not None and declaration.default is not None:
+            codes = [declaration.default.code] if declaration.default.when_open else []
+        if codes:
+            read.append(
+                SlotBindingDraft(
+                    axis=slot.axis,
+                    property_dcid=prop,
+                    kind="value" if len(codes) == 1 else "set",
+                    value_dcids=codes,
+                )
+            )
+    return [*held, *read]
 
 
 @dataclass(frozen=True, slots=True)
@@ -6717,26 +6790,6 @@ def _write_menu_reading(state: ResolveState, reading: _MenuReading) -> None:
     )
 
 
-_READING_FIELDS = (
-    "variable_spans_by_vocabulary",
-    "query_qualifier_matches",
-    "query_qualifier_ties",
-    "variable_matched_qualifier_phrases",
-)
-"""The part's fields `_write_menu_reading` replaces."""
-
-
-def _written_reading(state: ResolveState) -> tuple[object, ...]:
-    """The part's values of `_READING_FIELDS`, for `_restore_reading`."""
-    return tuple(getattr(state, name) for name in _READING_FIELDS)
-
-
-def _restore_reading(state: ResolveState, values: tuple[object, ...]) -> None:
-    """Put back the values of `_READING_FIELDS` `_written_reading` took."""
-    for name, value in zip(_READING_FIELDS, values, strict=True):
-        setattr(state, name, value)
-
-
 def _jev_of(state: ResolveState) -> JevBinder | None:
     """The Jev binder that answered the part's bind call, None when another binder did:
     Gemini, or Gemini as the fallback of a Jev call that failed."""
@@ -6795,16 +6848,6 @@ def _house_move_context(candidate: _HouseCandidate) -> dict[str, str]:
         "house_table": describe(added),
         "house_reading": ", ".join(values) if values else "no value",
     }
-
-
-def _held_drafts(added: ShapeDraft, drafts: Sequence[SlotBindingDraft]) -> list[SlotBindingDraft]:
-    """`drafts`, on the elected shape, less each value named on a property `added`, the
-    house rule's dataset's shape the move takes, lacks: a draft on a slot `added` lacks is
-    one the move judged no narrowing, so DAC2a answers "ODA" with its aid type 206 and
-    drops the CRS flow type."""
-    held = _slot_properties(added)
-    lacking = [d for d in mentioned_drafts(drafts) if d.property_dcid not in held]
-    return [d for d in drafts if d not in lacking]
 
 
 @dataclass(frozen=True, slots=True)
@@ -6896,12 +6939,14 @@ async def _judge_move(
     variable phrase `variable` and the query `query_text` with the house rule's table and
     its reading quoted in each question (`_house_move_context`,
     `jev_request.move_questions`): of Jev on a part Jev bound (`JevBinder.judge`), else of
-    the decision model `SearchSettings.move_decision_model` (`gemini_decision.decide`).
+    the decision model `SearchSettings.move_decision_model` (`gemini_decision.decide`),
+    within the time left before the part's deadline (`ResolveState.deadline`).
 
     Three outcomes: None when no such slot exists, so nothing needs asking; the answers;
     or the questions unanswered (`_MoveJudgement.nouls` empty), which keeps S. They go
-    unanswered when the call fails, which logs a warning and marks the answer degraded
-    (`note_degraded_read`), and when no decision model is set on a part Jev did not bind,
+    unanswered when the call fails or too little time is left to send it, which logs a
+    warning and marks the answer degraded (`note_degraded_read`), since another run with
+    more time may move, and when no decision model is set on a part Jev did not bind,
     which sends nothing and marks nothing, since the setting is in the response cache key
     (`response_cache_keys`)."""
     slots = _house_move_slots(pick, candidate.shape)
@@ -6941,7 +6986,7 @@ async def _judge_move(
             )
     else:
         try:
-            answers = await decide(asked, questions, settings=settings())
+            answers = await decide(asked, questions, settings=settings(), deadline=state.deadline)
         except DecisionFailure as exc:
             failure = _MoveJudgement(
                 judge=model, nouls={}, ms=elapsed_ms(started), error=exc.error, sent=exc.sent

@@ -228,7 +228,7 @@ def _offline_decision_model(request: pytest.FixtureRequest, monkeypatch: pytest.
     except ImportError:
         return
 
-    async def decide(state, questions, *, settings) -> DecisionAnswers:
+    async def decide(state, questions, *, settings, deadline=None) -> DecisionAnswers:
         return DecisionAnswers(nouls=dict.fromkeys(questions, 0.1), input_tokens=0, ms=0)
 
     monkeypatch.setattr(phase_rank_bind, "decide", decide)
