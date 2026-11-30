@@ -264,11 +264,13 @@ output digest with the stored frame's. It writes nothing to any store: roots are
 their version already holds the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
 and nothing is published, pinned or recorded. It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
-stored, computed, detail}`, and one `datasets_recipes_diffed` line holding the count of each
-outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `frame_unreadable`, as
-`recipe_replay` defines them) per family (`compare`,
-`sum_of`, `other`) and in total. It exits 1 when any recipe differs, with that line at `ERROR`
-severity. It reads the settings `sweep` reads.
+read_options_roots, stored, computed, detail}`, and one `datasets_recipes_diffed` line holding
+the count of each outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`,
+`frame_unreadable`, as `recipe_replay` defines them) per family (`compare`, `sum_of`, `other`)
+and in total, and in `read_options_recipes` per outcome the recipes holding a root whose
+`options` `normalise-recipes` rewrote, which the replay reads by the `read_options` the sweep
+recorded, the file its stored frame was computed from. It exits 1 when any recipe differs, with
+that line at `ERROR` severity. It reads the settings `sweep` reads.
 
 `record-recipe-golden --out DIR [--limit N] [--max-bytes B] [--origin NAME]` writes up to `N`
 (default 50) recipes whose roots and stored frame it can read, with those frames, into `DIR`, one
@@ -318,7 +320,11 @@ which the normal form does not read, so it moves no hash.
 It rewrites a root's request and leaves its reading as stored. The request is its `options`,
 which the normal form reads with the dataset's `spec_id` and which a refresh mints from. The
 reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`: the
-file the stored frame was computed from, which only a mint reads again. A root stating a `scope`
+file the stored frame was computed from, which only a mint reads again. A root whose `options`
+it rewrites gains `read_options` (`root_options.READ_OPTIONS`), the options it found, part of
+its reading and read by no hash, so `diff-recipes` and `record-recipe-golden` still locate the
+file its stored frame was computed from; a root already holding `read_options` keeps them. A
+restore puts back the body the run found, which holds none. A root stating a `scope`
 other than `{}` has it cleared to `{}`, as the runner records a root, only where the scope is a
 fixed point of the root's spec: the registered definition of its `dataset.spec_id`, with the
 scope applied as a mint applies it (`surgery.apply_scope_surgery`), hashes to that `spec_id`
@@ -474,8 +480,9 @@ row, and the columns the rewrite writes, under `swept_`. A rewrite that rolls ba
 pre-image, nor does a transaction that fails. `--dry-run` runs the same statements in one
 transaction over a temporary copy of the rows the run reads, locking no stored row, and rolls it
 back, so its lines are the real run's, its pre-images go with it, and a second real run reads
-only the rows the first left. `diff-recipes` reports a recipe whose `kind` it rewrote as
-`roots_unreadable`, since its stored frame was computed from a rendering the door has retired.
+only the rows the first left. `diff-recipes` replays a recipe whose root options it rewrote,
+`kind` included, on the files its roots' `read_options` name, those its stored frame was
+computed from, and reports it as `roots_unreadable` once its version no longer holds one.
 Once a pin carries `deflation_basis`, an image from before the basis refuses the recipe, since
 its frame grammar knows no such member. It reads the runtime database settings of both stores.
 
@@ -561,8 +568,8 @@ argument. It reads its exceptions from `REFERENCE_GATE_ACCEPTS`, which the job's
 sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by whitespace, each read as
 `list-frame-references` reads an `--accept`. It runs that listing to stdout with them, then
 reads every stored recipe row not at schema version 2 and judges it (`replay_verdict`): a
-`Settleable` row is one no sweep has settled, a v1 writer's row since the last sweep or one
-the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
+`Settleable` row is one no sweep has settled, a version 1 row written since the last sweep or
+one the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
 `datasets_reference_gate_unswept` line naming its pair. One `datasets_reference_gate` line
 counts `unswept`, `unswept_accepted` and `unswept_refused` and states `references_passed`. It
 exits 0 when the listing passes and no unswept row is refused, 1 otherwise, and 2 on any
@@ -616,7 +623,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import cache, partial
 from itertools import permutations
@@ -733,9 +740,12 @@ from datasets_api.recipe_store import (
     RENDERING_SHARED,
     FormFault,
     LiveRecipeStore,
+    NormalisedRecipe,
+    RecipeRecord,
     canonical_recipe,
     constant_without_basis,
     form_faults,
+    form_refusal,
     recipe_hashes,
     side_without_basis,
     states_scope,
@@ -764,6 +774,7 @@ from datasets_api.replay_verdict import (
 )
 from datasets_api.retention_admission import sweep_copy_claims
 from datasets_api.root_options import (
+    READ_OPTIONS,
     UNREADABLE_BODY,
     canonical_options,
     sorted_options,
@@ -2409,6 +2420,7 @@ def run_diff_recipes(
     """Replay every stored recipe, write each one that is not equal to `report` and emit the
     counts. Return how many differ."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
+    relocated = dict.fromkeys(ReplayOutcome, 0)
     fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
     recipes = LiveRecipeStore(store=store)
     for spec_id, content_version in stored_recipe_pairs(store):
@@ -2424,6 +2436,7 @@ def run_diff_recipes(
             ),
         )
         counts[replay.family][replay.outcome] += 1
+        relocated[replay.outcome] += replay.read_options_roots > 0
         if replay.outcome is not ReplayOutcome.EQUAL:
             report.write(json.dumps(replay.as_json(), sort_keys=True) + "\n")
     totals = {outcome: sum(by[outcome] for by in counts.values()) for outcome in ReplayOutcome}
@@ -2436,6 +2449,7 @@ def run_diff_recipes(
             family: {outcome.value: count for outcome, count in by.items()}
             for family, by in counts.items()
         },
+        read_options_recipes={outcome.value: count for outcome, count in relocated.items()},
     )
     return differs
 
@@ -2713,7 +2727,9 @@ def _with_canonical_roots(
     `options`;
     its reading, the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`,
     and its `scope` stay as stored, since only a mint reads a version again and the normal form
-    reads only `spec_id` and `options`. Any other root whose options the route's request cannot
+    reads only `spec_id` and `options`, and a root whose `options` it rewrites records the
+    options it found in `READ_OPTIONS`, which an archived replay reads its file by
+    (`recipe_replay.StoredRootSource`). Any other root whose options the route's request cannot
     say has its columns sorted and listed once and its `groupby.by` sorted, its other members
     as stored (`root_options.sorted_options`). A root whose version cannot say its roles is
     rewritten so when its outcome is the same on every role set it may hold (`_reads_roles`).
@@ -2758,7 +2774,8 @@ def _with_canonical_roots(
         if canonical == options:
             roots.append(root)
         else:
-            roots.append({**root, "options": canonical})
+            # The options it found, unless the root already records those it was read with.
+            roots.append({READ_OPTIONS: options, **root, "options": canonical})
     if not unresolved and roots == recipe["roots"]:
         return None, [], 0
     return {**recipe, "roots": roots}, unresolved, widened
@@ -3537,6 +3554,65 @@ def _planned(
         error=error,
         shared_used=shared_used,
     )
+
+
+def normalised_record(
+    record: RecipeRecord, *, snapshots: LiveSnapshotReader, specs: SpecReader
+) -> NormalisedRecipe:
+    """`record` as `normalise-recipes` would write it: a body stating schema version 1 brought
+    to the canonical form `RECIPE_FORM` names by the sweep's own rewrite (`_planned`), with
+    each rewritten root's former options in `READ_OPTIONS`, its hashes recomputed and version
+    2 stated, reading root versions through `snapshots` and the registered definitions a
+    scoped root's scope is proved against through `specs`. A body stating `RECIPE_FORM` is
+    returned as it is once it passes `form_refusal`.
+
+    A body the sweep would leave at version 1 is returned as sent, with the `RecipeSkip`
+    values that leave it there in `NormalisedRecipe.skipped`, since no flag settles it at
+    write time: the sweep reads its row as one written after `--runner-since`, so a root
+    copied from a mint record must carry `stat_var_count`. A later `normalise-recipes` run
+    brings such a row to version 2 once it can settle it.
+
+    Raises:
+        RecipeFormRefused: The body states `RECIPE_FORM` outside the canonical form or under
+            hashes it does not give.
+    """
+    body = cast(Mapping[str, Any], record.body)
+    if _form_of(body) == RECIPE_FORM:
+        if (refused := form_refusal(record)) is not None:
+            raise refused
+        return NormalisedRecipe(record=record)
+    row = {
+        "subject_id": record.spec_id,
+        "content_version": record.content_version,
+        "normal_form_hash": record.normal_form_hash,
+        "replay_key": record.replay_key,
+        "recipe": body,
+        "recorded_at": _WRITTEN_NOW,
+    }
+    plan = _planned(
+        row,
+        runner_since=_WRITTEN_NOW,
+        root_bases=cache(partial(_root_bases, snapshots)),
+        root_roles=cache(partial(_root_roles, snapshots)),
+        raw_single=cache(partial(_raw_single, snapshots)),
+        scope_verified=cache(partial(_scope_fixed_point, specs)),
+    )
+    if plan.upgraded is None:
+        return NormalisedRecipe(record=record, skipped=tuple(plan.reasons))
+    return NormalisedRecipe(
+        record=RecipeRecord(
+            spec_id=record.spec_id,
+            content_version=record.content_version,
+            normal_form_hash=plan.upgraded["normal_form_hash"],
+            replay_key=plan.upgraded["replay_key"],
+            body=plan.upgraded,
+        )
+    )
+
+
+# The time `normalised_record` gives a written recipe's row: any time not before
+# `--runner-since`, so a root copied from a mint record is judged by its own `stat_var_count`.
+_WRITTEN_NOW = datetime.min.replace(tzinfo=UTC)
 
 
 def _marked_shared(recipe: Mapping[str, Any], shared: bool) -> Mapping[str, Any]:
@@ -5183,9 +5259,13 @@ def run_list_frame_references(
 def unswept_recipes(datasets: DatasetStore) -> list[FramePair]:
     """Every stored recipe row `normalise-recipes` may still bring to `RECIPE_FORM`, a row whose
     verdict is `replay_verdict.Settleable`, oldest first. These are the rows the analysis route
-    of a release that refuses unmigrated recipes answers `recipe_not_migrated`, and so are a v1
-    writer's rows since the last sweep, whether or not a card draws them now: a derived root
-    nested in another recipe is read only through that recipe."""
+    answers `recipe_not_migrated` once `analysis_refuse_unmigrated_recipes` is on, and so are
+    the rows a version 1 store wrote since the last sweep, whether or not a card draws them now:
+    a derived root nested in another recipe is read only through that recipe. The recipe store
+    writes one for a body its rewrite cannot bring to `RECIPE_FORM` (`recipe_store.RecipeStore.
+    write_recipe`, logged as `datasets_recipe_stored_unnormalised`), so such a row is also one
+    the sweep left, one `restore-recipes` put back, or one an apis release older than that store
+    wrote."""
     form = json.dumps(RECIPE_FORM)
     with datasets.transaction() as tx:
         rows = tx.fetch_all(
@@ -5218,8 +5298,8 @@ def run_reference_gate(
     `accept` does not name gets one `datasets_reference_gate_unswept` line on stderr, then one
     `datasets_reference_gate` line counts the rows (`unswept`), those accepted
     (`unswept_accepted`) and those refused (`unswept_refused`), and states whether the listing
-    passed (`references_passed`). An unswept row is a v1 writer's row that no sweep has
-    reached, so a pass means no such writer wrote after the last sweep it saw."""
+    passed (`references_passed`). An unswept row is a version 1 row that no sweep has reached,
+    so a pass means none was written after the last sweep it saw."""
     listed = run_list_frame_references(
         datasets=datasets,
         presentation=presentation,
