@@ -126,6 +126,7 @@ from datasets_api.analysis import (
     RootRendering,
     SpecRoot,
     StoredHead,
+    hold_verification_reservation,
     recorded_dataset_root,
 )
 from datasets_api.current import (
@@ -522,9 +523,9 @@ class RenderNeeded(Exception):
     """A root whose version, and so the request key, is known only once a ledger reservation
     is taken: a minting rendering no record names, a trace that counts no observations so its
     sums' series are read from the stored frame (`LiveRootSource._contributing`), or a newest
-    root, read through a serve that may rebuild or render. A source that defers renders raises
-    it, and the caller resolves the request again on a source that renders
-    (`doors.analysis`). `content_version` is `None` for a Spec root, which names none."""
+    root whose fresh head holds no such rendering. A source that defers renders raises it, and
+    the caller resolves the request again on a source that renders (`doors.analysis`).
+    `content_version` is `None` for a newest root the head serve could not key."""
 
     def __init__(self, *, spec_id: str, content_version: str | None) -> None:
         self.spec_id = spec_id
@@ -532,6 +533,62 @@ class RenderNeeded(Exception):
         super().__init__(
             f"the root {spec_id} {content_version or 'newest'} resolves only by reading a frame"
         )
+
+
+class HeadServeNeeded(Exception):
+    """A newest root whose dataset's head only a full serve answers: no head, a head past its
+    recheck window, or a fresh head that cannot make the rendering from its own frame. A source
+    that serves no heads (`LiveRootSource` with `serve_heads` false) raises it, and the caller
+    serves the head on the work executor (`serve_head`), then resolves the request again."""
+
+    def __init__(self, *, served: StoredDefinition, options: MintOptions, posted: str) -> None:
+        self.served = served
+        self.options = options
+        self.posted = posted
+        super().__init__(f"the head of {served.spec_id} needs a serve")
+
+    @property
+    def key(self) -> ServedHeadKey:
+        """The serve this names: the served id, the rendering and the id the root posted."""
+        return _served_head_key(self.served.spec_id, self.options, self.posted)
+
+
+type ServedHeadKey = tuple[str, str, str]
+"""A newest root's serve (`HeadServeNeeded.key`)."""
+
+type ServedHead = tuple[Manifest, str | None] | RefreshRebuildFailed | RollupNotSummableError
+"""What a serve on the work executor gave (`serve_head`): `LiveRootSource._serve`'s answer, or
+the refusal of a sum that `_serve_newest` reads the root unsummed after."""
+
+
+def _served_head_key(spec_id: str, options: MintOptions, posted: str) -> ServedHeadKey:
+    return spec_id, options.model_dump_json(), posted
+
+
+def serve_head(
+    *, deps: DefinitionDeps, needed: HeadServeNeeded, recipes: RecipeReader, trace_id: str | None
+) -> ServedHead:
+    """Serve the head `needed` names in its rendering, as a newest root's serve does
+    (`LiveRootSource._serve`): judge its freshness, confirm or rebuild it, and render the
+    rendering, each under the ledger reservation it takes. It runs on the work executor, and
+    its answer is handed to the sources that resolve the request again (`served_heads`), so
+    they read the version this serve answered, fresh head or not.
+
+    Raises:
+        AnalysisPending: A rebuild runs past the inline budget.
+        RefreshRebuildFailed: The rebuild failed and will not be retried, for a rendering
+            with no sum.
+    """
+    try:
+        return LiveRootSource(deps=deps, recipes=recipes)._serve(
+            needed.served, needed.options, posted=needed.posted, trace_id=trace_id
+        )
+    except RollupNotSummableError as refused:
+        return refused
+    except RefreshRebuildFailed as failed:
+        if needed.options.groupby is None:
+            raise
+        return failed
 
 
 _Handle = _FrameLayoutFile | _LocatedFrame | _UnstoredFrameLayout | _UnstoredFrame
@@ -699,10 +756,16 @@ class LiveRootSource:
     the window or lacks the rendering raise `RenderNeeded`. Without it a root renders on
     `resolve`.
 
-    `reserved` says the caller holds one ledger reservation across `resolve`, `locate` and
-    `read`, as a verification does (`analysis.verify_analysis`), so a rendering made in memory
-    (`render` false) and a frame read to count StatVars are held under it until they are read,
-    and the source takes no reservation of its own."""
+    `serve_heads` false keeps every head serve that may read the graph or rebuild off this
+    source: a newest root reads only a fresh head (`_serve`) and raises `HeadServeNeeded` for
+    any other, which the caller serves on the work executor. The analysis key executor
+    (`defer_renders`) and the analysis threads of keyed runs resolve so. `served_heads` holds
+    the answers of those serves (`serve_head`), which a newest root reads in place of its head.
+
+    `reserved` says the source runs inside a verification (`analysis.verify_analysis`), whose
+    one ledger reservation it takes before it renders in memory (`render` false) or reads a
+    frame to count StatVars (`analysis.hold_verification_reservation`), so those bytes stay
+    under it until they are read, and it takes no reservation of its own."""
 
     def __init__(
         self,
@@ -713,9 +776,13 @@ class LiveRootSource:
         max_root_rows: int | None = None,
         defer_renders: bool = False,
         reserved: bool = False,
+        serve_heads: bool = True,
+        served_heads: Mapping[ServedHeadKey, ServedHead] | None = None,
     ) -> None:
         self._deps = deps
         self._reserved = reserved
+        self._serve_heads = serve_heads
+        self._served_heads = served_heads or {}
         self._recipes = recipes
         self._render = render
         self._max_root_rows = max_root_rows
@@ -1035,6 +1102,8 @@ class LiveRootSource:
         deps = self._deps
         fold_max_rows = deps.settings.groupby_fold_max_rows
         refuse_frame1_past_decode_bound(location, fold_max_rows=fold_max_rows)
+        if self._reserved:
+            hold_verification_reservation()
         slot = (
             nullcontext()
             if self._reserved
@@ -1300,6 +1369,8 @@ class LiveRootSource:
                 )
             if rendered is None and not self._render:
                 self._refuse_rendering_past_bound(stored.coverage.rows)
+                if self._reserved:
+                    hold_verification_reservation()
                 unstored = render_unstored(
                     subject_id=spec_id,
                     content_version=content_version,
@@ -1555,17 +1626,26 @@ class LiveRootSource:
         record keeps when two heads make the same version, else `None` for its record's base
         (`_base_version`), read only when a caller needs it.
 
-        While renders are deferred the serve is `current.serve_fresh_head`: a head inside its
-        recheck window answers in a rendering a record or its links already hold, with no
-        render, graph read, rebuild or ledger reservation, so the key it gives is the one the
-        full serve gives that head.
+        While renders are deferred, or with `serve_heads` false, the serve is
+        `current.serve_fresh_head`: a head inside its recheck window answers with no graph read
+        and no rebuild, so the key it gives is the one the full serve gives that head. While
+        renders are deferred it answers only in a rendering a record or its links already hold,
+        and takes no ledger reservation; otherwise it renders the rendering under the
+        reservation the render takes.
 
         Raises:
             AnalysisPending: A rebuild runs past the inline budget.
             RefreshRebuildFailed: The rebuild failed and will not be retried.
-            RenderNeeded: While renders are deferred, a head past its recheck window, or one
-                that holds no such rendering, which only a render or a rebuild serves.
+            RenderNeeded: While renders are deferred, a fresh head that holds no such
+                rendering.
+            HeadServeNeeded: While renders are deferred or with `serve_heads` false, a head
+                only a full serve answers.
         """
+        served_head = self._served_heads.get(_served_head_key(served.spec_id, options, posted))
+        if isinstance(served_head, Exception):
+            raise served_head
+        if served_head is not None:
+            return served_head
         revoked_under = (posted,)
         # The head each manifest `load_head` answered was read from, by its version, and the
         # raw version a rebuild materialised.
@@ -1602,7 +1682,7 @@ class LiveRootSource:
                 read_from[manifest.content_version] = content_version
             return manifest
 
-        if self._deferring:
+        if self._deferring or not self._serve_heads:
             fresh = serve_fresh_head(
                 served,
                 deps=self._deps,
@@ -1613,7 +1693,9 @@ class LiveRootSource:
                 load_head=load_head,
             )
             if isinstance(fresh, HeadRead):
-                raise RenderNeeded(spec_id=served.spec_id, content_version=None)
+                if fresh.fresh and self._deferring:
+                    raise RenderNeeded(spec_id=served.spec_id, content_version=None)
+                raise HeadServeNeeded(served=served, options=options, posted=posted)
             return fresh, read_from.get(fresh.content_version)
         try:
             manifest = serve_spec(
@@ -1899,11 +1981,15 @@ def _pending(operation_id: str) -> AnalysisPending:
 
 __all__ = [
     "KIND_COLUMNS",
+    "HeadServeNeeded",
     "LiveRootSource",
+    "ServedHead",
+    "ServedHeadKey",
     "frame_from_frame_layout",
     "frame_ref_for",
     "mint_options",
     "newest_spec_version",
     "record_options",
     "requests_kinds",
+    "serve_head",
 ]

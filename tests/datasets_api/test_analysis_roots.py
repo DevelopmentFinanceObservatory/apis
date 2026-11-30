@@ -4,9 +4,11 @@ recipe root it cannot read, and a root under `latest` read in the rendering it r
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import io
 import json
+import weakref
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -20,7 +22,7 @@ from dfo_frame_grammar.grammar import UnitRequest
 
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import SnapshotRevoked
-from datasets_api import analysis_roots, current, ledger
+from datasets_api import analysis, analysis_roots, current, ledger
 from datasets_api.analysis import (
     AnalysisPending,
     DatasetRoot,
@@ -729,6 +731,73 @@ def test_verify_renders_no_root_in_memory_past_the_root_row_bound(
     assert verified.status_code == 200, verified.text
     assert len(renders) == rendered
     assert (verified.json()["refusal_code"] == "over_ceiling") is not rendered
+
+
+def test_verify_reads_the_stored_frame_with_no_root_rendered_in_memory_alive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When a verification reads the stored frame to compare the computed one with, no root it
+    rendered in memory is reachable: the computed frame keeps no root's read handle."""
+    alive: list[weakref.ref[object]] = []
+
+    def tracked(cls: type) -> type:
+        class Tracked(cls):
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                super().__init__(*args, **kwargs)
+                alive.append(weakref.ref(self))
+
+        Tracked.__name__ = cls.__name__
+        return Tracked
+
+    for name in ("_UnstoredFrameLayout", "_UnstoredFrame"):
+        monkeypatch.setattr(analysis_roots, name, tracked(getattr(analysis_roots, name)))
+    monkeypatch.setattr(current, "UnstoredRendering", tracked(current.UnstoredRendering))
+    reachable_at_read: list[int] = []
+    stored_frame = analysis._stored_frame
+
+    def recorded(*args: Any, **kwargs: Any) -> Any:
+        gc.collect()
+        reachable_at_read.append(sum(ref() is not None for ref in alive))
+        return stored_frame(*args, **kwargs)
+
+    monkeypatch.setattr(analysis, "_stored_frame", recorded)
+    store = FakeVersionRecordDatasetStore()
+    artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
+    client = _client(
+        graph=_graph(),
+        sdmx_transport=_sdmx_transport(),
+        version_store=store,
+        artifact_store=artifact_store,
+        code_index=_hierarchical_code_index(),
+        coverage=_coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
+        ),
+    )
+    spec_id, sidecar = _spec_id_and_sidecar()
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)["content_version"]
+    root = {
+        "spec_id": spec_id,
+        "content_version": raw,
+        "rendering": {"columns": [], "groupby": _STAT_VARS_SUM},
+    }
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": root},
+    }
+    alive.clear()
+    verified = client.post(
+        "/api/datasets/analysis",
+        json={"tree": tree, "verify": True},
+        headers={"x-dfo-principal": "probe-secret"},
+    )
+
+    assert verified.status_code == 200, verified.text
+    assert alive
+    assert reachable_at_read == [0]
 
 
 def test_verify_reads_a_root_rendered_in_memory_under_the_reservation_it_was_rendered_under(

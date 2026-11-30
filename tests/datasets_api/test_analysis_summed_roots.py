@@ -357,6 +357,8 @@ def test_a_spec_root_whose_queued_sum_fails_not_summable_is_read_unsummed(
         raise OperationSubmitted(operation=failed)
 
     monkeypatch.setattr(analysis_roots, "serve_spec", queued_sum)
+    # A stale head, so the sum is served by a rebuild, which is queued and fails.
+    monkeypatch.setattr(current, "_head_is_fresh", lambda *_, **__: False)
 
     response = _post(client, _aggregate(spec_root, group_by=["recipient"]))
 
@@ -581,14 +583,21 @@ def test_a_spec_root_under_two_word_sets_reads_one_version(
     client, _, root = _rig(two_axes=True)
     spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
     assert _post(client, _filter(spec_root)).status_code == 200
-    serve = analysis_roots.serve_spec
     served: list[object] = []
 
-    def counted(*, options: MintOptions, **kwargs: Any) -> Any:
-        served.append(None if options.groupby is None else options.groupby.model_dump(mode="json"))
-        return serve(options=options, **kwargs)
+    def counted(serve: Callable[..., Any]) -> Callable[..., Any]:
+        def serving(*args: Any, options: MintOptions, **kwargs: Any) -> Any:
+            rendering = None if options.groupby is None else options.groupby.model_dump(mode="json")
+            # Keying reads the fresh head for the first rendering before the analysis thread
+            # serves it again and renders it, so each rendering is counted once.
+            if rendering not in served:
+                served.append(rendering)
+            return serve(*args, options=options, **kwargs)
 
-    monkeypatch.setattr(analysis_roots, "serve_spec", counted)
+        return serving
+
+    for name in ("serve_spec", "serve_fresh_head"):
+        monkeypatch.setattr(analysis_roots, name, counted(getattr(analysis_roots, name)))
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},
@@ -748,47 +757,98 @@ def test_a_pinned_root_whose_rendering_is_recorded_answers_its_stored_answer_whi
     ), answered_on
 
 
+def _recorded_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """The threads that read a stored answer, prepare a run, serve a head in full and reserve
+    ledger bytes, recorded as each happens."""
+    answered: list[str] = []
+    prepared: list[str] = []
+    served: list[str] = []
+    reserved: list[str] = []
+
+    def recorded(threads: list[str], call: Callable[..., Any]) -> Callable[..., Any]:
+        def calling(*args: Any, **kwargs: Any) -> Any:
+            threads.append(threading.current_thread().name)
+            return call(*args, **kwargs)
+
+        return calling
+
+    monkeypatch.setattr(
+        analysis_door, "stored_answer", recorded(answered, analysis_door.stored_answer)
+    )
+    monkeypatch.setattr(
+        analysis_door, "prepare_analysis", recorded(prepared, analysis_door.prepare_analysis)
+    )
+    monkeypatch.setattr(analysis_roots, "serve_spec", recorded(served, analysis_roots.serve_spec))
+    for name in ("reserve", "try_reserve"):
+        monkeypatch.setattr(
+            ledger.ByteLedger, name, recorded(reserved, getattr(ledger.ByteLedger, name))
+        )
+    return answered, prepared, served, reserved
+
+
 @pytest.mark.parametrize("fresh", [True, False], ids=["fresh-head", "stale-head"])
-def test_a_newest_repeat_answers_on_the_key_executor_only_while_its_head_is_fresh(
+def test_a_newest_repeat_serves_its_head_off_the_analysis_threads(
     monkeypatch: pytest.MonkeyPatch, fresh: bool
 ) -> None:
-    """A `latest: true` repeat whose head is inside its recheck window and holds the rendering
-    is keyed from records and answers its stored answer on the analysis key executor. Past the
-    window, where the serve may rebuild, it is keyed on an analysis thread. Neither reserves
-    ledger bytes on the key executor."""
+    """A `latest: true` repeat answers its stored answer on the analysis key executor and takes
+    no analysis thread: a head inside its recheck window is read from records, and a stale one
+    is served in full on the work executor and the request keyed again. No keying thread
+    reserves ledger bytes."""
     client, _, root = _rig()
     body = {"tree": _aggregate(root, group_by=["recipient"]), "latest": True}
     first = client.post("/api/datasets/analysis", json=body)
     assert first.status_code == 200, first.text
-    answered_on: list[str] = []
-    reserved_on: list[str] = []
-    stored_answer = analysis_door.stored_answer
-    reserve, try_reserve = ledger.ByteLedger.reserve, ledger.ByteLedger.try_reserve
-
-    def recorded_answer(*args: Any, **kwargs: Any) -> Any:
-        answered_on.append(threading.current_thread().name)
-        return stored_answer(*args, **kwargs)
-
-    def recorded(reserving: Callable[..., Any]) -> Callable[..., Any]:
-        def reserved(self: ledger.ByteLedger, *args: Any, **kwargs: Any) -> Any:
-            reserved_on.append(threading.current_thread().name)
-            return reserving(self, *args, **kwargs)
-
-        return reserved
-
-    monkeypatch.setattr(analysis_door, "stored_answer", recorded_answer)
-    monkeypatch.setattr(ledger.ByteLedger, "reserve", recorded(reserve))
-    monkeypatch.setattr(ledger.ByteLedger, "try_reserve", recorded(try_reserve))
+    answered, prepared, served, reserved = _recorded_threads(monkeypatch)
     if not fresh:
         monkeypatch.setattr(current, "_head_is_fresh", lambda *_, **__: False)
 
-    again = client.post("/api/datasets/analysis", json=body)
+    for _ in range(2):
+        again = client.post("/api/datasets/analysis", json=body)
+        assert again.status_code == 200, again.text
+        assert again.json()["frame_content_version"] == first.json()["frame_content_version"]
 
-    assert again.status_code == 200, again.text
-    assert again.json()["frame_content_version"] == first.json()["frame_content_version"]
-    keyed = [thread.startswith("datasets-analysis-key") for thread in answered_on]
-    assert keyed == ([True] if fresh else [False]), answered_on
-    assert not [thread for thread in reserved_on if thread.startswith("datasets-analysis-key")]
+    assert answered and all(thread.startswith("datasets-analysis-key") for thread in answered)
+    assert prepared and all(thread.startswith("datasets-analysis-key") for thread in prepared)
+    assert [thread.split("_")[0] for thread in served] == ([] if fresh else ["datasets-work"] * 2)
+    assert not [thread for thread in reserved if thread.startswith("datasets-analysis-key")]
+
+
+def test_a_stale_newest_head_whose_rebuild_is_queued_answers_202_off_the_analysis_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A `latest: true` request over a stale head whose rebuild runs past the inline budget
+    answers 202 naming the queued operation, served on the work executor with no analysis
+    thread taken."""
+    client, _, root = _rig()
+    body = {"tree": _aggregate(root, group_by=["recipient"]), "latest": True}
+    assert client.post("/api/datasets/analysis", json=body).status_code == 200
+    _, prepared, _, _ = _recorded_threads(monkeypatch)
+
+    def queued(**_: Any) -> Any:
+        raise OperationSubmitted(operation=_operation(state="pending"))
+
+    monkeypatch.setattr(analysis_roots, "serve_spec", queued)
+    monkeypatch.setattr(current, "_head_is_fresh", lambda *_, **__: False)
+    served_on: list[str] = []
+    serve_head = analysis_door.serve_head
+
+    def recorded(**kwargs: Any) -> Any:
+        served_on.append(threading.current_thread().name)
+        return serve_head(**kwargs)
+
+    monkeypatch.setattr(analysis_door, "serve_head", recorded)
+
+    response = client.post(
+        "/api/datasets/analysis",
+        json={**body, "tree": _aggregate(root, group_by=["recipient", "time_period"])},
+    )
+
+    assert response.status_code == 202, response.text
+    assert response.json()["operations"] == ["op_1"]
+    assert [thread.split("_")[0] for thread in served_on] == ["datasets-work"]
+    assert prepared and all(thread.startswith("datasets-analysis-key") for thread in prepared)
 
 
 def test_a_version_whose_trace_counts_no_observations_and_whose_frame_is_gone_expires(

@@ -1372,11 +1372,14 @@ def head_rendering(
 class HeadRead:
     """The served definition and its head as read from the head store, `head` `None` when the
     subject has none. `verdict` is the freshness verdict a caller already reached on it
-    (`serve_current_head`), so `serve_current` neither reads nor judges the head again."""
+    (`serve_current_head`), so `serve_current` neither reads nor judges the head again.
+    `fresh` says the head was inside its recheck window when `serve_fresh_head` read it and
+    could not answer the rendering asked of it alone."""
 
     stored: StoredDefinition
     head: SubjectHead | None
     verdict: _Freshness | None = None
+    fresh: bool = False
 
 
 def _rebuild_mark(head: SubjectHead | None) -> tuple[str, datetime] | None:
@@ -1652,13 +1655,14 @@ def serve_fresh_head(
     load_head: HeadLoader | None = None,
 ) -> Manifest | HeadRead:
     """The head's answer when the head is current and holds the requested rendering, or the
-    head it read. `revoked_under` is `load_stored`'s, and `load_head`, which must render
-    nothing, is `serve_current`'s.
+    head it read. `revoked_under` is `load_stored`'s, and `load_head` is `serve_current`'s.
 
-    This is `serve_current`'s recheck-window branch without rendering. It reads no graph, renders
-    nothing, materialises nothing and takes no ledger reservation, so it runs on the read
-    executor, and the analysis key executor keys a newest root through it. A `HeadRead` hands
-    the call to the work executor, whose `serve_current` starts from that head.
+    This is `serve_current`'s recheck-window branch with no rebuild. It reads no graph and
+    materialises nothing. With no `load_head`, or one that renders nothing, it renders nothing
+    and takes no ledger reservation, so it runs on the read executor, and the analysis key
+    executor keys a newest root through it; a `load_head` that renders takes the reservation
+    its render takes. A `HeadRead` hands the call to the work executor, whose `serve_current`
+    starts from that head.
     """
     with phase("coverage"):
         coverage_snapshot = deps.coverage.snapshot()
@@ -1678,7 +1682,7 @@ def serve_fresh_head(
         revoked_under=revoked_under,
     )
     if isinstance(served, str):
-        return HeadRead(stored=stored, head=head)
+        return HeadRead(stored=stored, head=head, fresh=True)
     return _labelled(served, trigger=trigger)
 
 

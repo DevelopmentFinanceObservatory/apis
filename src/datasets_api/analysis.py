@@ -129,7 +129,8 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Annotated, Any, Literal, Protocol, Self
 
@@ -2592,7 +2593,8 @@ def _evaluated_tree(
     names = minted_variable_names(evaluation.tree, root_variables)
     return Computed(
         evaluation=evaluation,
-        roots=tuple(ordered),
+        # Without their read handles, so a computed frame holds no root's bytes.
+        roots=tuple(replace(root, source=None) for root in ordered),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
     )
@@ -3138,13 +3140,16 @@ def verify_analysis(
     the tree is a derived root, else the pair the computation names, or failing a frame there
     the pair a recipe of its replay key is stored under. Writes nothing: no frame, recipe,
     answer, version record or rendering (`analysis_roots.LiveRootSource` with `render` false).
-    One `permit` covers everything after planning: resolving the roots, with any rendering made
-    in memory (`LiveRootSource` with `reserved`), their read, the computation and the read of
-    the stored frame it is compared with. The roots are dropped before the stored frame is
-    read, so the reservation holds the roots, or the computed frame and the stored one. A
-    verification whose planning refuses reads the stored frame, when its record names no hash,
-    under a `permit` of its own. A `permit` that cannot be taken raises as it does, so a
-    verification answers no outcome without the reservation its reads need.
+    One `permit` is taken at the first step after planning that needs it and held to the end:
+    a rendering made in memory while the roots resolve (`LiveRootSource` with `reserved`,
+    through `hold_verification_reservation`), else the roots' read once their recorded rows
+    are within `bounds.max_root_rows`, else the read of a stored frame recording no hash. It
+    covers the roots, the computation and the read of the stored frame it is compared with.
+    The roots are dropped before the stored frame is read, so the reservation holds the roots,
+    or the computed frame and the stored one. A verification that reads nothing, as one whose
+    recorded roots pass the bound and need no rendering, takes no reservation. A `permit` that
+    cannot be taken raises as it does, so a verification answers no outcome without the
+    reservation its reads need.
 
     The outcome is:
 
@@ -3187,24 +3192,32 @@ def verify_analysis(
             (None, None) if named is None else _stored_frame(stores, named, permit=permit)
         )
     else:
-        with permit():
+        with ExitStack() as stack:
+            reservation = _OneReservation(permit, stack)
+            token = _verification_reservation.set(reservation.hold)
             try:
-                computed = _computed_again(
-                    working,
-                    roots,
-                    source=source,
-                    bounds=bounds,
-                    trace_id=trace_id,
-                    unavailable=unavailable,
+                try:
+                    computed = _computed_again(
+                        working,
+                        roots,
+                        source=source,
+                        bounds=bounds,
+                        trace_id=trace_id,
+                        unavailable=unavailable,
+                        reservation=reservation,
+                    )
+                except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
+                    refusal = _refusal_of(refused)
+                    computed = None
+                if computed is not None:
+                    return _compared(computed, named=named, stores=stores)
+                stored_cv, stored_identity = (
+                    (None, None)
+                    if named is None
+                    else _stored_frame(stores, named, permit=reservation.held)
                 )
-            except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
-                refusal = _refusal_of(refused)
-                computed = None
-            if computed is not None:
-                return _compared(computed, named=named, stores=stores)
-            stored_cv, stored_identity = (
-                (None, None) if named is None else _stored_frame(stores, named)
-            )
+            finally:
+                _verification_reservation.reset(token)
     if unavailable:
         outcome: VerifyOutcome = "roots_unavailable"
     else:
@@ -3225,6 +3238,54 @@ def verify_analysis(
     )
 
 
+class _OneReservation:
+    """The one ledger reservation a verification holds, taken by the first step that needs it
+    (`hold`) and given back when `stack` closes, so every frame read or rendered after it stays
+    under it."""
+
+    def __init__(self, permit: Callable[[], AbstractContextManager[object]], stack: ExitStack):
+        self._permit = permit
+        self._stack = stack
+        self._held = False
+
+    def hold(self) -> None:
+        """Take the reservation, unless it is held already.
+
+        Raises:
+            As `permit` does when it cannot be taken.
+        """
+        if not self._held:
+            self._stack.enter_context(self._permit())
+            self._held = True
+
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        """`hold` as a context manager, for a read that needs the reservation."""
+        self.hold()
+        yield
+
+
+# The `_OneReservation.hold` of the verification running in this context.
+_verification_reservation: ContextVar[Callable[[], None] | None] = ContextVar(
+    "datasets_verification_reservation", default=None
+)
+
+
+def hold_verification_reservation() -> None:
+    """Take the ledger reservation of the verification running in this context before a root
+    source renders or reads a frame for it (`analysis_roots.LiveRootSource` with `reserved`).
+
+    Raises:
+        RuntimeError: No verification runs in this context, so no reservation can cover the
+            read.
+        As the verification's `permit` does when it cannot be taken.
+    """
+    hold = _verification_reservation.get()
+    if hold is None:
+        raise RuntimeError("a reserved root source read a frame outside a verification")
+    hold()
+
+
 def _computed_again(
     working: dict[str, Any],
     roots: Sequence[PlannedRoot],
@@ -3233,12 +3294,14 @@ def _computed_again(
     bounds: AnalysisBounds,
     trace_id: str | None,
     unavailable: _Unavailable,
+    reservation: _OneReservation,
 ) -> Computed | None:
     """The tree `working` computed again over `roots`, each resolved at the version it names
-    and located (`_readable_roots`), or `None` when a root cannot be read. The located roots,
-    with any rendering made in memory, and the root frames live only in this call, so a caller
-    comparing the computed frame with a stored one holds none of them. The caller holds the
-    ledger reservation.
+    and located (`_readable_roots`), or `None` when a root cannot be read. The roots' recorded
+    rows are bounded before `reservation` is taken, unless a rendering made in memory took it
+    first, and every frame is read under it. The located roots, with any rendering made in
+    memory, and the root frames live only in this call, so a caller comparing the computed
+    frame with a stored one holds none of them.
 
     Raises:
         AnalysisTooLarge: The roots' recorded rows pass `bounds.max_root_rows`.
@@ -3252,6 +3315,7 @@ def _computed_again(
         raise AnalysisTooLarge(
             ceiling_kind="analysis_root_rows", count=recorded, cap=bounds.max_root_rows
         )
+    reservation.hold()
     frames = _read_every_root(
         located, source=source, cap=bounds.max_root_rows, unavailable=unavailable
     )
@@ -3413,6 +3477,7 @@ __all__ = [
     "column_for",
     "compute_analysis",
     "described_steps",
+    "hold_verification_reservation",
     "left_out_of",
     "merged_roots",
     "plan_roots",

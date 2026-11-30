@@ -1129,7 +1129,7 @@ def test_verify_answers_a_failed_read_of_the_stored_frame_as_its_error_not_a_ref
         monkeypatch.setattr(analysis, "linked_stored_frame", refused)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
-    assert response.status_code != 200, response.text
+    assert response.status_code == 422, response.text
     assert response.json()["code"] == "over_ceiling"
 
 
@@ -1201,6 +1201,44 @@ def test_a_verification_whose_planning_refuses_reserves_only_to_read_the_stored_
         assert body["outcome"] == "different"
         assert body["refusal_code"] == "cross_frame_unit_mismatch"
         assert body["stored_frame_content_version"] is not None
+
+
+def test_a_verification_over_roots_past_the_root_row_bound_answers_with_no_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Roots whose recorded rows pass the root-row bound refuse before any frame is read, so
+    the verification answers `different` with `over_ceiling` while the background cap is
+    full, taking no reservation."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        materialise_builds=2,
+        verify_principal=_PROBE_PRINCIPAL,
+    ) as client:
+        stored = _stored_pair(client)
+        bounds = analysis_door.analysis_bounds
+        monkeypatch.setattr(
+            analysis_door,
+            "analysis_bounds",
+            lambda current: replace(bounds(current), max_root_rows=1),
+        )
+        permits = shared[0].get().materialise_ledger
+        background = permits.try_reserve(permits.build_charge, caller=CallerClass.background)
+        assert background is not None
+        try:
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        finally:
+            background.release()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["outcome"], body["refusal_code"]) == ("different", "over_ceiling")
+    assert body["refusal_reason"].startswith("analysis_root_rows: ")
 
 
 @pytest.mark.parametrize("computed", [True, False], ids=["computed", "refused"])

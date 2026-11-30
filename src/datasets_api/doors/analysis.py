@@ -79,11 +79,15 @@ resolves from records alone and takes no ledger reservation, so no keying thread
 ledger (`LiveRootSource(defer_renders=True)`). A pinned or `latest: "stored"` root reads the
 version and rendering its records name, and a rendering whose file is not served renders when
 the run locates it on its analysis thread. A Spec root or a root under `latest: true` reads its
-dataset's head while the head is inside its recheck window and holds the rendering
-(`current.serve_fresh_head`). A request with a root that only a render, a rebuild or a frame
-read resolves is keyed on its analysis thread instead (`RenderNeeded`): a minting rendering no
-record names, a trace that counts no observations, whose StatVars are counted from the stored
-frame, and a newest root whose head is past its recheck window or lacks the rendering. A key
+dataset's head while the head is inside its recheck window (`current.serve_fresh_head`). A head
+past the window, or none, is served in full on the work executor (`analysis_roots.serve_head`,
+`HeadServeNeeded`), so its graph check and its rebuild, under the build charge, take no
+analysis thread, and a rebuild queued past the inline budget answers 202 from there; the
+request is then keyed again over that serve's answer, up to `_HEAD_SERVES` serves. A request
+with a root that only a render or a frame read resolves is keyed on its analysis thread
+instead (`RenderNeeded`): a minting rendering no record names, a trace that counts no
+observations, whose StatVars are counted from the stored frame, and a newest root whose fresh
+head lacks the rendering. A key
 that holds a stored answer whose frame file is still served answers that body there
 (`analysis.stored_answer`), taking no analysis thread and no ledger reservation, so stored
 answers keep answering while every analysis thread computes. Any other run then waits for a
@@ -128,9 +132,9 @@ import functools
 import logging
 import threading
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -164,7 +168,14 @@ from datasets_api.analysis import (
     stored_heads,
     verify_analysis,
 )
-from datasets_api.analysis_roots import LiveRootSource, RenderNeeded
+from datasets_api.analysis_roots import (
+    HeadServeNeeded,
+    LiveRootSource,
+    RenderNeeded,
+    ServedHead,
+    ServedHeadKey,
+    serve_head,
+)
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes import CODE_CATALOG
 from datasets_api.codes_analysis import ANALYSIS_STATUSES
@@ -578,12 +589,17 @@ class _Keyed:
     """A run keyed on the analysis key executor: the source that resolved its roots, which
     the run reads them through, and the prepared run, or the stored answer of its key. A
     run whose roots cannot be keyed without reading a stored frame (`RenderNeeded`) holds
-    neither, and is prepared on its analysis thread."""
+    neither, and is prepared on its analysis thread. A run with a newest root whose head only a
+    full serve answers holds `serve`, which the work executor serves before the run is keyed
+    again. `served_heads` are the answers of the serves made so far, which its analysis thread
+    reads too."""
 
     body: AnalysisRequest
     source: RootSource | None
     prepared: PreparedAnalysis | None
     answer: dict[str, Any] | None
+    serve: HeadServeNeeded | None = None
+    served_heads: Mapping[ServedHeadKey, ServedHead] = field(default_factory=dict)
 
 
 def _wants_summary(body: AnalysisRequest) -> bool:
@@ -628,7 +644,12 @@ def _ready(
 
 
 def _key_job(
-    *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
+    *,
+    deps: DefinitionDeps,
+    current: Deps,
+    body: AnalysisRequest,
+    trace_id: str | None,
+    served_heads: Mapping[ServedHeadKey, ServedHead],
 ) -> _Keyed:
     """Key `body` (`analysis.prepare_analysis`) and read the answer stored under its key. Every
     request resolves its roots from records alone, rendering nothing and taking no ledger
@@ -639,9 +660,12 @@ def _key_job(
     derived manifest of a hit read each once for each set of revoking ids. The sharing ends
     with this job. The source it hands a run that misses, and that run's own reads on its
     analysis thread, read the stores as they stand then, so a version revoked or renewed since
-    keying is judged anew."""
+    keying is judged anew. A newest root reads the answer of a serve in `served_heads`
+    (`analysis_roots.serve_head`) in place of its head."""
     if body.latest != STORED:
-        return _keyed(deps=deps, current=current, body=body, trace_id=trace_id)
+        return _keyed(
+            deps=deps, current=current, body=body, trace_id=trace_id, served_heads=served_heads
+        )
     reads = SharedVersionReads(current.snapshot_reader)
     try:
         return _keyed(
@@ -649,22 +673,39 @@ def _key_job(
             current=replace(current, snapshot_reader=reads),
             body=body,
             trace_id=trace_id,
+            served_heads=served_heads,
         )
     finally:
         reads.close()
 
 
 def _keyed(
-    *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
+    *,
+    deps: DefinitionDeps,
+    current: Deps,
+    body: AnalysisRequest,
+    trace_id: str | None,
+    served_heads: Mapping[ServedHeadKey, ServedHead],
 ) -> _Keyed:
     """`_key_job` over the stores `deps` and `current` read."""
-    source = LiveRootSource(deps=deps, recipes=current.recipe_store, defer_renders=True)
+    source = LiveRootSource(
+        deps=deps, recipes=current.recipe_store, defer_renders=True, served_heads=served_heads
+    )
     try:
         prepared = prepare_analysis(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
     except RenderNeeded:
-        return _Keyed(body=body, source=None, prepared=None, answer=None)
+        return _Keyed(body=body, source=None, prepared=None, answer=None, served_heads=served_heads)
+    except HeadServeNeeded as needed:
+        return _Keyed(
+            body=body,
+            source=None,
+            prepared=None,
+            answer=None,
+            serve=needed,
+            served_heads=served_heads,
+        )
     answer = stored_answer(
         prepared,
         stores=analysis_stores(current),
@@ -691,11 +732,22 @@ def _analysis_job(
 ) -> dict[str, Any]:
     """Compute and store the keyed run, joining a run of its key this process is computing.
     The answer stored under the key since it was keyed answers in its place. A run keying
-    could not prepare from records is prepared here, rendering what its roots need."""
+    could not prepare from records is prepared here, rendering what its roots need. A newest
+    root reads only a fresh head here (`LiveRootSource` with `serve_heads` false), so no head is
+    judged against the graph or rebuilt on an analysis thread.
+
+    Raises:
+        HeadServeNeeded: A newest root's head only a full serve answers.
+    """
     stores = analysis_stores(current)
     body, source, prepared = keyed.body, keyed.source, keyed.prepared
     if prepared is None or source is None:
-        source = LiveRootSource(deps=deps, recipes=current.recipe_store)
+        source = LiveRootSource(
+            deps=deps,
+            recipes=current.recipe_store,
+            serve_heads=False,
+            served_heads=keyed.served_heads,
+        )
         prepared = prepare_analysis(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
@@ -740,6 +792,10 @@ def _anchor_job(
 
 
 _REFUSED = (AnalysisRefused, SeveralMembers, FrameUnavailable, AnalysisTooLarge)
+
+# The head serves one keyed request makes on the work executor before it answers pending: one
+# for each of a few newest datasets whose heads went stale.
+_HEAD_SERVES = 4
 
 # The longest a request waits for a thread of the analysis key executor, as the shares door waits
 # for its own. Warm keys take well under a second, so a burst of stored answers queues within it.
@@ -963,56 +1019,102 @@ class _AnalysisRoutes:
 
         return answering
 
+    async def _key(
+        self,
+        body: AnalysisRequest,
+        *,
+        current: Deps,
+        deps: DefinitionDeps,
+        timings: PhaseTimings,
+        caller: str,
+        trace_id: str | None,
+        served_heads: Mapping[ServedHeadKey, ServedHead],
+    ) -> _Keyed:
+        """Key `body` on a thread of the analysis key executor (`_key_job`), waiting for one as
+        the module docstring says while `caller` holds one of its share of the stage."""
+        assert deps.deadline is not None
+        executor = current.analysis_key_executor
+        share = _share(
+            current.settings.analysis_key_max_per_caller,
+            pool_size=executor.pool_size,
+            queue_per_thread=_KEY_QUEUE_PER_THREAD,
+        )
+        with self._keying_shares.hold(caller, share=share, timings=timings):
+            if self._keying >= executor.pool_size * (1 + _KEY_QUEUE_PER_THREAD):
+                raise AnalysisBackpressure()
+            self._keying += 1
+            try:
+                return await _run_retrieval(
+                    executor,
+                    _key_job,
+                    deps=deps,
+                    timings=timings,
+                    refuse=AnalysisBackpressure,
+                    wait_seconds=min(_KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
+                    keep_waiting=bound_release_served(),
+                    timed_hop=True,
+                    current=current,
+                    body=body,
+                    trace_id=trace_id,
+                    served_heads=served_heads,
+                )
+            finally:
+                self._keying -= 1
+
     def _keyed_run(self, body: AnalysisRequest) -> _Answering:
         """Key `body` and read its stored answer on the analysis key executor, then compute any
         other run on the analysis executor. The wait for a keying thread is bounded as the
         module docstring says, and the caller holds one of its share of each stage while it
-        waits for or holds that stage's thread."""
+        waits for or holds that stage's thread.
+
+        A newest root whose head only a full serve answers (`HeadServeNeeded`), met while
+        keying or on the analysis thread, is served on the work executor (`serve_head`) and the
+        request is keyed again, up to `_HEAD_SERVES` serves. So the head's graph check, its
+        rebuild and a rebuild queued past the inline budget, answered 202, take no analysis
+        thread. Past that bound the request answers pending."""
 
         async def answering(
             current: Deps, deps: DefinitionDeps, timings: PhaseTimings, caller: str
         ) -> dict[str, Any]:
-            assert deps.deadline is not None
             trace_id = get_trace_id()
-            executor = current.analysis_key_executor
-            share = _share(
-                current.settings.analysis_key_max_per_caller,
-                pool_size=executor.pool_size,
-                queue_per_thread=_KEY_QUEUE_PER_THREAD,
-            )
-            with self._keying_shares.hold(caller, share=share, timings=timings):
-                if self._keying >= executor.pool_size * (1 + _KEY_QUEUE_PER_THREAD):
-                    raise AnalysisBackpressure()
-                self._keying += 1
-                try:
-                    keyed = await _run_retrieval(
-                        executor,
-                        _key_job,
-                        deps=deps,
-                        timings=timings,
-                        refuse=AnalysisBackpressure,
-                        wait_seconds=min(
-                            _KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())
-                        ),
-                        keep_waiting=bound_release_served(),
-                        timed_hop=True,
-                        current=current,
-                        body=body,
-                        trace_id=trace_id,
-                    )
-                finally:
-                    self._keying -= 1
-            if keyed.answer is not None:
-                return keyed.answer
-            return await self._on_analysis_thread(
-                self._analysis_job,
-                current=current,
-                deps=deps,
-                timings=timings,
-                caller=caller,
-                keyed=keyed,
-                trace_id=trace_id,
-            )
+            served_heads: dict[ServedHeadKey, ServedHead] = {}
+            for _ in range(_HEAD_SERVES + 1):
+                keyed = await self._key(
+                    body,
+                    current=current,
+                    deps=deps,
+                    timings=timings,
+                    caller=caller,
+                    trace_id=trace_id,
+                    served_heads=served_heads,
+                )
+                if keyed.answer is not None:
+                    return keyed.answer
+                needed = keyed.serve
+                if needed is None:
+                    try:
+                        return await self._on_analysis_thread(
+                            self._analysis_job,
+                            current=current,
+                            deps=deps,
+                            timings=timings,
+                            caller=caller,
+                            keyed=keyed,
+                            trace_id=trace_id,
+                        )
+                    except HeadServeNeeded as raised:
+                        needed = raised
+                served_heads[needed.key] = await _run_retrieval(
+                    current.work_executor,
+                    serve_head,
+                    deps=deps,
+                    timings=timings,
+                    refuse=AnalysisBackpressure,
+                    needed=needed,
+                    recipes=current.recipe_store,
+                    trace_id=trace_id,
+                )
+            raise AnalysisPending(operations=(), retry_after_s=_JOIN_RETRY_AFTER_S)
 
         return answering
 
