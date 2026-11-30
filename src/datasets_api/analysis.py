@@ -3100,7 +3100,9 @@ def compute_analysis(
 # bounded by (`dfo_client_contract.analysis_summary`), in place of the full `result`, so no
 # answer stored with a full summary is served, and states `exclusions` null with
 # `exclusion_counts` beside a summary in its minimal envelope (`served_exclusions`).
-ANSWER_FORMAT = "analysis_answer/8"
+# Format 9 states the unchecked facts of a result past the facts' cell cap or budget
+# (`MoveFacts.checked`), where format 8 stated none.
+ANSWER_FORMAT = "analysis_answer/9"
 
 
 def _keyed_tree(node: object) -> object:
