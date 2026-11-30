@@ -81,6 +81,7 @@ def _fully_populated_artifacts() -> list[manifest_models.ArtifactEntryModel]:
 
 def _fully_populated_move_facts() -> manifest_models.MoveFactsModel:
     return manifest_models.MoveFactsModel(
+        version=2,
         rows=6,
         periods=manifest_models.PeriodFactsModel(
             count=3, first="2021", last="2023", complete_through="2022"
@@ -96,8 +97,30 @@ def _fully_populated_move_facts() -> manifest_models.MoveFactsModel:
         sum_all="place_levels_mixed",
         roles=[
             manifest_models.RoleMoveFactsModel(
-                column="recipient", count=2, rank=None, sum_over="place_levels_mixed"
+                column="recipient", count=2, sum_over="place_levels_mixed"
             )
+        ],
+        calls=[
+            manifest_models.StatedCallModel(
+                verb="rank",
+                arguments={
+                    "rank_by": ["recipient"],
+                    "aggregation": "sum",
+                    "window_start": "2022",
+                    "window_end": "2022",
+                },
+                code="place_levels_mixed",
+            ),
+            manifest_models.StatedCallModel(
+                verb="growth",
+                arguments={
+                    "window_start": "2021",
+                    "window_end": "2022",
+                    "entity_by": ["recipient"],
+                    "change": "relative",
+                },
+                code=None,
+            ),
         ],
     )
 

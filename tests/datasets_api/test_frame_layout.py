@@ -215,20 +215,70 @@ def test_a_two_input_step_matches_an_untyped_code_only_beside_its_place(
     )
 
 
+_TWO_INPUT_VERBS = ["join", "compare", "sum_of", "quotient_of", "share_of"]
+
+
+@pytest.mark.parametrize("verb", _TWO_INPUT_VERBS)
+def test_a_two_input_step_keys_untyped_codes_by_period(verb: str) -> None:
+    """Every two-input verb matches its key with `time_period`, so Africa in 2020 on the left
+    and in 2021 on the right match nothing, though both read `untyped`, and the step runs on
+    the coded place both inputs hold."""
+    left = _iso_frame(["country/KEN", "africa"], "dcid:SV_A", periods=["2020", "2020"])
+    right = _iso_frame(["country/KEN", "africa"], "dcid:SV_B", periods=["2020", "2021"])
+    arguments, slot = _paired_spec(verb, ["recipient_iso3"])
+    spec = build_op_spec({"verb": verb, "frame_ref": _REF, **arguments})
+
+    call = call_verb(spec, {"frame_ref": _admitted(left), slot: _admitted(right, _OTHER_REF)})
+
+    assert set(call.frame.table.column("recipient_iso3").to_pylist()) == {"KEN"}
+
+
+@pytest.mark.parametrize("verb", _TWO_INPUT_VERBS)
+def test_the_untyped_match_check_holds_no_cross_product(verb: str) -> None:
+    """One uncoded place over 1,000 periods a side matches 1,000 keys on `recipient_iso3` and
+    `time_period`, and a million pairs on the ISO column alone. The refusal names the place,
+    and the step allocates under 8 MB more Arrow memory than over 10 periods a side, where a
+    million pairs of key and place strings take some 30 MB."""
+
+    def allocated(count: int) -> int:
+        periods = [str(1000 + year) for year in range(count)]
+        left = _iso_frame(["africa"] * count, "dcid:SV_A", periods=periods)
+        right = _iso_frame(["africa"] * count, "dcid:SV_B", periods=periods)
+        arguments, slot = _paired_spec(verb, ["recipient_iso3"])
+        spec = build_op_spec({"verb": verb, "frame_ref": _REF, **arguments})
+        inputs = {"frame_ref": _admitted(left), slot: _admitted(right, _OTHER_REF)}
+        pool = pa.default_memory_pool()
+        before = pool.total_bytes_allocated()
+        with pytest.raises(AnalysisRefused) as raised:
+            call_verb(spec, inputs)
+        assert raised.value.code is RefusalCode.ROLE_AMBIGUOUS
+        assert raised.value.refusal.fix["places"] == ["africa"]
+        return pool.total_bytes_allocated() - before
+
+    assert allocated(1000) - allocated(10) < 8_000_000
+
+
 def _admitted(frame: Frame, ref: dict[str, str] = _REF) -> Input:
     return admit(frame, content_version=ref["content_version"])
 
 
-def _iso_frame(places: list[str], stat_var: str, *, values: list[float] | None = None) -> Frame:
-    """A frame-layout table of one row per place, read: a `country/` place has its code."""
+def _iso_frame(
+    places: list[str],
+    stat_var: str,
+    *,
+    values: list[float] | None = None,
+    periods: list[str] | None = None,
+) -> Frame:
+    """A frame-layout table of one row per place, in 2020 or at `periods`, read: a `country/`
+    place has its code."""
     codes = {"country/KEN": "KEN", "country/UGA": "UGA"}
     return frame_from_frame_layout_table(
         pa.table(
             {
                 "stat_var": [stat_var] * len(places),
                 "recipient": places,
-                "time_period": ["2020"] * len(places),
-                "value": values or [float(2**i) for i in range(len(places))],
+                "time_period": periods or ["2020"] * len(places),
+                "value": values or [float(i + 1) for i in range(len(places))],
                 "unit": ["dcid:USDollar"] * len(places),
                 "recipient_iso3": pa.array([codes.get(p, "") for p in places], pa.string()),
             }

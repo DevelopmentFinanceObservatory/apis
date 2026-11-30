@@ -4,8 +4,10 @@
 vector's bounded summary once fitted within the byte ceiling, as the wire fits it
 (`fit_summary`). The engine's own summary is the normal envelope, whatever its size.
 
-The vectors were recorded at frame grammar 1.2.0, so the members a call's identity is
-minted over (`_IDENTITY`) are left out of the comparison. `share-of-keyed-review`
+The vectors were recorded at frame grammar 1.2.0 with move facts of version 1, so the
+members a call's identity is minted over and `move_facts`, which the engine now states in
+version 2 with its checked calls, are left out of the comparison (`_RECORDED_APART`). The
+bounding rule keeps both as given. `share-of-keyed-review`
 takes about 9 s: it builds the reviewer's two frames of 219,140 rows each.
 """
 
@@ -31,12 +33,13 @@ from dfo_analysis_engine.summary import facts_json
 
 _VECTORS = {vector["name"]: vector for vector in rule("analysis-summary")["vectors"]}
 
-# The members a call mints over its execution identity and frame grammar version.
-_IDENTITY = ("content_version", "execution_identity")
+# The members a call mints over its execution identity and frame grammar version, and the
+# move facts, whose version the vectors predate.
+_RECORDED_APART = ("content_version", "execution_identity", "move_facts")
 
 
-def _without_identity(summary: Mapping[str, Any]) -> dict[str, Any]:
-    return {name: value for name, value in summary.items() if name not in _IDENTITY}
+def _without_recorded_apart(summary: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in summary.items() if name not in _RECORDED_APART}
 
 
 def test_every_vector_names_a_case() -> None:
@@ -78,4 +81,4 @@ def test_the_engine_states_each_vectors_bounded_summary(
     assert envelope_kind(summary) == "normal"
     served = fit_summary(json.loads(json.dumps(summary)))
     check_wire_summary(served)
-    assert _without_identity(served) == _without_identity(vector["bounded"])
+    assert _without_recorded_apart(served) == _without_recorded_apart(vector["bounded"])

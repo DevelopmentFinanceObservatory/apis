@@ -54,6 +54,7 @@ from dfo_analysis_engine.engine.aggregate import (
     NonFiniteAggregateResultError,
     UnknownGroupByColumnError,
     UnsupportedAggregationError,
+    UntypedCodeMatchError,
 )
 from dfo_analysis_engine.engine.aggregate import (
     StatVarUnresolvedError as AggregateStatVarUnresolvedError,
@@ -1551,6 +1552,7 @@ _SLICE_PAIR_ERRORS: tuple[type[Exception], ...] = (
     UnitHeterogeneousError,
     UnknownEntityColumnError,
     FacetHeterogeneousError,
+    UntypedCodeMatchError,
 )
 _SLICE_PAIR = _Vocabulary(
     errors=_SLICE_PAIR_ERRORS, unit=_LEFT_OR_RIGHT_UNIT, entity="left_entity or right_entity"
@@ -1633,6 +1635,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
             ComposedUnitSumError,
+            UntypedCodeMatchError,
         ),
         unit=_NUMERATOR_OR_DENOMINATOR_UNIT,
         entity=_NUMERATOR_OR_DENOMINATOR_ENTITY,
@@ -1651,6 +1654,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnknownEntityColumnError,
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
+            UntypedCodeMatchError,
         ),
         unit=_NUMERATOR_OR_DENOMINATOR_UNIT,
         entity=_NUMERATOR_OR_DENOMINATOR_ENTITY,
@@ -1666,6 +1670,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnitNotPresentError,
             UnitHeterogeneousError,
             FacetHeterogeneousError,
+            UntypedCodeMatchError,
         ),
         unit=_LEFT_OR_RIGHT_UNIT,
     ),
@@ -1696,6 +1701,10 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
         case UnknownGroupByColumnError():
             return Refusal.role_ambiguous(
                 parameter="group_by", columns=list(exc.columns), available=list(exc.available)
+            )
+        case UntypedCodeMatchError():
+            return Refusal.untyped_code_match(
+                parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
             )
         case UnknownEntityColumnError():
             return Refusal.role_ambiguous(

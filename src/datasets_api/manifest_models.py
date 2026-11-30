@@ -640,15 +640,26 @@ class RoleMoveFactsModel(BaseModel):
     model_config = ConfigDict(extra="forbid", title="DatasetsRoleMoveFacts")
     column: str = Field(description="the entity role column")
     count: int = Field(description="the distinct values the column holds")
-    rank: str | None = Field(
-        description="the refusal code of the analysis `rank` with `rank_by` [column] and "
-        "`aggregation` sum over this frame, windowed on the year of its last period when that "
-        "is a point, null when the call passes every check made before a value is computed"
-    )
     sum_over: str | None = Field(
         description="the refusal code of the analysis `aggregate` with `group_by` "
         "[column, time_period] and `aggregation` sum over this frame, null when the call "
         "passes every check made before a value is computed"
+    )
+
+
+class StatedCallModel(BaseModel):
+    """`dfo_analysis_engine.engine.move_facts.StatedCall` on the wire."""
+
+    model_config = ConfigDict(extra="forbid", title="DatasetsStatedCall")
+    verb: Literal["rank", "growth"] = Field(description="the analysis verb")
+    arguments: dict[str, str | list[str]] = Field(
+        description="every argument of the call but `verb` and its frame slot, as the analysis "
+        "route's step nodes take them; the call sends exactly these"
+    )
+    code: str | None = Field(
+        description="the refusal code the analysis route gives this exact call over this "
+        "frame, null when it runs: for a `rank`, every check made before a value is computed "
+        "and the coverage floor; for a `growth`, the verb's own run"
     )
 
 
@@ -674,6 +685,10 @@ class MoveFactsModel(BaseModel):
     field sets equal."""
 
     model_config = ConfigDict(extra="forbid", title="DatasetsMoveFacts")
+    version: Literal[2] = Field(
+        description="the shape of these facts (`MOVE_FACTS_VERSION`); version 2 states "
+        "`calls` in place of each role's `rank` code"
+    )
     rows: int = Field(description="the rows of the frame described")
     periods: PeriodFactsModel
     units: int = Field(description="the distinct declared units")
@@ -703,6 +718,15 @@ class MoveFactsModel(BaseModel):
         "non-finite total is not checked"
     )
     roles: list[RoleMoveFactsModel] = Field(description="each entity role, in column order")
+    calls: list[StatedCallModel] = Field(
+        description="the windowed calls checked over this frame, each ending at "
+        "`periods.complete_through`, none when that is null or no calendar year: a `rank` "
+        "per role, `rank_by` [role] and `aggregation` sum over that year, then at most one "
+        "`growth` from `periods.first` to it over every role of more than one value, its "
+        "`change` the first the verb computes (`relative` first only when `dimensionless` is "
+        "false), or the first tried, with its code, when neither computes. A call whose "
+        "`code` is null runs as stated"
+    )
 
 
 # A `MoveFactsModel` serialises with its nulls, which state facts, though the doors dump

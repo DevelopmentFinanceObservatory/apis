@@ -1413,7 +1413,7 @@ def test_an_answer_stored_with_its_full_summary_is_not_served(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An answer stored under format 6 states its engine result whole under `result`; the
-    request keys of format 7 (`analysis.ANSWER_FORMAT`) never name it, so the same tree is
+    request keys of format 8 (`analysis.ANSWER_FORMAT`) never name it, so the same tree is
     computed again and answers its bounded summary."""
     stores = Stores()
     roots = source(stores)

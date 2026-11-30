@@ -22,17 +22,19 @@ read of an analysis root that lists the file from a link storing it queues the r
 (`queue_served_refills`, from `analysis_roots.LiveRootSource`), so a failed queue or a row
 failed retryable is recovered by the next read while the link keeps serving the file.
 
-The worker reads the facts (`refill_move_facts`) under one materialise permit: the version's
-stored frame (`render.linked_stored_frame`) and the linked file's bytes, whose row groups go
-through the tap the render's writer feeds (`render.file_move_facts`), with the version's
-trace, coverage and judged record as the render read them. It stores the read with the link,
-against its digest and stamp (`version_store._insert_artifact`). A read deferred again counts
-one more attempt on the link and hands the operation back to Cloud Tasks, which delivers it
-again after its backoff; the `MAX_REFILL_ATTEMPTS`th deferred attempt, or one on the
-operation's last delivery, settles a stamped null, so the link states none for good under that
-index. A stored frame or file no tier holds any more settles a null too. A link that now
-links other bytes, or stores anything but a deferred read of the file under the serving
-stamp, as one a later render read, is left as it is.
+The worker reads the facts (`refill_move_facts`) under one materialise permit, within
+`REFILL_BUDGET_S` of taking it: the version's stored frame (`render.linked_stored_frame`) and
+the linked file's bytes from any tier that holds them intact, whose row groups go through the
+tap the render's writer feeds (`render.file_move_facts`), with the version's trace, coverage
+and judged record as the render read them. It stores the read with the link only while the
+link stores the deferred read it refilled, the same digest, stamp and attempts
+(`VersionRecordWriter.settle_move_facts`). A read deferred again counts one more attempt on
+the link and hands the operation back to Cloud Tasks, which delivers it again after its
+backoff; the `MAX_REFILL_ATTEMPTS`th deferred attempt, or one on the operation's last
+delivery, settles a stamped null, so the link states none for good under that index. A stored
+frame or file no tier holds any more settles a null too. A link that now links other bytes,
+or stores anything but that deferred read, as one a later render or another refill wrote, is
+left as it is.
 """
 
 from __future__ import annotations
@@ -48,7 +50,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from artifact_store import Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
-from dataset_store.snapshot import ManifestFacts
+from dataset_store.snapshot import ManifestFacts, select_servable_locations
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.default_enrichment import coverage_roles
@@ -94,8 +96,9 @@ MAX_REFILL_ATTEMPTS = 3
 """The refill attempts a deferred read takes before the link settles a stamped null."""
 
 REFILL_BUDGET_S = 30.0
-"""The longest one refill's facts may take, the summed read's fold included, within the run's
-work deadline. The facts of a 2,000,000-row CRS frame of 40 StatVars take about 1.5 s."""
+"""The longest one refill's facts may take once it holds its permit, the reads of the stored
+frame and the file and the summed read's fold included, within the run's work deadline. The
+facts of a 2,000,000-row CRS frame of 40 StatVars take about 1.5 s."""
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
 _RECOVERY = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
@@ -408,8 +411,9 @@ def refill_move_facts(
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
+        deadline = _refill_deadline(deps)
         frame = linked_stored_frame(locations, artifact_store=deps.artifact_store, now=deps.now())
-        data = _file_bytes(deps, location)
+        data = _file_bytes(deps, locations, artifact_digest=location.artifact_digest)
         if frame is None or data is None:
             # The frame or the file left every tier, so no read of these bytes is due.
             return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
@@ -433,7 +437,7 @@ def refill_move_facts(
             version_roles=coverage_roles(coverage),
             graph=link.graph,
             groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
-            deadline=_refill_deadline(deps),
+            deadline=deadline,
         )
     if not read.deferred:
         return _store(
@@ -445,9 +449,8 @@ def refill_move_facts(
             envelope_facts=None if read.facts is None else read.facts.model_dump(mode="json"),
         )
     if final or link.attempts + 1 >= MAX_REFILL_ATTEMPTS:
-        _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
-        return RefillOutcome.SETTLED
-    _record(
+        return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
+    if not _record(
         deps,
         subject_id,
         content_version,
@@ -458,7 +461,8 @@ def refill_move_facts(
             attempts=link.attempts + 1,
             graph=link.graph,
         ),
-    )
+    ):
+        return RefillOutcome.NOTHING
     return RefillOutcome.DEFERRED
 
 
@@ -474,13 +478,23 @@ def _refill_deadline(deps: DefinitionDeps) -> float:
     return ends if deps.work_deadline is None else min(ends, deps.work_deadline)
 
 
-def _file_bytes(deps: DefinitionDeps, location: StoredArtifactLocation) -> bytes | None:
-    try:
-        return deps.artifact_store.get(
-            artifact_digest=location.artifact_digest, tier=Tier(location.tier)
-        )
-    except (ArtifactNotFoundError, ArtifactIntegrityError):
-        return None
+def _file_bytes(
+    deps: DefinitionDeps, locations: Iterable[StoredArtifactLocation], *, artifact_digest: str
+) -> bytes | None:
+    """The bytes of `artifact_digest` from the first tier of its `locations`, the version's
+    links, that holds them intact, its servable locations first, or `None` when none does."""
+    held = [location for location in locations if location.artifact_digest == artifact_digest]
+    servable = select_servable_locations(held, now=deps.now())
+    tiers = dict.fromkeys(
+        Tier(location.tier)
+        for location in (*servable, *(location for location in held if location not in servable))
+    )
+    for tier in tiers:
+        try:
+            return deps.artifact_store.get(artifact_digest=artifact_digest, tier=tier)
+        except (ArtifactNotFoundError, ArtifactIntegrityError):
+            continue
+    return None
 
 
 def _store(
@@ -493,8 +507,8 @@ def _store(
     envelope_facts: object,
 ) -> RefillOutcome:
     """Store a read of the link's bytes under `stamp`: `envelope_facts`, null when the file
-    states none."""
-    _record(
+    states none. `NOTHING` when the link no longer stores the deferred read refilled."""
+    if not _record(
         deps,
         subject_id,
         content_version,
@@ -504,7 +518,8 @@ def _store(
             "stamp": stamp,
             "facts": envelope_facts,
         },
-    )
+    ):
+        return RefillOutcome.NOTHING
     return RefillOutcome.STORED if envelope_facts is not None else RefillOutcome.SETTLED
 
 
@@ -514,18 +529,18 @@ def _record(
     content_version: str,
     link: _Link,
     move_facts: Mapping[str, object],
-) -> None:
+) -> bool:
+    """Store `move_facts` with the link while it stores the deferred read the refill read
+    (`VersionRecordWriter.settle_move_facts`), and say whether it did."""
     location = link.location
-    deps.version_writer.record_artifact(
+    assert location.move_facts is not None
+    return deps.version_writer.settle_move_facts(
         subject_id=subject_id,
         content_version=content_version,
-        artifact=ArtifactRecord(
-            artifact_digest=location.artifact_digest,
-            rendering=location.rendering,
-            media_type=location.media_type,
-            enrichment_digest=link.enrichment_digest,
-            move_facts=dict(move_facts),
-        ),
+        rendering_key=location.rendering_key,
+        artifact_digest=location.artifact_digest,
+        expected=location.move_facts,
+        move_facts=move_facts,
     )
 
 

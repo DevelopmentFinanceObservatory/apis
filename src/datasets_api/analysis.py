@@ -128,7 +128,9 @@ key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basi
 (`stored_answer`) while the frame file it names is still served, reading no frame. The roots'
 move facts decide no number and key nothing: the stored body's `summary.move_facts` is read
 again under the facts the request's roots carry (`restated_summary`), so a root whose file
-gains its facts answers the stored body with them. The summary served, fresh or stored, passes
+gains its facts answers the stored body with them. When those facts move the result's
+`complete_through`, where the summary's stated calls end, the stored body is a miss and the
+run computes and stores the answer again. The summary served, fresh or stored, passes
 through `wire_summary` last, after the codes its unmatched values hold are named and its move
 facts are stated again, so the contract's byte ceiling is measured on the JSON served. The body's
 shape facts (`rows`, `role_keys`, `stat_var_count`, `exclusions`, `time`, `execution_identity`)
@@ -1090,21 +1092,15 @@ class AnalysisResult:
         }
 
 
-def wire_summary(
-    summary: Mapping[str, Any],
-    *,
-    basis: Mapping[str, Any] | None = None,
-    resolved: Sequence[ResolvedRoot] = (),
-) -> dict[str, Any]:
-    """`summary` as `POST /api/datasets/analysis` serves it: its move facts stated again under
-    `basis` and `resolved` for a stored answer (`restated_summary`), then fitted within the
-    contract's byte ceiling (`dfo_client_contract.analysis_summary.fit_summary`). Nothing
-    changes a summary after this, so the ceiling holds on the JSON served. A summary the fit
-    cuts to a smaller envelope is logged at error, since only a value of megabytes reaches
-    the ceiling."""
-    restated = summary if basis is None else restated_summary(summary, basis, resolved)
-    fitted = fit_summary(restated)
-    if (kind := envelope_kind(fitted)) != envelope_kind(restated):
+def wire_summary(summary: Mapping[str, Any]) -> dict[str, Any]:
+    """`summary` as `POST /api/datasets/analysis` serves it, fitted within the contract's byte
+    ceiling (`dfo_client_contract.analysis_summary.fit_summary`). A fresh body passes its
+    summary here once the codes its unmatched values hold are named, a stored one once its
+    move facts are stated again (`restated_summary`); nothing changes a summary after this,
+    so the ceiling holds on the JSON served. A summary the fit cuts to a smaller envelope is
+    logged at error, since only a value of megabytes reaches the ceiling."""
+    fitted = fit_summary(summary)
+    if (kind := envelope_kind(fitted)) != envelope_kind(summary):
         logger.error(
             "a %s summary passes SUMMARY_MAX_BYTES and is served as its %s envelope",
             summary.get("verb"),
@@ -2984,12 +2980,13 @@ def restated_summary(
     summary: Mapping[str, Any],
     basis: Mapping[str, Any] | None,
     resolved: Sequence[ResolvedRoot],
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """`summary`, a stored answer's, with its `move_facts` read again under the facts
     `resolved`, the request's roots, carry now, through `basis` (`facts_basis`)
     (`dfo_analysis_engine.calls.restated_facts`): the answer's numbers read no fact, so a root
     whose facts a refill stored answers the stored body with the facts a recompute states. A
-    summary with no facts, or no basis, stands."""
+    summary with no facts, or no basis, stands. None when the roots' facts move the result's
+    `complete_through`, so only a recompute states its calls."""
     facts = summary.get("move_facts")
     if basis is None or not isinstance(facts, Mapping):
         return dict(summary)
@@ -2998,10 +2995,10 @@ def restated_summary(
         for index, position in enumerate(basis["roots"])
     }
     carried = carried_through(basis["carry"], roots)
-    return {
-        **summary,
-        "move_facts": restated_facts(facts, carried=carried, periods=basis["periods"]),
-    }
+    restated = restated_facts(facts, carried=carried, periods=basis["periods"])
+    if restated is None:
+        return None
+    return {**summary, "move_facts": restated}
 
 
 SUMMED_READ: Mapping[str, Any] = {"by": ["time_period"], "op": "sum"}
@@ -3097,11 +3094,13 @@ def compute_analysis(
 # (`code_index.types.PartyRow.kinds_over`), so a verb leaves out a party those tables declare a
 # total, as it leaves out any total. Format 6 keys no root's move facts and keeps the facts basis
 # beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
-# Format 7 states the summary's engine result bounded, under `bounded` with the caps it is
+# Format 7 states the summary's move facts in their version 2 shape, the calls the engine
+# checked in place of each role's rank code (`dfo_analysis_engine.engine.move_facts`).
+# Format 8 states the summary's engine result bounded, under `bounded` with the caps it is
 # bounded by (`dfo_client_contract.analysis_summary`), in place of the full `result`, so no
 # answer stored with a full summary is served, and states `exclusions` null with
 # `exclusion_counts` beside a summary in its minimal envelope (`served_exclusions`).
-ANSWER_FORMAT = "analysis_answer/7"
+ANSWER_FORMAT = "analysis_answer/8"
 
 
 def _keyed_tree(node: object) -> object:
@@ -3125,7 +3124,8 @@ def request_key(
     so a body's `derived_roots` names the base each root was read through. The facts each
     root's move facts carry (`ResolvedRoot.carried`) decide no number, so they key nothing: a
     stored answer states its `summary.move_facts` under the facts its roots state when it is
-    read (`restated_summary`), and a root whose file gains its facts answers the stored body.
+    read (`restated_summary`), and a root whose file gains its facts answers the stored body,
+    unless they move the result's `complete_through`.
     A `latest: "stored"` request is keyed with `latest` false, over the versions its roots
     resolved to, so it shares its key with a pinned request naming them
     (`prepare_analysis`)."""
@@ -3200,7 +3200,8 @@ def stored_answer(
     """The body stored under `prepared`'s key while its frame file is still served at the
     digest the body's ref names and its ref names the recipe hashes the pair holds, else
     `None`. With `summary` false the body is read without
-    its `summary` (`RecipeStore.read_answer`). A hit calls `on_hit` with the pair the body
+    its `summary` (`RecipeStore.read_answer`). A body whose summary's move facts the request's
+    roots cannot restate (`restated_summary`) is a miss too. A hit calls `on_hit` with the pair the body
     names and its frame file's location, which the door hands to the renewal of a file near
     the end of its working-tier retention (`operations.renewal.renew_if_expiring`). The read,
     the file check and `on_hit` time under the `stored_answer` phase.
@@ -3224,9 +3225,11 @@ def stored_answer(
         if stored.recipe is None or dict(member["spec"]["recipe"]) != dict(stored.recipe):
             return None
         if "summary" in body:
-            body["summary"] = wire_summary(
-                body["summary"], basis=stored.facts_basis, resolved=prepared.resolved
-            )
+            restated = restated_summary(body["summary"], stored.facts_basis, prepared.resolved)
+            if restated is None:
+                # The roots' facts moved where the summary's stated calls end.
+                return None
+            body["summary"] = wire_summary(restated)
             body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)

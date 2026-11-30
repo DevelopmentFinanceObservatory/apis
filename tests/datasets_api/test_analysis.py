@@ -592,6 +592,8 @@ class _StatingRootSource(_NamedRootSource):
             "summed_read": None,
             "sum_all": None,
             "roles": [],
+            "version": 2,
+            "calls": [],
         }
     )
 

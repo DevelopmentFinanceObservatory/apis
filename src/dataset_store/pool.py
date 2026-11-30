@@ -138,6 +138,9 @@ class ConnectionPool:
                     cursor.fetchall()
                 finally:
                     cursor.close()
+                # The driver opened a transaction for the ping; end it, so the borrower's first
+                # statement opens its own, as `SET TRANSACTION ISOLATION LEVEL` requires.
+                conn.rollback()
                 return True
             except Exception:
                 return False

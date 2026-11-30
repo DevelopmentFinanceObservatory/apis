@@ -720,6 +720,11 @@ _ROOT_FACTS = {
 }
 
 
+# The pairs of root facts whose second moves the bound of a result over the roots' years.
+_BOUND_MOVES = {("unknown", "stated"), ("stated", "mixed")}
+_SPANNED = {"rank_of_aggregate", "relative_growth"}
+
+
 @pytest.mark.parametrize("tree", list(_facts_trees()))
 @pytest.mark.parametrize(
     ("computed_under", "read_under"),
@@ -730,8 +735,10 @@ def test_a_results_facts_restated_under_new_root_facts_are_those_a_recompute_sta
 ) -> None:
     """A tree computed under one set of root facts gives the frame it gives under any other,
     and its move facts restated under the other set (`calls.restated_facts` over
-    `carried_through`) are, member for member and each shape's refusal code among them, the
-    facts the tree computed under that set states."""
+    `carried_through`) are, member for member and each shape's refusal code and stated call
+    among them, the facts the tree computed under that set states. When the other set moves
+    the result's `complete_through`, the restatement declines, since the stated calls end
+    there, and a stored answer is computed again."""
     aid = _reporter_years([(r, y, 10.0) for r in _REPORTERS for y in _YEARS])
     income = _reporter_years(
         [(r, y, 100.0) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Gni"
@@ -758,4 +765,9 @@ def test_a_results_facts_restated_under_new_root_facts_are_those_a_recompute_sta
         carried=carried_through(stored.carry, {0: left, 1: right}),
         periods=sorted(set(stored.frame.table.column("time_period").to_pylist())),
     )
-    assert restated == recomputed.summary["move_facts"]
+    stated = stored.summary["move_facts"]["periods"]["complete_through"]
+    through = recomputed.summary["move_facts"]["periods"]["complete_through"]
+    # A result of one span, a window collapsed, is complete through no period either way.
+    moves = (computed_under, read_under) in _BOUND_MOVES and tree not in _SPANNED
+    assert (stated != through) is moves
+    assert restated == (None if moves else recomputed.summary["move_facts"])

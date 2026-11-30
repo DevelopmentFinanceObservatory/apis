@@ -300,7 +300,8 @@ def _insert_artifact(
     of one rendering of a version hold the same frame. Two kinds of link are refilled this
     way: one whose bytes were replaced by a writer that stored no facts, and one whose facts
     were read under an older code index. The worker's refill of a deferred read stores its
-    read this way too (`operations.move_facts_refill`). A replacing link of the same digest
+    read with `LiveVersionRecordWriter.settle_move_facts` instead, only over the deferral it
+    read (`operations.move_facts_refill`). A replacing link of the same digest
     that read no facts keeps the stored ones, so a read that failed erases none, and so does a
     null or deferred read under the stored facts' stamp; a deferred read keeps a deferred one
     that counts as many refill attempts or more (`_keeps_stored_facts`). A reader states
@@ -768,6 +769,51 @@ class LiveVersionRecordWriter:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         assert linked is not None, "artifact link missing inside the transaction that wrote it"
         return cast(str, linked["artifact_digest"])
+
+    def settle_move_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        rendering_key: str,
+        artifact_digest: str,
+        expected: Mapping[str, object],
+        move_facts: Mapping[str, object],
+    ) -> bool:
+        """See `VersionRecordWriter.settle_move_facts`. The link is read and written under
+        `lock_version_links`, which every link write takes (`_insert_artifact`), so no write
+        lands between the comparison and the update."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        settled = False
+        try:
+            with self._store.transaction() as tx:
+                lock_version_links(tx, subject_id=subject_id, content_version=content_version)
+                row = tx.fetch_one(
+                    "SELECT artifact_digest, move_facts FROM datasets.version_artifact "
+                    "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+                    (subject_id, content_version, rendering_key),
+                )
+                if (
+                    row is not None
+                    and row["artifact_digest"] == artifact_digest
+                    and row["move_facts"] == expected
+                ):
+                    tx.execute(
+                        "UPDATE datasets.version_artifact SET move_facts = %s "
+                        "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+                        (dict(move_facts), subject_id, content_version, rendering_key),
+                    )
+                    settled = True
+        except Exception as exc:
+            failure = (
+                f"settling move facts subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        return settled
 
     def record_replacement_artifact(
         self,

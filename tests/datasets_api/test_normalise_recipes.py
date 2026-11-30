@@ -474,8 +474,11 @@ def _root(index: int) -> dict[str, Any]:
 
 
 def _op(verb: str, inputs: dict[str, Any], **parameters: Any) -> dict[str, Any]:
-    """A derived node of `verb` over `inputs`, its slots also named in its parameters."""
+    """A derived node of `verb` over `inputs`, its slots also named in its parameters. An
+    `aggregate` node sums unless `parameters` name its aggregation, so the engine parses it."""
     slots = {slot: {"spec_id": "ops_in", "content_version": "ocv_in"} for slot in inputs}
+    if verb == "aggregate":
+        parameters.setdefault("aggregation", "sum")
     return {
         "frame": {"spec_id": "ops_node", "content_version": "ocv_node"},
         "op_spec": {
@@ -1223,7 +1226,7 @@ def test_a_rewritten_kind_recipes_hashes_name_its_new_request_and_its_old_readin
     normal_form = {
         "identity_version": 1,
         "verb": "aggregate",
-        "parameters": {},
+        "parameters": {"aggregation": "sum"},
         "inputs": {"frame_ref": {"spec_id": _FLOW, "rendering": request}},
     }
     digest = hashlib.sha256(
@@ -2073,7 +2076,7 @@ def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
                 "tree": _op("aggregate", {"frame_ref": _root(0)}, unit={"currency": 7}),
             },
             "FrameError",
-            "settleable",
+            "frozen",
         ),
     ],
     ids=["root-index-out-of-range", "root-dataset-null", "pin-unparsed"],
@@ -2082,9 +2085,9 @@ def test_a_row_the_rewrite_cannot_read_is_listed_and_the_others_run(
     capsys: pytest.CaptureFixture[str], dry_run: bool, malformed: Any, error: str, verdict: str
 ):
     """One malformed row takes `form_unreached`, naming the class of what reading it raised,
-    and stays as stored, while the run writes every other row. A body the runner cannot walk
-    is frozen (`body_unreadable`), which leaves the exit status alone; a pin the engine
-    refuses leaves a body the runner walks, which an operator may still settle."""
+    and stays as stored, while the run writes every other row. A body the runner cannot walk,
+    or one holding an op-spec the engine does not parse, such as a pin that is no unit, is
+    frozen (`body_unreadable`), which leaves the exit status alone."""
     stores = Stores()
     good = _kind_recipe(
         stores,
@@ -2900,11 +2903,18 @@ def test_a_cached_answer_naming_hashes_its_pair_does_not_hold_is_a_miss(held: st
 def test_a_tree_with_no_rolling_step_takes_its_root_rewrites_whatever_its_predicates(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A tree with no rolling op-spec takes no period, so a predicate the period walk cannot
-    read, a `category_match` naming no column, leaves its `kind` and sort rewrites to land."""
+    """A tree with no rolling op-spec takes no period, so a predicate the period walk does not
+    read, a `category_match` with no rolling reference, leaves its `kind` and sort rewrites to
+    land."""
     stores = Stores()
     recipe = _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_type", "kind"])])
-    tree = _op("filter", {"frame_ref": recipe["tree"]}, predicates=[{"kind": "category_match"}])
+    tree = _op(
+        "filter",
+        {"frame_ref": recipe["tree"]},
+        predicates=[
+            {"kind": "category_match", "column": "observationAbout", "values": ["country/KEN"]}
+        ],
+    )
     body = {key: value for key, value in recipe.items() if key not in _HASHES} | {"tree": tree}
     normal, key = _hashes(body)
     _store_recipe(
@@ -3301,6 +3311,13 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
         (
             lambda body: {
                 **body,
+                "tree": {**body["tree"], "op_spec": {**body["tree"]["op_spec"], "verb": "median"}},
+            },
+            "tree_not_canonical",
+        ),
+        (
+            lambda body: {
+                **body,
                 "roots": [
                     {
                         **body["roots"][0],
@@ -3321,6 +3338,7 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
         "unjudged-copy",
         "pin-without-basis",
         "unreached-root",
+        "verb-unsupported",
         "unread-option",
         "scoped",
         "frozen-mark",
