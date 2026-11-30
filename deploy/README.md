@@ -223,7 +223,7 @@ origin catalogue and search catalogue jobs at that commit's image, so the schedu
 
 ### Frame1 conversion before the decode cap
 
-`datasets-maintenance backfill-frame1` runs by hand in each environment before the first deploy whose image reads `DATASETS_FRAME1_DECODE_MAX_BYTES`, and again before that cap is lowered. From that image on, every serving read of a version whose stored frame is a frame1 document recorded above the cap (40,265,318 bytes at the default flat charge) refuses `over_ceiling` (`bytes`), and Presentation refuses it `missing_rendering`. The task gives each version a frame1 document alone serves, pinned or working within retention, a canonical frame, which the cap does not bound. No code writes frame1 documents, so once the task has run on the new image no version can refuse, whenever the service moves.
+`datasets-maintenance backfill-frame1` runs by hand in each environment before the first deploy whose image reads `DATASETS_FRAME1_DECODE_MAX_BYTES`, and again before that cap is lowered. From that image on, every serving read of a version whose stored frame is a frame1 document recorded above the cap (40,265,318 bytes at the default flat charge) refuses `over_ceiling` (`bytes`), and Presentation refuses it `missing_rendering`. A read prefers a canonical frame only while one serves, so a frame1 copy serves once the canonical copies beside it expire. The task selects every version with a frame1 copy no canonical copy outlives: a pinned copy with no pinned canonical copy, or a working copy, within retention or past it with its object still in the bucket (a read renews such a copy), with no pinned canonical copy and no working one stored at or after it. It gives each a canonical frame in the tier that outlives that copy, which the cap does not bound, and records the frame's hash as the version's `frame_sha256`. No code writes frame1 documents, so once a verify on the new image reports zero no version can refuse, whenever the service moves.
 
 Run it on the new image while the service still serves the old one. The maintenance job can run another image than the service: Terraform ignores the job's image (`lifecycle.ignore_changes` in `infra`'s `datasets_maintenance_job.tf`), and the deploy itself points the job at each new image before it stages the service. `gcloud run jobs execute` cannot override the image, so point the job at the new image, run the task, and point it back, since the job's Scheduler runs `sweep-export-claims` every five minutes on whatever image the job holds. The task reads and writes only `datasets.version_artifact`, `datasets.artifact_location`, `datasets.artifact_inventory` and `datasets.artifact_reference`, so it runs against the schema the old image serves unless the release migrates one of those tables. With the environment's values for the variables and `SHA` the commit to deploy:
 
@@ -240,14 +240,21 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
 gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
   --wait --args=backfill-frame1
 gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
-  --wait --args=backfill-frame1,--dry-run
+  --wait --args=backfill-frame1,--verify
 gcloud run jobs update "$JOB_DATASETS_MAINTENANCE" --image="$SERVING" \
   --region="$REGION" --project="$PROJECT_ID" --quiet
 ```
 
-Then deploy the commit as usual, by merge or `workflow_dispatch`. The deploy builds the same tag again and points the job at it before the services move.
+Deploy the commit, by merge or `workflow_dispatch`, only after the verify execution succeeds and its `datasets_frame1_backfill_verified` line reports `versions` 0. The newest such line is the last verify's:
 
-The first dry run writes one `datasets_frame1_backfill_planned` line with the count of the versions it would convert and the `total_bytes`, `p50_bytes`, `p90_bytes` and `max_bytes` of their documents, and converts nothing. A decode holds about ten times its document, so `max_bytes` times ten must fit the job's memory. The run writes one `datasets_frame1_backfilled` line with the `converted` and `failed` counts and one `datasets_frame1_backfill_failed` line per version it cannot convert, and exits 1 when any failed. Before the deploy, the second dry run must report `versions` 0, or a `max_bytes` no larger than the cap: a version listed above the cap would refuse once the service moves. A rerun converts only the versions left. Rolling back after the run is safe: an older image reads a canonical frame before a frame1 document.
+```sh
+gcloud logging read --project="$PROJECT_ID" --limit=1 --format='value(jsonPayload)' \
+  "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"$JOB_DATASETS_MAINTENANCE\" AND jsonPayload.event=\"datasets_frame1_backfill_verified\""
+```
+
+The deploy builds the same tag again and points the job at it before the services move.
+
+Each execution writes one JSON line per event to the job's logs, which Cloud Logging parses into `jsonPayload`. The dry run writes one `datasets_frame1_backfill_planned` line with the count of the versions it would convert, in all (`versions`) and by the copy that exposes each (`pinned`, `working`, `aged`), and the `total_bytes`, `p50_bytes`, `p90_bytes` and `max_bytes` of those copies, and converts nothing. A decode holds about ten times its document, so `max_bytes` times ten must fit the job's memory. The run writes one `datasets_frame1_backfilled` line with the `converted` and `failed` counts and one `datasets_frame1_backfill_failed` line per version it cannot convert, and exits 1 when any failed. The verify converts nothing. It writes one `ERROR` `datasets_frame1_backfill_unconverted` line per version still selected, with its `subject_id`, `content_version`, `exposure`, `artifact_digest` and `size_bytes`, and one `datasets_frame1_backfill_verified` line with the same counts as the dry run, and exits 1 when `versions` is above 0, so `gcloud run jobs execute --wait` fails. Rerun the task and the verify until the verify exits 0; a version that keeps failing needs its `datasets_frame1_backfill_failed` line read and repaired by hand before the deploy. A rerun converts only the versions left. Rolling back after the run is safe: an older image reads a canonical frame before a frame1 document.
 
 ### Rollback floor for account callers
 
