@@ -54,6 +54,14 @@ def test_an_analysis_switch_is_off_until_the_environment_turns_it_on(
     assert getattr(DatasetsBuildSettings(), field) is True
 
 
+def test_the_recipe_write_fence_is_on_only_when_the_environment_turns_it_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert DatasetsBuildSettings().recipe_write_fence is False
+    monkeypatch.setenv("DATASETS_RECIPE_WRITE_FENCE", "true")
+    assert DatasetsBuildSettings().recipe_write_fence is True
+
+
 def test_sync_budget_rows_non_integer_fails_fast_naming_the_variable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

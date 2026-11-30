@@ -44,6 +44,10 @@ def test_list_entry_carries_frontmatter_attached_and_resources():
             "description": ODA_CONCEPTS_DESCRIPTION,
             "license": "CC-BY-4.0",
         },
+        "frontmatter_text": (
+            f"---\nname: oda-concepts\ndescription: {ODA_CONCEPTS_DESCRIPTION}\n"
+            "license: CC-BY-4.0\n---\n"
+        ),
         "content_version": entry.front_matter.content_version,
         "url": "https://github.com/DevelopmentFinanceObservatory/skills/tree/main/skills/oda-concepts",
         "attached": True,
@@ -330,3 +334,23 @@ def test_generation_change_never_serves_the_previous_generations_body():
     assert first.json()["skills"][0]["description"] == "First wording."
     assert second.json()["skills"][0]["description"] == "Second wording."
     assert first.headers["etag"] != second.headers["etag"]
+
+
+def _listed_front_matter_text(text: str, *, skill_id: str = "oda-crs") -> str | None:
+    graph = FakeSkillsGraph(
+        subjects={("AgentSkill", "typeOf"): [f"skill/{skill_id}"]},
+        arcs={f"skill/{skill_id}": {"text": (stored(text),)}},
+    )
+    with client_for(build_index(graph=graph)) as client:
+        (skill,) = client.get("/api/skills").json()["skills"]
+    return skill["frontmatter_text"]
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_front_matter_text_is_the_block_verbatim_through_its_closing_newline(newline):
+    block = newline.join(
+        ["---", "name: oda-crs", "# a comment YAML drops", "description: Does things.", "--- "]
+    )
+    block += newline
+
+    assert _listed_front_matter_text(f"{block}\n# Body\n---\nnot front matter\n") == block

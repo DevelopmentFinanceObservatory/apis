@@ -23,7 +23,11 @@ from pydantic import TypeAdapter
 
 from skills_index.types import FrontMatterValue
 
-_FRONT_MATTER_BLOCK = re.compile(r"\A---[ \t]*\r?\n(.*?)^---[ \t]*\r?$", re.DOTALL | re.MULTILINE)
+# The closing line's newline belongs to the match, so `end()` is the offset the
+# block's verbatim text stops at.
+_FRONT_MATTER_BLOCK = re.compile(
+    r"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
+)
 
 
 # Agent Skills front matter is a flat mapping with an occasional list or
@@ -45,11 +49,14 @@ class FrontMatterInvalid(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ParsedFrontMatter:
-    """The whole parsed `mapping`, with its string `name` and `description`."""
+    """The whole parsed `mapping`, with its string `name` and `description`, and
+    `end`, the offset in the parsed text just past the closing `---` line and the
+    newline after it. `text[:end]` is the block verbatim."""
 
     name: str
     description: str
     mapping: dict[str, FrontMatterValue]
+    end: int
 
 
 def _refuse_unbounded_events(source: str) -> None:
@@ -108,4 +115,4 @@ def read_front_matter(text: str, *, skill_id: str) -> ParsedFrontMatter:
         raise FrontMatterInvalid(
             f"front matter does not serialise as the Skills API wire model: {exc}"
         ) from exc
-    return ParsedFrontMatter(name=name, description=description, mapping=parsed)
+    return ParsedFrontMatter(name=name, description=description, mapping=parsed, end=block.end())
