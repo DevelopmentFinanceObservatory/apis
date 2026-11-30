@@ -92,7 +92,9 @@ def _national_currency_admits(facet: Facet) -> bool:
     """Whether `facet` can serve a national-currency unit binding: its unit holds nominal
     amounts in a currency (`materialise.facets.nominal_currency`), the only units the
     answer's per-place rule serves (`facets.currency_native_matches`), so a constant-price
-    unit is excluded."""
+    unit is excluded. A caller that knows each facet's place narrows it to that place's own
+    currency first (`option_coverage._observed_facets`, `options.surface._in_national_currency`),
+    so a facet in another currency serves no menu value."""
     return nominal_currency(facet.unit) is not None
 
 

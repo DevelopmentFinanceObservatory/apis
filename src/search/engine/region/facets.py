@@ -544,11 +544,15 @@ class FacetAdmission:
     """A request's facet filter as one rule over a facet's provenance, method and unit: the
     axis predicates `axes` (`facet_admitted`), per StatVar the units `elected_units` names
     when a unit request was elected per StatVar, and at each place its own currency under a
-    national-currency unit (`national_currency`, `in_national_currency`)."""
+    national-currency unit (`national_currency`, `in_national_currency`). `pinned` marks a
+    filter the answer's identity binds as its unit, a series code's pin
+    (`ResolveState.code_unit`), so an answer with data that it leaves serving nothing
+    refuses (`filter_answer`)."""
 
     axes: Mapping[str, FacetAxisFilter] | None = None
     elected_units: Mapping[str, frozenset[str]] | None = None
     national_currency: NationalCurrencyAdmission | None = None
+    pinned: bool = False
 
     def __bool__(self) -> bool:
         return (
@@ -620,7 +624,8 @@ def filter_answer(
     (`elected_units`), so the members holding data that it elects none for are left out, and
     the narrowed plan names them (`ReadPlan.leaving_out`). A national-currency unit then
     holds each place to its own currency (`in_national_currency`). With no filter, or an
-    answer that read no facets, the answer is unchanged.
+    answer that read no facets, the answer is unchanged. A place the filter leaves without a
+    series serves nothing, and the answer names it (`read_plan.unserved_entities`).
 
     The narrowed plan is marked `ReadPlan.request_filtered` when the axis predicates
     (`FacetAdmission.axes`) leave out a candidate the unit elections admit. A twin cluster's
@@ -631,6 +636,10 @@ def filter_answer(
 
     A request whose words close its window settles its opt-in here, filtered or not
     (`plan_answer`).
+
+    Raises `FacetNotAvailableError` when a `pinned` filter leaves a plan that served data
+    serving nothing, as when no place holds a facet in a code's unit, and what
+    `in_national_currency` raises.
     """
     if mat.read_plan is None:
         return FilteredAnswer(mat.coverage, mat.headline, None, date_request)
@@ -651,6 +660,12 @@ def filter_answer(
         )
     if admission.national_currency is not None:
         narrowed = in_national_currency(narrowed, admission.national_currency)
+    if admission.pinned and serves_nothing(narrowed) and not serves_nothing(mat.read_plan):
+        raise FacetNotAvailableError(
+            "facet axis 'unit' binds the unit the series code names, and no place holds a "
+            "facet in it",
+            facet_pointer="/facets/unit",
+        )
     return plan_answer(mat, narrowed, date_request=date_request, coverage_index=coverage_index)
 
 

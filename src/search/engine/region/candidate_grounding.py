@@ -285,9 +285,10 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     # The candidate's per-StatVar unit elections for a request-form unit, else the literal
     # unit filter, else its twin's currency.
     _cand_twin_unit_filters = _twin_unit_filters(state, candidates)
-    # A series code pinning each place's own currency holds each candidate's places to it
-    # (`phase_shared.code_unit_admission`). A candidate the filtering refuses is dropped, and
-    # when it is the elected one the part refuses with its refusal.
+    # A series code's pin filters each candidate to its unit, a national-currency pin holding
+    # each place to its own currency (`phase_shared.code_unit_admission`). A candidate the
+    # filtering refuses is dropped, and when it is the elected one the part refuses with its
+    # refusal.
     _national = code_unit_admission(state)
     _cand_filtered: list[FilteredAnswer] = []
     _unserved: set[int] = set()
@@ -300,7 +301,9 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
             _admission = FacetAdmission(elected_units=elected)
         else:
             _admission = FacetAdmission(
-                axes=twin_filter or state.unit_facet_filter, national_currency=_national
+                axes=twin_filter or state.unit_facet_filter,
+                national_currency=_national,
+                pinned=state.code_unit is not None,
             )
         try:
             _cand_filtered.append(

@@ -240,7 +240,10 @@ async def resolve_variable(
     provenances that served it, and a no-data result carries the scope
     (`RegionResult.source_scope`). `source_code` is the StatVars the part's series code names
     (`search.engine.source_code`), which recall reads in place of the embedding resolve
-    (`ResolveState.source_code`); such a part gets no UN pass (`_un_pass_skip`).
+    (`ResolveState.source_code`); such a part gets no UN pass (`_un_pass_skip`). It reads
+    only the provenance that files the code, as a part naming that source does, and each
+    answer's identity binds it (`_read_scope`); its scope and stated sources stay the ones its
+    mentions name.
     `unit_text` carries a parsed-door request and the raw-text door's typed unit phrase. A bound, expressible unit narrows
     observation facets. With `unit_text_best_effort`, a unit the elected data cannot convert
     to is withdrawn and the leg answers unconverted (`phase_shared.withdraw_typed_unit`).
@@ -350,7 +353,7 @@ async def resolve_variable(
             scope=source_scope,
             request_catalogue=request_catalogue,
             source_code=source_code,
-            pin_served_provenance=source_scope is not None,
+            pin_served_provenance=source_scope is not None or source_code is not None,
             materialise_graph=materialise_graph,
             materialise_sdmx=_options.materialise_sdmx,
             rate_cache=_options.rate_cache,
@@ -400,7 +403,7 @@ async def resolve_variable(
             with (
                 held_family_memo(),
                 recording_degraded_reads() as lost,
-                scoped_reads(allowed if source_scope is not None and source_scope.named else None),
+                scoped_reads(_read_scope(source_scope, source_code)),
             ):
                 if carried is not None:
                     carry(carried, consulted=carried_consulted)
@@ -535,12 +538,27 @@ def binds_each_party(result: RegionResult, named: Sequence[PartyWord]) -> bool:
     )
 
 
+def _read_scope(
+    source_scope: SourceScope | None, source_code: SeriesCodeMembers | None
+) -> frozenset[str] | None:
+    """The provenances every read of a part admits from its start (`scoped_reads`): the one
+    that files the part's series code (`SeriesCodeMembers.provenance`), which its source
+    mentions allow (`source_code.compile_part_code`); else the ones a part naming a source
+    allows; else none, for a part that names no source or only excludes some."""
+    if source_code is not None:
+        return frozenset({source_code.provenance})
+    if source_scope is not None and source_scope.named:
+        return source_scope.allowed
+    return None
+
+
 def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, or the refusal of a part whose series code named its StatVars
     (`ResolveState.source_code`) and one of whose Specs mints an identity whose Datasets
     mint serves StatVars outside them, or ones the code index does not resolve in memory
-    (`bound_values.elects_within`). The orchestrator fetches the Spec by its spec_id, so
-    such an answer would serve another series than the code's. A code that shares its
+    (`bound_values.elects_within`), or that binds a provenance other than the code's
+    (`source_choice.answer_provenances`). The orchestrator fetches the Spec by its spec_id,
+    so such an answer would serve another series than the code's. A code that shares its
     StatVars answers only when it pins a unit (`source_code.compile_part_code`), and every
     Spec of such a part binds its unit facet to the pin (`ResolveState.code_unit`), so the
     unit needs no check here."""
@@ -548,12 +566,16 @@ def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResu
     if code is None:
         return result
     for spec in result.specs:
-        if not elects_within(spec.definition.identity, code.dcids):
+        served = answer_provenances([spec])
+        if not elects_within(spec.definition.identity, code.dcids) or (
+            served is not None and served != {code.provenance}
+        ):
             logger.info(
-                "source code %s: spec %s serves StatVars outside the code's or ones the code "
-                "index does not resolve",
+                "source code %s: spec %s serves StatVars outside the code's, ones the code "
+                "index does not resolve, or another provenance than %s",
                 code.code,
                 spec.spec_id,
+                code.provenance,
             )
             return state.no_data("variable_not_resolved", llm_usage=result.llm_usage)
     return result

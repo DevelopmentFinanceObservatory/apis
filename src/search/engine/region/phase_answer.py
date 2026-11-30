@@ -541,8 +541,9 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     # Coverage, the headline and the preview's read plan take the same filter once, before
     # any election (`filter_answer`): per-StatVar unit elections for a unit request, else the
     # literal unit filter, else the twin cluster's currency.
-    # A series code pinning each place's own currency holds each place to it
-    # (`phase_shared.code_unit_admission`), and refuses when no place holds a facet in it.
+    # A series code's pin filters to its unit, a national-currency pin holding each place to
+    # its own currency (`phase_shared.code_unit_admission`), and refuses when no place holds
+    # a facet in it.
     if state.unit_request is not None:
         _admission = FacetAdmission(
             elected_units=elected_unit_refs(state.unit_elected_selections or {})
@@ -551,6 +552,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
         _admission = FacetAdmission(
             axes=_answer_unit_filter(state, mat_result),
             national_currency=code_unit_admission(state),
+            pinned=state.code_unit is not None,
         )
     try:
         _filtered = filter_answer(

@@ -1697,27 +1697,40 @@ def _states_pin(outcome: BoundUnitRequest, pin: UnitPin, *, places: Sequence[str
     constant prices never match, since a pin names its currency at current prices.
 
     A stated currency matches a unit dcid when it is the pin's (`nominal_currency`: "in US
-    dollars" states `CurrencyUSD`). It matches a national-currency pin as the role-shaped
-    currency of the pin's role ("in local currency"), or as an ISO code the loaded
-    conversion catalogue names the national currency of every place in `places`, the
-    places the part names ("in Kenyan shillings" for Kenya). With no catalogue loaded,
-    raises a retryable `EngineInfraError`."""
+    dollars" states `CurrencyUSD`), and a role-shaped currency ("in local currency") matches
+    it when the loaded conversion catalogue names the pin's currency the national currency
+    of every place in `places`, the places the part names (NGDPD for the United States). A
+    stated currency matches a national-currency pin as the role-shaped currency of the pin's
+    role, or as an ISO code the catalogue names the national currency of every place in
+    `places` ("in Kenyan shillings" for Kenya). Reading the catalogue with none loaded raises
+    a retryable `EngineInfraError`."""
     if outcome.prices != "current":
         return False
     if outcome.request_basis.get("currency") != "bound":
         return True
     currency = outcome.currency
-    if not isinstance(pin, NationalCurrency):
-        return isinstance(currency, str) and currency == nominal_currency(pin)
+    if isinstance(pin, NationalCurrency):
+        if isinstance(currency, IdentityCurrencyRole):
+            return currency.role == pin.role
+        return _national_currency_of_each(currency, places)
     if isinstance(currency, IdentityCurrencyRole):
-        return currency.role == pin.role
+        return _national_currency_of_each(nominal_currency(pin), places)
+    return currency == nominal_currency(pin)
+
+
+def _national_currency_of_each(currency: str | None, places: Sequence[str]) -> bool:
+    """Whether the loaded conversion catalogue names the ISO code `currency` the national
+    currency of each of `places`, false for no places or no currency. With no catalogue
+    loaded, raises a retryable `EngineInfraError`."""
+    if currency is None or not places:
+        return False
     catalogue = current_conversion_catalogue()
     if catalogue is None:
         raise EngineInfraError(
             "no conversion catalogue is loaded, so each place's national currency is unread"
         )
     own = catalogue.national_currencies
-    return bool(places) and all(own.get(place) == currency for place in places)
+    return all(own.get(place) == currency for place in places)
 
 
 def _bind_code_unit(state: ResolveState, pin: UnitPin) -> None:

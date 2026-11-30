@@ -206,9 +206,10 @@ def national_currency_refusal(
     *,
     candidate: _Candidate | None = None,
 ) -> RegionResult:
-    """The answer of a part whose national-currency unit filtering refused
-    (`facets.in_national_currency`): `facet_not_available` when no place holds a facet in
-    its own currency, `facet_binding_unsupported` for an answer the binding cannot serve
+    """The answer of a part whose series code's unit filtering refused (`facets.filter_answer`,
+    `facets.in_national_currency`): `facet_not_available` when no place holds a facet in the
+    code's unit, or in its own currency under a national-currency pin,
+    `facet_binding_unsupported` for an answer a national-currency binding cannot serve
     place by place. A place left out beside others with data answers, and its Spec names it
     unserved (`ResolvedSpec.unserved_entities`), which departs `entity_unavailable`."""
     if isinstance(exc, FacetNotAvailableError):

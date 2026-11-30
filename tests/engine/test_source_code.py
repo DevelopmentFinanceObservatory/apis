@@ -22,8 +22,9 @@ from code_index.ratio_twins import ratio_twins
 from code_index.shared import get_index
 from code_index.types import IndexStamp, NationalCurrency, SourceCodeRow, StatVarRow
 from datasets_api.adapter import resolve_definition_members
-from origin_catalogue import DFO, ProvenanceRow, SourceRef
+from origin_catalogue import DFO, ProvenanceRow, SourceRef, current_catalogue
 from origin_catalogue.families import FamilyKey
+from origin_catalogue.graph import admit_facets
 from search.engine import fanout, interpret
 from search.engine.bind import CandidateMenu, ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import (
@@ -37,6 +38,7 @@ from search.engine.binders import (
 )
 from search.engine.binders.code_pinned import binds_on_code, code_pinned_bind
 from search.engine.binders.house_policy import PolicyPool
+from search.engine.clients.graph import Facet
 from search.engine.config import SEARCH_MAX_CODE_PARTS, settings
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
@@ -328,8 +330,13 @@ _ROLE_NAMES = {
 
 
 def _coverage():
+    """Coverage holding `_COVERAGE_ROWS` under IDS, as the graph holds them."""
+    metadata = {
+        facet_id: FacetMetadata(provenance_id=_IDS, observation_period="P1Y")
+        for _, facet_id, *_ in _COVERAGE_ROWS
+    }
     return FakeCoverageService(
-        build_coverage_index(_COVERAGE_ROWS, role_names=_ROLE_NAMES)
+        build_coverage_index(_COVERAGE_ROWS, role_names=_ROLE_NAMES, facet_metadata=metadata)
     ).snapshot()
 
 
@@ -679,17 +686,16 @@ def test_a_served_code_is_exact_where_a_search_for_it_accepts_the_spec(
     assert ["exact" in entry for entry in wire["source_codes"]] == list(exact.values())
 
 
-def test_a_code_is_not_exact_for_a_spec_reading_another_provenance(monkeypatch):
-    """A code part's reads are not held to the code's provenance, so its Spec can serve the
-    code's StatVars from observations another provenance holds."""
+def test_a_code_part_never_answers_from_another_provenance(monkeypatch):
+    """A code part reads only the provenance that files its code, so the code's StatVars
+    observed under another provenance alone give it no data."""
     part = ParsedPart(
         variable_text="debt service", entities=[ParsedEntity(text="Kenya")], source_code=_DEGG
     )
     answer = _answer(part, monkeypatch, read="dc/base/OtherSource")
 
-    (code,) = answer.spec.resolved.stat_vars.source_codes
-
-    assert (code.code, code.exact) == (_DEGG, False)
+    assert answer.status == "no_data", answer
+    assert answer.no_data.reason == "no_observations"
 
 
 @pytest.mark.parametrize(
@@ -2212,7 +2218,8 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
 # WEO files its GDP StatVar under two codes: NGDPD in US dollars and NGDP in each place's
 # national currency (`code_index.declarations.SOURCE_CODE_UNITS`). WEO publishes GDP in US
 # dollars everywhere and in national currency where it has one; the graph names Panama's
-# currency the balboa, which WEO does not publish, and no currency names World.
+# currency the balboa, which WEO does not publish, and no currency names World. Ghana's GDP
+# here is held only in cedis.
 _WEO = "provenance/IMFWorldEconomicOutlook"
 _WEO_GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _WEO_PLACES = {
@@ -2220,6 +2227,7 @@ _WEO_PLACES = {
     "United States": "country/USA",
     "France": "country/FRA",
     "Panama": "country/PAN",
+    "Ghana": "country/GHA",
     "World": "Earth",
 }
 _WEO_UNITS = {
@@ -2227,6 +2235,7 @@ _WEO_UNITS = {
     "country/USA": ("CurrencyUSD",),
     "country/FRA": ("CurrencyUSD", "CurrencyEUR"),
     "country/PAN": ("CurrencyUSD",),
+    "country/GHA": ("CurrencyGHS",),
     "Earth": ("CurrencyUSD",),
 }
 _NATIONAL_CURRENCIES = {
@@ -2234,6 +2243,7 @@ _NATIONAL_CURRENCIES = {
     "country/USA": "USD",
     "country/FRA": "EUR",
     "country/PAN": "PAB",
+    "country/GHA": "GHS",
 }
 _WEO_CODES = [
     SourceCodeRow(
@@ -2271,9 +2281,24 @@ def _weo_index() -> CodeIndex:
     )
 
 
-def _weo_graph() -> FakeGraph:
+class _AdmittingGraph(FakeGraph):
+    """A `FakeGraph` whose facet reads admit only the facets the bound catalogue admits
+    (`origin_catalogue.graph.admit_facets`), as the deployment's graph client does, so a
+    read under `scoped_reads` sees only its scope's provenances."""
+
+    def observation_facets(
+        self, *, stat_var: str, entity: str, needs_dates: bool = False
+    ) -> list[Facet]:
+        facets = super().observation_facets(
+            stat_var=stat_var, entity=entity, needs_dates=needs_dates
+        )
+        return admit_facets(current_catalogue(), facets)
+
+
+def _weo_graph(others: Mapping[str, Sequence[tuple[str, str]]] = MappingProxyType({})) -> FakeGraph:
     """WEO's GDP StatVar, carrying both codes, with a facet per unit `_WEO_UNITS` names at
-    each place."""
+    each place, and at each place of `others` a facet of each (provenance, unit) it lists,
+    with more observations than WEO's, so an election by coverage prefers it."""
     arcs = {
         "name": {"nodes": [{"value": "Gross domestic product"}]},
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -2285,7 +2310,7 @@ def _weo_graph() -> FakeGraph:
         "activitySource": {"nodes": [{"dcid": "GrossDomesticProduction"}]},
         "sourceIndicatorCode": {"nodes": [{"value": "NGDP"}, {"value": "NGDPD"}]},
     }
-    return FakeGraph(
+    return _AdmittingGraph(
         nodes={
             _WEO_GDP: {"label": "Gross domestic product", "arcs": arcs},
             **{dcid: {"label": name, "type": "Country"} for name, dcid in _WEO_PLACES.items()},
@@ -2304,6 +2329,19 @@ def _weo_graph() -> FakeGraph:
                 }
                 for unit in units
             ]
+            + [
+                {
+                    "earliestDate": "2010",
+                    "latestDate": "2023",
+                    "obsCount": 14,
+                    "dates": [str(year) for year in range(2010, 2024)],
+                    "values": [9.0] * 14,
+                    "provenanceId": provenance,
+                    "unit": unit,
+                    "facetId": f"other-{unit}",
+                }
+                for provenance, unit in others.get(place, ())
+            ]
             for place, units in _WEO_UNITS.items()
         },
         resolve=_WEO_PLACES,
@@ -2311,17 +2349,22 @@ def _weo_graph() -> FakeGraph:
 
 
 def _weo_answer(
-    code: str, places: Sequence[str], monkeypatch: pytest.MonkeyPatch, unit_text: str | None = None
+    code: str,
+    places: Sequence[str],
+    monkeypatch: pytest.MonkeyPatch,
+    unit_text: str | None = None,
+    others: Mapping[str, Sequence[tuple[str, str]]] = MappingProxyType({}),
 ):
     """The answer to GDP under `code` at `places`, stating `unit_text`, through the parsed
-    door, with each place's national currency loaded."""
+    door, with each place's national currency loaded and the facets of other provenances
+    `others` names beside WEO's (`_weo_graph`)."""
     from search.engine.unit.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
 
     _serving_index(monkeypatch, _weo_index())
-    graph = _weo_graph()
+    graph = _weo_graph(others)
     catalogue = ConversionCatalogue(
         recipes=MappingProxyType({}),
         tables=MappingProxyType({}),
@@ -2416,6 +2459,22 @@ def _weo_answer(
             "CurrencyUSD",
             [],
         ),
+        (
+            "NGDPD",
+            ["Kenya", "Ghana"],
+            None,
+            {"state": "value", "ref": "CurrencyUSD"},
+            "CurrencyUSD",
+            ["Ghana"],
+        ),
+        (
+            "NGDPD",
+            ["United States"],
+            "local currency",
+            {"state": "value", "ref": "CurrencyUSD"},
+            "CurrencyUSD",
+            [],
+        ),
     ],
     ids=[
         "ngdpd",
@@ -2426,6 +2485,8 @@ def _weo_answer(
         "ngdp-at-current-prices",
         "ngdp-kenya-in-shillings",
         "ngdp-usa-in-us-dollars",
+        "ngdpd-with-a-gap",
+        "ngdpd-usa-in-local-currency",
     ],
 )
 def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
@@ -2440,7 +2501,7 @@ def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
     assert answer.status == "definite", answer
     spec = answer.spec
     identity = spec.model_dump(mode="json", exclude_none=True)["definition"]["identity"]
-    assert identity["facets"] == {"unit": binding}
+    assert identity["facets"] == {"unit": binding, "provenance": {"state": "value", "ref": _WEO}}
     assert spec.resolved.facets["unit"].ref == served
     assert {(c.code, c.exact) for c in spec.resolved.stat_vars.source_codes} == {
         ("NGDP", code == "NGDP"),
@@ -2463,6 +2524,8 @@ def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
             "in each place's own currency",
         ),
         ("NGDPD", ["Kenya"], "constant 2015 US dollars", "source_code_not_held", "in US dollars"),
+        ("NGDPD", ["Ghana"], None, "facet_not_available", None),
+        ("NGDPD", ["Kenya"], "local currency", "source_code_not_held", "in US dollars"),
     ],
     ids=[
         "ngdp-world-alone",
@@ -2470,6 +2533,8 @@ def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
         "ngdp-in-us-dollars",
         "ngdp-kenya-and-usa-in-us-dollars",
         "ngdpd-in-constant-us-dollars",
+        "ngdpd-ghana-alone",
+        "ngdpd-kenya-in-local-currency",
     ],
 )
 def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
@@ -2485,6 +2550,23 @@ def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
     if unit_words is not None:
         assert answer.no_data.source_terms == [code]
         assert f'"{code}" of "{_WEO}" names its values {unit_words}' in answer.no_data.message
+
+
+_DAC1 = "provenance/OECDDAC1"
+
+
+@pytest.mark.parametrize("code", ["NGDPD", "NGDP"])
+def test_a_code_part_reads_only_its_own_source(code, monkeypatch):
+    """A part naming a code and no source reads only the provenance that files the code, as
+    one naming that source does, and its identity binds that provenance: another source's
+    facet of the code's StatVar, in the pinned unit and with more data, never serves it."""
+    others = {"country/KEN": [(_DAC1, "CurrencyUSD"), (_DAC1, "CurrencyKES")]}
+    answer = _weo_answer(code, ["Kenya"], monkeypatch, others=others)
+
+    assert answer.status == "definite", answer
+    spec = answer.spec
+    assert spec.resolved.facets["provenance"].ref == _WEO
+    assert spec.definition.identity.facets["provenance"].ref == _WEO
 
 
 def test_a_code_pin_answers_unit_text_whose_currency_the_deployment_default_fills(monkeypatch):

@@ -26,14 +26,14 @@ from code_index.members import (
 from code_index.shared import get_index
 from materialise import GraphReader, facet_axis_value
 from materialise.enrichment import read_party_kinds
-from materialise.facets import role_bearing_facet_candidates_of
+from materialise.facets import currency_native_matches, role_bearing_facet_candidates_of
 from origin_catalogue import recording_un_blocked_places
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import create_owned_task
 from search.engine.config import settings
-from search.engine.errors import GraphInfraError
+from search.engine.errors import EngineInfraError, GraphInfraError
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
 from search.engine.extract import DateRequest
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
@@ -94,6 +94,7 @@ from search.engine.unit.conversion import (
     counted_exact,
     merged_conversion,
 )
+from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.models import (
     NULL_REF_FACET_AXES,
     BaseIdentity,
@@ -102,6 +103,7 @@ from search.models import (
     FacetAxis,
     FacetOptions,
     GraphRef,
+    IdentityFacetValueNationalCurrency,
     IdentityShapeSchema,
     RoleAxis,
     Slot,
@@ -1289,10 +1291,27 @@ def _launch_slot_options_task(
 class _ObservedFacets(NamedTuple):
     """`by_sv`: each StatVar's candidate facets, the ones a pin's refusal is judged against.
     `windowed`: every candidate with a point inside the window, its StatVar and its in-window
-    points."""
+    points. `every_unit`: under a national-currency unit pin, the same read before each
+    place keeps only its facets in its own currency, which the unit axis lists; None when
+    no such pin narrowed the read."""
 
     by_sv: dict[str, list[Facet]]
     windowed: list[tuple[str, Facet, int]]
+    every_unit: _ObservedFacets | None = None
+
+
+def _pinned_national_currencies(pins: FacetPins) -> Mapping[str, str] | None:
+    """Each place's national currency by ISO code when `pins` bind the unit to it
+    (`ConversionCatalogue.national_currencies`), None for any other unit pin. With no
+    conversion catalogue loaded, raises a retryable `EngineInfraError`."""
+    if not isinstance(pins.bindings.get("unit"), IdentityFacetValueNationalCurrency):
+        return None
+    catalogue = current_conversion_catalogue()
+    if catalogue is None:
+        raise EngineInfraError(
+            "no conversion catalogue is loaded, so each place's national currency is unread"
+        )
+    return catalogue.national_currencies
 
 
 def _observed_facets(
@@ -1303,10 +1322,17 @@ def _observed_facets(
     graph: EngineGraphClient,
     coverage: CoverageIndex,
     datasets: ElectedDatasets = NO_DATASETS,
+    national_currencies: Mapping[str, str] | None = None,
 ) -> _ObservedFacets:
     """Read each StatVar's candidate facets from the source its pin refusal reads, a member
     of an index-resolved family keeping only those its elected dataset publishes
     (`datasets`), the facets a mint of the Spec can serve.
+
+    Under a unit pinned to each place's national currency (`national_currencies`, each
+    place's ISO code), each subject entity keeps only its facets in its own currency, as the
+    answer serves it (`facets.currency_native_matches`), and a place with no national
+    currency, or a role-bearing read, which knows no place's own currency, keeps none. The
+    read before that narrowing is `_ObservedFacets.every_unit`.
 
     Subject entities (`observationAbout`) read cached graph facets per entity, the facets
     `facet_refusals.facet_refusal` judges unwindowed. A facet is in the window when it holds
@@ -1338,7 +1364,33 @@ def _observed_facets(
             windowed.extend(
                 (sv, facet, n) for facet in by_sv[sv] if (n := points_in_years(facet, years))
             )
-        return _ObservedFacets(by_sv, windowed)
+        if national_currencies is None:
+            return _ObservedFacets(by_sv, windowed)
+        own_by_sv = {
+            sv: published(
+                datasets,
+                sv,
+                (
+                    f
+                    for entity in subject
+                    if (code := national_currencies.get(entity)) is not None
+                    for f in currency_native_matches(
+                        facets_batch.get(sv, {}).get(entity, []), "unit", code
+                    )
+                ),
+            )
+            for sv in sv_dcids
+        }
+        return _ObservedFacets(
+            own_by_sv,
+            [
+                (sv, facet, n)
+                for sv, facets in own_by_sv.items()
+                for facet in facets
+                if (n := points_in_years(facet, years))
+            ],
+            every_unit=_ObservedFacets(by_sv, windowed),
+        )
     for sv, facets in role_bearing_facet_candidates_of(
         stat_vars=sv_dcids,
         role_bindings=probe_entities,
@@ -1349,7 +1401,11 @@ def _observed_facets(
     ).items():
         by_sv[sv] = published(datasets, sv, facets)
         windowed.extend((sv, facet, facet.obs_count) for facet in by_sv[sv])
-    return _ObservedFacets(by_sv, windowed)
+    if national_currencies is None:
+        return _ObservedFacets(by_sv, windowed)
+    return _ObservedFacets(
+        {sv: [] for sv in by_sv}, [], every_unit=_ObservedFacets(by_sv, windowed)
+    )
 
 
 def _facet_options(
@@ -1376,19 +1432,32 @@ def _facet_options(
     option, with no `ref`, which a null identity ref pins. It is listed only beside a
     declared value, so an axis no facet declares stays omitted. Rank by summed in-window
     observation points, descending, then dcid, ascending, with the ref-less option last
-    among equals. Results cap at `settings().max_options` and mark truncation.
+    among equals. Results cap at `settings().max_options` and mark truncation. Beside a unit
+    pinned to each place's national currency, the provenance and method axes read each
+    place's facets in its own currency alone, and the unit axis every facet
+    (`_observed_facets`).
     Omit axes without values. Cached facet reads avoid duplicate graph calls. Resolve labels
     in one batch and use the dcid for unnamed nodes. Provenances join no batch: each is named
     by `refs.provenance_labels`. Source is always `observed`.
     """
     if not sv_dcids:
         return []
-    observed = _observed_facets(
-        sv_dcids, probe_entities, years=years, graph=graph, coverage=coverage, datasets=datasets
+    narrowed = _observed_facets(
+        sv_dcids,
+        probe_entities,
+        years=years,
+        graph=graph,
+        coverage=coverage,
+        datasets=datasets,
+        national_currencies=_pinned_national_currencies(pins),
     )
+    observed_by_axis = {
+        axis: (narrowed.every_unit or narrowed) if axis == "unit" else narrowed
+        for axis in get_args(FacetAxis)
+    }
     axis_counts: dict[str, dict[str | None, int]] = {axis: {} for axis in get_args(FacetAxis)}
-    for sv, facet, n_in_window in observed.windowed:
-        for axis in get_args(FacetAxis):
+    for axis, observed in observed_by_axis.items():
+        for sv, facet, n_in_window in observed.windowed:
             dcid = facet_axis_value(facet, axis)
             if (dcid is not None or axis in NULL_REF_FACET_AXES) and pins_admit_facet(
                 graph, facet, pins, except_axis=axis, sv=sv, deadline=deadline
@@ -1398,7 +1467,9 @@ def _facet_options(
         refused = [
             d
             for d in counts
-            if not pin_admitted(graph, axis, d, observed.by_sv, pins, deadline=deadline)
+            if not pin_admitted(
+                graph, axis, d, observed_by_axis[axis].by_sv, pins, deadline=deadline
+            )
         ]
         for dcid in refused:
             del counts[dcid]
