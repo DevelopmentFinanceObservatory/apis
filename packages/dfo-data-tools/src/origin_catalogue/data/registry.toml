@@ -363,6 +363,10 @@ refs = ["provenance/OECDCreditorReportingSystem"]
 names = ["Creditor Reporting System", "OECD CRS", "SNPC"]
 
 [[alias]]
+refs = ["dataset/InternationalAidTransparencyInitiative"]
+names = ["IATI", "International Aid Transparency Initiative"]
+
+[[alias]]
 refs = ["provenance/OECDDAC1"]
 names = ["DAC1", "DAC 1", "DAC Table 1"]
 
