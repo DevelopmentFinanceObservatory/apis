@@ -815,3 +815,46 @@ def test_a_results_facts_decline_a_restatement_that_reorders_its_growth(
     )
 
     assert restated is None
+
+
+@pytest.mark.parametrize(
+    ("computed_under", "read_under"), [(None, True), (True, False), (False, True)]
+)
+def test_a_results_facts_decline_a_restatement_that_changes_its_rank_aggregation(
+    computed_under: bool | None, read_under: bool | None
+) -> None:
+    """The stated rank sums an entity's rows only when the result is additive across
+    entities. Root facts that move `additive_across_entities` to or from true change that
+    aggregation, and the stated call is no longer the one a recompute states, so the
+    restatement declines and a stored answer is computed again."""
+    aid = _reporter_years([(r, y, 10.0) for r in _REPORTERS for y in _YEARS])
+
+    def carried(additive: bool | None) -> calls.CarriedFacts:
+        return calls.CarriedFacts(
+            additive_across_entities=additive, dimensionless=False, complete_through="2022"
+        )
+
+    def evaluated(additive: bool | None) -> Any:
+        return evaluate(
+            _facts_trees()["aggregate"],
+            {0: RootFrame(ref=_ROOT, frame=aid, carried=carried(additive))},
+        )
+
+    stored, recomputed = evaluated(computed_under), evaluated(read_under)
+    stored_rank, recomputed_rank = (
+        next(
+            call["arguments"]
+            for call in result.summary["move_facts"]["calls"]
+            if call["verb"] == "rank"
+        )
+        for result in (stored, recomputed)
+    )
+    assert stored_rank != recomputed_rank
+
+    restated = calls.restated_facts(
+        stored.summary["move_facts"],
+        carried=carried_through(stored.carry, {0: carried(read_under)}),
+        periods=sorted(set(stored.frame.table.column("time_period").to_pylist())),
+    )
+
+    assert restated is None
