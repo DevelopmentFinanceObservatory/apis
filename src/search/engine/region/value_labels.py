@@ -88,14 +88,6 @@ class SettledMatches(Protocol):
     def menu_choices(self) -> Sequence[QualifierMatch]: ...
 
 
-def question_matches(settled: SettledMatches) -> tuple[QualifierMatch, ...]:
-    """The matches by which the question names a code for one shape (`settled`): the
-    qualifier matches its settling admits and its menu choices. A menu choice names its
-    code although no label of the code is a run of the words, since the phrase it reads
-    chose it."""
-    return (*settled.admitted_qualifiers, *settled.menu_choices)
-
-
 def named_values(
     state: ResolveState,
     prop: str,
@@ -105,17 +97,18 @@ def named_values(
     settled: SettledMatches,
 ) -> tuple[str, ...]:
     """The `values` on `prop` the question names for one shape, in order: a value a match on
-    `prop` among the shape's `question_matches` covers (`bound_values.applies_value`), the
-    qualifier matches and menu choices the shape's own settling (`settled`) admits, or a
-    value one of whose names
+    `prop` covers (`bound_values.applies_value`), among the qualifier matches the shape's
+    own settling (`settled`) admits and its menu choices, or a value one of whose names
     (`value_names`, under its label in `labels`) is a run of the question's texts
-    (`_worded_values`). The one test of a named value for an alternate's drafted value its
-    shape does not hold (`phase_place_materialise._named_unheld`), for a stray value
+    (`_worded_values`). A menu choice names its code although no label of the code is a run
+    of the words, since the phrase it reads chose it. The one test of a named value for an
+    alternate's drafted value its shape does not hold
+    (`phase_place_materialise._named_unheld`), for a stray value
     (`phase_rank_bind._stray_requirements`), for a value an unbinding drops
     (`unrealisable.unbind_unrealisable`) and for a drafted value a candidate leaves unmet
     (`candidate_collapse._record_unheld_values`): a named value refuses or drops, any other
     is the bind model's alone and departs or opens its slot."""
-    matches = question_matches(settled)
+    matches = (*settled.admitted_qualifiers, *settled.menu_choices)
     covered = {
         value
         for value in values

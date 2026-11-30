@@ -3212,8 +3212,7 @@ def test_unbinding_refuses_only_on_the_value_a_qualifier_match_covers(search_set
     """The request's words name no gender, and its admitted qualifier match on `gender`, or
     the code the bind model chose from the phrase's candidate menu, covers Female alone.
     Unbinding the drafted Female and Male requires Female, which refuses unapplied, and
-    records Male as the bind model's alone, which does not (`value_labels.named_values`,
-    `value_labels.question_matches`)."""
+    records Male as the bind model's alone, which does not (`value_labels.named_values`)."""
     search_settings(qualifier_coverage="refuse")
     state = _state(
         variable="literacy rate",

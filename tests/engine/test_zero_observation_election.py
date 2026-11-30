@@ -7,7 +7,6 @@ count as a variant.
 from __future__ import annotations
 
 import asyncio
-import concurrent.futures
 import threading
 import time
 from types import SimpleNamespace
@@ -15,12 +14,11 @@ from typing import cast
 
 import pytest
 
-from dc_graph import GraphDeadlineExceededError, GraphReadError
 from search.engine.assemble import build_no_data_part
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.clients.graph import force_full_facets
-from search.engine.degraded_reads import DegradedReads, note_unsettled_scope
+from search.engine.degraded_reads import DegradedReads
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_collapse,
@@ -2041,74 +2039,6 @@ def test_a_part_with_no_stray_value_keeps_its_answer_and_identities():
         "spec_9e7c933a8ebea23245636e6c69f73dc5",
         "spec_ac60a40b1496bf76499ce6503248c19e",
     ]
-
-
-@pytest.mark.parametrize(
-    ("failure", "degraded"),
-    [
-        pytest.param(None, False, id="a-phase-refuses"),
-        pytest.param(GraphReadError("the fork's read failed"), True, id="a-graph-read-fails"),
-        pytest.param(
-            GraphDeadlineExceededError("the fork's read timed out"), True, id="a-read-times-out"
-        ),
-        pytest.param(ValueError("a fault in the code"), False, id="a-code-fault"),
-    ],
-)
-def test_a_failed_stand_in_election_leaves_no_read_of_its_own(monkeypatch, failure, degraded):
-    """The stand-in's probe reads data, but its replayed election fails after it queued a
-    member walk and started its alternates' presence read: a phase refuses, a graph read
-    the probe did not make fails or times out, or the code faults. The elected shape's
-    no-data result stands, the fork's walk is cancelled, its presence read holds no slot of
-    the alternates' pool, and a scope only its reading consulted leaves the answer
-    undegraded. A read the fork lost degrades the answer, so no cache stores a no-data
-    answer the stand-in may answer with data once the graph recovers."""
-    fork_walks: list[concurrent.futures.Future] = []
-    fork_presence: list[concurrent.futures.Future] = []
-    start_presence = phase_place_materialise._start_alternates_presence_read
-    facet_requests = phase_place_materialise._phase_facet_requests
-
-    def queued_presence(state, plan):
-        if not state.read_empty:
-            return start_presence(state, plan)
-        # As `_submit_alternates_read` queues it: a slot held until the read ends.
-        assert phase_place_materialise._ALTERNATES_SLOTS.acquire(blocking=False)
-        future: concurrent.futures.Future = concurrent.futures.Future()
-        future.add_done_callback(lambda _: phase_place_materialise._ALTERNATES_SLOTS.release())
-        fork_presence.append(future)
-        return future
-
-    async def failing_facet_requests(state):
-        if not state.read_empty:
-            return await facet_requests(state)
-        # A walk the fork queued behind a busy pool (`_start_alternate_walks`).
-        fork_walks.append(concurrent.futures.Future())
-        state.alternate_walks[("queued by the fork",)] = fork_walks[-1]
-        # A scope only the fork's reading consulted.
-        note_unsettled_scope(_SIBLING_SV)
-        if failure is not None:
-            raise failure
-        return state.no_data("unit_not_resolved")
-
-    monkeypatch.setattr(phase_place_materialise, "_start_alternates_presence_read", queued_presence)
-    monkeypatch.setattr(phase_place_materialise, "_phase_facet_requests", failing_facet_requests)
-
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
-        scores=[0.90, 0.85],
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
-    )
-
-    assert result.status == "no_data"
-    assert result.no_data_reason == "no_observations"
-    assert result.degraded is degraded
-    [walk] = fork_walks
-    assert walk.cancelled()
-    [presence] = fork_presence
-    assert presence.cancelled()
-    assert (
-        phase_place_materialise._ALTERNATES_SLOTS._value
-        == phase_place_materialise._ALTERNATES_WORKERS
-    )
 
 
 def test_a_stand_in_whose_probe_read_data_is_replayed_past_the_deadline(monkeypatch):

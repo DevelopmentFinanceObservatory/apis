@@ -383,7 +383,7 @@ def test_a_move_grounds_the_replys_drafts_as_written_on_the_new_shape(
     the move binds both and narrows nothing out."""
     # The old shape's family is held whole (`bound_values.held_family_exact`), so its
     # taxonomy is the family's and grounding narrows a drafted set on it
-    # (`bind.identity_population`).
+    # (`bind.narrows_at`).
     monkeypatch.setattr(
         bind_module, "held_family_exact", lambda shape: shape.held_family is not None
     )

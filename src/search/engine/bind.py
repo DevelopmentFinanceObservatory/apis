@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple
 
 from pydantic import BaseModel, BeforeValidator, Field, create_model, model_validator
@@ -32,7 +33,6 @@ from search.engine.quantity import (
     schema_denominator_kind,
 )
 from search.engine.retrieval.bound_values import (
-    MemberFacts,
     applies_value,
     five_tuple_member_facts,
     held_family_exact,
@@ -1218,50 +1218,85 @@ def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list
     )
 
 
-def identity_population(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
-    """The members of the family `shape`'s identity denotes (`identity_member_facts`), and
-    whether they are the whole family: the index's rows or a held family a walk can extend
-    no further (`bound_values.held_family_exact`), where what they lack the family lacks.
-    Otherwise they are a recall sample, or a held family that is a floor a walk may extend,
-    and a value they lack a member outside it may hold, so a drafted set on one is left as
-    written (`_narrowed_to_held`): narrowing drops values the question named, which only
-    the whole family can show no member holds."""
-    population, index_sourced = identity_member_facts(shape)
-    return population, index_sourced or held_family_exact(shape)
+class PopulationKind(StrEnum):
+    """What the members of the family `shape`'s identity denotes (`identity_member_facts`)
+    are, the one fact every question of a shape's population reads (`narrows_at`,
+    `claim_needs_walk`, `missing_value_reads_open`).
+
+    ``index_rows``: the index's rows, with the slot taxonomy read from them
+    (`ShapeDraft.slot_taxonomy_index_sourced`). ``index_rows_recalled_taxonomy``: the
+    index's rows, with a taxonomy recall read. ``held_family_exact``: a family the
+    catalogue holds whole, which a walk can extend no further
+    (`bound_values.held_family_exact`). ``held_family_floor``: a family the catalogue holds
+    some members of (`bound_values.holds_family_members`), which a walk may extend.
+    ``recall_sample``: the recalled members alone.
+
+    The index's rows come first: derive stamps a held family only on a five-tuple the index
+    carries no family of (`derive.derive_shapes`), so no shape is both. The catalogue
+    summarises each family from the members its tables hold (`origin_catalogue.families`),
+    so a family held whole holds members too."""
+
+    INDEX_ROWS = "index_rows"
+    INDEX_ROWS_RECALLED_TAXONOMY = "index_rows_recalled_taxonomy"
+    HELD_FAMILY_EXACT = "held_family_exact"
+    HELD_FAMILY_FLOOR = "held_family_floor"
+    RECALL_SAMPLE = "recall_sample"
 
 
-def taxonomy_is_whole(shape: ShapeDraft) -> bool:
-    """Whether `shape`'s slot taxonomy (`ShapeDraft.slot_taxonomy`) describes the whole
-    family its identity denotes (`identity_population`), so a value no taxonomy value
-    applies to is one no member holds: a family the index carries whose taxonomy was read
-    from the index's rows (`ShapeDraft.slot_taxonomy_index_sourced`), or a held family the
-    tables hold whole (`bound_values.held_family_exact`), whose members the taxonomy of a
-    shape stamped with it describes (`identity_member_facts`)."""
+def population_kind(shape: ShapeDraft) -> PopulationKind:
+    """The kind of population `shape`'s identity denotes (`PopulationKind`)."""
     _population, index_sourced = identity_member_facts(shape)
     if index_sourced:
-        return shape.slot_taxonomy_index_sourced
-    return held_family_exact(shape)
+        if shape.slot_taxonomy_index_sourced:
+            return PopulationKind.INDEX_ROWS
+        return PopulationKind.INDEX_ROWS_RECALLED_TAXONOMY
+    if held_family_exact(shape):
+        return PopulationKind.HELD_FAMILY_EXACT
+    if holds_family_members(shape):
+        return PopulationKind.HELD_FAMILY_FLOOR
+    return PopulationKind.RECALL_SAMPLE
 
 
-def claim_population(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
-    """The members of the family `shape`'s identity denotes (`identity_member_facts`), and
-    whether a ``sole_option`` claim is judged on them as the whole family
-    (`phase_election._validate_sole_option_bindings`): the index's rows or any family the
-    catalogue holds (`ShapeDraft.held_family`) at least one member of
-    (`bound_values.holds_family_members`). Otherwise they are a recall sample, and a claim
-    the sample does not refute is marked `SlotBindingDraft.sampled` for the walk to settle.
-    A stamped family whose members the tables do not hold leaves the population the recall
-    sample alone, which is no whole family.
+def narrows_at(shape: ShapeDraft) -> Literal["grounding", "walk"]:
+    """Where a set drafted on `shape` narrows to the values its family holds: at grounding
+    (`_narrowed_to_held`) where the slot taxonomy describes the whole family, so a value no
+    taxonomy value applies to is one no member holds, and on the family the walk settles
+    otherwise (`phase_place_materialise._narrow_to_walked`), since a member the taxonomy
+    lacks may hold the value. The taxonomy is the whole family's on the index's rows when
+    it was read from them, and on a held family the tables hold whole, whose members the
+    taxonomy of a shape stamped with it describes. One of the two narrows every set."""
+    if population_kind(shape) in (PopulationKind.INDEX_ROWS, PopulationKind.HELD_FAMILY_EXACT):
+        return "grounding"
+    return "walk"
 
-    A held family of base variables is a floor a walk may extend (`identity_population`),
-    but a claim names a value the question did not, so it stands on the family the
-    catalogue states: a base member the walk adds outside it is no reading the claim
-    leaves out. "fertility rate in Kenya" claims ``gender=Female``, which every member of
-    the held World Development Indicators family asserts. Read as a sample, the claim goes to
-    the walk with ``gender`` open, which settles a family holding a member that asserts no
-    gender, and the walk refutes the value the held family forces."""
-    population, index_sourced = identity_member_facts(shape)
-    return population, index_sourced or holds_family_members(shape)
+
+def claim_needs_walk(shape: ShapeDraft) -> bool:
+    """Whether a ``sole_option`` claim on `shape` rests on a recall sample, so a claim the
+    sample does not refute is marked `SlotBindingDraft.sampled` for the walk to settle
+    (`phase_election._validate_sole_option_bindings`). A claim on the index's rows or on any
+    family the catalogue holds a member of is judged on that family as whole.
+
+    A held family of base variables is a floor a walk may extend (`narrows_at`), but a claim
+    names a value the question did not, so it stands on the family the catalogue states: a
+    base member the walk adds outside it is no reading the claim leaves out. "fertility
+    rate in Kenya" claims ``gender=Female``, which every member of the held World
+    Development Indicators family asserts. Read as a sample, the claim goes to the walk with
+    ``gender`` open, which settles a family holding a member that asserts no gender, and the
+    walk refutes the value the held family forces."""
+    return population_kind(shape) is PopulationKind.RECALL_SAMPLE
+
+
+def missing_value_reads_open(shape: ShapeDraft, *, index_decided: bool) -> bool:
+    """Whether a bound value none of `shape`'s members holds reads open in the alternate
+    guard (`alternate_guard.AlternateJudge.selected_members`), since a member the
+    population lacks may hold it. `index_decided` says the guard's member read
+    (`bound_values.shape_member_facts`) returned the index's rows for its query. Those rows,
+    an exact elected set (`ShapeDraft.sv_arc_facts_complete`) and a held family a walk can
+    extend no further are whole, so a value they lack no member holds; any other population
+    reads it open."""
+    if index_decided or shape.sv_arc_facts_complete:
+        return False
+    return population_kind(shape) is not PopulationKind.HELD_FAMILY_EXACT
 
 
 def _narrowed_to_held(
@@ -1269,8 +1304,7 @@ def _narrowed_to_held(
 ) -> list[SlotBindingDraft]:
     """The drafts with each set of two or more values narrowed to those some value of the
     slot's taxonomy on `shape` applies (`bound_values.applies_value`), where at least one
-    is and not all are, on a shape whose taxonomy is the whole family's
-    (`taxonomy_is_whole`). The removed values ride on the draft
+    is and not all are, on a shape whose sets narrow at grounding (`narrows_at`). The removed values ride on the draft
     (`SlotBindingDraft.narrowed_out`), and the answer departs for each. "male and female
     literacy rate" drafts Female and Male on a gender slot whose members hold Female alone,
     and binds Female. A single value, a set no taxonomy value applies, and a slot with no
@@ -1285,7 +1319,7 @@ def _narrowed_to_held(
         options = taxonomy.get(f"{draft.axis}:{draft.property_dcid}")
         if draft.kind in ("value", "set") and len(draft.value_dcids) > 1 and options:
             if complete is None:
-                complete = taxonomy_is_whole(shape)
+                complete = narrows_at(shape) == "grounding"
             if not complete:
                 narrowed.append(draft)
                 continue

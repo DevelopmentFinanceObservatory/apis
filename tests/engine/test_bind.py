@@ -412,7 +412,7 @@ _AGE_SLOT = SlotKeyDraft(axis="how", property_dcid="undataAge", label="age")
 
 
 # The family the under-five shape stands for, held whole, so its taxonomy is the
-# family's and a drafted set narrows on it (`bind.identity_population`).
+# family's and a drafted set narrows on it (`bind.narrows_at`).
 _UNDER5_FAMILY = FamilyKey("Person", "count", "measuredValue", None, None, False, False)
 
 
@@ -730,7 +730,7 @@ def test_a_drafted_set_narrows_only_on_the_taxonomy_of_the_whole_family(
 ):
     """The index carries the family the shape's identity denotes, so its members are the
     whole family. A drafted set narrows to the values the slot's taxonomy holds only where
-    that taxonomy was read from the index's rows (`bind.taxonomy_is_whole`); one read from a
+    that taxonomy was read from the index's rows (`bind.narrows_at`); one read from a
     recall sample may lack a value a member holds, and the set stays as written."""
     monkeypatch.setattr(bind_module, "identity_member_facts", lambda shape: ({}, True))
     shape = dataclasses.replace(

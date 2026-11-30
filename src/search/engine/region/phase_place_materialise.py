@@ -26,8 +26,8 @@ from search.engine.bind import (
     SlotBindingDraft,
     grounded_drafts,
     left_to_the_engine,
+    narrows_at,
     sole_option_properties,
-    taxonomy_is_whole,
 )
 from search.engine.clients.graph import (
     EngineGraphClient,
@@ -337,7 +337,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     the claim would exclude, and the claim is confirmed or refuted on that family
     (`_judge_sampled_claims`). A family no walk settles leaves the claim standing on the
     sample, under `membership_unverified`. A set the reply drafted on a recall sample,
-    which grounding leaves as written (`bind.taxonomy_is_whole`), is narrowed on the
+    which grounding leaves as written (`bind.narrows_at`), is narrowed on the
     family the walk settles the same way (`_narrow_to_walked`).
     """
     _note_named_places(state)
@@ -1548,9 +1548,9 @@ async def ready_alternate_plans(state: ResolveState) -> None:
     under the alternate's places is kept. The settlings run off the event loop, one
     thread for the batch, and a plan whose breakdown election reads coverage
     (`_plan_reads`) is made off it too, as the elected shape's is (`_settle_breakdown`),
-    the reads side by side. An alternate whose settling or plan raises drops, logged at
-    warning (`_guarded_plan`), so one alternate cannot fail the part, and one that lost a
-    read on the way notes it (`_dropped_for`)."""
+    the reads side by side. An alternate whose settling or plan raises drops
+    (`_guarded_plan`, `_failed_optional_read`), so one alternate cannot fail the part, and
+    one that lost a read on the way notes it."""
     _settles_beside(state)
     indices = [
         index
@@ -1601,21 +1601,32 @@ def _guarded_plan(state: ResolveState, index: int) -> AlternatePlan:
 
 
 def _dropped_for(state: ResolveState, index: int, exc: Exception) -> Drop:
-    """The `Drop` of the alternate at `index`, whose settling or plan raised `exc`, logged
-    at warning with its traceback. A read the settling or plan lost
-    (`degraded_reads.LOST_READ_ERRORS`) is noted (`note_lost_read`) first, as a stand-in's
-    replay notes one, so no cache stores an answer the alternate is missing from only
-    because a read failed."""
-    if isinstance(exc, LOST_READ_ERRORS):
-        note_lost_read("alternate settle", exc)
-    logger.warning(
-        "part %d: the alternate at menu index %d drops: its settling or plan raised %s",
-        state.variable_index,
-        index,
-        type(exc).__name__,
-        exc_info=True,
+    """The `Drop` of the alternate at `index`, whose settling or plan raised `exc`
+    (`_failed_optional_read`)."""
+    _failed_optional_read(
+        exc,
+        read="alternate settle",
+        failure=f"part {state.variable_index}: the alternate at menu index {index} drops: "
+        "its settling or plan",
     )
     return Drop(f"its settling or plan raised {type(exc).__name__}")
+
+
+def _failed_optional_read(exc: Exception, *, read: str, failure: str) -> bool:
+    """Record `exc`, which an optional reading beside the elected one raised, and return
+    whether it lost a read. The reading drops and the elected result stands: an alternate's
+    settling (`_settle_each`) or plan (`_guarded_plan`), or a stand-in's replayed election
+    (`_replayed_election`). A read it lost (`degraded_reads.LOST_READ_ERRORS`) is noted as
+    `read` (`note_lost_read`), so no cache stores an answer the reading is missing from only
+    because a read failed, and logged at warning. Any other exception is a fault in the code,
+    logged at error with its traceback. `failure` names the reading in the log line.
+    Cancellation is no exception of the reading's, so it never reaches here."""
+    if isinstance(exc, LOST_READ_ERRORS):
+        note_lost_read(read, exc)
+        logger.warning("%s lost a read: %s: %s", failure, type(exc).__name__, exc)
+        return True
+    logger.error("%s raised %s", failure, type(exc).__name__, exc_info=exc)
+    return False
 
 
 def _plan_reads(state: ResolveState, index: int) -> bool:
@@ -1720,12 +1731,12 @@ def _held_drafts(
     left out, beside those values: the values grounding narrowed out of a set
     (`SlotBindingDraft.narrowed_out`), or every value of a draft no taxonomy value applies
     to (`bound_values.applies_value`), which leaves its slot to the engine. Both hold only
-    where the taxonomy is the whole family's (`bind.taxonomy_is_whole`). On a recall
-    sample a value the sample lacks is not known to be unheld, so every draft stays as
-    written and the alternate's walk decides."""
+    where sets narrow at grounding (`bind.narrows_at`). Elsewhere a value the population
+    lacks is not known to be unheld, so every draft stays as written and the alternate's
+    walk decides."""
     declared = {slot.property_dcid for slot in shape.slot_keys if slot.property_dcid}
     drafted = {draft.property_dcid for draft in state.reply_drafts}
-    taxonomy = (shape.slot_taxonomy or {}) if taxonomy_is_whole(shape) else {}
+    taxonomy = (shape.slot_taxonomy or {}) if narrows_at(shape) == "grounding" else {}
     held: list[tuple[SlotBindingDraft, tuple[str, ...]]] = []
     for draft in grounded_drafts(
         [
@@ -1899,14 +1910,17 @@ def _alternate_on_walked(
 ) -> _Alternate:
     """`alternate`, the alternate at `index` as its walk returned it, with its bindings
     narrowed on the family the walk settled (`_narrowed_on_walked`) where its menu shape's
-    taxonomy is not the whole family's (`bind.taxonomy_is_whole`), which grounding left a
-    set on as written (`_held_drafts`). The walk narrows exactly the sets grounding did
-    not, under the one predicate. The removed values ride on its bindings
+    sets narrow on the walk (`bind.narrows_at`), which grounding left a set on as written
+    (`_held_drafts`). The removed values ride on its bindings
     (`SlotBindingDraft.narrowed_out`), as a question electing the shape narrows them
     (`_narrow_to_walked`). A walk that settled nothing, a breakdown and a registry twin
     keep theirs."""
     recalled = state.capped_shapes[index]
-    if alternate.walked is None or index in state.breakdown_rivals or taxonomy_is_whole(recalled):
+    if (
+        alternate.walked is None
+        or index in state.breakdown_rivals
+        or narrows_at(recalled) == "grounding"
+    ):
         return alternate
     bindings, walked, narrowed = _narrowed_on_walked(
         recalled, alternate.shape, alternate.bindings, alternate.walked, plan.roles.role_keys
@@ -2303,12 +2317,10 @@ def _narrow_to_walked(state: ResolveState, role_keys: RoleKeys) -> None:
     """Narrow the elected shape's bindings on the family the walk settled
     (`_narrowed_on_walked`), and record each value removed as a requirement that does not
     refuse (`phase_election.require_narrowed_out`). With no family settled
-    (`ResolveState.walked` is None), or on a taxonomy that is the whole family's, which
-    grounding narrowed (`bind.taxonomy_is_whole`, the predicate grounding gates on), the
-    bindings stay. A family the index carries whose taxonomy was not read from the index's
-    rows is narrowed here, since grounding left it as written."""
+    (`ResolveState.walked` is None), or on a shape whose sets narrow at grounding
+    (`bind.narrows_at`), the bindings stay."""
     recalled = state.capped_shapes[state.elected_index]
-    if state.walked is None or taxonomy_is_whole(recalled):
+    if state.walked is None or narrows_at(recalled) == "grounding":
         return
     bindings, walked, narrowed = _narrowed_on_walked(
         recalled, state.shape_draft, state.bindings, state.walked, role_keys
@@ -2330,7 +2342,7 @@ def _narrowed_on_walked(
     (`walked_shape.sv_arc_facts`, `bound_values.applies_value`), where one is and not all
     are, the walk keyed to the query binding those (`WalkedMembers.binding`), and the
     values removed by property. This is grounding's narrowing (`bind._narrowed_to_held`),
-    which on a taxonomy short of the whole family (`bind.taxonomy_is_whole`) leaves a set
+    which on a shape whose sets narrow on the walk (`bind.narrows_at`) leaves a set
     as written, since a member the taxonomy lacks may hold the value. The walk read the set as bound, so every
     member it settled holds a value left. The removed values ride on the binding
     (`SlotBindingDraft.narrowed_out`)."""
@@ -2864,7 +2876,7 @@ class _FacetReads:
 @dataclass(frozen=True)
 class _ReplayLostRead:
     """A replayed election that lost a read (`degraded_reads.LOST_READ_ERRORS`), noted as a
-    lost read and logged at warning where it was caught (`_replayed_election`)."""
+    lost read where it was caught (`_replayed_election`, `_failed_optional_read`)."""
 
     error: str
 
@@ -2884,13 +2896,11 @@ async def _replayed_election(
     emits no progress events. Returns the fork when its read has data, else why it does
     not answer: a phase refused, the election settled on another index, the read has no
     data, or the fork raised. Any error the fork raises leaves the elected shape's no-data
-    result standing. A read the fork loses (`degraded_reads.LOST_READ_ERRORS`), a graph
-    read the probe did not make failing or a deadline crossed inside the fork, is noted as
-    a lost read (`note_lost_read`) and logged at warning, and returns `_ReplayLostRead`, so
-    no cache stores the no-data answer a later request may answer with the stand-in's data.
-    A refusal a replay expects
-    (`_REPLAY_REFUSALS`) notes nothing, and any other error is a fault in the code, logged
-    with its traceback.
+    result standing. A refusal a replay expects (`_REPLAY_REFUSALS`) notes nothing. Any
+    other error is recorded as a failed optional reading (`_failed_optional_read`): a read
+    the fork loses, a graph read the probe did not make failing or a deadline crossed
+    inside the fork, is noted and returns `_ReplayLostRead`, so no cache stores the no-data
+    answer a later request may answer with the stand-in's data.
 
     The replay starts whatever the time left: the fork's materialise read is served from
     what the stand-in's probe read (`facet_reads`), and its phases keep their own deadline
@@ -2937,27 +2947,17 @@ async def _replayed_election(
                 refused: str | _ReplayLostRead | None = await _replayed_phases(
                     fork, index, facet_reads=facet_reads
                 )
-            except LOST_READ_ERRORS as exc:
-                note_lost_read("stand-in replayed election", exc)
-                logger.warning(
-                    "part %d: the replayed election of the stand-in at menu index %d lost a "
-                    "read: %s: %s",
-                    state.variable_index,
-                    index,
-                    type(exc).__name__,
-                    exc,
-                )
-                refused = _ReplayLostRead(type(exc).__name__)
-            except _REPLAY_REFUSALS as exc:
-                refused = f"raises {type(exc).__name__}"
             except Exception as exc:
-                logger.error(
-                    "part %d: the replayed election of the stand-in at menu index %d raised",
-                    state.variable_index,
-                    index,
-                    exc_info=True,
-                )
                 refused = f"raises {type(exc).__name__}"
+                if not isinstance(exc, _REPLAY_REFUSALS) or isinstance(exc, LOST_READ_ERRORS):
+                    lost = _failed_optional_read(
+                        exc,
+                        read="stand-in replayed election",
+                        failure=f"part {state.variable_index}: the replayed election of the "
+                        f"stand-in at menu index {index}",
+                    )
+                    if lost:
+                        refused = _ReplayLostRead(type(exc).__name__)
         if refused is not None:
             carry(record, consulted=False)
             return refused

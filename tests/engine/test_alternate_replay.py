@@ -5,6 +5,7 @@ imputed multilateral fixtures that offer one."""
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import dataclasses
 import logging
 import threading
@@ -14,23 +15,29 @@ from typing import Any, cast
 
 import pytest
 
+from dc_graph import GraphDeadlineExceededError, GraphReadError
 from origin_catalogue import BASE, Catalogue
 from origin_catalogue.families import FamilyKey
 from search.engine import bind as bind_module
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
-from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
+from search.engine.degraded_reads import (
+    DegradedReads,
+    note_unsettled_scope,
+    recording_degraded_reads,
+)
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
+from search.engine.region import alternate_guard, phase_place_materialise
 from search.engine.region import candidates as candidates_module
 from search.engine.region import phase_election as phase_election_module
-from search.engine.region import phase_place_materialise
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region import value_labels as value_labels_module
 from search.engine.region.phase_election import SettledShape
 from search.engine.region.phase_place_materialise import Drop
 from search.engine.region.state import CodeRule, ResolveState
 from search.engine.retrieval.bound_values import RoleKeys
+from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.engine import test_aid_dataset_bind_e2e as aid
 from tests.engine import test_candidate_provenance as provenance
@@ -42,6 +49,7 @@ from tests.engine._alternate_replay import (
     bound_slots,
 )
 from tests.engine._binders import ReplyBinder, elected_reply
+from tests.engine._builders import sv_arcs
 from tests.engine._quantity import NO_QUANTITY
 
 # The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
@@ -200,7 +208,7 @@ _UNDER_FIVE = "undata/AGE-Y0T4"
 def _held_whole(monkeypatch: pytest.MonkeyPatch) -> None:
     """Read every held family as the whole family a walk can elect
     (`bound_values.held_family_exact`), as the catalogue holds a UN family: what its
-    taxonomy lacks, the family lacks (`bind.identity_population`)."""
+    taxonomy lacks, the family lacks (`bind.narrows_at`)."""
     monkeypatch.setattr(
         bind_module, "held_family_exact", lambda shape: shape.held_family is not None
     )
@@ -328,7 +336,8 @@ def test_an_alternate_whose_settling_raises_drops_and_the_others_plan(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
     """The alternates settle off the event loop (`ready_alternate_plans`), and one whose
-    settling raises drops, logged at warning, while the others are planned."""
+    settling raises drops, a fault in the code logged at error, while the others are
+    planned."""
     threads: list[threading.Thread] = []
 
     def settle(_entry, shape, drafts, binder, **_kwargs):
@@ -362,7 +371,7 @@ def test_an_alternate_whose_settling_raises_drops_and_the_others_plan(
         2: Drop("its settled bindings refuse (no_member)"),
     }
     assert threading.main_thread() not in threads
-    assert [record.levelno for record in caplog.records] == [logging.WARNING]
+    assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 
 def _hold_literacy_families(bind_catalogue: Callable[[Catalogue], None]) -> None:
@@ -459,7 +468,7 @@ def test_an_alternate_narrows_a_drafted_set_on_its_walked_family_as_electing_it_
     """ "male and female literacy rate in Bangladesh" drafts Female and Male on the unsexed
     elected reading and nominates adult literacy, of a female and a male member, and youth
     literacy, of a female member alone. Each nominee's taxonomy is a recall sample, so
-    grounding leaves the set as written (`bind.identity_population`), and the walk of the
+    grounding leaves the set as written (`bind.narrows_at`), and the walk of the
     youth family narrows it to Female (`phase_place_materialise._alternate_on_walked`), as
     the same question electing youth literacy narrows it (`_narrow_to_walked`). The served
     alternate records "Male" as a requirement that departs and refuses nothing
@@ -509,7 +518,7 @@ def test_the_walk_narrows_exactly_the_sets_grounding_leaves_as_written(
     grounding_narrows: bool,
 ):
     """A drafted set narrows at grounding where the taxonomy is the whole family's
-    (`bind.taxonomy_is_whole`), and after the walk otherwise, on the elected shape
+    (`bind.narrows_at`), and after the walk otherwise, on the elected shape
     (`_narrow_to_walked`) and on an alternate (`_alternate_on_walked`). A family the index
     carries whose taxonomy was not read from the index's rows is no whole taxonomy, so
     grounding leaves the set and the walk narrows it."""
@@ -586,38 +595,168 @@ def test_a_narrowed_out_value_departs_under_a_label_the_part_holds(
     assert [ref.label for ref in requirement.term.named] == [departs]
 
 
-@pytest.mark.parametrize("stage", ["settle", "plan"])
-@pytest.mark.parametrize(
-    ("error", "lost"),
-    [
-        pytest.param(TimeoutError("a held family's decode timed out"), True, id="lost-read"),
-        pytest.param(ValueError("a fault in the code"), False, id="code-fault"),
-    ],
-)
-def test_an_alternate_that_loses_a_read_drops_and_degrades_the_answer(
-    monkeypatch: pytest.MonkeyPatch, stage: str, error: Exception, lost: bool
-):
-    """An alternate whose settling or plan raises drops (`_settle_each`, `_guarded_plan`).
-    One that lost a read notes it, so no cache stores the answer it is missing from; a
-    fault in the code drops it and notes nothing."""
+_EXITS = {
+    "refusal": None,
+    "graph-read-fails": GraphReadError("a read failed"),
+    "graph-deadline": GraphDeadlineExceededError("a read timed out"),
+    "timeout": TimeoutError("a held family's decode timed out"),
+    "code-fault": ValueError("a fault in the code"),
+    "cancelled": asyncio.CancelledError(),
+}
+_LOST_EXITS = frozenset({"graph-read-fails", "graph-deadline", "timeout"})
 
-    def raising(_state, _index):
-        raise error
 
-    target = "_plan_reads" if stage == "settle" else "_alternate_plan"
-    monkeypatch.setattr(phase_place_materialise, target, raising)
-    state = cast("ResolveState", SimpleNamespace(variable_index=0))
-    record = DegradedReads()
+def _failing_replay(monkeypatch: pytest.MonkeyPatch, failure: BaseException | None) -> Any:
+    """`test_zero_observation_election`'s part whose stand-in's probe reads data, with its
+    replayed election failing by `failure` after it queued a member walk and started its
+    alternates' presence read, or refusing at a phase with no `failure`. Returns the walks
+    and presence reads the fork queued, and the part's result or the exception it raised."""
+    fork_walks: list[concurrent.futures.Future] = []
+    fork_presence: list[concurrent.futures.Future] = []
+    start_presence = phase_place_materialise._start_alternates_presence_read
+    facet_requests = phase_place_materialise._phase_facet_requests
 
-    with recording_degraded_reads(into=record):
-        dropped = (
-            phase_place_materialise._settle_each(state, [1])[1]
-            if stage == "settle"
-            else phase_place_materialise._guarded_plan(state, 1)
+    def queued_presence(state, plan):
+        if not state.read_empty:
+            return start_presence(state, plan)
+        # As `_submit_alternates_read` queues it: a slot held until the read ends.
+        assert phase_place_materialise._ALTERNATES_SLOTS.acquire(blocking=False)
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        future.add_done_callback(lambda _: phase_place_materialise._ALTERNATES_SLOTS.release())
+        fork_presence.append(future)
+        return future
+
+    async def failing_facet_requests(state):
+        if not state.read_empty:
+            return await facet_requests(state)
+        # A walk the fork queued behind a busy pool (`_start_alternate_walks`).
+        fork_walks.append(concurrent.futures.Future())
+        state.alternate_walks[("queued by the fork",)] = fork_walks[-1]
+        # A scope only the fork's reading consulted.
+        note_unsettled_scope(zero_observation._SIBLING_SV)
+        if failure is not None:
+            raise failure
+        return state.no_data("unit_not_resolved")
+
+    monkeypatch.setattr(phase_place_materialise, "_start_alternates_presence_read", queued_presence)
+    monkeypatch.setattr(phase_place_materialise, "_phase_facet_requests", failing_facet_requests)
+    try:
+        result: Any = zero_observation._run(
+            svs=[zero_observation._ELECTED_SV, zero_observation._SIBLING_SV],
+            scores=[0.90, 0.85],
+            obs={f"{zero_observation._SIBLING_SV}|country/KEN": zero_observation._KEN_OBS},
         )
+    except BaseException as exc:
+        result = exc
+    return SimpleNamespace(result=result, walks=fork_walks, presence=fork_presence)
 
-    assert isinstance(dropped, Drop)
-    assert record.degraded is lost
+
+def _failing_alternate(
+    monkeypatch: pytest.MonkeyPatch, site: str, failure: BaseException | None
+) -> Any:
+    """Plan the alternate at menu index 1 beside an elected shape (`ready_alternate_plans`),
+    its settling (`_settle_each`) or plan (`_guarded_plan`) failing by `failure` at `site`,
+    or its settled bindings refusing with no `failure`. Returns the part's state, whether
+    the answer is degraded, and the exception planning raised, if any."""
+
+    def settle(_entry, _shape, _drafts, _binder, **_kwargs):
+        if site == "settle" and failure is not None:
+            raise failure
+        refusal = "no_member" if failure is None else None
+        return SimpleNamespace(refusal=refusal, repair=None)
+
+    def alternate_plan(_state, _index):
+        assert failure is not None
+        raise failure
+
+    monkeypatch.setattr(phase_place_materialise, "settle_shape", settle)
+    monkeypatch.setattr(phase_place_materialise, "_alternate_drafts", lambda _state, _shape: [])
+    monkeypatch.setattr(phase_place_materialise, "_alternate_binder", lambda _state, _index: None)
+    if site == "plan" and failure is not None:
+        monkeypatch.setattr(phase_place_materialise, "_alternate_plan", alternate_plan)
+    elected = object()
+    state = SimpleNamespace(
+        capped_shapes=[elected, "alternate"],
+        shape_draft=elected,
+        elected_index=0,
+        breakdown_rivals={},
+        variable_index=0,
+        alternate_settles={},
+        alternate_plans={},
+        alternate_walks={},
+        alternate_settles_entry=None,
+        alternate_place_roles={1: "recipient"},
+        pre_election=SimpleNamespace(),
+    )
+    record = DegradedReads()
+    raised: BaseException | None = None
+    with recording_degraded_reads(into=record):
+        try:
+            asyncio.run(phase_place_materialise.ready_alternate_plans(cast(ResolveState, state)))
+        except BaseException as exc:
+            raised = exc
+    return SimpleNamespace(state=state, degraded=record.degraded, raised=raised)
+
+
+@pytest.mark.parametrize("exit_", list(_EXITS))
+@pytest.mark.parametrize("site", ["replay", "settle", "plan"])
+def test_a_failed_optional_reading_drops_by_one_rule(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, site: str, exit_: str
+):
+    """An optional reading beside the elected one, a stand-in's replayed election
+    (`_replayed_election`) or an alternate's settling (`_settle_each`) or plan
+    (`_guarded_plan`), drops by one rule wherever it fails (`_failed_optional_read`): the
+    elected result stands, a read it lost (`degraded_reads.LOST_READ_ERRORS`) degrades the
+    answer and is logged at warning, a fault in the code is logged at error and degrades
+    nothing, a refusal does neither, and cancellation propagates. No read the reading
+    queued is left queued."""
+    failure = _EXITS[exit_]
+    lost = exit_ in _LOST_EXITS
+    with caplog.at_level(logging.WARNING, logger=phase_place_materialise.logger.name):
+        if site == "replay":
+            replay = _failing_replay(monkeypatch, failure)
+            [walk] = replay.walks
+            [presence] = replay.presence
+            assert walk.cancelled()
+            assert presence.cancelled()
+            assert (
+                phase_place_materialise._ALTERNATES_SLOTS._value
+                == phase_place_materialise._ALTERNATES_WORKERS
+            )
+            if exit_ == "cancelled":
+                assert isinstance(replay.result, asyncio.CancelledError)
+                return
+            assert (replay.result.status, replay.result.no_data_reason) == (
+                "no_data",
+                "no_observations",
+            )
+            degraded = replay.result.degraded
+        else:
+            planned = _failing_alternate(monkeypatch, site, failure)
+            assert planned.state.alternate_walks == {}
+            if exit_ == "cancelled":
+                assert isinstance(planned.raised, asyncio.CancelledError)
+                return
+            assert planned.raised is None
+            assert planned.state.elected_index == 0
+            expected = (
+                "its settled bindings refuse (no_member)"
+                if failure is None
+                else f"its settling or plan raised {type(failure).__name__}"
+            )
+            assert planned.state.alternate_plans == {1: Drop(expected)}
+            degraded = planned.degraded
+
+    assert degraded is lost
+    levels = {
+        record.levelno
+        for record in caplog.records
+        if "lost a read" in record.getMessage() or " raised " in record.getMessage()
+    }
+    if failure is None:
+        assert levels == set()
+    else:
+        assert levels == {logging.WARNING if lost else logging.ERROR}
 
 
 def test_a_role_bearing_alternate_is_judged_unrealisable_on_the_claims_its_walk_reads(
@@ -674,3 +813,146 @@ def test_two_plans_share_a_walk_only_where_its_result_carries_the_same(field: st
     other = dataclasses.replace(plan, **{field: frozenset({"undataAge"})})
 
     assert phase_place_materialise._walk_key(1, plan) != phase_place_materialise._walk_key(1, other)
+
+
+# The population kinds the engine tells apart, as the facts each reads: whether the index
+# carries the identity's rows, whether the slot taxonomy was read from them, whether the
+# catalogue holds the family whole, and whether it holds any member of it.
+_POPULATION_KINDS = {
+    "index_rows": (True, True, False, False),
+    "index_rows_recalled_taxonomy": (True, False, False, False),
+    "held_family_exact": (False, False, True, True),
+    "held_family_floor": (False, False, False, True),
+    "recall_sample": (False, False, False, False),
+}
+
+
+def _population_kind(monkeypatch: pytest.MonkeyPatch, kind: str) -> ShapeDraft:
+    """`_age_shape` read as population `kind`, its claim population every member asserting
+    ``gender=Female``."""
+    index_rows, taxonomy_from_index, exact, holds = _POPULATION_KINDS[kind]
+    female = sv_arcs(
+        pop_type="Person", meas_prop="count", stat_type="measuredValue", label="f", gender="Female"
+    )
+    population = {"Count_Person_Female": ArcsMemberFacts(arcs=female)}
+    for module in (bind_module, phase_election_module):
+        monkeypatch.setattr(
+            module, "identity_member_facts", lambda _shape: (population, index_rows)
+        )
+    monkeypatch.setattr(bind_module, "held_family_exact", lambda _shape: exact)
+    monkeypatch.setattr(bind_module, "holds_family_members", lambda _shape: holds)
+    return dataclasses.replace(_age_shape(), slot_taxonomy_index_sourced=taxonomy_from_index)
+
+
+@pytest.mark.parametrize(
+    ("kind", "narrows_at", "claim_whole", "missing_value_open"),
+    [
+        pytest.param("index_rows", "grounding", True, True, id="index-rows"),
+        pytest.param(
+            "index_rows_recalled_taxonomy", "walk", True, True, id="index-rows-recalled-taxonomy"
+        ),
+        pytest.param("held_family_exact", "grounding", True, False, id="held-family-exact"),
+        pytest.param("held_family_floor", "walk", True, True, id="held-family-floor"),
+        pytest.param("recall_sample", "walk", False, True, id="recall-sample"),
+    ],
+)
+@pytest.mark.parametrize("read", ["recalled", "index-decided", "exact-set"])
+def test_each_population_kind_answers_each_question_by_one_table(
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    narrows_at: str,
+    claim_whole: bool,
+    missing_value_open: bool,
+    read: str,
+):
+    """Each population kind (`bind.population_kind`) answers the engine's three questions of
+    it by one table: whether a drafted set narrows at grounding (`bind._narrowed_to_held`)
+    or on the walked family (`_narrow_to_walked`, `_alternate_on_walked`), whether a
+    ``sole_option`` claim is judged on the whole family or marked sampled for the walk
+    (`phase_election._validate_sole_option_bindings`), and whether a bound value no member
+    holds reads open in the alternate guard (`AlternateJudge.selected_members`). The guard
+    reads the members its query selects, so a read the index decides and an exact elected
+    set (`ShapeDraft.sv_arc_facts_complete`) close it whatever the kind."""
+    shape = _population_kind(monkeypatch, kind)
+    assert bind_module.population_kind(shape) == kind
+    drafted = SlotBindingDraft(
+        axis="how",
+        property_dcid="undataAge",
+        kind="set",
+        value_dcids=["undata/AGE-Y5T9", _UNDER_FIVE],
+    )
+    walked: list[ShapeDraft] = []
+
+    def narrowed_on_walked(recalled, _walked_shape, bindings, members, _role_keys):
+        walked.append(recalled)
+        return list(bindings), members, {}
+
+    monkeypatch.setattr(phase_place_materialise, "_narrowed_on_walked", narrowed_on_walked)
+    state = cast(
+        "ResolveState",
+        SimpleNamespace(
+            capped_shapes=[shape, shape],
+            elected_index=0,
+            walked=object(),
+            shape_draft=shape,
+            bindings=[drafted],
+            breakdown_rivals={},
+        ),
+    )
+    alternate = SimpleNamespace(walked=object(), shape=shape, bindings=[drafted])
+    plan = SimpleNamespace(roles=SimpleNamespace(role_keys=None))
+    grounded = bind_module._narrowed_to_held([drafted], shape)
+    phase_place_materialise._narrow_to_walked(state, cast("RoleKeys", None))
+    phase_place_materialise._alternate_on_walked(
+        state, 1, cast("Any", alternate), cast("Any", plan)
+    )
+    at_grounding = grounded[0].value_dcids == ["undata/AGE-Y5T9"]
+    assert ("grounding" if at_grounding else "walk") == narrows_at
+    assert len(walked) == (0 if at_grounding else 2)
+
+    claim = SlotBindingDraft(
+        axis="how",
+        property_dcid="gender",
+        kind="value",
+        value_dcids=["Female"],
+        evidence="sole_option",
+    )
+    (validated,) = phase_election_module._validate_sole_option_bindings([claim], shape)
+    assert validated.value_dcids == ["Female"]
+    assert validated.sampled is not claim_whole
+
+    members = {
+        sv: ArcsMemberFacts(
+            arcs=sv_arcs(
+                pop_type="Person",
+                meas_prop="count",
+                stat_type="measuredValue",
+                label=sv,
+                gender=gender,
+            )
+        )
+        for sv, gender in (("Count_Person_Female", "Female"), ("Count_Person_Male", "Male"))
+    }
+    monkeypatch.setattr(alternate_guard, "shape_query", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        alternate_guard,
+        "shape_member_facts",
+        lambda _shape, _query: (members, read == "index-decided"),
+    )
+    monkeypatch.setattr(alternate_guard, "shape_population_arcs", lambda _shape: {})
+    reading = alternate_guard.DerivedReading(
+        shape=dataclasses.replace(shape, sv_arc_facts_complete=read == "exact-set"),
+        bindings=(
+            SlotBindingDraft(
+                axis="how", property_dcid="gender", kind="value", value_dcids=["Female"]
+            ),
+            SlotBindingDraft(
+                axis="how", property_dcid="undataAge", kind="value", value_dcids=[_UNDER_FIVE]
+            ),
+        ),
+        role_keys=cast("RoleKeys", SimpleNamespace(bound=(), open=())),
+        named=frozenset(),
+    )
+    selected = alternate_guard.AlternateJudge.selected_members(cast("Any", None), reading)
+    opens = missing_value_open and read == "recalled"
+    assert [member.dcid for member in selected] == (["Count_Person_Female"] if opens else [])

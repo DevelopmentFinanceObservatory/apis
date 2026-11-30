@@ -16,7 +16,7 @@ from code_index import shared as code_index_shared
 from code_index.query import CodeIndex
 from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
 from origin_catalogue import BASE
-from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, claim_population
+from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, claim_needs_walk
 from search.engine.region.phase_election import (
     _keep_the_noun_pinned_property,
     _settle_sole_options,
@@ -247,7 +247,7 @@ def test_a_sole_option_claim_on_a_held_family_stands_only_when_every_member_asse
     leaves the slot unforced, whether or not it is the family's total. Recall found one
     member, so only the held family shows the others. A family of base variables is a floor
     a walk may extend (`bound_values.held_family_exact`), but a claim every held member
-    asserts stands unsampled (`bind.claim_population`)."""
+    asserts stands unsampled (`bind.claim_needs_walk`)."""
     arcs = {dcid: _LIFE_EXPECTANCY_ARCS[dcid] for dcid in family}
     bind_catalogue(
         restrictive_catalogue(
@@ -283,7 +283,7 @@ def test_a_held_family_whose_members_the_tables_lack_is_the_recall_sample(bind_c
     """A shape stamped with a held family whose members the bound catalogue's tables do
     not hold stands for its recall sample alone (`bound_values.holds_family_members`), so
     a claim the sample does not refute goes to the walk marked sampled
-    (`bind.claim_population`), as on any recall sample."""
+    (`bind.claim_needs_walk`), as on any recall sample."""
     arcs = {dcid: _LIFE_EXPECTANCY_ARCS[dcid] for dcid in (_RESIDENT, _FEMALE_RESIDENT)}
     bind_catalogue(
         restrictive_catalogue(
@@ -311,7 +311,7 @@ def test_a_held_family_whose_members_the_tables_lack_is_the_recall_sample(bind_c
 
     (validated,) = _validate_sole_option_bindings([binding], shape)
 
-    assert claim_population(shape)[1] is False
+    assert claim_needs_walk(shape) is True
     assert validated.value_dcids == ["Resident"]
     assert validated.sampled is True
 

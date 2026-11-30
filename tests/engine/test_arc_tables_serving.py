@@ -35,7 +35,7 @@ from origin_catalogue.frozen_arcs import served_arcs
 from origin_catalogue.graph import _table_arcs
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, UnVariable
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine.bind import SlotBindingDraft, identity_population
+from search.engine.bind import PopulationKind, SlotBindingDraft, population_kind
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.llm import SupportsLLM
@@ -1145,7 +1145,7 @@ def test_a_held_family_is_exact_only_where_the_tables_hold_every_member(
     need a whole population read the held series as one. The arc tables hold the base
     variables a resolver index or topic names, a floor of the base graph's family, so
     those readers read it as recall's sample: the answer is not exact, grounding narrows
-    no drafted set on it (`bind.identity_population`), no source lists
+    no drafted set on it (`bind.narrows_at`), no source lists
     every member's constraints, an option pick refuses to stand for other bindings, and
     with no walk to settle it the membership is unsettled, where the UN series' is the
     catalogue's to state.
@@ -1161,7 +1161,7 @@ def test_a_held_family_is_exact_only_where_the_tables_hold_every_member(
     membership = elected_role_class_shape(shape, shape_query(shape, [_imf()], ()))
 
     assert held_family_exact(shape) is exact
-    assert identity_population(shape)[1] is exact
+    assert (population_kind(shape) is PopulationKind.HELD_FAMILY_EXACT) is exact
     assert membership.authority.settled is exact
     assert isinstance(admitted, _AdmittedStandardMembers)
     assert admitted.exact is exact

@@ -808,7 +808,7 @@ def test_a_claim_every_held_member_asserts_binds_though_the_walk_reaches_further
 ):
     """ "fertility rate in Kenya": the catalogue holds the female part alone as the family of
     base variables, and a reply drafting `gender` unbound has it claimed as `Female`. The
-    claim stands on the held family (`bind.claim_population`), so the answer binds `Female`
+    claim stands on the held family (`bind.claim_needs_walk`), so the answer binds `Female`
     and the walk settles the female part under it, though a walk with `gender` open would
     reach the total, which asserts no gender."""
     graph = _population_graph(_POPULATION_FEMALE)

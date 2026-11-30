@@ -5688,8 +5688,7 @@ async def _stray_requirements(
 ) -> tuple[Requirement, ...]:
     """One requirement per property `stray` binds values on: the values the bind drafted on
     properties the elected shape has no slot for (`split_stray_bindings`). A value the
-    question does not name (`named_values`, under the qualifier matches the bind menu
-    admits, as no shape has settled) is a requirement of its own that does not refuse
+    question does not name (`named_values`, read on the part's state) is a requirement of its own that does not refuse
     (`Requirement.refuses`). An answer that leaves it unapplied stands and departs
     `measure_not_applied` under the value's name. The other values on one property are a
     set the request names (`ValueRule`), applied by membership: an
@@ -5701,7 +5700,11 @@ async def _stray_requirements(
     A set of two or more values adds one requirement per value (origin ``set_value``),
     named by its label: an answer that meets the set but whose selected members hold not
     one value discloses that value, and neither refuses nor drops the answer for it
-    (`requirements.judge`)."""
+    (`requirements.judge`).
+
+    The part's state holds the qualifier matches the bind menu admits. It holds the menu
+    choices of the shape a settling installed (`phase_election._install_reply`), and on a
+    first election none, since the bind elects before any shape settles."""
     values = list(
         dict.fromkeys(
             (draft.property_dcid, value)
@@ -5716,13 +5719,7 @@ async def _stray_requirements(
         by_prop.setdefault(prop, []).append(value)
     requirements: list[Requirement] = []
     for prop, values_on in by_prop.items():
-        named = named_values(
-            state,
-            prop,
-            values_on,
-            labels,
-            settled=state,
-        )
+        named = named_values(state, prop, values_on, labels, settled=state)
         model = tuple(value for value in values_on if value not in named)
         requirements.extend(
             Requirement(

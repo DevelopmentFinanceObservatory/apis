@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from code_index.shared import get_index, get_measure_index
+from search.engine.bind import missing_value_reads_open
 from search.engine.extract import _words
 from search.engine.function_words import FUNCTION_WORDS
 from search.engine.qualifier_match import (
@@ -69,7 +70,6 @@ from search.engine.retrieval.bound_values import (
     RoleKeys,
     applies_one_of,
     bound_values_from_bindings,
-    held_family_exact,
     narrowed_to,
     serving_member_rows,
     shape_five_tuple,
@@ -678,14 +678,13 @@ class AlternateJudge:
         claim resting on a recall sample reads open, as the walk reads it until it confirms
         the claim (`phase_election.without_sampled_claims`, `candidates.walk_alternate`).
 
-        On a recall sample a bound value no sampled member holds reads open too, since a
-        member the sample missed may hold it, and a sample none of whose members holds the
-        bound values together selects every sampled member: the walk settles which members
-        the bindings select. A shape with no member facts reads as one stand-in, which no
-        per-member axis refuses, as in `members`. A whole population, the index's rows, an
-        exact elected set (`ShapeDraft.sv_arc_facts_complete`) or a held family a walk can
-        extend no further (`held_family_exact`), whose members hold none of the bound values
-        together selects none, and `_judge` refuses it."""
+        On a population short of the whole family a bound value no member read holds reads
+        open too (`bind.missing_value_reads_open`), since a member the read missed may hold
+        it, and a population none of whose members holds the bound values together selects
+        every member read: the walk settles which members the bindings select. A shape with
+        no member facts reads as one stand-in, which no per-member axis refuses, as in
+        `members`. A whole population none of whose members holds the bound values together
+        selects none, and `_judge` refuses it."""
         # Imported here: `phase_election` imports this module through `phase_rank_bind`.
         from search.engine.region.phase_election import without_sampled_claims
 
@@ -706,8 +705,8 @@ class AlternateJudge:
             )
             for dcid, member_facts in facts.items()
         ]
-        complete = index_sourced or shape.sv_arc_facts_complete or held_family_exact(shape)
-        if not complete:
+        reads_open = missing_value_reads_open(shape, index_decided=index_sourced)
+        if reads_open:
             bound = {
                 prop: values
                 for prop, values in bound.items()
@@ -718,7 +717,7 @@ class AlternateJudge:
             for member in read
             if all(member.constraints.get(prop) in values for prop, values in bound.items())
         ]
-        if not members and read and not complete:
+        if not members and read and reads_open:
             return tuple(read)
         if members or facts or index_sourced or arcs:
             return tuple(members)
