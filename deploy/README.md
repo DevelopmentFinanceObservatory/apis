@@ -245,13 +245,22 @@ A pair's stored frame is judged by the card load's own rule (`presentation_store
 
    ```sh
    REFERENCES="gs://$WORKING_BUCKET/maintenance/frame-references-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
-   gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
-     --wait --args=list-frame-references,--out=$REFERENCES || true
-   gcloud storage cp "$REFERENCES" references.jsonl &&
-     python -m harness.recipe_backfill --publish-unserved --references references.jsonl  # in dfo-ai
+   if gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+     --wait --args=list-frame-references,--out=$REFERENCES; then
+     GATE=0
+   elif gcloud storage ls "$REFERENCES" >/dev/null 2>&1; then
+     GATE=1
+   else
+     GATE=2
+   fi
+   echo "list-frame-references exit $GATE"
+   if [ "$GATE" -ne 2 ]; then
+     gcloud storage cp "$REFERENCES" references.jsonl &&
+       python -m harness.recipe_backfill --publish-unserved --references references.jsonl  # in dfo-ai
+   fi
    ```
 
-   Each line names a reference and its `disposition`; the last line holds the `totals`. The execution's logs carry one `datasets_frame_references_listed` summary line. `gcloud run jobs execute` fails when the listing exits 1 or 2, so the block goes on past it. A listing that exits 1 has written the list. One that exits 2 writes none, so `gcloud storage cp` fails and the backfill does not run. The run refuses to overwrite an object, so each run takes a new timestamp. dfo-ai's backfill counts every line other than `recipe_missing` and leaves it alone.
+   Each line names a reference and its `disposition`; the last line holds the `totals`. The execution's logs carry one `datasets_frame_references_listed` summary line. `gcloud run jobs execute` fails alike when the listing exits 1 or 2, so the block reads the listing's exit from the object: the listing writes the list on exit 0 and 1 and none on exit 2, when the run or its write fails. The block prints that exit, copies the list down and runs the backfill on 0 and 1, and stops on 2, whose cause the execution's logs give. The run refuses to overwrite an object, so each run takes a new timestamp. dfo-ai's backfill counts every line other than `recipe_missing` and leaves it alone.
 
    This listing is the gate: it exits 0 when every reference is `served` or accepted. Run it again, with the backfill after each listing, until it does. A `recipe_missing` line names a recipe the backfill has not published yet. The publish door stores a recipe as the backfill sends it, at version 1, so the next listing reads that pair `recipe_unmigrated`: run the sweep again, dry run first, before listing again. Any other `recipe_unmigrated` line names a row the sweep left at version 1, which fails the gate until it is settled. A `recipe_frozen` line names a card or share slot on a recipe the runner never computes again, which keeps the frame it loads. An `artifact_missing` line names a pair no read can draw, for a reason the table gives; settle it with its owner. An `artifact_expired` line names a frame the card load refuses until a refresh restores it. Pass the lines the owner has accepted with `--accept=recipe_frozen`, `--accept=artifact_missing` and `--accept=artifact_expired`, each as it applies.
 
