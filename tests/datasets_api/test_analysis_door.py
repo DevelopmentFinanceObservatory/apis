@@ -1265,7 +1265,7 @@ def test_a_verification_whose_planning_refuses_reserves_only_to_read_the_stored_
         verify_principal=_PROBE_PRINCIPAL,
     ) as client:
         stored = _stored_pair(client)
-        monkeypatch.setattr(analysis, "plan_roots", _planning_refused)
+        monkeypatch.setattr(analysis, "_planned_request", _planning_refused)
         if not hashed:
             held_file = analysis._held_file
             monkeypatch.setattr(
