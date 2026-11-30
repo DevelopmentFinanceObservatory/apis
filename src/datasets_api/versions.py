@@ -82,6 +82,13 @@ the next request renders it again. It also names an analysis root read from a fr
 (`analysis_roots.frame_ref_for`), so an analysis over such a root after a change is a new output
 pair. Change it with any change to those cells."""
 
+EARLIER_RENDER_FORMATS: tuple[str | None, ...] = (None, "axis_label", "axis_dcid")
+"""Every format frame-layout files were written in before `RENDER_FORMAT`, oldest first: `None`
+for a key written before keys carried a format, then each value `RENDER_FORMAT` has held. A file
+linked under a key of one of them was written in an earlier format
+(`analysis_roots._holds_earlier_format`). Enter the old value here whenever `RENDER_FORMAT`
+changes."""
+
 
 def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
     """Whether `rendering` is a frame-layout file's (`layout: "frame"`), whose cells are the

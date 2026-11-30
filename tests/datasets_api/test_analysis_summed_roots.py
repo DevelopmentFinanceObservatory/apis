@@ -1679,6 +1679,123 @@ def test_a_verification_with_an_unavailable_root_reads_a_merged_root_once(
     ]
 
 
+def _old_trace(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mint traces as a build before traces counted each StatVar's observations did."""
+    monkeypatch.setattr(
+        ResolvedStatVar,
+        "as_trace_entry",
+        lambda self: {"ref": self.ref, "roles": list(self.roles)},
+    )
+
+
+@pytest.mark.parametrize("shape", ["two_sums", "one_stat_var"])
+def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_each_reads(
+    monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    """A root of a version whose trace counts no observations, reached under two word sets,
+    is bounded by the reads its StatVars decide once its `stat_var` column is read, before
+    anything renders: two sums of it count twice and refuse past the bound with nothing
+    rendered, and a version of one StatVar, read unsummed under both, counts once."""
+    _old_trace(monkeypatch)
+    client, _, root, taken = _verifying(
+        monkeypatch, two_axes=shape == "two_sums", sole=shape == "one_stat_var"
+    )
+    rows = _rows(client, root)
+    other = ["recipient", "testAxis"] if shape == "two_sums" else ["recipient", "time_period"]
+    tree = {
+        "verb": "share_of",
+        "arguments": {"on": ["recipient"]},
+        "inputs": {
+            "data": _aggregate(root, group_by=["recipient"]),
+            "other": _aggregate(root, group_by=other),
+        },
+    }
+    work = _count_work(monkeypatch)
+
+    cap = 2 * rows - 1 if shape == "two_sums" else rows
+    verified = _verify_capped(monkeypatch, client, tree, max_root_rows=cap)
+
+    assert verified.status_code == 200, verified.text
+    body = verified.json()
+    assert work["_render_stored_rendering"] == 0
+    if shape == "two_sums":
+        assert body["refusal_code"] == "over_ceiling", body
+        assert body["refusal_reason"].startswith("analysis_root_rows: ")
+    else:
+        assert (body["outcome"], body["refusal_code"]) == ("not_stored", None), body
+    assert taken == [1]
+
+
+def _expire_stored_frame(store: FakeVersionRecordDatasetStore, content_version: str) -> None:
+    """Age the stored frame of `content_version` past working retention, its other files
+    kept."""
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest IN ("
+            "SELECT artifact_digest FROM datasets.version_artifact WHERE content_version = %s "
+            'AND rendering LIKE \'%"format": "frame"%\')',
+            ("2000-01-01T00:00:00+00:00", content_version),
+        )
+
+
+def test_a_verification_over_a_recorded_refused_sum_reads_the_root_as_the_run_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root whose implied sum the door refused on an earlier read, recorded on its version's
+    records, is read unsummed by a verification as by the run, so a stored frame past
+    retention under a file still served leaves the root readable to both."""
+    client, store, root, _ = _verifying(monkeypatch, code_index=_code_index_no_summable_axis())
+    root = {**root, "rendering": {"columns": ["recipient_type"]}}
+    tree = _aggregate(root, group_by=["recipient"])
+    first = _post(client, tree)
+    assert first.status_code == 422, first.text
+    _expire_stored_frame(store, root["content_version"])
+
+    ran = _post(client, tree)
+    verified = client.post(
+        "/api/datasets/analysis", json={"tree": tree, "verify": True}, headers=_PROBE
+    )
+
+    assert ran.status_code == 422, ran.text
+    assert verified.status_code == 200, verified.text
+    body = verified.json()
+    assert body["outcome"] != "roots_unavailable", body
+    assert body["refusal_code"] == ran.json()["code"]
+
+
+def test_a_root_revoked_between_staging_and_its_read_is_named_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root whose version is taken down after the verification staged it from records, and
+    before its rendering is made under the reservation, is named in `unavailable_roots` as one
+    revoked while staging is."""
+    client, store, root, _ = _verifying(monkeypatch)
+    root = {**root, "rendering": {"columns": ["recipient_type"]}}
+    permit = analysis_door.analysis_permit
+
+    def revoking(current: Any, deps: Any) -> Callable[..., Any]:
+        inner = permit(current, deps)
+
+        def taking(**kwargs: Any) -> Any:
+            _revoke(store, root["spec_id"], root["content_version"])
+            return inner(**kwargs)
+
+        return taking
+
+    monkeypatch.setattr(analysis_door, "analysis_permit", revoking)
+
+    verified = client.post(
+        "/api/datasets/analysis", json={"tree": _filter(root), "verify": True}, headers=_PROBE
+    )
+
+    assert verified.status_code == 200, verified.text
+    body = verified.json()
+    assert body["outcome"] == "roots_unavailable", body
+    assert [
+        (unread["content_version"], unread["code"]) for unread in body["unavailable_roots"]
+    ] == [(root["content_version"], "snapshot_revoked")]
+
+
 @pytest.mark.parametrize("expired", ["file", "every_file"], ids=["its_file", "its_frame_too"])
 def test_a_recorded_sum_whose_files_expired_is_rendered_again(
     monkeypatch: pytest.MonkeyPatch, expired: str
@@ -2029,3 +2146,187 @@ def test_an_aged_out_sum_of_an_earlier_render_format_renders_again_under_latest_
 
     assert renewed.status_code == 200, renewed.text
     assert renewed.json()["frame_content_version"] == control.json()["frame_content_version"]
+
+
+def test_a_root_whose_render_names_another_frame_answers_202_and_its_retry_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under `latest: "stored"` a recorded sum of an earlier render format that the file keys
+    do not reveal, as one written under an earlier format and an older enrichment digest, is
+    keyed from records and renders another frame when it is located. The render records the
+    version it made, so the request answers 202 with no operation and a short `Retry-After`,
+    and its retry answers what a current build gives."""
+
+    def posted(client: Any, root: dict) -> Any:
+        return client.post(
+            "/api/datasets/analysis",
+            json={
+                "tree": _aggregate(_filter(root), group_by=["recipient", "testAxis"]),
+                "latest": "stored",
+            },
+        )
+
+    control_client, _, control_root = _rig()
+    control = posted(control_client, control_root)
+    assert control.status_code == 200, control.text
+
+    client, store, root = _rig()
+    with monkeypatch.context() as earlier:
+        build = render_module.build_decode_plan
+
+        def label_cells(table: Any, *, index: CodeIndex, extra_refs: Any = ()) -> Any:
+            plan = build(table, index=index, extra_refs=extra_refs)
+            if plan is None:
+                return None
+            return replace(
+                plan,
+                lookup={
+                    ref: {
+                        system: (code.label if (code := index.code_by_dcid(cell)) else cell)
+                        for system, cell in cells.items()
+                    }
+                    for ref, cells in plan.lookup.items()
+                },
+            )
+
+        earlier.setattr(render_module, "build_decode_plan", label_cells)
+        earlier.setattr(version_store_module, "RENDER_FORMAT", "axis_label")
+        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/3")
+        old = posted(client, root)
+    assert old.status_code == 200, old.text
+    derived = _derived_version(store)["content_version"]
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest IN ("
+            "SELECT artifact_digest FROM datasets.version_artifact WHERE content_version = %s)",
+            ("2000-01-01T00:00:00+00:00", derived),
+        )
+    monkeypatch.setattr(analysis_roots, "EARLIER_RENDER_FORMATS", ())
+
+    waiting = posted(client, root)
+    retried = posted(client, root)
+
+    assert waiting.status_code == 202, waiting.text
+    assert waiting.json()["operations"] == []
+    assert waiting.headers["Retry-After"] == "1"
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["frame_content_version"] == control.json()["frame_content_version"]
+
+
+def test_every_render_format_before_the_serving_one_is_entered_as_earlier() -> None:
+    """Each value `RENDER_FORMAT` held is entered in `EARLIER_RENDER_FORMATS` once it changes,
+    so a file of that format is still known as one: changing the format fails this until the
+    old value is entered and this list extended."""
+    assert (*versions_module.EARLIER_RENDER_FORMATS, versions_module.RENDER_FORMAT) == (
+        None,
+        "axis_label",
+        "axis_dcid",
+        "axis_dcid_party_kind",
+    )
+
+
+def _implied(root: dict) -> dict:
+    return _aggregate(root, group_by=["recipient"])
+
+
+def _stated(root: dict) -> dict:
+    return _aggregate(
+        {**root, "rendering": {"columns": [], "groupby": _SUMMED}}, group_by=["recipient"]
+    )
+
+
+def _two_word_sets(root: dict) -> dict:
+    return {
+        "verb": "share_of",
+        "arguments": {"on": ["recipient"]},
+        "inputs": {
+            "data": _aggregate(root, group_by=["recipient", "time_period"]),
+            "other": _aggregate(root, group_by=["recipient"]),
+        },
+    }
+
+
+_ROOT_SHAPES: dict[str, tuple[dict[str, Any], Callable[[dict], dict], str]] = {
+    "pinned": ({}, _filter, "pinned"),
+    "columns": (
+        {},
+        lambda root: _filter({**root, "rendering": {"columns": ["recipient_type"]}}),
+        "pinned",
+    ),
+    "stated_sum": ({}, _stated, "pinned"),
+    "implied_sum": ({}, _implied, "pinned"),
+    "cut_sum": (
+        {},
+        lambda root: _implied({**root, "rendering": {"columns": [], "without_party_totals": True}}),
+        "pinned",
+    ),
+    "refused_sum": ({"code_index": _code_index_no_summable_axis()}, _implied, "pinned"),
+    "refused_sum_unrecorded": (
+        {"code_index": _code_index_no_summable_axis()},
+        _implied,
+        "unrecorded",
+    ),
+    "old_trace": ({}, _implied, "old_trace"),
+    "old_trace_stated_sum": ({}, _stated, "old_trace"),
+    "old_trace_one_stat_var_two_word_sets": ({"sole": True}, _two_word_sets, "old_trace"),
+    "stored_head": ({}, _implied, "stored"),
+}
+
+
+@pytest.mark.parametrize("shape", list(_ROOT_SHAPES))
+def test_the_run_the_next_key_and_a_verification_read_each_root_alike(
+    monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    """A request run on its analysis thread, the same request keyed again from what that run
+    recorded, and a verification of it resolve every root to the same record, so a stored
+    answer is the run's and a verification recomputes the run's roots. A sum whose refusal
+    cannot be recorded is folded again on each request and still ends unsummed."""
+    rig, tree_of, kind = _ROOT_SHAPES[shape]
+    if kind == "old_trace":
+        _old_trace(monkeypatch)
+    if kind == "unrecorded":
+
+        def unrecordable(*_: object, **__: object) -> None:
+            raise store_errors.DatasetsStoreUnavailable("insert failed")
+
+        monkeypatch.setattr(LiveVersionLister, "record_sum_refused", unrecordable)
+    client, _, root, _ = _verifying(monkeypatch, **rig)
+    tree = tree_of(root)
+    body: dict[str, Any] = {"tree": tree}
+    if kind == "stored":
+        body["latest"] = "stored"
+    keyed: list[tuple[str, list[bytes]]] = []
+    request_key = analysis.request_key
+
+    def keying(working: Any, resolved: Any, **kwargs: Any) -> str:
+        key = request_key(working, resolved, **kwargs)
+        keyed.append(
+            (key, sorted(json.dumps(root.record, sort_keys=True).encode() for root in resolved))
+        )
+        return key
+
+    monkeypatch.setattr(analysis, "request_key", keying)
+    computed: list[list[bytes]] = []
+    evaluated = analysis._evaluated_frames
+
+    def evaluating(working: Any, roots: Any, *args: Any, **kwargs: Any) -> Any:
+        computed.append(sorted(json.dumps(root.record, sort_keys=True).encode() for root in roots))
+        return evaluated(working, roots, *args, **kwargs)
+
+    monkeypatch.setattr(analysis, "_evaluated_frames", evaluating)
+
+    ran = client.post("/api/datasets/analysis", json=body)
+    run = keyed[-1]
+    again = client.post("/api/datasets/analysis", json=body)
+
+    assert ran.status_code == again.status_code, (ran.text, again.text)
+    assert ran.status_code in (200, 422), ran.text
+    assert keyed[-1] == run
+    if kind == "stored":
+        return
+    computed.clear()
+    verified = client.post(
+        "/api/datasets/analysis", json={"tree": tree, "verify": True}, headers=_PROBE
+    )
+    assert verified.status_code == 200, verified.text
+    assert computed == [run[1]], verified.json()

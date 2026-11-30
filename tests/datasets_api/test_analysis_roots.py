@@ -195,6 +195,12 @@ def _served(monkeypatch: pytest.MonkeyPatch, **served: str) -> None:
     )
 
 
+def _as_resolved(self: object, resolved: ResolvedRoot, **_: object) -> ResolvedRoot:
+    """`LiveRootSource._carried_out` for a test whose `_at_version` or `_read_of` returns the
+    resolved root itself."""
+    return resolved
+
+
 def test_a_dataset_s_newest_roots_settle_its_head_once_and_read_it_as_pinned_roots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -219,6 +225,7 @@ def test_a_dataset_s_newest_roots_settle_its_head_once_and_read_it_as_pinned_roo
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(analysis_roots, "settle_head", settle)
     monkeypatch.setattr(LiveRootSource, "_at_version", at_version)
+    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
@@ -248,6 +255,7 @@ def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no
         "_at_version",
         lambda self, root, **_: ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={}),
     )
+    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
     roots = LiveRootSource(
@@ -309,7 +317,9 @@ class _NeedsOrWaits:
 
     def resolve(self, root: Any, **_: object) -> ResolvedRoot:
         if root.content_version == _CV:
-            raise analysis.RenderNeeded(spec_id=root.spec_id, content_version=_CV, rows=1)
+            raise analysis.RenderNeeded(
+                spec_id=root.spec_id, content_version=_CV, rows=1, options={}
+            )
         raise AnalysisPending(operations=("op_building",), retry_after_s=2.0)
 
 
@@ -387,14 +397,16 @@ def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
     monkeypatch.setattr(analysis_roots, "load_stored", lambda **_: stored)
     rendered: list[dict] = []
 
-    def stored_rendering(self: object, root: DatasetRoot, _: object, *, options: Any, **__: Any):
+    def stored_rendering(self: object, resolution: Any, **__: Any):
+        root, options = resolution.named, resolution.options
         rendered.append(dict(options))
         pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
         return ResolvedRoot(
             frame=pair, dataset=pair, record={"options": dict(options)}, rendering={}
         )
 
-    monkeypatch.setattr(LiveRootSource, "_stored", stored_rendering)
+    monkeypatch.setattr(LiveRootSource, "_read_of", stored_rendering)
+    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     resolved = roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
@@ -441,7 +453,9 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
 
     def stored(*, content_version: str, **_: object) -> object:
         coverage = CoverageModel(rows=rows[content_version], dimensions=[])
-        return SimpleNamespace(content_version=content_version, coverage=coverage, artifacts=[])
+        return SimpleNamespace(
+            content_version=content_version, coverage=coverage, artifacts=[], trace={}
+        )
 
     def render(*, content_version: str, **_: object) -> None:
         renders.append(content_version)
@@ -1414,6 +1428,7 @@ def test_a_stored_head_revoked_under_one_posted_id_refuses_that_id_alone(
             frame=pair, dataset=pair, record={}, rendering=dict(root.rendering)
         ),
     )
+    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(SnapshotRevoked):
@@ -1433,20 +1448,22 @@ _DIGEST = "d" * 64
 
 def test_a_frame_file_linked_under_a_current_key_is_not_an_earlier_format() -> None:
     """A current key is any `current_rendering_keys` gives: the digest's and `NO_PARTY_ROLE`'s
-    (a frame with no party role). A key of an earlier render format is neither."""
+    (a frame with no party role). A key of the serving format under another enrichment digest
+    is stale enrichment, not an earlier format. A key of an earlier render format is one."""
     rendering = {**_PARTY_FRAME, "columns": ["party_kind"]}
     keys = current_rendering_keys(rendering, _DIGEST)
     assert len(keys) == 2
+    stale = rendering_key_under(rendering, "e" * 64, render_format=RENDER_FORMAT)
     earlier = rendering_key_under(rendering, _DIGEST, render_format="axis_label")
 
     held = [
         analysis_roots._holds_earlier_format(
             [_frame_file(key, rendering)], enrichment_digest=_DIGEST
         )
-        for key in (*keys, earlier)
+        for key in (*keys, stale, earlier)
     ]
 
-    assert held == [False, False, True]
+    assert held == [False, False, False, True]
     assert NO_PARTY_ROLE != _DIGEST
 
 
@@ -1503,16 +1520,15 @@ def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_
     records any."""
     trace = {"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]}
     source = _refusing_source()
-    source._deferring = True
     monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: None)
 
-    again = [source._contributing(_SPEC, _CV, trace, rows=3) for _ in range(2)]
+    again = [source._contributing(_SPEC, _CV, trace) for _ in range(2)]
 
     assert again == [["A", "B"], ["A", "B"]]
 
 
 def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_rows_once() -> None:
-    """A version whose rendering is known only once its frame is read (`options` `None`),
+    """A version whose options are known only once its frame is read (`StatVarsNeeded`),
     reached under two word sets by one request root, holds its rows once, the most either
     could hold, in the root-row bound."""
 
@@ -1524,7 +1540,9 @@ def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_row
 
         def locate(self, root: Any) -> Any:
             rows = 10 if root.content_version == _CV else 20
-            raise analysis.RenderNeeded(spec_id=root.spec_id, content_version=_CV, rows=rows)
+            raise analysis.StatVarsNeeded(
+                spec_id=root.spec_id, content_version=_CV, rows=rows, options={}
+            )
 
     root = DatasetRoot(spec_id=_SPEC, content_version=_CV)
     planned = [

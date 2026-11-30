@@ -429,7 +429,7 @@ def test_a_stated_selection_the_code_index_cannot_serve_refuses_before_any_versi
         raise AssertionError("the root's version was looked up")
 
     monkeypatch.setattr(analysis_roots.LiveRootSource, "_at_version", unread)
-    monkeypatch.setattr(analysis_roots.LiveRootSource, "_newest", unread)
+    monkeypatch.setattr(analysis_roots.LiveRootSource, "_newest_version", unread)
     selected = _stated(root, {**_TEST_AXIS, "codes": {"testAxis": ["NoSuchCode"]}})
 
     response = _post(client, _aggregate(selected, group_by=["recipient"]))
