@@ -266,7 +266,10 @@ against its stored frames. It computes every recipe in `datasets.frame_recipe` a
 the analysis runner (`recipe_replay.replay_recipe`) and compares the result frame's `cv_` and
 output digest with the stored frame's. It writes nothing to any store: roots are read only where
 their version already holds the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
-and nothing is published, pinned or recorded. It writes one JSON line per recipe that is not
+and nothing is published, pinned or recorded. Each recipe's stored frame, roots and computed
+frame are held under one reservation of `DATASETS_MATERIALISE_FLAT_CHARGE_BYTES`, the charge
+the analysis door reserves for a run, and `record-recipe-golden` reads each case under one too.
+It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 stored, computed, detail}`, and one `datasets_recipes_diffed` line holding the count of each
 outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `frame_unreadable`, as
@@ -433,7 +436,7 @@ from datasets_api.description_store import (
     read_description,
     validated_record,
 )
-from datasets_api.ledger import ByteLedger
+from datasets_api.ledger import ByteLedger, CallerClass, Reservation
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.manifest import provenance_refs_of, stored_series_conversions
 from datasets_api.mint_models import GroupbyOptions, MintOptions
@@ -2147,13 +2150,31 @@ def _replay_source(
     )
 
 
+def _frame_permit(settings: Frame1DecodeSettings) -> Callable[[], Reservation]:
+    """The reservation a maintenance run holds while it reads and computes one recipe's
+    frames: the flat charge, which the analysis door reserves for a run and a verification
+    (`doors.analysis.analysis_permit`), on a ledger that admits one holder, as the run holds
+    one recipe's frames at a time."""
+    ledger = ByteLedger.single(settings.materialise_flat_charge_bytes)
+
+    def permit() -> Reservation:
+        reservation = ledger.reserve(ledger.flat_charge, caller=CallerClass.outside, timeout=None)
+        if reservation is None:
+            raise RuntimeError("a wait with no timeout ended with no reservation")
+        return reservation
+
+    return permit
+
+
 def run_diff_recipes(
     *, store: DatasetStore, artifact_store: ArtifactStore, report: TextIO, now: Clock = utc_now
 ) -> int:
-    """Replay every stored recipe, write each one that is not equal to `report` and emit the
-    counts. Return how many differ."""
+    """Replay every stored recipe, each under the flat charge (`_frame_permit`), write each one
+    that is not equal to `report` and emit the counts. Return how many differ."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
-    frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+    settings = Frame1DecodeSettings.from_env()
+    frame1_max_bytes = settings.frame1_decode_max_bytes
+    permit = _frame_permit(settings)
     recipes = LiveRecipeStore(store=store)
     for spec_id, content_version in stored_recipe_pairs(store):
         record = recipes.read_recipe(spec_id=spec_id, content_version=content_version)
@@ -2166,6 +2187,7 @@ def run_diff_recipes(
             source=_replay_source(
                 store, artifact_store=artifact_store, now=now, frame1_max_bytes=frame1_max_bytes
             ),
+            permit=permit,
         )
         counts[replay.family][replay.outcome] += 1
         if replay.outcome is not ReplayOutcome.EQUAL:
@@ -2200,9 +2222,11 @@ def run_record_recipe_golden(
     now: Clock = utc_now,
 ) -> None:
     """Write up to `limit` readable recipes with their frames under `out`, one case each,
-    labelled `origin`."""
+    labelled `origin`, each under the flat charge (`_frame_permit`)."""
     outcomes = dict.fromkeys(CaseOutcome, 0)
-    frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+    settings = Frame1DecodeSettings.from_env()
+    frame1_max_bytes = settings.frame1_decode_max_bytes
+    permit = _frame_permit(settings)
     for spec_id, content_version in stored_recipe_pairs(store):
         if outcomes[CaseOutcome.WRITTEN] >= limit:
             break
@@ -2216,6 +2240,7 @@ def run_record_recipe_golden(
                 out=out / f"{spec_id}-{content_version}",
                 origin=origin,
                 max_bytes=max_bytes,
+                permit=permit,
             )
         except FrameUnavailable:
             outcome = CaseOutcome.NOT_HELD
