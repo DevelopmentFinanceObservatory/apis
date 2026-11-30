@@ -283,16 +283,20 @@ class ConnectionSettings(BaseConnectionSettings):
     `pool_size` defaults to 10. It is smaller than the threads that can
     borrow: one `datasets_api` instance runs a read executor
     (`DatasetsBuildSettings.read_max_concurrency`, default 8), a work
-    executor (`work_max_concurrency`, 4), an analysis executor
+    executor (`work_max_concurrency`, 6), an analysis executor
     (`analysis_max_concurrency`, 2) and an analysis key executor
-    (`analysis_key_max_concurrency`, 4), 18 threads, beside the
+    (`analysis_key_max_concurrency`, 4), 20 threads, beside the
     presentation surface's reads. The default holds because a borrow lasts
     one read or one write transaction and a borrower that finds the pool
     empty waits: `ConnectionPool.borrow` waits up to 30 seconds for a
     connection, then raises `PoolTimeoutError`, which doors answer as a
-    retryable 503. A refresh waiting for a materialise slot or a shared
-    rebuild holds no connection, and at most `materialise_max_concurrency`
-    (2) rebuilds write at once, each holding up to two. Postgres allows
+    retryable 503. A refresh waiting for a ledger reservation or a shared
+    rebuild holds no connection, and at most the holders the byte ledger
+    admits (`ByteLedger.most_holders`, the budget over the smaller charge, 3)
+    write at once, each holding up to two. `deps.build_ledger` calls
+    `datasets_api.config.check_pool_covers_holders` when it builds the ledger,
+    and it refuses a `pool_size` below those holders' connections and two
+    more. Postgres allows
     about 15 connections per tenant (`dataset_store.pool`), so a larger
     default would crowd other pools and instances. See `datasets_api.serve`'s
     module docstring for the write path's borrow arithmetic.

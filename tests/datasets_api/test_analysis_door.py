@@ -29,6 +29,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
+from datasets_api.ledger import CallerClass
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -53,6 +54,7 @@ from ._analysis_doubles import (
     step,
 )
 from ._app_factories import make_client
+from ._deps_doubles import settings_with
 from .conftest import FakeDatasetStore
 
 _PATH = "/api/datasets/analysis"
@@ -73,11 +75,14 @@ def _client(
     **settings: Any,
 ) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: roots)
-    resolved = DatasetsBuildSettings.from_env().model_copy(update=settings)
+    # `materialise_builds` sizes the ledger (`make_app`). The rest are settings fields.
+    builds = settings.pop("materialise_builds", None)
+    resolved = settings_with(DatasetsBuildSettings.from_env(), update=settings)
     cell, running = shared if shared is not None else (None, None)
     return make_client(
         deps_cell=cell,
         running_analyses=running,
+        materialise_builds=builds,
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
         settings=resolved,
         artifact_store=stores.artifact_store,
@@ -299,11 +304,12 @@ def test_a_verification_leaves_an_analysis_thread_free_for_runs(
     assert [answer.status_code for answer in answers] == [200, 200]
 
 
-def test_a_verification_leaves_the_last_materialise_permit_to_a_run(
+def test_a_verification_past_the_background_cap_refuses_and_a_run_takes_the_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two materialise permits, one held: a verification refuses 503 without taking the
-    other, and a run takes it."""
+    """A ledger of two builds has one held by background work, which fills the background cap.
+    A verification, which reserves as the background class, refuses 503 without taking the
+    other build, and a run takes it."""
     stores = Stores()
     roots = source(stores)
     shared = (DepsCell(), RunningAnalyses())
@@ -312,16 +318,17 @@ def test_a_verification_leaves_the_last_materialise_permit_to_a_run(
         roots,
         monkeypatch,
         shared=shared,
-        materialise_max_concurrency=2,
+        materialise_builds=2,
         verify_principal=_PROBE_PRINCIPAL,
     ) as client:
-        permits = shared[0].get().materialise_semaphore
-        assert permits.acquire_leaving(0)
+        permits = shared[0].get().materialise_ledger
+        background = permits.try_reserve(permits.build_charge, caller=CallerClass.background)
+        assert background is not None
         try:
             refused = client.post(_PATH, json={"tree": _TREE, "verify": True}, headers=_PROBE)
             ran = client.post(_PATH, json={"tree": _TREE})
         finally:
-            permits.release()
+            background.release()
 
     assert refused.status_code == 503, refused.text
     assert refused.json()["code"] == "service_unavailable"
@@ -386,7 +393,7 @@ def test_a_stored_answer_answers_while_every_analysis_thread_and_permit_is_held(
             roots,
             monkeypatch,
             analysis_max_concurrency=1,
-            materialise_max_concurrency=1,
+            materialise_builds=1,
         ) as client,
         caplog.at_level(logging.INFO, logger=_DELIVERY_LOGGER),
     ):
@@ -1495,7 +1502,7 @@ def test_an_anchor_and_a_verification_take_threads_before_queued_runs(
             roots,
             monkeypatch,
             analysis_max_concurrency=2,
-            materialise_max_concurrency=4,
+            materialise_builds=4,
             verify_principal=_PROBE_PRINCIPAL,
             **_UNSHARED,
         ) as client,

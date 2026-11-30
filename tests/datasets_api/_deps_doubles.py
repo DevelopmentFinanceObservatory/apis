@@ -3,14 +3,16 @@ unwired."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import fields
+from typing import override
 
 import pytest
 
 from code_index.shared import get_index
 from dataset_store.clock import utc_now
 from datasets_api import deps as deps_module
-from datasets_api.admission import MaterialisePermits, RebuildFlights
+from datasets_api.admission import RebuildFlights
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import (
     Deps,
@@ -18,7 +20,9 @@ from datasets_api.deps import (
     build_analysis_executor,
     build_analysis_key_executor,
     build_executors,
+    build_ledger,
 )
+from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
@@ -66,7 +70,7 @@ def fake_deps(**overrides: object) -> Deps:
         "materialiser_build": "test-build",
         "now": utc_now,
         "variable_breadth": None,
-        "materialise_semaphore": MaterialisePermits(settings.materialise_max_concurrency),
+        "materialise_ledger": build_ledger(settings),
         "rebuilds": RebuildFlights(),
         "read_executor": read_executor,
         "work_executor": work_executor,
@@ -92,31 +96,87 @@ def fake_deps_cell(**overrides: object) -> DepsCell:
     return DepsCell(fake_deps(**overrides))
 
 
-class ClosablePermits(MaterialisePermits):
-    """Materialise permits that grant none once `closed` is set, as a semaphore every frame
-    holds does."""
+def settings_with(
+    base: DatasetsBuildSettings, update: Mapping[str, object]
+) -> DatasetsBuildSettings:
+    """`base` with `update` applied and every settings validator run again, so a test cannot run
+    on settings the service refuses to load. `model_copy` applies an update without validating
+    it. Fields read from another variable (`store_pool_size`'s `DATASET_STORE_POOL_SIZE`) are
+    passed under it, as the settings read them.
+
+    Raises:
+        pydantic.ValidationError: The updated settings fail a field check or a validator.
+    """
+    fields = type(base).model_fields
+    unknown = set(update) - set(fields)
+    if unknown:
+        raise TypeError(f"DatasetsBuildSettings has no field(s) {sorted(unknown)}")
+    values = {**dict(base), **update}
+    keyed = {
+        alias if isinstance(alias := fields[name].validation_alias, str) else name: value
+        for name, value in values.items()
+    }
+    return type(base).model_validate(keyed)
+
+
+# The default build charge, which `ledger_of` sizes a ledger in.
+BUILD_CHARGE = DatasetsBuildSettings.model_fields["materialise_build_charge_bytes"].default
+
+
+def ledger_of[L: ByteLedger](builds: int, kind: type[L] = ByteLedger, **kwargs: object) -> L:
+    """A ledger of `kind` holding `builds` default build charges that any caller may fill, as
+    a process-wide ledger with no Studio reserve."""
+    return kind(
+        budget_bytes=builds * BUILD_CHARGE,
+        studio_reserve_bytes=0,
+        background_cap_bytes=BUILD_CHARGE,
+        build_charge=BUILD_CHARGE,
+        flat_charge=BUILD_CHARGE,
+        **kwargs,
+    )
+
+
+class ClosableLedger(ByteLedger):
+    """A byte ledger that grants nothing once `closed` is set, as a ledger every frame holder
+    fills does."""
 
     closed = False
 
-    def acquire(self, *, timeout: float, keep_waiting=None) -> bool:
+    @override
+    def reserve(self, ask, *, caller, timeout, keep_waiting=None, poll_seconds=0.1):
         if self.closed:
-            return False
-        return super().acquire(timeout=timeout, keep_waiting=keep_waiting)
+            return None
+        return super().reserve(
+            ask,
+            caller=caller,
+            timeout=timeout,
+            keep_waiting=keep_waiting,
+            poll_seconds=poll_seconds,
+        )
 
-    def acquire_leaving(self, headroom: int) -> bool:
+    @override
+    def try_reserve(self, ask, *, caller):
         if self.closed:
-            return False
-        return super().acquire_leaving(headroom)
+            return None
+        return super().try_reserve(ask, caller=caller)
 
 
-def closable_permits(monkeypatch: pytest.MonkeyPatch) -> list[ClosablePermits]:
-    """The materialise permits each surface built from here on holds, in build order, each
-    `ClosablePermits`."""
-    built: list[ClosablePermits] = []
+def closable_ledgers(monkeypatch: pytest.MonkeyPatch) -> list[ClosableLedger]:
+    """The byte ledgers each surface built from here on holds, in build order, each
+    `ClosableLedger` sized as `deps.build_ledger` sizes it."""
+    built: list[ClosableLedger] = []
 
-    def build(count: int) -> ClosablePermits:
-        built.append(ClosablePermits(count))
+    def build(settings: DatasetsBuildSettings) -> ClosableLedger:
+        built.append(
+            ClosableLedger(
+                budget_bytes=settings.materialise_budget_bytes,
+                studio_reserve_bytes=settings.materialise_studio_reserve_bytes,
+                background_cap_bytes=settings.materialise_background_cap_bytes,
+                build_charge=settings.materialise_build_charge_bytes,
+                flat_charge=settings.materialise_flat_charge_bytes,
+            )
+        )
         return built[-1]
 
-    monkeypatch.setattr(deps_module, "MaterialisePermits", build)
+    monkeypatch.setattr(deps_module, "build_ledger", build)
     return built

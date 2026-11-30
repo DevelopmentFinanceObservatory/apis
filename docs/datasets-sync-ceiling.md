@@ -278,23 +278,32 @@ frame, so the ceiling bounds that build. Mints store the canonical frame at ever
 
 The door accepts a request body with `Content-Encoding: gzip`, `identity`, or none, and refuses any
 other encoding with `request_invalid` (400) before reading the body. Every body must declare its
-`Content-Length`. `MAX_PUBLISH_BODY_BYTES` (129,000,000 bytes, 512 bytes a row at the row ceiling)
-bounds both the declared length of any body and the decoded size of a gzip body, since the door
-holds and JSON-decodes the decoded bytes whatever the wire encoding. The 250,000-row benchmark body
-is 218 bytes a row, so the bound leaves about 2.3 times that for longer DCIDs and StatVar names. The
-door adds about 12 times the body size in RSS, so a body at the bound adds about 1.5 GiB.
+`Content-Length`. One cap bounds a publish for every caller class
+(`datasets_api.doors.publish.publish_decoded_cap`). It is the outside class's ledger cap over 13,
+73.8 MiB decoded at the defaults, or `MAX_PUBLISH_BODY_BYTES` (129,065,536 bytes: 512 bytes a row at
+the row ceiling plus the recipe and steps allowances) when that is smaller. The door adds about 12 times the body size in RSS, and reserves 13
+times it, so no publish asks more than the outside cap. A `Content-Length` past the cap refuses
+`over_ceiling` (422, `ceiling_kind` `publish_body_decoded_bytes`) before the body is read, an identity
+or a gzip body alike, and so does a gzip body that decodes past it, with `count` the bytes decoded
+when the door stopped. The cap is the door's ceiling. At 250,000 rows it allows about 310 bytes
+of JSON a row, so a frame within the row ceiling whose rows are longer refuses on its bytes. The
+250,000-row benchmark body is 218 bytes a row, 54 MB as JSON and 4.7 MB gzipped at level 1, inside
+the cap.
 
-The door admits each publish in this order: principal, permit, body read or gzip inflation, JSON
-decode. It checks the principal from the headers, so an unauthorized caller gets
-`publish_not_permitted` (403) without holding a permit or having its body read. The permit comes
-from the work executor's semaphore (`DATASETS_WORK_MAX_CONCURRENCY`, 4) and stays held until the
-build ends, so it bounds body decoding as well as the build, and a publish occupies a work thread
-beside mints and rebuilds. With no permit free the door answers `service_unavailable` (503). The
-door inflates a gzip body in 1 MiB steps and refuses it with `request_invalid` as soon as the
-decoded size passes the bound, so a gzip bomb costs at most the bound plus one step. Corrupt,
-truncated, or multi-member gzip data also refuses with `request_invalid`. Cloud Run caps an HTTP/1
-request at 32 MiB on the wire, which an identity body reaches at about 150,000 `ai` rows. The same
-250,000-row body is 54 MB as JSON and 4.7 MB gzipped at level 1.
+The door admits each publish in this order: principal, work seat, body read, then one job on the
+seat's thread that measures, reserves, decodes and builds. It checks the principal from the headers,
+so an unauthorized caller gets `publish_not_permitted` (403) without holding a seat or having its body
+read. The seat is one of the work executor's for the request's caller class
+(`datasets_api.door_executor.ClassSeats`), taken without waiting: with none free the door answers
+`service_unavailable` (503). A body still arriving 30 seconds after the seat was taken answers the
+same retryable 503, so a slow sender holds a seat no longer than that. On the thread the job inflates
+a gzip body in 1 MiB steps keeping nothing, which gives its true size, reserves 13 times that size on
+the byte ledger (at least the smaller of the build and flat charges, as every reservation holds),
+waiting up to `DATASETS_MATERIALISE_WAIT_SECONDS`, and then inflates it again, decodes the JSON,
+validates it and builds the frame inside the reservation. A gzip bomb costs one step
+past the cap. Corrupt, truncated, or multi-member gzip data refuses with `request_invalid`. A request
+cancelled while its job runs leaves the job its seat and its bytes until it ends. Cloud Run caps an
+HTTP/1 request at 32 MiB on the wire, which an identity body reaches at about 150,000 `ai` rows.
 
 ## Writer memory
 

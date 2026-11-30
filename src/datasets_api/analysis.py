@@ -86,7 +86,7 @@ rolling literal must be the latest period, as a pinned request's must. All three
 roots through one `RootSource`.
 
 A run (`run_analysis`) resolves every root first, so a root still building answers
-`AnalysisPending` with every rebuild it waits on submitted. It then holds one materialise permit
+`AnalysisPending` with every rebuild it waits on submitted. It then holds one ledger reservation
 while it reads the root frames, evaluates the tree (`dfo_analysis_engine.evaluate`), takes the
 output digest (`datasets_api.output_digest`) and stores the result: the frame through
 `publish_built_frame`, as its canonical frame and its bare frame-layout Parquet file with the
@@ -796,7 +796,7 @@ class RootSource(Protocol):
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
         """`root` with what `read` reads located from the records alone, and the refusals they
         decide made (`locate_roots`). Runs once the run has no stored answer, before it takes
-        its materialise permit. The decode bound is the reading source's:
+        its ledger reservation. The decode bound is the reading source's:
         `analysis_roots.LiveRootSource` and `recipe_replay.StoredRootSource` refuse here a
         frame1 document past `render.frame1_decode_max_bytes`.
 
@@ -807,8 +807,8 @@ class RootSource(Protocol):
         ...
 
     def read(self, root: LocatedRoot) -> Frame:
-        """The frame of `root`, as `locate` returned it. Runs under the run's materialise
-        permit.
+        """The frame of `root`, as `locate` returned it. Runs under the run's ledger
+        reservation.
 
         Raises:
             FrameUnavailable: The frame is no longer held.
@@ -2422,7 +2422,7 @@ def locate_roots(
     resolved: Sequence[ResolvedRoot], *, source: RootSource, cap: int
 ) -> list[LocatedRoot]:
     """`resolved`, each located (`RootSource.locate`), once the rows their versions record
-    are summed against `cap`. A run calls this right before it takes its materialise permit,
+    are summed against `cap`. A run calls this right before it takes its ledger reservation,
     so the refusals the records decide come before any wait, and a stored answer, keyed
     before, reads no frame location.
 
@@ -2476,7 +2476,7 @@ def _evaluated(
     latest: bool,
 ) -> Computed:
     """Read the resolved roots and evaluate the working tree over them. The caller holds the
-    run's materialise permit.
+    run's ledger reservation.
 
     Raises:
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows

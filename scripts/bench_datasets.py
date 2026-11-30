@@ -29,9 +29,9 @@ exposes none, so it is recorded as skipped.
 
 Each request records its wall-clock latency, status, `trace.served_from` and the counts the
 response's `Server-Timing` header carries as `name;desc=n` (`sdmx_requests`,
-`graph_requests`, `db_transactions`, `sign_blob_calls`, `permit_wait_ms`), with the
-header's `total`. Each request kind reports p50 and p95 latency and, per count, its p50, p95
-and maximum. The JSON report also records the base URL, the seed, the sample count and, per
+`graph_requests`, `db_transactions`, `sign_blob_calls`, `permit_wait_ms`, and on a request
+that builds a frame `sdmx_rows` and `build_rows_kept`), with the header's `total`. Each request
+kind reports p50 and p95 latency and, per count, its p50, p95 and maximum. The JSON report also records the base URL, the seed, the sample count and, per
 shape, the deployed build (`x-dfo-commit`).
 
 `search.eval.apis_auth` adds the Cloud Run ID token an `https` base URL needs. Set

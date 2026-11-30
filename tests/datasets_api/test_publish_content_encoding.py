@@ -1,44 +1,60 @@
 """Tests the publish door's `Content-Encoding` handling through HTTP.
 
 `_admit_publish_content_encoding` refuses unaccepted encodings in middleware.
-The publish route class checks a gzip request's principal, takes the publish
-permit, and decodes gzip bodies before FastAPI reads them, refusing corrupt,
+The publish door checks a gzip request's principal, takes a work seat, reads the
+body, and on the seat's thread measures, reserves and decodes it, refusing corrupt,
 truncated, trailing, or oversized gzip data.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import gc
 import gzip
 import json
 import logging
+import random
 import threading
+import time
+import tracemalloc
 import types
+import weakref
 import zlib
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.testclient import TestClient
-from starlette.types import Message
+from starlette.types import ASGIApp, Message
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from dataset_store.snapshot import LiveSnapshotReader
+from datasets_api import admission
+from datasets_api.admission import bounded_materialise_slot
+from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.deps import Deps, build_ledger
 from datasets_api.doors import publish
 from datasets_api.doors.publish import (
     _INFLATE_STEP_BYTES,
-    MAX_PUBLISH_BODY_BYTES,
     PublishBodyEncodingInvalid,
-    PublishBodyTooLarge,
     PublishResult,
     build_publish_door,
-    classify_publish_exception,
+    publish_decoded_cap,
 )
+from datasets_api.doors.publish import (
+    _PUBLISH_BYTES_PER_BODY_BYTE as _PER_BYTE,
+)
+from datasets_api.ledger import ByteLedger, CallerClass, Charge, NestedReservation, Reservation
+from datasets_api.publish_models import PublishFrameRequest, PublishFrameResponse
+from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_platform.app import Surface, create_app
+from dfo_platform.doors import endpoint_exemplars
 from tests.artifact_store.conftest import FakeGCSClient
 
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, settings_with
 from ._snapshot_doubles import make_client_for_door
 from ._version_record_store import FakeVersionRecordDatasetStore
 
@@ -47,10 +63,22 @@ _PRINCIPAL = "publisher-principal"
 _AUTH_HEADERS = {"x-dfo-principal": _PRINCIPAL}
 _JSON = {"content-type": "application/json"}
 _GZIP = {**_JSON, "content-encoding": "gzip"}
+_MIB = 2**20
 
 
-def _client(*, pool_size: int | None = None) -> TestClient:
-    """Wires shared SQLite stores so a publish succeeds and a replay compares stored bytes."""
+def _client(
+    *, pool_size: int | None = None, ledger: ByteLedger | None = None, **settings_update: object
+) -> TestClient:
+    """Wires shared SQLite stores so a publish succeeds and a replay compares stored bytes.
+    `ledger` replaces the surface's byte ledger, and `settings_update` replaces settings
+    fields, as the ledger tests size the ledger."""
+    return _client_and_deps(pool_size=pool_size, ledger=ledger, **settings_update)[0]
+
+
+def _client_and_deps(
+    *, pool_size: int | None = None, ledger: ByteLedger | None = None, **settings_update: object
+) -> tuple[TestClient, Deps]:
+    """`_client`, with the `Deps` its door serves from."""
     store = FakeVersionRecordDatasetStore()
     artifact_store = LiveArtifactStore(
         buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
@@ -59,18 +87,20 @@ def _client(*, pool_size: int | None = None) -> TestClient:
     )
     settings = DatasetsBuildSettings.from_env()
     if pool_size is not None:
-        settings = settings.model_copy(update={"work_max_concurrency": pool_size})
-    door = build_publish_door(
-        deps=fake_deps_cell(
-            settings=settings,
-            artifact_store=artifact_store,
-            snapshot_reader=LiveSnapshotReader(store=store),
-            version_writer=LiveVersionRecordWriter(store=store),
-        ),
+        settings = settings_with(settings, update={"work_max_concurrency": pool_size})
+    if settings_update:
+        settings = settings_with(settings, update=settings_update)
+    cell = fake_deps_cell(
         settings=settings,
-        allowed_principals=frozenset({_PRINCIPAL}),
+        artifact_store=artifact_store,
+        snapshot_reader=LiveSnapshotReader(store=store),
+        version_writer=LiveVersionRecordWriter(store=store),
+        **({} if ledger is None else {"materialise_ledger": ledger}),
     )
-    return make_client_for_door(door)
+    door = build_publish_door(
+        deps=cell, settings=settings, allowed_principals=frozenset({_PRINCIPAL})
+    )
+    return make_client_for_door(door), cell.get()
 
 
 def _body_bytes() -> bytes:
@@ -301,7 +331,8 @@ class _CountingDecompressor:
 def test_gzip_bomb_refuses_without_decoding_past_the_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A body that inflates 256-fold past the bound stops within one step of it."""
+    """A body that inflates 256-fold past the bound stops within one step of it and refuses
+    `over_ceiling` at the bound, counting the bytes decoded when it stopped."""
     limit = 2 * _INFLATE_STEP_BYTES
     decoded_size = 256 * limit
     bomb = _zero_bomb(decoded_size)
@@ -324,16 +355,16 @@ def test_gzip_bomb_refuses_without_decoding_past_the_bound(
 
     response = client.post(_PUBLISH_ROUTE, content=bomb, headers={**_GZIP, **_AUTH_HEADERS})
 
-    assert response.status_code == 400
+    assert response.status_code == 422
     body = response.json()
-    assert body["code"] == "request_invalid"
-    spec = classify_publish_exception(
-        PublishBodyTooLarge(content_length=len(bomb), limit=limit, inflated=True)
+    assert (body["code"], body["ceiling_kind"], body["cap"]) == (
+        "over_ceiling",
+        "publish_body_decoded_bytes",
+        limit,
     )
-    assert spec is not None
-    assert body["detail"] == spec.detail
 
     [decompressor] = decompressors
+    assert body["count"] == decompressor.decoded
     assert limit < decompressor.decoded <= limit + _INFLATE_STEP_BYTES
     assert decompressor.largest_piece <= _INFLATE_STEP_BYTES
     assert decompressor.decoded * 64 < decoded_size
@@ -356,8 +387,8 @@ def test_gzip_body_at_exactly_the_bound_is_decoded(monkeypatch: pytest.MonkeyPat
     over = client.post(
         _PUBLISH_ROUTE, content=gzip.compress(padded + b" "), headers={**_GZIP, **_AUTH_HEADERS}
     )
-    assert over.status_code == 400
-    assert "inflates past" in over.json()["detail"]
+    assert over.status_code == 422
+    assert (over.json()["code"], over.json()["cap"]) == ("over_ceiling", limit)
 
 
 @pytest.mark.parametrize(
@@ -385,26 +416,23 @@ def test_unauthorized_gzip_body_refuses_before_inflating(
 def test_gzip_body_with_content_length_over_the_bound_refuses_in_middleware(
     inflations: list[object],
 ) -> None:
-    client = _client()
+    client, deps = _client_and_deps()
+    cap = publish_decoded_cap(deps.materialise_ledger)
 
     response = client.post(
         _PUBLISH_ROUTE,
         content=gzip.compress(_body_bytes()),
-        headers={
-            **_GZIP,
-            **_AUTH_HEADERS,
-            "content-length": str(MAX_PUBLISH_BODY_BYTES + 1),
-        },
+        headers={**_GZIP, **_AUTH_HEADERS, "content-length": str(cap + 1)},
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 422
     body = response.json()
-    assert body["code"] == "request_invalid"
-    spec = classify_publish_exception(
-        PublishBodyTooLarge(content_length=MAX_PUBLISH_BODY_BYTES + 1, limit=MAX_PUBLISH_BODY_BYTES)
+    assert (body["code"], body["ceiling_kind"], body["count"], body["cap"]) == (
+        "over_ceiling",
+        "publish_body_decoded_bytes",
+        cap + 1,
+        cap,
     )
-    assert spec is not None
-    assert body["detail"] == spec.detail
     assert inflations == []
 
 
@@ -445,7 +473,8 @@ def _second_publish_while_first_holds_the_permit(
 
     Returns the second publish's status, problem, and how often it read its body.
     """
-    app = _client(pool_size=1).app
+    # Two threads seat one outside caller (`DatasetsBuildSettings.work_outside_seats`).
+    app = _client(pool_size=2).app
     body = _encoded(_body_bytes(), encoding)
     build_started = threading.Event()
     finish_build = threading.Event()
@@ -564,21 +593,8 @@ class _StepLimitedDecompressor:
         return getattr(self._inner, name)
 
 
-class _ChunkedRequest:
-    """The slice of `Request` that `_inflate_gzip_body` reads."""
-
-    def __init__(self, chunks: list[bytes]) -> None:
-        self._chunks = chunks
-        self.headers = {"content-length": str(sum(map(len, chunks)))}
-
-    async def stream(self) -> AsyncIterator[bytes]:
-        for chunk in self._chunks:
-            yield chunk
-
-
-@pytest.mark.parametrize("trailing_in_own_chunk", [False, True], ids=["same-chunk", "later-chunk"])
 def test_trailing_bytes_after_a_member_larger_than_one_step_refuse(
-    trailing_in_own_chunk: bool, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A member that outgrows one inflate step, then trailing bytes, refuses instead of spinning."""
     monkeypatch.setattr(
@@ -591,14 +607,838 @@ def test_trailing_bytes_after_a_member_larger_than_one_step_refuse(
             error=zlib.error,
         ),
     )
-    member = gzip.compress(b"x" * (_INFLATE_STEP_BYTES + 1))
-    chunks = [member, b"trailing"] if trailing_in_own_chunk else [member + b"trailing"]
-    request = _ChunkedRequest(chunks)
+    sent = gzip.compress(b"x" * (_INFLATE_STEP_BYTES + 1)) + b"trailing"
 
     with pytest.raises(PublishBodyEncodingInvalid, match="after the end of its gzip"):
-        asyncio.run(
-            asyncio.wait_for(
-                publish._inflate_gzip_body(request, limit=4 * _INFLATE_STEP_BYTES),  # type: ignore[arg-type]
-                timeout=10,
+        publish._inflate_gzip(sent, limit=4 * _INFLATE_STEP_BYTES)
+
+
+_KIB = 1024
+
+
+def _rows_body(rows: int) -> bytes:
+    """A publish body of `rows` distinct rows, which gzip compresses about tenfold."""
+    return json.dumps(
+        {
+            "schema_version": 1,
+            "spec_id": "ops_abc123",
+            "content_version": "ocv_abc123",
+            "role_keys": ["recipient"],
+            "rows": [
+                {
+                    "stat_var": "dcid:Exemplar",
+                    "time_period": str(1900 + offset % 120),
+                    "value": offset * 1.37,
+                    "recipient": f"country/K{offset:06d}",
+                }
+                for offset in range(rows)
+            ],
+            "input_content_versions": ["cv_00000000000000000000000000abc123"],
+        }
+    ).encode()
+
+
+class _ReserveLog:
+    """Records each ledger ask and its caller class, then defers to the ledger."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.asks: list[tuple[int, CallerClass]] = []
+        reserve, try_reserve = ByteLedger.reserve, ByteLedger.try_reserve
+
+        def logged(ledger, ask, *, caller, **kwargs):
+            self.asks.append((ask, caller))
+            return reserve(ledger, ask, caller=caller, **kwargs)
+
+        def logged_try(ledger, ask, *, caller):
+            self.asks.append((ask, caller))
+            return try_reserve(ledger, ask, caller=caller)
+
+        monkeypatch.setattr(ByteLedger, "reserve", logged)
+        monkeypatch.setattr(ByteLedger, "try_reserve", logged_try)
+
+
+def _seats_held(deps: Deps) -> dict[CallerClass, int]:
+    """The work seats each caller class holds."""
+    seats = deps.work_executor.seats
+    assert seats is not None
+    return seats.held()
+
+
+def _stub_publish_frame(**kwargs: object) -> PublishResult:
+    return PublishResult(
+        spec_id="ops_abc123",
+        content_version="ocv_abc123",
+        artifact_digest="sha256:" + "0" * 64,
+        created=True,
+    )
+
+
+@pytest.mark.parametrize("trailer", ["true", "overstated"])
+def test_a_gzip_publish_reserves_thirteen_times_its_measured_size(
+    trailer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The door measures a gzip body by inflating it before it asks the ledger, and asks 13
+    times the size it measured. A body of about 77 KiB whose trailer states 77,000,000 bytes, a
+    size deflate could decode from that length and the outside cap admits, refuses as
+    invalid gzip with no ask made, so no outside ask waits behind it."""
+    log = _ReserveLog(monkeypatch)
+    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    client, deps = _client_and_deps()
+    decoded = _rows_body(9_500)
+    honest = gzip.compress(decoded)
+    stated = 77_000_000
+    assert stated <= len(honest) * 1032
+    assert stated * _PER_BYTE <= deps.materialise_ledger.cap(CallerClass.outside)
+    sent = honest if trailer == "true" else honest[:-4] + stated.to_bytes(4, "little")
+
+    response = client.post(_PUBLISH_ROUTE, content=sent, headers={**_GZIP, **_AUTH_HEADERS})
+
+    if trailer == "true":
+        assert response.status_code == 200, response.text
+        assert log.asks == [(len(decoded) * _PER_BYTE, CallerClass.outside)]
+    else:
+        assert response.status_code == 400, response.text
+        assert response.json()["code"] == "request_invalid"
+        assert log.asks == []
+    assert deps.materialise_ledger.queued() == 0
+    assert sum(deps.materialise_ledger.held_by_class().values()) == 0
+
+
+def test_a_gzip_publish_keeps_inflated_bytes_only_inside_its_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The measuring inflation keeps nothing, stops at the cap and runs with nothing reserved.
+    The inflation that keeps the bytes runs inside the reservation, under the publish's work
+    seat, and keeps no more than the measured size."""
+    decoded = _body_bytes()
+    seen: list[tuple[bool, int, dict[CallerClass, int], dict[CallerClass, int]]] = []
+    inflate = publish._inflate_gzip
+    client, deps = _client_and_deps()
+
+    def watched_inflate(body: bytes, *, limit: int, keep: bool = True):
+        seen.append(
+            (
+                keep,
+                limit,
+                deps.materialise_ledger.held_by_class(),
+                _seats_held(deps),
             )
         )
+        return inflate(body, limit=limit, keep=keep)
+
+    monkeypatch.setattr(publish, "_inflate_gzip", watched_inflate)
+
+    response = client.post(
+        _PUBLISH_ROUTE, content=gzip.compress(decoded), headers={**_GZIP, **_AUTH_HEADERS}
+    )
+
+    assert response.status_code == 200, response.text
+    seat = {CallerClass.studio: 0, CallerClass.outside: 1, CallerClass.background: 0}
+    # A small body's ask holds the ledger's smallest charge (`ByteLedger.smallest_ask`).
+    held = max(len(decoded) * _PER_BYTE, deps.materialise_ledger.smallest_ask)
+    cap = publish_decoded_cap(deps.materialise_ledger)
+    assert seen == [
+        (False, cap, dict.fromkeys(CallerClass, 0), seat),
+        (True, len(decoded), {**dict.fromkeys(CallerClass, 0), CallerClass.outside: held}, seat),
+    ]
+
+
+# What presentation-mcp sends for a Studio conversation's publish: the caller principal that
+# vouches for it and the conversation as its caller.
+_CALLER_PRINCIPAL = "presentation-caller-secret"
+_STUDIO_CALLER = {
+    "x-dfo-caller-principal": _CALLER_PRINCIPAL,
+    "x-dfo-caller": "conversation:" + "ab" * 16,
+}
+
+
+@pytest.mark.parametrize(
+    ("caller_headers", "caller"),
+    [
+        ({}, CallerClass.outside),
+        (_STUDIO_CALLER, CallerClass.studio),
+        (
+            {
+                "x-dfo-caller-principal": _CALLER_PRINCIPAL,
+                "x-dfo-caller": "ip:203.0.113.7",
+                "x-dfo-surface": "studio",
+            },
+            CallerClass.outside,
+        ),
+    ],
+    ids=["outside", "vouched-studio", "vouched-address-naming-studio"],
+)
+def test_a_publish_past_the_cap_refuses_over_ceiling_at_one_cap_for_every_class(
+    caller_headers: dict[str, str], caller: CallerClass, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a ledger whose outside cap is 2 MiB, a publish decoding to more than 2 MiB / 13
+    refuses `over_ceiling` before it asks for bytes, a vouched Studio conversation's included,
+    whose own class cap is the whole budget. The cap is the outside class's for every caller, so
+    no publish waits for an empty ledger or holds all of it while reads queue behind it. A
+    publish under the cap from the same caller charges that caller's class."""
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
+    log = _ReserveLog(monkeypatch)
+    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    client, deps = _client_and_deps(
+        materialise_budget_bytes=3 * _MIB,
+        materialise_build_charge_bytes=_MIB,
+        materialise_flat_charge_bytes=_MIB,
+        materialise_studio_reserve_bytes=_MIB,
+        materialise_background_cap_bytes=_MIB,
+    )
+    headers = {**_GZIP, **_AUTH_HEADERS, **caller_headers}
+    body = _rows_body(3_000)
+    assert len(body) * _PER_BYTE > 2 * _MIB
+    small = _body_bytes()
+
+    response = client.post(_PUBLISH_ROUTE, content=gzip.compress(body), headers=headers)
+    fits = client.post(_PUBLISH_ROUTE, content=gzip.compress(small), headers=headers)
+
+    assert response.status_code == 422, response.text
+    problem = response.json()
+    assert (problem["code"], problem["ceiling_kind"], problem["cap"]) == (
+        "over_ceiling",
+        "publish_body_decoded_bytes",
+        2 * _MIB // _PER_BYTE,
+    )
+    assert problem["cap"] == publish_decoded_cap(deps.materialise_ledger)
+    assert fits.status_code == 200, fits.text
+    assert log.asks == [(len(small) * _PER_BYTE, caller)]
+
+
+@pytest.mark.parametrize("ends", ["wait-expires", "release-replaced"])
+def test_a_publish_whose_ledger_wait_ends_refuses_retryable_and_holds_nothing(
+    ends: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A publish that cannot have its bytes, because its wait runs out behind other holders or
+    the graph release bound to it is replaced while it waits, answers retryable
+    `service_unavailable`, the answer presentation-mcp retries with the same bytes, and leaves
+    the ledger and the work seats as it found them."""
+    if ends == "release-replaced":
+        monkeypatch.setattr(admission, "bound_release_served", lambda: lambda: False)
+    client, deps = _client_and_deps(materialise_wait_seconds=0.1)
+    ledger = deps.materialise_ledger
+    blocker = ledger.try_reserve(ledger.cap(CallerClass.outside), caller=CallerClass.outside)
+    assert blocker is not None
+    before = ledger.held_by_class()
+    try:
+        response = client.post(
+            _PUBLISH_ROUTE,
+            content=gzip.compress(_body_bytes()),
+            headers={**_GZIP, **_AUTH_HEADERS},
+        )
+        after = ledger.held_by_class()
+    finally:
+        blocker.release()
+
+    assert response.status_code == 503, response.text
+    problem = response.json()
+    assert (problem["code"], problem["retryable"]) == ("service_unavailable", True)
+    assert problem["detail"] == publish.PublishBackpressure.detail
+    assert after == before
+    assert ledger.queued() == 0
+    assert _seats_held(deps) == dict.fromkeys(CallerClass, 0)
+
+
+class _TrackedDict(dict):
+    """A parsed body a test can hold a weak reference to."""
+
+
+def _body_held_by(exc: BaseException | None, *, size: int) -> list[str]:
+    """What in `exc` and the exceptions it chains could hold a body of `size` bytes: a string,
+    bytes or byte array at least half that long, or a parsed body (a mapping holding `rows`),
+    among its arguments and attributes."""
+    held: list[str] = []
+    seen: set[int] = set()
+    pending = [exc]
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        values = [*current.args, *vars(current).values()]
+        values += [getattr(current, name) for name in ("object", "doc") if hasattr(current, name)]
+        for value in values:
+            if isinstance(value, str | bytes | bytearray) and len(value) >= size // 2:
+                held.append(f"{type(current).__name__}: {type(value).__name__}")
+            if isinstance(value, dict) and "rows" in value:
+                held.append(f"{type(current).__name__}: parsed body")
+        pending.extend((current.__cause__, current.__context__))
+    return held
+
+
+_FAILED_BODIES = {
+    "validation": (_body_bytes(), 400),
+    "publish": (_body_bytes(), 409),
+    "undecodable": (_body_bytes().replace(b"Exemplar", b"Exempl\xffr", 1), 400),
+    "json-invalid": (_body_bytes()[:-1], 400),
+}
+
+
+@pytest.mark.parametrize("fails_in", list(_FAILED_BODIES))
+def test_a_failed_publish_frees_its_body_before_its_bytes_go_back(
+    fails_in: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A publish whose body fails validation, does not decode or is not JSON, or whose publish
+    raises, frees its parsed body, its validated request and what the publish held, and leaves
+    the slot with an exception that holds none of the body, before the ledger takes its bytes
+    back. So none of them waits on the event loop for the refusal to render while the ledger
+    grants those bytes again."""
+    sent, status = _FAILED_BODIES[fails_in]
+    tracked: list[weakref.ref[object]] = []
+    at_release: list[tuple[list[bool], list[str]]] = []
+    loads, validated, leave = json.loads, publish._BodyReader.validated, Reservation.__exit__
+
+    def tracking_loads(document: bytes | bytearray) -> object:
+        parsed = _TrackedDict(loads(document))
+        if fails_in == "validation":
+            parsed["unexpected_field"] = True
+        tracked.append(weakref.ref(parsed))
+        return parsed
+
+    def tracking_validated(self, decoded, *, content_type):
+        request = validated(self, decoded, content_type=content_type)
+        tracked.append(weakref.ref(request))
+        return request
+
+    def failing_publish(**kwargs: object) -> PublishResult:
+        held = _TrackedDict(rows=kwargs["rows"])
+        tracked.append(weakref.ref(held))
+        raise publish.PublishBytesDiverge(spec_id="ops_abc123", content_version="ocv_abc123")
+
+    def checking_exit(self: Reservation, exc_type, exc, tb) -> None:
+        gc.collect()
+        at_release.append(
+            ([ref() is not None for ref in tracked], _body_held_by(exc, size=len(sent)))
+        )
+        leave(self, exc_type, exc, tb)
+
+    monkeypatch.setattr(
+        publish,
+        "json",
+        types.SimpleNamespace(loads=tracking_loads, JSONDecodeError=json.JSONDecodeError),
+    )
+    monkeypatch.setattr(publish._BodyReader, "validated", tracking_validated)
+    monkeypatch.setattr(publish, "publish_frame", failing_publish)
+    monkeypatch.setattr(Reservation, "__exit__", checking_exit)
+
+    response = _client().post(
+        _PUBLISH_ROUTE, content=gzip.compress(sent), headers={**_GZIP, **_AUTH_HEADERS}
+    )
+
+    assert response.status_code == status, response.text
+    assert len(tracked) == {"validation": 1, "publish": 3}.get(fails_in, 0)
+    assert at_release == [([False] * len(tracked), [])]
+
+
+def test_measuring_a_gzip_body_copies_no_more_than_one_slice_of_it() -> None:
+    """The measuring inflation hands the decompressor the body a slice at a time, so it keeps
+    one decoded step and one slice's tail."""
+    sent = gzip.compress(random.Random(7).randbytes(8 * _MIB), compresslevel=1)
+
+    tracemalloc.start()
+    try:
+        measured, kept = publish._inflate_gzip(sent, limit=16 * _MIB, keep=False)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert (measured, kept) == (8 * _MIB, b"")
+    assert peak < 2 * _INFLATE_STEP_BYTES, peak
+
+
+def test_a_publish_body_is_read_into_one_buffer_of_its_length() -> None:
+    """The door reads a body into one buffer of its `Content-Length`, so while it reads, and
+    once read, it holds the body once."""
+    piece, pieces = b"x" * _MIB, 8
+    content_length = len(piece) * pieces
+    messages: list[Message] = [
+        {"type": "http.request", "body": piece, "more_body": index < pieces - 1}
+        for index in range(pieces)
+    ]
+
+    async def receive() -> Message:
+        return messages.pop(0)
+
+    scope = {"type": "http", "method": "POST", "path": _PUBLISH_ROUTE, "headers": []}
+
+    async def read() -> bytearray:
+        return await publish._read_sent(Request(scope, receive), content_length=content_length)
+
+    tracemalloc.start()
+    try:
+        sent = asyncio.run(read())
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert sent == piece * pieces
+    assert peak < 1.25 * content_length, peak
+
+
+def test_a_publish_that_runs_out_of_memory_parsing_answers_a_server_fault(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A parse that runs out of memory answers the 500 a server fault gets."""
+
+    def exhausted_loads(document: bytes | bytearray) -> object:
+        raise MemoryError
+
+    monkeypatch.setattr(
+        publish,
+        "json",
+        types.SimpleNamespace(loads=exhausted_loads, JSONDecodeError=json.JSONDecodeError),
+    )
+
+    response = _client().post(
+        _PUBLISH_ROUTE, content=gzip.compress(_body_bytes()), headers={**_GZIP, **_AUTH_HEADERS}
+    )
+
+    assert response.status_code == 500, response.text
+    assert response.json()["code"] == "internal_error"
+
+
+def test_an_identity_publish_over_the_cap_refuses_with_its_stream_never_read() -> None:
+    """A 100 MiB identity body, under the row ceiling's byte bound and over the ledger's cap,
+    refuses `over_ceiling` on its `Content-Length` before the door reads a byte of it."""
+    client, deps = _client_and_deps()
+    cap = publish_decoded_cap(deps.materialise_ledger)
+    content_length = 100 * _MIB
+    assert cap < content_length < publish.MAX_PUBLISH_BODY_BYTES
+    reads = 0
+
+    async def receive() -> Message:
+        nonlocal reads
+        reads += 1
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    status, problem = asyncio.run(
+        _asgi_post(client.app, receive, content_length=content_length, encoding="identity")
+    )
+
+    assert status == 422
+    assert (problem["code"], problem["ceiling_kind"], problem["count"], problem["cap"]) == (
+        "over_ceiling",
+        "publish_body_decoded_bytes",
+        content_length,
+        cap,
+    )
+    assert reads == 0
+
+
+def test_a_publish_body_still_arriving_at_the_read_deadline_refuses_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sender that stops partway through its body is answered retryable
+    `service_unavailable` at the read deadline, and its seat comes free."""
+    monkeypatch.setattr(publish, "_PUBLISH_READ_SECONDS", 0.05)
+    client, deps = _client_and_deps()
+    body = _body_bytes()
+    messages: list[Message] = [{"type": "http.request", "body": body[:20], "more_body": True}]
+
+    async def receive() -> Message:
+        if messages:
+            return messages.pop()
+        await asyncio.Event().wait()  # the sender never sends the rest
+        raise AssertionError("unreachable")
+
+    status, problem = asyncio.run(
+        _asgi_post(client.app, receive, content_length=len(body), encoding="identity")
+    )
+
+    assert status == 503
+    assert (problem["code"], problem["retryable"]) == ("service_unavailable", True)
+    assert _seats_held(deps) == dict.fromkeys(CallerClass, 0)
+
+
+def test_a_publish_stream_past_its_content_length_refuses_request_invalid() -> None:
+    client = _client()
+    body = _body_bytes()
+    messages: list[Message] = [
+        {"type": "http.request", "body": body, "more_body": True},
+        {"type": "http.request", "body": b" ", "more_body": False},
+    ]
+
+    async def receive() -> Message:
+        return messages.pop(0)
+
+    status, problem = asyncio.run(
+        _asgi_post(client.app, receive, content_length=len(body), encoding="identity")
+    )
+
+    assert status == 400
+    assert problem["code"] == "request_invalid"
+
+
+def test_a_cancelled_publish_keeps_its_bytes_until_its_job_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A publish cancelled while its body inflates leaves its reservation and seat held until
+    the job on its thread ends, so no other holder is granted bytes the job still allocates."""
+    client, deps = _client_and_deps()
+    ledger = deps.materialise_ledger
+    decoded = _body_bytes()
+    sent = gzip.compress(decoded)
+    inflating, finish = threading.Event(), threading.Event()
+    inflate = publish._inflate_gzip
+
+    def stalled_inflate(body: bytes, *, limit: int, keep: bool = True):
+        if keep:
+            inflating.set()
+            assert finish.wait(10)
+        return inflate(body, limit=limit, keep=keep)
+
+    monkeypatch.setattr(publish, "_inflate_gzip", stalled_inflate)
+    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+
+    async def scenario() -> dict[CallerClass, int]:
+        delivered = False
+
+        async def receive() -> Message:
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": sent, "more_body": False}
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+        request = asyncio.create_task(
+            _asgi_post(client.app, receive, content_length=len(sent), encoding="gzip")
+        )
+        assert await asyncio.to_thread(inflating.wait, 10)
+        request.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await request
+        return ledger.held_by_class()
+
+    held_after_cancel = asyncio.run(scenario())
+    assert held_after_cancel[CallerClass.outside] == max(
+        len(decoded) * _PER_BYTE, ledger.smallest_ask
+    )
+    assert _seats_held(deps)[CallerClass.outside] == 1
+
+    finish.set()
+    deadline = time.monotonic() + 10
+    while _seats_held(deps)[CallerClass.outside] and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert ledger.held_by_class()[CallerClass.outside] == 0
+    assert _seats_held(deps)[CallerClass.outside] == 0
+
+
+def test_a_publish_whose_ledger_release_raises_still_frees_its_seat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The seat goes back by its own path when the job ends, so a reservation release that
+    raises fails the publish and leaves no work seat held."""
+
+    def failing_release(self: Reservation) -> None:
+        raise ValueError("the ledger was given back more than it granted")
+
+    monkeypatch.setattr(Reservation, "release", failing_release)
+    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    client, deps = _client_and_deps()
+
+    response = client.post(
+        _PUBLISH_ROUTE, content=gzip.compress(_body_bytes()), headers={**_GZIP, **_AUTH_HEADERS}
+    )
+
+    assert response.status_code == 500
+    deadline = time.monotonic() + 10
+    while _seats_held(deps)[CallerClass.outside] and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert _seats_held(deps) == dict.fromkeys(CallerClass, 0)
+    assert deps.work_executor.semaphore.acquire_leaving(deps.work_executor.pool_size - 1)
+
+
+def test_the_event_loop_serves_other_requests_while_a_publish_parses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A publish decodes and validates its body on its seat's thread, so a request that
+    arrives while a publish parses is answered before the parse ends."""
+    client = _client()
+    parsing, answered = threading.Event(), threading.Event()
+    loads = json.loads
+
+    def held_loads(document: bytes) -> object:
+        parsing.set()
+        assert answered.wait(10), "the other request was not answered while the body parsed"
+        return loads(document)
+
+    monkeypatch.setattr(
+        publish,
+        "json",
+        types.SimpleNamespace(loads=held_loads, JSONDecodeError=json.JSONDecodeError),
+    )
+    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    body = _body_bytes()
+
+    async def scenario() -> int:
+        async def receive() -> Message:
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        publishing = asyncio.create_task(
+            _asgi_post(client.app, receive, content_length=len(body), encoding="identity")
+        )
+        assert await asyncio.to_thread(parsing.wait, 10)
+        status = await _asgi_get(client.app, "/codes/request_invalid")
+        answered.set()
+        publish_status, _ = await publishing
+        assert publish_status == 200
+        return status
+
+    assert asyncio.run(scenario()) == 200
+
+
+def test_the_event_loop_answers_other_requests_while_a_cap_sized_publish_parses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A publish inflates, decodes and validates its body on its seat's thread, so cheap
+    requests sent back to back while a body near the cap is parsed keep being answered, and the
+    slowest waits for one call that holds the GIL (`json.loads` or validation). If the parse ran on the event loop, the requests sent during it would wait for
+    all of it. The build is stubbed, so the publish's time is its inflation and parse."""
+    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    client, deps = _client_and_deps()
+    body = _rows_body(650_000)
+    assert 0.9 * publish_decoded_cap(deps.materialise_ledger) < len(body)
+    assert len(body) <= publish_decoded_cap(deps.materialise_ledger)
+    sent = gzip.compress(body, compresslevel=1)
+    del body
+
+    async def scenario() -> tuple[float, list[float]]:
+        async def receive() -> Message:
+            return {"type": "http.request", "body": sent, "more_body": False}
+
+        started = time.perf_counter()
+        publishing = asyncio.create_task(
+            _asgi_post(client.app, receive, content_length=len(sent), encoding="gzip")
+        )
+        await asyncio.sleep(0)
+        waits: list[float] = []
+        while not publishing.done():
+            asked = time.perf_counter()
+            assert await _asgi_get(client.app, "/codes/request_invalid") == 200
+            waits.append(time.perf_counter() - asked)
+        status, problem = await publishing
+        assert status == 200, problem
+        return time.perf_counter() - started, waits
+
+    took, waits = asyncio.run(scenario())
+    # On an M-series Mac this answers about 115 requests, the slowest taking 0.39 of the
+    # publish's 0.66 s. A parse on the loop answers about 4, the slowest taking 0.96 of it. The
+    # bounds keep a margin of five times on the count and about two on the ratio.
+    assert len(waits) >= 20, (took, len(waits), max(waits))
+    assert max(waits) < 0.75 * took, (took, len(waits), max(waits))
+
+
+async def _asgi_get(app: ASGIApp, path: str) -> int:
+    """GET `path` through the app's ASGI stack and return the status."""
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": [],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+        "state": {},
+    }
+    statuses: list[int] = []
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            statuses.append(message["status"])
+
+    await app(scope, receive, send)
+    [status] = statuses
+    return status
+
+
+def test_a_publish_build_marks_its_reservation_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The build a publish runs carries its reservation in context, so a nested ledger ask in
+    it raises `NestedReservation` in place of waiting on bytes its own publish holds."""
+    outcomes: list[str] = []
+
+    ledger = build_ledger(DatasetsBuildSettings.from_env())
+
+    def nested_publish(**kwargs):
+        try:
+            with bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=0):
+                outcomes.append("entered")
+        except NestedReservation:
+            outcomes.append("nested")
+        raise RuntimeError("stop after the nested ask")
+
+    monkeypatch.setattr(publish, "publish_frame", nested_publish)
+    client = _client(ledger=ledger)
+
+    client.post(
+        _PUBLISH_ROUTE, content=gzip.compress(_body_bytes()), headers={**_GZIP, **_AUTH_HEADERS}
+    )
+
+    assert outcomes == ["nested"]
+
+
+def test_a_publish_records_its_ledger_wait_as_permit_wait_ms() -> None:
+    """A publish that waits for ledger bytes behind another holder reports the wait in its
+    `Server-Timing` counts, as every other frame holder does."""
+    ledger = build_ledger(DatasetsBuildSettings.from_env())
+    client = _client(ledger=ledger)
+    held = ledger.try_reserve(ledger.cap(CallerClass.outside), caller=CallerClass.outside)
+    assert held is not None
+    timer = threading.Timer(0.3, held.release)
+    timer.start()
+    try:
+        response = client.post(
+            _PUBLISH_ROUTE,
+            content=gzip.compress(_body_bytes()),
+            headers={**_GZIP, **_AUTH_HEADERS},
+        )
+    finally:
+        timer.join()
+
+    assert response.status_code == 200, response.text
+    counts = dict(
+        part.strip().split(";desc=")
+        for part in response.headers["server-timing"].split(",")
+        if ";desc=" in part
+    )
+    assert int(counts["permit_wait_ms"]) >= 250
+
+
+def test_a_publish_timings_line_carries_the_ledger_grant(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The publish's `datasets.timings` line labels the bytes each class held at its grant and
+    the resident set, as every other grant line does."""
+    with caplog.at_level(logging.INFO, logger=publish.logger.name):
+        response = _client().post(
+            _PUBLISH_ROUTE,
+            content=gzip.compress(_body_bytes()),
+            headers={**_GZIP, **_AUTH_HEADERS},
+        )
+
+    assert response.status_code == 200, response.text
+    [line] = [r.message for r in caplog.records if r.message.startswith("datasets.timings")]
+    for field in (
+        "ledger_held_studio_bytes",
+        "ledger_held_outside_bytes",
+        "ledger_held_background_bytes",
+        "rss_bytes",
+        "permit_wait_ms",
+    ):
+        assert f" {field}=" in line, (field, line)
+
+
+def _fastapi_reference_client() -> TestClient:
+    """The publish path served by FastAPI's own body handling, under the same surface, codes and
+    classifier as the door, for comparing validation answers."""
+    door = build_publish_door(
+        deps=fake_deps_cell(), settings=DatasetsBuildSettings.from_env(), allowed_principals=None
+    )
+    router = APIRouter()
+
+    @router.post(_PUBLISH_ROUTE, response_model=PublishFrameResponse)
+    async def post_publish(body: PublishFrameRequest) -> dict[str, object]:
+        raise AssertionError("every reference case fails validation")
+
+    surface = Surface(
+        name="datasets",
+        prefix="/api/datasets",
+        router=router,
+        capability_version=DATASETS_CAPABILITY_VERSION,
+        codes=DATASETS_CODE_CATALOGUE,
+        classify=door.classify,
+        exception_types=door.exception_types,
+        exception_exemplars=endpoint_exemplars((door,)),
+    )
+    return TestClient(create_app([surface]), raise_server_exceptions=False)
+
+
+def _with(**fields: object) -> bytes:
+    return json.dumps({**json.loads(_body_bytes()), **fields}).encode()
+
+
+_ROW = {"stat_var": "dcid:Exemplar", "time_period": "2020", "value": 1.0, "recipient": "x"}
+
+
+@pytest.mark.parametrize(
+    ("content", "content_type"),
+    [
+        (b"{not valid json", "application/json"),
+        (b"", "application/json"),
+        (b"\xff\xfe\x00{", "application/json"),
+        (b"[]", "application/json"),
+        (b'{"schema_version": 1}', "application/json"),
+        (_with(schema_version=2), "application/json"),
+        (_with(rows="not a list"), "application/json"),
+        (_with(rows=[{**_ROW, "unit": {"numerator": {"stat_var": 3}}}]), "application/json"),
+        (_with(steps=[{"op": ""}]), "application/json"),
+        (_with(extra_field=True), "application/problem+json"),
+        (_body_bytes(), "text/plain"),
+        (_body_bytes(), None),
+    ],
+    ids=[
+        "bad-json",
+        "empty",
+        "bad-utf8",
+        "array",
+        "missing-fields",
+        "schema-version",
+        "wrong-type",
+        "unit-union",
+        "steps",
+        "extra-field",
+        "text-plain",
+        "no-content-type",
+    ],
+)
+def test_the_door_answers_an_invalid_body_as_fastapi_does(
+    content: bytes, content_type: str | None
+) -> None:
+    """The door decodes and validates its body on a work thread, and answers a body that fails
+    exactly as FastAPI's own body handling answers it on the same surface."""
+    headers = {"x-dfo-principal": _PRINCIPAL}
+    if content_type is not None:
+        headers["content-type"] = content_type
+    reference = _fastapi_reference_client().post(_PUBLISH_ROUTE, content=content, headers=headers)
+    door = _client().post(_PUBLISH_ROUTE, content=content, headers=headers)
+
+    assert reference.status_code in {400, 422}, reference.text
+    assert door.status_code == reference.status_code
+    assert door.headers["content-type"] == reference.headers["content-type"]
+    expected, answered = reference.json(), door.json()
+    expected.pop("trace_id")
+    answered.pop("trace_id")
+    assert answered == expected
+
+
+def test_a_failed_resident_read_leaves_its_labels_out_and_fails_nothing(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The grant and release labels read the resident set. Where that read fails, the publish
+    succeeds and its timings line carries the ledger labels without the resident ones."""
+
+    def unreadable() -> int:
+        raise OSError("no /proc/self/statm")
+
+    monkeypatch.setattr(admission, "rss_bytes", unreadable)
+    with caplog.at_level(logging.INFO, logger=publish.logger.name):
+        response = _client().post(
+            _PUBLISH_ROUTE,
+            content=gzip.compress(_body_bytes()),
+            headers={**_GZIP, **_AUTH_HEADERS},
+        )
+
+    assert response.status_code == 200, response.text
+    [line] = [r.message for r in caplog.records if r.message.startswith("datasets.timings")]
+    assert " ledger_held_outside_bytes=" in line
+    assert " rss_bytes=" not in line
+    assert " rss_release_bytes=" not in line

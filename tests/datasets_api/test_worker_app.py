@@ -16,9 +16,9 @@ from fastapi.testclient import TestClient
 from artifact_store import ArtifactStore
 from code_index.shared import get_index
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api.admission import MaterialisePermits
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import _resolve_operation
+from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import LiveOperationStore, Operation, OperationStore
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.oidc import FakeOidcVerifier, OidcVerifier
@@ -1140,7 +1140,7 @@ class TestLiveDefinitionDepsConstruction:
     dependencies, since none of them do any I/O merely by being
     constructed or referenced."""
 
-    _semaphore = MaterialisePermits(1)
+    _semaphore = ByteLedger.single(2**20)
 
     def _factory(self):
         return _live_deps_factory(
@@ -1149,7 +1149,7 @@ class TestLiveDefinitionDepsConstruction:
             sdmx=SdmxClient(base_url="https://example.org"),
             artifact_store=cast(ArtifactStore, object()),
             coverage=cast(ServedCoverage, object()),
-            materialise_semaphore=self._semaphore,
+            materialise_ledger=self._semaphore,
         )
 
     def _deps(self):
@@ -1172,7 +1172,7 @@ class TestLiveDefinitionDepsConstruction:
 
     def test_materialisation_takes_the_process_semaphore(self):
         """The worker takes a materialise permit, as the doors do."""
-        assert self._deps().materialise_semaphore is self._semaphore
+        assert self._deps().materialise_ledger is self._semaphore
 
     def test_the_factory_holds_no_code_index(self):
         """Each run completes the factory with the index its own bindings read, so the

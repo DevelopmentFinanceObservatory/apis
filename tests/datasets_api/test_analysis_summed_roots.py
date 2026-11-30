@@ -44,6 +44,7 @@ from spec_registry.identity import recompute_identity
 
 from . import test_serve_party_totals as party_totals
 from ._analysis_doubles import FakeRootSource
+from ._deps_doubles import settings_with
 from ._description_doubles import _FakeHeadStore, read_record
 from ._graph_doubles import FakeMintGraphReader
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -677,7 +678,9 @@ def test_a_version_whose_trace_counts_no_observations_past_the_fold_bound_decode
         lambda self: {"ref": self.ref, "roles": list(self.roles)},
     )
     client, _, root = _rig(
-        settings=DatasetsBuildSettings.from_env().model_copy(update={"groupby_fold_max_rows": 1})
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"groupby_fold_max_rows": 1}
+        )
     )
     decoded: list[object] = []
     read = store_errors.formats._checked_canonical_table

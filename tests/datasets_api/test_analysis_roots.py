@@ -51,7 +51,7 @@ from datasets_api.version_store import LiveVersionLister
 from datasets_api.versions import RENDER_FORMAT
 from dfo_analysis_engine.frame_ref import FrameRef
 
-from ._deps_doubles import Unwired, closable_permits
+from ._deps_doubles import Unwired, closable_ledgers, settings_with
 from ._frame_doubles import link_frame1_only
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_definition_door import _client
@@ -642,8 +642,8 @@ def test_verify_renders_a_root_whose_rendering_is_not_stored_in_memory_and_store
         coverage=_coverage_service(),
         recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
-        settings=DatasetsBuildSettings.from_env().model_copy(
-            update={"verify_principal": "probe-secret"}
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
         ),
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -703,8 +703,9 @@ def test_verify_renders_no_root_in_memory_past_the_root_row_bound(
         coverage=_coverage_service(),
         recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
-        settings=DatasetsBuildSettings.from_env().model_copy(
-            update={"verify_principal": "probe-secret", "analysis_max_root_rows": max_root_rows}
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(),
+            update={"verify_principal": "probe-secret", "analysis_max_root_rows": max_root_rows},
         ),
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -904,7 +905,7 @@ def test_a_frame1_root_past_the_decode_bound_refuses_with_every_permit_held(
     (`analysis.locate_roots`) before they take a materialise permit, so each refuses
     `over_ceiling` (`bytes`) with every permit held, where a wait for one would refuse a
     retryable 503."""
-    permits = closable_permits(monkeypatch)
+    permits = closable_ledgers(monkeypatch)
     store = FakeVersionRecordDatasetStore()
     artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     client = _client(

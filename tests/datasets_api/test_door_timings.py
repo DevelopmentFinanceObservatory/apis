@@ -136,9 +136,13 @@ def test_mint_response_carries_server_timing_with_every_expected_phase():
         "db_transactions",
         "sign_blob_calls",
         "permit_wait_ms",
+        "sdmx_rows",
+        "build_rows_kept",
     }
     assert counts["sdmx_requests"] >= 1
     assert counts["sign_blob_calls"] == 0
+    # Every row the fetch read and every row the frame kept, for the fetch's filter ratio.
+    assert counts["sdmx_rows"] >= counts["build_rows_kept"] >= 1
 
 
 def test_definition_retrieval_response_carries_server_timing_and_no_cache():
@@ -593,7 +597,20 @@ def test_mint_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(
     assert " rebuild_reason=no_head " in message
     # The SDMX fetch runs on the client's chunk threads, which carry the door's timings. The
     # graph double sends no HTTP request.
-    assert re.search(r" sdmx_requests=[1-9]\d* graph_requests=0 ", message), message
+    assert re.search(r" sdmx_requests=[1-9]\d* ", message), message
+    assert " graph_requests=0 " in message
+    # The ledger grant line: bytes held by each class, the resident set at the grant and at the
+    # release, and the build's fetched and kept rows.
+    for field in (
+        "ledger_held_studio_bytes",
+        "ledger_held_outside_bytes",
+        "ledger_held_background_bytes",
+        "rss_bytes",
+        "rss_release_bytes",
+        "sdmx_rows",
+        "build_rows_kept",
+    ):
+        assert re.search(rf" {field}=\d+ ", message), (field, message)
 
 
 def test_snapshot_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(caplog):

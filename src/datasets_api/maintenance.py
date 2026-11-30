@@ -406,7 +406,6 @@ from dataset_store.snapshot import (
 )
 from dataset_store.store import LiveDatasetStore
 from dataset_store.warning_formats import rewrite_old_formats
-from datasets_api.admission import MaterialisePermits
 from datasets_api.allowance import LiveAllowanceLedger
 from datasets_api.analysis import AnalysisTooLarge, FrameUnavailable
 from datasets_api.config import (
@@ -415,6 +414,7 @@ from datasets_api.config import (
     DatasetsConfigError,
     DatasetsSettings,
     FoldCeilingSettings,
+    check_pool_covers_holders,
 )
 from datasets_api.current import DefinitionDeps
 from datasets_api.description_record import (
@@ -429,6 +429,7 @@ from datasets_api.description_store import (
     read_description,
     validated_record,
 )
+from datasets_api.ledger import ByteLedger
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.manifest import provenance_refs_of, stored_series_conversions
 from datasets_api.mint_models import GroupbyOptions, MintOptions
@@ -2653,6 +2654,8 @@ def _render_ahead() -> int:
                 timeout=build.sdmx_timeout_seconds,
             )
             stack.callback(sdmx.close)
+            ledger = ByteLedger.single(build.materialise_build_charge_bytes)
+            check_pool_covers_holders(holders=ledger.most_holders, pool_size=build.store_pool_size)
             deps = _live_deps_factory(
                 store=store,
                 graph=graph,
@@ -2665,7 +2668,7 @@ def _render_ahead() -> int:
                     inventory=LiveArtifactInventory(store=store),
                 ),
                 coverage=get_coverage_service(),
-                materialise_semaphore=MaterialisePermits(1),
+                materialise_ledger=ledger,
                 settings=build,
             )(code_index=get_index())
             failed = run_render_ahead(store=store, deps=deps, deadline=deadline)

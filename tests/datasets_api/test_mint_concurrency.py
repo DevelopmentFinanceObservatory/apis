@@ -131,7 +131,7 @@ def _coverage_service() -> FakeCoverageService:
 def _client(
     *,
     graph,
-    work_max_concurrency: int | None = 1,
+    work_max_concurrency: int | None = 2,
     sdmx: SdmxClient | None = None,
     settings: DatasetsBuildSettings | None = None,
 ):
@@ -164,13 +164,14 @@ def _default_graph() -> FakeMintGraphReader:
 def test_timed_out_call_keeps_its_permit_held_until_it_actually_finishes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With a pool of one, a timed-out call keeps its permit until its executor work finishes."""
+    """With one outside work seat, a timed-out call keeps its permit until its executor work
+    finishes."""
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     graph = BlockingFakeMintGraphReader(_default_graph())
     client = _client(
         graph=graph,
-        work_max_concurrency=1,
+        work_max_concurrency=2,
         settings=DatasetsBuildSettings(mint_timeout_seconds=0.05),
     )
 
@@ -211,7 +212,8 @@ def test_permit_frees_once_the_background_call_finishes(monkeypatch: pytest.Monk
     graph = BlockingFakeMintGraphReader(_default_graph())
     # The app holds this settings object itself (no concurrency keyword, so `make_client`
     # makes no copy), so restoring the timeout below reaches every later request.
-    settings = DatasetsBuildSettings(mint_timeout_seconds=0.05, work_max_concurrency=1)
+    # Two threads seat one outside caller (`DatasetsBuildSettings.work_outside_seats`).
+    settings = DatasetsBuildSettings(mint_timeout_seconds=0.05, work_max_concurrency=2)
     client = _client(graph=graph, work_max_concurrency=None, settings=settings)
 
     # Keep both requests on the same portal loop while the worker thread is blocked.
@@ -248,10 +250,11 @@ def test_permit_frees_once_the_background_call_finishes(monkeypatch: pytest.Monk
 
 
 def test_pool_of_one_handles_more_sequential_mints_than_its_own_size() -> None:
-    """Two sequential mints both succeed with a pool of one, showing each permit is released."""
+    """Two sequential mints both succeed with one outside work seat, showing each permit is
+    released."""
     client = _client(
         graph=_default_graph(),
-        work_max_concurrency=1,
+        work_max_concurrency=2,
         settings=DatasetsBuildSettings(mint_timeout_seconds=30),
     )
 
@@ -265,7 +268,7 @@ def test_sdmx_deadline_finishes_worker_before_outer_timeout_releases_slot() -> N
     sdmx_timeout = 10.0
     client = _client(
         graph=_default_graph(),
-        work_max_concurrency=1,
+        work_max_concurrency=2,
         sdmx=SdmxClient(
             base_url=_BASE_URL,
             timeout=sdmx_timeout,
@@ -297,7 +300,7 @@ def test_request_after_lifespan_shutdown_gets_backpressure_not_a_bare_500(
     monkeypatch.setenv("DATASETS_SDMX_BASE_URL", "https://sdmx.example.org")
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_WORKING", "working-bucket")
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_PINNED", "pinned-bucket")
-    client = _client(graph=_default_graph(), work_max_concurrency=1)
+    client = _client(graph=_default_graph(), work_max_concurrency=2)
 
     with client:
         pass  # stops the surface's lifespan, with nothing in flight
@@ -316,7 +319,7 @@ def test_broken_thread_pool_surfaces_as_internal_error_not_backpressure(
 ) -> None:
     """A broken executor returns a logged, non-retryable 500."""
     monkeypatch.setattr(door_executor, "ContextCarryingExecutor", BrokenSubmitExecutor)
-    client = _client(graph=_default_graph(), work_max_concurrency=1)
+    client = _client(graph=_default_graph(), work_max_concurrency=2)
 
     with caplog.at_level(logging.ERROR):
         resp = client.post("/api/datasets", json=_BODY)

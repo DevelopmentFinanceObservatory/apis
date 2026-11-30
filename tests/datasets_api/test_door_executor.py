@@ -11,7 +11,8 @@ from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 
 import pytest
 
-from datasets_api.door_executor import build_door_executor
+from datasets_api.door_executor import ClassSeats, build_door_executor
+from datasets_api.ledger import CallerClass
 from datasets_api.shutdown import ShutdownBudget
 
 
@@ -181,3 +182,20 @@ def test_run_logs_a_broken_executor_and_reraises(monkeypatch, caplog) -> None:
 
     assert "datasets-exemplar executor pool is permanently broken" in caplog.text
     assert _free_permits(door_executor, 1) == 1
+
+
+def test_a_seat_whose_class_seat_give_raises_still_frees_its_thread() -> None:
+    """Giving back a class seat that is no longer held raises, and the semaphore unit goes back
+    anyway, so an accounting error costs the executor no thread."""
+    executor = build_door_executor(2, "seated", seats=ClassSeats(outside=1, background=1))
+    seat = executor.take_seat(CallerClass.outside)
+    assert seat is not None
+    assert executor.seats is not None
+    executor.seats.give(CallerClass.outside)  # the class seat is given back early, once
+
+    with pytest.raises(ValueError, match="no outside seat is held"):
+        seat.release()
+
+    assert executor.semaphore.acquire_leaving(executor.pool_size - 1)
+    executor.semaphore.release()
+    executor.executor.shutdown(wait=True)

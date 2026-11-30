@@ -366,6 +366,8 @@ markers = [
   "unrecorded_requests: races a cancellation against its reads; leave its requests unchecked",
   # tests/engine/conftest.py: keeps the related-measures reads on their own threads.
   "related_read_threads: runs related-measures reads on their own threads and wall-clock deadline",
+  # Runs on CI with the rest of the suite; `-m "not slow"` leaves it out of a local run.
+  "slow: takes over 60 seconds; the marker's reason says why",
 ]
 
 [tool.ty.src]

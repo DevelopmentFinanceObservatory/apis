@@ -40,10 +40,11 @@ frame. A verification reads no stored answer and writes nothing: no frame, recip
 version record or rendering, and it pins nothing. It admits the caller holding the `verify`
 grant (`datasets_api.principals`, `VERIFY_PRINCIPAL`) alone and refuses any other
 `verify_not_permitted` (403). It takes an analysis thread only while another stays free for
-runs and anchors, waiting for one as a run waits, and a materialise permit only while another
-stays free, else refuses retryable `service_unavailable` (503), so verifications never hold
-the last of either; settings that
-grant `verify` need two of each (`DatasetsBuildSettings`). It takes no thread of the analysis
+runs and anchors, waiting for one as a run waits, and reserves ledger bytes as the background
+class (`ledger.CallerClass.background`), at once and within the background cap, else refuses
+retryable `service_unavailable` (503), so verifications never hold the last analysis thread or
+the bytes Studio keeps; settings that grant `verify` need two analysis threads
+(`DatasetsBuildSettings`). It takes no thread of the analysis
 key executor. It logs no `datasets.delivery` line, since it serves no frame. A `verify` request
 that also sets `latest`, `true` or `"stored"`, or names a Spec root, refuses `request_invalid`
 (400), since neither names a version, and so does one that sets `include`.
@@ -70,13 +71,13 @@ A run is keyed first (`analysis.prepare_analysis`), on a thread of the analysis 
 its deadline, whichever comes first, and refuses retryable `service_unavailable` (503) at that
 bound, when `_KEY_QUEUE_PER_THREAD` requests per thread already wait, or as soon as a swap
 replaces the graph release it bound (`admission.bound_release_served`), as a request waiting for
-a materialise permit does. Keying resolves the roots at the versions they are read at, so every
+a ledger reservation does. Keying resolves the roots at the versions they are read at, so every
 refusal of a root, and the pending body of a root still building, answers from it. A
 `latest: "stored"` request keys from records alone, rendering nothing
 (`LiveRootSource(defer_renders=True)`); one whose roots need a rendering no record names to be
 keyed is keyed on its analysis thread instead. A key that holds a stored answer whose frame
 file is still served answers that body there (`analysis.stored_answer`), taking no analysis
-thread and no materialise permit, so stored answers keep answering while every analysis thread
+thread and no ledger reservation, so stored answers keep answering while every analysis thread
 computes. Any other run then waits for a thread of the analysis executor
 (`DATASETS_ANALYSIS_MAX_CONCURRENCY`) as keying waits for its own, up to `_RUN_WAIT_SECONDS`
 or its deadline with `_RUN_QUEUE_PER_THREAD` runs waiting per thread, refusing retryable
@@ -87,9 +88,9 @@ bounds and queue, and while one waits every waiting run leaves free the threads 
 with `Retry-After` 5 and no operations, so a retry after a timeout joins the one run and later
 finds its answer stored. A run that holds its key reads the stored answer again before it
 computes, so an answer another request stored after this one keyed answers as stored. The key is
-released when the run ends, whether it succeeds or fails. The run holds one materialise permit
-for its frames. The request answers timeout (504) after `DATASETS_ANALYSIS_TIMEOUT_SECONDS`,
-counted from admission over keying and computing together. A timeout while the run computes
+released when the run ends, whether it succeeds or fails. The run holds one ledger reservation
+of the flat charge for its frames. The request answers timeout (504) after
+`DATASETS_ANALYSIS_TIMEOUT_SECONDS`, counted from admission over keying and computing together. A timeout while the run computes
 leaves its thread running on to store the frame and answer. A timeout while it keys stores
 nothing, since the run never reaches an analysis thread, and a retry keys it again.
 
@@ -155,7 +156,6 @@ from datasets_api.analysis import (
     verify_analysis,
 )
 from datasets_api.analysis_roots import LiveRootSource, RenderNeeded
-from datasets_api.background_admission import leaving_headroom
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes import CODE_CATALOG
 from datasets_api.codes_analysis import ANALYSIS_STATUSES
@@ -173,6 +173,7 @@ from datasets_api.doors.derived import DerivedManifest, derived_manifest_model
 from datasets_api.doors.mint_errors import MintBackgroundDeclined
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.headers import NO_STORE_HEADERS
+from datasets_api.ledger import CallerClass, Charge, admitting_as
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
@@ -474,10 +475,11 @@ def analysis_bounds(current: Deps) -> AnalysisBounds:
 
 
 def analysis_permit(current: Deps, deps: DefinitionDeps) -> functools.partial[Any]:
-    """The materialise permit a run holds while it reads its root frames."""
+    """The ledger reservation of the flat charge a run holds while it reads its root frames."""
     return functools.partial(
         bounded_materialise_slot,
-        current.materialise_semaphore,
+        current.materialise_ledger,
+        charge=Charge.flat,
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     )
@@ -518,23 +520,22 @@ class RunningAnalyses:
                 self._keys.discard(key)
 
 
-# The analysis threads and materialise permits a `verify` request leaves free for runs,
-# anchors and mints.
+# The analysis threads a `verify` request leaves free for runs and anchors.
 _VERIFY_HEADROOM = 1
 
 
 def _verify_job(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> dict[str, Any]:
-    """Verify `body`, taking each materialise permit only while `_VERIFY_HEADROOM` stay free
-    after it (`background_admission.leaving_headroom`).
+    """Verify `body` as the ledger's background class (`ledger.admitting_as`), so each of its
+    reservations is taken only without waiting and within the background cap.
 
     Raises:
-        AnalysisBackpressure: A permit could be taken only by leaving fewer free.
+        AnalysisBackpressure: A reservation could not be taken at once.
     """
     bounds = analysis_bounds(current)
     try:
-        with leaving_headroom(_VERIFY_HEADROOM):
+        with admitting_as(CallerClass.background):
             verification = verify_analysis(
                 body,
                 source=LiveRootSource(

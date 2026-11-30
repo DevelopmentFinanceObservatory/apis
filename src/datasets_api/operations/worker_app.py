@@ -9,9 +9,9 @@ instance.
 
 The lifespan builds the dependencies every run shares once per process: one artifact store, one
 graph client, one SDMX client, the whole-variable breadth reader over the process's facet profile
-cache (`datasets_api.profile_breadth`), and one materialise semaphore with a single permit, which
-every operation's materialisation takes. Each run's `DefinitionDeps` pairs them with the code index
-read under the run's bindings. Materialisation runs in a worker thread.
+cache (`datasets_api.profile_breadth`), and one byte ledger that admits one build at a time
+(`ledger.ByteLedger.single`), which every operation's materialisation reserves from. Each run's
+`DefinitionDeps` pairs them with the code index read under the run's bindings. Materialisation runs in a worker thread.
 
 The route verifies the OIDC token and claims the row (`OperationStore.claim`) for the task's
 submission, with a static lease of `LEASE_SECONDS`, under Cloud Tasks' 1,800-second dispatch
@@ -74,10 +74,16 @@ from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactSto
 from code_index.shared import get_index
 from dataset_store import DatasetStore, LiveDatasetStore, close_shared_pool, shared_pool
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api.admission import MaterialisePermits, RebuildFlights
-from datasets_api.config import DatasetsBuildSettings, DatasetsConfigError, DatasetsSettings
+from datasets_api.admission import RebuildFlights
+from datasets_api.config import (
+    DatasetsBuildSettings,
+    DatasetsConfigError,
+    DatasetsSettings,
+    check_pool_covers_holders,
+)
 from datasets_api.current import DefinitionDeps
 from datasets_api.generation import enter_shared_generation, register_place_scope_memo
+from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import (
     Clock,
     LiveOperationStore,
@@ -138,7 +144,7 @@ def _live_deps_factory(
     sdmx: SdmxClient,
     artifact_store: ArtifactStore,
     coverage: ServedCoverage,
-    materialise_semaphore: MaterialisePermits,
+    materialise_ledger: ByteLedger,
     variable_breadth: VariableBreadthReader | None = None,
     settings: DatasetsBuildSettings | None = None,
 ) -> partial[DefinitionDeps]:
@@ -181,7 +187,7 @@ def _live_deps_factory(
         head_store=LiveHeadStore(store=store),
         snapshot_reader=LiveSnapshotReader(store=store),
         version_lister=LiveVersionLister(store=store),
-        materialise_semaphore=materialise_semaphore,
+        materialise_ledger=materialise_ledger,
         rebuilds=RebuildFlights(),
         head_recheck_interval=timedelta(seconds=_settings.head_recheck_seconds),
         head_max_age=timedelta(seconds=_settings.head_max_age_seconds),
@@ -410,16 +416,21 @@ def build_worker_app(
                         inventory=LiveArtifactInventory(store=store),
                     )
                     coverage = get_coverage_service()
-                    materialise_semaphore = MaterialisePermits(1)
-                    # A release swap holds the run's permit, as on the API surface. The run
+                    # One run holds a frame at a time, whatever its size.
+                    materialise_ledger = ByteLedger.single(_settings.materialise_build_charge_bytes)
+                    check_pool_covers_holders(
+                        holders=materialise_ledger.most_holders,
+                        pool_size=_settings.store_pool_size,
+                    )
+                    # A release swap holds the run's ledger, as on the API surface. The run
                     # confirms that the service still serves its bound release before and
-                    # while it waits for the permit and once it holds it, so it builds its
+                    # while it waits for its bytes and once it holds them, so it builds its
                     # frame beside the one release the service serves and refuses within one
                     # wait slice of the swap (`admission.STALE_CHECK_SECONDS`), as it does
                     # while it waits its turn at a shared rebuild. Before it waits, a run can
                     # hold a replaced release for as long as its head checks, its graph reads,
                     # member resolution, the estimate and the budget decision take.
-                    stack.callback(_release.register_swap_guard(materialise_semaphore.every_permit))
+                    stack.callback(_release.register_swap_guard(materialise_ledger.exclusive))
                     # Run state uses the top-level store. This worker only runs tasks.
                     # Dependency defaults stay inert.
                     # Parsed now, so a missing or malformed index fails startup.
@@ -431,7 +442,7 @@ def build_worker_app(
                         sdmx=sdmx,
                         artifact_store=artifact_store,
                         coverage=coverage,
-                        materialise_semaphore=materialise_semaphore,
+                        materialise_ledger=materialise_ledger,
                         variable_breadth=open_profile_breadth(
                             stack,
                             settings=_settings,

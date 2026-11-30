@@ -44,6 +44,7 @@ from tests.materialise._rate_table_support import (
     recipe_table_bodies,
 )
 
+from ._deps_doubles import ledger_of
 from ._frame_doubles import _version_artifact_rows, link_frame1_only
 from ._graph_doubles import FakeMintGraphReader
 from ._identity_builders import pinned_identity, register_body
@@ -67,7 +68,7 @@ from .test_definition_door import (
     _client as _base_client,
 )
 from .test_materialise_semaphore import (
-    _FrameTrackingPermits,
+    _FrameTrackingLedger,
 )
 from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
@@ -1072,8 +1073,8 @@ def test_a_head_hit_render_frees_the_stored_frame_before_its_permit_is_released(
     body_ref = {"text": _CSV_HEADER + _row(stat_var_ref=_STAT_VAR_REF, obs_value="1000")}
     transport, _sdmx_calls = _counting_transport(body_ref)
     version_store = FakeVersionRecordDatasetStore()
-    permits = _FrameTrackingPermits(1)
-    monkeypatch.setattr(deps_module, "MaterialisePermits", lambda _permits: permits)
+    permits = ledger_of(1, _FrameTrackingLedger)
+    monkeypatch.setattr(deps_module, "build_ledger", lambda _settings: permits)
     tracking: list[bool] = []
 
     class _TrackingArtifactStore(_RenderableArtifactStore):

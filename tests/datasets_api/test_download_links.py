@@ -44,7 +44,7 @@ from tests.artifact_store.conftest import FakeGCSClient, RecordingArtifactInvent
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, ledger_of
 from ._frame_doubles import (
     _BASE_URL,
     _body,
@@ -64,7 +64,7 @@ from ._snapshot_doubles import (
     make_client_for_door,
 )
 from .conftest import FakeDatasetStore
-from .test_materialise_semaphore import _CountedPermits, _FrameTrackingPermits, _PermitLog
+from .test_materialise_semaphore import _CountedLedger, _FrameTrackingLedger, _PermitLog
 from .test_pin_door import FakeArtifactReferenceWriter
 from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
@@ -371,7 +371,7 @@ def test_a_re_render_from_an_aged_frame_holds_one_permit_from_the_frame_read_to_
     renewal, which finds the object gone, takes and returns the permit before that."""
     log = _PermitLog()
     monkeypatch.setattr(
-        deps_module, "MaterialisePermits", lambda _permits: _CountedPermits(1, log=log)
+        deps_module, "build_ledger", lambda _settings: ledger_of(1, _CountedLedger, log=log)
     )
     frame: dict[str, str] = {}
 
@@ -434,8 +434,8 @@ def test_a_re_render_frees_the_aged_frame_before_its_permit_is_released(
     """A link renders again from a renewed aged frame. When the re-render gives its permit
     back, nothing references the frame's bytes."""
     frame: dict[str, str] = {}
-    permits = _FrameTrackingPermits(1)
-    monkeypatch.setattr(deps_module, "MaterialisePermits", lambda _permits: permits)
+    permits = ledger_of(1, _FrameTrackingLedger)
+    monkeypatch.setattr(deps_module, "build_ledger", lambda _settings: permits)
 
     class _TrackingStore(_RenewingArtifactStore):
         def get(self, *, artifact_digest: str, tier: Tier) -> bytes:

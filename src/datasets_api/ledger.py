@@ -1,0 +1,442 @@
+"""The byte ledger that admits work holding a whole frame, and the caller class it charges.
+
+`ByteLedger` holds a budget of resident bytes. A frame holder reserves bytes before it touches
+frame bytes (`admission.bounded_materialise_slot`) and gives them back when its work ends. A
+reservation is granted when the ledger has the bytes free and the caller's class stays within
+its cap:
+
+- `CallerClass.studio`, a Studio conversation's request, may hold the whole budget;
+- `CallerClass.outside`, every other foreground request, and `CallerClass.background` together
+  hold at most the budget less the Studio reserve, so a Studio request finds one build's bytes
+  free whenever no exclusive holder runs;
+- `CallerClass.background`, a background mint or a verification, holds at most its own cap,
+  never waits, and is refused while any caller is queued.
+
+Waiters are granted in arrival order within their class. An outside waiter that cannot have its
+bytes blocks only the outside asks behind it, so a Studio ask passes it. A Studio waiter blocks
+every ask behind it, since any later grant would take from the bytes it waits on. An ask above
+its class cap is exclusive. It waits for an empty ledger and holds all of it. While it waits it
+blocks every outside ask behind it, so outside asks arriving later cannot starve it. Studio asks
+still pass an exclusive outside waiter, as they pass any outside waiter, so a steady run of
+Studio asks can keep it waiting until its wait ends. A release swap is an exclusive hold charged
+to Studio (`ByteLedger.exclusive`), so it blocks every ask behind it. A background ask above its cap is granted only on an idle ledger. The settings keep
+every configured charge within each class cap (`config.DatasetsBuildSettings`), and the publish
+door bounds every publish's ask by the outside cap (`doors.publish.publish_decoded_cap`), so in
+the service only a swap is exclusive. Every ask holds at least the smaller configured charge
+(`ByteLedger.smallest_ask`), however few bytes it names, so the ledger admits at most
+`ByteLedger.most_holders` holders at once and the store pool check
+(`config.check_pool_covers_holders`) covers every one of them.
+
+`caller_class` names the class of the request in context. Work that is admitted as a class of
+its own binds it (`admitting_as`). The work executor binds the class of each job it seats
+(`door_executor.DoorExecutor.run_seated`, which `run` calls), and a background mint and a
+verification bind the background class. With none bound, a request is `studio` when its
+delivery identity's caller is a vouched `conversation:` caller
+(`dfo_platform.caller.CONVERSATION_KEY_PREFIX`), and `outside` otherwise. A vouched `ip:` or
+`user:` caller that names the Studio surface in `x-dfo-surface` is `outside`.
+
+`rss_bytes` reads the process's resident set for the grant line, which logs held and resident
+bytes side by side, so a line whose resident bytes outgrow its held bytes names a charge that
+under-weighs its holder.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
+from dataclasses import dataclass, field
+from enum import StrEnum
+from types import TracebackType
+from typing import Self
+
+from dfo_platform.caller import CONVERSATION_KEY_PREFIX, current_delivery_identity
+
+
+class CallerClass(StrEnum):
+    """Who a reservation or a work seat is charged to (see the module docstring)."""
+
+    studio = "studio"
+    outside = "outside"
+    background = "background"
+
+
+class Charge(StrEnum):
+    """What a frame holder reserves, before a measured estimator gives its bytes:
+    `ByteLedger.build_charge` for an inline build, rebuild or refresh, which the row ceiling
+    bounds, and `ByteLedger.flat_charge` for every other holder."""
+
+    build = "build"
+    flat = "flat"
+
+
+_bound_class: ContextVar[CallerClass | None] = ContextVar("datasets_caller_class", default=None)
+
+
+def caller_class() -> CallerClass:
+    """The class of the request in context: the one `admitting_as` bound, else `studio` for a
+    vouched `conversation:` caller and `outside` for any other, a vouched `ip:` or `user:`
+    caller that names the Studio surface included."""
+    bound = _bound_class.get()
+    if bound is not None:
+        return bound
+    identity = current_delivery_identity()
+    if (
+        identity.caller_source == "vouched"
+        and identity.caller is not None
+        and identity.caller.startswith(CONVERSATION_KEY_PREFIX)
+    ):
+        return CallerClass.studio
+    return CallerClass.outside
+
+
+@contextmanager
+def admitting_as(caller: CallerClass) -> Iterator[None]:
+    """Bind `caller` as the class of the work started in the block."""
+    token = _bound_class.set(caller)
+    try:
+        yield
+    finally:
+        _bound_class.reset(token)
+
+
+class NestedReservation(RuntimeError):
+    """A context that holds a reservation asked for another. The ledger keeps no owner per
+    thread, so the second ask could wait forever on the first one's bytes. It fails at once."""
+
+
+_held: ContextVar[Reservation | None] = ContextVar("datasets_ledger_reservation", default=None)
+
+
+@dataclass(eq=False)
+class _Waiter:
+    ask: int
+    caller: CallerClass
+    exclusive: bool
+    granted: bool = False
+
+
+@dataclass(eq=False)
+class Reservation:
+    """Bytes the ledger granted one operation. Entering it marks the context as holding it, so
+    a nested ask raises `NestedReservation`. Exiting it gives the bytes back, once."""
+
+    ledger: ByteLedger
+    ask: int
+    caller: CallerClass
+    exclusive: bool
+    _released: bool = field(default=False, init=False)
+    _token: Token[Reservation | None] | None = field(default=None, init=False)
+
+    def release(self) -> None:
+        """Give the bytes back. A second call raises `ValueError`."""
+        if self._released:
+            raise ValueError("reservation released twice")
+        self._released = True
+        self.ledger._give(self.ask, caller=self.caller, exclusive=self.exclusive)
+
+    def __enter__(self) -> Self:
+        self._token = _held.set(self)
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        if self._token is not None:
+            _held.reset(self._token)
+        self.release()
+
+
+class ByteLedger:
+    """The process's budget of resident bytes for frame holders (see the module docstring).
+
+    `build_charge` is what an inline build, rebuild or refresh reserves, and `flat_charge` what
+    any other frame holder reserves until a measured estimator replaces it.
+    """
+
+    def __init__(
+        self,
+        *,
+        budget_bytes: int,
+        studio_reserve_bytes: int,
+        background_cap_bytes: int,
+        build_charge: int,
+        flat_charge: int,
+    ) -> None:
+        if not 0 <= studio_reserve_bytes < budget_bytes:
+            raise ValueError("the Studio reserve must leave outside callers part of the budget")
+        self.budget = budget_bytes
+        self.build_charge = build_charge
+        self.flat_charge = flat_charge
+        outside_cap = budget_bytes - studio_reserve_bytes
+        self._caps = {
+            CallerClass.studio: budget_bytes,
+            CallerClass.outside: outside_cap,
+            CallerClass.background: min(background_cap_bytes, outside_cap),
+        }
+        self._cond = threading.Condition()
+        self._held = dict.fromkeys(CallerClass, 0)
+        self._exclusive_held = False
+        self._queue: deque[_Waiter] = deque()
+
+    @classmethod
+    def single(cls, charge: int) -> ByteLedger:
+        """A ledger that admits one holder of `charge` at a time, for a process that builds one
+        frame at a time (the worker, maintenance runs)."""
+        return cls(
+            budget_bytes=charge,
+            studio_reserve_bytes=0,
+            background_cap_bytes=charge,
+            build_charge=charge,
+            flat_charge=charge,
+        )
+
+    @property
+    def smallest_ask(self) -> int:
+        """The fewest bytes any reservation holds, the smaller configured charge. A smaller ask
+        reserves this much, so `most_holders` bounds every holder the ledger admits."""
+        return min(self.build_charge, self.flat_charge)
+
+    @property
+    def most_holders(self) -> int:
+        """The most holders the ledger admits at once, of any ask (`smallest_ask`)."""
+        return self.budget // self.smallest_ask
+
+    def bytes_for(self, charge: Charge | int) -> int:
+        """The bytes `charge` reserves: a `Charge`'s configured bytes, or a count of bytes."""
+        if charge is Charge.build:
+            return self.build_charge
+        if charge is Charge.flat:
+            return self.flat_charge
+        return charge
+
+    def cap(self, caller: CallerClass) -> int:
+        """The bytes `caller`'s class may hold. An ask above it is exclusive."""
+        return self._caps[caller]
+
+    def held_by_class(self) -> dict[CallerClass, int]:
+        """The bytes each class holds now, an exclusive holder counted at the whole budget."""
+        with self._cond:
+            return dict(self._held)
+
+    def queued(self) -> int:
+        """The asks waiting now."""
+        with self._cond:
+            return len(self._queue)
+
+    def _fits(self, waiter: _Waiter) -> bool:
+        """Whether `waiter` can be granted now. Called holding `_cond`."""
+        if self._exclusive_held:
+            return False
+        held = sum(self._held.values())
+        if waiter.exclusive:
+            return held == 0
+        if self.budget - held < waiter.ask:
+            return False
+        if waiter.caller is CallerClass.studio:
+            return True
+        non_studio = self._held[CallerClass.outside] + self._held[CallerClass.background]
+        if non_studio + waiter.ask > self._caps[CallerClass.outside]:
+            return False
+        return waiter.caller is CallerClass.outside or (
+            self._held[CallerClass.background] + waiter.ask <= self._caps[CallerClass.background]
+        )
+
+    def _take(self, waiter: _Waiter) -> None:
+        waiter.granted = True
+        if waiter.exclusive:
+            self._exclusive_held = True
+            self._held[waiter.caller] += self.budget
+        else:
+            self._held[waiter.caller] += waiter.ask
+
+    def _grant(self) -> None:
+        """Grant queued waiters in arrival order (module docstring). Called holding `_cond`."""
+        outside_blocked = False
+        for waiter in list(self._queue):
+            studio = waiter.caller is CallerClass.studio
+            if not studio and outside_blocked:
+                continue
+            if self._fits(waiter):
+                self._queue.remove(waiter)
+                self._take(waiter)
+            elif studio:
+                break
+            else:
+                outside_blocked = True
+        self._cond.notify_all()
+
+    def _give(self, ask: int, *, caller: CallerClass, exclusive: bool) -> None:
+        """Take `ask` (the whole budget when `exclusive`) off `caller`'s held bytes and grant the
+        waiters it frees. A return of more than the class holds raises `ValueError` and changes
+        nothing, and the waiters are granted on that path too, so one accounting error leaves
+        every balance as it was and stalls no waiter."""
+        returned = self.budget if exclusive else ask
+        with self._cond:
+            try:
+                if returned > self._held[caller] or (exclusive and not self._exclusive_held):
+                    raise ValueError("the ledger was given back more than it granted")
+                if exclusive:
+                    self._exclusive_held = False
+                self._held[caller] -= returned
+            finally:
+                self._grant()
+
+    def _waiter(self, ask: int, caller: CallerClass) -> _Waiter:
+        if _held.get() is not None:
+            raise NestedReservation("this context already holds a ledger reservation")
+        ask = max(ask, self.smallest_ask)
+        return _Waiter(ask=ask, caller=caller, exclusive=ask > self._caps[caller])
+
+    def _reservation(self, waiter: _Waiter) -> Reservation:
+        return Reservation(
+            ledger=self, ask=waiter.ask, caller=waiter.caller, exclusive=waiter.exclusive
+        )
+
+    def try_reserve(self, ask: int, *, caller: CallerClass) -> Reservation | None:
+        """Reserve `ask` bytes without waiting, only while no ask is queued, and return the
+        reservation or `None`. An exclusive ask is granted only on an idle ledger."""
+        waiter = self._waiter(ask, caller)
+        with self._cond:
+            if self._queue or not self._fits(waiter):
+                return None
+            self._take(waiter)
+        return self._reservation(waiter)
+
+    def reserve(
+        self,
+        ask: int,
+        *,
+        caller: CallerClass,
+        timeout: float | None,
+        keep_waiting: Callable[[], bool] | None = None,
+        poll_seconds: float = 0.1,
+    ) -> Reservation | None:
+        """Reserve `ask` bytes for `caller`, waiting in arrival order up to `timeout` seconds
+        (`None` waits as long as it takes), and return the reservation, or `None` when the wait
+        ended first. A background caller only tries (`try_reserve`).
+
+        `keep_waiting` is asked before the wait and every `poll_seconds` of it, outside the
+        ledger's lock, since it may read a store or take another lock. A false answer ends the
+        wait with nothing reserved.
+        """
+        if caller is CallerClass.background:
+            return self.try_reserve(ask, caller=caller)
+        waiter = self._waiter(ask, caller)
+        if keep_waiting is not None and not keep_waiting():
+            return None
+        ends = None if timeout is None else time.monotonic() + timeout
+        with self._cond:
+            self._queue.append(waiter)
+            self._grant()
+        try:
+            while True:
+                with self._cond:
+                    remaining = None if ends is None else ends - time.monotonic()
+                    if waiter.granted or (remaining is not None and remaining <= 0):
+                        break
+                    if keep_waiting is not None:
+                        remaining = (
+                            poll_seconds if remaining is None else min(remaining, poll_seconds)
+                        )
+                    self._cond.wait(remaining)
+                    if waiter.granted:
+                        break
+                if keep_waiting is not None and not keep_waiting():
+                    self._withdraw(waiter)
+                    return None
+        except BaseException:
+            # A raising `keep_waiting` or an interrupted wait leaves no ask queued and no
+            # bytes granted to nobody.
+            self._withdraw(waiter)
+            raise
+        return self._reservation(waiter) if self._settle(waiter) else None
+
+    def _settle(self, waiter: _Waiter) -> bool:
+        """Whether `waiter` ends its wait granted. One that was not leaves the queue, and the
+        asks it blocked may go."""
+        with self._cond:
+            if waiter.granted:
+                return True
+            self._queue.remove(waiter)
+            self._grant()
+            return False
+
+    def _withdraw(self, waiter: _Waiter) -> None:
+        """Take `waiter` out of the queue, giving back the bytes it was granted meanwhile."""
+        if self._settle(waiter):
+            self._give(waiter.ask, caller=waiter.caller, exclusive=waiter.exclusive)
+
+    @contextmanager
+    def exclusive(self) -> Iterator[None]:
+        """Hold the whole ledger, waiting as long as the holders now take to finish, so no
+        frame holder overlaps the block. A graph release swap runs under it, since the old and
+        new release's views are both resident while the new one loads. It is charged to Studio,
+        so it blocks every ask queued behind it."""
+        waiter = _Waiter(ask=self.budget, caller=CallerClass.studio, exclusive=True)
+        with self._cond:
+            self._queue.append(waiter)
+            self._grant()
+        try:
+            with self._cond:
+                while not waiter.granted:
+                    self._cond.wait()
+        except BaseException:
+            self._withdraw(waiter)
+            raise
+        try:
+            yield
+        finally:
+            self._give(waiter.ask, caller=waiter.caller, exclusive=True)
+
+
+def rss_bytes() -> int:
+    """This process's resident set size now, in bytes."""
+    if sys.platform == "darwin":
+        return _darwin_rss_bytes()
+    with open("/proc/self/statm", encoding="ascii") as statm:
+        return int(statm.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+
+
+def _darwin_rss_bytes() -> int:
+    """`resident_size` of `task_info(MACH_TASK_BASIC_INFO)`, for local runs."""
+    import ctypes
+    import ctypes.util
+
+    class _BasicInfo(ctypes.Structure):
+        _fields_ = [
+            ("virtual_size", ctypes.c_uint64),
+            ("resident_size", ctypes.c_uint64),
+            ("resident_size_max", ctypes.c_uint64),
+            ("user_time", ctypes.c_uint32 * 2),
+            ("system_time", ctypes.c_uint32 * 2),
+            ("policy", ctypes.c_int),
+            ("suspend_count", ctypes.c_int),
+        ]
+
+    libc = ctypes.CDLL(ctypes.util.find_library("c"))
+    info = _BasicInfo()
+    count = ctypes.c_uint(ctypes.sizeof(info) // 4)
+    task = ctypes.c_uint.in_dll(libc, "mach_task_self_")
+    libc.task_info(task, 20, ctypes.byref(info), ctypes.byref(count))
+    return info.resident_size
+
+
+__all__ = [
+    "ByteLedger",
+    "CallerClass",
+    "Charge",
+    "NestedReservation",
+    "Reservation",
+    "admitting_as",
+    "caller_class",
+    "rss_bytes",
+]

@@ -368,7 +368,7 @@ def locate_derived_frame(
     *, spec_id: str, content_version: str, reads: DerivedReads
 ) -> DerivedFrameSource:
     """The stored frame of the derived version, located from its record before any byte is
-    read, so a caller makes these refusals before it takes a materialise permit.
+    read, so a caller makes these refusals before it takes a ledger reservation.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.

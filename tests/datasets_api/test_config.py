@@ -7,21 +7,26 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from pydantic import ValidationError
 
 from datasets_api.app import datasets_surface
 from datasets_api.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,
     DatasetsSettings,
+    check_pool_covers_holders,
 )
+from datasets_api.deps import build_ledger
+from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 
-from ._app_factories import offline_allowances, offline_recipe_stores
+from ._app_factories import make_app, offline_allowances, offline_recipe_stores
 from ._artifact_doubles import FakeArtifactStore
+from ._deps_doubles import settings_with
 from ._snapshot_doubles import FakeSnapshotReader
 from .conftest import FakeDatasetStore
 from .test_pin_door import FakeArtifactReferenceWriter
@@ -122,25 +127,144 @@ def test_serve_stale_ceiling_at_or_under_a_max_age_fails_fast_naming_the_variabl
         DatasetsBuildSettings.from_env()
 
 
-@pytest.mark.parametrize(
-    ("principal", "variable", "refused"),
-    [
-        ("probe-secret", "DATASETS_ANALYSIS_MAX_CONCURRENCY", True),
-        ("probe-secret", "DATASETS_MATERIALISE_MAX_CONCURRENCY", True),
-        ("", "DATASETS_ANALYSIS_MAX_CONCURRENCY", False),
-    ],
-)
-def test_a_verify_grant_with_one_analysis_thread_or_permit_fails_fast_naming_the_variable(
-    monkeypatch: pytest.MonkeyPatch, principal: str, variable: str, refused: bool
+@pytest.mark.parametrize(("principal", "refused"), [("probe-secret", True), ("", False)])
+def test_a_verify_grant_with_one_analysis_thread_fails_fast_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch, principal: str, refused: bool
 ) -> None:
-    """A verification leaves one analysis thread and one materialise permit free, so with
-    one of either it could never run."""
+    """A verification leaves one analysis thread free, so with one it could never run."""
     monkeypatch.setenv("VERIFY_PRINCIPAL", principal)
-    monkeypatch.setenv(variable, "1")
+    monkeypatch.setenv("DATASETS_ANALYSIS_MAX_CONCURRENCY", "1")
     if not refused:
         assert DatasetsBuildSettings.from_env().analysis_max_concurrency == 1
         return
-    with pytest.raises(DatasetsConfigError, match=f"{variable}.*VERIFY_PRINCIPAL"):
+    with pytest.raises(
+        DatasetsConfigError, match=r"DATASETS_ANALYSIS_MAX_CONCURRENCY.*VERIFY_PRINCIPAL"
+    ):
+        DatasetsBuildSettings.from_env()
+
+
+_MIB = 2**20
+_BUDGET = "DATASETS_MATERIALISE_BUDGET_BYTES"
+_BUILD = "DATASETS_MATERIALISE_BUILD_CHARGE_BYTES"
+_FLAT = "DATASETS_MATERIALISE_FLAT_CHARGE_BYTES"
+_RESERVE = "DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES"
+_BACKGROUND = "DATASETS_MATERIALISE_BACKGROUND_CAP_BYTES"
+
+
+@pytest.mark.parametrize(
+    ("env", "pool_size", "refused"),
+    [
+        pytest.param({}, 8, False, id="three-builds-on-eight"),
+        pytest.param({}, 7, True, id="three-builds-past-seven"),
+        pytest.param(
+            {"DATASETS_MATERIALISE_FLAT_CHARGE_BYTES": str(240 * _MIB)},
+            10,
+            True,
+            id="six-flat-holders-past-ten",
+        ),
+        pytest.param(
+            {"DATASETS_MATERIALISE_FLAT_CHARGE_BYTES": str(240 * _MIB)},
+            14,
+            False,
+            id="six-flat-holders-on-fourteen",
+        ),
+    ],
+)
+def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], pool_size: int, refused: bool
+) -> None:
+    """The ledger a process builds admits budget over the smaller charge holders at once, two
+    connections each and two more for reads, and refuses a smaller pool. A single-build ledger,
+    the worker's, needs four connections whatever the API's budget admits."""
+    for variable, value in {**env, "DATASET_STORE_POOL_SIZE": str(pool_size)}.items():
+        monkeypatch.setenv(variable, value)
+    settings = DatasetsBuildSettings.from_env()
+    if refused:
+        with pytest.raises(DatasetsConfigError, match="DATASET_STORE_POOL_SIZE"):
+            build_ledger(settings)
+    else:
+        build_ledger(settings)
+    single = ByteLedger.single(settings.materialise_build_charge_bytes)
+    check_pool_covers_holders(holders=single.most_holders, pool_size=4)
+    with pytest.raises(DatasetsConfigError):
+        check_pool_covers_holders(holders=single.most_holders, pool_size=3)
+
+
+@pytest.mark.parametrize(
+    ("env", "named"),
+    [
+        pytest.param({}, None, id="defaults"),
+        pytest.param(
+            {"DATASETS_MATERIALISE_BUDGET_BYTES": str(400 * _MIB)},
+            rf"{_BUDGET} (?!less).*{_BUILD}",
+            id="budget-below-a-build",
+        ),
+        pytest.param(
+            {
+                "DATASETS_MATERIALISE_BUDGET_BYTES": str(2_000 * _MIB),
+                "DATASETS_MATERIALISE_FLAT_CHARGE_BYTES": str(1_600 * _MIB),
+            },
+            rf"{_BUDGET}\b.*{_RESERVE}\b.*{_FLAT}",
+            id="outside-cap-below-a-flat-holder",
+        ),
+        pytest.param(
+            {"DATASETS_MATERIALISE_FLAT_CHARGE_BYTES": str(600 * _MIB)},
+            rf"{_BACKGROUND}\b.*{_FLAT}",
+            id="background-cap-below-a-flat-holder",
+        ),
+        pytest.param(
+            {"DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES": str(1_000 * _MIB)},
+            rf"{_BUDGET}\b.*{_RESERVE}\b.*{_BUILD}",
+            id="outside-cap-below-a-build",
+        ),
+        pytest.param(
+            {"DATASETS_MATERIALISE_BACKGROUND_CAP_BYTES": str(100 * _MIB)},
+            rf"{_BACKGROUND}\b.*{_BUILD}",
+            id="background-cap-below-a-build",
+        ),
+        pytest.param(
+            {_RESERVE: str(100 * _MIB)},
+            rf"(?<!less ){_RESERVE}\b.*{_BUILD}",
+            id="studio-reserve-below-a-build",
+        ),
+        pytest.param(
+            {_RESERVE: str(500 * _MIB), _FLAT: str(600 * _MIB), _BACKGROUND: str(600 * _MIB)},
+            rf"(?<!less ){_RESERVE}\b.*{_FLAT}",
+            id="studio-reserve-below-a-flat-holder",
+        ),
+        pytest.param(
+            {"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY": "6"},
+            r"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY\b.*DATASETS_WORK_MAX_CONCURRENCY",
+            id="outside-seats-leave-studio-none",
+        ),
+        pytest.param(
+            {"DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY": "5"},
+            r"DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY\b",
+            id="background-seats-past-outside",
+        ),
+        pytest.param(
+            {"DATASETS_WORK_MAX_CONCURRENCY": "1"},
+            r"DATASETS_WORK_MAX_CONCURRENCY\b",
+            id="one-work-thread",
+        ),
+        pytest.param(
+            {"DATASETS_WORK_MAX_CONCURRENCY": "2", "DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY": "2"},
+            r"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY\b.*DATASETS_WORK_MAX_CONCURRENCY",
+            id="two-threads-all-outside",
+        ),
+    ],
+)
+def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], named: str | None
+) -> None:
+    """Every class cap covers a build, the pool serves every build the budget admits, and the
+    work seats leave Studio one."""
+    for variable, value in env.items():
+        monkeypatch.setenv(variable, value)
+    if named is None:
+        DatasetsBuildSettings.from_env()
+        return
+    with pytest.raises(DatasetsConfigError, match=named):
         DatasetsBuildSettings.from_env()
 
 
@@ -244,3 +368,20 @@ def test_the_datasets_surface_refuses_to_build_without_the_public_site_url(
 
     with pytest.raises(ValueError, match="invalid env var DFO_PUBLIC_SITE_URL"):
         datasets_surface(registry=LiveSpecRegistry(store=FakeDatasetStore()))
+
+
+def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
+    """`make_app` and `settings_with` validate the settings they build, so a test cannot run on
+    one work thread, which the service refuses to load, while a valid update applies."""
+    registry = LiveSpecRegistry(store=FakeDatasetStore())
+    with pytest.raises(ValidationError) as from_make_app:
+        make_app(registry=registry, work_max_concurrency=1)
+    base = DatasetsBuildSettings.from_env()
+    with pytest.raises(ValidationError) as from_settings_with:
+        settings_with(base, update={"work_max_concurrency": 1})
+    for refused in (from_make_app.value, from_settings_with.value):
+        [error] = refused.errors()
+        assert error["type"] == "value_error"
+        assert "DATASETS_WORK_MAX_CONCURRENCY" in str(error["ctx"]["error"])
+    updated = settings_with(base, update={"work_max_concurrency": 3, "store_pool_size": 12})
+    assert (updated.work_max_concurrency, updated.store_pool_size) == (3, 12)

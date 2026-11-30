@@ -16,6 +16,7 @@ from pydantic import Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
+from dataset_store.connection import ConnectionSettings
 from dataset_store.snapshot import WORKING_TIER_RETENTION
 from dfo_platform.config import (
     CallerSettings,
@@ -38,6 +39,11 @@ from statvar_members import DEFAULT_SUBJECT_CEILING
 # `DatasetsBuildSettings.operation_deadline_seconds`.
 DEFAULT_OPERATION_DEADLINE_SECONDS = 36_000
 DEFAULT_MATERIALISE_WAIT_SECONDS = 30
+_MIB = 2**20
+# The work threads Studio keeps when the outside seats are unset, and the most of the outside
+# seats background mints take then (`DatasetsBuildSettings.work_outside_seats`).
+_STUDIO_WORK_SEATS = 2
+_BACKGROUND_WORK_SEATS = 2
 # `DATASETS_GROUPBY_FOLD_MAX_ROWS` where the environment sets none, which also sizes the frame1
 # document a read decodes (`render.frame1_decode_max_bytes`).
 DEFAULT_GROUPBY_FOLD_MAX_ROWS = 2_000_000
@@ -95,10 +101,15 @@ class DatasetsBuildSettings(FoldCeilingSettings):
 
     # Work executor threads: mints, rebuilds, publishes, and frame refreshes. Kept apart from the
     # read executor, so a queue of materialisations cannot delay a poll or a download. A
-    # same-sized semaphore refuses retryable 503 when full. At most `materialise_max_concurrency`
-    # of the threads that mint, rebuild or refresh hold a frame at once. A publish takes no
-    # materialise permit, so every thread that runs one holds its frame as well.
-    work_max_concurrency: int = Field(default=4, ge=1)
+    # same-sized semaphore refuses retryable 503 when full. Seats go by caller class
+    # (`door_executor.ClassSeats`): callers other than Studio hold at most
+    # `work_outside_seats` of them, background mints at most `work_background_seats`, and Studio
+    # may take any. Unset, outside callers get all but `_STUDIO_WORK_SEATS` of the threads
+    # (4 of the default 6, at least 1) and background mints at most 2 of those. Whether a seated
+    # job holds a frame is the ledger's to say (`materialise_budget_bytes`).
+    work_max_concurrency: int = Field(default=6, ge=1)
+    work_outside_max_concurrency: int | None = Field(default=None, ge=1)
+    work_background_max_concurrency: int | None = Field(default=None, ge=0)
 
     # Concurrent SDMX member fetches per mint. The surface's one mint SDMX client allows as many
     # GETs in flight, so mints running at once on one instance share them.
@@ -122,22 +133,47 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # On a head hit it also covers on-demand rendering and storage.
     definition_timeout_seconds: float = Field(default=120, gt=0)
 
-    # Materialise permits per instance. The frames alive at once across mints, rebuilds, head-hit
-    # renders, file renewals and observation reads. A serve holds one from its first SDMX request
-    # to its last artifact write, and a graph release swap holds every one. A publish builds its
-    # frame outside them, bounded by `work_max_concurrency`. The service has 4 GiB. The default
-    # of 2 stays until a load test measures resident memory per materialisation.
-    materialise_max_concurrency: int = Field(default=2, ge=1)
+    # The byte ledger (`datasets_api.ledger.ByteLedger`): resident bytes above the idle process
+    # that the frames alive at once across mints, rebuilds, head-hit renders, file renewals,
+    # observation reads, analysis runs and publishes may hold. A serve reserves the build charge
+    # from its first SDMX request to its last artifact write, every other frame holder the flat
+    # charge, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
+    # process with the origin catalogue loaded holds about 1,600 MiB of it. An inline build at
+    # the 250,000-row ceiling peaks at up to 430 MiB, and at about 460 MiB when it keeps 250,000
+    # of 1,250,000 fetched rows (`tests/datasets_api/test_build_peak_rss.py`), so the build
+    # charge covers both. A build that keeps 250,000 of the 5,000,000 rows the raw-fetch guard
+    # admits can peak at about 625 MiB. Callers other than Studio hold at most the budget less
+    # `materialise_studio_reserve_bytes`, so a Studio build always finds its bytes, and
+    # background mints and verifications at most `materialise_background_cap_bytes`, never
+    # waiting. An ask above its class's cap runs alone on an empty ledger. Beside the ledger, each
+    # work thread can hold one publish body it has read and not yet reserved for, at most
+    # `doors.publish.publish_decoded_cap` (73.8 MiB at the defaults), so six threads hold up to
+    # 443 MiB outside it. The 1,600 MiB idle, the 1,440 MiB budget and those 443 MiB come to
+    # 3,483 MiB, which leaves 613 MiB for three builds that overshoot their charge, up to 432 MiB.
+    materialise_budget_bytes: int = Field(default=1_440 * _MIB, ge=1)
+    materialise_build_charge_bytes: int = Field(default=480 * _MIB, ge=1)
+    materialise_flat_charge_bytes: int = Field(default=480 * _MIB, ge=1)
+    materialise_studio_reserve_bytes: int = Field(default=480 * _MIB, ge=0)
+    materialise_background_cap_bytes: int = Field(default=480 * _MIB, ge=1)
 
-    # Slot wait limit. The semaphore uses the earlier of this limit and the request deadline (503).
+    # The dataset store's connection pool size, read from the store's own variable, so each
+    # process can refuse a ledger that admits more holders than the pool serves
+    # (`check_pool_covers_holders`).
+    store_pool_size: int = Field(
+        default=ConnectionSettings.model_fields["pool_size"].default,
+        ge=1,
+        validation_alias="DATASET_STORE_POOL_SIZE",
+    )
+
+    # Ledger wait limit. A wait for ledger bytes ends at the earlier of this limit and the
+    # request deadline (503).
     materialise_wait_seconds: float = Field(default=DEFAULT_MATERIALISE_WAIT_SECONDS, gt=0)
 
     # Analysis executor threads (`datasets_api.doors.analysis`): recipe trees the runner
     # computes. A same-sized semaphore refuses retryable 503 when full. A run reads its root
-    # frames, computes and stores under one materialise permit, so at most
-    # `materialise_max_concurrency` runs hold frames at once across every frame path. A
-    # verification leaves one thread and one materialise permit free, so settings that set
-    # `verify_principal` refuse to load with either below 2.
+    # frames, computes and stores under one ledger reservation of the flat charge. A
+    # verification leaves one thread free and reserves as the background class, so settings
+    # that set `verify_principal` refuse to load with fewer than 2 threads.
     analysis_max_concurrency: int = Field(default=2, ge=1)
 
     # Analysis keying threads (`datasets_api.doors.analysis`): a run's roots resolved, its key
@@ -340,19 +376,77 @@ class DatasetsBuildSettings(FoldCeilingSettings):
 
     @model_validator(mode="after")
     def _check_verify_leaves_capacity(self) -> DatasetsBuildSettings:
-        """Require two analysis threads and two materialise permits when `verify` is granted,
-        since a verification leaves one of each free and could never run with one."""
-        if not self.verify_principal:
-            return self
+        """Require two analysis threads when `verify` is granted, since a verification leaves
+        one free and could never run with one."""
+        if self.verify_principal and self.analysis_max_concurrency < 2:
+            raise ValueError(
+                "DATASETS_ANALYSIS_MAX_CONCURRENCY must be >= 2 when VERIFY_PRINCIPAL is set, "
+                f"since a verification leaves one free, got {self.analysis_max_concurrency}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_class_caps_cover_a_build(self) -> DatasetsBuildSettings:
+        """Require every ledger class's cap to fit one build and one flat holder: the budget
+        Studio may fill, what outside callers may hold, and the background cap. A class that
+        could not hold one would run each such holder alone on an empty ledger, or refuse it.
+        The Studio reserve must fit one of each too, so a Studio build or read finds its bytes
+        free while outside callers hold all they may."""
+        charges = (
+            ("DATASETS_MATERIALISE_BUILD_CHARGE_BYTES", self.materialise_build_charge_bytes),
+            ("DATASETS_MATERIALISE_FLAT_CHARGE_BYTES", self.materialise_flat_charge_bytes),
+        )
+        outside = self.materialise_budget_bytes - self.materialise_studio_reserve_bytes
         for name, value in (
-            ("DATASETS_ANALYSIS_MAX_CONCURRENCY", self.analysis_max_concurrency),
-            ("DATASETS_MATERIALISE_MAX_CONCURRENCY", self.materialise_max_concurrency),
+            ("DATASETS_MATERIALISE_BUDGET_BYTES", self.materialise_budget_bytes),
+            (
+                "DATASETS_MATERIALISE_BUDGET_BYTES less DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES",
+                outside,
+            ),
+            ("DATASETS_MATERIALISE_BACKGROUND_CAP_BYTES", self.materialise_background_cap_bytes),
+            ("DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES", self.materialise_studio_reserve_bytes),
         ):
-            if value < 2:
-                raise ValueError(
-                    f"{name} must be >= 2 when VERIFY_PRINCIPAL is set, since a verification "
-                    f"leaves one free, got {value}"
-                )
+            for charge_name, charge in charges:
+                if value < charge:
+                    raise ValueError(
+                        f"{name} must cover one charge of {charge_name} ({charge}), got {value}"
+                    )
+        return self
+
+    @property
+    def work_outside_seats(self) -> int:
+        """The work threads callers other than Studio may hold (`work_max_concurrency`)."""
+        if self.work_outside_max_concurrency is not None:
+            return self.work_outside_max_concurrency
+        return max(1, self.work_max_concurrency - _STUDIO_WORK_SEATS)
+
+    @property
+    def work_background_seats(self) -> int:
+        """The work threads background mints may hold (`work_max_concurrency`)."""
+        if self.work_background_max_concurrency is not None:
+            return self.work_background_max_concurrency
+        return min(_BACKGROUND_WORK_SEATS, self.work_outside_seats)
+
+    @model_validator(mode="after")
+    def _check_work_seats_leave_studio_one(self) -> DatasetsBuildSettings:
+        """Require at least two work threads, outside seats (set or derived) that leave Studio
+        one of them, and background seats within the outside ones."""
+        if self.work_max_concurrency < 2:
+            raise ValueError(
+                "DATASETS_WORK_MAX_CONCURRENCY must be >= 2, so outside callers and Studio "
+                f"each keep a work thread, got {self.work_max_concurrency}"
+            )
+        if self.work_outside_seats >= self.work_max_concurrency:
+            raise ValueError(
+                "DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY must be < DATASETS_WORK_MAX_CONCURRENCY "
+                f"({self.work_max_concurrency}), so Studio keeps a seat, got "
+                f"{self.work_outside_seats}"
+            )
+        if self.work_background_seats > self.work_outside_seats:
+            raise ValueError(
+                "DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY must be <= the outside work seats "
+                f"({self.work_outside_seats}), got {self.work_background_seats}"
+            )
         return self
 
     @model_validator(mode="after")
@@ -386,6 +480,25 @@ class DatasetsBuildSettings(FoldCeilingSettings):
                 f"got {self.renew_margin_seconds}"
             )
         return self
+
+
+def check_pool_covers_holders(*, holders: int, pool_size: int) -> None:
+    """Refuse a dataset store pool that cannot serve `holders` ledger holders at once, two
+    connections each, and two more for the reads beside them. Each process checks the ledger
+    it builds (`deps.build_ledger`, and the worker's and maintenance's single-build ledgers),
+    so a worker that admits one build is not held to the API's count.
+
+    Raises:
+        DatasetsConfigError: `DATASET_STORE_POOL_SIZE` is below `holders * 2 + 2`.
+    """
+    if holders * 2 + 2 > pool_size:
+        raise DatasetsConfigError(
+            f"DATASET_STORE_POOL_SIZE ({pool_size}) must be >= {holders * 2 + 2}: the ledger "
+            f"admits {holders} holder(s) at once (DATASETS_MATERIALISE_BUDGET_BYTES over the "
+            "smaller of DATASETS_MATERIALISE_BUILD_CHARGE_BYTES and "
+            "DATASETS_MATERIALISE_FLAT_CHARGE_BYTES), each holding two connections, and two "
+            "more serve the reads beside them"
+        )
 
 
 class DatasetsSettings(BaseSettings):

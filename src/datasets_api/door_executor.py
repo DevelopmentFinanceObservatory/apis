@@ -2,20 +2,28 @@
 
 The Datasets surface owns two (`datasets_api.deps`), one for reads and one for materialising
 work, and every Datasets door submits to one of them. Presentation's doors own one each. The
-module imports only the standard library, `dfo_platform`, `datasets_api.background_admission`
-and `datasets_api.shutdown`, so any surface's doors can use it.
+module imports only the standard library, `dfo_platform`, `datasets_api.background_admission`,
+`datasets_api.ledger` and `datasets_api.shutdown`, so any surface's doors can use it.
+
+The work executor seats its jobs by caller class (`ClassSeats`): Studio may take every thread,
+outside and background callers together at most `outside` of them, and background callers at
+most `background`, only without waiting. A caller whose class has no free seat is refused at
+once or waits, as its door says, and a Studio job always finds a seat while the threads outside
+callers may hold leave one free.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import BrokenExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from datasets_api.background_admission import HeadroomSemaphore
+from datasets_api.ledger import CallerClass, admitting_as, caller_class
 from datasets_api.shutdown import ShutdownBudget
 from dfo_platform.executor import ContextCarryingExecutor
 from dfo_platform.timings import PhaseTimings
@@ -24,6 +32,60 @@ logger = logging.getLogger(__name__)
 
 # How often a request waiting for a permit (`DoorExecutor.run`'s `wait_seconds`) tries again.
 _ADMISSION_POLL_SECONDS = 0.02
+
+
+@dataclass
+class ClassSeats:
+    """Seats of an executor by caller class: outside and background callers together hold at
+    most `outside`, and background callers at most `background`. Studio is bound only by the
+    executor's size."""
+
+    outside: int
+    background: int
+    _held: dict[CallerClass, int] = field(default_factory=lambda: dict.fromkeys(CallerClass, 0))
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def take(self, caller: CallerClass) -> bool:
+        """Take a seat for `caller` if its class has one free, and return whether it did."""
+        with self._lock:
+            if caller is not CallerClass.studio:
+                non_studio = self._held[CallerClass.outside] + self._held[CallerClass.background]
+                if non_studio >= self.outside:
+                    return False
+                if caller is CallerClass.background and (
+                    self._held[CallerClass.background] >= self.background
+                ):
+                    return False
+            self._held[caller] += 1
+            return True
+
+    def give(self, caller: CallerClass) -> None:
+        with self._lock:
+            if self._held[caller] <= 0:
+                raise ValueError(f"no {caller} seat is held")
+            self._held[caller] -= 1
+
+    def held(self) -> dict[CallerClass, int]:
+        with self._lock:
+            return dict(self._held)
+
+
+@dataclass(frozen=True)
+class Seat:
+    """One job's hold on an executor's semaphore and, where the executor seats by class, on its
+    class's seat (`DoorExecutor.take_seat`)."""
+
+    executor: DoorExecutor
+    caller: CallerClass
+
+    def release(self) -> None:
+        """Give back the class seat and the semaphore unit. The unit goes back even when giving
+        the class seat raises, so an accounting error costs no thread."""
+        try:
+            if self.executor.seats is not None:
+                self.executor.seats.give(self.caller)
+        finally:
+            self.executor.semaphore.release()
 
 
 @dataclass(frozen=True)
@@ -40,6 +102,20 @@ class DoorExecutor:
     semaphore: HeadroomSemaphore
     pool_size: int
     name: str
+    # Seats by caller class, `None` on an executor any caller may fill.
+    seats: ClassSeats | None = None
+
+    def take_seat(self, caller: CallerClass, *, headroom: int = 0) -> Seat | None:
+        """Take a thread for `caller` without waiting: one of its class's seats, when the
+        executor seats by class, and a semaphore unit while more than `headroom` stay free.
+        Returns the seat, or `None` when either is full."""
+        if self.seats is not None and not self.seats.take(caller):
+            return None
+        if not self.semaphore.acquire_leaving(headroom):
+            if self.seats is not None:
+                self.seats.give(caller)
+            return None
+        return Seat(executor=self, caller=caller)
 
     async def run[T](
         self,
@@ -53,6 +129,11 @@ class DoorExecutor:
         keep_waiting: Callable[[], bool] | None = None,
     ) -> T:
         """Run `job` on the executor under the caller's context behind bounded admission.
+
+        The job is seated as the request's caller class (`ledger.caller_class`), which is bound
+        in the job's context (`ledger.admitting_as`), so its ledger reservations charge the same
+        class. On an executor that seats by class, a background job tries once, whatever
+        `wait_seconds` says.
 
         `refuse` builds the door's backpressure exception, raised when no permit it may take
         comes free within `wait_seconds` and when the executor has shut down. The wait polls
@@ -77,17 +158,42 @@ class DoorExecutor:
         the event loop.
         """
         entered = time.perf_counter()
+        caller = caller_class()
+        if self.seats is not None and caller is CallerClass.background:
+            wait_seconds = 0.0
         admitted_by = time.monotonic() + wait_seconds
         leave = (lambda: headroom) if isinstance(headroom, int) else headroom
-        while not self.semaphore.acquire_leaving(leave()):
+        while (seat := self.take_seat(caller, headroom=leave())) is None:
             if time.monotonic() >= admitted_by or (keep_waiting is not None and not keep_waiting()):
                 raise refuse()
             await asyncio.sleep(_ADMISSION_POLL_SECONDS)
-        timed = _TimedJob(job, timings, entered=entered) if timings is not None else None
+        return await self.run_seated(seat, job, refuse=refuse, timings=timings, entered=entered)
+
+    async def run_seated[T](
+        self,
+        seat: Seat,
+        job: Callable[[], T],
+        /,
+        *,
+        refuse: Callable[[], Exception],
+        timings: PhaseTimings | None = None,
+        entered: float | None = None,
+    ) -> T:
+        """Run `job` on the executor under `seat`, which the caller took (`take_seat`) and which
+        this call owns from its start. It is released when the job ends, or at once when the
+        job is never submitted. The job runs as the seat's caller class. `refuse`, `timings`
+        and the release on `BrokenExecutor` are as `run` describes. `entered` is where the
+        `queue` phase starts, the call itself by default.
+        """
         try:
-            future = self.executor.submit(timed if timed is not None else job)
+            entered = time.perf_counter() if entered is None else entered
+            timed = _TimedJob(job, timings, entered=entered) if timings is not None else None
+            # The executor runs the job under a copy of this context, taken at submit.
+            with admitting_as(seat.caller):
+                future = self.executor.submit(timed if timed is not None else job)
+            future.add_done_callback(lambda _future: seat.release())
         except BrokenExecutor:
-            self.semaphore.release()
+            seat.release()
             logger.error(
                 "%s executor pool is permanently broken; every future submitted to it will "
                 "fail the same way",
@@ -96,12 +202,11 @@ class DoorExecutor:
             )
             raise
         except RuntimeError:
-            self.semaphore.release()
+            seat.release()
             raise refuse() from None
         except BaseException:
-            self.semaphore.release()
+            seat.release()
             raise
-        future.add_done_callback(lambda _future: self.semaphore.release())
         try:
             return await asyncio.wrap_future(future)
         finally:
@@ -156,8 +261,10 @@ class _TimedJob[T]:
             self._timings.record("handoff", (time.perf_counter() - self._finished_at) * 1000)
 
 
-def build_door_executor(pool_size: int, name: str, *, surface: str = "datasets") -> DoorExecutor:
-    """Build an executor and same-sized bounded semaphore.
+def build_door_executor(
+    pool_size: int, name: str, *, surface: str = "datasets", seats: ClassSeats | None = None
+) -> DoorExecutor:
+    """Build an executor and same-sized bounded semaphore, seated by class with `seats`.
 
     Separate executors keep blocked datastore work from starving other
     surfaces. The bounded semaphore raises on double release.
@@ -168,7 +275,8 @@ def build_door_executor(pool_size: int, name: str, *, surface: str = "datasets")
         semaphore=HeadroomSemaphore(pool_size),
         pool_size=pool_size,
         name=door_name,
+        seats=seats,
     )
 
 
-__all__ = ["DoorExecutor", "build_door_executor"]
+__all__ = ["ClassSeats", "DoorExecutor", "Seat", "build_door_executor"]

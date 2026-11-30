@@ -575,7 +575,7 @@ def definition_deps(deps: Deps, *, deadline: float | None) -> DefinitionDeps:
         version_writer=deps.version_writer,
         head_store=deps.head_store,
         snapshot_reader=deps.snapshot_reader,
-        materialise_semaphore=deps.materialise_semaphore,
+        materialise_ledger=deps.materialise_ledger,
         head_recheck_interval=timedelta(seconds=settings.head_recheck_seconds),
         head_max_age=timedelta(seconds=settings.head_max_age_seconds),
         now=deps.now,
@@ -892,7 +892,7 @@ _RUN_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     # A rebuild at one place whose tie needs an unread whole-variable breadth refuses rather
     # than store another facet (`current.serve_current`).
     VariableBreadthUnreadError,
-    # A materialisation and a head-hit render hold a permit of the materialise semaphore.
+    # A materialisation and a head-hit render hold a reservation of the byte ledger.
     MintBackpressure,
     # A frame the grammar refuses, built fresh or read back from the store.
     FrameError,

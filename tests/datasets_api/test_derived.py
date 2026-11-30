@@ -45,7 +45,7 @@ from ._analysis_doubles import (
     step,
 )
 from ._app_factories import make_client
-from ._deps_doubles import closable_permits
+from ._deps_doubles import closable_ledgers
 from ._frame_doubles import link_frame1_only
 from ._render_inputs import SITE
 from .conftest import FakeDatasetStore
@@ -349,7 +349,7 @@ def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
     bytes a read that decodes it alone takes. Its record decides that, so the file route
     refuses `over_ceiling` (`bytes`) with every materialise permit held, where a wait for one
     would refuse a retryable 503."""
-    permits = closable_permits(monkeypatch)
+    permits = closable_ledgers(monkeypatch)
     stores = Stores()
     member = _stored(stores)
     digest = link_frame1_only(

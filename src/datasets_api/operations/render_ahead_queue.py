@@ -2,7 +2,7 @@
 
 A rebuild that runs inline on a request thread stores the new version and advances the head
 there, and the request answers with it. Rendering ahead from that version on the same thread
-would hold a request thread and a materialise permit for other roots' renders, so the serve
+would hold a request thread and a ledger reservation for other roots' renders, so the serve
 queues it instead (`current._check_currency`): after the head's transaction commits, a rebuild
 whose trigger is not `worker` and that won the head, of a dataset whose links an analysis root read within
 `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, records a render-ahead operation and creates its
