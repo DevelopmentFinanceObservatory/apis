@@ -120,12 +120,14 @@ under its own `constraint_id` (`datasets_api.recipe_store`). The frame is
 recorded by then, so the caller may republish without the recipe. A
 `publish_frame` call given no recipe store refuses a publish carrying a recipe
 with `internal_error` (500) before it writes anything. The store keeps every
-recipe in the canonical form, schema version 2: one sent at version 1 is
-brought to it as `maintenance normalise-recipes` brings a stored row
-(`RecipeStore.normalised`). A recipe stating `schema_version` 2 outside the
-canonical form, or under hashes it does not give, and one at version 1 that
-cannot be brought to it, refuse `request_invalid` (400) before the publish
-writes anything.
+recipe it can in the canonical form, schema version 2: one sent at version 1
+is brought to it as `maintenance normalise-recipes` brings a stored row
+(`RecipeStore.normalised`), and one that rewrite cannot bring there is stored
+as sent, at version 1, and logged. A recipe stating `schema_version` 2 outside
+the canonical form, or under hashes it does not give, refuses `request_invalid`
+(400) before the publish writes anything. The response's `recipe` holds the
+`normal_form_hash` and `replay_key` the stored recipe holds, which for one sent
+at version 1 are those of its canonical form.
 """
 
 from __future__ import annotations
@@ -182,6 +184,7 @@ from datasets_api.publish_models import (
     MAX_RECIPE_BYTES,
     MAX_STEPS_BYTES,
     PublishedFrameCoordinates,
+    PublishedRecipeHashes,
     PublishFrameRequest,
     PublishFrameResponse,
     Recipe,
@@ -194,6 +197,7 @@ from datasets_api.recipe_store import (
     RecipeStore,
     RecipeWritten,
     ReplayKeyHeld,
+    form_refusal,
 )
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -523,7 +527,7 @@ def publish_frame(
     A `recipe` goes to `recipe_store` after the version is verified, whether
     this call or an earlier one recorded it. It takes no part in the body
     comparison. A `recipe` with no `recipe_store` raises
-    `PublishRecipeStoreMissing`, and one the store cannot hold in the canonical
+    `PublishRecipeStoreMissing`, and one stating version 2 outside the canonical
     form raises `RecipeFormRefused`, both before any write. A version 1 recipe the sweep cannot
     bring to version 2 is stored as sent and logged (`RecipeStore.write_recipe`).
 
@@ -606,7 +610,7 @@ def publish_built_frame(
     """`publish_frame` for a frame already built, as the analysis runner holds one
     (`datasets_api.analysis`). Every check after the build is `publish_frame`'s: the row
     ceiling, the shared unit key, the recipe store, then the store, record and verify steps.
-    A `recipe` stating version 2 outside the canonical form (`RecipeStore.normalised`)
+    A `recipe` stating version 2 outside the canonical form (`recipe_store.form_refusal`)
     raises `RecipeFormRefused` before the frame is stored or recorded, so a refused publish
     leaves no version behind. A version 1 `recipe` the sweep cannot bring to version 2 is
     stored as sent.
@@ -621,8 +625,10 @@ def publish_built_frame(
     record: RecipeRecord | None = None
     if recipe is not None and recipe_store is not None:
         record = _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
-        # Refuses before anything is stored; the write brings the record to that form again.
-        recipe_store.normalised(record)
+        # Refuses before anything is stored. A version 1 record is never refused, so the
+        # write alone brings it to the canonical form.
+        if (refused := form_refusal(record)) is not None:
+            raise refused
 
     if frame.num_rows > ceiling:
         raise OverCeilingError(
@@ -1056,7 +1062,13 @@ async def _post_publish_impl(
             content_version=result.content_version,
             artifact_digest=result.artifact_digest,
             created=result.created,
-        )
+        ),
+        recipe=None
+        if result.recipe is None
+        else PublishedRecipeHashes(
+            normal_form_hash=result.recipe.normal_form_hash,
+            replay_key=result.recipe.replay_key,
+        ),
     )
     return JSONResponse(
         response.model_dump(mode="json"),

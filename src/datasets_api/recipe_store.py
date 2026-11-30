@@ -22,8 +22,10 @@ stating 2 outside the canonical form or under hashes it does not give is refused
 it can.
 
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
-and `replay_key` match the stored ones, and changes nothing: the stored body stands, because
-two writers of one frame can differ in display text the hashes leave out. A write whose
+and `replay_key`, those it was sent with or those of its canonical form, match the stored ones,
+and changes nothing: the stored body stands, because two writers of one frame can differ in
+display text the hashes leave out. So a version 1 row stored before writes were brought to the
+canonical form, or one the sweep leaves, takes a repeat of its own body. A write whose
 hashes a self-consistent stored body gives in canonical form, or the other way round
 (`canonical_recipe`, `names_same_recipe`), succeeds the same way, so a canonical write meets
 a version 1 row before the sweep rewrites it. Any other different `normal_form_hash` or
@@ -259,10 +261,11 @@ class RecipeStore(RecipeReader, Protocol):
         reasons, the pair's `spec_id` and `route`, the name of the route that sent it. Return whether this call creates the row and the hashes the row holds,
         which for a recipe sent at schema version 1 are those of its canonical form. A stored
         recipe that hashes as the canonical record does once in canonical form
-        (`canonical_recipe`, `names_same_recipe`) stands as stored, as an identical one does.
-        A recipe sent at schema version 1 whose canonical replay key a version 2 row of the
-        same recipe holds under another pair is stored retired (`superseded_at`), as the sweep
-        retires such a row.
+        (`canonical_recipe`, `names_same_recipe`) stands as stored, as an identical one does,
+        and so does one holding the hashes the recipe was sent with. A recipe sent at schema
+        version 1 whose canonical replay key a row of the same recipe holds under another pair,
+        at version 2 or at version 1 already in the canonical form, is stored retired
+        (`superseded_at`), as the sweep retires such a row.
 
         Raises:
             RecipeFormRefused: `normalised` refuses `record`.
@@ -633,11 +636,14 @@ def _write_recipe(
     *,
     recorded_at: datetime,
     retire_beside_twin: bool = False,
+    sent_hashes: tuple[str, str] | None = None,
 ) -> RecipeWritten:
     """Insert `record`, or compare it with the row that kept the insert out. With
     `retire_beside_twin`, a live row of another pair holding the replay key in the canonical
     form with `record`'s hashes, the twin the sweep retires a row beside, has `record` inserted
-    retired (`superseded_at`), since a retired row claims no key.
+    retired (`superseded_at`), since a retired row claims no key. `sent_hashes`, the
+    `normal_form_hash` and `replay_key` the writer sent before `record` was brought to the
+    canonical form, also match the pair's row (`_held_recipe`).
 
     `ON CONFLICT DO NOTHING` covers both the pair's primary key and the unique replay key, and
     waits for a concurrent inserter to commit. The lookup after it runs as its own statement,
@@ -688,7 +694,7 @@ def _write_recipe(
             (row for row in rows if (row["subject_id"], row["content_version"]) == pair), None
         )
         if stored is not None:
-            return _held_recipe(record, stored)
+            return _held_recipe(record, stored, sent_hashes=sent_hashes)
         if rows and retire_beside_twin and _is_twin(rows[0], record):
             retired_at = recorded_at
             continue
@@ -707,24 +713,41 @@ def _write_recipe(
 
 
 def _is_twin(held: Mapping[str, object], record: RecipeRecord) -> bool:
-    """Whether the live row `held` states `RECIPE_FORM` under `record`'s hashes. A row stored at
-    that form gives its own hashes (`form_refusal`), so it is the same recipe."""
+    """Whether the live row `held` names `record`'s recipe under `record`'s hashes. A row
+    stating `RECIPE_FORM` gives its own hashes (`form_refusal`), so holding them makes it the
+    same recipe. A row stating version 1, stored before the sweep stated its canonical form,
+    is the same recipe when its body gives the hashes it is stored under and, in the canonical
+    form (`canonical_recipe`), `record`'s."""
     body = held["recipe"]
-    return (
-        isinstance(body, Mapping)
-        and body.get("schema_version") == RECIPE_FORM
-        and all(held[field] == getattr(record, field) for field in _HASH_MEMBERS)
-    )
+    hashes = (record.normal_form_hash, record.replay_key)
+    if not isinstance(body, Mapping) or (held["normal_form_hash"], held["replay_key"]) != hashes:
+        return False
+    if body.get("schema_version") == RECIPE_FORM:
+        return True
+    recipe = cast("Mapping[str, Any]", body)
+    try:
+        return recipe_hashes(recipe) == hashes == recipe_hashes(canonical_recipe(recipe))
+    except UNREADABLE_BODY:
+        return False
 
 
-def _held_recipe(record: RecipeRecord, stored: Mapping[str, object]) -> RecipeWritten:
+def _held_recipe(
+    record: RecipeRecord,
+    stored: Mapping[str, object],
+    *,
+    sent_hashes: tuple[str, str] | None = None,
+) -> RecipeWritten:
     """The outcome of writing `record` over the pair's `stored` row: the stored hashes when
-    both name one recipe, else `RecipeDiverges`."""
+    both name one recipe, else `RecipeDiverges`. A row holding `sent_hashes`, those the
+    writer sent before `record` was brought to the canonical form, names the recipe sent, as
+    a version 1 row stored before writes were normalised, or left by the sweep, does."""
     held = RecipeWritten(
         created=False,
         normal_form_hash=cast(str, stored["normal_form_hash"]),
         replay_key=cast(str, stored["replay_key"]),
     )
+    if (held.normal_form_hash, held.replay_key) == sent_hashes:
+        return held
     differs = any(stored[field] != getattr(record, field) for field in _HASH_MEMBERS)
     if differs and names_same_recipe(
         cast("Mapping[str, Any]", stored["recipe"]),
@@ -757,6 +780,7 @@ class LiveRecipeStore:
 
     def write_recipe(self, record: RecipeRecord, *, route: str | None = None) -> RecipeWritten:
         sent_canonical = record.body.get("schema_version") == RECIPE_FORM
+        sent_hashes = (record.normal_form_hash, record.replay_key)
         normalised = self.normalised(record)
         record = normalised.record
         recorded_at = self._now()
@@ -767,7 +791,11 @@ class LiveRecipeStore:
         try:
             with self._store.transaction() as tx:
                 written = _write_recipe(
-                    tx, record, recorded_at=recorded_at, retire_beside_twin=not sent_canonical
+                    tx,
+                    record,
+                    recorded_at=recorded_at,
+                    retire_beside_twin=not sent_canonical,
+                    sent_hashes=sent_hashes,
                 )
         except RecipeRefusal as exc:
             refusal = exc

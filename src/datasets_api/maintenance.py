@@ -602,6 +602,7 @@ from dataset_store.snapshot import (
     ManifestFacts,
     StoredArtifactLocation,
     StoredVersion,
+    VersionFactsMissing,
     VersionState,
     select_servable_locations,
 )
@@ -2493,8 +2494,8 @@ class RootCause(StrEnum):
     """Why a root whose rewrite needs its version's roles keeps its options
     (`RecipeSkip.ROOT_UNRESOLVED`)."""
 
-    # Its version is not held as a mint's or stores coverage that does not validate, so it
-    # cannot say the roles its rewritten columns follow.
+    # Its version is not held as a mint's, holds no facts, or stores coverage that does not
+    # validate, so it cannot say the roles its rewritten columns follow.
     ROLES_UNREAD = "roles_unread"
     # Its options state a member the analysis route's request does not write, or a rendering
     # `root_options.RootRendering` refuses (`root_options.canonical_options`).
@@ -2513,7 +2514,8 @@ class AnchorCause(StrEnum):
 class BasisCause(StrEnum):
     """Why a pin's roots give it no one deflation basis (`RecipeSkip.BASIS_UNDETERMINED`)."""
 
-    # A root's version, or the base version of a derived one, is not held as a mint's.
+    # A root's version, or the base version of a derived one, is not held as a mint's or its
+    # row holds no facts.
     ROOT_UNREAD = "root_unread"
     # A root asks constant prices and stores no per-series conversion record.
     NO_SERIES_RECORD = "no_series_record"
@@ -2709,7 +2711,8 @@ def _with_canonical_roots(
 class _Anchoring:
     """What the anchor rewrite makes of a stored recipe: `recipe`, the recipe itself when it
     changes nothing; `cause`, why the engine gives no anchor roots; `filled`, whether a rolling tree
-    naming none gets them; `hoisted`, whether anchor roots below the top are removed; and
+    naming none gets them; `hoisted`, whether a node below the top names anchor roots the
+    rewrite moves to the top; and
     `periods_moved`, whether the roots its latest period is taken over change from those the
     engine read before it placed anchor roots on the top node alone."""
 
@@ -2749,7 +2752,8 @@ def _with_anchor_roots(recipe: Mapping[str, Any]) -> _Anchoring:
     return _Anchoring(
         recipe=canonical,
         filled=not named and _ANCHOR_ROOTS in canonical["tree"],
-        hoisted=any(node is not tree for node in named),
+        # An empty `anchor_roots` below the top is removed, but names no root to hoist.
+        hoisted=any(node is not tree and node[_ANCHOR_ROOTS] for node in named),
         periods_moved=bool(named) and {_root_key(roots[index]) for index in before} != after,
     )
 
@@ -2890,10 +2894,13 @@ def _raw_single(snapshots: LiveSnapshotReader, spec_id: str, content_version: st
     `base_content_version`), holds fewer than two contributing StatVars, as
     `analysis_roots.LiveRootSource` reads them from its trace (`recorded_contributors`), and
     could hold another: its definition does not pin one StatVar (`_pins_one_stat_var`). A
-    version not held as a mint's counts as one, and so does one whose trace counts no
-    observations, since only its stored frame, which this task does not read, then names its
-    contributors."""
-    version = snapshots.read_version(spec_id, content_version)
+    version not held as a mint's counts as one, as does one whose row holds no facts
+    (`VersionFactsMissing`), and so does one whose trace counts no observations, since only its
+    stored frame, which this task does not read, then names its contributors."""
+    try:
+        version = snapshots.read_version(spec_id, content_version)
+    except VersionFactsMissing:
+        return True
     if version is None:
         return True
     if version.base_content_version is not None:
@@ -2945,8 +2952,12 @@ def _root_roles(
 ) -> tuple[str, ...] | None:
     """The role columns of the frame of the root version `spec_id`, `content_version`, from the
     coverage its version stores (`default_enrichment.coverage_roles`), or `None` when the
-    version is not held as a mint's or its coverage does not validate."""
-    version = snapshots.read_version(spec_id, content_version)
+    version is not held as a mint's, its row holds no facts (`VersionFactsMissing`), or its
+    coverage does not validate."""
+    try:
+        version = snapshots.read_version(spec_id, content_version)
+    except VersionFactsMissing:
+        return None
     if version is None or not isinstance(version.facts, ManifestFacts):
         return None
     try:
@@ -4738,11 +4749,15 @@ def _root_bases(
     (`stored_series_conversions`), as the conversion labels each converted cell
     (`materialise.recipes.deflation_basis`). A derived version reads its base's. Empty for a
     version whose definition asks no constant prices. The `BasisCause` when the version is not
-    held, stores no series record, names a recipe this build lacks, or holds a series whose
-    declared roles give no single deflator role."""
-    version = snapshots.read_version(spec_id, content_version)
-    if version is not None and version.base_content_version is not None:
-        version = snapshots.read_version(spec_id, version.base_content_version)
+    held or its row, or its base's, holds no facts (`VersionFactsMissing`), stores no series
+    record, names a recipe this build lacks, or holds a series whose declared roles give no
+    single deflator role."""
+    try:
+        version = snapshots.read_version(spec_id, content_version)
+        if version is not None and version.base_content_version is not None:
+            version = snapshots.read_version(spec_id, version.base_content_version)
+    except VersionFactsMissing:
+        return BasisCause.ROOT_UNREAD
     if version is None or not isinstance(version.facts, ManifestFacts):
         return BasisCause.ROOT_UNREAD
     request = stored_unit_request(version.facts.definition)

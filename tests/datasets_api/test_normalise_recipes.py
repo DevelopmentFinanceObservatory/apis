@@ -896,6 +896,8 @@ _FLOW = "spec_" + "4" * 32
 _PLACE = "spec_" + "5" * 32
 # A root whose stored coverage does not validate, so it cannot say its roles.
 _NO_COVERAGE = "spec_" + "6" * 32
+# A root whose version row holds no facts, so reading it raises `VersionFactsMissing`.
+_NO_FACTS = "spec_" + "d" * 32
 # A flow version holding one side, and one whose sides are spelt as the flow axes.
 _RECIPIENT_SIDE = "spec_" + "9" * 32
 _AXES = "spec_" + "c" * 32
@@ -983,7 +985,15 @@ def _kind_recipe(
     pair: tuple[str, str] = ("ops_pinned", "ocv_pinned"),
 ) -> dict[str, Any]:
     """Store, under `pair`, a sum over `roots`, recording each root version in `_ROLES` and
-    `_NO_COVERAGE` with no file, and return it. `unit` pins the sum's unit."""
+    `_NO_COVERAGE` with no file, and `_NO_FACTS` with no facts, and return it. `unit` pins the
+    sum's unit."""
+    if _NO_FACTS in {root["dataset"]["spec_id"] for root in roots}:
+        with stores.store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+                "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, %s)",
+                (_NO_FACTS, _CV, json.dumps({"revision": "first"}), "2026-01-01T00:00:00+00:00"),
+            )
     held = {root["dataset"]["spec_id"] for root in roots} & {*_ROLES, _NO_COVERAGE}
     for spec_id in sorted(held):
         if stores.snapshot_reader.read_version(spec_id, _CV) is None:
@@ -1330,8 +1340,27 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
             [(_UNHELD, "roles_unread")],
             "root_unread",
         ),
+        # A version row holding no facts says no roles, no basis and no contributors.
+        (
+            [
+                {
+                    key: value
+                    for key, value in _legacy_root(_NO_FACTS, ["kind"]).items()
+                    if key != "rendering_shared"
+                }
+            ],
+            _CONSTANT,
+            [(_NO_FACTS, "roles_unread")],
+            "root_unread",
+        ),
     ],
-    ids=["roles-unread", "axis-sides-unread", "rendering-unparsed", "with-undetermined-pin"],
+    ids=[
+        "roles-unread",
+        "axis-sides-unread",
+        "rendering-unparsed",
+        "with-undetermined-pin",
+        "version-without-facts",
+    ],
 )
 def test_a_kind_root_it_cannot_rewrite_is_reported_and_left_as_it_is(
     capsys: pytest.CaptureFixture[str],
@@ -2565,16 +2594,18 @@ def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("write", "inner", "moved"),
+    ("write", "inner", "moved", "hoisted"),
     [
         # The period was taken over the derived root's anchor alone, not the other path's.
-        ("rolling-over-derived-rolling", [0], 1),
+        ("rolling-over-derived-rolling", [0], 1, 1),
         # The stated anchors already named every frame the other path reads.
-        ("stated-anchors-over-derived", [0, 2], 0),
+        ("stated-anchors-over-derived", [0, 2], 0, 1),
+        # An empty `anchor_roots` on the derived root's node names no root to hoist.
+        ("rolling-over-derived-rolling", [], 0, 0),
     ],
 )
 def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_routes_recipe(
-    capsys: pytest.CaptureFixture[str], write: str, inner: list[int], moved: int
+    capsys: pytest.CaptureFixture[str], write: str, inner: list[int], moved: int, hoisted: int
 ):
     """A tree the route stored with a derived root's `anchor_roots` on that root's node, the
     top node naming none, is rewritten to the recipe the route now stores for its request, and
@@ -2586,7 +2617,7 @@ def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_rout
     routed = _routed_after(stores, lambda stores: request)
     pair = (routed["subject_id"], routed["content_version"])
     legacy = _inner_anchored(routed, inner)
-    assert legacy["roots"] != routed["recipe"]["roots"] or inner == [0]
+    assert legacy["roots"] != routed["recipe"]["roots"] or inner in ([0], [])
     _store_recipe(stores, *pair, legacy)
 
     assert _run(stores, allow_moved_periods=True) == 0
@@ -2597,7 +2628,7 @@ def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_rout
     assert {key: summary[key] for key in keys} == {
         "normalised": 1,
         "anchor_recipes": 0,
-        "anchors_hoisted": 1,
+        "anchors_hoisted": hoisted,
         "periods_moved": moved,
     }
     row = next(
