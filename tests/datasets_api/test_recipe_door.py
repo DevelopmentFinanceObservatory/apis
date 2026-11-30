@@ -28,6 +28,7 @@ from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWrite
 from spec_registry import LiveSpecRegistry
 from tests.artifact_store.conftest import FakeGCSClient
 
+from .._json_fields import json_fields
 from ._app_factories import make_client
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 from ._snapshot_doubles import FakeSpecReader
@@ -703,42 +704,56 @@ def test_a_canonical_recipe_is_stored_at_version_2_whatever_version_it_states(
 
 
 @pytest.mark.parametrize(
-    ("body", "faults"),
+    ("body", "reason"),
     [
         pytest.param(
             _recipe(
                 tree={"any": [1, 2.5, None, True, {"nested": {"deeper": ["x"]}}], "key": "kept"},
                 roots=["a string", 7, {"spec_id": "spec_a"}, [1, 2]],
             ),
-            ["tree_not_canonical", "hashes_not_reproduced"],
+            "unreproducible",
             id="opaque",
         ),
         pytest.param(
             {**_canonical(schema_version=1), "replay_key": "rpk_" + "0" * 32},
-            ["hashes_not_reproduced"],
+            "unreproducible",
             id="other-hashes",
+        ),
+        pytest.param(
+            _canonical(
+                schema_version=1,
+                roots=[{**_canonical_root(), "scope": {"entities": {"observationAbout": ["a"]}}}],
+            ),
+            "scope_unverified",
+            id="scoped-root",
         ),
     ],
 )
-def test_a_version_1_recipe_the_sweep_cannot_bring_to_version_2_is_refused(
-    deps: _Deps, body: dict[str, object], faults: list[str]
+def test_a_version_1_recipe_the_sweep_cannot_bring_to_version_2_is_stored_at_version_1_and_logged(
+    deps: _Deps, body: dict[str, object], reason: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A version 1 recipe the sweep would leave at version 1 refuses `request_invalid` on both
-    write routes, the publish before it writes anything, naming each fault."""
+    """A version 1 recipe the sweep would leave at version 1 is stored as sent by the recipe
+    route and by a publish, each logging one `datasets_recipe_stored_unnormalised` line."""
     client = deps.client()
+    # A replay key names one frame, so the recipe route writes into a second store.
+    put_deps = _Deps()
+    put_client = put_deps.client()
 
-    published = deps.publish(client, recipe=body)
+    with caplog.at_level("WARNING"):
+        published = deps.publish(client, recipe=body)
+        put_deps.publish(put_client)
+        put = put_client.put(_RECIPE_PATH, json=body, headers=_AUTH_HEADERS)
 
-    with deps.store.transaction() as tx:
-        held = tx.fetch_one("SELECT COUNT(*) AS n FROM datasets.version_record", ())
-    assert held is not None and held["n"] == 0
-    deps.publish(client)
-    put = client.put(_RECIPE_PATH, json=body, headers=_AUTH_HEADERS)
-
-    for response in (put, published):
-        assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
-        assert all(fault in response.json()["detail"] for fault in faults), response.text
-    assert deps.stored_recipe() is None
+    assert (published.status_code, put.status_code) == (200, 200), (published.text, put.text)
+    for stores in (deps, put_deps):
+        stored = stores.stored_recipe()
+        assert stored is not None and stored["schema_version"] == 1
+    logged = json_fields(caplog, "event")
+    assert [(line["event"], line["spec_id"], line["route"], line["reason"]) for line in logged] == [
+        ("datasets_recipe_stored_unnormalised", _SPEC_ID, route, reason)
+        for route in ("publish", "recipe")
+    ]
+    assert all(reason in line["reasons"] for line in logged)
 
 
 def _recipe_of_compact_size(size: int) -> dict[str, object]:
