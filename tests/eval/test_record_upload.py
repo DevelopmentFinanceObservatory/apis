@@ -122,6 +122,25 @@ def test_a_collision_names_the_runs_after_it_that_were_not_attempted(tmp_path):
     assert bucket.uploads == []
 
 
+def test_a_manifest_collision_on_a_middle_run_names_only_the_runs_after_it(tmp_path):
+    """Runs before the collision are uploaded; the error lists only those after it."""
+    for run_id in ("nightly-1", "nightly-2", "nightly-3"):
+        write_record(tmp_path, run_id)
+    bucket = FakeBucket({"apis-search/nightly-2/manifest.json": "this run, retried"})
+
+    with pytest.raises(
+        ObjectExistsError,
+        match=r"nightly-2/manifest\.json already exists.*This run is complete and readers see "
+        r"it\. The runs after it were not attempted: \['nightly-3'\]\.$",
+    ):
+        upload_runs(bucket=bucket, root=tmp_path)
+    assert bucket.uploads == [
+        "apis-search/nightly-1/results.jsonl",
+        "apis-search/nightly-1/manifest.json",
+        "apis-search/nightly-2/results.jsonl",
+    ]
+
+
 def test_a_root_without_records_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         upload_runs(bucket=FakeBucket(), root=tmp_path)
