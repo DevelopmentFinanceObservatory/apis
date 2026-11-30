@@ -478,6 +478,45 @@ class VersionLister(Protocol):
         or after `unless_read_since`. A link holding no row for that head records nothing."""
         ...
 
+    def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
+        """Return the StatVars with rows in the version's stored frame, as bare dcids, as an
+        analysis read recorded them (`record_frame_stat_vars`), or `None` when none did."""
+        ...
+
+    def record_frame_stat_vars(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        stat_vars: Sequence[str],
+        recorded_at: datetime,
+    ) -> None:
+        """Record `stat_vars`, the StatVars with rows in the version's stored frame, unless a
+        read recorded them already."""
+        ...
+
+    def read_sum_refused(
+        self, subject_id: str, content_version: str, *, options_key: str, rendered_under: str
+    ) -> dict[str, str] | None:
+        """Return the `{axis, precondition}` of the `rollup_not_summable` a read of the version
+        with the mint options `options_key` met under `rendered_under` (`rendering_stamp`), or
+        `None` when none is recorded."""
+        ...
+
+    def record_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_key: str,
+        rendered_under: str,
+        refused: Mapping[str, str],
+        recorded_at: datetime,
+    ) -> None:
+        """Record `refused`, the `{axis, precondition}` a read of the version with the mint
+        options `options_key` met under `rendered_under`, unless it is recorded already."""
+        ...
+
 
 @dataclass(frozen=True)
 class MaterialisationRecord:

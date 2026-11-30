@@ -431,8 +431,10 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A trace minted before traces counted observations names its sum's StatVars only in the
-    stored frame. Keying under `"stored"` reads no frame: the root resolves on the analysis
-    thread, where the frame is read, under the pinned request's key and answer."""
+    stored frame. Keying reads no frame: the first request resolves the root on its analysis
+    thread, where the frame is read and its StatVars recorded on the version's records, and a
+    request under `"stored"` then keys from those records, reading no frame, under the pinned
+    request's key and answer."""
     rig = _Rig(monkeypatch)
     monkeypatch.setattr(analysis_roots, "_counts_recorded", lambda trace: False)
     threads: list[str] = []
@@ -444,6 +446,7 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
 
     monkeypatch.setattr(analysis_roots.LiveRootSource, "_stored_stat_vars", reading)
     pinned = rig.pinned(_SUMMED)
+    read_by_pinned = list(threads)
     threads.clear()
     stored = rig.stored(_SUMMED)
 
@@ -451,8 +454,9 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     assert stored.status_code == 200, stored.text
     assert rig.keys[0] == rig.keys[-1]
     assert stored.json()["ref"] == pinned.json()["ref"]
-    assert threads
-    assert not [name for name in threads if name.startswith("datasets-analysis-key")], threads
+    assert read_by_pinned
+    assert not [n for n in read_by_pinned if n.startswith("datasets-analysis-key")], read_by_pinned
+    assert threads == []
 
 
 def _revoke_head(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:

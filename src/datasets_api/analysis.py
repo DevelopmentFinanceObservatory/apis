@@ -714,7 +714,10 @@ class RenderNeeded(Exception):
     root again reading what it needs, for a caller that holds the reservation those reads
     are charged to (`verify_analysis`). `rows` is the most rows that read leaves the root
     holding: the rows the version it renders from records, or those of the stored rendering
-    it reads. A door keys such a request on its analysis thread."""
+    it reads. `options` are the mint options of the rendering it renders from `{spec_id,
+    content_version}`, so two roots needing one rendering are known to read one frame, and
+    `None` when the rendering is known only once the frame is read. A door keys such a request
+    on its analysis thread."""
 
     def __init__(
         self,
@@ -722,11 +725,13 @@ class RenderNeeded(Exception):
         spec_id: str,
         content_version: str,
         rows: int,
+        options: Mapping[str, Any] | None = None,
         read: Callable[[], ResolvedRoot] | None = None,
     ) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
         self.rows = rows
+        self.options = None if options is None else dict(options)
         self.read = read
         super().__init__(
             f"the rendering of {spec_id} {content_version} the root reads is not recorded"
@@ -2373,13 +2378,14 @@ def resolve_roots(
 ) -> list[ResolvedRoot]:
     """Every root at the version it is read at. Every root is resolved before a root that
     cannot be read yet answers, so each head to settle is named, and each rebuild a run waits
-    on is submitted, at once. Unsettled heads answer first, then a root needing a frame read,
-    then the pending ones; a refusal answers as soon as its root meets it.
+    on is submitted, at once. Unsettled heads answer first, then the pending ones, then a root
+    needing a frame read, so a run that waits on a rebuild takes no analysis thread to render;
+    a refusal answers as soon as its root meets it.
 
     Raises:
         HeadsUnsettled: Newest roots' heads need settling, every one named.
-        RenderNeeded: A root is keyed only once a frame is read, the first one met.
         AnalysisPending: A root's dataset is still building.
+        RenderNeeded: A root is keyed only once a frame is read, the first one met.
     """
     resolved: list[ResolvedRoot] = []
     pending: list[AnalysisPending] = []
@@ -2397,8 +2403,6 @@ def resolve_roots(
             needed = needed or render
     if unsettled:
         raise HeadsUnsettled(unsettled)
-    if needed is not None:
-        raise needed
     if pending:
         raise AnalysisPending(
             # Roots of one dataset wait on one rebuild, named once.
@@ -2407,6 +2411,8 @@ def resolve_roots(
             ),
             retry_after_s=max(waiting.retry_after_s for waiting in pending),
         )
+    if needed is not None:
+        raise needed
     return resolved
 
 
@@ -3054,6 +3060,26 @@ class _Unavailable:
         return tuple(self._roots.values())
 
 
+type _Staged = tuple[PlannedRoot, LocatedRoot | RenderNeeded]
+"""A planned root of a verification, located from records, or beside the `RenderNeeded` that
+resolves it reading a frame (`_staged_roots`)."""
+
+
+def _needed_key(needed: RenderNeeded, planned: PlannedRoot, at: int) -> tuple[object, ...]:
+    """What makes two roots a frame read or render resolves one root of the run: the request
+    root they were planned from and the rendering of the version they render, which makes one
+    record (`_merge_key`). A root whose rendering is known only once its frame is read
+    (`RenderNeeded.options` `None`) is its own, by its place `at` among the planned roots."""
+    if needed.options is None:
+        return ("planned", at)
+    return (
+        _root_key(planned.root),
+        needed.spec_id,
+        needed.content_version,
+        rfc8785.dumps(needed.options),
+    )
+
+
 def _staged_roots(
     roots: Sequence[PlannedRoot],
     *,
@@ -3061,63 +3087,68 @@ def _staged_roots(
     trace_id: str | None,
     unavailable: _Unavailable,
     cap: int,
-) -> list[LocatedRoot | tuple[PlannedRoot, RenderNeeded]]:
+) -> list[_Staged]:
     """Each root resolved at the version it names with renders deferred and located, reading
-    no frame, in `roots`' order: a root whose version is known only once a frame is read or
-    rendered stays beside the `RenderNeeded` that resolves it (`_located_again`). A root that
-    refuses either step, or whose version is taken down, is added to `unavailable` and the
-    rest are still resolved. The refusals the records decide come here, before any
-    reservation: the source's (a rendering's stored render plan, a frame1 document past its
-    decode bound) and the root-row bound. The bound sums the rows each root will hold: a
-    located root's recorded rows, once for the roots `merged_roots` makes one, and for a root
-    a frame read or render resolves, the rows its `RenderNeeded` names. So no read under the
+    no frame, in `roots`' order, beside the root it was planned as: a root whose version is
+    known only once a frame is read or rendered stays as the `RenderNeeded` that resolves it
+    (`_located_again`). A root that refuses either step, or whose version is taken down, is
+    added to `unavailable` and the rest are still resolved. The refusals the records decide
+    come here, before any reservation: the source's (a rendering's stored render plan, a
+    frame1 document past its decode bound) and the root-row bound. The bound sums the rows each
+    root will hold once for the roots `merged_roots` makes one: a located root's recorded rows,
+    and for a root a frame read or render resolves, the rows its `RenderNeeded` names, once for
+    the roots that render one rendering of one version (`_needed_key`). So no read under the
     reservation takes the roots past `cap`.
 
     Raises:
         AnalysisTooLarge: The roots will hold more than `cap` rows.
         OverCeilingError: As `RootSource.locate`, or a deferred rendering's own bounds.
     """
-    staged: list[LocatedRoot | tuple[PlannedRoot, RenderNeeded]] = []
-    merged: dict[tuple[str, bytes], int] = {}
-    needed_rows = 0
-    for root in roots:
+    staged: list[_Staged] = []
+    rows: dict[tuple[object, ...], int] = {}
+    for at, root in enumerate(roots):
         try:
             located = source.locate(_resolve(root, source=source, latest=False, trace_id=trace_id))
         except RenderNeeded as needed:
             staged.append((root, needed))
-            needed_rows += needed.rows
+            rows.setdefault(_needed_key(needed, root, at), needed.rows)
             continue
         except (FrameUnavailable, SnapshotRevoked) as refused:
             unavailable.add(refused)
             continue
-        staged.append(located)
-        merged.setdefault(_merge_key(located, root), located.rows or 0)
-    recorded = sum(merged.values()) + needed_rows
+        staged.append((root, located))
+        rows.setdefault(_merge_key(located, root), located.rows or 0)
+    recorded = sum(rows.values())
     if recorded > cap:
         raise AnalysisTooLarge(ceiling_kind="analysis_root_rows", count=recorded, cap=cap)
     return staged
 
 
 def _located_again(
-    staged: Sequence[LocatedRoot | tuple[PlannedRoot, RenderNeeded]],
-    *,
-    source: RootSource,
-    unavailable: _Unavailable,
-) -> list[LocatedRoot]:
+    staged: Sequence[_Staged], *, source: RootSource, unavailable: _Unavailable
+) -> list[tuple[PlannedRoot, LocatedRoot]]:
     """`staged` with each root a frame read or render resolves resolved now and located, under
-    the verification's reservation. One that refuses is added to `unavailable`."""
-    located: list[LocatedRoot] = []
-    for held in staged:
+    the verification's reservation, each beside the root it was planned as. One that refuses
+    is added to `unavailable`."""
+    located: list[tuple[PlannedRoot, LocatedRoot]] = []
+    for planned, held in staged:
         if isinstance(held, LocatedRoot):
-            located.append(held)
+            located.append((planned, held))
             continue
-        planned, needed = held
-        assert needed.read is not None, "a source that defers a render says how to resolve it"
+        assert held.read is not None, "a source that defers a render says how to resolve it"
         try:
-            located.append(source.locate(_marked(planned, needed.read())))
+            located.append((planned, source.locate(_marked(planned, held.read()))))
         except (FrameUnavailable, SnapshotRevoked) as refused:
             unavailable.add(refused)
     return located
+
+
+def _distinct_roots(located: Sequence[tuple[PlannedRoot, LocatedRoot]]) -> list[LocatedRoot]:
+    """`located`, the roots `merged_roots` makes one read once, in the order first met."""
+    first: dict[tuple[str, bytes], LocatedRoot] = {}
+    for planned, root in located:
+        first.setdefault(_merge_key(root, planned), root)
+    return list(first.values())
 
 
 def _read_every_root(
@@ -3288,7 +3319,7 @@ def verify_analysis(
     )
     unavailable = _Unavailable()
     refusal: tuple[str, str] | None = None
-    staged: list[LocatedRoot | tuple[PlannedRoot, RenderNeeded]] = []
+    staged: list[_Staged] = []
     working: dict[str, Any] = {}
     roots: list[PlannedRoot] = []
     try:
@@ -3317,7 +3348,6 @@ def verify_analysis(
             try:
                 computed = _computed_again(
                     working,
-                    roots,
                     staged,
                     source=source,
                     bounds=bounds,
@@ -3353,14 +3383,13 @@ def verify_analysis(
 
 def _computed_again(
     working: dict[str, Any],
-    roots: Sequence[PlannedRoot],
-    staged: Sequence[LocatedRoot | tuple[PlannedRoot, RenderNeeded]],
+    staged: Sequence[_Staged],
     *,
     source: RootSource,
     bounds: AnalysisBounds,
     unavailable: _Unavailable,
 ) -> Computed | None:
-    """The tree `working` computed again over `roots`, staged from records
+    """The tree `working` computed again over its roots, staged from records
     (`_staged_roots`), or `None` when a root cannot be read. The caller holds the
     verification's reservation: the roots a frame read or render resolves are resolved here
     (`_located_again`) and every frame is read under it. The located roots, with any rendering
@@ -3371,15 +3400,26 @@ def _computed_again(
         As `_located_again`, `_read_every_root` and `_evaluated_frames`.
     """
     located = _located_again(staged, source=source, unavailable=unavailable)
-    if not unavailable:
-        working, located = merged_roots(working, located, roots)
+    if unavailable:
+        # Nothing is computed, so the roots are read only to name every one that cannot be,
+        # each merged root once, as the run reads it.
+        _read_every_root(
+            _distinct_roots(located),
+            source=source,
+            cap=bounds.max_root_rows,
+            unavailable=unavailable,
+        )
+        return None
+    working, merged = merged_roots(
+        working, [root for _, root in located], [planned for planned, _ in located]
+    )
     frames = _read_every_root(
-        located, source=source, cap=bounds.max_root_rows, unavailable=unavailable
+        merged, source=source, cap=bounds.max_root_rows, unavailable=unavailable
     )
     if unavailable:
         return None
     return _evaluated_frames(
-        working, located, frames, bounds=bounds, latest=False, codes=source.code_index
+        working, merged, frames, bounds=bounds, latest=False, codes=source.code_index
     )
 
 

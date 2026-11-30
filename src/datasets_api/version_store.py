@@ -34,7 +34,10 @@ versions one raw head made or is the recorded base of, each with every link and 
 records, servable or not. `list_servable_versions` reads one page of the versions recorded under
 a set of subject ids in the same order, reading each from the record the snapshot door's read
 chooses and leaving out the versions that record shows revoked under any of them, as that read
-does.
+does. `read_frame_stat_vars`, `record_frame_stat_vars`, `read_sum_refused` and
+`record_sum_refused` read and write what an analysis root's first read of a version found
+(`datasets.version_stat_vars`, `datasets.version_sum_refusal`), each insert leaving a row
+already there.
 
 An artifact link keeps its digest while that digest is servable, and a new rendering under
 the same key replaces it once it is not (`_insert_artifact`). A link under a derived version
@@ -1105,6 +1108,122 @@ class LiveVersionLister:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+    def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
+        """The version's `datasets.version_stat_vars` row's StatVars, else `None`."""
+        row = self._root_read_statement(
+            "reading the StatVars",
+            subject_id,
+            content_version,
+            lambda tx: tx.fetch_one(
+                "SELECT stat_vars FROM datasets.version_stat_vars "
+                "WHERE subject_id = %s AND content_version = %s",
+                (subject_id, content_version),
+            ),
+        )
+        return None if row is None else [str(ref) for ref in cast("list[object]", row["stat_vars"])]
+
+    def record_frame_stat_vars(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        stat_vars: Sequence[str],
+        recorded_at: datetime,
+    ) -> None:
+        """Insert the version's `datasets.version_stat_vars` row, leaving one already there."""
+        self._root_read_statement(
+            "recording the StatVars",
+            subject_id,
+            content_version,
+            lambda tx: tx.execute(
+                "INSERT INTO datasets.version_stat_vars "
+                "(subject_id, content_version, stat_vars, recorded_at) "
+                "VALUES (%s, %s, %s::jsonb, %s) "
+                "ON CONFLICT (subject_id, content_version) DO NOTHING",
+                (subject_id, content_version, json.dumps(list(stat_vars)), recorded_at),
+            ),
+        )
+
+    def read_sum_refused(
+        self, subject_id: str, content_version: str, *, options_key: str, rendered_under: str
+    ) -> dict[str, str] | None:
+        """The version's `datasets.version_sum_refusal` row for `options_key` under
+        `rendered_under`, as `{axis, precondition}`, else `None`."""
+        row = self._root_read_statement(
+            "reading a refused sum",
+            subject_id,
+            content_version,
+            lambda tx: tx.fetch_one(
+                "SELECT axis, precondition FROM datasets.version_sum_refusal "
+                "WHERE subject_id = %s AND content_version = %s AND options_key = %s "
+                "AND rendered_under = %s",
+                (subject_id, content_version, options_key, rendered_under),
+            ),
+        )
+        if row is None:
+            return None
+        return {"axis": str(row["axis"]), "precondition": str(row["precondition"])}
+
+    def record_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_key: str,
+        rendered_under: str,
+        refused: Mapping[str, str],
+        recorded_at: datetime,
+    ) -> None:
+        """Insert the version's `datasets.version_sum_refusal` row for `options_key` under
+        `rendered_under`, leaving one already there."""
+        self._root_read_statement(
+            "recording a refused sum",
+            subject_id,
+            content_version,
+            lambda tx: tx.execute(
+                "INSERT INTO datasets.version_sum_refusal "
+                "(subject_id, content_version, options_key, rendered_under, axis, precondition, "
+                "recorded_at) VALUES (%s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (subject_id, content_version, options_key, rendered_under) "
+                "DO NOTHING",
+                (
+                    subject_id,
+                    content_version,
+                    options_key,
+                    rendered_under,
+                    refused["axis"],
+                    refused["precondition"],
+                    recorded_at,
+                ),
+            ),
+        )
+
+    def _root_read_statement[T](
+        self,
+        action: str,
+        subject_id: str,
+        content_version: str,
+        statement: Callable[[Transaction], T],
+    ) -> T:
+        """Run `statement` in one transaction, a store error raised as
+        `DatasetsStoreUnavailable` naming `action` once the transaction exits.
+
+        Raises:
+            DatasetsStoreUnavailable: The statement failed.
+        """
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                return statement(tx)
+        except Exception as exc:
+            failure = (
+                f"{action} of subject_id {subject_id!r} content_version {content_version!r} "
+                f"failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
     def list_servable_versions(
         self, subject_ids: Sequence[str], *, after: VersionsPageKey | None, limit: int

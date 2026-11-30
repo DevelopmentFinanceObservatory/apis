@@ -666,6 +666,49 @@ def test_a_version_whose_trace_counts_no_observations_past_the_fold_bound_decode
     assert decoded == []
 
 
+@pytest.mark.parametrize("cause", ["old_trace", "refused_sum"])
+def test_a_repeat_after_a_first_read_counted_or_refused_a_sum_keys_from_records(
+    monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    """The first read of a version whose trace counts no observations counts its StatVars from
+    its stored frame, and the first read of an implied sum the door refuses folds it, each on
+    an analysis thread, which records what it found on the version's records. A repeat then
+    keys on the key executor from records alone, rendering nothing, and a stored answer
+    answers there."""
+    if cause == "old_trace":
+        monkeypatch.setattr(
+            ResolvedStatVar,
+            "as_trace_entry",
+            lambda self: {"ref": self.ref, "roles": list(self.roles)},
+        )
+    client, _, root = _rig(
+        code_index=_code_index_no_summable_axis() if cause == "refused_sum" else None
+    )
+    keyed: list[bool] = []
+    key_job = analysis_door._key_job
+
+    def keying(**kwargs: Any) -> Any:
+        result = key_job(**kwargs)
+        keyed.append(result.prepared is not None)
+        return result
+
+    monkeypatch.setattr(analysis_door, "_key_job", keying)
+    tree = _aggregate(root, group_by=["recipient"])
+    first = _post(client, tree)
+    work = _count_work(monkeypatch)
+    again = _post(client, tree)
+
+    assert first.status_code == again.status_code, again.text
+    assert again.status_code == (200 if cause == "old_trace" else 422), again.text
+    assert keyed == [False, True]
+    assert work["_render_stored_rendering"] == 0
+    if cause == "old_trace":
+        assert again.json() == first.json()
+        assert work == Counter()
+    else:
+        assert again.json()["fix"] == first.json()["fix"]
+
+
 @pytest.mark.parametrize("route", ["analysis", "anchor"])
 def test_a_summed_root_names_the_dataset_version_its_rendering_derives_from(route: str) -> None:
     """A summed rendering answers a version of its own. The answer and the anchor name, beside
@@ -1575,19 +1618,22 @@ def test_a_verification_past_the_root_row_bound_refuses_before_its_reservation(
     assert work["_render_stored_rendering"] == 0
 
 
+@pytest.mark.parametrize("shape", ["sole", "summed"])
 def test_a_verification_counts_a_root_planned_under_two_word_sets_once(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, shape: str
 ) -> None:
-    """A root of one StatVar under two sets of path words is one root of the run, so a
-    verification bounds its rows once, as the run reads them, and computes it under a bound
-    that holds one copy of its rows."""
-    client, _, root, taken = _verifying(monkeypatch, sole=True)
+    """A root under two sets of path words that imply one rendering is one root of the run,
+    so a verification bounds its rows once, as the run reads them, and computes it under a
+    bound that holds one copy of its rows: a root of one StatVar read as stated, and a root of
+    several whose implied sum no record names, rendered in memory under the reservation."""
+    client, _, root, taken = _verifying(monkeypatch, sole=shape == "sole")
+    other = root if shape == "sole" else _aggregate(root, group_by=["recipient"])
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},
         "inputs": {
             "data": _aggregate(root, group_by=["recipient", "time_period"]),
-            "other": root,
+            "other": other,
         },
     }
 
@@ -1597,6 +1643,40 @@ def test_a_verification_counts_a_root_planned_under_two_word_sets_once(
     body = verified.json()
     assert (body["outcome"], body["refusal_code"]) == ("not_stored", None), body
     assert taken == [1]
+
+
+def test_a_verification_with_an_unavailable_root_reads_a_merged_root_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With a root that cannot be read, a root under two sets of path words that imply one
+    rendering is still read once, so the reads stay within the bound the records gave and the
+    verification names the unavailable root, refusing nothing."""
+    client, _, root, _ = _verifying(monkeypatch, sole=True)
+    missing = {**root, "content_version": "cv_" + "0" * 32}
+    tree = {
+        "verb": "share_of",
+        "arguments": {"on": ["recipient"]},
+        "inputs": {
+            "data": {
+                "verb": "share_of",
+                "arguments": {"on": ["recipient"]},
+                "inputs": {
+                    "data": _aggregate(root, group_by=["recipient", "time_period"]),
+                    "other": root,
+                },
+            },
+            "other": missing,
+        },
+    }
+
+    verified = _verify_capped(monkeypatch, client, tree, max_root_rows=_rows(client, root))
+
+    assert verified.status_code == 200, verified.text
+    body = verified.json()
+    assert (body["outcome"], body["refusal_code"]) == ("roots_unavailable", None), body
+    assert [unread["content_version"] for unread in body["unavailable_roots"]] == [
+        missing["content_version"]
+    ]
 
 
 @pytest.mark.parametrize("expired", ["file", "every_file"], ids=["its_file", "its_frame_too"])
@@ -1891,3 +1971,61 @@ def test_a_sum_recorded_under_an_earlier_render_format_renders_once_with_code_ce
             "WHERE base_content_version IS NOT NULL"
         )
     assert len(derived) == 2
+
+
+def test_an_aged_out_sum_of_an_earlier_render_format_renders_again_under_latest_stored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under `latest: "stored"` a recorded sum whose frame-layout file an earlier render
+    format linked, every file of it past retention, is rendered again in the serving format,
+    so the answer is the one a current build gives."""
+
+    def posted(client: Any, root: dict) -> Any:
+        return client.post(
+            "/api/datasets/analysis",
+            json={
+                "tree": _aggregate(_filter(root), group_by=["recipient", "testAxis"]),
+                "latest": "stored",
+            },
+        )
+
+    control_client, _, control_root = _rig()
+    control = posted(control_client, control_root)
+    assert control.status_code == 200, control.text
+
+    client, store, root = _rig()
+    with monkeypatch.context() as earlier:
+        build = render_module.build_decode_plan
+
+        def label_cells(table: Any, *, index: CodeIndex, extra_refs: Any = ()) -> Any:
+            plan = build(table, index=index, extra_refs=extra_refs)
+            if plan is None:
+                return None
+            return replace(
+                plan,
+                lookup={
+                    ref: {
+                        system: (code.label if (code := index.code_by_dcid(cell)) else cell)
+                        for system, cell in cells.items()
+                    }
+                    for ref, cells in plan.lookup.items()
+                },
+            )
+
+        earlier.setattr(render_module, "build_decode_plan", label_cells)
+        earlier.setattr(version_store_module, "RENDER_FORMAT", "axis_label")
+        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/3")
+        old = posted(client, root)
+    assert old.status_code == 200, old.text
+    derived = _derived_version(store)["content_version"]
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest IN ("
+            "SELECT artifact_digest FROM datasets.version_artifact WHERE content_version = %s)",
+            ("2000-01-01T00:00:00+00:00", derived),
+        )
+
+    renewed = posted(client, root)
+
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["frame_content_version"] == control.json()["frame_content_version"]

@@ -46,6 +46,7 @@ from datasets_api.analysis_roots import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import StoredHeadVersion
 from datasets_api.default_enrichment import coverage_roles, enrichment_columns
+from datasets_api.doors import analysis as analysis_door
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.manifest_models import CoverageModel
 from datasets_api.mint_models import GroupbyOptions
@@ -255,6 +256,70 @@ def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no
         analysis.resolve_roots(planned, source=roots, latest=False, trace_id=None)
 
     assert unsettled.value.heads == {other: other, third: third}
+
+
+def test_a_verification_source_settles_no_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The source a verification resolves its roots through settles no head: a newest root
+    whose head its records cannot serve raises `HeadsUnsettled` and never reaches
+    `settle_head`."""
+    _served(monkeypatch)
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
+    monkeypatch.setattr(analysis_door, "analysis_bounds", lambda current: None)
+    monkeypatch.setattr(analysis_door, "analysis_stores", lambda current: None)
+    monkeypatch.setattr(analysis_door, "analysis_permit", lambda current, deps: lambda **_: None)
+    met: list[BaseException] = []
+
+    def resolving(body: object, *, source: LiveRootSource, **_: object) -> object:
+        try:
+            source.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
+        except HeadsUnsettled as unsettled:
+            met.append(unsettled)
+        raise _Probed
+
+    monkeypatch.setattr(analysis_door, "verify_analysis", resolving)
+
+    with pytest.raises(_Probed):
+        analysis_door._verify_job(
+            deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
+            current=SimpleNamespace(recipe_store=Unwired("recipes")),  # ty: ignore[invalid-argument-type]
+            body=Unwired("body"),  # ty: ignore[invalid-argument-type]
+            trace_id=None,
+        )
+
+    (unsettled,) = met
+    assert isinstance(unsettled, HeadsUnsettled)
+    assert unsettled.heads == {_SPEC: _SPEC}
+
+
+class _Probed(Exception):
+    """Ends a probed verification once its source has been read."""
+
+
+class _NeedsOrWaits:
+    """A root source whose first root needs a frame read to be keyed and whose second is
+    still building."""
+
+    code_index = None
+
+    def resolve(self, root: Any, **_: object) -> ResolvedRoot:
+        if root.content_version == _CV:
+            raise analysis.RenderNeeded(spec_id=root.spec_id, content_version=_CV, rows=1)
+        raise AnalysisPending(operations=("op_building",), retry_after_s=2.0)
+
+
+def test_a_root_still_building_answers_pending_before_one_that_needs_a_render() -> None:
+    """A request with one root still building and another that needs a frame read to be keyed
+    answers pending on the rebuild, so no analysis thread renders a root of a run that waits."""
+    planned = [
+        PlannedRoot(root=DatasetRoot(spec_id=_SPEC, content_version=version))
+        for version in (_CV, "cv_" + "2" * 32)
+    ]
+
+    with pytest.raises(AnalysisPending) as pending:
+        analysis.resolve_roots(planned, source=_NeedsOrWaits(), latest=False, trace_id=None)
+
+    assert pending.value.operations == ("op_building",)
 
 
 def test_settling_files_each_version_under_the_definition_its_posted_id_serves_now(

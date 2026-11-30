@@ -86,7 +86,9 @@ judged as the definition door judges it and rebuilt inline within the sync budge
 naming every rebuild past it. The request is then keyed once more over the versions settled.
 The caller holds one of its keying share across keying and settling. A run whose roots need a
 frame read or a render to be keyed is keyed on its analysis thread, its newest roots reading
-the versions keying read, so no analysis thread reads a head. An anchor with a newest root is
+the versions keying read, so no analysis thread reads a head. That thread records on the
+version's records the StatVars it counts from a stored frame for a trace that counts none, and
+a sum the datasets door refuses, so keying reads both from records from then on. An anchor with a newest root is
 resolved and settled the same way (`_anchor_key_job`) before it takes an analysis thread. A
 head still unsettled where a root reads it, after the second key or on an analysis thread, as
 when a registry change moves a posted id to another served definition between stages, answers
@@ -573,7 +575,9 @@ def _verify_job(
 ) -> dict[str, Any]:
     """Verify `body` as the ledger's outside class (`ledger.admitting_as`), reserving the flat
     charge without waiting, so it is taken within the outside cap and only when no ask waits
-    ahead of it.
+    ahead of it. Its source is given no settled versions, so it settles no head: a request
+    validated for `verify` names no newest root, and one that did would raise
+    `HeadsUnsettled` here.
 
     Raises:
         AnalysisBackpressure: A reservation could not be taken at once.
@@ -589,6 +593,7 @@ def _verify_job(
                     render=False,
                     defer_renders=True,
                     reserved=True,
+                    settled={},
                 ),
                 stores=analysis_stores(current),
                 bounds=bounds,

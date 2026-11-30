@@ -43,7 +43,14 @@ read summed (`implied_groupby`), unless a step over it names `stat_var`: its opt
 sum. When the sum refuses
 `rollup_not_summable` the root is read unsummed, records the refusal
 (`ResolvedRoot.sum_refused`) and logs one `datasets_analysis_root_sum_refused` line. A root whose groupby summed StatVars names them
-(`ResolvedRoot.stat_vars_summed`).
+(`ResolvedRoot.stat_vars_summed`). The first read that folds a refused sum records it on the
+version's records (`VersionLister.record_sum_refused`), keyed by the root's mint options and the
+code index and render format it was folded under, and the first read that counts the StatVars of
+a version whose trace counts no observations from its stored frame records them
+(`VersionLister.record_frame_stat_vars`). A later read takes those StatVars from the records,
+reading no frame, and a root resolving with renders deferred whose sum no record names reads a
+recorded refusal and the root unsummed, folding nothing. A version read before either was
+recorded has it recorded by its first read on an analysis thread.
 
 A Spec root, and a dataset root under `latest`, reads its dataset's newest version, one per
 dataset in a request whatever its rendering, and is then read as a pinned root naming that
@@ -693,9 +700,12 @@ class LiveRootSource:
     and make no rendering. A root whose version only a frame read or render names raises
     `RenderNeeded`, after the refusals its records decide, carrying how to resolve it reading
     that frame: a minting rendering no record names or whose recorded version is not served,
-    since its render may make another version than the records name. Under `latest: "stored"`
-    such a recorded version is read as the records name it and renders at `locate`.
-    Without it a root renders on `resolve`.
+    since its render may make another version than the records name, and a version whose
+    trace counts no observations and whose StatVars no read recorded (`_contributing`). A sum
+    the door refused once is read unsummed from the records (`_at_version`). Under `latest:
+    "stored"` a recorded version that is not served is read as the records name it and renders
+    at `locate`, unless an earlier render format linked a file of it, served or aged out.
+    Without `defer_renders` a root renders on `resolve`.
 
     `settled` names the dataset version each newest dataset reads, by its served id
     (`settle_heads`). A source given it settles no head: a newest root of a dataset it does not
@@ -936,8 +946,10 @@ class LiveRootSource:
     ) -> ResolvedRoot:
         """The version `root` names, read in the rendering it names, summed as the planner
         implies (`_implied`) from the version's trace. A sum the door refuses reads the
-        version unsummed. `revoked_under` is `load_stored`'s, and `defer` and `unserved` are
-        `_stored`'s.
+        version unsummed, and the refusal is recorded on the version's records
+        (`_record_refusal`); with `defer`, a sum no record names whose refusal is recorded
+        reads the version unsummed from them. `revoked_under` is `load_stored`'s, and `defer`
+        and `unserved` are `_stored`'s.
 
         A sum, implied or stated, over a version a party-totals cut minted reads the cut's
         base version with the cut and the sum in one rendering (`_cut_base`), the rendering
@@ -988,14 +1000,68 @@ class LiveRootSource:
         )
         if groupby is None:
             return read(options=options)
+        summed = {**options, "groupby": groupby}
         try:
-            return read(options={**options, "groupby": groupby})
+            return read(options=summed)
+        except RenderNeeded:
+            # No record names the sum: one the door refused on an earlier read is read
+            # unsummed from the records that read wrote, with no fold.
+            sum_refused = self._recorded_refusal(spec_id, content_version, summed)
+            if sum_refused is None:
+                raise
         except RollupNotSummableError as refused:
             sum_refused = _sum_refused(refused)
-            _log_sum_refused(
-                spec_id=spec_id, content_version=content_version, by=groupby, refused=sum_refused
-            )
-            return replace(read(options=options), sum_refused=sum_refused)
+            self._record_refusal(spec_id, content_version, summed, sum_refused)
+        _log_sum_refused(
+            spec_id=spec_id, content_version=content_version, by=groupby, refused=sum_refused
+        )
+        return replace(read(options=options), sum_refused=sum_refused)
+
+    def _refusal_key(self, options: Mapping[str, Any]) -> tuple[str, str]:
+        """The `options_key` and `rendered_under` a refused sum of `options` is recorded
+        under: the options' RFC 8785 JSON, and the serving code index and render format
+        (`versions.rendering_stamp`), which the summable axes follow."""
+        return (
+            rfc8785.dumps(dict(options)).decode(),
+            rendering_stamp(self._deps.code_index.stamp.content_hash),
+        )
+
+    def _recorded_refusal(
+        self, spec_id: str, content_version: str, options: Mapping[str, Any]
+    ) -> dict[str, str] | None:
+        """The `rollup_not_summable` an earlier read of the version `content_version` with
+        `options` met under the serving stamp, as its records hold it, else `None`. It is read
+        only once no record names the sum (`RenderNeeded`), so a recorded sum costs no read."""
+        lister = self._deps.version_lister
+        if lister is None:
+            return None
+        options_key, rendered_under = self._refusal_key(options)
+        return lister.read_sum_refused(
+            spec_id, content_version, options_key=options_key, rendered_under=rendered_under
+        )
+
+    def _record_refusal(
+        self,
+        spec_id: str,
+        content_version: str,
+        options: Mapping[str, Any],
+        refused: Mapping[str, str],
+    ) -> None:
+        """Record on the version's records that its read with `options` met `refused`, so a
+        later root resolving with renders deferred reads it unsummed with no fold. A
+        verification (`render` false) writes nothing."""
+        lister = self._deps.version_lister
+        if lister is None or not self._render:
+            return
+        options_key, rendered_under = self._refusal_key(options)
+        lister.record_sum_refused(
+            spec_id,
+            content_version,
+            options_key=options_key,
+            rendered_under=rendered_under,
+            refused=refused,
+            recorded_at=self._deps.now(),
+        )
 
     def _cut_base(self, spec_id: str, content_version: str) -> str | None:
         """The base version of `content_version` when a party-totals cut minted it (its record
@@ -1032,25 +1098,32 @@ class LiveRootSource:
     ) -> list[str]:
         """The StatVars with data in the dataset version `content_version`, as bare dcids:
         those its `trace` counts observations for (`summed_refs`), or, for a trace that counts
-        none, as a version minted before traces counted them records, the distinct `stat_var`
-        cells of the version's stored frame (`_stored_stat_vars`), read once per version. A
-        root resolving with renders deferred reads no frame: it makes the refusal the frame's
-        records decide (`_stat_vars_frame`) and raises `RenderNeeded` naming `rows`, the most
-        rows the root reads, and is resolved where it may read one.
+        none, as a version minted before traces counted them records, those an earlier read
+        recorded on the version's records, else the distinct `stat_var` cells of the version's
+        stored frame (`_stored_stat_vars`), read once per version and recorded. A root
+        resolving with renders deferred reads no frame: with none recorded it makes the
+        refusal the frame's records decide (`_stat_vars_frame`) and raises `RenderNeeded`
+        naming `rows`, the most rows the root reads, and is resolved where it may read one.
 
         Raises:
-            RenderNeeded: The trace counts none, while renders are deferred.
+            RenderNeeded: The trace counts none and no read recorded them, while renders are
+                deferred.
             OverCeilingError: As `_stat_vars_frame`.
         """
         if _counts_recorded(trace):
             return summed_refs(trace)
         key = (spec_id, content_version)
-        if key not in self._stat_vars and self._deferring:
+        if key in self._stat_vars:
+            return self._stat_vars[key]
+        lister = self._deps.version_lister
+        recorded = None if lister is None else lister.read_frame_stat_vars(spec_id, content_version)
+        if recorded is None and self._deferring:
             self._stat_vars_frame(spec_id, content_version)
             raise RenderNeeded(spec_id=spec_id, content_version=content_version, rows=rows)
-        if key not in self._stat_vars:
-            self._stat_vars[key] = self._stored_stat_vars(spec_id, content_version, trace)
-        return self._stat_vars[key]
+        if recorded is None:
+            recorded = self._stored_stat_vars(spec_id, content_version, trace)
+        self._stat_vars[key] = recorded
+        return recorded
 
     def _stat_vars_frame(self, spec_id: str, content_version: str) -> StoredArtifactLocation | None:
         """The servable stored frame of `content_version` its StatVars are read from, `None`
@@ -1078,9 +1151,11 @@ class LiveRootSource:
         (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
         frame is fetched and read inside a ledger reservation of the flat charge, the caller's
         when `reserved` (`_distinct_stat_vars`), and a canonical frame is read for its
-        `stat_var` column alone.
+        `stat_var` column alone. The cells read are recorded on the version's records
+        (`VersionLister.record_frame_stat_vars`), except by a verification (`render` false).
         A version with no servable stored frame, or whose file is gone, names every StatVar its
-        trace resolved: the read that needs the frame then refuses as `RootExpired`.
+        trace resolved, recording nothing: the read that needs the frame then refuses as
+        `RootExpired`.
 
         Raises:
             OverCeilingError: `bytes`, for a frame1 document past its bound, or `rows`, for a
@@ -1112,7 +1187,13 @@ class LiveRootSource:
             )
         if cells is None:
             return resolved
-        return sorted({str(cell).removeprefix(_DCID) for cell in cells if cell is not None})
+        stat_vars = sorted({str(cell).removeprefix(_DCID) for cell in cells if cell is not None})
+        lister = deps.version_lister
+        if lister is not None and self._render:
+            lister.record_frame_stat_vars(
+                spec_id, content_version, stat_vars=stat_vars, recorded_at=deps.now()
+            )
+        return stat_vars
 
     def _newest(
         self,
@@ -1179,9 +1260,9 @@ class LiveRootSource:
         whose stored frame or file is not served resolves to the version they name and renders
         at `locate` instead.
 
-        A sum the door refuses (`rollup_not_summable`) records no version, so under `defer` a
-        root implying it raises `RenderNeeded` on every request and its analysis thread
-        attempts the fold again before reading the root unsummed (`_at_version`). A
+        A sum the door refuses (`rollup_not_summable`) records no version: the read that
+        folds it records the refusal on the version's records, and a later root implying it
+        that defers renders reads it unsummed from them with no fold (`_at_version`). A
         verification (`render` false) makes the refusals an in-memory rendering's records
         decide before it defers one (`_refuse_unstored`). A source that defers renders leaves
         the root-row bound of an in-memory rendering to its caller, which sums the rows the
@@ -1230,7 +1311,10 @@ class LiveRootSource:
                     self._refuse_unstored(spec_id, content_version, mint, stored)
                 if mint.groupby is not None or mint.without_party_totals:
                     raise RenderNeeded(
-                        spec_id=spec_id, content_version=content_version, rows=stored.coverage.rows
+                        spec_id=spec_id,
+                        content_version=content_version,
+                        rows=stored.coverage.rows,
+                        options=options,
                     )
                 return self._deferred(
                     root,
@@ -1369,7 +1453,8 @@ class LiveRootSource:
         rendering. The caller then renders, and an older recorded version never answers in
         place of the newest. With `unserved`, a newest version that is recorded and not revoked
         but whose stored frame or file is not served answers `_Unserved`, its version, for a
-        caller that renders it later (`_deferred`).
+        caller that renders it later (`_deferred`), unless a file linked under it, served or
+        past retention, was written in an earlier render format (`_holds_earlier_format`).
 
         `base` reads the dataset version `content_version` with its revocation checked under
         `revoked_under`, so a revoked dataset version answers nothing here even when the
@@ -1419,9 +1504,11 @@ class LiveRootSource:
             except SnapshotRevoked:
                 return None
         # A version an earlier render format wrote renders another version now, so only a
-        # version of the serving format is read before its rendering is made again.
+        # version of the serving format is read before its rendering is made again. Its files
+        # past retention say so as well as the ones still served.
         unserved = unserved and not _holds_earlier_format(
-            stored.servable, enrichment_digest=deps.code_index.enrichment_digest
+            [*stored.servable, *stored.aged_out],
+            enrichment_digest=deps.code_index.enrichment_digest,
         )
         frame = servable_frame_location(stored.servable, now=now)
         if frame is None:
