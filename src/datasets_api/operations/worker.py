@@ -519,8 +519,9 @@ def _run_move_facts_refill(
     other failure, it fails the row retryable, which a later deferred render queues again. A
     worker serving another code index than the row's stamp names (`RefillOutcome.OTHER_INDEX`)
     fails it retryable too, leaving the link's deferred read in place: a completed row would
-    keep any later serve from queueing the refill, while a failed one is reset by the next serve
-    that finds the file unread (`move_facts_refill.queue_served_refills`)."""
+    keep a later read from queueing the refill, while a failed one is reset by the next
+    analysis root read that lists the file unread (`move_facts_refill.queue_served_refills`).
+    No other serve of the file queues it."""
     identity = operation.request_identity
     subject_id = request_identity_subject_id(identity)
     content_version = str(identity["content_version"])
