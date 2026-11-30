@@ -21,7 +21,12 @@ import pytest
 from artifact_store import ExistsRead, LiveArtifactInventory, LiveArtifactStore, Tier
 from artifact_store.errors import ArtifactWriteError
 from dataset_store.migrate import MIGRATIONS_DIR
-from dataset_store.snapshot import WORKING_TIER_RETENTION, FrameLineage, LiveSnapshotReader
+from dataset_store.snapshot import (
+    WORKING_TIER_RETENTION,
+    FrameLineage,
+    LiveSnapshotReader,
+    StoredArtifactLocation,
+)
 from datasets_api import maintenance
 from datasets_api.allowance import (
     BUDGET_KEY,
@@ -361,7 +366,7 @@ def test_each_subcommand_dispatches_to_its_task(monkeypatch, task):
     ran: list[str] = []
     for name in _TASKS:
         attr = "_" + name.replace("-", "_")
-        monkeypatch.setattr(maintenance, attr, lambda name=name: ran.append(name) or 0)
+        monkeypatch.setattr(maintenance, attr, lambda name=name, **_: ran.append(name) or 0)
 
     assert maintenance.main([task]) == 0
     assert ran == [task]
@@ -605,8 +610,9 @@ def _record_frame1_version(
     value: float,
     pinned: bool,
     data: bytes | None = None,
-):
-    """A version of `spec_backfill` holding the frame1 document of `_frame(value)`, or `data`."""
+) -> str:
+    """A version of `spec_backfill` holding the frame1 document of `_frame(value)`, or `data`,
+    and the document's digest."""
     if data is None:
         sink = _Sink()
         write_frame1((_frame(value),), sink=sink)
@@ -630,6 +636,7 @@ def _record_frame1_version(
             ),
         )
     )
+    return stored.digest
 
 
 def _backfill_counts(capsys) -> list[tuple[int, int]]:
@@ -641,7 +648,9 @@ def _backfill_counts(capsys) -> list[tuple[int, int]]:
     ]
 
 
-def test_backfill_links_each_pinned_frame1_as_a_pinned_canonical_frame_once(capsys):
+def test_backfill_links_each_frame1_only_version_as_a_canonical_frame_in_its_tier_once(capsys):
+    """A pinned frame1 document converts to a canonical frame in both tiers, and a working one
+    to a working canonical frame. A second run converts nothing."""
     store = FakeVersionRecordDatasetStore()
     try:
         artifact_store = LiveArtifactStore(
@@ -660,25 +669,123 @@ def test_backfill_links_each_pinned_frame1_as_a_pinned_canonical_frame_once(caps
         maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
         reader = LiveSnapshotReader(store=store)
-        frames = [
-            location
-            for location in reader.read_artifact_locations("spec_backfill", "cv_pinned")
-            if location.rendering == CANONICAL_FRAME_RENDERING
-        ]
-        assert {(frame.media_type, frame.tier) for frame in frames} == {
+
+        def canonical(content_version: str) -> list[StoredArtifactLocation]:
+            return [
+                location
+                for location in reader.read_artifact_locations("spec_backfill", content_version)
+                if location.rendering == CANONICAL_FRAME_RENDERING
+            ]
+
+        pinned, working = canonical("cv_pinned"), canonical("cv_working")
+        assert {(frame.media_type, frame.tier) for frame in pinned} == {
             (CANONICAL_FRAME_MEDIA_TYPE, "working"),
             (CANONICAL_FRAME_MEDIA_TYPE, "pinned"),
         }
-        data = artifact_store.get(artifact_digest=frames[0].artifact_digest, tier=Tier.pinned)
+        assert [(frame.media_type, frame.tier) for frame in working] == [
+            (CANONICAL_FRAME_MEDIA_TYPE, "working")
+        ]
+        data = artifact_store.get(artifact_digest=pinned[0].artifact_digest, tier=Tier.pinned)
         assert read_canonical_frame(data) == _frame(1.0)
-        assert not any(
-            location.rendering == CANONICAL_FRAME_RENDERING
-            for location in reader.read_artifact_locations("spec_backfill", "cv_working")
-        )
+        data = artifact_store.get(artifact_digest=working[0].artifact_digest, tier=Tier.working)
+        assert read_canonical_frame(data) == _frame(2.0)
     finally:
         store.close()
 
-    assert _backfill_counts(capsys) == [(1, 0), (0, 0)]
+    assert _backfill_counts(capsys) == [(2, 0), (0, 0)]
+
+
+def _link_canonical_frame(
+    store, artifact_store, *, content_version: str, value: float, beside: str | None = None
+) -> None:
+    """Link a working canonical frame of `_frame(value)` under the `spec_backfill` version,
+    recording the version when it links no frame1 document `beside`."""
+    record = render_and_store_canonical_frame(
+        frame_chunks=(_frame(value),),
+        subject_id="spec_backfill",
+        content_version=content_version,
+        artifact_store=artifact_store,
+    )
+    artifact = ArtifactRecord(
+        artifact_digest=record.artifact_digest,
+        rendering=record.rendering,
+        media_type=record.media_type,
+    )
+    writer = LiveVersionRecordWriter(store=store)
+    if beside is not None:
+        writer.record_replacement_artifact(
+            subject_id="spec_backfill",
+            content_version=content_version,
+            artifact=artifact,
+            replaces=beside,
+        )
+        return
+    writer.record_version(
+        VersionRecord(
+            subject_id="spec_backfill",
+            subject_kind="spec",
+            content_version=content_version,
+            schema_version=1,
+            facts=FrameLineage(input_content_versions=[]),
+            artifacts=(artifact,),
+        )
+    )
+
+
+def test_backfill_selects_frame1_only_versions_and_skips_those_a_canonical_frame_serves(
+    capsys,
+):
+    """The dry run counts and sizes the frame1 documents that alone serve their version, pinned
+    or working, and converts nothing. A version that also links a canonical frame is skipped by
+    the dry run and the run alike, as is a version holding a canonical frame alone."""
+    store = FakeVersionRecordDatasetStore()
+    try:
+        artifact_store = LiveArtifactStore(
+            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
+            inventory=LiveArtifactInventory(store=store),
+            client=FakeGCSClient(),
+        )
+        _record_frame1_version(
+            store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
+        )
+        _record_frame1_version(
+            store, artifact_store, content_version="cv_working", value=2.0, pinned=False
+        )
+        both = _record_frame1_version(
+            store, artifact_store, content_version="cv_both", value=3.0, pinned=False
+        )
+        _link_canonical_frame(
+            store, artifact_store, content_version="cv_both", value=3.0, beside=both
+        )
+        _link_canonical_frame(store, artifact_store, content_version="cv_parquet", value=4.0)
+        sizes = sorted(len(_frame1_bytes(_frame(value))) for value in (1.0, 2.0))
+
+        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store, dry_run=True)
+        dry = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        reader = LiveSnapshotReader(store=store)
+        unconverted = [
+            content_version
+            for content_version in ("cv_pinned", "cv_working")
+            if not any(
+                location.rendering == CANONICAL_FRAME_RENDERING
+                for location in reader.read_artifact_locations("spec_backfill", content_version)
+            )
+        ]
+        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+    finally:
+        store.close()
+
+    (planned,) = [line for line in dry if line["event"] == "datasets_frame1_backfill_planned"]
+    assert {key: planned[key] for key in planned if key.endswith("bytes") or key == "versions"} == {
+        "versions": 2,
+        "total_bytes": sum(sizes),
+        "p50_bytes": sizes[0],
+        "p90_bytes": sizes[1],
+        "max_bytes": sizes[1],
+    }
+    assert not [line for line in dry if line["event"] == "datasets_frame1_backfilled"]
+    assert unconverted == ["cv_pinned", "cv_working"]
+    assert _backfill_counts(capsys) == [(2, 0)]
 
 
 def test_backfill_gives_each_canonical_frame_the_references_of_the_frame1_it_replaces():

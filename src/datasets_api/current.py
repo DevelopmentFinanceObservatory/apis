@@ -603,39 +603,41 @@ def render_folds(options: MintOptions, plan: StoredRenderPlan) -> bool:
     composite of the `provenance` cells of the frame's first chunk, and the record does not
     bound either: nothing holds a frame's `stat_var` cells to the trace's
     `resolved_stat_vars`. So a groupby that will collapse nothing still pays the fold's share of
-    the decode bound."""
+    its charge."""
     return options.groupby is not None and plan.frame_mode is not FrameMode.SUMMED
 
 
 def refuse_located_frame_past_decode_bound(
-    location: StoredArtifactLocation,
-    *,
-    options: MintOptions,
-    plan: StoredRenderPlan,
-    deps: DefinitionDeps,
+    location: StoredArtifactLocation, *, deps: DefinitionDeps
 ) -> None:
-    """Refuse a render of `options` from the frame1 document at `location` past
-    `render.frame1_decode_max_bytes`, by whether the render folds it (`render_folds`). Its
-    recorded size and `plan` decide it, so a caller makes it before it takes a ledger
-    reservation, as `plan_stored_render` makes the refusals it decides.
+    """Refuse a render from the frame1 document at `location` past
+    `DatasetsBuildSettings.frame1_decode_max_bytes`. Its recorded size decides it, so a caller
+    makes it before it takes a ledger reservation or requests the object, as
+    `plan_stored_render` makes the refusals it decides.
 
     Raises:
         OverCeilingError: `bytes`, for a frame1 document past the bound.
     """
-    refuse_frame1_past_decode_bound(
-        location,
-        fold_max_rows=deps.settings.groupby_fold_max_rows,
-        folds=render_folds(options, plan),
-    )
+    refuse_frame1_past_decode_bound(location, max_bytes=deps.settings.frame1_decode_max_bytes)
 
 
 def located_frame_charge(
-    location: StoredArtifactLocation, *, options: MintOptions, plan: StoredRenderPlan, rows: int
+    location: StoredArtifactLocation,
+    *,
+    options: MintOptions,
+    plan: StoredRenderPlan,
+    rows: int,
+    deps: DefinitionDeps,
 ) -> int:
     """The ledger bytes a render of `options` from the stored frame at `location`, of `rows`
     recorded rows, reserves (`render.stored_render_charge`), by whether the render folds it
-    (`render_folds`)."""
-    return stored_render_charge(location, rows=rows, folds=render_folds(options, plan))
+    (`render_folds`), a frame1 document's at least the flat charge."""
+    return stored_render_charge(
+        location,
+        rows=rows,
+        folds=render_folds(options, plan),
+        flat_charge=deps.settings.materialise_flat_charge_bytes,
+    )
 
 
 def read_located_frame(
@@ -1114,13 +1116,13 @@ def _render_stored_rendering(
     decided = planned(lambda: locations)
     if decided.frame_mode is None:
         return None
-    refuse_located_frame_past_decode_bound(location, options=options, plan=decided, deps=deps)
+    refuse_located_frame_past_decode_bound(location, deps=deps)
     # The frame loads whole, so the load and the render share the ledger that bounds a
-    # mint's materialisation, priced by the frame's recorded rows and size.
+    # mint's materialisation, priced by the frame's recorded rows.
     with bounded_materialise_slot(
         deps.materialise_ledger,
         charge=located_frame_charge(
-            location, options=options, plan=decided, rows=manifest.coverage.rows
+            location, options=options, plan=decided, rows=manifest.coverage.rows, deps=deps
         ),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
@@ -1243,8 +1245,10 @@ def render_unstored(
     )
     if plan.frame_mode is None:
         return None
-    refuse_located_frame_past_decode_bound(location, options=options, plan=plan, deps=deps)
-    charge = located_frame_charge(location, options=options, plan=plan, rows=manifest.coverage.rows)
+    refuse_located_frame_past_decode_bound(location, deps=deps)
+    charge = located_frame_charge(
+        location, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
+    )
 
     def read() -> bytes | None:
         try:

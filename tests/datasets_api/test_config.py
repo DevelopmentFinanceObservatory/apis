@@ -14,6 +14,7 @@ from datasets_api.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,
     DatasetsSettings,
+    Frame1DecodeSettings,
     check_pool_covers_holders,
 )
 from datasets_api.deps import build_ledger
@@ -150,6 +151,8 @@ _BUILD = "DATASETS_MATERIALISE_BUILD_CHARGE_BYTES"
 _FLAT = "DATASETS_MATERIALISE_FLAT_CHARGE_BYTES"
 _RESERVE = "DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES"
 _BACKGROUND = "DATASETS_MATERIALISE_BACKGROUND_CAP_BYTES"
+_FRAME1 = "DATASETS_FRAME1_DECODE_MAX_BYTES"
+_FOLD = "DATASETS_GROUPBY_FOLD_MAX_ROWS"
 
 
 @pytest.mark.parametrize(
@@ -236,6 +239,26 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
             rf"(?<!less ){_RESERVE}\b.*{_FLAT}",
             id="studio-reserve-below-a-flat-holder",
         ),
+        pytest.param({_FOLD: "728857"}, None, id="fold-filling-the-outside-cap"),
+        pytest.param(
+            {_FOLD: "728858"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
+        ),
+        pytest.param(
+            {_FOLD: "2000000", _BUDGET: str(3_000 * _MIB)},
+            None,
+            id="fold-within-a-larger-outside-cap",
+        ),
+        pytest.param({_FRAME1: str(40_265_318)}, None, id="frame1-decode-filling-a-flat-charge"),
+        pytest.param(
+            {_FRAME1: str(40_265_319)},
+            rf"{_FRAME1}\b.*{_FLAT}",
+            id="frame1-decode-past-a-flat-charge",
+        ),
+        pytest.param(
+            {_FLAT: str(240 * _MIB), _FRAME1: str(40_265_318)},
+            rf"{_FRAME1}\b.*{_FLAT}",
+            id="decode-cap-past-a-lowered-flat-charge",
+        ),
         pytest.param(
             {"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY": "6"},
             r"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY\b.*DATASETS_WORK_MAX_CONCURRENCY",
@@ -261,8 +284,9 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
 def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], named: str | None
 ) -> None:
-    """Every class cap covers a build, the pool serves every build the budget admits, and the
-    work seats leave Studio one."""
+    """Every class cap covers a build, the pool serves every build the budget admits, the work
+    seats leave Studio one, a render folding `groupby_fold_max_rows` rows fits the outside
+    class's cap, and a frame1 decode at `frame1_decode_max_bytes` fits the flat charge."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     if named is None:
@@ -270,6 +294,36 @@ def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
         return
     with pytest.raises(DatasetsConfigError, match=named):
         DatasetsBuildSettings.from_env()
+
+
+@pytest.mark.parametrize(
+    ("env", "decode_cap", "fold_rows"),
+    [
+        pytest.param({}, 40_265_318, 700_000, id="defaults"),
+        pytest.param(
+            {_FLAT: str(240 * _MIB), _BUDGET: str(960 * _MIB)},
+            15_099_494,
+            323_936,
+            id="a-smaller-ledger",
+        ),
+    ],
+)
+def test_an_unset_decode_cap_and_fold_ceiling_fit_the_ledger(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], decode_cap: int, fold_rows: int
+) -> None:
+    """Unset, the frame1 decode cap is the largest document whose decode fits the flat charge,
+    and the fold ceiling is 700,000 rows or the most a folding render's charge fits in the
+    outside class's cap, so a smaller ledger loads with smaller bounds."""
+    for variable, value in env.items():
+        monkeypatch.setenv(variable, value)
+
+    settings = DatasetsBuildSettings.from_env()
+
+    assert (settings.frame1_decode_max_bytes, settings.groupby_fold_max_rows) == (
+        decode_cap,
+        fold_rows,
+    )
+    assert Frame1DecodeSettings.from_env().frame1_decode_max_bytes == decode_cap
 
 
 _REQUIRED_SETTINGS_ENV = {

@@ -25,8 +25,10 @@ to Studio (`ByteLedger.exclusive`), so it blocks every ask behind it. A backgrou
 cap is granted only on an idle ledger. The settings keep every configured charge within each
 class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by
 its class's cap (`doors.publish.publish_decoded_cap`), so in the service only a swap and a
-render from a stored frame priced past its class's cap (`render.stored_render_charge`), a large
-frame1 document's or a large fold's, are exclusive.
+render from a stored frame priced past its class's cap (`render.stored_render_charge`) are
+exclusive. The settings keep a render that folds a frame within the outside class's cap
+(`config.fold_rows_fitting`), and a frame1 document's decode within the flat charge
+(`config.frame1_decode_fitting`).
 
 An ask holds the bytes it names, a small publish's few kilobytes included. Beside the bytes the
 ledger counts its holders and admits at most `ByteLedger.most_holders` at once, whatever each

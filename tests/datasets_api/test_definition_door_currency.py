@@ -23,6 +23,7 @@ from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, StoredA
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from dataset_store.snapshot import LiveSnapshotReader
+from datasets_api.config import DEFAULT_FLAT_CHARGE_BYTES
 from datasets_api.ledger import ByteLedger
 from datasets_api.render import (
     CANONICAL_FRAME_RENDERING,
@@ -985,7 +986,11 @@ def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(
     )
     assert located is not None
     assert (located.media_type == FRAME1_MEDIA_TYPE) is (stored_frame == "frame1")
-    assert asks == [stored_render_charge(located, rows=first_body["coverage"]["rows"], folds=False)]
+    charge = stored_render_charge(
+        located, rows=first_body["coverage"]["rows"], folds=False, flat_charge=0
+    )
+    # A frame1 document's decode is priced at the flat charge, past its few rows' charge.
+    assert asks == [DEFAULT_FLAT_CHARGE_BYTES if stored_frame == "frame1" else charge]
     assert first_body["trace"]["served_from"] == "head"
     assert len(first_body["artifacts"]) == 2
     requested = next(

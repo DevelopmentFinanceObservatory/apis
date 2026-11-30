@@ -798,7 +798,7 @@ class RootSource(Protocol):
         decide made (`locate_roots`). Runs once the run has no stored answer, before it takes
         its ledger reservation. The decode bound is the reading source's:
         `analysis_roots.LiveRootSource` and `recipe_replay.StoredRootSource` refuse here a
-        frame1 document past `render.frame1_decode_max_bytes`.
+        frame1 document past `DatasetsBuildSettings.frame1_decode_max_bytes`.
 
         Raises:
             FrameUnavailable: The frame is no longer held.

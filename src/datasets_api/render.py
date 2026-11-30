@@ -108,7 +108,12 @@ from datasets_api.artifact_delivery import (
 )
 from datasets_api.capabilities import ENABLED_ENRICHMENTS
 from datasets_api.codes_materialise import CapabilityUnavailable
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import (
+    ARROW_FOLD_BYTES_PER_ROW,
+    STORED_RENDER_BASE_BYTES,
+    STORED_RENDER_BYTES_PER_ROW,
+    DatasetsBuildSettings,
+)
 from datasets_api.decode import build_decode_plan
 from datasets_api.default_enrichment import resolve_enrichment
 from datasets_api.failures import FoldPermitWaitExpired
@@ -618,80 +623,40 @@ def refuse_past_fold_ceiling(rows: int, *, cap: int) -> None:
         )
 
 
-_ARROW_FOLD_BYTES_PER_ROW = 1_083
-"""Bytes the Arrow fold holds per frame row above the frame it reads: 505 MiB over spec_09ff's
-488,979 rows (`_stream_first_axis_collapse`). A fold at `groupby_fold_max_rows` takes that
-many rows of it."""
-
-_FRAME1_DECODE_BYTES_PER_BYTE = 10
-"""Peak bytes `read_frame1` holds per byte of the document it decodes, the document included:
-8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a row, rounded up."""
-
-_FRAME1_MIN_BYTES_PER_ROW = 68
-"""Bytes of the shortest frame1 row measured: a 6-character stat var, short role codes, a
-whole value and null optional cells. A shorter row puts more rows, and more fold, in a byte."""
-
-
-def frame1_decode_max_bytes(fold_max_rows: int, *, folds: bool) -> int:
-    """The largest frame1 document a read decodes, within the memory a fold at the ceiling
-    takes, `fold_max_rows` rows at `_ARROW_FOLD_BYTES_PER_ROW`. Each document byte costs
-    `_FRAME1_DECODE_BYTES_PER_BYTE` to decode, and a read that `folds` the rows, a groupby,
-    also pays a row's fold over `_FRAME1_MIN_BYTES_PER_ROW` bytes. At the default 2,000,000
-    rows a read that does not fold decodes up to 216,600,000 bytes, and a groupby up to
-    83,543,959: 1,228,587 rows of 68 bytes, or 494,342 of a CRS document's 169."""
-    budget = fold_max_rows * _ARROW_FOLD_BYTES_PER_ROW
-    if not folds:
-        return budget // _FRAME1_DECODE_BYTES_PER_BYTE
-    return (
-        budget
-        * _FRAME1_MIN_BYTES_PER_ROW
-        // (_FRAME1_DECODE_BYTES_PER_BYTE * _FRAME1_MIN_BYTES_PER_ROW + _ARROW_FOLD_BYTES_PER_ROW)
-    )
-
-
-_STORED_RENDER_BASE_BYTES = 96 * 2**20
-_STORED_RENDER_BYTES_PER_ROW = 160
-"""What a render from a stored canonical frame holds: a base and a share per frame row. Head-hit
-renders of 250,000, 750,000 and 1,000,000-row canonical frames to CSV, Excel and Parquet, bundled
-or not, peaked at most at 100, 116 and 147 MiB above the idle process on Linux with the image's
-allocator settings, against 134, 210 and 249 MiB at this price."""
-
-
-def stored_render_charge(location: StoredArtifactLocation, *, rows: int, folds: bool) -> int:
+def stored_render_charge(
+    location: StoredArtifactLocation, *, rows: int, folds: bool, flat_charge: int
+) -> int:
     """The ledger bytes a render from the stored frame at `location` reserves, priced from its
-    recorded `rows` and size before it is read: the canonical render's base and share per row,
-    a fold's `_ARROW_FOLD_BYTES_PER_ROW` a row when the render `folds` it, and for a frame1
-    document `_FRAME1_DECODE_BYTES_PER_BYTE` per byte of it. A decode on Linux held 9.0 to 10.1
-    times the document beside the document itself, over 250,000, 750,000 and 1,000,000-row
-    documents of 116 bytes a row, 274, 922 and 1,106 MiB with the document, which these charges
-    of 410, 1,039 and 1,354 MiB cover. A charge past its caller's class cap waits for an empty
-    ledger (`ledger.ByteLedger`)."""
-    per_row = _STORED_RENDER_BYTES_PER_ROW + (_ARROW_FOLD_BYTES_PER_ROW if folds else 0)
-    decode = (
-        location.size_bytes * _FRAME1_DECODE_BYTES_PER_BYTE
-        if location.media_type == FRAME1_MEDIA_TYPE
-        else 0
-    )
-    return _STORED_RENDER_BASE_BYTES + rows * per_row + decode
+    recorded `rows` before it is read: the canonical render's base and share per row
+    (`config.STORED_RENDER_BASE_BYTES`, `config.STORED_RENDER_BYTES_PER_ROW`), and a fold's
+    `config.ARROW_FOLD_BYTES_PER_ROW` a row when the render `folds` it. A frame1 document
+    reserves at least `flat_charge`, which the settings keep above the decode of the largest
+    document a read decodes (`config.DatasetsBuildSettings.frame1_decode_max_bytes`): its
+    decode's transient objects are freed before the render holds its rows, so the larger of
+    the two is its peak. A charge past its caller's class cap waits for an empty ledger
+    (`ledger.ByteLedger`)."""
+    per_row = STORED_RENDER_BYTES_PER_ROW + (ARROW_FOLD_BYTES_PER_ROW if folds else 0)
+    charge = STORED_RENDER_BASE_BYTES + rows * per_row
+    if location.media_type == FRAME1_MEDIA_TYPE:
+        return max(charge, flat_charge)
+    return charge
 
 
-def refuse_frame1_past_decode_bound(
-    location: StoredArtifactLocation, *, fold_max_rows: int, folds: bool = False
-) -> None:
+def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_bytes: int) -> None:
     """Raises `OverCeilingError` (`bytes`) when `location` holds a frame1 document past
-    `frame1_decode_max_bytes`, on its recorded size, before it is read or decoded. A canonical
-    frame passes: its rows are bounded where they are read."""
+    `max_bytes` (`config.Frame1DecodeSettings.frame1_decode_max_bytes`), on its recorded size,
+    before its object is requested. A canonical frame passes: its rows are bounded where they
+    are read."""
     if location.media_type != FRAME1_MEDIA_TYPE:
         return
-    cap = frame1_decode_max_bytes(fold_max_rows, folds=folds)
-    if location.size_bytes > cap:
+    if location.size_bytes > max_bytes:
         raise OverCeilingError(
-            f"the stored frame holds more than {cap} bytes, past the ceiling of a read "
+            f"the stored frame holds more than {max_bytes} bytes, past the ceiling of a read "
             "that decodes it. Narrow the identity (another slot binding, a shorter window) "
             "to bring the frame under the ceiling.",
             ceiling_kind="bytes",
             count=location.size_bytes,
-            cap=cap,
+            cap=max_bytes,
         )
 
 

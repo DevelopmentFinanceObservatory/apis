@@ -1174,6 +1174,15 @@ class TestLiveDefinitionDepsConstruction:
         """The worker takes a materialise permit, as the doors do."""
         assert self._deps().materialise_ledger is self._semaphore
 
+    def test_runs_fold_to_the_worker_ceiling(self):
+        """A run holds one frame at a time, so it folds up to the worker's ceiling, past the
+        serving surface's, which a shared ledger class cap bounds."""
+        settings = DatasetsBuildSettings()
+
+        folds = self._deps().settings.groupby_fold_max_rows
+
+        assert folds == settings.worker_groupby_fold_max_rows > settings.groupby_fold_max_rows
+
     def test_the_factory_holds_no_code_index(self):
         """Each run completes the factory with the index its own bindings read, so the
         long-lived factory pins no index across a release swap."""
