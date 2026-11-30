@@ -29,7 +29,9 @@ a link a render under another index wrote since is left as it is. The serve stat
 for the link until the refill stores them.
 
 The worker reads the facts (`refill_move_facts`) under one materialise permit, within
-`REFILL_BUDGET_S` of taking it: the version's stored frame (`render.linked_stored_frame`) and
+`REFILL_BUDGET_S` of taking it: the first stored frame a tier holds of those that serve the
+version (`recorded_rendering.serving_frames`), a derived version's own and then its base
+version's (`render.linked_stored_frame`), and
 the linked file's bytes from any tier that holds them intact, whose row groups go through the
 tap the render's writer feeds (`render.file_move_facts`), with the version's trace, coverage
 and judged record as the render read them. It stores the read with the link only while the
@@ -40,7 +42,9 @@ backoff; the `MAX_REFILL_ATTEMPTS`th deferred attempt, or one on the operation's
 delivery, settles a stamped null, so the link states none for good under that index. A stored
 frame or file no tier holds any more settles a null too. A link that now links other bytes,
 or stores anything but that deferred read, as one a later render or another refill wrote, is
-left as it is.
+left as it is. A worker serving another code index than the one whose stamp the operation
+names, as during a deploy, reads nothing and fails the row retryable, so the next serve that
+finds the file unread queues it again.
 """
 
 from __future__ import annotations
@@ -83,9 +87,11 @@ from datasets_api.operations.head_check import (
 )
 from datasets_api.operations.task_client import TaskClient
 from datasets_api.origin import catalogue_build_id
+from datasets_api.recorded_rendering import serving_frames
 from datasets_api.render import (
     FRAME_LAYOUT,
     LAYOUT_KEY,
+    FrameMode,
     file_move_facts,
     linked_stored_frame,
     rendering_options,
@@ -97,7 +103,9 @@ from materialise.trace import stated_five_tuples
 from series_coverage.index import Estimate
 
 if TYPE_CHECKING:
-    from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation
+    from dfo_frame_grammar import Frame
+
+    from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
     from datasets_api.current import DefinitionDeps
 
 logger = logging.getLogger(__name__)
@@ -423,12 +431,14 @@ def _queue_link(
 
 class RefillOutcome(StrEnum):
     """What a refill did: stored facts, settled a stamped null, counted a deferred attempt,
-    or found nothing to refill."""
+    found nothing to refill, or read nothing because the worker serves another code index
+    than the one whose facts stamp the operation names."""
 
     STORED = "stored"
     SETTLED = "settled"
     DEFERRED = "deferred"
     NOTHING = "nothing"
+    OTHER_INDEX = "other_index"
 
 
 @dataclass(frozen=True)
@@ -447,14 +457,13 @@ def _refill_link(
 ) -> _Link | None:
     """The link `target` names among `locations` when it still links the file `target` names,
     keyed under the serving index's enrichment digest, and is due the refill under
-    `target`'s stamp, the serving index's: it stores a deferred read of the file under that
+    `target`'s stamp, which the caller checked is the serving index's: it stores a deferred
+    read of the file under that
     stamp, as the refill of a stale link that deferred again writes, or, for the refill of a
     stale link (`RefillTarget.replaces`), it is still stale (`_stale`) and stores facts of
     the stamp it stored when served. A link a render or another refill wrote since is left
     to that write."""
     key, stamp = target.rendering_key, target.stamp
-    if stamp != facts_stamp(deps.code_index):
-        return None
     location = next((link for link in locations if link.rendering_key == key), None)
     if location is None or location.artifact_digest != target.artifact_digest:
         return None
@@ -511,11 +520,16 @@ def refill_move_facts(
     """Read and store the move facts of the link of `{subject_id, content_version}` that
     `target` names, whose render deferred them, with no render of its file. See the module
     docstring. `final` says the operation has no further delivery, so a deferred read settles.
+    `OTHER_INDEX`, reading nothing, when `target`'s stamp is not the facts stamp of the code
+    index the worker serves, as during a deploy: only a worker of that index reads the facts
+    the stamp names.
 
     Raises:
         DatasetsStoreUnavailable: A store read or write failed.
         MintBackpressure: No materialise permit came free in time.
     """
+    if target.stamp != facts_stamp(deps.code_index):
+        return RefillOutcome.OTHER_INDEX
     locations = list(deps.snapshot_reader.read_artifact_locations(subject_id, content_version))
     link = _refill_link(deps, locations, target=target)
     stamp = target.stamp
@@ -525,7 +539,7 @@ def refill_move_facts(
     options = rendering_options(location.rendering, site=deps.settings.site)
     stored = deps.snapshot_reader.read_version(subject_id, content_version)
     facts = stored.facts if stored is not None else None
-    if options is None or not isinstance(facts, ManifestFacts):
+    if options is None or stored is None or not isinstance(facts, ManifestFacts):
         return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
     with bounded_materialise_slot(
         deps.materialise_semaphore,
@@ -533,17 +547,19 @@ def refill_move_facts(
         deadline=deps.deadline,
     ):
         deadline = _refill_deadline(deps)
-        frame = linked_stored_frame(locations, artifact_store=deps.artifact_store, now=deps.now())
+        served = _serving_frame(deps, stored, subject_id=subject_id, locations=locations)
         data = _file_bytes(deps, locations, artifact_digest=location.artifact_digest)
-        if frame is None or data is None:
+        if served is None or data is None:
             # The frame or the file left every tier, so no read of these bytes is due.
             return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
         trace = facts.trace
         resolved = cast("list[dict[str, object]]", trace.get("resolved_stat_vars") or [])
         coverage = CoverageModel.model_validate(facts.coverage)
+        frame, frame_mode = served
         read = file_move_facts(
             data,
             frame=frame,
+            frame_mode=frame_mode,
             options=options,
             code_index=deps.code_index,
             enrichment=deps.enrichment,
@@ -592,6 +608,33 @@ def _refs(resolved: list[dict[str, object]]) -> tuple[str, ...]:
     from datasets_api.serve import refs_from_resolved_stat_vars
 
     return refs_from_resolved_stat_vars(resolved)
+
+
+def _serving_frame(
+    deps: DefinitionDeps,
+    version: StoredVersion,
+    *,
+    subject_id: str,
+    locations: list[StoredArtifactLocation],
+) -> tuple[Frame, FrameMode] | None:
+    """The first stored frame a tier still holds of those that serve `version`, whose links
+    are `locations`, with what it holds of the version, in the order a render tries them
+    (`recorded_rendering.serving_frames`): a derived version's own frame, then its base
+    version's. `None` when no tier holds any."""
+    for serving in serving_frames(
+        version, renderings=[location.rendering for location in locations]
+    ):
+        links = (
+            locations
+            if serving.content_version == version.content_version
+            else list(
+                deps.snapshot_reader.read_artifact_locations(subject_id, serving.content_version)
+            )
+        )
+        frame = linked_stored_frame(links, artifact_store=deps.artifact_store, now=deps.now())
+        if frame is not None:
+            return frame, serving.mode
+    return None
 
 
 def _refill_deadline(deps: DefinitionDeps) -> float:

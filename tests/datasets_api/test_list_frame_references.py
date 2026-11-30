@@ -26,6 +26,7 @@ from datasets_api.maintenance import (
     reference_gate_accepts,
     run_list_frame_references,
 )
+from datasets_api.recipe_store import RecipeRecord, recipe_hashes
 from presentation_store import provider as presentation_provider
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry.reader import LiveSpecReader
@@ -1150,6 +1151,39 @@ def test_the_gate_refuses_an_unswept_row_no_card_draws(
         if line["event"] == "datasets_reference_gate_unswept"
     ]
     assert refused == ([] if code == 0 else [("ops_loose", "ocv_loose")])
+
+
+def test_the_gate_refuses_a_version_1_row_the_recipe_store_wrote_as_sent(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """A write the sweep's rewrite cannot bring to version 2 (a scoped root it cannot prove) is
+    stored at version 1 and logged, and that row is one the gate fails on."""
+    stores, presentation, pairs = _rig(current=True)
+    pair = pairs["served"]
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pair)]
+    recipe = _recipe(stores, pair)
+    scoped = [
+        {**root, "scope": {"entities": {"observationAbout": ["a"]}}} for root in recipe["roots"]
+    ]
+    body = {**recipe, "schema_version": 1, "roots": scoped}
+    normal_form_hash, replay_key = recipe_hashes(body)
+    _drop_recipe(stores, pair)
+
+    written = stores.recipe_store.write_recipe(
+        RecipeRecord(
+            spec_id=pair[0],
+            content_version=pair[1],
+            normal_form_hash=normal_form_hash,
+            replay_key=replay_key,
+            body={**body, "normal_form_hash": normal_form_hash, "replay_key": replay_key},
+        )
+    )
+
+    assert written.created
+    assert _recipe(stores, pair)["schema_version"] == 1
+    assert _gate(monkeypatch, stores, presentation, None) == 1
+    *_, gate = _gate_lines(capsys)[1]
+    assert (gate["unswept"], gate["unswept_refused"]) == (1, 1)
 
 
 def test_the_gate_passes_over_swept_and_frozen_rows(

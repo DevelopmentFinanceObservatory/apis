@@ -516,7 +516,11 @@ def _run_move_facts_refill(
     (`_release_for_retry`), which delivers it after its backoff; on the last delivery the read
     settles a stamped null and the row completes. A store failure or a full materialise slot
     before the last delivery releases the row the same way; on the last delivery, and for any
-    other failure, it fails the row retryable, which a later deferred render queues again."""
+    other failure, it fails the row retryable, which a later deferred render queues again. A
+    worker serving another code index than the row's stamp names (`RefillOutcome.OTHER_INDEX`)
+    fails it retryable too, leaving the link's deferred read in place: a completed row would
+    keep any later serve from queueing the refill, while a failed one is reset by the next serve
+    that finds the file unread (`move_facts_refill.queue_served_refills`)."""
     identity = operation.request_identity
     subject_id = request_identity_subject_id(identity)
     content_version = str(identity["content_version"])
@@ -546,6 +550,14 @@ def _run_move_facts_refill(
         )
         return
     logger.info("Datasets operation %r: move facts refill %s", operation.id, outcome.value)
+    if outcome is RefillOutcome.OTHER_INDEX:
+        store.fail(
+            operation.id,
+            attempt=operation.attempt_count,
+            refusal_code="internal_error",
+            retryable=True,
+        )
+        return
     if outcome is RefillOutcome.DEFERRED:
         _release_for_retry(
             operation, store=store, exc=RuntimeError("the move facts were deferred again")

@@ -51,6 +51,7 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.engine.aggregate import (
     ComposedUnitSumError,
+    refuse_untyped_code_groups,
     refuse_untyped_code_matches,
 )
 from dfo_analysis_engine.engine.columnar import distinct, repeated
@@ -336,6 +337,8 @@ def _run_paired(
         left_by=left_by,
         right_by=right_by,
     )
+    refuse_untyped_code_groups(left_frame, dict.fromkeys(left_by, "on"), table=left_slice.table)
+    refuse_untyped_code_groups(right_frame, dict.fromkeys(right_by, "on"), table=right_slice.table)
     refuse_untyped_code_matches(
         left_frame,
         right_frame,
