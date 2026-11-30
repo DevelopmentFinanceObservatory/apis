@@ -572,13 +572,21 @@ def form_refusal(record: RecipeRecord) -> RecipeFormRefused | None:
     )
 
 
+# A write inserts again only after another transaction released the replay key that kept
+# its previous insert out, so a third attempt needs a third release between two statements.
+_INSERT_ATTEMPTS = 3
+
+
 def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> RecipeWritten:
     """Insert `record`, or compare it with the row that kept the insert out.
 
     `ON CONFLICT DO NOTHING` covers both the pair's primary key and the unique replay key, and
-    waits for a concurrent inserter to commit. Each read after it runs as its own statement, so
-    under READ COMMITTED it sees the row that won. Version rows are never deleted, so the
-    existence check cannot go stale before the insert.
+    waits for a concurrent inserter to commit. The lookup after it runs as its own statement,
+    so under READ COMMITTED it sees the row that won, reading the pair's row and the live
+    holder of the key in one snapshot. Recipe rows are never deleted, but `normalise-recipes`,
+    `restore-recipes` and `supersede_replay` can retire a row or rewrite its key between the
+    insert and the lookup. A lookup that finds neither row inserts again. Version rows are
+    never deleted, so the existence check cannot go stale before the insert.
     """
     pair = (record.spec_id, record.content_version)
     version = tx.fetch_one(
@@ -588,38 +596,49 @@ def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetim
     )
     if version is None:
         raise RecipeFrameNotStored(spec_id=record.spec_id, content_version=record.content_version)
-    inserted = tx.fetch_one(
-        "INSERT INTO datasets.frame_recipe "
-        "(subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT DO NOTHING RETURNING subject_id",
-        (*pair, record.normal_form_hash, record.replay_key, dict(record.body), recorded_at),
+    for _ in range(_INSERT_ATTEMPTS):
+        inserted = tx.fetch_one(
+            "INSERT INTO datasets.frame_recipe "
+            "(subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING RETURNING subject_id",
+            (*pair, record.normal_form_hash, record.replay_key, dict(record.body), recorded_at),
+        )
+        if inserted is not None:
+            return RecipeWritten(
+                created=True,
+                normal_form_hash=record.normal_form_hash,
+                replay_key=record.replay_key,
+            )
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
+            "FROM datasets.frame_recipe "
+            "WHERE (subject_id = %s AND content_version = %s) "
+            "OR (replay_key = %s AND superseded_at IS NULL)",
+            (*pair, record.replay_key),
+        )
+        stored = next(
+            (row for row in rows if (row["subject_id"], row["content_version"]) == pair), None
+        )
+        if stored is not None:
+            return _held_recipe(record, stored)
+        if rows:
+            raise ReplayKeyHeld(
+                replay_key=record.replay_key,
+                spec_id=record.spec_id,
+                content_version=record.content_version,
+                holder_spec_id=cast(str, rows[0]["subject_id"]),
+                holder_content_version=cast(str, rows[0]["content_version"]),
+            )
+    raise RuntimeError(
+        f"replay_key {record.replay_key!r} was released {_INSERT_ATTEMPTS} times between "
+        "a recipe insert and its lookup"
     )
-    if inserted is not None:
-        return RecipeWritten(
-            created=True, normal_form_hash=record.normal_form_hash, replay_key=record.replay_key
-        )
-    stored = tx.fetch_one(
-        "SELECT normal_form_hash, replay_key, recipe FROM datasets.frame_recipe "
-        "WHERE subject_id = %s AND content_version = %s",
-        pair,
-    )
-    if stored is None:
-        holder = tx.fetch_one(
-            "SELECT subject_id, content_version FROM datasets.frame_recipe "
-            "WHERE replay_key = %s AND superseded_at IS NULL",
-            (record.replay_key,),
-        )
-        if holder is None:
-            # Recipe rows are never deleted, so the conflicting row cannot have gone.
-            raise AssertionError("a recipe insert conflicted with no stored recipe row")
-        raise ReplayKeyHeld(
-            replay_key=record.replay_key,
-            spec_id=record.spec_id,
-            content_version=record.content_version,
-            holder_spec_id=cast(str, holder["subject_id"]),
-            holder_content_version=cast(str, holder["content_version"]),
-        )
+
+
+def _held_recipe(record: RecipeRecord, stored: Mapping[str, object]) -> RecipeWritten:
+    """The outcome of writing `record` over the pair's `stored` row: the stored hashes when
+    both name one recipe, else `RecipeDiverges`."""
     held = RecipeWritten(
         created=False,
         normal_form_hash=cast(str, stored["normal_form_hash"]),
