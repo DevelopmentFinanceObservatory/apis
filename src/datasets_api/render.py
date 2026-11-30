@@ -113,6 +113,7 @@ from datasets_api.config import (
     STORED_RENDER_BASE_BYTES,
     STORED_RENDER_BYTES_PER_ROW,
     DatasetsBuildSettings,
+    Frame1DecodeSettings,
 )
 from datasets_api.decode import build_decode_plan
 from datasets_api.default_enrichment import resolve_enrichment
@@ -3857,8 +3858,18 @@ def servable_frame_location(
     return stored_frame_location(select_servable_locations(locations, now=now))
 
 
+def _configured_frame1_max_bytes() -> int:
+    """The process's `Frame1DecodeSettings.frame1_decode_max_bytes`, read from the environment
+    on each call, since a read reaches it only for a version recording no frame hash."""
+    return Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+
+
 def linked_stored_frame(
-    locations: Sequence[StoredArtifactLocation], *, artifact_store: ArtifactStore, now: datetime
+    locations: Sequence[StoredArtifactLocation],
+    *,
+    artifact_store: ArtifactStore,
+    now: datetime,
+    frame1_max_bytes: int | None = None,
 ) -> Frame | None:
     """The version's stored frame read from `artifact_store` at the first of its links
     `locations` whose object a tier still holds and reads as a frame, or `None` when no tier
@@ -3866,13 +3877,21 @@ def linked_stored_frame(
     outlive it; within each, its canonical frame comes before its frame1 document
     (`stored_frame_location`). An object that does not hash to its digest is passed over as a
     missing one is, as the stored-frame reads in `current` do, and so is one that does not
-    decode; each such copy logs a WARNING (`STORED_FRAME_COPY_PASSED_OVER`). It applies no
-    decode bound, so a caller reads only a frame its writer bounded.
+    decode; each such copy logs a WARNING (`STORED_FRAME_COPY_PASSED_OVER`).
+
+    A frame1 copy recorded past `frame1_max_bytes`, the process's
+    `Frame1DecodeSettings.frame1_decode_max_bytes` unless given, is passed over before its
+    object is requested, so a later canonical copy still reads. When no other copy reads, the
+    read refuses.
 
     Raises:
+        OverCeilingError: `bytes`, when a frame1 copy past the cap was passed over and no other
+            copy reads.
         StoredFrameUnreadable: A copy does not decode as a stored frame and no later copy reads.
     """
+    max_bytes = _configured_frame1_max_bytes() if frame1_max_bytes is None else frame1_max_bytes
     unreadable: StoredFrameUnreadable | None = None
+    past_cap: OverCeilingError | None = None
     servable = select_servable_locations(locations, now=now)
     aged_out = [link for link in locations if link not in servable]
     for group in (servable, aged_out):
@@ -3886,6 +3905,11 @@ def linked_stored_frame(
             key=lambda link: not is_canonical_frame_rendering(link.rendering),
         )
         for link in frames:
+            try:
+                refuse_frame1_past_decode_bound(link, max_bytes=max_bytes)
+            except OverCeilingError as exc:
+                past_cap = exc
+                continue
             try:
                 data = artifact_store.get(
                     artifact_digest=link.artifact_digest, tier=Tier(link.tier)
@@ -3902,6 +3926,8 @@ def linked_stored_frame(
             except StoredFrameUnreadable as exc:
                 _log_passed_over(link, reason="undecodable", computed_digest=None)
                 unreadable = exc
+    if past_cap is not None:
+        raise past_cap
     if unreadable is not None:
         raise unreadable
     return None

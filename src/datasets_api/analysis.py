@@ -2102,8 +2102,12 @@ def _frame_content_version(stores: AnalysisStores, ref: FrameRef, held: _HeldFil
     """The frame-grammar `cv_` of the frame hash of the pair `ref` (`render.stored_frame_sha256`)
     over every link it holds (`render.linked_stored_frame`), as the publish door names it, or
     `None` when it has no hash to name its frame by. The links are read only when its record
-    holds no hash. The read needs no decode bound: an `ops_` pair's frame holds at most
-    `PUBLISH_MAX_ROWS` rows."""
+    holds no hash, and a frame1 copy past the decode cap is never requested.
+
+    Raises:
+        OverCeilingError: `bytes`, the pair's only readable copy is a frame1 document past
+            `frame1_decode_max_bytes` (`render.linked_stored_frame`).
+    """
     recorded = held.recorded_frame_sha256
     links = (
         ()
@@ -2146,6 +2150,8 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
         StoredFrameUnreadable: A pair recording no frame hash holds a copy of its stored frame
             that does not decode, read to name it (`_frame_content_version`,
             `publish_built_frame`), and no other copy reads (`render.linked_stored_frame`).
+        OverCeilingError: `bytes`, the run's own pair records no frame hash and its only copy
+            is a frame1 document past the decode cap, so the stored frame cannot be named.
     """
     evaluation, roots = computed.evaluation, computed.roots
     recipe = _recipe(evaluation, roots)
@@ -2263,7 +2269,8 @@ def _replayed(
     does (`versions.RENDER_FORMAT`) under a replay key that names the same root versions, gives
     up the key (`RecipeStore.supersede_replay`) and answers `None`, so the run publishes at its
     own pair, whose recipe then takes the key. The output digest compares the frames, since
-    their bytes differ where a minting step's rows name its own pair.
+    their bytes differ where a minting step's rows name its own pair. A pair whose only copy is
+    a frame1 document past the decode cap cannot be named either, and gives up the key alike.
 
     Raises:
         SnapshotRevoked: The replayed pair is taken down.
@@ -2275,12 +2282,15 @@ def _replayed(
     if ref == computed.evaluation.ref:
         return None
     held = _held_file(stores, ref)
-    if (
-        held is not None
-        and (frame_content_version := _frame_content_version(stores, ref, held))
-        and _stored_output_digest(stores, ref, computed) == computed.output_digest
-    ):
-        return ref, held.artifact_digest, frame_content_version
+    try:
+        if (
+            held is not None
+            and (frame_content_version := _frame_content_version(stores, ref, held))
+            and _stored_output_digest(stores, ref, computed) == computed.output_digest
+        ):
+            return ref, held.artifact_digest, frame_content_version
+    except OverCeilingError:
+        pass
     stores.recipe_store.supersede_replay(
         replay_key=recipe.replay_key, spec_id=ref.spec_id, content_version=ref.content_version
     )
@@ -3064,6 +3074,8 @@ def _stored_output_digest(stores: AnalysisStores, ref: FrameRef, computed: Compu
 
     Raises:
         StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
+        OverCeilingError: `bytes`, its only copy is a frame1 document past the decode cap
+            (`render.linked_stored_frame`).
     """
     recipe = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
@@ -3090,6 +3102,7 @@ def _stored_frame(stores: AnalysisStores, ref: FrameRef) -> tuple[str | None, st
 
     Raises:
         SnapshotRevoked: The pair is taken down.
+        OverCeilingError: `bytes`, as `_frame_content_version`.
     """
     held = _held_file(stores, ref)
     frame_content_version = None if held is None else _frame_content_version(stores, ref, held)
