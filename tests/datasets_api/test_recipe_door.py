@@ -149,12 +149,12 @@ def deps() -> _Deps:
 
 
 def test_publish_with_a_recipe_stores_it_outside_the_version_facts(deps: _Deps) -> None:
-    response = deps.publish(deps.client(), recipe=_recipe(anchor=_anchor()))
+    response = deps.publish(deps.client(), recipe=_canonical(anchor=_anchor()))
 
     assert response.status_code == 200, response.text
     assert response.json()["published"]["created"] is True
-    assert deps.stored_recipe() == _recipe(anchor=_anchor())
-    assert deps.recipe_store.read_replay(replay_key=_REPLAY_KEY) == ReplayedFrame(
+    assert deps.stored_recipe() == _canonical(anchor=_anchor())
+    assert deps.recipe_store.read_replay(replay_key=_canonical_key()) == ReplayedFrame(
         spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
     )
     stored = deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION)
@@ -166,24 +166,24 @@ def test_publish_with_a_recipe_stores_it_outside_the_version_facts(deps: _Deps) 
 
 def test_republish_with_the_same_recipe_answers_as_a_republish(deps: _Deps) -> None:
     client = deps.client()
-    deps.publish(client, recipe=_recipe())
+    deps.publish(client, recipe=_canonical())
 
-    response = deps.publish(client, recipe=_recipe())
+    response = deps.publish(client, recipe=_canonical())
 
     assert response.status_code == 200, response.text
     assert response.json()["published"]["created"] is False
-    assert deps.stored_recipe() == _recipe()
+    assert deps.stored_recipe() == _canonical()
 
 
 def test_republish_without_a_recipe_leaves_the_stored_recipe_in_place(deps: _Deps) -> None:
     client = deps.client()
-    deps.publish(client, recipe=_recipe())
+    deps.publish(client, recipe=_canonical())
 
     response = deps.publish(client)
 
     assert response.status_code == 200, response.text
     assert response.json()["published"]["created"] is False
-    assert deps.stored_recipe() == _recipe()
+    assert deps.stored_recipe() == _canonical()
 
 
 def test_republish_with_a_recipe_gives_one_to_a_frame_published_without(deps: _Deps) -> None:
@@ -191,26 +191,26 @@ def test_republish_with_a_recipe_gives_one_to_a_frame_published_without(deps: _D
     assert deps.publish(client).status_code == 200
     assert deps.stored_recipe() is None
 
-    response = deps.publish(client, recipe=_recipe())
+    response = deps.publish(client, recipe=_canonical())
 
     assert response.status_code == 200, response.text
     assert response.json()["published"]["created"] is False
-    assert deps.stored_recipe() == _recipe()
-    assert deps.recipe_store.read_replay(replay_key=_REPLAY_KEY) is not None
+    assert deps.stored_recipe() == _canonical()
+    assert deps.recipe_store.read_replay(replay_key=_canonical_key()) is not None
 
 
 def test_republish_with_a_different_normal_form_hash_refuses_and_keeps_the_first(
     deps: _Deps,
 ) -> None:
     client = deps.client()
-    deps.publish(client, recipe=_recipe())
+    deps.publish(client, recipe=_canonical())
 
-    response = deps.publish(client, recipe=_recipe(normal_form_hash="rnf_" + "c" * 32))
+    response = deps.publish(client, recipe=_canonical(tree=_other_tree()))
 
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "publish_conflict"
     assert response.json()["constraint_id"] == "recipe_requires_matching_normal_form_hash"
-    assert deps.stored_recipe() == _recipe()
+    assert deps.stored_recipe() == _canonical()
 
 
 def test_publish_with_a_recipe_and_no_recipe_store_refuses_before_any_write(deps: _Deps) -> None:
@@ -233,28 +233,23 @@ def test_publish_with_a_recipe_and_no_recipe_store_refuses_before_any_write(deps
     assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
 
 
-_STAMPED_ROOT = {
-    "spec_id": "spec_a",
-    "content_version": "cv_00000000000000000000000000abc123",
-    "groupby": None,
-    "enrichment_stamp": "e" * 64,
-}
-
-
 @pytest.mark.parametrize(
-    "roots",
-    [None, [_STAMPED_ROOT]],
+    "stamp",
+    [None, "e" * 64],
     ids=["root-without-enrichment-stamp", "root-with-enrichment-stamp"],
 )
-def test_put_recipe_is_idempotent_and_readable(deps: _Deps, roots: list[object] | None) -> None:
+def test_put_recipe_is_idempotent_and_readable(deps: _Deps, stamp: str | None) -> None:
     client = deps.client()
     deps.publish(client)
-    sent = _recipe(anchor=_anchor(), **({} if roots is None else {"roots": roots}))
+    roots = None if stamp is None else [{**_canonical_root(), "enrichment_stamp": stamp}]
+    sent = _canonical(anchor=_anchor(), **({} if roots is None else {"roots": roots}))
 
     first = client.put(_RECIPE_PATH, json=sent, headers=_AUTH_HEADERS)
     second = client.put(_RECIPE_PATH, json=sent, headers=_AUTH_HEADERS)
     read = client.get(_RECIPE_PATH, headers=_AUTH_HEADERS)
-    replay = client.get(_REPLAY_PATH, headers=_AUTH_HEADERS)
+    replay = client.get(
+        f"/api/datasets/recipes/replays/{sent['replay_key']}", headers=_AUTH_HEADERS
+    )
 
     assert first.status_code == 200, first.text
     assert first.json() == {
@@ -278,7 +273,7 @@ def test_a_stored_recipe_with_warnings_reads_back_as_stored(deps: _Deps) -> None
     model and the recipe route; one without them is stored without the key."""
     client = deps.client()
     deps.publish(client)
-    stored = _recipe(warnings=[_WARNING])
+    stored = _canonical(warnings=[_WARNING])
 
     write_frame_recipe(
         recipe_store=deps.recipe_store,
@@ -312,7 +307,7 @@ def test_a_left_out_series_validates_with_and_without_a_label(deps: _Deps) -> No
 
     written = client.put(
         _RECIPE_PATH,
-        json=_recipe(anchor=_anchor(left_out=[labelled, unlabelled])),
+        json=_canonical(anchor=_anchor(left_out=[labelled, unlabelled])),
         headers=_AUTH_HEADERS,
     )
     read = client.get(_RECIPE_PATH, headers=_AUTH_HEADERS)
@@ -324,55 +319,63 @@ def test_a_left_out_series_validates_with_and_without_a_label(deps: _Deps) -> No
 
 
 @pytest.mark.parametrize(
-    ("field", "value", "constraint_id"),
+    ("other_tree", "constraint_id"),
     [
-        ("normal_form_hash", "rnf_" + "c" * 32, "recipe_requires_matching_normal_form_hash"),
-        ("replay_key", "rpk_" + "c" * 32, "recipe_requires_matching_replay_key"),
+        # Another tree moves the normal form, and the replay key with it.
+        (True, "recipe_requires_matching_normal_form_hash"),
+        # Another execution identity moves the replay key alone.
+        (False, "recipe_requires_matching_replay_key"),
     ],
+    ids=["normal_form_hash", "replay_key"],
 )
 def test_put_recipe_with_a_different_identity_field_is_a_conflict(
-    deps: _Deps, field: str, value: str, constraint_id: str
+    deps: _Deps, other_tree: bool, constraint_id: str
 ) -> None:
     client = deps.client()
-    deps.publish(client, recipe=_recipe())
+    deps.publish(client, recipe=_canonical())
+    sent = (
+        _canonical(tree=_other_tree())
+        if other_tree
+        else _canonical(execution_identity="engine-4|grammar-1.0.0|reduction-2")
+    )
 
-    response = client.put(_RECIPE_PATH, json=_recipe(**{field: value}), headers=_AUTH_HEADERS)
+    response = client.put(_RECIPE_PATH, json=sent, headers=_AUTH_HEADERS)
 
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "publish_conflict"
     assert response.json()["constraint_id"] == constraint_id
-    assert deps.stored_recipe() == _recipe()
+    assert deps.stored_recipe() == _canonical()
 
 
 def test_put_recipe_keeps_the_first_body_when_only_opaque_fields_differ(deps: _Deps) -> None:
     client = deps.client()
-    deps.publish(client, recipe=_recipe())
+    deps.publish(client, recipe=_canonical())
 
-    response = client.put(_RECIPE_PATH, json=_recipe(tree={"verb": "rank"}), headers=_AUTH_HEADERS)
+    response = client.put(_RECIPE_PATH, json=_canonical(anchor=_anchor()), headers=_AUTH_HEADERS)
 
     assert response.status_code == 200, response.text
     assert response.json()["created"] is False
-    assert deps.stored_recipe() == _recipe()
+    assert deps.stored_recipe() == _canonical()
 
 
 def test_put_recipe_for_an_unpublished_frame_is_not_found_and_stores_nothing(deps: _Deps) -> None:
-    response = deps.client().put(_RECIPE_PATH, json=_recipe(), headers=_AUTH_HEADERS)
+    response = deps.client().put(_RECIPE_PATH, json=_canonical(), headers=_AUTH_HEADERS)
 
     assert response.status_code == 404, response.text
     assert response.json()["code"] == "snapshot_not_found"
     assert deps.stored_recipe() is None
-    assert deps.recipe_store.read_replay(replay_key=_REPLAY_KEY) is None
+    assert deps.recipe_store.read_replay(replay_key=_canonical_key()) is None
 
 
 def test_a_second_frame_under_a_held_replay_key_is_refused(deps: _Deps) -> None:
     client = deps.client()
-    deps.publish(client, recipe=_recipe())
+    deps.publish(client, recipe=_canonical())
     other = deps.publish(client, spec_id=_OTHER_SPEC_ID, content_version=_OTHER_CONTENT_VERSION)
     assert other.status_code == 200, other.text
 
     response = client.put(
         f"/api/datasets/frames/{_OTHER_SPEC_ID}/{_OTHER_CONTENT_VERSION}/recipe",
-        json=_recipe(),
+        json=_canonical(),
         headers=_AUTH_HEADERS,
     )
 
@@ -380,9 +383,41 @@ def test_a_second_frame_under_a_held_replay_key_is_refused(deps: _Deps) -> None:
     assert response.json()["code"] == "publish_conflict"
     assert response.json()["constraint_id"] == "replay_key_requires_one_frame"
     assert deps.stored_recipe(_OTHER_SPEC_ID, _OTHER_CONTENT_VERSION) is None
-    assert deps.recipe_store.read_replay(replay_key=_REPLAY_KEY) == ReplayedFrame(
+    assert deps.recipe_store.read_replay(replay_key=_canonical_key()) == ReplayedFrame(
         spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
     )
+
+
+def test_a_version_1_recipe_whose_key_a_version_2_twin_holds_is_stored_retired(
+    deps: _Deps,
+) -> None:
+    """A version 1 recipe whose canonical replay key a version 2 row of the same recipe holds
+    is stored retired beside it, as the sweep retires such a row: the key still names the
+    twin's frame, and the second frame reads its recipe by its pair."""
+    client = deps.client()
+    deps.publish(client, recipe=_canonical())
+    other = deps.publish(client, spec_id=_OTHER_SPEC_ID, content_version=_OTHER_CONTENT_VERSION)
+    assert other.status_code == 200, other.text
+
+    response = client.put(
+        f"/api/datasets/frames/{_OTHER_SPEC_ID}/{_OTHER_CONTENT_VERSION}/recipe",
+        json=_canonical(schema_version=1),
+        headers=_AUTH_HEADERS,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["created"] is True
+    assert deps.stored_recipe(_OTHER_SPEC_ID, _OTHER_CONTENT_VERSION) == _canonical()
+    assert deps.recipe_store.read_replay(replay_key=_canonical_key()) == ReplayedFrame(
+        spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
+    )
+    with deps.store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT superseded_at FROM datasets.frame_recipe "
+            "WHERE subject_id = %s AND content_version = %s",
+            (_OTHER_SPEC_ID, _OTHER_CONTENT_VERSION),
+        )
+    assert row is not None and row["superseded_at"] is not None
 
 
 def test_recipe_and_replay_reads_are_not_found_when_nothing_is_stored(deps: _Deps) -> None:
@@ -419,7 +454,7 @@ def test_recipe_routes_refuse_a_caller_the_publish_door_refuses(
     deps: _Deps, method: str, path: str, headers: list[tuple[str, str]]
 ) -> None:
     client = deps.client()
-    deps.publish(client, recipe=_recipe())
+    deps.publish(client, recipe=_canonical())
     # A body the route would refuse as invalid: the caller check comes first.
     body = {"not": "a recipe"} if method == "PUT" else None
 
@@ -547,6 +582,23 @@ def _canonical(**overrides: object) -> dict[str, object]:
     return {**body, "normal_form_hash": normal, "replay_key": key}
 
 
+def _canonical_root() -> dict[str, Any]:
+    """The one root of `_canonical()`."""
+    return cast("list[dict[str, Any]]", _canonical()["roots"])[0]
+
+
+def _canonical_key() -> str:
+    """The replay key of `_canonical()`."""
+    return cast(str, _canonical()["replay_key"])
+
+
+def _other_tree() -> dict[str, Any]:
+    """The tree of `_canonical()` taking another aggregation, so another normal form."""
+    tree = cast("dict[str, Any]", _canonical()["tree"])
+    op_spec = {**tree["op_spec"], "parameters": {"aggregation": "mean"}}
+    return {**tree, "op_spec": op_spec}
+
+
 _ROUTE_OPTIONS = {"format": "parquet", "bundle": False, "layout": "frame"}
 
 
@@ -647,11 +699,11 @@ def test_a_schema_version_2_recipe_outside_the_canonical_form_is_refused(
 
 
 @pytest.mark.parametrize("version", [1, 2])
-def test_a_stored_recipe_is_served_stating_the_schema_version_it_was_written_with(
+def test_a_canonical_recipe_is_stored_at_version_2_whatever_version_it_states(
     deps: _Deps, version: int
 ) -> None:
-    """A canonical recipe stated at version 1 stays at 1: only the writer's own statement,
-    or `normalise-recipes`, sets 2."""
+    """A canonical recipe stated at version 1 is stored at 2, as `normalise-recipes` would
+    write it, under the same hashes."""
     client = deps.client()
     deps.publish(client)
     body = _canonical(schema_version=version)
@@ -659,22 +711,47 @@ def test_a_stored_recipe_is_served_stating_the_schema_version_it_was_written_wit
     put = client.put(_RECIPE_PATH, json=body, headers=_AUTH_HEADERS)
 
     assert put.status_code == 200, put.text
-    assert client.get(_RECIPE_PATH, headers=_AUTH_HEADERS).json()["schema_version"] == version
-    assert deps.stored_recipe() == body
+    assert client.get(_RECIPE_PATH, headers=_AUTH_HEADERS).json()["schema_version"] == 2
+    assert deps.stored_recipe() == _canonical()
 
 
-def test_tree_and_roots_are_stored_as_sent_whatever_their_inner_shape(deps: _Deps) -> None:
-    opaque = _recipe(
-        tree={"any": [1, 2.5, None, True, {"nested": {"deeper": ["x"]}}], "unknown_key": "kept"},
-        roots=["a string", 7, {"spec_id": "spec_a"}, [1, 2]],
-    )
+@pytest.mark.parametrize(
+    ("body", "faults"),
+    [
+        pytest.param(
+            _recipe(
+                tree={"any": [1, 2.5, None, True, {"nested": {"deeper": ["x"]}}], "key": "kept"},
+                roots=["a string", 7, {"spec_id": "spec_a"}, [1, 2]],
+            ),
+            ["tree_not_canonical", "hashes_not_reproduced"],
+            id="opaque",
+        ),
+        pytest.param(
+            {**_canonical(schema_version=1), "replay_key": "rpk_" + "0" * 32},
+            ["hashes_not_reproduced"],
+            id="other-hashes",
+        ),
+    ],
+)
+def test_a_version_1_recipe_the_sweep_cannot_bring_to_version_2_is_refused(
+    deps: _Deps, body: dict[str, object], faults: list[str]
+) -> None:
+    """A version 1 recipe the sweep would leave at version 1 refuses `request_invalid` on both
+    write routes, the publish before it writes anything, naming each fault."""
     client = deps.client()
+
+    published = deps.publish(client, recipe=body)
+
+    with deps.store.transaction() as tx:
+        held = tx.fetch_one("SELECT COUNT(*) AS n FROM datasets.version_record", ())
+    assert held is not None and held["n"] == 0
     deps.publish(client)
+    put = client.put(_RECIPE_PATH, json=body, headers=_AUTH_HEADERS)
 
-    response = client.put(_RECIPE_PATH, json=opaque, headers=_AUTH_HEADERS)
-
-    assert response.status_code == 200, response.text
-    assert client.get(_RECIPE_PATH, headers=_AUTH_HEADERS).json() == opaque
+    for response in (put, published):
+        assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
+        assert all(fault in response.json()["detail"] for fault in faults), response.text
+    assert deps.stored_recipe() is None
 
 
 def _recipe_of_compact_size(size: int) -> dict[str, object]:

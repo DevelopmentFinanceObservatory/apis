@@ -198,6 +198,14 @@ def _hash32(value: object) -> str:
     return hashlib.sha256(rfc8785.dumps(value)).hexdigest()[:32]
 
 
+# Parameters the engine parses for each verb a derived publish names, so its recipe is one the
+# recipe store can bring to the canonical form (`recipe_store.form_faults`).
+_VERB_PARAMETERS: Mapping[str, Mapping[str, object]] = {
+    "growth": {"window_start": "2023", "window_end": "2024", "entity_by": ["recipient"]},
+    "rank": {"rank_by": ["recipient"]},
+}
+
+
 def derived_publish_body(
     *,
     root: Mapping[str, str],
@@ -215,7 +223,7 @@ def derived_publish_body(
     adds the root's pair, so each such frame has its own.
     """
     root_pair = {"spec_id": root["spec_id"], "content_version": root["content_version"]}
-    parameters = {"periods": 1}
+    parameters = _VERB_PARAMETERS[verb]
     op_spec = {
         "identity_version": "ops1",
         "verb": verb,

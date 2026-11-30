@@ -21,6 +21,7 @@ from code_index.shared import get_index
 from dataset_store.errors import PoolTimeoutError
 from datasets_api import maintenance, recipe_store
 from datasets_api.analysis import (
+    AnalysisBounds,
     AnalysisRequest,
     RecipeNotMigrated,
     compute_analysis,
@@ -212,10 +213,20 @@ def _upgraded(recipe: dict[str, Any]) -> dict[str, Any]:
     return {**body, "schema_version": 2, "normal_form_hash": normal, "replay_key": key}
 
 
+def _rewritten(root: Mapping[str, Any], options: Mapping[str, Any]) -> dict[str, Any]:
+    """`root` with its request rewritten to `options`, as the run writes it: the options it
+    found, `null` read as `{}`, kept in `read_options` unless they are `options` already."""
+    found = root.get("options")
+    found = {} if found is None else found
+    if found == options:
+        return dict(root)
+    return {**root, "options": dict(options), "read_options": found}
+
+
 def _framed(recipe: dict[str, Any]) -> dict[str, Any]:
     """`recipe` with each root's options stating the frame-layout file, as the route's request
     for options stating the rendering alone states it."""
-    roots = [{**root, "options": {**_FRAME_LAYOUT, **root["options"]}} for root in recipe["roots"]]
+    roots = [_rewritten(root, {**_FRAME_LAYOUT, **root["options"]}) for root in recipe["roots"]]
     return {**recipe, "roots": roots}
 
 
@@ -227,8 +238,9 @@ def _framed(recipe: dict[str, Any]) -> dict[str, Any]:
 def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_stay(
     capsys: pytest.CaptureFixture[str], rendering: dict[str, Any]
 ):
-    """The run writes the route's own row, schema version 2 included, and moves no card: the
-    render door reads a derived frame's identity from the recipe rows."""
+    """The run writes the route's own row, schema version 2 included, its root keeping the
+    options it found in `read_options`, and moves no card: the render door reads a derived
+    frame's identity from the recipe rows."""
     stores = Stores()
     analysed = _analysed(stores, _summed(rendering))
     assert analysed["recipe"]["schema_version"] == 2
@@ -254,8 +266,11 @@ def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_
 
     assert (_run(stores, presentation), _summary(capsys)) == (0, counts)
     (row,) = _stored(stores)
+    (found,) = old["roots"]
+    (written,) = analysed["recipe"]["roots"]
     assert {key: row[key] for key in ("normal_form_hash", "replay_key", "recipe")} == {
-        key: analysed[key] for key in ("normal_form_hash", "replay_key", "recipe")
+        **{key: analysed[key] for key in ("normal_form_hash", "replay_key")},
+        "recipe": {**analysed["recipe"], "roots": [_rewritten(found, written["options"])]},
     }
     assert _cards(presentation) == cards
 
@@ -1159,7 +1174,7 @@ def test_a_roots_request_is_rewritten_and_its_reading_kept(
     stores = Stores()
     old = _kind_recipe(stores, roots)
     expected_roots = [
-        root if new is None else {**root, "options": new}
+        root if new is None else _rewritten(root, new)
         for root, new in zip(roots, options, strict=True)
     ]
     expected = _upgraded({**old, "roots": expected_roots})
@@ -1246,7 +1261,7 @@ def test_a_rewritten_kind_recipes_hashes_name_its_new_request_and_its_old_readin
     ).hexdigest()
     (row,) = _stored(stores)
     assert (row["normal_form_hash"], row["replay_key"]) == (expected_normal, "rpk_" + digest[:32])
-    assert row["recipe"]["roots"] == [{**root, "options": request}]
+    assert row["recipe"]["roots"] == [_rewritten(root, request)]
 
 
 def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
@@ -1283,7 +1298,7 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
         analysed["normal_form_hash"],
         analysed["replay_key"],
     )
-    assert row["recipe"]["roots"] == [{**legacy, "options": root["options"]}]
+    assert row["recipe"]["roots"] == [_rewritten(legacy, root["options"])]
 
 
 @pytest.mark.parametrize(
@@ -1422,7 +1437,7 @@ def test_options_naming_no_frame_layout_file_take_the_routes_request(
     assert _run(stores) == 0
     assert _kind_summary(capsys)["normalised"] == 1
     (row,) = _stored(stores)
-    assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": expected}]})
+    assert row["recipe"] == _upgraded({**old, "roots": [_rewritten(root, expected)]})
 
 
 def test_options_outside_the_routes_request_leave_the_row_frozen_at_version_1(
@@ -1904,9 +1919,10 @@ def test_a_mint_copy_whose_rendering_its_pair_may_share_is_marked(
     assert _run(stores) == 0
     (row,) = _stored(stores)
     (stored,) = row["recipe"]["roots"]
-    reading = {key: value for key, value in root.items() if key != "options"}
     # The run also sorts the groupby's `by`, which the mark reads as recorded.
-    assert {key: value for key, value in stored.items() if key != "options"} == {
+    request = ("options", "read_options")
+    reading = {key: value for key, value in root.items() if key not in request}
+    assert {key: value for key, value in stored.items() if key not in request} == {
         **reading,
         "rendering_shared": shared,
     }
@@ -2764,8 +2780,9 @@ def _moving_source(stores: Stores) -> Any:
     )
 
 
+@pytest.mark.parametrize("refuse", [True, False], ids=["strict", "lenient"])
 def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_refresh(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], refuse: bool
 ):
     """A row the route stored with a derived rolling root's anchors on that root's node took
     its period over the derived root's version alone, 2022. Hoisted, its anchors also name
@@ -2781,7 +2798,10 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
 
     def run(request: dict[str, Any]) -> Any:
         return run_analysis(
-            AnalysisRequest.model_validate(request), source=moving, stores=stores.analysis()
+            AnalysisRequest.model_validate(request),
+            source=moving,
+            stores=stores.analysis(),
+            bounds=AnalysisBounds(refuse_unmigrated_recipes=refuse),
         )
 
     derived_run = run({"tree": _rolling(_aid(AID_V1))})
@@ -2800,9 +2820,15 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
     frame = {"spec_id": pair[0], "content_version": pair[1]}
     # The engine takes the period by path from its deploy, so an exact read refuses before the
     # task runs as after. Before it the row states version 1, which a run that stores its
-    # answer does not expand, so the read before is one that stores nothing.
-    with pytest.raises(RecipeNotMigrated):
-        run({"tree": frame, "latest": False})
+    # answer expands only with the refusal of unmigrated recipes off, so the strict read before
+    # is one that stores nothing.
+    if refuse:
+        with pytest.raises(RecipeNotMigrated):
+            run({"tree": frame, "latest": False})
+    else:
+        with pytest.raises(AnalysisRefused) as stored_read:
+            run({"tree": frame, "latest": False})
+        assert stored_read.value.refusal.fix["detail"] == "literal_differs"
     with pytest.raises(AnalysisRefused) as unhoisted:
         compute_analysis(
             AnalysisRequest.model_validate({"tree": frame, "latest": False}), source=moving
@@ -4092,4 +4118,4 @@ def test_a_root_stored_with_null_options_takes_the_routes_bare_request(
     assert _run(stores) == 0
     assert _kind_summary(capsys)["normalised"] == 1
     (row,) = _stored(stores)
-    assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": dict(_FRAME_LAYOUT)}]})
+    assert row["recipe"] == _upgraded({**old, "roots": [_rewritten(root, _FRAME_LAYOUT)]})

@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+import pytest
+
 from datasets_api import recipe_store
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.replay_verdict import Frozen, Replayable, Settleable, Verdict
@@ -55,7 +57,9 @@ class VerdictCase:
     """`change` turns the routed body into the case's body; `kind` is its verdict, `code` what
     a bare replay of it answers, `None` for 200, `computed` what a computation storing nothing
     answers, `None` when it computes, `swept` what the sweep does with it, and `tree` the tree
-    the route ran."""
+    the route ran. `diverges` marks a `Settleable` body whose own hashes are not those of the
+    recipe a run computes from it, so a bare replay that reads it stores another recipe under
+    the row's pair and refuses `internal_error` (`analysis.AnalysisStoreDiverges`)."""
 
     id: str
     change: Callable[[dict[str, Any]], dict[str, Any]]
@@ -64,6 +68,7 @@ class VerdictCase:
     computed: str | None
     swept: Literal["current", "written", "left"]
     tree: dict[str, Any] = field(default_factory=lambda: TREE)
+    diverges: bool = False
 
 
 def _version_1(body: dict[str, Any]) -> dict[str, Any]:
@@ -125,6 +130,7 @@ CASES: tuple[VerdictCase, ...] = (
         "recipe_not_migrated",
         None,
         "written",
+        diverges=True,
     ),
     VerdictCase(
         "options-null",
@@ -133,6 +139,7 @@ CASES: tuple[VerdictCase, ...] = (
         "recipe_not_migrated",
         None,
         "written",
+        diverges=True,
     ),
     VerdictCase(
         "columns-alone",
@@ -142,6 +149,7 @@ CASES: tuple[VerdictCase, ...] = (
         None,
         "written",
         tree=COLUMNS_TREE,
+        diverges=True,
     ),
     # A root with no `options` member reads the same, but the normal form reads each root's
     # `options`, so its row has no hashes to reproduce and the sweep leaves it
@@ -231,6 +239,20 @@ CASES: tuple[VerdictCase, ...] = (
 )
 
 IDS = [case.id for case in CASES]
+
+# The setting a run that stores its answer reads the refusal of a `Settleable` recipe from
+# (`config.DatasetsBuildSettings.analysis_refuse_unmigrated_recipes`), each way.
+REFUSALS = pytest.mark.parametrize("refuse", [True, False], ids=["strict", "lenient"])
+
+
+def stored_code(case: VerdictCase, *, refuse: bool) -> str | None:
+    """What a run that stores its answer answers for `case`'s body: its `code`, or, with the
+    refusal of a `Settleable` recipe off, a `Settleable` body's `computed`, since such a run
+    then reads it as a computation storing nothing does, unless the recipe it stores
+    `diverges` from the row's."""
+    if refuse or case.kind[0] != "settleable":
+        return case.code
+    return "internal_error" if case.diverges else case.computed
 
 
 def routed(
