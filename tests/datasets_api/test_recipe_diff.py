@@ -910,7 +910,8 @@ def _copied(options: dict[str, Any]) -> dict[str, Any]:
 
 def _recorded(options: dict[str, Any] | None) -> dict[str, Any]:
     """A root the runner recorded for a read of the aid version with `options`, its frame
-    named under `RENDER_FORMAT` for its columns, else the version's own pair."""
+    named under `RENDER_FORMAT` and `SUM_RULE` for its columns, as the runner names it today,
+    else the version's own pair."""
     columns = (options or {}).get("columns")
     frame = (
         frame_ref_under(
@@ -921,6 +922,7 @@ def _recorded(options: dict[str, Any] | None) -> dict[str, Any]:
             without_party_totals=options.get("without_party_totals") is True,
             enrichment_stamp=None,
             render_format=RENDER_FORMAT,
+            sum_rule=SUM_RULE,
         ).model_dump()
         if options and columns
         else dataset(AID, AID_V1)
