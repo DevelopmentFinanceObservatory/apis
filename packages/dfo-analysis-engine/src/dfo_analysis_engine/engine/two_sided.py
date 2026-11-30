@@ -28,6 +28,7 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, Composed
 
 from dfo_analysis_engine.engine.aggregate import (
     ComposedUnitSumError,
+    refuse_untyped_code_groups,
     refuse_untyped_code_matches,
 )
 from dfo_analysis_engine.engine.columnar import (
@@ -409,11 +410,22 @@ def refuse_untyped_key_matches(
     numerator_by: Sequence[str],
     denominator_columns: Sequence[str],
 ) -> None:
-    """Refuse a keyed denominator whose key matches places with no ISO code across the two
-    sides' summed rows (`engine.aggregate.refuse_untyped_code_matches`), each `numerator_by`
-    column beside its `denominator_columns` column. A pooled denominator matches no key."""
+    """Refuse a side's key that merges places with no ISO code within the rows the side sums
+    (`engine.aggregate.refuse_untyped_code_groups`), or a keyed denominator whose key matches
+    such places across the two (`engine.aggregate.refuse_untyped_code_matches`), each
+    `numerator_by` column beside its `denominator_columns` column. A pooled denominator is one
+    total every numerator key divides by and keys nothing, so only the numerator's key is
+    checked."""
+    refuse_untyped_code_groups(
+        numerator_frame, dict.fromkeys(numerator_by, "numerator_by"), table=numerator.table
+    )
     if not denominator_columns:
         return
+    refuse_untyped_code_groups(
+        denominator_frame,
+        dict.fromkeys(denominator_columns, "denominator_by"),
+        table=denominator.table,
+    )
     refuse_untyped_code_matches(
         numerator_frame,
         denominator_frame,

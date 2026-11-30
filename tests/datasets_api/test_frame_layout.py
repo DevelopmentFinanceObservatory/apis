@@ -258,6 +258,81 @@ def test_the_untyped_match_check_holds_no_cross_product(verb: str) -> None:
     assert allocated(1000) - allocated(10) < 8_000_000
 
 
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+def test_a_pooled_denominator_keys_no_untyped_group(verb: str) -> None:
+    """With no `denominator_by`, the denominator is one total every numerator key divides by,
+    so its places with no code merge into that total by design: the step keys the numerator
+    alone, and a denominator holding several uncoded places does not refuse it."""
+    numerator = _iso_frame(["country/KEN", "country/UGA"], "dcid:SV_A")
+    denominator = _iso_frame(["country/KEN", "DACCountriesTotal", "africa"], "dcid:SV_B")
+    spec = build_op_spec(
+        {
+            "verb": verb,
+            "frame_ref": _REF,
+            "numerator_by": ["recipient_iso3"],
+            "denominator_frame_ref": _OTHER_REF,
+        }
+    )
+
+    call = call_verb(
+        spec,
+        {
+            "frame_ref": _admitted(numerator),
+            "denominator_frame_ref": _admitted(denominator, _OTHER_REF),
+        },
+    )
+
+    assert sorted(call.frame.table.column("recipient_iso3").to_pylist()) == ["KEN", "UGA"]
+
+
+# The rows of `africa` and `DACCountriesTotal`, two places with no code, lie outside what each
+# step keeps: in euros beside a unit pinned to US dollars, or in 2019 beside a 2020 window.
+_OUTSIDE_STEP = {
+    "aggregate": {"group_by": ["recipient_iso3", "time_period"], "unit": "dcid:USDollar"},
+    "rank": {"rank_by": ["recipient_iso3"], "window_start": "2020", "window_end": "2020"},
+    "join": {"join_keys": ["recipient_iso3"], "left_unit": "dcid:USDollar"},
+    "compare": {"on": {"recipient_iso3": "recipient_iso3"}, "left_unit": "dcid:USDollar"},
+    "sum_of": {"on": {"recipient_iso3": "recipient_iso3"}, "left_unit": "dcid:USDollar"},
+    "share_of": {
+        "numerator_by": ["recipient_iso3"],
+        "denominator_by": {"recipient_iso3": "recipient_iso3"},
+        "numerator_unit": "dcid:USDollar",
+    },
+    "quotient_of": {
+        "numerator_by": ["recipient_iso3"],
+        "denominator_by": {"recipient_iso3": "recipient_iso3"},
+        "numerator_unit": "dcid:USDollar",
+    },
+}
+
+
+@pytest.mark.parametrize("verb", list(_OUTSIDE_STEP))
+def test_a_step_keys_untyped_groups_over_the_rows_it_keeps(verb: str) -> None:
+    """A step checks its key for places with no code over the rows it keeps, so two uncoded
+    places whose rows its unit pin or window leaves out do not refuse it."""
+    places = ["country/KEN", "country/UGA", "DACCountriesTotal", "africa"]
+    if verb == "rank":
+        left = _iso_frame(places, "dcid:SV_A", periods=["2020", "2020", "2019", "2019"])
+    else:
+        euros = ["dcid:USDollar", "dcid:USDollar", "dcid:Euro", "dcid:Euro"]
+        left = _iso_frame(places, "dcid:SV_A", units=euros)
+    inputs = {"frame_ref": _admitted(left)}
+    arguments: dict[str, object] = {"verb": verb, "frame_ref": _REF, **_OUTSIDE_STEP[verb]}
+    if verb in ("aggregate", "rank"):
+        arguments["aggregation"] = "sum"
+    else:
+        slot = (
+            "denominator_frame_ref" if verb in ("share_of", "quotient_of") else ("right_frame_ref")
+        )
+        arguments[slot] = _OTHER_REF
+        right = _iso_frame(["country/KEN", "country/UGA"], "dcid:SV_B")
+        inputs[slot] = _admitted(right, _OTHER_REF)
+
+    call = call_verb(build_op_spec(arguments), inputs)
+
+    assert "untyped" not in call.frame.table.column("recipient_iso3").to_pylist()
+
+
 def _admitted(frame: Frame, ref: dict[str, str] = _REF) -> Input:
     return admit(frame, content_version=ref["content_version"])
 
@@ -268,9 +343,10 @@ def _iso_frame(
     *,
     values: list[float] | None = None,
     periods: list[str] | None = None,
+    units: list[str] | None = None,
 ) -> Frame:
-    """A frame-layout table of one row per place, in 2020 or at `periods`, read: a `country/`
-    place has its code."""
+    """A frame-layout table of one row per place, in 2020 or at `periods`, in US dollars or
+    `units`, read: a `country/` place has its code."""
     codes = {"country/KEN": "KEN", "country/UGA": "UGA"}
     return frame_from_frame_layout_table(
         pa.table(
@@ -279,7 +355,7 @@ def _iso_frame(
                 "recipient": places,
                 "time_period": periods or ["2020"] * len(places),
                 "value": values or [float(i + 1) for i in range(len(places))],
-                "unit": ["dcid:USDollar"] * len(places),
+                "unit": units or ["dcid:USDollar"] * len(places),
                 "recipient_iso3": pa.array([codes.get(p, "") for p in places], pa.string()),
             }
         )

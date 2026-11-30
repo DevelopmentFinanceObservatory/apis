@@ -3062,8 +3062,8 @@ _MOVE_FACTS_BUDGET_S = 8.0
 """The longest a render's move facts may take: the tap's reading of the row groups its writer
 hands it (`MoveFactsTap.reading_s`), which stops at it, and the steps once its file is written
 (`move_facts_deadline`), whose deadline it moves earlier by that reading. The type read stops
-at it, the summed read, which waits at most `_FACTS_PERMIT_WAIT_S` for one of the facts' own
-fold permits, checks it before each slice it codes and each stage it folds, and the facts check
+at it; the summed read, which waits at most `_FACTS_PERMIT_WAIT_S` for one of the facts' own
+fold permits, checks it before each slice it codes and each stage it folds; and the facts check
 it again once the fold ends and before each of the engine's checks (`move_facts.MoveFactsTap`,
 `calls.move_facts`). A check that finds it passed skips the facts. A step that starts before it
 can end past it, so the facts end at most one step late: a stage of the fold, the longest
@@ -4026,6 +4026,7 @@ def file_move_facts(
     data: bytes,
     *,
     frame: Frame,
+    frame_mode: FrameMode,
     options: MintOptions,
     code_index: CodeIndex,
     enrichment: EnrichmentLookup,
@@ -4041,9 +4042,12 @@ def file_move_facts(
     deadline: float,
 ) -> FileMoveFacts:
     """The move facts of `data`, a frame-layout Parquet file of `options` linked to a version
-    whose stored frame is `frame`, read with no render: its row groups go through the tap the
-    render's writer feeds (`move_facts_tap`), as the writer wrote them, and the summed read runs
-    over `frame`. The default enrichment the cells lack reads the graph only when `graph`, as
+    served by the stored frame `frame`, which holds what `frame_mode` says of the version
+    (`recorded_rendering.serving_frames`), read with no render: its row groups go through the
+    tap the render's writer feeds (`move_facts_tap`), as the writer wrote them, and the summed
+    read runs over `frame`, less the party totals a cut version leaves out when `frame` is its
+    base version's, as `render_and_store` cuts them. The default enrichment the cells lack
+    reads the graph only when `graph`, as
     the render that wrote the file read a name (`ArtifactEntryModel.move_facts_graph`). The
     facts end by `deadline`: the row groups are read with the columns the facts keep, every
     one but those in `move_facts.UNCELLED`, and a deadline passed before a row group defers
@@ -4061,11 +4065,26 @@ def file_move_facts(
     name_reads.read = graph
     parquet = pq.ParquetFile(pa.BufferReader(data))
     schema = parquet.schema_arrow
+
+    def frame_chunks() -> Iterator[Frame]:
+        return iter((frame,))
+
+    chunks: Callable[[], Iterator[Frame]] = frame_chunks
+    rows: int | None = frame.table.num_rows
+    if options.without_party_totals and frame_mode is FrameMode.RAW:
+        party_cut = cut_party_totals(
+            frame_chunks,
+            roles=open_party_roles(identity, entity_columns),
+            parties=code_index.parties,
+        )
+        if party_cut.left_out:
+            cut = cut_frame(frame_chunks, party_cut, role_columns=entity_columns)
+            chunks, rows = cut.frame_chunks, cut.rows
     tap = move_facts_tap(
         options=options,
-        frame_chunks=lambda: iter((frame,)),
-        frame_rows=frame.table.num_rows,
-        frame_mode=FrameMode.RAW,
+        frame_chunks=chunks,
+        frame_rows=rows,
+        frame_mode=frame_mode,
         code_index=code_index,
         resolved_stat_var_refs=resolved_stat_var_refs,
         provenance_refs=provenance_refs,

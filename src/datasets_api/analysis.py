@@ -86,7 +86,10 @@ a root in a rendering the runner does not reproduce `rendering_not_recorded`, na
 and a recipe the owner accepted as frozen, or whose body is no recipe, `recipe_frozen` (422). A
 computation that stores nothing reads any recipe whose roots the runner reads, except one
 holding a root that states a scope, which it refuses by the recipe's verdict too
-(`replay_verdict.recorded_roots`).
+(`replay_verdict.recorded_roots`). The refusal of a version 1 recipe in a run that stores its
+answer holds only with `AnalysisBounds.refuse_unmigrated_recipes` (setting
+`analysis_refuse_unmigrated_recipes`, off by default). Off, such a run reads a `Settleable`
+recipe as a computation storing nothing reads it, and every other verdict as above.
 With `latest` false every root is read at the version it names. With `latest` true a Spec or
 dataset root is read at its dataset's current version of the same rendering, and each rolling
 literal follows the latest period of that data. With `latest` `"stored"` (`STORED`) every Spec
@@ -249,7 +252,7 @@ from datasets_api.replay_verdict import (
     recorded_roots,
     replay_verdict,
 )
-from datasets_api.root_options import ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
+from datasets_api.root_options import READ_OPTIONS, ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
@@ -659,9 +662,9 @@ it as it was."""
 
 
 class RecipeNotMigrated(Refusal):
-    """A run that stores its answer expands a derived root, at any depth of its tree, whose
-    stored recipe states a `schema_version` other than `RECIPE_FORM`
-    (`replay_verdict.Settleable`). Such a row's hashes are its writer's, so a bare replay of it
+    """A run that stores its answer, with `AnalysisBounds.refuse_unmigrated_recipes` on,
+    expands a derived root, at any depth of its tree, whose stored recipe states a
+    `schema_version` other than `RECIPE_FORM` (`replay_verdict.Settleable`). Such a row's hashes are its writer's, so a bare replay of it
     would answer another recipe than the one its card holds, and its roots are unrewritten and
     unjudged, so a recipe the run stores over them would record roots nobody judged. A run
     storing nothing refuses it too when a root states a scope, which no run reads before
@@ -729,18 +732,23 @@ class RecipeFrozen(Refusal):
 
 
 def _recipe_roots(
-    node: DerivedRoot, stored: Mapping[str, Any], *, stores_answer: bool
+    node: DerivedRoot,
+    stored: Mapping[str, Any],
+    *,
+    stores_answer: bool,
+    refuse_unmigrated: bool,
 ) -> tuple[DatasetRoot, ...]:
     """The dataset roots the stored recipe `stored` of the derived root `node` is expanded
-    over. A run that stores its answer expands only a `Replayable` recipe
-    (`replay_verdict.replay_verdict`), at any depth of its tree; a run storing nothing, as
-    `maintenance diff-recipes` and `verify` compute, reads any recipe whose roots it reads and
-    none of whose roots states a scope (`replay_verdict.recorded_roots`), and refuses any other
-    by its verdict as a storing run does.
+    over. A run that stores its answer expands a `Replayable` recipe
+    (`replay_verdict.replay_verdict`), at any depth of its tree, and, unless
+    `refuse_unmigrated`, a `Settleable` one as a run storing nothing reads it. A run storing
+    nothing, as `maintenance diff-recipes` and `verify` compute, reads any recipe whose roots it
+    reads and none of whose roots states a scope (`replay_verdict.recorded_roots`), and refuses
+    any other by its verdict as a storing run does.
 
     Raises:
-        RecipeNotMigrated: The recipe is `Settleable`, under `stores_answer` or with a scoped
-            root.
+        RecipeNotMigrated: The recipe is `Settleable`, under `stores_answer` with
+            `refuse_unmigrated`, or with a scoped root.
         RootRenderingUnreadable: A root states a rendering the runner does not read, or a root
             is marked `RENDERING_SHARED` under `stores_answer` or beside a scoped root. It names
             that root.
@@ -748,6 +756,8 @@ def _recipe_roots(
             frozen under `stores_answer` or beside a scoped root.
     """
     found = replay_verdict(stored) if stores_answer else recorded_roots(stored)
+    if isinstance(found, Settleable) and not refuse_unmigrated:
+        found = recorded_roots(stored)
     match found:
         case Replayable(roots=roots):
             return roots
@@ -998,14 +1008,17 @@ class AnalysisStores:
 
 @dataclass(frozen=True, kw_only=True)
 class AnalysisBounds:
-    """A run's bounds, and `sum_selected_codes`, whether a sum the planner infers reads the
-    codes the filters over its root keep (`_Plan.planned`, setting
-    `analysis_sum_selected_codes`)."""
+    """A run's bounds; `sum_selected_codes`, whether a sum the planner infers reads the codes
+    the filters over its root keep (`_Plan.planned`, setting `analysis_sum_selected_codes`);
+    and `refuse_unmigrated_recipes`, whether a run that stores its answer refuses a derived root
+    whose recipe is `Settleable` (`_recipe_roots`, setting
+    `analysis_refuse_unmigrated_recipes`)."""
 
     max_nodes: int = DEFAULT_MAX_NODES
     max_root_rows: int = DEFAULT_MAX_ROOT_ROWS
     max_join_rows: int = DEFAULT_MAX_JOIN_ROWS
     sum_selected_codes: bool = False
+    refuse_unmigrated_recipes: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1170,9 +1183,11 @@ class _Plan:
 
     max_nodes: int
     rolling_tree: bool = False
-    # Whether the run stores its answer, so it expands only `Replayable` recipes
-    # (`_recipe_roots`).
+    # Whether the run stores its answer, so it expands `Replayable` recipes, and `Settleable`
+    # ones only with `refuse_unmigrated_recipes` off (`_recipe_roots`).
     stores_answer: bool = False
+    # Whether such a run refuses a `Settleable` recipe (`AnalysisBounds`).
+    refuse_unmigrated_recipes: bool = False
     # Whether a sum the planner infers reads a selection at all (`AnalysisBounds`).
     sum_selected_codes: bool = False
     nodes: int = 0
@@ -1570,7 +1585,12 @@ def _plan_node(
                     content_version=node.content_version,
                     reason="no recipe is stored for it",
                 )
-            roots = _recipe_roots(node, stored, stores_answer=plan.stores_answer)
+            roots = _recipe_roots(
+                node,
+                stored,
+                stores_answer=plan.stores_answer,
+                refuse_unmigrated=plan.refuse_unmigrated_recipes,
+            )
             return _expand(stored["tree"], roots, plan)
         case SpecRoot() | DatasetRoot():
             summed = reduced and not value_filtered
@@ -2647,7 +2667,8 @@ def plan_roots(
     """The working tree of `request` and its roots, derived roots expanded, each request root
     that states no `groupby` with the words the steps over it name (`PlannedRoot`).
     `stores_answer` is whether the run stores its answer (`prepare_analysis`), so it expands a
-    derived root only when its recipe is `Replayable`, at any depth (`_recipe_roots`). A run
+    derived root, at any depth, when its recipe is `Replayable`, and when it is `Settleable`
+    only with `bounds.refuse_unmigrated_recipes` off (`_recipe_roots`). A run
     storing nothing, as `maintenance diff-recipes` and `verify` compute, reads any recipe whose
     roots it reads and none of whose roots states a scope.
 
@@ -2662,6 +2683,7 @@ def plan_roots(
         max_nodes=bounds.max_nodes,
         rolling_tree=request.rolling == "tree",
         stores_answer=stores_answer,
+        refuse_unmigrated_recipes=bounds.refuse_unmigrated_recipes,
         sum_selected_codes=bounds.sum_selected_codes,
     )
     top = request.tree
@@ -3484,16 +3506,23 @@ def _read_every_root(
     return frames
 
 
+# The members of a stored root record naming how its frame was read, which a computation of
+# the same request names afresh.
+_READING_NAMES = frozenset({"frame", READ_OPTIONS})
+
+
 def _matched_root_variables(
     records: Sequence[Mapping[str, Any]], computed: Computed
 ) -> dict[int, frozenset[str]] | None:
     """The `stat_var` values of each root of a stored recipe, by its index in the stored tree,
     taken from the root the computation read under the same record, or `None` when a record
     has no such root. Records are matched without their `frame` pair, which a stored run may
-    have named under an earlier derivation of `analysis_roots.frame_ref_for`."""
+    have named under an earlier derivation of `analysis_roots.frame_ref_for`, and without the
+    `read_options` the recipe sweep recorded (`root_options.READ_OPTIONS`), which name the file
+    the stored frame was read from where the computation reads the root's `options`."""
 
     def unnamed(record: Mapping[str, Any]) -> dict[str, Any]:
-        return {key: value for key, value in record.items() if key != "frame"}
+        return {key: value for key, value in record.items() if key not in _READING_NAMES}
 
     read = [unnamed(root.record) for root in computed.roots]
     variables: dict[int, frozenset[str]] = {}
