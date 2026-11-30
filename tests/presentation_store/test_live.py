@@ -382,9 +382,10 @@ def _connect_as_runtime():
 
 
 def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_canvas(live_store):
-    """0020's trigger under the runtime role, on the writes an image accepting a card share of
-    several cards makes: a create, a replace and an import. A card share of one card per
-    revision stays a card, and a canvas or conversation keeps its kind."""
+    """Under the runtime role, a create, a replace and an import that write a card share with
+    several cards make it a canvas: 0020's trigger converts the create and the import, and the
+    replace sets the kind itself. A card share of one card per revision stays a card, and a
+    canvas or conversation keeps its kind."""
     _apply()
     pool = ConnectionPool(connect=_connect_as_runtime, size=2)
     try:

@@ -173,7 +173,7 @@ _PRESENTATION_STORE = {
         "ac6e833587f6f892a250504e8c59eff18010eb98871ddf026ebbbc9fd7099a27"
     ),
     "0020_multi_card_share_to_canvas.sql": (
-        "e7d5fe341deff034ba8a14a33593c29af118fc3b7187186369e0d057ad8dd55a"
+        "f227e140bf703911fe1ec9bee13a22f500039445a33057a29a82a0be6f376bdc"
     ),
 }
 

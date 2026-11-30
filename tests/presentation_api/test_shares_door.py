@@ -378,13 +378,20 @@ def _sdk_typescript_create(cards: list[dict[str, object]], token: str) -> dict[s
 
 
 @pytest.mark.parametrize(
+    ("names", "kind"),
+    [(["cmp_a", "cmp_b", "cmp_c"], "canvas"), (["cmp_a"], "card")],
+    ids=["several", "one"],
+)
+@pytest.mark.parametrize(
     "create_body", [_sdk_python_create, _sdk_typescript_create], ids=["python", "typescript"]
 )
-def test_an_sdk_share_of_several_cards_is_a_canvas_its_replace_resizes(door: _Door, create_body):
-    """The SDKs name no kind, so a share of several cards is a canvas, and a replace with
-    another count, sent with the token in its header as the SDKs send it, succeeds."""
+def test_an_sdk_share_of_several_cards_is_a_canvas_its_replace_resizes(
+    door: _Door, create_body, names: list[str], kind: str
+):
+    """The SDKs name no kind, so a share of several cards is a canvas and a share of one a card.
+    A replace with another count, sent with the token in its header as the SDKs send it,
+    succeeds. Several cards make a card share a canvas, and one card leaves a canvas one."""
     token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
-    names = ["cmp_a", "cmp_b", "cmp_c"]
     cards = [{"component_id": door.cards[name], "revision": 1} for name in names]
 
     created = door.client.post(
@@ -393,12 +400,11 @@ def test_an_sdk_share_of_several_cards_is_a_canvas_its_replace_resizes(door: _Do
 
     assert created.status_code == 201, created.json()
     share_id = created.json()["id"]
-    read = door.read(share_id).json()
-    assert read["kind"] == "canvas"
+    assert door.read(share_id).json()["kind"] == kind
     assert door.shown(share_id)["slots"] == [
         {"slot": n, "card": name} for n, name in enumerate(names, start=1)
     ]
-    for replacement in (["cmp_d"], ["cmp_e", "cmp_a", "cmp_b", "cmp_c"]):
+    for replacement in (["cmp_e", "cmp_a", "cmp_b", "cmp_c"], ["cmp_d"]):
         replaced = door.client.put(
             f"/api/presentation/shares/{share_id}",
             json={
@@ -407,6 +413,7 @@ def test_an_sdk_share_of_several_cards_is_a_canvas_its_replace_resizes(door: _Do
             headers=_HEADERS | {_TOKEN_HEADER: token},
         )
         assert replaced.status_code == 200, replaced.json()
+        assert door.read(share_id).json()["kind"] == "canvas"
         assert [slot["card"] for slot in door.shown(share_id)["slots"]][: len(replacement)] == (
             replacement
         )
@@ -416,8 +423,8 @@ def test_an_sdk_share_of_several_cards_is_a_canvas_its_replace_resizes(door: _Do
 def test_a_retry_of_a_card_share_stored_with_several_cards_answers_it(
     door: _Door, kind: str | None
 ):
-    """A card share of two cards a create made before a card share took one card, whose reply
-    was lost: its exact retry answers that share, ahead of the card count the kind takes."""
+    """A card share stored with two cards, whose create reply was lost: its exact retry answers
+    that share, ahead of the card count the kind takes."""
     token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
     cards = [{"component_id": door.cards[name], "revision": 1} for name in ("cmp_a", "cmp_b")]
     stored = door.share_store.create_share(
@@ -569,13 +576,10 @@ def test_a_replace_within_the_kinds_bounds_is_accepted(
     assert resp.status_code == 200, resp.json()
 
 
-@pytest.mark.parametrize("replacement", [[], ["cmp_b", "cmp_c"]], ids=["none", "two"])
-def test_a_replace_of_a_card_share_with_other_than_one_card_is_refused(
-    door: _Door, replacement: list[str]
-):
+def test_a_replace_of_a_card_share_with_no_card_is_refused(door: _Door):
     created = door.share(["cmp_a"], latest=True).json()
 
-    resp = door.replace(created["id"], replacement, token=created["write_token"])
+    resp = door.replace(created["id"], [], token=created["write_token"])
 
     _assert_refused(resp, status=400, code="request_invalid")
     assert door.shown(created["id"])["slots"] == [{"slot": 1, "card": "cmp_a"}]

@@ -4,11 +4,14 @@ snapshots, deletes and reads shares.
 `POST /api/presentation/shares` takes `{cards: [{component_id, revision}], latest, title?, kind?,
 payload?, write_token?}`. `latest` has no default. True makes a live share, which follows new
 data, and false a snapshot, which keeps the versions its cards drew. A create with no `kind`
-makes a `card` share of zero or one card and a `canvas` share of several, so a client that names
-no kind can publish any number of cards. A `card` share takes exactly one card, a `canvas` or
-`conversation` share 0 to 24, and a `search` share none, and a `conversation` share is a
-snapshot. The kind is fixed at create, and a replace takes the card count that kind takes. A live
-share holds at most `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on
+makes a `card` share of one card and a `canvas` share of several. Zero cards refuse 400
+`request_invalid` unless `kind` is `canvas` or `conversation`. A `card` share takes exactly one
+card, a `canvas` or `conversation` share 0 to 24, and a `search` share none, and a
+`conversation` share is a snapshot. A create naming `kind: card` with several cards refuses 400
+`request_invalid` at `/cards`, except the exact retry of an earlier create stored with several
+cards, which answers that share. A replace takes the card count the share's kind takes, except
+that a replace giving a live `card` share several cards makes it a `canvas` share. A canvas
+share stays one, and no other replace changes a share's kind. A live share holds at most `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on
 create and on replace (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
 `payload` is website-owned JSON of at most `presentation_store.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
 as compact UTF-8, stored as given and read back on GET. A larger one refuses 413
@@ -447,14 +450,15 @@ class ShareCardBody(BaseModel):
 
 class ShareCardsBody(BaseModel):
     """A replace's body: the cards the share's next revision shows, slot 1 first. The share's
-    kind sets how many it takes, as on create."""
+    kind sets how many it takes, as on create, and several cards make a card share a canvas."""
 
     model_config = ConfigDict(extra="forbid")
 
     cards: list[ShareCardBody] = Field(
         max_length=MAX_SHARE_CARDS,
         description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes exactly one, a canvas or conversation share any number, a search share none",
+        "share takes one, and several make it a canvas share for good. A canvas share takes any "
+        "number, a search share none",
     )
 
 
@@ -479,9 +483,11 @@ class CreateShareBody(BaseModel):
     )
     kind: Literal["card", "canvas", "search", "conversation"] | None = Field(
         default=None,
-        description="what the share publishes, fixed at create. Left out, one card makes a card "
-        "share and several a canvas share. A card share takes exactly one card, so kind card "
-        "with several is refused. The website renders a canvas, search or conversation share "
+        description="what the share publishes. Left out, one card makes a card share and "
+        "several a canvas share. A card share takes exactly one card, so kind card with several "
+        "is refused, except the exact retry of an earlier create stored with several. A replace "
+        "giving a live card share several cards makes it a canvas share, which it stays. The "
+        "website renders a canvas, search or conversation share "
         "from its payload, drawing a slotted card from its slot. A conversation share is a "
         "snapshot",
     )
@@ -895,7 +901,8 @@ async def replace_share(
         if current.mode == "snapshot":
             raise ShareNotReplaceable(share_id)
         caller = resolve_caller(request, deps.caller)
-        if refusal := _card_count_refusal(current.kind, len(body.cards)):
+        kind = "canvas" if current.kind == "card" and len(body.cards) > 1 else current.kind
+        if refusal := _card_count_refusal(kind, len(body.cards)):
             raise RequestValidationError(
                 [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
             )
@@ -1663,7 +1670,8 @@ def build_shares_door(
         response_model=ShareWriteResponse,
         description="Give a live share new cards under the same URLs, as its next revision. "
         "Slot n shows the nth card, and slots past the last card stay empty. Needs the share's "
-        "write token in x-dfo-write-token. A snapshot refuses share_not_replaceable. Each new "
+        "write token in x-dfo-write-token. Several cards make a card share a canvas share. A "
+        "snapshot refuses share_not_replaceable. Each new "
         "pinned copy spends one unit of the caller's daily pin allowance and of the shared pin "
         "budgets.",
     )
