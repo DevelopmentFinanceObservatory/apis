@@ -32,11 +32,14 @@ from __future__ import annotations
 import datetime
 import hashlib
 import importlib.resources
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import cache
 from typing import Literal, NamedTuple, cast
 
-from dfo_frame_grammar import DeflationBasis, Frame
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+from dfo_frame_grammar import DeflationBasis, Frame, collation_sort_keys
 from pydantic.experimental.missing_sentinel import MISSING
 
 from code_index.flow_family import flow_family
@@ -539,7 +542,7 @@ def publish_record(
         series=series_facts(
             frame_figures(frame, lineage=lineage),
             rows=table.num_rows,
-            periods=len(set(table.column("time_period").to_pylist())),
+            periods=_period_count(table),
         ),
         computed_at=computed_at,
     )
@@ -659,7 +662,7 @@ def backfill_record(
             series = series_facts(
                 frame_figures(frame, lineage=facts),
                 rows=table.num_rows,
-                periods=len(set(table.column("time_period").to_pylist())),
+                periods=_period_count(table),
             )
         record = _computed_record(
             version, basis="backfill", steps=None, series=series, computed_at=recorded_at
@@ -1281,13 +1284,82 @@ def series_facts(figures: SeriesFigures, *, rows: int | None, periods: int | Non
     )
 
 
+FIGURES_SLICE_ROWS = 5_000
+"""The rows `frame_figures` computes statistics over at once: a slice holds at most this many,
+unless one `(stat_var, role cells)` group alone holds more. It is the smallest size measured
+whose median time stays within 10 percent of 20,000-row slices. Over 250,000 rows on macOS,
+the record build's peak above idle and median time were:
+
+| Slice rows | One row per series (250,000) | Two or three rows per series (100,000) |
+|---|---|---|
+| 20,000 | 352-397 MiB, 3.76 s | 138-172 MiB, 1.80 s |
+| 5,000 | 201-219 MiB, 3.88 s | 117-136 MiB, 1.81 s |
+| 2,000 | 134-146 MiB, 3.78 s | 89-103 MiB, 2.05 s |
+"""
+
+
 def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
     """The series figures of an `ops_` version's frame, folded as a mint folds its statistics
     tables, a series and the estimates continuing it counting once under the continuations its
-    `lineage` stores (`FrameLineage.continuations`), as Presentation groups them."""
+    `lineage` stores (`FrameLineage.continuations`), as Presentation groups them.
+
+    The statistics are computed over `_series_slices` of the frame, so the working memory of
+    one pass holds a slice's rows, not the frame's; the figures equal one pass over the whole
+    frame."""
     sink = SeriesStatisticsSink(continuing=continued_series_of_entries(lineage.continuations))
-    sink.write(compute_series_statistics_table(frame))
+    for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS):
+        sink.write(compute_series_statistics_table(part))
     return sink.finish().figures
+
+
+def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
+    """`frame` in consecutive slices of at most `rows` rows, each cut where the
+    `(stat_var, role cells)` group changes, so a group longer than `rows` is one slice.
+
+    A series' grain adds unit, method and provenance to that group, and a continuing row pairs
+    with a row of the same group (`continued_series.continuation_leads`), so no series and no
+    continuation spans two slices. Slices keep the frame's row order, so the statistics rows of
+    the slices, in order, are the rows of the whole frame in its order, and the fold
+    (`SeriesStatisticsSink`) gives the same figures.
+
+    A canonical frame orders its rows by `collation_sort_keys` over `stat_var`, the role
+    columns, then the rest of its grain (`grammar.derive_columns`), so each group's rows are
+    contiguous; a publish checks that order when it hashes the frame (`frame_sha256`). A frame
+    whose groups are out of that order is one slice."""
+    table = frame.table
+    count = table.num_rows
+    if count <= rows:
+        yield frame
+        return
+    group_columns = frame.columns[: frame.columns.index("time_period")]
+    keys = collation_sort_keys(table, group_columns)
+    # Each row against the one before it: `later` where its group key is greater, `same`
+    # where it is equal, compared column by column from the last.
+    later = pa.repeat(pa.scalar(False), count - 1)
+    same = pa.repeat(pa.scalar(True), count - 1)
+    for column in reversed(keys.columns):
+        values = column.combine_chunks()
+        after, before = values.slice(1), values.slice(0, count - 1)
+        greater = cast("pa.BooleanArray", pc.greater(after, before))
+        equal = pc.equal(after, before)
+        later = cast("pa.BooleanArray", pc.or_(greater, pc.and_(equal, later)))
+        same = pc.and_(equal, same)
+    if later.true_count + same.true_count < count - 1:
+        yield frame
+        return
+    starts = np.concatenate(([0], pc.add(pc.indices_nonzero(later), 1).to_numpy(), [count]))
+    cut = 0
+    while cut < count:
+        end = int(starts[np.searchsorted(starts, cut + rows, side="right") - 1])
+        if end <= cut:
+            end = int(starts[np.searchsorted(starts, cut, side="right")])
+        yield Frame(columns=frame.columns, table=table.slice(cut, end - cut))
+        cut = end
+
+
+def _period_count(table: pa.Table) -> int:
+    """How many distinct `time_period` cells `table` holds, a null counting as one."""
+    return pc.count_distinct(table.column("time_period"), mode="all").as_py()
 
 
 def unit_from_cell(cell: str | Mapping[str, object] | None) -> Unit:
