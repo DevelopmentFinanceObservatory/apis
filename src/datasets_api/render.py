@@ -109,7 +109,11 @@ from datasets_api.artifact_delivery import (
 )
 from datasets_api.capabilities import ENABLED_ENRICHMENTS
 from datasets_api.codes_materialise import CapabilityUnavailable
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import (
+    DatasetsBuildSettings,
+    Frame1DecodeSettings,
+    stored_render_bytes,
+)
 from datasets_api.decode import build_decode_plan, distinct_string_cells
 from datasets_api.default_enrichment import resolve_enrichment, with_default_enrichment
 from datasets_api.failures import FoldPermitBusy, FoldPermitWaitExpired
@@ -629,58 +633,44 @@ def refuse_past_fold_ceiling(rows: int, *, cap: int) -> None:
         )
 
 
-_ARROW_FOLD_BYTES_PER_ROW = 1_083
-"""Bytes a groupby fold is charged per frame row: the memory the service is sized for at
-`groupby_fold_max_rows`, which the row fold took, measured as 505 MiB over spec_09ff's 488,979
-rows. `materialise.groupby_codes.collapse_codes` codes each slice as it arrives and keeps no
-slice, so it holds 28 bytes a row of codes and values and peaks at 139 bytes a row above its
-input at 2,000,000 CRS rows (`scripts/bench_groupby_codes.py`), well inside the charge. The
-charge stays at the sized figure because the reads bounded by it, a frame1 decode
-(`frame1_decode_max_bytes`) and the observations door's, spend the rest of that memory."""
-
-_FRAME1_DECODE_BYTES_PER_BYTE = 10
-"""Peak bytes `read_frame1` holds per byte of the document it decodes, the document included:
-8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a row, rounded up."""
-
-_FRAME1_MIN_BYTES_PER_ROW = 68
-"""Bytes of the shortest frame1 row measured: a 6-character stat var, short role codes, a
-whole value and null optional cells. A shorter row puts more rows, and more fold, in a byte."""
-
-
-def frame1_decode_max_bytes(fold_max_rows: int, *, folds: bool) -> int:
-    """The largest frame1 document a read decodes, within the memory a fold at the ceiling
-    takes, `fold_max_rows` rows at `_ARROW_FOLD_BYTES_PER_ROW`. Each document byte costs
-    `_FRAME1_DECODE_BYTES_PER_BYTE` to decode, and a read that `folds` the rows, a groupby,
-    also pays a row's fold over `_FRAME1_MIN_BYTES_PER_ROW` bytes. At the default 2,000,000
-    rows a read that does not fold decodes up to 216,600,000 bytes, and a groupby up to
-    83,543,959: 1,228,587 rows of 68 bytes, or 494,342 of a CRS document's 169."""
-    budget = fold_max_rows * _ARROW_FOLD_BYTES_PER_ROW
-    if not folds:
-        return budget // _FRAME1_DECODE_BYTES_PER_BYTE
-    return (
-        budget
-        * _FRAME1_MIN_BYTES_PER_ROW
-        // (_FRAME1_DECODE_BYTES_PER_BYTE * _FRAME1_MIN_BYTES_PER_ROW + _ARROW_FOLD_BYTES_PER_ROW)
-    )
+def stored_render_charge(
+    location: StoredArtifactLocation,
+    *,
+    rows: int,
+    folds: bool,
+    fold_max_rows: int,
+    flat_charge: int,
+) -> int:
+    """The ledger bytes a render from the stored frame at `location` reserves, priced from its
+    recorded `rows` before it is read (`config.stored_render_bytes`): the canonical render's
+    base and share per row, and a fold's share for at most `fold_max_rows` rows when the
+    render `folds` it. A frame1 document reserves at least `flat_charge`, which the settings
+    keep above the decode of the largest document a read decodes
+    (`config.DatasetsBuildSettings.frame1_decode_max_bytes`): its decode's transient objects
+    are freed before the render holds its rows, so the larger of the two is its peak. The
+    caller refuses a charge past its class's cap before it reserves
+    (`current.located_frame_charge`)."""
+    charge = stored_render_bytes(rows, folds=folds, fold_max_rows=fold_max_rows)
+    if location.media_type == FRAME1_MEDIA_TYPE:
+        return max(charge, flat_charge)
+    return charge
 
 
-def refuse_frame1_past_decode_bound(
-    location: StoredArtifactLocation, *, fold_max_rows: int, folds: bool = False
-) -> None:
+def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_bytes: int) -> None:
     """Raises `OverCeilingError` (`bytes`) when `location` holds a frame1 document past
-    `frame1_decode_max_bytes`, on its recorded size, before it is read or decoded. A canonical
-    frame passes: its rows are bounded where they are read."""
+    `max_bytes` (`config.Frame1DecodeSettings.frame1_decode_max_bytes`), on its recorded size,
+    before its object is requested. A canonical frame passes: its rows are bounded where they
+    are read."""
     if location.media_type != FRAME1_MEDIA_TYPE:
         return
-    cap = frame1_decode_max_bytes(fold_max_rows, folds=folds)
-    if location.size_bytes > cap:
+    if location.size_bytes > max_bytes:
         raise OverCeilingError(
-            f"the stored frame holds more than {cap} bytes, past the ceiling of a read "
+            f"the stored frame holds more than {max_bytes} bytes, past the ceiling of a read "
             "that decodes it. Narrow the identity (another slot binding, a shorter window) "
             "to bring the frame under the ceiling.",
             ceiling_kind="bytes",
             count=location.size_bytes,
-            cap=cap,
+            cap=max_bytes,
         )
 
 
@@ -4467,8 +4457,18 @@ def servable_frame_location(
     return stored_frame_location(select_servable_locations(locations, now=now))
 
 
+def _configured_frame1_max_bytes() -> int:
+    """The process's `Frame1DecodeSettings.frame1_decode_max_bytes`, read from the environment
+    on each call, since a read reaches it only for a version recording no frame hash."""
+    return Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+
+
 def linked_stored_frame(
-    locations: Sequence[StoredArtifactLocation], *, artifact_store: ArtifactStore, now: datetime
+    locations: Sequence[StoredArtifactLocation],
+    *,
+    artifact_store: ArtifactStore,
+    now: datetime,
+    frame1_max_bytes: int | None = None,
 ) -> Frame | None:
     """The version's stored frame read from `artifact_store` at the first of its links
     `locations` whose object a tier still holds and reads as a frame, or `None` when no tier
@@ -4476,13 +4476,21 @@ def linked_stored_frame(
     outlive it; within each, its canonical frame comes before its frame1 document
     (`stored_frame_location`). An object that does not hash to its digest is passed over as a
     missing one is, as the stored-frame reads in `current` do, and so is one that does not
-    decode; each such copy logs a WARNING (`STORED_FRAME_COPY_PASSED_OVER`). It applies no
-    decode bound, so a caller reads only a frame its writer bounded.
+    decode; each such copy logs a WARNING (`STORED_FRAME_COPY_PASSED_OVER`).
+
+    A frame1 copy recorded past `frame1_max_bytes`, the process's
+    `Frame1DecodeSettings.frame1_decode_max_bytes` unless given, is passed over before its
+    object is requested, so a later canonical copy still reads. When no other copy reads, the
+    read refuses.
 
     Raises:
+        OverCeilingError: `bytes`, when a frame1 copy past the cap was passed over and no other
+            copy reads.
         StoredFrameUnreadable: A copy does not decode as a stored frame and no later copy reads.
     """
+    max_bytes = _configured_frame1_max_bytes() if frame1_max_bytes is None else frame1_max_bytes
     unreadable: StoredFrameUnreadable | None = None
+    past_cap: OverCeilingError | None = None
     servable = select_servable_locations(locations, now=now)
     aged_out = [link for link in locations if link not in servable]
     for group in (servable, aged_out):
@@ -4496,6 +4504,11 @@ def linked_stored_frame(
             key=lambda link: not is_canonical_frame_rendering(link.rendering),
         )
         for link in frames:
+            try:
+                refuse_frame1_past_decode_bound(link, max_bytes=max_bytes)
+            except OverCeilingError as exc:
+                past_cap = exc
+                continue
             try:
                 data = artifact_store.get(
                     artifact_digest=link.artifact_digest, tier=Tier(link.tier)
@@ -4512,6 +4525,8 @@ def linked_stored_frame(
             except StoredFrameUnreadable as exc:
                 _log_passed_over(link, reason="undecodable", computed_digest=None)
                 unreadable = exc
+    if past_cap is not None:
+        raise past_cap
     if unreadable is not None:
         raise unreadable
     return None

@@ -63,6 +63,7 @@ from tests.origin_catalogue.fake_catalogue import (
 )
 
 from ._artifact_doubles import FakeArtifactStore
+from ._deps_doubles import settings_with
 from ._graph_doubles import FakeMintGraphReader
 from ._member_bounds import mint_bounds
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -295,8 +296,9 @@ def test_a_pooled_hedged_mint_writes_the_serial_mint_s_bytes():
 
     def mint(concurrency: int, transport: httpx.MockTransport, hedge_after: float | None):
         artifacts, client = _composite_client(
-            settings=DatasetsBuildSettings.from_env().model_copy(
-                update={"mint_member_max_concurrency": concurrency}
+            settings=settings_with(
+                DatasetsBuildSettings.from_env(),
+                update={"mint_member_max_concurrency": concurrency},
             ),
             transport=transport,
             sdmx_hedge_after=hedge_after,

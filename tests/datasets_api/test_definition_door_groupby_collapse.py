@@ -19,7 +19,14 @@ import datasets_api.current as current_module
 import datasets_api.render as render_module
 from artifact_store import LiveArtifactInventory, Tier
 from code_index import CodeIndex
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.background_admission import BACKGROUND_HEADER
+from datasets_api.config import (
+    DEFAULT_FRAME1_DECODE_MAX_BYTES,
+    DatasetsBuildSettings,
+    stored_render_bytes,
+    stored_render_rows_fitting,
+)
+from datasets_api.ledger import ByteLedger
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import rendering_key
 from materialise.formats import (
@@ -35,7 +42,12 @@ from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
-from ._frame_doubles import link_frame1_only
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    record_frame1_size,
+    spy_on_requests,
+)
 from ._graph_doubles import FakeMintGraphReader
 from ._legacy_conversion_trace import MIGRATED_CONVERSION
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -237,41 +249,41 @@ def test_a_groupby_head_hit_collapses_a_base_stored_as_a_frame1_document_alone(m
     assert hashed == []
 
 
+@pytest.mark.parametrize("query", ["bundle=false", _GROUPBY_QUERY], ids=["plain-csv", "groupby"])
 @pytest.mark.parametrize(
-    ("query", "status", "decoded"),
+    ("size_bytes", "status", "decoded"),
     [
-        pytest.param("bundle=false", 200, [FRAME1_MEDIA_TYPE], id="plain-csv-decodes"),
-        pytest.param(_GROUPBY_QUERY, 422, [], id="groupby-refuses"),
+        pytest.param(DEFAULT_FRAME1_DECODE_MAX_BYTES, 200, [FRAME1_MEDIA_TYPE], id="at-the-cap"),
+        pytest.param(FRAME1_PAST_DECODE_CAP, 422, [], id="past-the-cap"),
     ],
 )
-def test_a_frame1_head_hit_pays_the_decode_bound_of_what_it_does(
-    monkeypatch, query, status, decoded
+def test_a_frame1_head_hit_decodes_a_document_up_to_the_decode_cap(
+    monkeypatch, query, size_bytes, status, decoded
 ):
-    """A 100 MB frame1 document, by the size its location records, is under the bound of a
-    render that decodes it alone (216,600,000 bytes at the default ceiling) and past the bound
-    of a groupby, which also folds it (83,543,959 bytes). The groupby refuses before the read."""
+    """A render from a frame1 document, by the size its location records, decodes a document
+    up to `frame1_decode_max_bytes` whether or not it folds, and refuses one past it before its
+    object is requested."""
     spec_id, sidecar = _spec_id_and_sidecar()
     client, version_store, artifact_store = _collapse_client()
     base = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     digest = link_frame1_only(
         version_store, artifact_store, subject_id=spec_id, content_version=base["content_version"]
     )
+    record_frame1_size(version_store, digest=digest, size_bytes=size_bytes)
     with version_store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (100_000_000, digest),
-        )
         # Without the mint's csv link, the plain request renders from the document.
         tx.execute(
             "DELETE FROM datasets.version_artifact WHERE subject_id = %s AND media_type = %s",
             (spec_id, "text/csv"),
         )
     reads = _frame_reads(monkeypatch)
+    requested = spy_on_requests(monkeypatch, artifact_store, digest=digest)
 
     got = client.get(f"/api/datasets/{spec_id}?{query}")
 
     assert got.status_code == status, got.text
     assert reads == decoded
+    assert bool(requested) is bool(decoded)
     if status == 422:
         assert (got.json()["code"], got.json()["ceiling_kind"]) == ("over_ceiling", "bytes")
 
@@ -293,17 +305,16 @@ def _frame_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     ("stored", "ceiling_kind", "decoded"),
     [
         pytest.param("canonical", "rows", [CANONICAL_FRAME_MEDIA_TYPE], id="canonical-frame"),
-        pytest.param("frame1", "bytes", [], id="frame1-document"),
+        pytest.param("frame1", "rows", [FRAME1_MEDIA_TYPE], id="frame1-document"),
     ],
 )
 def test_a_groupby_head_hit_past_the_fold_ceiling_refuses_without_hashing_the_base_frame(
     monkeypatch, stored, ceiling_kind, decoded
 ):
-    """A canonical frame past the fold ceiling refuses on its rows once read. A frame1
-    document refuses on its recorded size before it is read or decoded, since its decode and
-    the fold of its rows would pass the memory a fold at the ceiling takes
-    (`render.frame1_decode_max_bytes`). Neither hashes the base frame, which only a collapse
-    the size of the base frame compares with."""
+    """A canonical frame past the fold ceiling refuses on its rows once read, and so does a
+    frame1 document under the decode cap, which records no rows to refuse on before it is
+    decoded. Neither hashes the base frame, which only a collapse the size of the base frame
+    compares with."""
     spec_id, sidecar = _spec_id_and_sidecar()
     client, version_store, artifact_store = _collapse_client(
         DatasetsBuildSettings(groupby_fold_max_rows=1)
@@ -330,6 +341,93 @@ def test_a_groupby_head_hit_past_the_fold_ceiling_refuses_without_hashing_the_ba
     assert (got.json()["code"], got.json()["ceiling_kind"]) == ("over_ceiling", ceiling_kind)
     assert reads == decoded
     assert hashed == []
+
+
+def _recording_rows(monkeypatch: pytest.MonkeyPatch, rows: int) -> None:
+    """Every stored version loads as recording `rows` rows."""
+    load = current_module.load_stored
+
+    def loaded(**kwargs):
+        manifest = load(**kwargs)
+        coverage = manifest.coverage.model_copy(update={"rows": rows})
+        return manifest.model_copy(update={"coverage": coverage})
+
+    monkeypatch.setattr(current_module, "load_stored", loaded)
+
+
+def _spy_on_reservations(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The bytes every ledger reservation asks, waiting or not."""
+    asks: list[int] = []
+    for name in ("reserve", "try_reserve"):
+        take = getattr(ByteLedger, name)
+
+        def spy(self, ask, *args, _take=take, **kwargs):
+            asks.append(ask)
+            return _take(self, ask, *args, **kwargs)
+
+        monkeypatch.setattr(ByteLedger, name, spy)
+    return asks
+
+
+def test_a_groupby_head_hit_on_a_frame_past_what_the_outside_cap_holds_refuses_unreserved(
+    monkeypatch,
+):
+    """A groupby rendered from a stored frame recording 2,000,000 rows, the most an operation
+    stores, is priced past the outside class's cap even with its fold priced at the fold
+    ceiling, so it refuses `over_ceiling` on its rows, naming the most rows such a render
+    fits, before any reservation."""
+    settings = DatasetsBuildSettings()
+    spec_id, sidecar = _spec_id_and_sidecar()
+    client, _, _ = _collapse_client(settings)
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    _recording_rows(monkeypatch, settings.async_max_rows)
+    asks = _spy_on_reservations(monkeypatch)
+
+    got = client.get(f"/api/datasets/{spec_id}?{_GROUPBY_QUERY}")
+
+    assert got.status_code == 422, got.text
+    body = got.json()
+    outside = settings.materialise_budget_bytes - settings.materialise_studio_reserve_bytes
+    most = stored_render_rows_fitting(
+        outside, folds=True, fold_max_rows=settings.groupby_fold_max_rows
+    )
+    assert (body["code"], body["ceiling_kind"], body["count"], body["cap"]) == (
+        "over_ceiling",
+        "rows",
+        settings.async_max_rows,
+        most,
+    )
+    assert asks == []
+
+
+def test_a_background_mint_rendering_past_its_own_cap_declines_unreserved(monkeypatch):
+    """A background mint whose head-hit groupby render fits the outside class's cap but not the
+    background class's declines `mint_background_declined`, retryable by a foreground caller,
+    before any reservation."""
+    settings = DatasetsBuildSettings()
+    rows = settings.groupby_fold_max_rows
+    charge = stored_render_bytes(rows, folds=True, fold_max_rows=rows)
+    outside = settings.materialise_budget_bytes - settings.materialise_studio_reserve_bytes
+    assert settings.materialise_background_cap_bytes < charge <= outside
+    spec_id, sidecar = _spec_id_and_sidecar()
+    client, _, _ = _collapse_client(settings)
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+    _recording_rows(monkeypatch, rows)
+    asks = _spy_on_reservations(monkeypatch)
+
+    got = client.post(
+        "/api/datasets",
+        json={
+            "schema_version": 1,
+            "input": {"kind": "spec_id", "spec_id": spec_id, "definition": sidecar},
+            "options": _GROUPBY_OPTIONS,
+        },
+        headers={BACKGROUND_HEADER: "background"},
+    )
+
+    assert got.status_code == 503, got.text
+    assert got.json()["constraint_id"] == "mint_background_declined"
+    assert asks == []
 
 
 def _edit_stored_trace(

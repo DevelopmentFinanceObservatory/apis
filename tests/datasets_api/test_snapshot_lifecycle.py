@@ -37,7 +37,7 @@ from spec_registry.reader import LiveSpecReader
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, settings_with
 from ._executor_doubles import BrokenSubmitExecutor
 from ._frame_doubles import (
     _BASE_URL,
@@ -76,8 +76,8 @@ def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity
     blocking_spec_reader = BlockingFakeSpecReader(spec_ids=["spec_a"])
     door = build_snapshot_door(
         deps=fake_deps_cell(
-            settings=DatasetsBuildSettings.from_env().model_copy(
-                update={"read_max_concurrency": 1}
+            settings=settings_with(
+                DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
             ),
             spec_reader=blocking_spec_reader,
             snapshot_reader=reader,
@@ -125,8 +125,8 @@ def test_broken_thread_pool_surfaces_as_internal_error_not_backpressure(
     )
     door = build_snapshot_door(
         deps=fake_deps_cell(
-            settings=DatasetsBuildSettings.from_env().model_copy(
-                update={"read_max_concurrency": 1}
+            settings=settings_with(
+                DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
             ),
             spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
             snapshot_reader=reader,
