@@ -19,6 +19,7 @@ ROLE_NOUNS: Mapping[str, str] = MappingProxyType(
         "observationAbout": "place",
         "provider": "provider",
         "financingProvider": "provider",
+        "financingExtender": "provider",
         "source": "provider",
         "recipient": "recipient",
         "financingRecipient": "recipient",

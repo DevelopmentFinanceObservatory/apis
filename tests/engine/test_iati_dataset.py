@@ -10,21 +10,33 @@ data for years after its last year, from IATI where IATI answers on the same mea
 (`DatasetDeclaration.default_after_others`, `region.pipeline._default_after_others`).
 IATI reads a missing row as zero, so a sum over transaction types counts a type a publisher
 does not report as nothing.
+
+The dev graph's IATI StatVars declare `financingExtender`, the agency extending the funds, on
+the origin axis where the CRS declares `financingProvider`. The recorded index holds the
+earlier import, whose IATI rows declare `financingProvider`, so every test here reads it under
+a release whose IATI rows declare the extender (`_extender_release`).
 """
 
 from __future__ import annotations
 
 import dataclasses
+import functools
+import gzip
+import json
 import logging
 import re
 from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
 
 import pytest
 
+from code_index.loader import content_hash, parse_index
 from code_index.members import absent_member_reads_zero
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import PartyWord, summable_axes
 from entity_resolution.shared import shared_membership_policy
+from graph_release.context import bound_release, current_release
 from materialise.reshape import (
     ExpectedPopulation,
     RollupNotSummableError,
@@ -124,8 +136,47 @@ _IATI_YEARS = [*_CRS_YEARS, 2026]
 _CRS_TO_KENYA: CoverageRow = (_CRS_DISBURSEMENTS, "crs", _GBR, _KEN, _CRS_YEARS)
 
 
+_INDEX_FIXTURE = Path(__file__).parents[1] / "fixtures" / "code_index" / "index.json.gz"
+_PROVIDER = RoleNames(donor="financingProvider", recipient="financingRecipient")
+_EXTENDER = RoleNames(donor="financingExtender", recipient="financingRecipient")
+
+
+@functools.cache
+def _extender_index() -> CodeIndex:
+    """The fixture index with each IATI StatVar declaring `financingExtender` in place of
+    `financingProvider`, as the dev graph's IATI StatVars do, under its own content hash."""
+    with gzip.open(_INDEX_FIXTURE) as handle:
+        document = json.load(handle)
+    for row in document["statvars"]:
+        if _IATI in row["datasets"]:
+            row["observation_properties"] = [
+                _EXTENDER.donor if role == _PROVIDER.donor else role
+                for role in row["observation_properties"]
+            ]
+    document["stamp"]["content_hash"] = content_hash(
+        {key: value for key, value in document.items() if key != "stamp"}
+    )
+    return parse_index(document, source=_INDEX_FIXTURE)
+
+
 @pytest.fixture(autouse=True)
-def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
+def _extender_release() -> Iterator[None]:
+    """Bind the session release with `_extender_index` as its code index."""
+    release = current_release()
+    views = dataclasses.replace(release.views, code_index=_extender_index())
+    with bound_release(dataclasses.replace(release, views=views)):
+        yield
+
+
+def _role_names(members: Sequence[str]) -> dict[str, RoleNames]:
+    """The coverage roles of each of `members`: the extender and recipient for an IATI
+    StatVar, the provider and recipient for any other."""
+    families = get_index().family_by_dcid
+    return {dcid: _EXTENDER if _IATI in families[dcid].datasets else _PROVIDER for dcid in members}
+
+
+@pytest.fixture(autouse=True)
+def _coverage(_extender_release: None, monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_coverage(monkeypatch)
 
 
@@ -138,7 +189,6 @@ def _patch_coverage(
     beside them, UNFPA publishes expenditure alone, the CRS holds the rows `crs` gives, by
     default the UK's disbursements to Kenya, and DAC2a the UK's net ODA to Kenya, each under
     its own provenance."""
-    names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     members = (
         _IATI_DISBURSEMENTS,
         _IATI_EXPENDITURE,
@@ -156,7 +206,7 @@ def _patch_coverage(
             *crs,
             (_DAC2A_NET_ODA, "dac2a", _GBR, _KEN, _CRS_YEARS),
         ],
-        role_names=dict.fromkeys(members, names),
+        role_names=_role_names(members),
         facet_metadata={
             "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
             "sida": FacetMetadata(provenance_id=_SIDA, unit="USD"),
@@ -295,14 +345,13 @@ def test_a_parsed_part_naming_iati_answers_when_recall_returns_only_the_crs_fami
         (row for row in get_index().statvars if f"_{_DISBURSEMENT}_" in row.dcid),
         key=lambda row: len(row.constraint_properties),
     ).dcid
-    names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
         [
             (broadest, "fcdo", _FCDO_PARTY, _KEN, _YEARS),
             (_CRS_DISBURSEMENTS, "crs", _GBR, _KEN, _YEARS),
         ],
-        role_names=dict.fromkeys((broadest, _CRS_DISBURSEMENTS), names),
+        role_names=_role_names((broadest, _CRS_DISBURSEMENTS)),
         facet_metadata={
             "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
             "crs": FacetMetadata(provenance_id=_CRS, unit="USD"),
@@ -1235,14 +1284,13 @@ def test_oda_named_in_a_default_tables_codes_leaves_the_opt_in_iati_out(
     DAC2a reads "ODA" in its own aid type, so the word asks no breakdown only IATI offers.
     "ODA to Kenya in 2026" leaves IATI out of the bind, whichever shape recall puts first, and
     finds no data after DAC2a's last year in place of answering from IATI's 2026 rows."""
-    names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
         [
             (_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _KEN, [*_YEARS, 2025, 2026]),
             (_DAC2A_NET_ODA, "dac2a", _GBR, _KEN, [*_YEARS, 2025]),
         ],
-        role_names=dict.fromkeys((_IATI_DISBURSEMENTS, _DAC2A_NET_ODA), names),
+        role_names=_role_names((_IATI_DISBURSEMENTS, _DAC2A_NET_ODA)),
         facet_metadata={
             "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
             "dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD"),
@@ -1312,14 +1360,13 @@ def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
     families publish gross disbursements, whatever recall returned. "latest" answers 2024
     from a default table, and 2025 finds no data, in place of answering from IATI."""
     members = _recalled_alone(_IATI_DISBURSEMENTS)
-    names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
         [
             (_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _UGA, [*_YEARS, 2025, 2026]),
             *((dcid, "crs", _GBR, _UGA, _YEARS) for dcid in members[1:]),
         ],
-        role_names=dict.fromkeys(members, names),
+        role_names=_role_names(members),
         facet_metadata={
             "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
             "crs": FacetMetadata(provenance_id=_CRS, unit="USD"),
@@ -1358,11 +1405,10 @@ def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
     menu, IATI still leaves a part naming no source in place of answering 2025 from IATI.
     The part refuses on the readings it refused, DAC1's donor totals refused for a
     recipient question, and finds no reading when it refused none."""
-    names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
         [(_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _UGA, [*_YEARS, 2025])],
-        role_names={_IATI_DISBURSEMENTS: names},
+        role_names=_role_names((_IATI_DISBURSEMENTS,)),
         facet_metadata={"fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD")},
     )
     llm = _DatedLLM(
@@ -1411,14 +1457,13 @@ def test_purchase_of_equity_with_iati_recalled_alone_keeps_iati(
     five-tuple reads, so IATI stays beside the CRS family recall adds and answers a part
     naming no source."""
     members = _recalled_alone(_IATI_EQUITY)
-    names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
         [
             (_IATI_EQUITY, "fcdo", _FCDO_PARTY, _KEN, _YEARS),
             *((dcid, "crs", _GBR, _KEN, _YEARS) for dcid in members[1:]),
         ],
-        role_names=dict.fromkeys(members, names),
+        role_names=_role_names(members),
         facet_metadata={
             "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
             "crs": FacetMetadata(provenance_id=_CRS, unit="USD"),
@@ -1642,7 +1687,7 @@ def test_a_stand_in_for_a_recipient_region_states_the_region_choice(
 
 _COLUMNS = (
     _TRANSACTION_TYPE,
-    "financingProvider",
+    _EXTENDER.donor,
     "time_period",
     "value",
     "unit",
@@ -1676,7 +1721,7 @@ def _spending(dataset: str) -> Table:
         summable_axes=summable_axes(index.declarations),
         missing_declared_as_zero=absent_member_reads_zero(index, dataset),
         expected_population=ExpectedPopulation(
-            columns=(_TRANSACTION_TYPE, "financingProvider"),
+            columns=(_TRANSACTION_TYPE, _EXTENDER.donor),
             members=frozenset(
                 (code, provider)
                 for code in (_DISBURSEMENT, _EXPENDITURE)

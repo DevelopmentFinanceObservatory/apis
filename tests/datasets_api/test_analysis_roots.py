@@ -105,6 +105,11 @@ _FLOW_COLUMNS = (
             ("financingProvider_type", "party_class", "party_kind", "party_whole"),
             id="one-party-role",
         ),
+        pytest.param(
+            ("financingExtender", "financingRecipient"),
+            ("financingExtender_type", *_FLOW_COLUMNS[1:]),
+            id="iati-extender",
+        ),
         pytest.param(("observationAbout",), ("observationAbout_type",), id="place"),
         pytest.param(("recipient",), (), id="untyped-role"),
     ],
