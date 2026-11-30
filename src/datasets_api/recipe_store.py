@@ -16,10 +16,11 @@ under, and brings a body stating 1 to that form by the rewrite `maintenance norm
 a stored version 1 row (`maintenance.normalised_record`), recomputing its hashes and keeping
 each rewritten root's former options in `root_options.READ_OPTIONS`. A body stating 1 that
 rewrite cannot bring there is stored as sent, at version 1, with one
-`datasets_recipe_stored_unnormalised` warning naming the skip reasons and the route. A body
-stating 2 outside the canonical form or under hashes it does not give is refused with
-`RecipeFormRefused`. `normalise-recipes` settles the version 1 rows these writes leave, where
-it can.
+`datasets_recipe_stored_unnormalised` warning naming the skip reasons and the route, or,
+while the write fence is on (`LiveRecipeStore.write_fence`), refused with `RecipeFormRefused`
+naming them. A body stating 2 outside the canonical form or under hashes it does not give
+is refused with `RecipeFormRefused`. `normalise-recipes` settles the version 1 rows these
+writes leave, where it can.
 
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
 and `replay_key`, those it was sent with or those of its canonical form, match the stored ones,
@@ -213,26 +214,45 @@ class ReplayKeyHeld(RecipeRefusal):
 
 class RecipeFormRefused(RecipeRefusal):
     """A recipe stating `schema_version` 2 that is not in the canonical form or does not give
-    the hashes it sends (`form_faults`). Maps to `request_invalid` (400), naming each fault."""
+    the hashes it sends (`form_faults`), or, while the write fence is on
+    (`LiveRecipeStore.write_fence`), a recipe stating 1 that the rewrite leaves at version 1,
+    its reasons in `skipped`. Maps to `request_invalid` (400), naming each fault or reason."""
 
     code = "request_invalid"
 
-    def __init__(self, *, spec_id: str, content_version: str, faults: Sequence[FormFault]) -> None:
+    def __init__(
+        self,
+        *,
+        spec_id: str,
+        content_version: str,
+        faults: Sequence[FormFault] = (),
+        skipped: Sequence[str] = (),
+    ) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
         self.faults = tuple(faults)
-        super().__init__(
-            f"the recipe for spec_id {spec_id!r} content_version {content_version!r} is not "
-            f"in the canonical form, schema_version {RECIPE_FORM}, with the hashes it gives "
-            f"itself; it holds {', '.join(self.faults)}"
-        )
+        self.skipped = tuple(skipped)
+        if self.skipped:
+            message = (
+                f"the recipe for spec_id {spec_id!r} content_version {content_version!r} "
+                f"states schema_version 1 and cannot be brought to the canonical form, "
+                f"schema_version {RECIPE_FORM}, while recipe writes are fenced; it holds "
+                f"{', '.join(self.skipped)}"
+            )
+        else:
+            message = (
+                f"the recipe for spec_id {spec_id!r} content_version {content_version!r} is "
+                f"not in the canonical form, schema_version {RECIPE_FORM}, with the hashes it "
+                f"gives itself; it holds {', '.join(self.faults)}"
+            )
+        super().__init__(message)
 
 
 @dataclass(frozen=True, slots=True)
 class NormalisedRecipe:
-    """A record as the store writes it. `skipped` holds the `maintenance.RecipeSkip` values
-    that leave a body stating version 1 as sent; it is empty for a record in the canonical
-    form."""
+    """A record as the store writes it. `skipped` holds the `maintenance.RecipeSkip` or
+    `maintenance.WriteSkip` values that leave a body stating version 1 as sent; it is empty
+    for a record in the canonical form."""
 
     record: RecipeRecord
     skipped: tuple[str, ...] = ()
@@ -253,13 +273,22 @@ class RecipeStore(RecipeReader, Protocol):
 
         Raises:
             RecipeFormRefused: The body states `RECIPE_FORM` outside the canonical form or
-                under hashes it does not give.
+                under hashes it does not give, or the write fence is on and the rewrite leaves
+                the body at version 1.
         """
+        ...
+
+    def write_refusal(self, record: RecipeRecord) -> RecipeFormRefused | None:
+        """The refusal `write_recipe` would raise for `record` before it writes anything, `None`
+        when it raises none: `form_refusal`, and while the write fence is on, the refusal of a
+        body stating 1 that the rewrite leaves at version 1 (`normalised`). A publish asks it
+        before it stores the frame."""
         ...
 
     def write_recipe(self, record: RecipeRecord, *, route: str | None = None) -> RecipeWritten:
         """Store the pair's recipe once, in the canonical form (`normalised`), and index its
-        replay key. A body the rewrite leaves at version 1 is stored as sent, and a call that
+        replay key. A body the rewrite leaves at version 1 is stored as sent, unless the write
+        fence refuses it (`normalised`), and a call that
         creates its row logs one `datasets_recipe_stored_unnormalised` warning with the skip
         reasons, the pair's `spec_id` and `route`, the name of the route that sent it. Return whether this call creates the row and the hashes the row holds,
         which for a recipe sent at schema version 1 are those of its canonical form. A stored
@@ -767,19 +796,42 @@ def _held_recipe(
 
 
 class LiveRecipeStore:
-    def __init__(self, *, store: DatasetStore, now: Clock = utc_now) -> None:
+    """The recipe store over the Datasets database. With `write_fence` on
+    (`DATASETS_RECIPE_WRITE_FENCE`), a body stating 1 that the rewrite leaves at version 1 is
+    refused with `RecipeFormRefused` naming its reasons, and nothing is written."""
+
+    def __init__(
+        self, *, store: DatasetStore, now: Clock = utc_now, write_fence: bool = False
+    ) -> None:
         self._store = store
         self._now = now
+        self.write_fence = write_fence
 
     def normalised(self, record: RecipeRecord) -> NormalisedRecipe:
         # `maintenance` imports this module, so its rewrite is imported where it runs.
         from datasets_api.maintenance import normalised_record
 
-        return normalised_record(
+        normalised = normalised_record(
             record,
             snapshots=LiveSnapshotReader(store=self._store),
             specs=LiveSpecReader(store=self._store),
         )
+        if self.write_fence and normalised.skipped:
+            raise RecipeFormRefused(
+                spec_id=record.spec_id,
+                content_version=record.content_version,
+                skipped=normalised.skipped,
+            )
+        return normalised
+
+    def write_refusal(self, record: RecipeRecord) -> RecipeFormRefused | None:
+        if not self.write_fence:
+            return form_refusal(record)
+        try:
+            self.normalised(record)
+        except RecipeFormRefused as refused:
+            return refused
+        return None
 
     def write_recipe(self, record: RecipeRecord, *, route: str | None = None) -> RecipeWritten:
         sent_canonical = record.body.get("schema_version") == RECIPE_FORM
