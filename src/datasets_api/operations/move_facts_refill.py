@@ -19,7 +19,8 @@ claims once it has waited `ENQUEUE_RECOVERY_SECONDS`. A new row leaves half of
 `HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A full backlog, a store error or a failed create is
 logged and fails nothing. The deferred read is the refill's record, written with the link: a
 read of an analysis root that lists the file from a link storing it queues the refill again
-(`queue_served_refills`, from `analysis_roots.LiveRootSource`), so a failed queue or a row
+(`queue_served_refills`, which `analysis_roots.LiveRootSource` hands to the surface's task
+create pool, off the request), so a failed queue or a row
 failed retryable is recovered by the next read while the link keeps serving the file. The same
 read queues the refill of a stale link, a bare frame-layout Parquet file whose link stores no
 read of its bytes under the serving index's facts stamp, as every link does after a change of
@@ -43,8 +44,8 @@ delivery, settles a stamped null, so the link states none for good under that in
 frame or file no tier holds any more settles a null too. A link that now links other bytes,
 or stores anything but that deferred read, as one a later render or another refill wrote, is
 left as it is. A worker serving another code index than the one whose stamp the operation
-names, as during a deploy, reads nothing and fails the row retryable, so the next serve that
-finds the file unread queues it again.
+names, as during a deploy, reads nothing and fails the row retryable, so the next analysis
+root read that lists the file unread queues it again; no other serve of the file does.
 """
 
 from __future__ import annotations

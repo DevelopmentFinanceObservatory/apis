@@ -34,7 +34,7 @@ from dc_sdmx import SdmxClient
 from dfo_analysis_engine.calls import admit, build_op_spec, call_verb
 from dfo_analysis_engine.engine import move_facts as engine
 from dfo_analysis_engine.refusal import AnalysisRefused
-from materialise import groupby_codes
+from materialise import formats, groupby_codes
 from materialise.enrichment import EnrichmentLookup
 from materialise.graph import Facet, GraphReader
 from materialise.reshape import RollupNotSummableError
@@ -690,6 +690,59 @@ def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
     facts = rendered.artifact.move_facts
     assert facts is not None and facts.summed_read is not None
     assert not rendered.artifact.move_facts_deferred
+
+
+def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The tap reads the writer's row groups by the render's deadline less
+    `_MOVE_FACTS_MARGIN_S`, though its own budget is not spent: each group's read takes 0.5 s
+    on the render's fake clock and the margin leaves 1 s, so it reads two groups, the render
+    ends before its deadline, and the file states a deferred read."""
+    clock = [1_000.0]
+    monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(formats, "_PARQUET_ROW_GROUP_ROWS", 1)
+    add_cells = move_facts.MoveFactsTap._add_cells
+    reads: list[float] = []
+
+    def slow(self: move_facts.MoveFactsTap, group: pa.Table) -> None:
+        clock[0] += 0.5
+        reads.append(clock[0])
+        add_cells(self, group)
+
+    monkeypatch.setattr(move_facts.MoveFactsTap, "_add_cells", slow)
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+    deadline = clock[0] + render._MOVE_FACTS_MARGIN_S + 1.0
+
+    rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE, deadline=deadline)
+
+    assert reads == [1_000.5, 1_001.0]
+    assert clock[0] < deadline
+    assert rendered.artifact.move_facts is None
+    assert rendered.artifact.move_facts_deferred
+
+
+@pytest.mark.parametrize("read_by_roots", [True, False], ids=["states_facts", "states_none"])
+def test_a_render_near_its_deadline_defers_only_facts_its_file_can_state(
+    monkeypatch: pytest.MonkeyPatch, read_by_roots: bool
+) -> None:
+    """A render left less than `_MOVE_FACTS_MARGIN_S` skips the facts. A file whose columns a
+    root reads defers them; a file no root reads states none for good."""
+    monkeypatch.setattr(
+        render, "requests_default_enrichment_alone", lambda *_args, **_kwargs: read_by_roots
+    )
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+
+    rendered = _render(
+        index,
+        stat_vars,
+        provenance_refs,
+        options=_FRAME_FILE,
+        deadline=time.monotonic() + render._MOVE_FACTS_MARGIN_S - 1.0,
+    )
+
+    assert rendered.artifact.move_facts is None
+    assert rendered.artifact.move_facts_deferred is read_by_roots
 
 
 # The facts of a file of two StatVars describe the summed read an analysis root makes of

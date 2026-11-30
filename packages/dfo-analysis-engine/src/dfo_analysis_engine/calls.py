@@ -493,8 +493,10 @@ def refuse_untyped_keys(frame: Input, keys: Mapping[str, str], *, table: pa.Tabl
     """Refuse an `aggregate` or `rank` whose `keys`, the columns it keys `frame` on mapped to
     the parameter naming each, merge places with no ISO code within `table`, the rows of
     `frame` the verb keeps (`engine.aggregate.refuse_untyped_code_groups`): `aggregate`'s
-    checked rows and `rank`'s window. The two-input verbs' engines check each input's kept
-    rows themselves (`engine.aggregate.refuse_untyped_code_matches`).
+    checked rows and `rank`'s window. The refusal names `frame`'s composite
+    components as every other refusal of the call does (`refusal.composite_refusal`). The
+    two-input verbs' engines check each input's kept rows themselves
+    (`engine.aggregate.refuse_untyped_code_matches`).
 
     Raises:
         AnalysisRefused: `role_ambiguous` (`Refusal.untyped_code_group`).
@@ -502,11 +504,10 @@ def refuse_untyped_keys(frame: Input, keys: Mapping[str, str], *, table: pa.Tabl
     try:
         refuse_untyped_code_groups(frame.frame, keys, table=table)
     except UntypedCodeGroupError as exc:
-        raise AnalysisRefused(
-            Refusal.untyped_code_group(
-                parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
-            )
-        ) from exc
+        refusal = Refusal.untyped_code_group(
+            parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
+        )
+        raise AnalysisRefused(composite_refusal(refusal, [frame.components])) from exc
 
 
 def _keyed(parameter: str, columns: Iterable[str]) -> dict[str, str]:
