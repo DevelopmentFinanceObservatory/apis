@@ -62,7 +62,7 @@ def test_committed_records_have_expected_population():
     records = json.loads(pack.records_path().read_text())
     organisations = [r for r in records if r["kind"] == "organisation"]
     aggregates = [r for r in records if r["kind"] == "aggregate"]
-    assert len(organisations) == 195
+    assert len(organisations) == 200
     assert len(aggregates) == 52
 
     dcids = [r["dcid"] for r in records]
