@@ -40,7 +40,12 @@ from typing import Literal, NamedTuple, cast
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-from dfo_frame_grammar import DeflationBasis, Frame, collation_sort_keys
+from dfo_frame_grammar import (
+    TIME_PERIOD_COLUMN,
+    DeflationBasis,
+    Frame,
+    collation_sort_keys,
+)
 from pydantic.experimental.missing_sentinel import MISSING
 
 from code_index.flow_family import flow_family
@@ -1293,21 +1298,11 @@ def series_facts(figures: SeriesFigures, *, rows: int | None, periods: int | Non
 
 
 FIGURES_SLICE_ROWS = 5_000
-"""The rows `frame_figures` computes statistics over at once: a slice holds at most this many,
-unless one `(stat_var, role cells)` group alone holds more, or the frame is out of canonical
-order and is folded in one pass. Group detection reads the `stat_var` and role columns of the
-whole frame. It is the
-smallest size measured whose median time stays within 10 percent of 20,000-row slices. Over
-250,000 rows on macOS, with the figures folded without a Parquet file (`fold_series_figures`),
-the record build's peak above idle and median time, three runs each on a busy machine (load
-average about 12), were:
-
-| Slice rows | One row per series (250,000) | Two or three rows per series (100,000) |
-|---|---|---|
-| 20,000 | 153-169 MiB, 7.5 s | 95-99 MiB, 2.7 s |
-| 5,000 | 139-154 MiB, 6.7 s | 66-102 MiB, 3.0 s |
-| 2,000 | 93-103 MiB, 5.9 s | 56-72 MiB, 3.4 s |
-"""
+"""The rows `frame_figures` computes statistics over at once: a slice holds at most this many
+unless one `(stat_var, role cells)` group alone holds more. Two cases defeat the bound: a frame
+out of canonical order is folded in one pass, and group detection reads the `stat_var` and role
+columns of the whole frame. Smaller slices lower the peak memory of the record build and add
+per-slice time."""
 
 
 def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
@@ -1374,14 +1369,14 @@ def _group_starts(frame: Frame) -> np.ndarray | None:
     freed on return, before the first slice is cut."""
     table = frame.table
     count = table.num_rows
-    group_columns = frame.columns[: frame.columns.index("time_period")]
+    group_columns = frame.columns[: frame.columns.index(TIME_PERIOD_COLUMN)]
     keys = collation_sort_keys(table, group_columns)
     # Each row against the one before it: `later` where its group key is greater, `same`
     # where it is equal, compared column by column from the last.
     later = pa.repeat(pa.scalar(False), count - 1)
     same = pa.repeat(pa.scalar(True), count - 1)
     for column in reversed(keys.columns):
-        values = column.combine_chunks()
+        values = column.chunk(0) if column.num_chunks == 1 else column.combine_chunks()
         after, before = values.slice(1), values.slice(0, count - 1)
         greater = cast("pa.BooleanArray", pc.greater(after, before))
         equal = pc.equal(after, before)
