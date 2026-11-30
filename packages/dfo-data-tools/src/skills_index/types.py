@@ -223,7 +223,10 @@ class SkillEntry:
     directory, or `None` when absent. Attachments may be empty, and `reach`
     combines their descendants. StatVar count may stop at
     `SKILLS_BREADTH_COUNT_MAX_RESULTS`. `files` is the manifest: `SKILL.md` first,
-    then each accepted reference in path order."""
+    then each accepted reference in path order. `frontmatter_end` is the offset in
+    `content_text` just past the front matter block's closing `---` line and its
+    newline. The block is sliced from the retained content, so the entry holds no second
+    copy."""
 
     front_matter: SkillFrontMatter
     frontmatter: dict[str, FrontMatterValue]
@@ -233,11 +236,18 @@ class SkillEntry:
     statvar_count: int
     statvar_count_truncated: bool
     files: tuple[SkillFile, ...]
+    frontmatter_end: int
 
     @property
     def content_text(self) -> str:
         """The decoded `SKILL.md`, front matter included."""
         return self.files[0].content
+
+    @property
+    def frontmatter_text(self) -> str:
+        """The front matter block of `content_text` verbatim, from the opening
+        `---` line through the closing `---` line and its newline."""
+        return self.content_text[: self.frontmatter_end]
 
     @property
     def attached(self) -> bool:
