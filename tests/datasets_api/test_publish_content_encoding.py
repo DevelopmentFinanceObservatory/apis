@@ -14,6 +14,7 @@ import contextvars
 import functools
 import gc
 import gzip
+import io
 import json
 import logging
 import random
@@ -26,14 +27,15 @@ import zlib
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Message
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api import admission, publish_body
+from dataset_store.snapshot import FrameLineage, LiveSnapshotReader
+from datasets_api import admission, publish_body, render
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
@@ -49,10 +51,14 @@ from datasets_api.doors.publish import (
 )
 from datasets_api.ledger import ByteLedger, CallerClass, Charge, NestedReservation, Reservation
 from datasets_api.publish_models import PublishFrameRequest, PublishFrameResponse
+from datasets_api.render import CANONICAL_FRAME_RENDERING, stored_frame_read_bytes
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
+from datasets_api.versions import ArtifactRecord, VersionRecord
 from dfo_platform.app import Surface, create_app
 from dfo_platform.doors import endpoint_exemplars
+from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE, write_frame1
+from materialise.frame_build import build_frame
 from tests.artifact_store.conftest import FakeGCSClient
 
 from ._deps_doubles import fake_deps_cell, settings_with
@@ -717,7 +723,7 @@ def test_a_gzip_publish_keeps_inflated_bytes_only_inside_its_reservation(
     inflate = publish._inflate_gzip
     client, deps = _client_and_deps()
 
-    def watched_inflate(body: bytes, *, limit: int, keep: bool = True):
+    def watched_inflate(body: bytes, *, limit: int, keep: bool = True, see=None):
         seen.append(
             (
                 keep,
@@ -726,7 +732,7 @@ def test_a_gzip_publish_keeps_inflated_bytes_only_inside_its_reservation(
                 _seats_held(deps),
             )
         )
-        return inflate(body, limit=limit, keep=keep)
+        return inflate(body, limit=limit, keep=keep, see=see)
 
     monkeypatch.setattr(publish, "_inflate_gzip", watched_inflate)
 
@@ -869,6 +875,218 @@ def test_a_publish_past_its_class_cap_refuses_over_ceiling_before_it_asks(
     else:
         assert (middle.status_code, middle.json()["cap"]) == (422, cap), middle.text
         assert log.asks == []
+
+
+@pytest.mark.parametrize("sent", [b"", b"{}"], ids=["empty", "small"])
+def test_a_class_whose_cap_holds_no_publish_charge_refuses_every_publish(
+    sent: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a 120 MiB ledger every class cap is below `publish_charge(0)`, the 128 MiB an empty
+    body reserves, so a publish of any length, none included, refuses `over_ceiling` with a
+    cap of 0 before it is read, and asks the ledger nothing."""
+    log = _ReserveLog(monkeypatch)
+    client, deps = _client_and_deps(
+        materialise_budget_bytes=120 * _MIB,
+        materialise_build_charge_bytes=100 * _MIB,
+        materialise_flat_charge_bytes=100 * _MIB,
+        materialise_studio_reserve_bytes=0,
+        materialise_background_cap_bytes=100 * _MIB,
+    )
+    assert deps.materialise_ledger.cap(CallerClass.outside) < publish_charge(0)
+
+    response = client.post(_PUBLISH_ROUTE, content=sent, headers={**_JSON, **_AUTH_HEADERS})
+
+    problem = response.json()
+    assert (response.status_code, problem["code"], problem["ceiling_kind"], problem["cap"]) == (
+        422,
+        "over_ceiling",
+        "publish_body_decoded_bytes",
+        0,
+    ), response.text
+    assert log.asks == []
+
+
+@pytest.mark.parametrize(
+    ("character", "per_byte"), [("e", 1), ("\u00e9", 1), ("\u20ac", 2), ("\U0001f600", 4)]
+)
+@pytest.mark.parametrize("encoding", ["identity", "gzip"])
+def test_a_publish_is_charged_the_bytes_its_decoded_text_takes(
+    character: str, per_byte: int, encoding: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A body whose text holds a character past Latin-1 decodes to two bytes a character, and
+    one past the Basic Multilingual Plane to four, so its publish asks `publish_charge` with
+    that many text bytes a body byte. On a ledger whose outside cap holds the body's charge as
+    if its text took one byte a character and no more, such a body refuses `over_ceiling`
+    before it asks, and the rest publish."""
+    log = _ReserveLog(monkeypatch)
+    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    decoded = _body_bytes().replace(b"country/KEN", f"country/K{character}N".encode(), 1)
+    sent = _encoded(decoded, encoding)
+    headers = {**(_GZIP if encoding == "gzip" else _JSON), **_AUTH_HEADERS}
+    reserve = publish_charge(1_000) - publish_charge(0)
+    tight, _ = _client_and_deps(
+        materialise_budget_bytes=publish_charge(len(decoded)) + reserve,
+        materialise_build_charge_bytes=reserve,
+        materialise_flat_charge_bytes=reserve,
+        materialise_studio_reserve_bytes=reserve,
+        materialise_background_cap_bytes=reserve,
+        store_pool_size=200_000,
+    )
+
+    charged = _client().post(_PUBLISH_ROUTE, content=sent, headers=headers)
+    fitted = tight.post(_PUBLISH_ROUTE, content=sent, headers=headers)
+
+    assert charged.status_code == 200, charged.text
+    ask = publish_charge(len(decoded), text_bytes_per_byte=per_byte)
+    if per_byte == 1:
+        assert fitted.status_code == 200, fitted.text
+        assert log.asks == [(ask, CallerClass.outside)] * 2
+    else:
+        problem = fitted.json()
+        assert (fitted.status_code, problem["code"], problem["ceiling_kind"]) == (
+            422,
+            "over_ceiling",
+            "publish_body_decoded_bytes",
+        ), fitted.text
+        assert problem["count"] == len(decoded)
+        assert problem["cap"] < len(decoded)
+        assert log.asks == [(ask, CallerClass.outside)]
+
+
+class _FrameSink:
+    def __init__(self) -> None:
+        self.data = b""
+
+    def write(self, data: bytes, /) -> int:
+        self.data += bytes(data)
+        return len(data)
+
+
+def _stored_frame_bytes(media: str) -> bytes:
+    """`_body_bytes()`'s frame as a frame1 document, or as a canonical frame in Parquet."""
+    frame = build_frame(role_keys=["recipient"], rows=json.loads(_body_bytes())["rows"])
+    if media == "frame1":
+        sink = _FrameSink()
+        write_frame1((frame,), sink=sink)
+        return sink.data
+    buffer = io.BytesIO()
+    pq.write_table(frame.table, buffer)
+    return buffer.getvalue()
+
+
+def _record_hashless_pair(deps: Deps, *, media: str) -> str:
+    """Record `_body_bytes()`'s pair with no frame hash, its only stored frame in `media`, and
+    return that frame's digest."""
+    stored = deps.artifact_store.put(_stored_frame_bytes(media), tier=Tier.working)
+    deps.version_writer.record_version(
+        VersionRecord(
+            subject_id="ops_abc123",
+            subject_kind="spec",
+            content_version="ocv_abc123",
+            schema_version=1,
+            facts=FrameLineage(input_content_versions=["cv_00000000000000000000000000abc123"]),
+            artifacts=(
+                ArtifactRecord(
+                    artifact_digest=stored.digest,
+                    rendering=(
+                        {"format": "frame1"}
+                        if media == "frame1"
+                        else dict(CANONICAL_FRAME_RENDERING)
+                    ),
+                    media_type=FRAME1_MEDIA_TYPE
+                    if media == "frame1"
+                    else CANONICAL_FRAME_MEDIA_TYPE,
+                ),
+            ),
+            frame_sha256=None,
+        )
+    )
+    return stored.digest
+
+
+@pytest.mark.parametrize("media", ["frame1", "canonical"])
+@pytest.mark.parametrize("outcome", ["priced", "past-the-cap", "not-free"])
+def test_a_hashless_republish_reserves_the_stored_frame_it_reads_beside_its_own(
+    media: str, outcome: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A republish of a pair recording no frame hash reads the stored frame while its own frame
+    is held, and adds what the read holds to its reservation before allocating it
+    (`render.stored_frame_read_bytes`): a frame1 document's decode before its object is
+    requested, a canonical frame's object, then its rows once its footer gives them. When the
+    two pass the class's cap it refuses `over_ceiling` (`bytes`), and when the bytes are not
+    free retryable `service_unavailable`, before the read allocates either. Every byte goes
+    back when the publish ends."""
+    sent = _body_bytes()
+    charge = publish_charge(len(sent))
+    if outcome == "past-the-cap":
+        reserve = 64 * _MIB
+        client, deps = _client_and_deps(
+            materialise_budget_bytes=charge + 32 * _MIB + reserve,
+            materialise_build_charge_bytes=reserve,
+            materialise_flat_charge_bytes=reserve,
+            materialise_studio_reserve_bytes=reserve,
+            materialise_background_cap_bytes=reserve,
+        )
+    else:
+        client, deps = _client_and_deps()
+    ledger = deps.materialise_ledger
+    cap = ledger.cap(CallerClass.outside)
+    digest = _record_hashless_pair(deps, media=media)
+    [location] = deps.snapshot_reader.read_artifact_locations("ops_abc123", "ocv_abc123")
+    before_read = charge + stored_frame_read_bytes(location, rows=None)
+    before_decode = before_read + stored_frame_read_bytes(location, rows=50)
+    held_at: dict[str, int] = {}
+    get, read = LiveArtifactStore.get, render.read_stored_frame
+
+    def watched_get(store: LiveArtifactStore, *, artifact_digest: str, tier: Tier) -> bytes:
+        if artifact_digest == digest:
+            held_at["get"] = ledger.held_by_class()[CallerClass.outside]
+        return get(store, artifact_digest=artifact_digest, tier=tier)
+
+    def watched_read(data: bytes, *, media_type: str, digest: str) -> object:
+        held_at["decode"] = ledger.held_by_class()[CallerClass.outside]
+        return read(data, media_type=media_type, digest=digest)
+
+    monkeypatch.setattr(LiveArtifactStore, "get", watched_get)
+    monkeypatch.setattr(render, "read_stored_frame", watched_read)
+    held = None
+    if outcome == "not-free":
+        held = ledger.try_reserve(cap - charge - 32 * _MIB, caller=CallerClass.outside)
+        assert held is not None
+    try:
+        response = client.post(_PUBLISH_ROUTE, content=sent, headers={**_JSON, **_AUTH_HEADERS})
+    finally:
+        if held is not None:
+            held.release()
+
+    problem = response.json()
+    if outcome == "priced":
+        assert response.status_code == 200, response.text
+        assert problem["published"]["created"] is False
+        assert held_at == {
+            "get": before_read,
+            "decode": before_read if media == "frame1" else before_decode,
+        }
+    else:
+        refused_before = before_read if media == "frame1" else before_decode
+        assert refused_before > cap or outcome == "not-free"
+        if outcome == "past-the-cap":
+            assert (response.status_code, problem["code"], problem["ceiling_kind"]) == (
+                422,
+                "over_ceiling",
+                "bytes",
+            ), response.text
+            assert (problem["count"], problem["cap"]) == (refused_before, cap)
+        else:
+            assert (response.status_code, problem["code"], problem["retryable"]) == (
+                503,
+                "service_unavailable",
+                True,
+            ), response.text
+        assert "decode" not in held_at
+        assert ("get" in held_at) is (media == "canonical")
+    assert ledger.queued() == 0
+    assert sum(ledger.held_by_class().values()) == 0
 
 
 # Resident bytes above the idle process that one publish of `_sparse_ceiling_body`, 27,546,449
@@ -1255,11 +1473,11 @@ def test_a_cancelled_publish_keeps_its_bytes_until_its_job_returns(
     inflating, finish = threading.Event(), threading.Event()
     inflate = publish._inflate_gzip
 
-    def stalled_inflate(body: bytes, *, limit: int, keep: bool = True):
+    def stalled_inflate(body: bytes, *, limit: int, keep: bool = True, see=None):
         if keep:
             inflating.set()
             assert finish.wait(10)
-        return inflate(body, limit=limit, keep=keep)
+        return inflate(body, limit=limit, keep=keep, see=see)
 
     monkeypatch.setattr(publish, "_inflate_gzip", stalled_inflate)
     monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)

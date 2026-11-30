@@ -353,7 +353,7 @@ def _empty_lists(span: int) -> str:
     return "[" + ",".join(["[]"] * count) + " " * (span - 2 - max(0, 3 * count - 1)) + "]"
 
 
-@pytest.mark.parametrize("member", ["recipe", "steps", "unknown", "top-level-array"])
+@pytest.mark.parametrize("member", ["recipe", "steps", "unknown", "number", "top-level-array"])
 @pytest.mark.parametrize("past", [0, 1], ids=["at-the-bound", "one-past"])
 def test_members_other_than_rows_past_their_bound_refuse_before_they_decode(
     monkeypatch: pytest.MonkeyPatch, member: str, past: int
@@ -376,7 +376,8 @@ def test_members_other_than_rows_past_their_bound_refuse_before_they_decode(
         members = _members(rows=[])
         others = sum(len(json.dumps(value)) for key, value in members.items() if key != "rows")
         prefix = json.dumps(members)[:-1] + f', "{member}": '
-    filler = _empty_lists(publish_body.MEMBERS_MAX_CHARS - others + past)
+    span = publish_body.MEMBERS_MAX_CHARS - others + past
+    filler = "0." + "0" * (span - 2) if member == "number" else _empty_lists(span)
     sent = (prefix + filler + ("]" if member == "top-level-array" else "}")).encode()
 
     if past:
@@ -393,3 +394,61 @@ def test_members_other_than_rows_past_their_bound_refuse_before_they_decode(
         with pytest.raises(RequestValidationError):
             _READER.decoded([sent], content_type="application/json", ceiling=_CEILING)
         assert len(prefix) in scanned
+
+
+def _row_spanning(shape: str, span: int) -> str:
+    """A row of `span` characters of JSON: with `shape` `"off-shape"` one cell holding a list
+    of empty lists, the shape that decodes to the most bytes per character, with `"number"` a
+    float in place of an object, and with `"flat"` one cell holding a string past the cell
+    bound the model holds it to."""
+    if shape == "off-shape":
+        return '{"value": ' + _empty_lists(span - len('{"value": }')) + "}"
+    if shape == "number":
+        return "0." + "0" * (span - 2)
+    return '{"value": "' + "x" * (span - len('{"value": ""}')) + '"}'
+
+
+@pytest.mark.parametrize(
+    ("shape", "cap"),
+    [
+        ("off-shape", publish_body.OFF_SHAPE_ROW_MAX_CHARS),
+        ("number", publish_body.OFF_SHAPE_ROW_MAX_CHARS),
+        ("flat", publish_body.ROW_MAX_CHARS),
+    ],
+)
+@pytest.mark.parametrize("past", [0, 1], ids=["at-the-bound", "one-past"])
+def test_a_row_past_its_bound_refuses_before_it_decodes(
+    monkeypatch: pytest.MonkeyPatch, shape: str, cap: int, past: int
+) -> None:
+    """A row not shaped as `PublishRow` allows decodes within `OFF_SHAPE_ROW_MAX_CHARS`
+    characters, and one shaped as it allows within `ROW_MAX_CHARS`, the widest row the schema
+    admits. One character past its bound refuses `over_ceiling` with the scanner never started
+    on the row; at it the row decodes and the model refuses it."""
+    scan = publish_body._scan
+    scanned: list[int] = []
+
+    def recording_scan(text: str, at: int) -> tuple[object, int]:
+        scanned.append(at)
+        return scan(text, at)
+
+    monkeypatch.setattr(publish_body, "_scan", recording_scan)
+    placeholder = '"ROW"'
+    document = json.dumps(_members([*_rows(2), "ROW"]))
+    start = document.index(placeholder)
+    sent = document.replace(placeholder, _row_spanning(shape, cap + past)).encode()
+
+    if past:
+        with pytest.raises(OverCeilingError) as refused:
+            _READER.decoded([sent], content_type="application/json", ceiling=_CEILING)
+        assert (refused.value.ceiling_kind, refused.value.cap) == (
+            "publish_body_decoded_bytes",
+            cap,
+        )
+        assert refused.value.count is not None
+        assert refused.value.count > cap
+        assert start not in scanned
+    else:
+        with pytest.raises(RequestValidationError) as invalid:
+            _READER.decoded([sent], content_type="application/json", ceiling=_CEILING)
+        assert invalid.value.errors()[0]["loc"][:3] == ("body", "rows", 2)
+        assert start in scanned

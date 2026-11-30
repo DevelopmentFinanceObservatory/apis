@@ -34,8 +34,14 @@ A repeat publish succeeds with `created=False` only when the stored frame and
 the frame's canonical frame1 bytes, which the version records with its first
 publish (`StoredVersion.frame_sha256`), so the same rows match whatever PyArrow
 version encoded either Parquet file, and the comparison reads no stored object.
-A pair recorded without the hash is compared by the digest of its frame1
-document, the same hash. A pair holding neither refuses as a different frame.
+A pair recorded without the hash is compared by the hash of its stored frame, read while the
+published frame is held, or else by the digest of its frame1 document, the same hash. A pair
+holding neither refuses as a different frame. Through the door the read adds what it holds to
+the publish's reservation before it allocates it (`render.stored_frame_read_bytes`): a frame1
+document's decode before its object is requested, and a canonical frame's object, then its
+rows once its Parquet footer gives them. It never waits for those bytes: when they are not free
+it refuses retryable `service_unavailable` (503), and when the two frames together pass the
+caller's class cap it refuses `over_ceiling` (`bytes`).
 A matching repeat links this call's canonical frame and frame file to the pair where the one
 linked there has no servable location (`LiveVersionRecordWriter.record_artifact`), so republishing
 a frame past working-tier retention makes it servable again, and a pair published before it stored
@@ -89,7 +95,8 @@ middleware before the door reads the body. The first refuses any
 refuses missing or unparseable lengths, before parsing chunked bodies, and
 lengths past `publish_decoded_cap`: `MAX_PUBLISH_BODY_BYTES`, or fewer where the request's
 caller class's ledger cap cannot hold the charge of that many (`publish_charge`). At the
-defaults `MAX_PUBLISH_BODY_BYTES` binds for every class.
+defaults `MAX_PUBLISH_BODY_BYTES` binds for every class. A class whose cap cannot hold the
+charge of an empty body, 128 MiB, refuses every publish the same way, whatever its length.
 A length past the cap refuses `over_ceiling` (422, `ceiling_kind`
 `publish_body_decoded_bytes`), an identity or a gzip body alike, since a gzip
 body longer than the cap decodes to more than it. The legitimate client holds
@@ -122,7 +129,10 @@ size, then decodes, validates and builds it a slice of rows at a time
 (`publish_body.decode_publish_body`), so its peak grows with its bytes whatever its rows hold.
 The members other than rows are decoded whole, and together may span at most
 `publish_body.MEMBERS_MAX_CHARS` characters of JSON: a body past it refuses `over_ceiling`
-(`publish_body_decoded_bytes`) before the member that passes it is decoded.
+(`publish_body_decoded_bytes`) before the member that passes it is decoded. A row may span at
+most `publish_body.ROW_MAX_CHARS` characters, the widest row the schema admits, and a row not
+shaped as the schema allows at most `publish_body.OFF_SHAPE_ROW_MAX_CHARS`: a row past its bound
+refuses the same way before it is decoded.
 The ledger sees only measured bytes, the reservation's grant labels the request's timings line,
 and the wait counts as `permit_wait_ms`. A body whose decoding or validation fails answers what
 FastAPI's own body handling answers (`_BodyReader`). The decode runs on the seat's thread, and
@@ -153,6 +163,7 @@ import email.message
 import functools
 import json
 import logging
+import re
 import traceback
 import zlib
 from collections.abc import Callable, Coroutine, Mapping, Sequence
@@ -197,7 +208,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import Deps, DepsCell
 from datasets_api.description_record import computed_inputs
 from datasets_api.doors.mint_errors import MintBackpressure
-from datasets_api.ledger import ByteLedger, CallerClass, caller_class
+from datasets_api.ledger import ByteLedger, CallerClass, caller_class, held_reservation
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.principals import Grant, Principal, Principals, PublishNotPermitted
@@ -205,6 +216,7 @@ from datasets_api.publish_body import (
     MEMBERS_MAX_CHARS,
     DecodedPublish,
     PublishMembersTooLong,
+    PublishRowTooLong,
     decode_publish_body,
 )
 from datasets_api.publish_models import (
@@ -306,6 +318,11 @@ _INFLATE_FEED_BYTES = 1 << 16
 # at 240,000 rows of 532 bytes (121.8 MiB). Bodies past 30 MiB peak at 5.5 to 6.0 times their
 # size, and smaller ones at up to 90.6 MiB beyond six times it. The base covers both. At the
 # defaults `MAX_PUBLISH_BODY_BYTES` is charged 866.5 MiB, within the 960 MiB outside cap.
+# Those bodies were ASCII. The decoded text takes one, two or four bytes a character, as its
+# widest character needs (`_TextBytes`), and the decode of a 31,777,976-byte body peaked on macOS
+# at 5.86 times its size as ASCII, 6.83 times with one euro sign and 8.65 times with one
+# character past the Basic Multilingual Plane, so each byte the text takes past one a character
+# is charged again (`publish_charge`'s `text_bytes_per_byte`).
 _PUBLISH_BASE_BYTES = 128 * 2**20
 _PUBLISH_BYTES_PER_BODY_BYTE = 6
 
@@ -648,10 +665,15 @@ def publish_built_frame(
     file_enrichment: EnrichmentLookup,
     site: PublicSiteSettings,
     prepared_at: datetime,
+    reserve_stored_read: Callable[[int], None] | None = None,
 ) -> PublishResult:
     """`publish_frame` for a frame already built, as the analysis runner holds one
     (`datasets_api.analysis`). Every check after the build is `publish_frame`'s: the row
     ceiling, the shared unit key, the recipe store, then the store, record and verify steps.
+
+    A pair that records no frame hash is compared by reading its stored frame while `frame` is
+    held. `reserve_stored_read`, when given, is handed the bytes that read holds before they
+    are allocated (`render.linked_stored_frame`'s `reserve`), and may refuse it.
 
     Raises:
         StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
@@ -747,7 +769,9 @@ def publish_built_frame(
             locations = snapshot_reader.read_artifact_locations(spec_id, content_version)
         links = locations or ()
         recorded = stored_frame_sha256(
-            lambda: linked_stored_frame(links, artifact_store=artifact_store, now=prepared_at),
+            lambda: linked_stored_frame(
+                links, artifact_store=artifact_store, now=prepared_at, reserve=reserve_stored_read
+            ),
             recorded=stored.frame_sha256,
             locations=links,
         )
@@ -873,10 +897,50 @@ def _admit_publish_content_encoding(request: Request) -> ProblemSpec | None:
     )
 
 
-def publish_charge(decoded_bytes: int) -> int:
+def publish_charge(decoded_bytes: int, *, text_bytes_per_byte: int = 1) -> int:
     """The bytes a publish of `decoded_bytes` decoded body bytes reserves on the byte ledger:
-    `_PUBLISH_BASE_BYTES` and `_PUBLISH_BYTES_PER_BODY_BYTE` times its size."""
-    return _PUBLISH_BASE_BYTES + _PUBLISH_BYTES_PER_BODY_BYTE * decoded_bytes
+    `_PUBLISH_BASE_BYTES` and `_PUBLISH_BYTES_PER_BODY_BYTE` times its size, and the bytes its
+    decoded text takes past one a body byte, when it takes `text_bytes_per_byte` a body byte
+    (`_TextBytes`)."""
+    per_byte = _PUBLISH_BYTES_PER_BODY_BYTE + text_bytes_per_byte - 1
+    return _PUBLISH_BASE_BYTES + per_byte * decoded_bytes
+
+
+# Lead bytes of UTF-8 characters past Latin-1 within the Basic Multilingual Plane (U+0100 to
+# U+FFFF), and of characters past it, with the bytes no UTF-8 holds.
+_UTF8_PAST_LATIN1 = re.compile(rb"[\xc4-\xef]")
+_UTF8_PAST_BMP = re.compile(rb"[\xf0-\xff]")
+
+
+class _TextBytes:
+    """The most bytes the text `_BodyReader.decoded` decodes from a body takes a body byte, read
+    from the body a piece at a time (`see`). A Python string takes one, two or four bytes a
+    character, as its widest character needs. A UTF-8 body holds at least one byte a character,
+    so its text takes 1 a byte within Latin-1, 2 past it within the Basic Multilingual Plane,
+    and 4 past that. A UTF-16 body holds at least two bytes a character, so 2, and a UTF-32 body
+    four, so 1. The encoding is `json.detect_encoding`'s, which the decode reads."""
+
+    def __init__(self) -> None:
+        self.per_byte = 1
+        self._encoding: str | None = None
+
+    def see(self, piece: bytes | bytearray) -> None:
+        """Read the next `piece` of the body."""
+        if not piece:
+            return
+        start = 0
+        if self._encoding is None:
+            self._encoding = json.detect_encoding(bytes(piece[:4]))
+            if self._encoding.startswith("utf-16"):
+                self.per_byte = 2
+            # The decode drops a UTF-8 byte order mark, whose lead byte reads as one past Latin-1.
+            start = 3 if self._encoding == "utf-8-sig" else 0
+        if not self._encoding.startswith("utf-8") or self.per_byte == 4 or piece.isascii():
+            return
+        if _UTF8_PAST_BMP.search(piece, start):
+            self.per_byte = 4
+        elif _UTF8_PAST_LATIN1.search(piece, start):
+            self.per_byte = 2
 
 
 def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
@@ -887,9 +951,23 @@ def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
     class.
 
     The `Content-Length` check, the measuring inflation and the reservation all read it.
+
+    Raises:
+        OverCeilingError: `publish_body_decoded_bytes`, when `caller`'s cap is below the charge
+            of an empty body, `_PUBLISH_BASE_BYTES`, so no publish of its class can reserve.
     """
-    room = (ledger.cap(caller) - _PUBLISH_BASE_BYTES) // _PUBLISH_BYTES_PER_BODY_BYTE
-    return max(0, min(MAX_PUBLISH_BODY_BYTES, room))
+    cap = ledger.cap(caller)
+    if publish_charge(0) > cap:
+        detail = (
+            f"the {caller} class may hold {cap} bytes on this instance, less than the "
+            f"{publish_charge(0)} bytes any publish reserves; this instance admits no publish "
+            "from it"
+        )
+        raise OverCeilingError(
+            detail, detail=detail, ceiling_kind="publish_body_decoded_bytes", cap=0
+        )
+    room = (cap - _PUBLISH_BASE_BYTES) // _PUBLISH_BYTES_PER_BODY_BYTE
+    return min(MAX_PUBLISH_BODY_BYTES, room)
 
 
 def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeilingError:
@@ -906,6 +984,31 @@ def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeili
     )
 
 
+def _reserve_stored_read(ledger: ByteLedger, extra: int) -> None:
+    """Add `extra` bytes to the reservation the publish job holds on `ledger`, for a stored
+    frame read beside the published one (`publish_built_frame`'s `reserve_stored_read`),
+    without waiting (`ByteLedger.try_extend`).
+
+    Raises:
+        OverCeilingError: `bytes`, when the reservation with `extra` passes its class's cap,
+            so the stored frame cannot be compared on this instance.
+        PublishBackpressure: The bytes are not free now, or another ask is queued.
+    """
+    reservation = held_reservation()
+    assert reservation is not None and reservation.ledger is ledger, "a publish job holds one"
+    cap = ledger.cap(reservation.caller)
+    total = reservation.ask + extra
+    if total > cap:
+        detail = (
+            f"this pair records no frame hash, and reading its stored frame beside the one "
+            f"published takes {total} bytes, more than the {cap} this caller may hold on this "
+            "instance"
+        )
+        raise OverCeilingError(detail, detail=detail, ceiling_kind="bytes", count=total, cap=cap)
+    if not ledger.try_extend(reservation, extra):
+        raise PublishBackpressure()
+
+
 def _publish_members_too_long(chars: int) -> OverCeilingError:
     """The `over_ceiling` refusal for a body whose members other than `rows` span more than
     `publish_body.MEMBERS_MAX_CHARS` characters, `chars` (`PublishMembersTooLong.chars`)."""
@@ -919,6 +1022,22 @@ def _publish_members_too_long(chars: int) -> OverCeilingError:
         ceiling_kind="publish_body_decoded_bytes",
         count=chars,
         cap=MEMBERS_MAX_CHARS,
+    )
+
+
+def _publish_row_too_long(*, row: int, chars: int, cap: int) -> OverCeilingError:
+    """The `over_ceiling` refusal for a body whose row `row` spans `chars` characters of JSON,
+    more than the `cap` it decodes within (`publish_body.PublishRowTooLong`)."""
+    detail = (
+        f"row {row} of the publish body spans more than {cap} characters of JSON; this "
+        "instance decodes a row within that many"
+    )
+    return OverCeilingError(
+        detail,
+        detail=detail,
+        ceiling_kind="publish_body_decoded_bytes",
+        count=chars,
+        cap=cap,
     )
 
 
@@ -958,6 +1077,8 @@ def _admit_publish_body_size(
             cap = publish_decoded_cap(deps.get().materialise_ledger, caller=caller_class())
         except RuntimeError:
             return None
+        except OverCeilingError as exc:
+            return classify_publish_exception(exc)
         if content_length <= cap:
             return None
         return classify_publish_exception(
@@ -998,9 +1119,16 @@ async def _read_sent(request: Request, *, content_length: int) -> bytearray:
     return buffer
 
 
-def _inflate_gzip(sent: bytes | bytearray, *, limit: int, keep: bool = True) -> tuple[int, bytes]:
+def _inflate_gzip(
+    sent: bytes | bytearray,
+    *,
+    limit: int,
+    keep: bool = True,
+    see: Callable[[bytes], None] | None = None,
+) -> tuple[int, bytes]:
     """Decode a single-member gzip body to its decoded size and, with `keep`, its bytes.
-    Without `keep` the bytes are counted and dropped, and the body returned is empty.
+    Without `keep` the bytes are counted and dropped, and the body returned is empty. `see`,
+    when given, reads each decoded piece in order.
 
     A body that decodes past `limit` refuses `over_ceiling` (`_publish_body_over_cap`) with the
     bytes counted by then. Each `decompress` call returns at most `_INFLATE_STEP_BYTES`, so a
@@ -1017,6 +1145,8 @@ def _inflate_gzip(sent: bytes | bytearray, *, limit: int, keep: bool = True) -> 
         inflated += len(piece)
         if inflated > limit:
             raise _publish_body_over_cap(count=inflated, cap=limit, measured=True)
+        if see is not None:
+            see(piece)
         if keep:
             pieces.append(piece)
 
@@ -1079,9 +1209,10 @@ class _BodyReader:
         (`publish_body.decode_publish_body`). Raises the same `RequestValidationError`
         (`json_invalid`, a missing body, or the schema's errors at `body`), or the same 400
         `HTTPException` for a body that does not decode. A body whose members other than
-        `rows` span more than `publish_body.MEMBERS_MAX_CHARS` characters refuses
-        `over_ceiling` before the member that passes it is decoded. A `MemoryError` propagates
-        as the server fault it is."""
+        `rows` span more than `publish_body.MEMBERS_MAX_CHARS` characters, or a row of which
+        passes its bound (`publish_body.PublishRowTooLong`), refuses `over_ceiling` before the
+        member or row that passes it is decoded. A `MemoryError` propagates as the server fault
+        it is."""
         decoded = holder.pop()
         body: Any = None
         # The decoding errors hold the body (`UnicodeDecodeError.object`,
@@ -1089,6 +1220,7 @@ class _BodyReader:
         # exception it chains can keep the body alive.
         json_error: tuple[int, str] | None = None
         members_chars: int | None = None
+        row_too_long: tuple[int, int, int] | None = None
         undecodable = False
         try:
             if decoded:
@@ -1113,10 +1245,15 @@ class _BodyReader:
             json_error = (exc.pos, exc.msg)
         except PublishMembersTooLong as exc:
             members_chars = exc.chars
+        except PublishRowTooLong as exc:
+            row_too_long = (exc.row, exc.chars, exc.cap)
         except Exception:
             undecodable = True
         if members_chars is not None:
             raise _publish_members_too_long(members_chars)
+        if row_too_long is not None:
+            row, chars, cap = row_too_long
+            raise _publish_row_too_long(row=row, chars=chars, cap=cap)
         if undecodable:
             raise HTTPException(status_code=400, detail="There was an error parsing the body")
         if json_error is not None:
@@ -1163,10 +1300,11 @@ def _publish_job(
     thread.
 
     A gzip body is first inflated keeping nothing, to its true size or the `over_ceiling`
-    refusal at `caller`'s `publish_decoded_cap`. The job then reserves
-    `publish_charge` of that size for the request's caller class
-    (`admission.bounded_materialise_slot`), and no more, so a small publish fits beside holders
-    that leave no build charge free. It waits up to `DATASETS_MATERIALISE_WAIT_SECONDS`, refuses
+    refusal at `caller`'s `publish_decoded_cap`. The bytes its text takes are read on the way
+    (`_TextBytes`), and a body whose charge at them passes the class's cap refuses
+    `over_ceiling` there. The job then reserves `publish_charge` of that size and text for the
+    request's caller class (`admission.bounded_materialise_slot`), and no more, so a small
+    publish fits beside holders that leave no build charge free. It waits up to `DATASETS_MATERIALISE_WAIT_SECONDS`, refuses
     `PublishBackpressure` after it, and holds the bytes until the work inside them ends
     (`_publish_reserved`).
 
@@ -1176,20 +1314,31 @@ def _publish_job(
     leaves with the locals of its traceback's frames cleared. So no body, rows or frame wait on
     the event loop for the refusal to render after the bytes are given back.
     """
-    cap = publish_decoded_cap(deps.materialise_ledger, caller=caller)
+    ledger = deps.materialise_ledger
+    cap = publish_decoded_cap(ledger, caller=caller)
+    text = _TextBytes()
     try:
-        measured = _inflate_gzip(sent[0], limit=cap, keep=False)[0] if gzip else len(sent[0])
+        if gzip:
+            measured = _inflate_gzip(sent[0], limit=cap, keep=False, see=text.see)[0]
+        else:
+            measured = len(sent[0])
+            text.see(sent[0])
     except BaseException as exc:
         # The measuring inflation's frames hold the body, and the seat goes back before the
         # refusal renders.
         _clear_frames(exc)
         raise
+    charge = publish_charge(measured, text_bytes_per_byte=text.per_byte)
+    if charge > ledger.cap(caller):
+        per_byte = publish_charge(1, text_bytes_per_byte=text.per_byte) - publish_charge(0)
+        most = (ledger.cap(caller) - publish_charge(0)) // per_byte
+        raise _publish_body_over_cap(count=measured, cap=most, measured=True)
     with contextlib.ExitStack() as stack:
         try:
             stack.enter_context(
                 bounded_materialise_slot(
-                    deps.materialise_ledger,
-                    charge=publish_charge(measured),
+                    ledger,
+                    charge=charge,
                     wait_seconds=deps.settings.materialise_wait_seconds,
                 )
             )
@@ -1265,6 +1414,11 @@ def _publish_reserved(
         file_enrichment=deps.enrichment,
         site=deps.settings.site,
         prepared_at=deps.now(),
+        reserve_stored_read=(
+            None
+            if deps.materialise_ledger is None
+            else functools.partial(_reserve_stored_read, deps.materialise_ledger)
+        ),
     )
 
 

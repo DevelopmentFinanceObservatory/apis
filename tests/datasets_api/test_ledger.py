@@ -261,6 +261,44 @@ def test_a_background_ask_never_waits_and_is_refused_while_any_ask_is_queued() -
     held.release()
 
 
+def test_an_extension_takes_only_free_bytes_within_the_class_cap_and_never_waits() -> None:
+    """A held reservation grows by bytes the budget and its class caps have free, staying one
+    holder, and gives them all back with its own. It refuses at once while an ask is queued or
+    the bytes are not free, and raises `AskAboveCap` past its class's cap, holding nothing
+    more."""
+    ledger = _small_ledger()
+    background = ledger.try_reserve(_UNIT, caller=_BACKGROUND)
+    other_background = ledger.try_reserve(_UNIT, caller=_BACKGROUND)
+    outside = ledger.try_reserve(2 * _UNIT, caller=_OUTSIDE)
+    assert background is not None and other_background is not None and outside is not None
+
+    assert not ledger.try_extend(background, _UNIT), "past the background cap beside another"
+    with pytest.raises(AskAboveCap):
+        ledger.try_extend(background, 2 * _UNIT)
+    assert ledger.try_extend(outside, 3 * _UNIT)
+    assert not ledger.try_extend(outside, _UNIT), "past the outside cap beside the background"
+    with pytest.raises(AskAboveCap):
+        ledger.try_extend(outside, 3 * _UNIT)
+    assert ledger.held_by_class() == {_STUDIO: 0, _OUTSIDE: 5 * _UNIT, _BACKGROUND: 2 * _UNIT}
+
+    studio = ledger.try_reserve(2 * _UNIT, caller=_STUDIO)
+    assert studio is not None
+    waiter = threading.Thread(target=lambda: ledger.reserve(2 * _UNIT, caller=_STUDIO, timeout=0.5))
+    waiter.start()
+    assert _within(lambda: ledger.queued() == 1)
+    started = time.monotonic()
+    assert not ledger.try_extend(studio, _UNIT), "the unit is free, but an ask is queued"
+    assert time.monotonic() - started < 0.5
+    waiter.join(timeout=5)
+    assert ledger.try_extend(studio, _UNIT)
+
+    for reservation in (background, other_background, outside, studio):
+        reservation.release()
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+    with pytest.raises(ValueError, match="extended"):
+        ledger.try_extend(outside, _UNIT)
+
+
 def test_a_nested_reservation_raises_without_waiting() -> None:
     """A context holding a reservation that asks for another raises `NestedReservation` at
     once, on a full ledger too, and keeps what it holds."""
