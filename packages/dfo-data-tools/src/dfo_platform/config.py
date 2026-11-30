@@ -9,14 +9,36 @@ from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-def env_validation_error_message(exc: ValidationError, *, env_prefix: str) -> str:
-    """Format each validation error with its environment variable and Pydantic's reason."""
-    lines = [
-        f"invalid env var {env_prefix}{'.'.join(str(part) for part in error['loc']).upper()}: "
-        f"{error['msg']}"
-        for error in exc.errors()
-    ]
-    return "; ".join(lines)
+def env_validation_errors(
+    exc: ValidationError, *, env_prefix: str, settings: type[BaseSettings] | None = None
+) -> list[tuple[str, str]]:
+    """Each validation error as its environment variable and Pydantic's reason.
+
+    A field with a string `validation_alias` of `settings` is read from the variable the alias
+    names, with no prefix, so that name is returned as is. Any other field is read from
+    `env_prefix` and its upper-cased name."""
+    aliases = {
+        field.validation_alias
+        for field in (settings.model_fields.values() if settings is not None else ())
+        if isinstance(field.validation_alias, str)
+    }
+    errors: list[tuple[str, str]] = []
+    for error in exc.errors():
+        name = ".".join(str(part) for part in error["loc"])
+        variable = name if name in aliases else f"{env_prefix}{name.upper()}"
+        errors.append((variable, error["msg"]))
+    return errors
+
+
+def env_validation_error_message(
+    exc: ValidationError, *, env_prefix: str, settings: type[BaseSettings] | None = None
+) -> str:
+    """Format each validation error with its environment variable and Pydantic's reason
+    (`env_validation_errors`)."""
+    return "; ".join(
+        f"invalid env var {variable}: {reason}"
+        for variable, reason in env_validation_errors(exc, env_prefix=env_prefix, settings=settings)
+    )
 
 
 class _PlatformSettings(BaseSettings):

@@ -10,7 +10,7 @@ is read by the options its frame was read with (`root_options.read_options`): th
 else its `options`, so a rewritten request never moves the file a replay reads. A version with
 no record answers `RootNotStored`, a frame or file the version no longer holds `RootExpired`,
 and a frame pair named under no format this build knows `RootRenderingUnreadable`.
-A root read from a stored frame1 document past `render.frame1_decode_max_bytes` refuses
+A root read from a stored frame1 document past `StoredRootSource.frame1_max_bytes` refuses
 `over_ceiling` (`bytes`) when it is located, before any root is read, and each root carries the
 rows its version's coverage records, so `analysis.locate_roots` checks the run's root-row cap
 first.
@@ -119,15 +119,15 @@ class _Located:
 @dataclass(kw_only=True)
 class StoredRootSource:
     """`analysis.RootSource` over what the stores hold, for one replay, since it keeps the
-    root records of the recipe it expands. `fold_max_rows` is Datasets'
-    `groupby_fold_max_rows` (`config.FoldCeilingSettings`), which sizes the frame1 document a
+    root records of the recipe it expands. `frame1_max_bytes` is Datasets'
+    `frame1_decode_max_bytes` (`config.Frame1DecodeSettings`), the largest frame1 document a
     read decodes. See the module docstring."""
 
     snapshot_reader: SnapshotReader
     artifact_store: ArtifactStore
     recipes: RecipeReader
     now: Clock
-    fold_max_rows: int
+    frame1_max_bytes: int
     _records: list[tuple[DatasetRoot, Mapping[str, Any]]] = field(default_factory=list)
 
     @property
@@ -215,7 +215,7 @@ class StoredRootSource:
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
         """`root`, whose location is read as it resolves, with a stored frame1 document past
-        `render.frame1_decode_max_bytes` refused on its recorded size.
+        `frame1_max_bytes` refused on its recorded size.
 
         Raises:
             OverCeilingError: `bytes`, for a frame1 document past the bound.
@@ -223,7 +223,7 @@ class StoredRootSource:
         located = root.source
         assert isinstance(located, _Located)
         if not located.frame_layout:
-            refuse_frame1_past_decode_bound(located.location, fold_max_rows=self.fold_max_rows)
+            refuse_frame1_past_decode_bound(located.location, max_bytes=self.frame1_max_bytes)
         return LocatedRoot.of(root)
 
     def read(self, root: LocatedRoot) -> Frame:

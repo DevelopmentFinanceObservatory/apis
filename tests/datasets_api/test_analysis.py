@@ -67,7 +67,13 @@ from ._analysis_doubles import (
     step,
 )
 from ._description_doubles import read_record, store_as_frame1_era
-from ._frame_doubles import canonical_frame_digest
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    canonical_frame_digest,
+    link_frame1_only,
+    record_frame1_size,
+    spy_on_requests,
+)
 
 _REF_SCHEMA = json.loads(
     (files("dfo_client_contract") / "dataset-ref.schema.json").read_text(encoding="utf-8")
@@ -469,6 +475,43 @@ def test_a_run_of_a_stored_replay_key_answers_the_stored_frame_in_every_field(
         stored.content_version,
         body,
     )
+
+
+def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stored frame recorded before frame hashes is named by reading it
+    (`render.linked_stored_frame`). When its only copy is a frame1 document recorded past the
+    decode cap, the document is never requested: the replay key's pair cannot be named, so the
+    run publishes under its own pair, which takes the key."""
+    stores = Stores()
+    first = _run(stores, _PER_PERSON)
+    stored = first.evaluation.ref
+    replay_key = first.ref()["members"][0]["spec"]["recipe"]["replay_key"]
+    digest = link_frame1_only(
+        stores.store,
+        stores.artifact_store,
+        subject_id=stored.spec_id,
+        content_version=stored.content_version,
+        partial=True,
+    )
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET frame_sha256 = NULL "
+            "WHERE subject_id = %s AND content_version = %s",
+            (stored.spec_id, stored.content_version),
+        )
+    record_frame1_size(stores.store, digest=digest, size_bytes=FRAME1_PAST_DECODE_CAP)
+    requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
+    _computed_under(monkeypatch, _ELSEWHERE)
+
+    moved = _run(stores, _PER_PERSON)
+
+    assert requested == []
+    assert moved.created
+    assert moved.evaluation.ref == _ELSEWHERE
+    replayed = stores.analysis().recipe_store.read_replay(replay_key=replay_key)
+    assert replayed == ReplayedFrame(**pair(_ELSEWHERE))
 
 
 def test_a_run_whose_replayed_frame_file_aged_out_publishes_its_own_pair_and_takes_the_key(

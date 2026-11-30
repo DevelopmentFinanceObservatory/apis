@@ -12,7 +12,7 @@ and `ocv_` content version, as a format 2 ref's member names it.
   `x-dfo-artifact-tier`, `snapshot_not_found` for an unknown pair, `snapshot_revoked` for one
   taken down, `artifact_not_found` for a digest the pair never linked, and `artifact_expired`
   for one a re-render replaced or whose bytes and stored frame are both gone. A location past
-  working retention renews on the work executor under a materialise permit: its object again
+  working retention renews on the work executor under a ledger reservation: its object again
   when it survives, else the frame file rendered again from the stored frame, the same bytes
   (`derived.restore_frame_file`). The digest names the bytes, so the 302 is cacheable:
   `Cache-Control: public, max-age=<n>`, `n` the whole seconds until the signed URL expires
@@ -36,7 +36,7 @@ does, and answers its codes (`snapshot_not_found`, `snapshot_revoked`, `artifact
 file and the digest link bind `datasets.files`, whose writer refusals the file also answers
 (`excel_limit`, `parquet_size_bound`). All three admit every caller. The manifest and the
 link read and sign on the read executor, and a file renders on the work executor under a
-materialise permit. `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
+ledger reservation. `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
 manifest this door answers (`derived_manifest_model`).
 """
 
@@ -96,6 +96,7 @@ from datasets_api.doors.files import (
 )
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
+from datasets_api.ledger import Charge
 from datasets_api.manifest_models import CitationModel, PartyTotalsLeftOutModel, RetentionModel
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
@@ -200,7 +201,7 @@ def derived_reads(current: Deps) -> DerivedReads:
         enrichment=current.enrichment,
         version_writer=current.version_writer,
         now=current.now,
-        fold_max_rows=current.settings.groupby_fold_max_rows,
+        frame1_max_bytes=current.settings.frame1_decode_max_bytes,
     )
 
 
@@ -238,14 +239,15 @@ def derived_file[T](
     then: Callable[[DerivedFile], T],
 ) -> T:
     """What `then` makes of the derived frame's file in `options` (`derived.render_derived_file`),
-    rendered and handed over under one materialise permit, whose wait `deadline` bounds. The
-    frame is located first (`derived.locate_derived_frame`), so the refusals its record decides
-    come before the permit. Nothing here binds the file, so the permit releases with its bytes
-    freed once `then` keeps none."""
+    rendered and handed over under one ledger reservation of the flat charge, whose wait
+    `deadline` bounds. The frame is located first (`derived.locate_derived_frame`), so the
+    refusals its record decides come before the reservation. Nothing here binds the file, so the
+    reservation is given back with its bytes freed once `then` keeps none."""
     reads = derived_reads(current)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
     with bounded_materialise_slot(
-        current.materialise_semaphore,
+        current.materialise_ledger,
+        charge=Charge.flat,
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deadline,
     ):
@@ -380,7 +382,7 @@ def renew_derived_link(
 ) -> tuple[ResolvedLink, str]:
     """Renew the digest's object, then resolve the link as `resolve_derived_link` does. The
     object renews when it survives (`files._renew`), else the frame file is rendered again from
-    the stored frame (`derived.restore_frame_file`) under a materialise permit, which links the
+    the stored frame (`derived.restore_frame_file`) under a ledger reservation, which links the
     same bytes. A digest still not servable refuses `ArtifactExpired`.
 
     Raises:
@@ -393,7 +395,8 @@ def renew_derived_link(
             reads = derived_reads(current)
             source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
             with bounded_materialise_slot(
-                deps.materialise_semaphore,
+                deps.materialise_ledger,
+                charge=Charge.flat,
                 wait_seconds=deps.settings.materialise_wait_seconds,
                 deadline=deps.deadline,
             ):

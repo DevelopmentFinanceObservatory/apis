@@ -18,9 +18,9 @@ from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api import current as current_module
 from datasets_api import kinds
-from datasets_api.admission import MaterialisePermits
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.definition import DefinitionDeps
+from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import LiveOperationStore, Operation
 from datasets_api.operations.head_check import HEAD_CHECK_OPTIONS
 from datasets_api.operations.oidc import FakeOidcVerifier
@@ -39,6 +39,7 @@ from statvar_members import MemberEnumerator
 from tests.engine._fake_coverage import FakeCoverageService
 
 from ._app_factories import make_client
+from ._deps_doubles import ledger_of
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .conftest import FakeDatasetStore
 from .test_materialise_semaphore import (
@@ -76,14 +77,14 @@ def api_and_worker(
     graph,
     sdmx: Callable[[], SdmxClient],
     coverage: Callable[[], FakeCoverageService],
-    worker_permits: MaterialisePermits | None = None,
+    worker_permits: ByteLedger | None = None,
     worker_release: ReleaseService | None = None,
     now: Clock = utc_now,
     deferred: list[Callable[[], None]] | None = None,
 ) -> tuple[TestClient, LiveOperationStore, list[tuple[str, int]]]:
     """The API app and a worker app sharing stores, head store and graph, as the two services
     do in deployment. The fake queue runs each enqueued operation on the worker inline and
-    records it in the returned list. `worker_permits` replaces the worker's one permit.
+    records it in the returned list. `worker_permits` replaces the worker's ledger of one build.
     `worker_release` is the graph release service each run binds from. Both apps and the
     the head and operation stores read `now`. With `deferred` the queue appends each run there for the test
     to call, so the 202 answers before the worker runs."""
@@ -114,10 +115,8 @@ def api_and_worker(
         version_writer=LiveVersionRecordWriter(store=version_store),
         snapshot_reader=LiveSnapshotReader(store=version_store),
         head_store=head_store,
-        # One permit, as the worker's lifespan builds it: a nested acquire would stall the run.
-        materialise_semaphore=(
-            worker_permits if worker_permits is not None else MaterialisePermits(1)
-        ),
+        # One build, as the worker's lifespan builds it, so a nested ask refuses the run.
+        materialise_ledger=(worker_permits if worker_permits is not None else ledger_of(1)),
         head_recheck_interval=timedelta(seconds=DatasetsBuildSettings().head_recheck_seconds),
         head_max_age=timedelta(seconds=DatasetsBuildSettings().head_max_age_seconds),
         now=now,
@@ -615,10 +614,10 @@ def test_a_worker_run_bound_to_a_swapped_out_release_takes_no_permit(
     so it takes no permit and fetches nothing, and the operation is left for a later delivery,
     which binds the served release."""
     log = _PermitLog()
-    permit = _SwapBeforePermit(1, log=log)
+    permit = ledger_of(1, _SwapBeforePermit, log=log)
     release, swap = _swapping_release(monkeypatch, tmp_path)
     # The worker's lifespan registers the same guard.
-    release.register_swap_guard(permit.every_permit)
+    release.register_swap_guard(permit.exclusive)
     requests: list[httpx.Request] = []
     api_client, operation_store, forwarded = api_and_worker(
         graph=_graph(),

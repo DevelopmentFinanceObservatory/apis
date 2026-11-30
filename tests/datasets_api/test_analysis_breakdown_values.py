@@ -16,6 +16,7 @@ from datasets_api.analysis import StepNode, resolved_breakdown_values
 from datasets_api.config import DatasetsBuildSettings
 from tests.code_index.support import INDEX_FIXTURE, load_index
 
+from ._deps_doubles import settings_with
 from .test_analysis_summed_roots import _aggregate, _count_work, _post, _rig
 from .test_definition_door_groupby_collapse import _hierarchical_code_index
 
@@ -130,7 +131,7 @@ def test_an_ambiguous_label_refuses_with_its_candidates() -> None:
 
 def test_a_verification_records_an_ambiguous_label_as_its_refusal() -> None:
     """A verification whose filter label names two codes answers 200, the refusal recorded."""
-    settings = DatasetsBuildSettings.from_env().model_copy(update={"verify_principal": "probe"})
+    settings = settings_with(DatasetsBuildSettings.from_env(), update={"verify_principal": "probe"})
     client, _, root = _rig(
         code_index=_sharing(_hierarchical_code_index(), synonym="shared"), settings=settings
     )

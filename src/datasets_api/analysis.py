@@ -92,7 +92,7 @@ rolling literal must be the latest period, as a pinned request's must. All three
 roots through one `RootSource`.
 
 A run (`run_analysis`) resolves every root first, so a root still building answers
-`AnalysisPending` with every rebuild it waits on submitted. It then holds one materialise permit
+`AnalysisPending` with every rebuild it waits on submitted. It then holds one ledger reservation
 while it reads the root frames, evaluates the tree (`dfo_analysis_engine.evaluate`), takes the
 output digest (`datasets_api.output_digest`) and stores the result: the frame through
 `publish_built_frame`, as its canonical frame and its bare frame-layout Parquet file with the
@@ -593,6 +593,20 @@ class RootExpired(FrameUnavailable):
     code = "artifact_expired"
 
 
+class HeadFrameUnreadable(RootExpired):
+    """A newest root's version, the one its dataset's head named, links a servable stored frame
+    whose bytes are missing or corrupt, so the root can neither read nor render it. Only a
+    rebuild of the head stores the bytes again, so the door settles that head once more with
+    `artifact_digest` named unusable (`analysis_roots.settle_heads`) and runs the request again.
+    A caller that settles no head again refuses it as `RootExpired`."""
+
+    def __init__(
+        self, *, spec_id: str, content_version: str, artifact_digest: str, reason: str
+    ) -> None:
+        self.artifact_digest = artifact_digest
+        super().__init__(spec_id=spec_id, content_version=content_version, reason=reason)
+
+
 class RootRecipeMissing(FrameUnavailable):
     """A derived root holds no stored recipe to compute it from. Maps to `recipe_not_found`."""
 
@@ -698,6 +712,67 @@ class AnalysisPending(Exception):
         super().__init__(f"the analysis waits on {len(operations)} rebuild(s)")
 
 
+class HeadsUnsettled(Exception):
+    """Newest roots whose dataset versions a source that settles no head cannot read from
+    records (`analysis_roots.LiveRootSource` given `settled`): `heads` maps each such
+    dataset's served id to the id a root posted it under. `resolve_roots` collects them across
+    every root, so the caller settles them all at once (`analysis_roots.settle_heads`) and
+    resolves the request again over the versions settled."""
+
+    def __init__(self, heads: Mapping[str, str]) -> None:
+        self.heads = dict(heads)
+        super().__init__(f"{len(self.heads)} dataset head(s) need settling")
+
+
+class RenderNeeded(Exception):
+    """A root whose version, and so its record and the request key, is known only once a
+    rendering is made: a sum or party-totals cut no record names, or whose newest recorded
+    version is not served so its render may make another. A verification's source raises it
+    for every rendering it makes in memory. A source resolving with renders deferred raises it
+    after the refusals the records decide, and `read` resolves the root again rendering what
+    it needs, for a caller that holds the reservation the render is charged to
+    (`verify_analysis`). `rows` is the most rows the render leaves the root holding: the rows
+    the version it renders from records. `options` are the mint options it renders from
+    `{spec_id, content_version}`, so two roots needing one rendering are known to read one
+    frame. A door keys such a request on its analysis thread."""
+
+    def __init__(
+        self,
+        *,
+        spec_id: str,
+        content_version: str,
+        rows: int,
+        options: Mapping[str, Any],
+        read: Callable[[], ResolvedRoot] | None = None,
+    ) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        self.rows = rows
+        self.options = dict(options)
+        self.read = read
+        super().__init__(
+            f"the rendering of {spec_id} {content_version} the root reads is not recorded"
+        )
+
+
+class StatVarsNeeded(RenderNeeded):
+    """A root whose options are known only once the `stat_var` column of its version's stored
+    frame is read: a version whose trace counts no observations, whose StatVars no read
+    recorded, read summed or under path words. `options` are the root's options before any
+    implied sum. `rows` are, from a verification's source, the fewest the root can be read
+    with as far as records say: those of a recorded sum of its version when one is recorded,
+    else those its version records. From any other source, which bounds nothing by them, they
+    are those its version records. `read` reads the column, under the caller's reservation,
+    and resolves the root again with renders still deferred, so it returns the root or raises
+    the `RenderNeeded` that renders it (`_located_again`)."""
+
+
+ROOT_UNAVAILABLE = (FrameUnavailable, SnapshotRevoked)
+"""What a root that cannot be read at its version raises, whether met while it resolves, is
+located or is read: its frame or file aged out, its version not stored, or taken down. A
+verification names each such root (`UnavailableRoot`)."""
+
+
 # --- Roots ---------------------------------------------------------------------------------------
 
 
@@ -801,22 +876,24 @@ class RootSource(Protocol):
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
         """`root` with what `read` reads located from the records alone, and the refusals they
         decide made (`locate_roots`). Runs once the run has no stored answer, before it takes
-        its materialise permit. The decode bound is the reading source's:
+        its ledger reservation. The decode bound is the reading source's:
         `analysis_roots.LiveRootSource` and `recipe_replay.StoredRootSource` refuse here a
-        frame1 document past `render.frame1_decode_max_bytes`.
+        frame1 document past `DatasetsBuildSettings.frame1_decode_max_bytes`.
 
         Raises:
             FrameUnavailable: The frame is no longer held.
+            SnapshotRevoked: The version is taken down, met by a render made here.
             OverCeilingError: `bytes`, for a frame1 document past the decode bound.
         """
         ...
 
     def read(self, root: LocatedRoot) -> Frame:
-        """The frame of `root`, as `locate` returned it. Runs under the run's materialise
-        permit.
+        """The frame of `root`, as `locate` returned it. Runs under the run's ledger
+        reservation.
 
         Raises:
             FrameUnavailable: The frame is no longer held.
+            SnapshotRevoked: The version is taken down.
         """
         ...
 
@@ -2179,23 +2256,35 @@ def _held_file(stores: AnalysisStores, ref: FrameRef) -> _HeldFile | None:
     )
 
 
-def _frame_content_version(stores: AnalysisStores, ref: FrameRef, held: _HeldFile) -> str | None:
+def _frame_content_version(
+    stores: AnalysisStores,
+    ref: FrameRef,
+    held: _HeldFile,
+    *,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+) -> str | None:
     """The frame-grammar `cv_` of the frame hash of the pair `ref` (`render.stored_frame_sha256`)
     over every link it holds (`render.linked_stored_frame`), as the publish door names it, or
     `None` when it has no hash to name its frame by. The links are read only when its record
-    holds no hash. The read needs no decode bound: an `ops_` pair's frame holds at most
-    `PUBLISH_MAX_ROWS` rows."""
+    holds no hash, and then inside `permit`, which a caller holding no ledger reservation
+    passes so the frame is read and hashed under one. A frame1 copy past the decode cap is
+    never requested.
+
+    Raises:
+        OverCeilingError: `bytes`, the pair's only readable copy is a frame1 document past
+            `frame1_decode_max_bytes` (`render.linked_stored_frame`).
+    """
     recorded = held.recorded_frame_sha256
-    links = (
-        ()
-        if recorded is not None
-        else stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
-    )
-    recorded = stored_frame_sha256(
-        lambda: linked_stored_frame(links, artifact_store=stores.artifact_store, now=stores.now()),
-        recorded=recorded,
-        locations=links,
-    )
+    if recorded is None:
+        links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
+        with permit():
+            recorded = stored_frame_sha256(
+                lambda: linked_stored_frame(
+                    links, artifact_store=stores.artifact_store, now=stores.now()
+                ),
+                recorded=None,
+                locations=links,
+            )
     return None if recorded is None else mint_content_version(frame_sha256=recorded)
 
 
@@ -2237,6 +2326,8 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
         StoredFrameUnreadable: A pair recording no frame hash holds a copy of its stored frame
             that does not decode, read to name it (`_frame_content_version`,
             `publish_built_frame`), and no other copy reads (`render.linked_stored_frame`).
+        OverCeilingError: `bytes`, the run's own pair records no frame hash and its only copy
+            is a frame1 document past the decode cap, so the stored frame cannot be named.
     """
     evaluation, roots = computed.evaluation, computed.roots
     _refuse_pins_without_basis(evaluation.tree)
@@ -2425,7 +2516,8 @@ def _replayed(
     does (`versions.RENDER_FORMAT`) under a replay key that names the same root versions, gives
     up the key (`RecipeStore.supersede_replay`) and answers `None`, so the run publishes at its
     own pair, whose recipe then takes the key. The output digest compares the frames, since
-    their bytes differ where a minting step's rows name its own pair.
+    their bytes differ where a minting step's rows name its own pair. A pair whose only copy is
+    a frame1 document past the decode cap cannot be named either, and gives up the key alike.
 
     Raises:
         SnapshotRevoked: The replayed pair is taken down.
@@ -2437,12 +2529,15 @@ def _replayed(
     if ref == computed.evaluation.ref:
         return None
     held = _held_file(stores, ref)
-    if (
-        held is not None
-        and (frame_content_version := _frame_content_version(stores, ref, held))
-        and _stored_output_digest(stores, ref, computed) == computed.output_digest
-    ):
-        return ref, held.artifact_digest, frame_content_version
+    try:
+        if (
+            held is not None
+            and (frame_content_version := _frame_content_version(stores, ref, held))
+            and _stored_output_digest(stores, ref, computed) == computed.output_digest
+        ):
+            return ref, held.artifact_digest, frame_content_version
+    except OverCeilingError:
+        pass
     stores.recipe_store.supersede_replay(
         replay_key=recipe.replay_key, spec_id=ref.spec_id, content_version=ref.content_version
     )
@@ -2486,19 +2581,33 @@ def resolve_roots(
     latest: Latest,
     trace_id: str | None,
 ) -> list[ResolvedRoot]:
-    """Every root at the version it is read at. Every root is resolved before any pending one
-    answers, so each rebuild a run waits on is submitted at once.
+    """Every root at the version it is read at. Every root is resolved before a root that
+    cannot be read yet answers, so each head to settle is named, and each rebuild a run waits
+    on is submitted, at once. Unsettled heads answer first, then the pending ones, then a root
+    needing a frame read, so a run that waits on a rebuild takes no analysis thread to render;
+    a refusal answers as soon as its root meets it.
 
     Raises:
+        HeadsUnsettled: Newest roots' heads need settling, every one named.
         AnalysisPending: A root's dataset is still building.
+        RenderNeeded: A root is keyed only once a frame is read, the first one met.
     """
     resolved: list[ResolvedRoot] = []
     pending: list[AnalysisPending] = []
+    unsettled: dict[str, str] = {}
+    needed: RenderNeeded | None = None
     for planned in roots:
         try:
             resolved.append(_resolve(planned, source=source, latest=latest, trace_id=trace_id))
         except AnalysisPending as waiting:
             pending.append(waiting)
+        except HeadsUnsettled as heads:
+            for served, posted in heads.heads.items():
+                unsettled.setdefault(served, posted)
+        except RenderNeeded as render:
+            needed = needed or render
+    if unsettled:
+        raise HeadsUnsettled(unsettled)
     if pending:
         raise AnalysisPending(
             # Roots of one dataset wait on one rebuild, named once.
@@ -2507,6 +2616,8 @@ def resolve_roots(
             ),
             retry_after_s=max(waiting.retry_after_s for waiting in pending),
         )
+    if needed is not None:
+        raise needed
     return resolved
 
 
@@ -2529,7 +2640,12 @@ def _resolve(
             path_words=planned.path_words,
             codes=planned.codes,
         )
-    if STAT_VAR_WORD in planned.path_words:
+    return _marked(planned, resolved)
+
+
+def _marked(planned: PlannedRoot, resolved: ResolvedRoot) -> ResolvedRoot:
+    """`resolved`, marked when `planned`'s path words name `stat_var`."""
+    if planned.path_words is not None and STAT_VAR_WORD in planned.path_words:
         return replace(resolved, stat_var_named=True)
     return resolved
 
@@ -2563,7 +2679,7 @@ def merged_roots[R: ResolvedRoot](
     kept: list[R] = []
     first: dict[tuple[str, bytes], int] = {}
     for at, (root, plan) in enumerate(zip(resolved, planned, strict=True)):
-        key = (_root_key(plan.root), rfc8785.dumps(dict(root.record)))
+        key = _merge_key(root, plan)
         if key not in first:
             first[key] = len(kept)
             kept.append(root)
@@ -2580,11 +2696,17 @@ def merged_roots[R: ResolvedRoot](
     return _with_roots(working, index), kept
 
 
+def _merge_key(root: ResolvedRoot, planned: PlannedRoot) -> tuple[str, bytes]:
+    """What `merged_roots` makes one root by: the request root `root` was planned from and the
+    record it resolved to."""
+    return _root_key(planned.root), rfc8785.dumps(dict(root.record))
+
+
 def locate_roots(
     resolved: Sequence[ResolvedRoot], *, source: RootSource, cap: int
 ) -> list[LocatedRoot]:
     """`resolved`, each located (`RootSource.locate`), once the rows their versions record
-    are summed against `cap`. A run calls this right before it takes its materialise permit,
+    are summed against `cap`. A run calls this right before it takes its ledger reservation,
     so the refusals the records decide come before any wait, and a stored answer, keyed
     before, reads no frame location.
 
@@ -2638,7 +2760,7 @@ def _evaluated(
     latest: bool,
 ) -> Computed:
     """Read the resolved roots and evaluate the working tree over them. The caller holds the
-    run's materialise permit.
+    run's ledger reservation.
 
     Raises:
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows
@@ -2754,7 +2876,8 @@ def _evaluated_tree(
     names = minted_variable_names(evaluation.tree, root_variables)
     return Computed(
         evaluation=evaluation,
-        roots=tuple(ordered),
+        # Without their read handles, so a computed frame holds no root's bytes.
+        roots=tuple(replace(root, source=None) for root in ordered),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
     )
@@ -3156,30 +3279,146 @@ class _Unavailable:
         return tuple(self._roots.values())
 
 
-def _readable_roots(
+type _Staged = tuple[PlannedRoot, LocatedRoot | RenderNeeded]
+"""A planned root of a verification, located from records, or beside the `RenderNeeded` that
+resolves it reading a column or rendering (`_staged_roots`)."""
+
+
+def _needed_key(needed: RenderNeeded, planned: PlannedRoot) -> tuple[object, ...]:
+    """What makes two roots a render resolves one root of the run: the request root they were
+    planned from and the rendering of the version they render, which makes one record
+    (`_merge_key`). Roots whose options wait on their version's StatVars (`StatVarsNeeded`)
+    are keyed by the request root and the version alone, and counted once with the fewest rows
+    the records say the root can be read with (`StatVarsNeeded.rows`), so the bound before any
+    column is read refuses no tree the run computes; `_located_again` counts them again with
+    exact keys once the column is read, before any frame is read."""
+    if isinstance(needed, StatVarsNeeded):
+        return (_root_key(planned.root), needed.spec_id, needed.content_version)
+    return (
+        _root_key(planned.root),
+        needed.spec_id,
+        needed.content_version,
+        rfc8785.dumps(needed.options),
+    )
+
+
+def _bounded(staged: Sequence[_Staged], *, cap: int) -> None:
+    """Refuse `staged` when the rows its roots will hold pass `cap`: a located root's recorded
+    rows, once for the roots `merged_roots` makes one (`_merge_key`), and a root a column read
+    or render resolves, the rows its `RenderNeeded` names, once per `_needed_key`.
+
+    Raises:
+        AnalysisTooLarge: The roots will hold more than `cap` rows.
+    """
+    rows: dict[tuple[object, ...], int] = {}
+    for planned, held in staged:
+        if isinstance(held, RenderNeeded):
+            key = _needed_key(held, planned)
+            rows[key] = max(rows.get(key, 0), held.rows)
+        else:
+            rows.setdefault(_merge_key(held, planned), held.rows or 0)
+    recorded = sum(rows.values())
+    if recorded > cap:
+        raise AnalysisTooLarge(ceiling_kind="analysis_root_rows", count=recorded, cap=cap)
+
+
+def _staged_roots(
     roots: Sequence[PlannedRoot],
     *,
     source: RootSource,
     trace_id: str | None,
     unavailable: _Unavailable,
-) -> list[LocatedRoot]:
-    """Each root resolved at the version it names and located. A root that refuses either
-    step, or whose version is taken down, is added to `unavailable` and the rest are still
-    resolved.
+    cap: int,
+) -> list[_Staged]:
+    """Each root resolved at the version it names with renders deferred and located, reading
+    no frame, in `roots`' order, beside the root it was planned as: a root whose options or
+    version are known only once a column is read or a rendering made stays as the
+    `RenderNeeded` that resolves it (`_located_again`). A root that cannot be read
+    (`ROOT_UNAVAILABLE`) is added to `unavailable` and the rest are still resolved. The
+    refusals the records decide come here, before any reservation: the source's (a
+    rendering's stored render plan, a frame1 document past its decode bound) and the root-row
+    bound (`_bounded`).
 
     Raises:
-        AnalysisTooLarge: The roots resolved pass the root-row bound the source renders in
-            memory under (`analysis_roots.LiveRootSource` with `render` false).
+        AnalysisTooLarge: The roots will hold more than `cap` rows.
+        OverCeilingError: As `RootSource.locate`, or a deferred rendering's own bounds.
     """
-    located: list[LocatedRoot] = []
+    staged: list[_Staged] = []
     for root in roots:
         try:
-            located.append(
-                source.locate(_resolve(root, source=source, latest=False, trace_id=trace_id))
-            )
-        except (FrameUnavailable, SnapshotRevoked) as refused:
+            located = source.locate(_resolve(root, source=source, latest=False, trace_id=trace_id))
+        except RenderNeeded as needed:
+            staged.append((root, needed))
+            continue
+        except ROOT_UNAVAILABLE as refused:
             unavailable.add(refused)
+            continue
+        staged.append((root, located))
+    _bounded(staged, cap=cap)
+    return staged
+
+
+def _located_again(
+    staged: Sequence[_Staged], *, source: RootSource, unavailable: _Unavailable, cap: int
+) -> list[tuple[PlannedRoot, LocatedRoot]]:
+    """`staged` with each root a column read or render resolves resolved now and located,
+    under the verification's reservation, each beside the root it was planned as, in two
+    passes. The first reads the `stat_var` column of each root waiting on it
+    (`StatVarsNeeded.read`), which resolves the root or names the render it needs, and the
+    roots are bounded again with exact keys (`_bounded`) before the second pass renders any.
+    A root that cannot be read is added to `unavailable`.
+
+    Raises:
+        AnalysisTooLarge: The roots will hold more than `cap` rows once their StatVars are
+            read.
+        AssertionError: A root the second pass rendered still needs a render, which a source
+            rendering in memory never asks for.
+    """
+    counted: list[_Staged] = []
+    for planned, held in staged:
+        if isinstance(held, StatVarsNeeded):
+            again = _read_needed(planned, held, source=source, unavailable=unavailable)
+            if again is not None:
+                counted.append((planned, again))
+        else:
+            counted.append((planned, held))
+    _bounded(counted, cap=cap)
+    located: list[tuple[PlannedRoot, LocatedRoot]] = []
+    for planned, held in counted:
+        if isinstance(held, RenderNeeded):
+            rendered = _read_needed(planned, held, source=source, unavailable=unavailable)
+            if isinstance(rendered, RenderNeeded):
+                raise AssertionError(
+                    f"root {held.spec_id} {held.content_version} still needs a render once rendered"
+                )
+            if rendered is not None:
+                located.append((planned, rendered))
+        else:
+            located.append((planned, held))
     return located
+
+
+def _read_needed(
+    planned: PlannedRoot, needed: RenderNeeded, *, source: RootSource, unavailable: _Unavailable
+) -> LocatedRoot | RenderNeeded | None:
+    """`needed` resolved through its `read` and located, the `RenderNeeded` that read names in
+    its place, or `None` once the root is added to `unavailable`."""
+    assert needed.read is not None, "a source that defers a read says how to resolve it"
+    try:
+        return source.locate(_marked(planned, needed.read()))
+    except RenderNeeded as rendering:
+        return rendering
+    except ROOT_UNAVAILABLE as refused:
+        unavailable.add(refused)
+        return None
+
+
+def _distinct_roots(located: Sequence[tuple[PlannedRoot, LocatedRoot]]) -> list[LocatedRoot]:
+    """`located`, the roots `merged_roots` makes one read once, in the order first met."""
+    first: dict[tuple[str, bytes], LocatedRoot] = {}
+    for planned, root in located:
+        first.setdefault(_merge_key(root, planned), root)
+    return list(first.values())
 
 
 def _read_every_root(
@@ -3198,7 +3437,7 @@ def _read_every_root(
     for root in located:
         try:
             frame = source.read(root)
-        except FrameUnavailable as refused:
+        except ROOT_UNAVAILABLE as refused:
             unavailable.add(refused)
             frames.clear()
             continue
@@ -3247,6 +3486,8 @@ def _stored_output_digest(stores: AnalysisStores, ref: FrameRef, computed: Compu
 
     Raises:
         StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
+        OverCeilingError: `bytes`, its only copy is a frame1 document past the decode cap
+            (`render.linked_stored_frame`).
     """
     recipe = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
@@ -3267,15 +3508,24 @@ def _stored_output_digest(stores: AnalysisStores, ref: FrameRef, computed: Compu
     return output_digest(frame, minted_variable_names(body["tree"], variables))
 
 
-def _stored_frame(stores: AnalysisStores, ref: FrameRef) -> tuple[str | None, str | None]:
+def _stored_frame(
+    stores: AnalysisStores,
+    ref: FrameRef,
+    *,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+) -> tuple[str | None, str | None]:
     """The `cv_` of the frame whose file the pair `ref` serves, and the execution identity its
-    recipe records, each `None` when it has none. Reads only.
+    recipe records, each `None` when it has none. Reads only, a frame read to name it inside
+    `permit` (`_frame_content_version`).
 
     Raises:
         SnapshotRevoked: The pair is taken down.
+        OverCeilingError: `bytes`, as `_frame_content_version`.
     """
     held = _held_file(stores, ref)
-    frame_content_version = None if held is None else _frame_content_version(stores, ref, held)
+    frame_content_version = (
+        None if held is None else _frame_content_version(stores, ref, held, permit=permit)
+    )
     recipe = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
     )
@@ -3306,6 +3556,19 @@ def verify_analysis(
     the tree is a derived root, else the pair the computation names, or failing a frame there
     the pair a recipe of its replay key is stored under. Writes nothing: no frame, recipe,
     answer, version record or rendering (`analysis_roots.LiveRootSource` with `render` false).
+    It runs as a plan, then one reservation. The roots resolve with renders deferred and are
+    located from records (`_staged_roots`), so every refusal the records decide comes first: a
+    rendering's stored render plan, a frame1 document past its decode bound, and the rows the
+    roots record past `bounds.max_root_rows`, a root whose options wait on its version's
+    StatVars counted once per request root and version. Then one `permit` is taken if any root
+    will be read, and held to the end: inside it the `stat_var` column of each such version is
+    read and the roots bounded again with exact keys, then each rendering is made in memory
+    (`_located_again`), the roots are read, the tree is computed and the stored frame it is
+    compared with is read. The roots are dropped
+    before the stored frame is read, so the reservation holds the roots, or the computed frame
+    and the stored one. A verification that reads no root takes a reservation only to read a
+    stored frame recording no hash. A `permit` that cannot be taken raises as it does, so a
+    verification answers no outcome without the reservation its reads need.
 
     The outcome is:
 
@@ -3337,8 +3600,10 @@ def verify_analysis(
         else None
     )
     unavailable = _Unavailable()
-    computed: Computed | None = None
     refusal: tuple[str, str] | None = None
+    staged: list[_Staged] = []
+    working: dict[str, Any] = {}
+    roots: list[PlannedRoot] = []
     try:
         # Planning resolves filter values, so a label naming several codes refuses here
         # (`breakdown_label_ambiguous`).
@@ -3347,51 +3612,114 @@ def verify_analysis(
         refusal = _refusal_of(refused)
     else:
         try:
-            located = _readable_roots(
-                roots, source=source, trace_id=trace_id, unavailable=unavailable
+            staged = _staged_roots(
+                roots,
+                source=source,
+                trace_id=trace_id,
+                unavailable=unavailable,
+                cap=bounds.max_root_rows,
             )
-            if not unavailable:
-                working, located = merged_roots(working, located, roots)
-            recorded = sum(root.rows or 0 for root in located)
-            if recorded > bounds.max_root_rows:
-                raise AnalysisTooLarge(
-                    ceiling_kind="analysis_root_rows", count=recorded, cap=bounds.max_root_rows
-                )
-            with permit():
-                frames = _read_every_root(
-                    located, source=source, cap=bounds.max_root_rows, unavailable=unavailable
-                )
-                if not unavailable:
-                    computed = _evaluated_frames(
-                        working,
-                        located,
-                        frames,
-                        bounds=bounds,
-                        latest=False,
-                        codes=source.code_index,
-                    )
         except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
             refusal = _refusal_of(refused)
-    if computed is None:
-        stored_cv, stored_identity = (None, None) if named is None else _stored_frame(stores, named)
-        if unavailable:
-            outcome: VerifyOutcome = "roots_unavailable"
-        else:
-            outcome = "not_stored" if stored_cv is None else "different"
-        return Verification(
-            outcome=outcome,
-            frame=None,
-            frame_content_version=None,
-            output_digest=None,
-            stored=named,
-            stored_frame_content_version=stored_cv,
-            stored_output_digest=None,
-            stored_execution_identity=stored_identity,
-            execution_identity=identity,
-            refusal_code=None if refusal is None else refusal[0],
-            refusal_reason=None if refusal is None else refusal[1],
-            unavailable_roots=unavailable.roots(),
+    if not staged:
+        stored_cv, stored_identity = (
+            (None, None) if named is None else _stored_frame(stores, named, permit=permit)
         )
+    else:
+        with permit():
+            try:
+                computed = _computed_again(
+                    working,
+                    staged,
+                    source=source,
+                    bounds=bounds,
+                    unavailable=unavailable,
+                )
+            except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
+                refusal = _refusal_of(refused)
+                computed = None
+            if computed is not None:
+                return _compared(computed, named=named, stores=stores)
+            stored_cv, stored_identity = (
+                (None, None) if named is None else _stored_frame(stores, named)
+            )
+    if unavailable:
+        outcome: VerifyOutcome = "roots_unavailable"
+    else:
+        outcome = "not_stored" if stored_cv is None else "different"
+    return Verification(
+        outcome=outcome,
+        frame=None,
+        frame_content_version=None,
+        output_digest=None,
+        stored=named,
+        stored_frame_content_version=stored_cv,
+        stored_output_digest=None,
+        stored_execution_identity=stored_identity,
+        execution_identity=identity,
+        refusal_code=None if refusal is None else refusal[0],
+        refusal_reason=None if refusal is None else refusal[1],
+        unavailable_roots=unavailable.roots(),
+    )
+
+
+def _computed_again(
+    working: dict[str, Any],
+    staged: Sequence[_Staged],
+    *,
+    source: RootSource,
+    bounds: AnalysisBounds,
+    unavailable: _Unavailable,
+) -> Computed | None:
+    """The tree `working` computed again over its roots, staged from records
+    (`_staged_roots`), or `None` when a root cannot be read. The caller holds the
+    verification's reservation: the roots a frame read or render resolves are resolved here
+    (`_located_again`) and every frame is read under it. The located roots, with any rendering
+    made in memory, and the root frames live only in this call, so a caller comparing the
+    computed frame with a stored one holds none of them.
+
+    Raises:
+        As `_located_again`, `_read_every_root` and `_evaluated_frames`.
+    """
+    located = _located_again(
+        staged, source=source, unavailable=unavailable, cap=bounds.max_root_rows
+    )
+    if unavailable:
+        # Nothing is computed, so the roots are read only to name every one that cannot be,
+        # each merged root once, as the run reads it.
+        _read_every_root(
+            _distinct_roots(located),
+            source=source,
+            cap=bounds.max_root_rows,
+            unavailable=unavailable,
+        )
+        return None
+    working, merged = merged_roots(
+        working, [root for _, root in located], [planned for planned, _ in located]
+    )
+    frames = _read_every_root(
+        merged, source=source, cap=bounds.max_root_rows, unavailable=unavailable
+    )
+    if unavailable:
+        return None
+    return _evaluated_frames(
+        working, merged, frames, bounds=bounds, latest=False, codes=source.code_index
+    )
+
+
+def _compared(
+    computed: Computed, *, named: FrameRef | None, stores: AnalysisStores
+) -> Verification:
+    """The verification of `computed` against the frame stored under `named`, else the pair the
+    computation names, else the pair a recipe of its replay key is stored under
+    (`verify_analysis`). The caller holds the ledger reservation the computed frame is held
+    under, and the stored frame read to compare it (`_stored_frame`, `_stored_output_digest`)
+    is read under it too.
+
+    Raises:
+        SnapshotRevoked: The pair compared with is taken down.
+        StoredFrameUnreadable: As `_stored_output_digest` says.
+    """
     evaluation = computed.evaluation
     compared = named if named is not None else evaluation.ref
     stored_cv, stored_identity = _stored_frame(stores, compared)
@@ -3408,6 +3736,7 @@ def verify_analysis(
         if stored_cv is not None and stored_cv != frame_content_version
         else None
     )
+    outcome: VerifyOutcome
     if stored_cv is None:
         outcome = "not_stored"
     elif stored_cv == frame_content_version or stored_digest == computed.output_digest:
@@ -3452,6 +3781,20 @@ class AnchorRequest(BaseModel):
     )
 
 
+def parsed_populations(request: AnchorRequest) -> Populations:
+    """The populations `request`'s rolling step counts over, parsed. A door parses them before
+    it resolves any root (`run_anchor` parses them again), so a request they refuse reads no
+    head and settles none.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, for populations that do not parse.
+    """
+    try:
+        return _POPULATIONS.validate_python(canonical_populations(request.populations))
+    except (ValidationError, ValueError, KeyError, TypeError) as exc:
+        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail=f"populations: {exc}")) from exc
+
+
 def run_anchor(
     request: AnchorRequest,
     *,
@@ -3469,10 +3812,7 @@ def run_anchor(
         AnalysisPending: A root is still building.
         AnalysisTooLarge: The roots hold more than `bounds.max_root_rows` rows.
     """
-    try:
-        populations = _POPULATIONS.validate_python(canonical_populations(request.populations))
-    except (ValidationError, ValueError, KeyError, TypeError) as exc:
-        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail=f"populations: {exc}")) from exc
+    parsed = parsed_populations(request)
     resolved = resolve_roots(
         [PlannedRoot(root=root) for root in request.roots],
         source=source,
@@ -3483,7 +3823,7 @@ def run_anchor(
     with permit():
         frames = _read_roots(located, source=source, cap=bounds.max_root_rows)
         anchor = latest_period(
-            populations,
+            parsed,
             [
                 (root.frame.spec_id, admit(frame, content_version=root.frame.content_version))
                 for root, frame in zip(resolved, frames, strict=True)
@@ -3495,6 +3835,7 @@ def run_anchor(
 __all__ = [
     "ANSWER_FORMAT",
     "ROOT_MINT_OPTIONS",
+    "ROOT_UNAVAILABLE",
     "STORED",
     "AnalysisBounds",
     "AnalysisPending",
@@ -3509,11 +3850,14 @@ __all__ = [
     "DatasetRoot",
     "DerivedRoot",
     "FrameUnavailable",
+    "HeadFrameUnreadable",
+    "HeadsUnsettled",
     "Latest",
     "LocatedRoot",
     "PlannedRoot",
     "PreparedAnalysis",
     "RefRoot",
+    "RenderNeeded",
     "ResolvedRoot",
     "RootExpired",
     "RootNotStored",
@@ -3523,6 +3867,7 @@ __all__ = [
     "RootSource",
     "SeveralMembers",
     "SpecRoot",
+    "StatVarsNeeded",
     "StepNode",
     "StoredHead",
     "UnavailableRoot",
@@ -3532,6 +3877,7 @@ __all__ = [
     "described_steps",
     "left_out_of",
     "merged_roots",
+    "parsed_populations",
     "plan_roots",
     "prepare_analysis",
     "recorded_dataset_root",
