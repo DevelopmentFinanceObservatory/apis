@@ -40,9 +40,7 @@ from graph_release.context import URI_ENV_VAR as RELEASE_ENV
 from graph_release.format import (
     MANIFESTS_DIR,
     PARTS_DIR,
-    PartRef,
     manifest_uri,
-    part_uri,
     pointer_path,
     pointer_uri,
     read_pointer,
@@ -119,18 +117,32 @@ def stage_root(source_uri: str, root: str, dest: Path) -> str:
     return build_id
 
 
+def _part_file_names(manifest: bytes, pointer: str) -> list[str]:
+    """The part file names, ``<sha256><suffix>``, the release ``manifest`` lists. Only those two
+    fields of each entry are read, since every release format names its parts by them.
+
+    Raises:
+        MissingRootError: the manifest ``pointer`` names does not list its parts so.
+    """
+    try:
+        return [f"{entry['sha256']}{entry['suffix']}" for entry in json.loads(manifest)["parts"]]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise MissingRootError(f"the manifest {pointer} names lists no readable parts") from exc
+
+
 def stage_release(source_uri: str, dest: Path, *, format_version: int) -> str:
     """Copy the release ``format-<format_version>/current.json`` names under ``source_uri``,
     its manifest and every part the manifest lists into ``dest``, and the pointer beside
     them. A manifest or part already in ``dest`` is left as copied.
 
     The manifest is read as JSON, not through ``Manifest.from_json``, which refuses a format
-    other than this tree's.
+    other than this tree's, and each part is named by its ``sha256`` and ``suffix`` alone.
 
     Returns the staged release id.
 
     Raises:
-        MissingRootError: no release of that format is published under ``source_uri``.
+        MissingRootError: no release of that format is published under ``source_uri``, or its
+            manifest does not name its parts.
     """
     pointer = read_pointer(source_uri, format_version=format_version)
     if pointer is None:
@@ -139,11 +151,12 @@ def stage_release(source_uri: str, dest: Path, *, format_version: int) -> str:
         )
     manifest = read_uri_bytes(manifest_uri(source_uri, pointer.release_id))
     (dest / PARTS_DIR).mkdir(parents=True, exist_ok=True)
-    for entry in json.loads(manifest)["parts"]:
-        ref = PartRef.from_json(entry)
-        target = dest / PARTS_DIR / ref.file_name
+    for file_name in _part_file_names(
+        manifest, pointer_uri(source_uri, format_version=format_version)
+    ):
+        target = dest / PARTS_DIR / file_name
         if not target.exists():
-            download_uri_to_path(part_uri(source_uri, ref), target)
+            download_uri_to_path(join_uri(source_uri, PARTS_DIR, file_name), target)
     (dest / MANIFESTS_DIR).mkdir(parents=True, exist_ok=True)
     (dest / MANIFESTS_DIR / f"{pointer.release_id}.json").write_bytes(manifest)
     pointer_file = dest / pointer_path(format_version=format_version)

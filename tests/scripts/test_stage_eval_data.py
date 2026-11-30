@@ -113,12 +113,13 @@ def test_stages_the_release_pointer_of_every_format_the_checkouts_read(
 
 
 @pytest.mark.parametrize(
-    ("catalogue_root", "release_format", "release_published", "message"),
+    ("catalogue_root", "release_format", "release_published", "parts_unnamed", "message"),
     [
-        ("format-9", FORMAT, True, "no current.json"),
-        ("format-empty", FORMAT, True, "which is empty"),
-        ("format-1", FORMAT, False, "no release pointer"),
-        ("format-1", FORMAT - 2, True, "no release pointer"),
+        ("format-9", FORMAT, True, False, "no current.json"),
+        ("format-empty", FORMAT, True, False, "which is empty"),
+        ("format-1", FORMAT, False, False, "no release pointer"),
+        ("format-1", FORMAT - 2, True, False, "no release pointer"),
+        ("format-1", FORMAT, True, True, "lists no readable parts"),
     ],
 )
 def test_a_root_or_release_without_a_build_exits_3(
@@ -130,9 +131,16 @@ def test_a_root_or_release_without_a_build_exits_3(
     catalogue_root,
     release_format,
     release_published,
+    parts_unnamed,
     message,
 ):
     release_uri = release[0] if release_published else (tmp_path / "no-release").as_uri()
+    if parts_unnamed:
+        manifest = Path(release[0].removeprefix("file://"), "manifests", f"{release[1]}.json")
+        body = json.loads(manifest.read_text())
+        for part in body["parts"]:
+            del part["suffix"]
+        manifest.write_text(json.dumps(body))
     bucket = Path(catalogue.removeprefix("file://"))
     (bucket / "format-empty").mkdir()
     (bucket / "format-empty" / "current.json").write_text('{"build_id": "gone"}')
