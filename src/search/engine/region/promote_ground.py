@@ -6,7 +6,11 @@ import functools
 from typing import cast
 
 from code_index.shared import get_index, get_measure_index
-from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
+from materialise.errors import (
+    DefaultFacetUndefinedError,
+    FacetBindingUnsupportedError,
+    FacetNotAvailableError,
+)
 from materialise.facets import role_bearing_facet_candidates_of
 from materialise.recipes import (
     NonCurrencyUnitError,
@@ -45,6 +49,7 @@ from search.engine.region.facets import (
     FilteredAnswer,
     answer_facets,
     filter_answer,
+    national_currency_admission,
 )
 from search.engine.region.grounding import (
     _build_entity,
@@ -250,7 +255,11 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
     and per-StatVar unit choices included, once before any election (`filter_answer`).
     Grounding cites the sources that plan serves, dates each StatVar from it and lists its
     scope members, so a resubmit states what its first answer did. Without elected units,
-    the filter matches the one cached during materialisation."""
+    the filter matches the one cached during materialisation. A unit bound to each place's
+    national currency holds each place to the currency the loaded conversion catalogue
+    names for it (`facets.in_national_currency`), and refuses `facet_not_available` when no
+    place holds a facet in its own, or `facet_binding_unsupported` for an answer it cannot
+    serve."""
     _elected_units = state.elected_units = (
         elected_unit_refs(state.elected_unit) if state.elected_unit is not None else None
     )
@@ -261,12 +270,27 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
         elected_units=_elected_units,
         deadline=state.deadline,
     )
-    _filtered = filter_answer(
-        mat_result,
-        FacetAdmission(axes=_facet_filter, elected_units=_elected_units),
-        date_request=state.date_request,
-        coverage_index=state.coverage.index,
+    catalogue = current_conversion_catalogue()
+    _national = national_currency_admission(
+        state.inp.identity.facets,
+        catalogue.national_currencies if catalogue is not None else None,
     )
+    try:
+        _filtered = filter_answer(
+            mat_result,
+            FacetAdmission(
+                axes=_facet_filter, elected_units=_elected_units, national_currency=_national
+            ),
+            date_request=state.date_request,
+            coverage_index=state.coverage.index,
+        )
+    except (FacetNotAvailableError, FacetBindingUnsupportedError) as exc:
+        raise EngineInputError(
+            exc.detail or str(exc),
+            code=exc.code,
+            status=exc.status,
+            pointer="/input/facets/unit",
+        ) from exc
     _install_narrowed_answer(state, mat_result, _filtered)
 
 

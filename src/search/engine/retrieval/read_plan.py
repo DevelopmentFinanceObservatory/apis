@@ -47,14 +47,18 @@ from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
 from code_index.shared import get_index
+from materialise.errors import FacetBindingUnsupportedError
 from materialise.facets import (
     FACET_AXES,
+    FacetBinding,
     MemberProbe,
+    NationalCurrency,
     overlaps_window,
     read_variable_breadths,
     subject_probe,
 )
 from materialise.group_facets import elect_probes, is_populated
+from materialise.national_currency import CoverageGap, narrow_to_currencies
 from materialise.window import RequestedWindow, latest_period, latest_periods
 from search.engine import extract as _extract
 from search.engine.clients.graph import Facet
@@ -615,6 +619,7 @@ def _member_groups(
     years: PlanYears,
     index_sourced: bool,
     declared_defaults: DeclaredDefaults,
+    national_currency: NationalCurrency | None,
 ) -> tuple[dict[str, tuple[Facet, ...]], dict[str, frozenset[str]], tuple[str, ...]]:
     """The facets of the one group every member's preview dispatches at every series, in
     serving order, and each member's selection (`PairPlan.selections`): one election over
@@ -627,12 +632,19 @@ def _member_groups(
     order (`GroupElection.unserved`). `index_sourced` lets an index-resolved family's members agree on
     provenance and unit alone, as its mint does (`MaterialisationRequest.index_sourced`), and
     the group serves each of `declared_defaults` it holds. Each member's facets lead with the
-    election's ranked top among those it serves (`GroupElection.served`)."""
+    election's ranked top among those it serves (`GroupElection.served`). Under
+    `national_currency` the group selects no one unit, as a mint of the binding does, since
+    each place's candidates hold only its own currency (`PairPlan.in_national_currency`)."""
     group = elect_probes(
         probes,
         window=plan_window(years),
         index_sourced=index_sourced,
         policies=declared_defaults,
+        bindings=(
+            {"unit": FacetBinding(state="national_currency", national_currency=national_currency)}
+            if national_currency is not None
+            else None
+        ),
     )
     if group is None:
         return dict.fromkeys(probes, ()), {}, ()
@@ -655,6 +667,7 @@ def _elect_groups(
     probes: Mapping[str, MemberProbe],
     index_sourced: bool,
     declared_defaults: DeclaredDefaults,
+    national_currency: NationalCurrency | None = None,
 ) -> tuple[tuple[PlanSeries, ...], str | None, dict[str, frozenset[str]], tuple[str, ...]]:
     """Each series with the group its preview dispatches, a scope read's one facet, each
     member's selection (`PairPlan.selections`), and the members the group leaves out
@@ -676,6 +689,7 @@ def _elect_groups(
         years=years,
         index_sourced=index_sourced and len(members) > 1,
         declared_defaults=declared_defaults,
+        national_currency=national_currency,
     )
     ids = {
         sv: tuple(f.facet_id for f in group if f.facet_id is not None)
@@ -799,6 +813,7 @@ class PairPlan:
     served_years: ServedYears | None = None
     request_filtered: bool = field(default=False, compare=False)
     held_runs: tuple[HeldRun, ...] | None = field(default=None, compare=False, repr=False)
+    national_currency: NationalCurrency | None = None
 
     @property
     def declared_defaults(self) -> DeclaredDefaults:
@@ -935,12 +950,73 @@ class PairPlan:
             index_sourced=self.index_sourced,
             declared=self.declared,
             elect=self.elect,
+            national_currency=self.national_currency,
         )
         return replace(
             narrowed,
             omitted=self.omitted,
             left_out=self.left_out,
             request_filtered=self.request_filtered,
+        )
+
+    def in_national_currency(
+        self, national_currency: NationalCurrency, *, codes: Mapping[str, frozenset[str]]
+    ) -> tuple[PairPlan, tuple[CoverageGap, ...]]:
+        """This plan under a unit bound to each place's national currency, and the places
+        it leaves out, by reason: each place's series keeps only its facets in the one
+        currency `codes` names for it, as a mint narrows its probe
+        (`materialise.national_currency.narrow_to_currencies`), and the group is elected
+        again from the narrowed probes, selecting no one unit (`national_currency`). A place
+        holding no facet in its own currency serves nothing, and the answer names it
+        (`unserved_entities`).
+
+        Raises `FacetBindingUnsupportedError` for a plan the binding cannot serve: a
+        role-bearing or scope-defaulted read, or several members, as a mint refuses a group
+        binding it (`materialise.pipeline`)."""
+        populated = populated_members(self)
+        if self.roles is not None or self.scope or len(populated) > 1:
+            raise FacetBindingUnsupportedError(
+                "a national-currency unit binding serves one subject-only variable at the "
+                f"places a request names; this answer reads {len(populated)} variables"
+                + (" over a default place scope" if self.scope else "")
+                + (" with roles" if self.roles is not None else ""),
+                facet_pointer="/facets/unit",
+            )
+        by_sv: dict[str, dict[str, tuple[Facet, ...]]] = {}
+        for s in self.series:
+            by_sv.setdefault(s.stat_var, {})[s.key[1]] = s.candidates
+        probes: dict[str, MemberProbe] = {}
+        gaps: tuple[CoverageGap, ...] = ()
+        for sv, by_place in by_sv.items():
+            base = self.probes.get(sv) or subject_probe(by_place, list(by_place))
+            probes[sv], member_gaps = narrow_to_currencies(
+                replace(base, by_place=by_place), national_currency, codes=codes
+            )
+            if sv in populated:
+                gaps = member_gaps
+        narrowed = plan_pairs(
+            [
+                replace(s, candidates=probes[s.stat_var].by_place.get(s.key[1], ()))
+                for s in self.series
+            ],
+            members=self.members,
+            years=self.years,
+            roles=self.roles,
+            places=self.places,
+            probes=probes or None,
+            index_sourced=self.index_sourced,
+            declared=self.declared,
+            elect=self.elect,
+            national_currency=national_currency,
+        )
+        return (
+            replace(
+                narrowed,
+                omitted=self.omitted,
+                left_out=self.left_out,
+                request_filtered=self.request_filtered,
+            ),
+            gaps,
         )
 
     def every_date(self) -> PairPlan:
@@ -963,6 +1039,7 @@ class PairPlan:
             index_sourced=self.index_sourced,
             declared=self.declared,
             elect=self.elect,
+            national_currency=self.national_currency,
         )
         return replace(
             dated,
@@ -2126,6 +2203,7 @@ def plan_pairs(
     index_sourced: bool = False,
     declared: DeclaredPolicies,
     elect: Election | None = None,
+    national_currency: NationalCurrency | None = None,
 ) -> PairPlan:
     """A per-series plan over `series`, each member's group elected under `years` from its
     probe: `probes`, or with none each member's own series (`series_probes`), which a plan
@@ -2136,7 +2214,8 @@ def plan_pairs(
     election of the year its `latest` read serves each member in. `index_sourced` marks an
     index-resolved family (`PairPlan.index_sourced`), and `declared` the defaults each
     member declares, those every populated member declares serving where a group holds them
-    (`PairPlan.declared_defaults`)."""
+    (`PairPlan.declared_defaults`). `national_currency` elects under a unit bound to each
+    place's national currency (`PairPlan.national_currency`)."""
     series = list(series)
     if probes is None:
         probes = series_probes(
@@ -2153,6 +2232,7 @@ def plan_pairs(
         probes=probes,
         index_sourced=index_sourced,
         declared_defaults=declared_defaults,
+        national_currency=national_currency,
     )
     return PairPlan(
         members=tuple(members),
@@ -2168,6 +2248,7 @@ def plan_pairs(
         index_sourced=index_sourced,
         declared=declared,
         elect=elect,
+        national_currency=national_currency,
     )
 
 

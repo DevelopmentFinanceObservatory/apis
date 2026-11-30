@@ -56,7 +56,6 @@ from search.models import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
-    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityShape,
     IdentityShapeDenominatorRef,
@@ -256,9 +255,9 @@ def _facet_binding_admits(
 
     Ref, set and null-ref bindings apply `binding_admits_value`. Request-form units use
     `satisfies`, and a facet without a unit fails them. With `elected_units`, unit admission
-    is handled per StatVar elsewhere, so return `None`. Unbound bindings also return `None`.
-    A national-currency unit admits by place, which this rule cannot read, so it raises;
-    `_reject_inexpressible_unit` refuses it before any filter is built.
+    is handled per StatVar elsewhere, so return `None`. Unbound bindings also return `None`,
+    as does a national-currency unit, which admits a facet by place: the answer's read plan
+    holds each place to its own currency (`facets.in_national_currency`).
     """
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return lambda value, binding=binding: binding_admits_value(binding, value)
@@ -269,8 +268,6 @@ def _facet_binding_admits(
         return lambda value, request=request: (
             value is not None and _unit_request_satisfies(graph, request, value, deadline=deadline)
         )
-    if isinstance(binding, IdentityFacetValueNationalCurrency):
-        raise ValueError("a national-currency unit admits facets by place, not by unit alone")
     return None
 
 
@@ -294,24 +291,13 @@ def _unit_request_basis_from_facets(
 
 
 def _reject_inexpressible_unit(facets: dict[str, IdentityFacetBinding] | None) -> None:
-    """Reject an inexpressible request-form unit, and a national-currency unit, before other
-    graph reads.
+    """Reject an inexpressible request-form unit before other graph reads.
 
     The refusal is `facet_binding_unsupported` (501), the same as the later facet check.
-    The check reads nothing from the graph. Ref and set bindings need no check. A
-    national-currency unit serves each place its own currency, and the resubmit's facet
-    filter (`_facet_filter_from_bindings`) admits a facet by its unit alone, with no place,
-    so it cannot serve one; the Datasets API mints and serves that identity.
+    The check reads nothing from the graph. Ref, set and national-currency bindings need no
+    check.
     """
     unit_binding = (facets or {}).get("unit")
-    if isinstance(unit_binding, IdentityFacetValueNationalCurrency):
-        raise EngineInputError(
-            "Search does not answer a unit bound to each place's national currency; the "
-            "Datasets API serves this identity.",
-            code="facet_binding_unsupported",
-            status=501,
-            pointer="/input/identity/facets/unit",
-        )
     if isinstance(unit_binding, IdentityFacetValueRequest) and not _unit_request_expressible(
         unit_binding.request
     ):

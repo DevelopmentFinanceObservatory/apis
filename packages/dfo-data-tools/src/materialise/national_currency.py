@@ -128,15 +128,22 @@ def narrow_to_national_currency(
     reader: NationalCurrencyReader,
     deadline: float | None,
 ) -> tuple[MemberProbe, tuple[CoverageGap, ...]]:
-    """`probe` holding, at each probed place, only its facets in the one currency the graph
-    names for it (`read_national_currency_codes`), `Currency<ISO>` units first
-    (`facets.currency_native_matches`), and the places left with none, by reason. The
-    candidates, admission and series breadth are rebuilt from the narrowed places
-    (`facets.subject_probe`), so a row serves only at a place whose currency its facet
-    carries, and the election ranks each facet by the places it serves.
+    """`probe` narrowed to each probed place's facets in its one national currency, read
+    from the graph (`read_national_currency_codes`), and the places left with none, by
+    reason (`narrow_to_currencies`). A probe holding no place reads nothing.
 
     Raises `FacetBindingUnsupportedError`, before any read, for a role other than
     `observationAbout` or a role-bearing probe, which holds no facets by place."""
+    _require_subject_probe(probe, national_currency)
+    if not probe.by_place:
+        return probe, ()
+    codes = read_national_currency_codes(reader, deadline=deadline)
+    return narrow_to_currencies(probe, national_currency, codes=codes)
+
+
+def _require_subject_probe(probe: MemberProbe, national_currency: NationalCurrency) -> None:
+    """Raise `FacetBindingUnsupportedError` unless the binding names `observationAbout` and
+    `probe` holds facets by place."""
     if national_currency.role != _SUBJECT_ROLE or not isinstance(probe.admission, PlaceAdmission):
         raise FacetBindingUnsupportedError(
             "a national-currency unit binding serves a subject-only variable at its "
@@ -144,9 +151,28 @@ def narrow_to_national_currency(
             "or a variable with other roles",
             facet_pointer="/facets/unit",
         )
+
+
+def narrow_to_currencies(
+    probe: MemberProbe,
+    national_currency: NationalCurrency,
+    *,
+    codes: Mapping[str, frozenset[str]],
+) -> tuple[MemberProbe, tuple[CoverageGap, ...]]:
+    """`probe` holding, at each probed place, only its facets in the one currency `codes`
+    names for it (the ISO codes of the currencies whose `nationalCurrencyOf` names the
+    place), `Currency<ISO>` units first (`facets.currency_native_matches`), and the places
+    left with none, by reason. The candidates, admission and series breadth are rebuilt
+    from the narrowed places (`facets.subject_probe`), so a row serves only at a place
+    whose currency its facet carries, and the election ranks each facet by the places it
+    serves. A mint reads `codes` from the graph (`narrow_to_national_currency`), and a
+    Search answer from its loaded conversion catalogue.
+
+    Raises `FacetBindingUnsupportedError` for a role other than `observationAbout` or a
+    role-bearing probe, which holds no facets by place."""
+    _require_subject_probe(probe, national_currency)
     if not probe.by_place:
         return probe, ()
-    codes = read_national_currency_codes(reader, deadline=deadline)
     narrowed: dict[str, list[Facet]] = {}
     left_out: dict[GapReason, list[str]] = {}
     for place, facets in probe.by_place.items():

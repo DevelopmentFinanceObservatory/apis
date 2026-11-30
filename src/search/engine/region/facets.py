@@ -15,8 +15,10 @@ from typing import TYPE_CHECKING, Literal, Protocol, assert_never, get_args
 from code_index.composites import provenance_account
 from code_index.labels import PRICE_BASIS_AXIS, PricesKind
 from code_index.shared import get_index
-from materialise.facets import nominal_currency
+from materialise.errors import FacetBindingUnsupportedError, FacetNotAvailableError
+from materialise.facets import NationalCurrency, nominal_currency
 from search.engine.clients.graph import Facet
+from search.engine.errors import EngineInfraError
 from search.engine.extract import DateRequest
 from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
 from search.engine.region.result import FacetAxisFilter
@@ -28,10 +30,12 @@ from search.engine.retrieval.coverage import (
 from search.engine.retrieval.held_back import contained_kinds, held_runs
 from search.engine.retrieval.read_plan import (
     BulkPlan,
+    PairPlan,
     facets_served,
     opted_in,
     populated_members,
     series_facets,
+    serves_nothing,
 )
 from search.engine.unit.lexicon import CURRENCY_DISPLAY_NAMES
 from search.models import (
@@ -43,6 +47,7 @@ from search.models import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityUnitRequest,
     ResolvedFacet,
     SeriesFacetRef,
@@ -477,16 +482,78 @@ def cluster_currency_binding(facets: Sequence[Facet]) -> IdentityFacetBinding:
 
 
 @dataclass(frozen=True)
+class NationalCurrencyAdmission:
+    """A unit bound to each place's national currency (`binding`), with the ISO code of the
+    currency whose `nationalCurrencyOf` names each place (`codes`), read from the loaded
+    conversion catalogue (`national_currency_admission`)."""
+
+    binding: NationalCurrency
+    codes: Mapping[str, frozenset[str]]
+
+
+def national_currency_admission(
+    facets: Mapping[str, IdentityFacetBinding] | None,
+    national_currencies: Mapping[str, str] | None,
+) -> NationalCurrencyAdmission | None:
+    """The admission of an identity whose unit binds each place's national currency, None
+    for any other unit. `national_currencies` is each place's one national currency by ISO
+    code (`ConversionCatalogue.national_currencies`, `read_national_currencies`), None when
+    no catalogue is loaded, which raises a retryable `EngineInfraError` for the binding."""
+    unit = (facets or {}).get("unit")
+    if not isinstance(unit, IdentityFacetValueNationalCurrency):
+        return None
+    if national_currencies is None:
+        raise EngineInfraError(
+            "no conversion catalogue is loaded, so each place's national currency is unread"
+        )
+    return NationalCurrencyAdmission(
+        binding=NationalCurrency(role=unit.national_currency.role),
+        codes={place: frozenset({code}) for place, code in national_currencies.items()},
+    )
+
+
+def in_national_currency(
+    plan: PairPlan | BulkPlan, admission: NationalCurrencyAdmission
+) -> PairPlan:
+    """`plan` serving each place only its facets in its own national currency
+    (`PairPlan.in_national_currency`). A place holding none serves nothing, and the answer
+    names it in an `entity_unavailable` departure (`read_plan.unserved_entities`).
+
+    Raises `FacetBindingUnsupportedError` for a bulk role-bearing plan, and for any plan
+    `PairPlan.in_national_currency` refuses. Raises `FacetNotAvailableError` when every place
+    holding data is left out, so the answer has nothing to serve."""
+    if not isinstance(plan, PairPlan):
+        raise FacetBindingUnsupportedError(
+            "a national-currency unit binding serves a subject-only variable at the places a "
+            "request names; this answer reads a role-bearing population in bulk",
+            facet_pointer="/facets/unit",
+        )
+    narrowed, gaps = plan.in_national_currency(admission.binding, codes=admission.codes)
+    if gaps and serves_nothing(narrowed):
+        places = sorted({place for gap in gaps for place in gap.entities})
+        raise FacetNotAvailableError(
+            "facet axis 'unit' binds each place's national currency, and no place holds a "
+            f"facet in its own: {', '.join(places)}",
+            facet_pointer="/facets/unit",
+        )
+    return narrowed
+
+
+@dataclass(frozen=True)
 class FacetAdmission:
     """A request's facet filter as one rule over a facet's provenance, method and unit: the
-    axis predicates `axes` (`facet_admitted`), and per StatVar the units `elected_units`
-    names when a unit request was elected per StatVar."""
+    axis predicates `axes` (`facet_admitted`), per StatVar the units `elected_units` names
+    when a unit request was elected per StatVar, and at each place its own currency under a
+    national-currency unit (`national_currency`, `in_national_currency`)."""
 
     axes: Mapping[str, FacetAxisFilter] | None = None
     elected_units: Mapping[str, frozenset[str]] | None = None
+    national_currency: NationalCurrencyAdmission | None = None
 
     def __bool__(self) -> bool:
-        return bool(self.axes) or self.elected_units is not None
+        return (
+            bool(self.axes) or self.elected_units is not None or self.national_currency is not None
+        )
 
     def admits(self, stat_var: str, facet: _AxisFacetCandidate) -> bool:
         if self.elected_units is not None and facet.unit not in self.elected_units.get(
@@ -551,8 +618,9 @@ def filter_answer(
     (`coverage.answer_coverage`, `coverage.answer_headline`). The preview dispatch reads the
     narrowed plan. A unit decision elects a unit only for the members its group serves
     (`elected_units`), so the members holding data that it elects none for are left out, and
-    the narrowed plan names them (`ReadPlan.leaving_out`). With no filter, or an answer that
-    read no facets, the answer is unchanged.
+    the narrowed plan names them (`ReadPlan.leaving_out`). A national-currency unit then
+    holds each place to its own currency (`in_national_currency`). With no filter, or an
+    answer that read no facets, the answer is unchanged.
 
     The narrowed plan is marked `ReadPlan.request_filtered` when the axis predicates
     (`FacetAdmission.axes`) leave out a candidate the unit elections admit. A twin cluster's
@@ -566,7 +634,7 @@ def filter_answer(
     """
     if mat.read_plan is None:
         return FilteredAnswer(mat.coverage, mat.headline, None, date_request)
-    if not admission or mat.coverage_form is None:
+    if not admission or (mat.coverage_form is None and admission.national_currency is None):
         if date_request is None or not date_request.reads_held:
             plan = with_held_runs(mat.read_plan, coverage_index=coverage_index)
             return FilteredAnswer(mat.coverage, mat.headline, plan, date_request)
@@ -581,6 +649,8 @@ def filter_answer(
         narrowed = narrowed.leaving_out(
             populated_members(mat.read_plan) - admission.elected_units.keys()
         )
+    if admission.national_currency is not None:
+        narrowed = in_national_currency(narrowed, admission.national_currency)
     return plan_answer(mat, narrowed, date_request=date_request, coverage_index=coverage_index)
 
 

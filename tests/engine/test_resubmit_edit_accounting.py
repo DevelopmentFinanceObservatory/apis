@@ -135,23 +135,7 @@ _INEXPRESSIBLE_UNIT_FACETS = {
 class TestInexpressibleUnitHoistedBeforeGraphAccess:
     """A currency outside ISO 4217 raises `facet_binding_unsupported` (501) before graph reads."""
 
-    @pytest.mark.parametrize(
-        "facets",
-        [
-            pytest.param(_INEXPRESSIBLE_UNIT_FACETS, id="inexpressible-request"),
-            # The resubmit's facet filter admits a facet by its unit, with no place, so it
-            # cannot serve each place its own currency.
-            pytest.param(
-                {
-                    "unit": IdentityFacetValueNationalCurrency(
-                        national_currency=IdentityCurrencyRole(role="observationAbout")
-                    )
-                },
-                id="national-currency",
-            ),
-        ],
-    )
-    def test_standard_promote_branch_refuses_before_any_graph_read(self, facets):
+    def test_standard_promote_branch_refuses_before_any_graph_read(self):
         entities = [subject_entity(_GDP_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=_edited_identity(
@@ -161,7 +145,7 @@ class TestInexpressibleUnitHoistedBeforeGraphAccess:
                     *where_slots_for(entities),
                 ],
                 entities=entities,
-                facets=facets,
+                facets=_INEXPRESSIBLE_UNIT_FACETS,
             ),
         )
         with pytest.raises(EngineInputError) as exc_info:
@@ -292,3 +276,220 @@ class TestBaseIdentityCaps:
         oversized = [subject_entity(f"country/{i:03d}") for i in range(17)]
         with pytest.raises(ValidationError):
             BaseIdentity(shape=shape_for("s"), slots=[], entities=oversized)
+
+
+_NATIONAL_CURRENCY = IdentityFacetValueNationalCurrency(
+    national_currency=IdentityCurrencyRole(role="observationAbout")
+)
+_WEO = "dc/base/IMF_WorldEconomicOutlook"
+
+
+def _weo_facet(unit: str, *, facet_id: str) -> dict:
+    """One WEO GDP facet in `unit`, holding 2020 to 2022."""
+    return {
+        "earliestDate": "2020",
+        "latestDate": "2022",
+        "obsCount": 3,
+        "dates": ["2020", "2021", "2022"],
+        "values": [1.0, 2.0, 3.0],
+        "provenanceId": _WEO,
+        "unit": unit,
+        "facetId": facet_id,
+    }
+
+
+# WEO publishes GDP in US dollars everywhere and in national currency where it has one; the
+# graph names each country's currency through nationalCurrencyOf, and no currency names World.
+_WEO_GDP_OBS = {
+    f"{_GDP_SV_DCID}|country/KEN": [
+        _weo_facet("CurrencyUSD", facet_id="weo-usd"),
+        _weo_facet("CurrencyKES", facet_id="weo-kes"),
+    ],
+    f"{_GDP_SV_DCID}|country/USA": [_weo_facet("CurrencyUSD", facet_id="weo-usd")],
+    f"{_GDP_SV_DCID}|country/PAN": [_weo_facet("CurrencyUSD", facet_id="weo-usd")],
+    f"{_GDP_SV_DCID}|Earth": [_weo_facet("CurrencyUSD", facet_id="weo-usd")],
+}
+_NATIONAL_CURRENCIES = {"country/KEN": "KES", "country/USA": "USD", "country/PAN": "PAB"}
+
+
+def _resubmit_national_currency(places: list[str]):
+    from types import MappingProxyType
+
+    from search.engine.unit.conversion_catalogue import (
+        ConversionCatalogue,
+        bound_conversion_catalogue,
+    )
+
+    entities = [subject_entity(place) for place in places]
+    inp = ResubmitIdentityPayload(
+        identity=_edited_identity(
+            GDP_SHAPE,
+            [
+                _unbound_slot("how", "activitySource", "activity source"),
+                *where_slots_for(entities),
+            ],
+            entities=entities,
+            facets={"unit": _NATIONAL_CURRENCY},
+        ),
+    )
+    graph = FakeGraph(obs=_WEO_GDP_OBS)
+    catalogue = ConversionCatalogue(
+        recipes=MappingProxyType({}),
+        tables=MappingProxyType({}),
+        national_currencies=MappingProxyType(_NATIONAL_CURRENCIES),
+        default_base_year=2024,
+    )
+    with bound_conversion_catalogue(catalogue):
+        return resolve_spec_resubmit(
+            inp=inp,
+            graph=graph,
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            coverage=empty_coverage_snapshot(),
+            options=walk_options(graph, EngineOptions(include_observations=True)),
+        )
+
+
+def _served_units(region) -> dict[str, set[str | None]]:
+    """The units the answer's read plan serves at each place."""
+    (plan,) = region.served_plans
+    served: dict[str, set[str | None]] = {}
+    for series in plan.served:
+        ((_role, place),) = series.role_tuple
+        served.setdefault(place, set()).update(f.unit for f in series.group)
+    return served
+
+
+class TestNationalCurrencyServedByPlace:
+    """A unit bound to each place's national currency serves, at each place, only its facets
+    in the currency the graph names for it, never converted, and leaves out a place with
+    none."""
+
+    @pytest.mark.parametrize(
+        ("places", "served", "left_out"),
+        [
+            pytest.param(["country/KEN"], {"country/KEN": {"CurrencyKES"}}, set(), id="kenya"),
+            pytest.param(["country/USA"], {"country/USA": {"CurrencyUSD"}}, set(), id="usa"),
+            pytest.param(
+                ["country/KEN", "country/USA"],
+                {"country/KEN": {"CurrencyKES"}, "country/USA": {"CurrencyUSD"}},
+                set(),
+                id="kenya-and-usa",
+            ),
+            pytest.param(
+                ["country/KEN", "Earth"],
+                {"country/KEN": {"CurrencyKES"}},
+                {"Earth"},
+                id="kenya-and-world",
+            ),
+        ],
+    )
+    def test_each_place_serves_its_own_currency(self, places, served, left_out):
+        region = _resubmit_national_currency(places)
+        assert region.status == "definite"
+        assert _served_units(region) == served
+        # The part departs `entity_unavailable` naming each of these (`departures`).
+        assert set(region.specs[0].resolved.unserved_entities) == {
+            ("observationAbout", place) for place in left_out
+        }
+
+    @pytest.mark.parametrize("place", ["Earth", "country/PAN"])
+    def test_a_place_without_a_facet_in_its_own_currency_alone_refuses(self, place):
+        with pytest.raises(EngineInputError) as exc_info:
+            _resubmit_national_currency([place])
+        assert exc_info.value.code == "facet_not_available"
+        assert exc_info.value.pointer == "/input/identity/facets/unit"
+        assert place in str(exc_info.value)
+
+
+@pytest.mark.parametrize("second_source", [False, True], ids=["imf-only", "second-source-in-euros"])
+def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_source):
+    """WEO GDP as the dev graph holds it, France, Kenya, Zimbabwe and Ecuador, served by a
+    resubmit and by a Datasets mint of the same binding: each place in its own currency from
+    one provenance. A second source holding France's euro series alone outranks any one IMF
+    facet, and the IMF still leads, since its facets together serve every place."""
+    from types import MappingProxyType
+
+    from materialise.facets import FacetBinding, NationalCurrency
+    from materialise.window import RequestedWindow
+    from search.engine.unit.conversion_catalogue import (
+        ConversionCatalogue,
+        bound_conversion_catalogue,
+    )
+    from tests.materialise._weo_recorded import PLACES, preview, recorded_currencies, rows
+    from tests.materialise.test_accept_national_currency import _with_a_second_source_in_euros
+
+    facets_by_place, values = _with_a_second_source_in_euros() if second_source else (None, None)
+    minted = preview(
+        PLACES,
+        window=RequestedWindow(kind="all"),
+        facet_bindings={
+            "unit": FacetBinding(
+                state="national_currency",
+                national_currency=NationalCurrency(role="observationAbout"),
+            )
+        },
+        facets_by_place=facets_by_place,
+        values=values,
+    )
+    minted_units: dict[str, set[str | None]] = {}
+    for row in rows(minted):
+        minted_units.setdefault(str(row["observationAbout"]), set()).add(str(row["unit"]))
+
+    from tests.materialise._weo_recorded import recorded_facets
+
+    held = facets_by_place if facets_by_place is not None else recorded_facets()
+    graph = FakeGraph(
+        obs={
+            f"{_GDP_SV_DCID}|{place}": [
+                {
+                    "earliestDate": f.earliest_date,
+                    "latestDate": f.latest_date,
+                    "obsCount": f.obs_count,
+                    "provenanceId": f.provenance_id,
+                    "measurementMethod": f.measurement_method,
+                    "unit": f.unit,
+                    "facetId": f.facet_id,
+                }
+                for f in facets
+            ]
+            for place, facets in held.items()
+        }
+    )
+    entities = [subject_entity(place) for place in PLACES]
+    inp = ResubmitIdentityPayload(
+        identity=_edited_identity(
+            GDP_SHAPE,
+            [
+                _unbound_slot("how", "activitySource", "activity source"),
+                *where_slots_for(entities),
+            ],
+            entities=entities,
+            facets={"unit": _NATIONAL_CURRENCY},
+        ),
+    )
+    catalogue = ConversionCatalogue(
+        recipes=MappingProxyType({}),
+        tables=MappingProxyType({}),
+        national_currencies=MappingProxyType(
+            {
+                place: unit.removeprefix("Currency")
+                for place, (unit,) in recorded_currencies().items()
+            }
+        ),
+        default_base_year=2024,
+    )
+    with bound_conversion_catalogue(catalogue):
+        region = resolve_spec_resubmit(
+            inp=inp,
+            graph=graph,
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            coverage=empty_coverage_snapshot(),
+            options=walk_options(graph, EngineOptions(include_observations=True)),
+        )
+
+    assert region.specs[0].definition.identity.facets == {"unit": _NATIONAL_CURRENCY}
+    assert _served_units(region) == minted_units
+    (plan,) = region.served_plans
+    assert {f.provenance_id for s in plan.served for f in s.group} == {
+        row["provenance"] for row in rows(minted)
+    }
