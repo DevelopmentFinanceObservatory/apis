@@ -20,6 +20,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
+from pydantic.experimental.missing_sentinel import MISSING
 
 from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex
@@ -39,12 +40,14 @@ from datasets_api.derived import (
     manifest_body,
     read_derived_manifest,
 )
+from datasets_api.description_store import read_description
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
 from datasets_api.publish_models import MAX_RECIPE_BYTES
 from datasets_api.recipe_store import LiveRecipeStore, RunWarnings, RunWarningsRefused
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_summed_message
+from description.facts import CaveatFact
 from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
 from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, source, step
@@ -189,6 +192,28 @@ def test_a_sum_over_a_dataset_declaring_no_overlap_does_not_warn() -> None:
     assert _run_warnings(stores, result) == []
 
 
+@pytest.mark.parametrize("reporters", [True, False], ids=["overlapping", "no-overlap"])
+def test_a_published_sum_of_two_publishers_rows_describes_the_caveat_on_its_step(
+    reporters: bool,
+) -> None:
+    """The run publishes its frame with a description whose aggregate step states
+    `reporters_summed` and whose caveat points at that step. A sum over a dataset declaring no
+    overlap adds the same rows and states neither."""
+    stores = Stores()
+
+    result = _run(stores, _SUMMED, _ledger_source(stores, reporters=reporters))
+
+    ref = result.evaluation.ref
+    with stores.store.transaction() as tx:
+        record = read_description(tx, id=ref.spec_id, content_version=ref.content_version)
+    assert record is not None and record.steps is not None
+    (aggregate,) = [step for step in record.steps if step.op == "aggregate"]
+    assert aggregate.reporters_summed is (True if reporters else MISSING)
+    assert [caveat for caveat in record.caveats or [] if caveat.kind == "reporters_summed"] == (
+        [CaveatFact(kind="reporters_summed", step=aggregate.id)] if reporters else []
+    )
+
+
 def _manifest_warnings(stores: Stores, ref: Any) -> list[dict[str, Any]]:
     """The derived manifest's `warnings` of `ref` under the Ledger's overlap policy."""
     reads = DerivedReads(
@@ -249,7 +274,8 @@ class _SummedRootSource(FakeRootSource):
 
 def test_a_root_whose_version_summed_several_publishers_warns() -> None:
     """The root's own sum folded several publishers' rows, so its `reporting_organisation`
-    cells are gone and the run warns from the root's own warning."""
+    cells are gone and the run warns from the root's own warning. The published description
+    states it on the root's `retrieve` step."""
     stores = Stores()
     plain = source(stores)
     roots = _SummedRootSource(frames=plain.frames, newest=plain.newest, recipes=stores.recipe_store)
@@ -264,6 +290,13 @@ def test_a_root_whose_version_summed_several_publishers_warns() -> None:
     result = _run(stores, tree, roots)
 
     assert result.body()["warnings"] == _WARNED
+    ref = result.evaluation.ref
+    with stores.store.transaction() as tx:
+        record = read_description(tx, id=ref.spec_id, content_version=ref.content_version)
+    assert record is not None and record.steps is not None
+    (retrieve,) = [one for one in record.steps if one.op == "retrieve"]
+    assert retrieve.reporters_summed is True
+    assert record.caveats == [CaveatFact(kind="reporters_summed", step=retrieve.id)]
 
 
 def test_a_root_version_warns_by_the_code_whatever_its_message() -> None:

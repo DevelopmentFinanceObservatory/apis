@@ -2053,7 +2053,11 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
     order a depth-first walk of the inputs first finishes them. Steps are numbered `s1`,
     `s2`, ..., and each input names the step of the frame in that role. A list over the kit's
     byte bound (`MAX_STEPS_BYTES`) sheds coverage members until it fits
-    (`dfo_analysis_engine.call_steps.shed_coverage`). A list over `MAX_STEPS`, or still over
+    (`dfo_analysis_engine.call_steps.shed_coverage`). A step states `reporters_summed` where a
+    value of it adds the rows of two or more reporting organisations of an overlapping-accounts
+    dataset: a call's step whose `EvaluatedStep.reporters_summed` is 2 or more, and a root's
+    `retrieve` step whose version's own sum warns so (`ResolvedRoot.reporters_summed`), the
+    facts `analysis_warnings` reads. A list over `MAX_STEPS`, or still over
     the kit's bounds with no coverage left, or holding a step the engine could not build
     (`EvaluatedStep.step` `None`), is logged and gives `None`, which publishes the frame without
     steps."""
@@ -2092,11 +2096,15 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
                     "count": root.summed_count,
                     "variables": [{"ref": ref} for ref in root.stat_vars_summed[:MAX_SUMMED_NAMED]],
                 }
+            if root.reporters_summed:
+                retrieve["reporters_summed"] = True
             return emit(node["frame"], retrieve)
-        built = next(calls).step
+        call = next(calls)
         # Every step was built: a `None` step returned above.
-        assert built is not None
-        step = built.model_dump(mode="json")
+        assert call.step is not None
+        step = call.step.model_dump(mode="json")
+        if call.reporters_summed >= 2:
+            step["reporters_summed"] = True
         read = {slot: walk(child) for slot, child in node["inputs"].items()}
         by_pair = {
             (child["frame"]["spec_id"], child["frame"]["content_version"]): read[slot]

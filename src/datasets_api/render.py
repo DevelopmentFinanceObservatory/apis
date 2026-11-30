@@ -319,7 +319,9 @@ class GroupbyCollapseRendering:
     `contributing_member_count` counts distinct StatVars with rows that a `groupby.codes`
     selection keeps, every one with no selection. Callers use it to warn about sums. `adds` says
     whether the collapse added those StatVars together (`groupby.adds_stat_vars`); a re-key
-    that keeps each StatVar in a tuple of its own adds none."""
+    that keeps each StatVar in a tuple of its own adds none. `reporters_summed` says a total
+    adds the rows of two or more reporting organisations (`groupby.ReporterCheck`), the fact
+    the `reporters_summed` warning states."""
 
     frame: Frame
     role_columns: tuple[str, ...]
@@ -328,6 +330,7 @@ class GroupbyCollapseRendering:
     stat_var_ref: str
     contributing_member_count: int
     adds: bool = True
+    reporters_summed: bool = False
 
 
 _KEPT_AXIS_PREFIX = f"{_STAT_VAR_COLUMN}_"
@@ -365,7 +368,9 @@ class DerivedVersion:
     `party_totals_left_out` holds the trace entries of the totals the cut left out
     (`PartyTotalsCut.trace_entries`), empty when none. `adds` says whether a collapse added
     StatVars together (`GroupbyCollapseRendering.adds`). `groupby` is the groupby that summed a
-    collapse, whose `codes` select the StatVars it adds, `None` for a cut alone."""
+    collapse, whose `codes` select the StatVars it adds, `None` for a cut alone.
+    `reporters_summed` says a total of a collapse adds the rows of two or more reporting
+    organisations (`GroupbyCollapseRendering.reporters_summed`), never for a cut alone."""
 
     frame_chunks: Callable[[], Iterator[Frame]]
     role_columns: tuple[str, ...]
@@ -377,6 +382,7 @@ class DerivedVersion:
     party_totals_left_out: tuple[PartyTotalsLeftOutModel, ...]
     adds: bool = True
     groupby: GroupbyOptions | None = None
+    reporters_summed: bool = False
 
 
 class FrameMode(StrEnum):
@@ -1043,7 +1049,8 @@ def _reshape_groupby_collapse(
             }
         if not grammar_frame:
             current = cast(Table, rows_table(collapsed))
-    if reporters is not None and reporters.summed_reporters():
+    reporters_summed = reporters is not None and reporters.summed_reporters() > 0
+    if reporters_summed:
         warnings.append(
             {
                 "code": REPORTERS_SUMMED,
@@ -1098,6 +1105,7 @@ def _reshape_groupby_collapse(
         stat_var_ref=stat_var_ref,
         contributing_member_count=len(contributors),
         adds=adds,
+        reporters_summed=reporters_summed,
     )
     return current, decode_plan, collapse_info
 
@@ -3730,6 +3738,7 @@ def _derived_version(
             party_totals_left_out=left_out,
             adds=collapse.adds,
             groupby=groupby,
+            reporters_summed=collapse.reporters_summed,
         )
     if cut is None or cut_version is None:
         return None

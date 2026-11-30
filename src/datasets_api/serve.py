@@ -1178,6 +1178,7 @@ def _describers(
         collapsed_summed=rendered is None or rendered.collapsed_summed,
         collapsed_adds=rendered is None or rendered.collapsed_adds,
         collapsed_groupby=None if rendered is None else rendered.collapsed_groupby,
+        collapsed_reporters_summed=rendered is not None and rendered.collapsed_reporters_summed,
         code_index=deps.code_index,
         enrichment=deps.enrichment,
         deadline=deps.deadline,
@@ -1408,6 +1409,9 @@ class _RenderPass:
     collapsed_adds: bool = True
     # The groupby that summed it, whose `codes` select the StatVars it adds.
     collapsed_groupby: GroupbyOptions | None = None
+    # Whether one of its totals adds the rows of two or more reporting organisations
+    # (`render.DerivedVersion.reporters_summed`).
+    collapsed_reporters_summed: bool = False
 
     def write(
         self,
@@ -1676,6 +1680,7 @@ def _render_pass(
         collapsed_summed=derived.summed,
         collapsed_adds=derived.adds,
         collapsed_groupby=derived.groupby,
+        collapsed_reporters_summed=derived.reporters_summed,
     )
 
 

@@ -118,6 +118,7 @@ WARNING_DESTINATIONS: Mapping[str, WarningRoute] = {
     "deflator_missing_omitted": WarningRoute("step", "steps.left_out"),
     "withheld_by_registry": WarningRoute("caveat", "caveats.coverage_gap"),
     "un_system_unavailable": WarningRoute("caveat", "caveats.coverage_gap"),
+    "reporters_summed": WarningRoute("caveat", "caveats.reporters_summed"),
     "coverage_below_scope": WarningRoute("warning", "warnings"),
     "empty_result": WarningRoute("warning", "warnings"),
     "enrichment_unavailable": WarningRoute("warning", "warnings"),
@@ -238,6 +239,7 @@ def collapsed_record(
     summed: bool = True,
     adds: bool = True,
     variables: Sequence[str] | None = None,
+    reporters_summed: bool = False,
 ) -> DescriptionRecord:
     """The record of a derived version (`datasets_api.render.DerivedVersion`), derived from
     its base version's record. A `summed` version that `adds` nothing, a re-key keeping each
@@ -245,6 +247,9 @@ def collapsed_record(
     keeps the base's steps and caveats. `variables` are the StatVars the sum added, as bare
     dcids, where a `groupby.codes` selection kept some of those with data
     (`selected_summed_refs`); `None` reads every one with data in the trace (`summed_refs`).
+    `reporters_summed` says a total of the sum adds the rows of two or more reporting
+    organisations (`groupby.ReporterCheck`): the `sum_variables` step states it and a
+    `reporters_summed` caveat points at that step.
 
     It keeps the base's population, sources and builds, takes its series facts and its
     dimensions from the derived version's own figures and coverage (`_collapsed_variables`).
@@ -275,6 +280,7 @@ def collapsed_record(
         summed=summed,
         adds=adds,
         added=variables,
+        reporters_summed=reporters_summed,
     )
 
 
@@ -288,12 +294,15 @@ def _collapsed(
     summed: bool,
     adds: bool = True,
     added: Sequence[str] | None = None,
+    reporters_summed: bool = False,
 ) -> DescriptionRecord:
     """`base` as the record of the derived version `content_version`, holding `series` and the
     dimensions its role `columns` keep. A `summed` version that `adds` StatVars adds, after the
     base's steps, a `sum_variables` step naming `added`, else the variables with data in
-    the trace (`collapse_steps`), and where the base's steps are unknown the sum is the step
-    known to follow them. Any other keeps the base's steps and caveats."""
+    the trace, stating `reporters_summed` (`collapse_steps`), and where the base's steps are
+    unknown the sum is the step known to follow them. Its caveats are the base's as they hold
+    for the sum, then the `reporters_summed` caveat the sum step gives (`_step_caveats`). Any
+    other keeps the base's steps and caveats."""
     variables = (
         None
         if base.variables is None
@@ -302,13 +311,21 @@ def _collapsed(
     steps = base.known_steps
     if summed and adds:
         summed_variables = list(added) if added is not None else summed_refs(facts.trace)
-        steps = collapse_steps(base.known_steps, trace=facts.trace, variables=summed_variables)
+        steps = collapse_steps(
+            base.known_steps,
+            trace=facts.trace,
+            variables=summed_variables,
+            reporters_summed=reporters_summed,
+        )
         update: dict[str, object] = {
             "steps": None if base.steps is None else steps,
             "steps_after_unknown": steps if base.steps is None else MISSING,
             "caveats": None
             if base.caveats is None
-            else _collapsed_caveats(base.caveats, variable=base.id, summed=summed_variables),
+            else [
+                *_collapsed_caveats(base.caveats, variable=base.id, summed=summed_variables),
+                *_reporter_caveats(steps[-1:]),
+            ],
         }
     else:
         update = {}
@@ -465,10 +482,12 @@ def collapse_steps(
     *,
     trace: Mapping[str, object],
     variables: Sequence[str] | None = None,
+    reporters_summed: bool = False,
 ) -> list[Step]:
     """The steps of a multi-contributor collapse of a version whose steps are `steps`: those,
     then a `sum_variables` step naming `variables`, the variables the sum added, else those
-    with data in the version's `trace`."""
+    with data in the version's `trace`. The step states `reporters_summed` when a total adds
+    the rows of two or more reporting organisations."""
     summed = list(variables) if variables is not None else summed_refs(trace)
     sum_step = Step(
         id=_next_step_id(steps),
@@ -478,6 +497,7 @@ def collapse_steps(
             count=len(summed),
             variables=[StepRef(ref=ref) for ref in summed[:MAX_SUMMED_NAMED]],
         ),
+        reporters_summed=True if reporters_summed else MISSING,
     )
     return [*steps, sum_step]
 
@@ -821,7 +841,8 @@ def stored_warning_facts(
 
     A code whose fact cannot be stated, because its message names nothing in a format its
     producer wrote or the trace holds no step for it to point at, adds nothing and is listed
-    in the third member. A step it should have stated leaves the steps incomplete, so they
+    in the third member. `reporters_summed` is one: a backfill cannot tell which sum step
+    added the rows of several reporting organisations. A step it should have stated leaves the steps incomplete, so they
     are `None`, served as a gap, and each caveat pointing at a step goes with them.
     """
     steps = list(steps)
@@ -930,6 +951,16 @@ def _un_unread_caveat(
     caveats.append(CaveatFact(kind="coverage_gap", entities=entities, count=count))
 
 
+def _reporters_unstated(
+    _warning: Mapping[str, object],
+    _facts: ManifestFacts,
+    _steps: list[Step],
+    _caveats: list[CaveatFact],
+) -> None:
+    # The trace records no sum step for the caveat to point at.
+    raise _Unstated
+
+
 def _counted_refs(warning: Mapping[str, object], field: str) -> tuple[list[str], int | None]:
     """The bare dcids of the refs a warning's counted `field` carries, and how many it counts
     in all when it carries only some (`CountedRefsModel`). Raises `_Unstated` when the warning
@@ -950,6 +981,7 @@ _STORED_WARNING_TRANSLATIONS: Mapping[str, _Translation] = {
     "deflator_projected": _projected_caveat,
     "withheld_by_registry": _withheld_caveat,
     "un_system_unavailable": _un_unread_caveat,
+    "reporters_summed": _reporters_unstated,
 }
 """How a backfill states each code `WARNING_DESTINATIONS` routes to a step or caveat."""
 
@@ -1506,11 +1538,26 @@ def computed_inputs(steps: Sequence[Step]) -> list[InputVersion]:
 
 
 def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
-    """A `coverage_gap` caveat pointing at each step that left data out."""
+    """A `coverage_gap` caveat pointing at each step that left data out, then a
+    `reporters_summed` caveat pointing at each step that summed the rows of several reporting
+    organisations (`_reporter_caveats`)."""
     return [
-        CaveatFact(kind="coverage_gap", step=step.id)
+        *(
+            CaveatFact(kind="coverage_gap", step=step.id)
+            for step in steps
+            if isinstance(step.left_out, list) and step.left_out
+        ),
+        *_reporter_caveats(steps),
+    ]
+
+
+def _reporter_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
+    """A `reporters_summed` caveat pointing at each of `steps` that states
+    `Step.reporters_summed`."""
+    return [
+        CaveatFact(kind="reporters_summed", step=step.id)
         for step in steps
-        if isinstance(step.left_out, list) and step.left_out
+        if step.reporters_summed is not MISSING
     ]
 
 

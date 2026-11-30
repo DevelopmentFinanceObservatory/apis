@@ -567,6 +567,7 @@ def _record_head_hit_derived(
             summed=derived.summed,
             adds=derived.adds,
             groupby=derived.groupby,
+            reporters_summed=derived.reporters_summed,
         ),
     )
     if created and not is_incomplete_rendering(artifact.rendering):
