@@ -624,6 +624,8 @@ def fold_series_figures(
     fold = _FiguresFold(continuing=continuing, component_of=component_of or {})
     for table in tables:
         fold.add(table)
+        # The loop name would keep this table alive while the next slice computes.
+        del table
     return fold.figures()
 
 
