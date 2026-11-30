@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import logging
-import threading
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
@@ -34,7 +33,6 @@ from datasets_api.analysis import (
     plan_roots,
 )
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.doors import analysis as analysis_door
 from datasets_api.mint_models import MintOptions
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
@@ -357,8 +355,6 @@ def test_a_spec_root_whose_queued_sum_fails_not_summable_is_read_unsummed(
         raise OperationSubmitted(operation=failed)
 
     monkeypatch.setattr(analysis_roots, "serve_spec", queued_sum)
-    # A stale head, so the sum is served by a rebuild, which is queued and fails.
-    monkeypatch.setattr(current, "_head_is_fresh", lambda *_, **__: False)
 
     response = _post(client, _aggregate(spec_root, group_by=["recipient"]))
 
@@ -583,21 +579,14 @@ def test_a_spec_root_under_two_word_sets_reads_one_version(
     client, _, root = _rig(two_axes=True)
     spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
     assert _post(client, _filter(spec_root)).status_code == 200
+    serve = analysis_roots.serve_spec
     served: list[object] = []
 
-    def counted(serve: Callable[..., Any]) -> Callable[..., Any]:
-        def serving(*args: Any, options: MintOptions, **kwargs: Any) -> Any:
-            rendering = None if options.groupby is None else options.groupby.model_dump(mode="json")
-            # Keying reads the fresh head for the first rendering before the analysis thread
-            # serves it again and renders it, so each rendering is counted once.
-            if rendering not in served:
-                served.append(rendering)
-            return serve(*args, options=options, **kwargs)
+    def counted(*, options: MintOptions, **kwargs: Any) -> Any:
+        served.append(None if options.groupby is None else options.groupby.model_dump(mode="json"))
+        return serve(options=options, **kwargs)
 
-        return serving
-
-    for name in ("serve_spec", "serve_fresh_head"):
-        monkeypatch.setattr(analysis_roots, name, counted(getattr(analysis_roots, name)))
+    monkeypatch.setattr(analysis_roots, "serve_spec", counted)
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},
@@ -655,23 +644,22 @@ def test_a_version_whose_trace_counts_no_observations_is_summed_by_its_frame(
 
 
 @pytest.mark.parametrize("latest", [False, True, "stored"])
-def test_the_frame_an_old_trace_is_counted_from_is_read_on_an_analysis_thread_under_a_reservation(
+def test_the_frame_an_old_trace_is_counted_from_is_read_under_a_reservation(
     monkeypatch: pytest.MonkeyPatch, latest: bool | str
 ) -> None:
-    """The stored frame whose `stat_var` cells name an old trace's StatVars is read on an
-    analysis thread, inside a ledger reservation, and never on the analysis key executor,
-    whose threads keep no ledger wait."""
+    """The stored frame whose `stat_var` cells name an old trace's StatVars is read inside a
+    ledger reservation."""
     monkeypatch.setattr(
         ResolvedStatVar,
         "as_trace_entry",
         lambda self: {"ref": self.ref, "roles": list(self.roles)},
     )
     client, _, root = _rig()
-    reads: list[tuple[str, bool]] = []
+    held: list[bool] = []
     distinct = analysis_roots.stored_frame_distinct
 
     def recorded(data: bytes, **kwargs: Any) -> list[object]:
-        reads.append((threading.current_thread().name, ledger._held.get() is not None))
+        held.append(ledger._held.get() is not None)
         return distinct(data, **kwargs)
 
     monkeypatch.setattr(analysis_roots, "stored_frame_distinct", recorded)
@@ -682,173 +670,8 @@ def test_the_frame_an_old_trace_is_counted_from_is_read_on_an_analysis_thread_un
     )
 
     assert response.status_code == 200, response.text
-    assert reads
-    assert all(thread.startswith("datasets-analysis_") and held for thread, held in reads), reads
-
-
-@pytest.mark.parametrize("latest", [False, True])
-def test_a_root_that_needs_a_render_renders_on_an_analysis_thread_and_keying_reserves_nothing(
-    monkeypatch: pytest.MonkeyPatch, latest: bool
-) -> None:
-    """A pinned or newest root whose rendering no record names renders on an analysis
-    thread, inside a ledger reservation, and the analysis key executor reserves nothing, so no
-    keying thread waits on the ledger."""
-    client, _, root = _rig()
-    root = {**root, "rendering": {"columns": [], "groupby": _SUMMED}}
-    reserved_on: list[str] = []
-    renders: list[tuple[str, bool]] = []
-    reserve, try_reserve = ledger.ByteLedger.reserve, ledger.ByteLedger.try_reserve
-    render = current._render_located_frame
-
-    def recorded_reserve(self: ledger.ByteLedger, *args: Any, **kwargs: Any) -> Any:
-        reserved_on.append(threading.current_thread().name)
-        return reserve(self, *args, **kwargs)
-
-    def recorded_try_reserve(self: ledger.ByteLedger, *args: Any, **kwargs: Any) -> Any:
-        reserved_on.append(threading.current_thread().name)
-        return try_reserve(self, *args, **kwargs)
-
-    def recorded_render(*args: Any, **kwargs: Any) -> Any:
-        renders.append((threading.current_thread().name, ledger._held.get() is not None))
-        return render(*args, **kwargs)
-
-    monkeypatch.setattr(ledger.ByteLedger, "reserve", recorded_reserve)
-    monkeypatch.setattr(ledger.ByteLedger, "try_reserve", recorded_try_reserve)
-    monkeypatch.setattr(current, "_render_located_frame", recorded_render)
-
-    response = client.post(
-        "/api/datasets/analysis",
-        json={"tree": _aggregate(root, group_by=["recipient"]), "latest": latest},
-    )
-
-    assert response.status_code == 200, response.text
-    assert renders
-    assert all(thread.startswith("datasets-analysis_") and held for thread, held in renders), (
-        renders
-    )
-    assert reserved_on
-    assert not [thread for thread in reserved_on if thread.startswith("datasets-analysis-key")]
-
-
-def test_a_pinned_root_whose_rendering_is_recorded_answers_its_stored_answer_while_keyed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Once a pinned root's rendering is recorded, a repeat is keyed from records and answers
-    the stored answer on the analysis key executor, reaching no analysis thread."""
-    client, _, root = _rig()
-    tree = _aggregate({**root, "rendering": {"columns": [], "groupby": _SUMMED}}, group_by=[])
-    first = _post(client, tree)
-    assert first.status_code == 200, first.text
-    answered_on: list[str] = []
-    stored_answer = analysis_door.stored_answer
-
-    def recorded(*args: Any, **kwargs: Any) -> Any:
-        answered_on.append(threading.current_thread().name)
-        return stored_answer(*args, **kwargs)
-
-    monkeypatch.setattr(analysis_door, "stored_answer", recorded)
-
-    again = _post(client, tree)
-
-    assert again.status_code == 200, again.text
-    assert again.json() == first.json()
-    assert answered_on and all(
-        thread.startswith("datasets-analysis-key") for thread in answered_on
-    ), answered_on
-
-
-def _recorded_threads(
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[list[str], list[str], list[str], list[str]]:
-    """The threads that read a stored answer, prepare a run, serve a head in full and reserve
-    ledger bytes, recorded as each happens."""
-    answered: list[str] = []
-    prepared: list[str] = []
-    served: list[str] = []
-    reserved: list[str] = []
-
-    def recorded(threads: list[str], call: Callable[..., Any]) -> Callable[..., Any]:
-        def calling(*args: Any, **kwargs: Any) -> Any:
-            threads.append(threading.current_thread().name)
-            return call(*args, **kwargs)
-
-        return calling
-
-    monkeypatch.setattr(
-        analysis_door, "stored_answer", recorded(answered, analysis_door.stored_answer)
-    )
-    monkeypatch.setattr(
-        analysis_door, "prepare_analysis", recorded(prepared, analysis_door.prepare_analysis)
-    )
-    monkeypatch.setattr(analysis_roots, "serve_spec", recorded(served, analysis_roots.serve_spec))
-    for name in ("reserve", "try_reserve"):
-        monkeypatch.setattr(
-            ledger.ByteLedger, name, recorded(reserved, getattr(ledger.ByteLedger, name))
-        )
-    return answered, prepared, served, reserved
-
-
-@pytest.mark.parametrize("fresh", [True, False], ids=["fresh-head", "stale-head"])
-def test_a_newest_repeat_serves_its_head_off_the_analysis_threads(
-    monkeypatch: pytest.MonkeyPatch, fresh: bool
-) -> None:
-    """A `latest: true` repeat answers its stored answer on the analysis key executor and takes
-    no analysis thread: a head inside its recheck window is read from records, and a stale one
-    is served in full on the work executor and the request keyed again. No keying thread
-    reserves ledger bytes."""
-    client, _, root = _rig()
-    body = {"tree": _aggregate(root, group_by=["recipient"]), "latest": True}
-    first = client.post("/api/datasets/analysis", json=body)
-    assert first.status_code == 200, first.text
-    answered, prepared, served, reserved = _recorded_threads(monkeypatch)
-    if not fresh:
-        monkeypatch.setattr(current, "_head_is_fresh", lambda *_, **__: False)
-
-    for _ in range(2):
-        again = client.post("/api/datasets/analysis", json=body)
-        assert again.status_code == 200, again.text
-        assert again.json()["frame_content_version"] == first.json()["frame_content_version"]
-
-    assert answered and all(thread.startswith("datasets-analysis-key") for thread in answered)
-    assert prepared and all(thread.startswith("datasets-analysis-key") for thread in prepared)
-    assert [thread.split("_")[0] for thread in served] == ([] if fresh else ["datasets-work"] * 2)
-    assert not [thread for thread in reserved if thread.startswith("datasets-analysis-key")]
-
-
-def test_a_stale_newest_head_whose_rebuild_is_queued_answers_202_off_the_analysis_threads(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A `latest: true` request over a stale head whose rebuild runs past the inline budget
-    answers 202 naming the queued operation, served on the work executor with no analysis
-    thread taken."""
-    client, _, root = _rig()
-    body = {"tree": _aggregate(root, group_by=["recipient"]), "latest": True}
-    assert client.post("/api/datasets/analysis", json=body).status_code == 200
-    _, prepared, _, _ = _recorded_threads(monkeypatch)
-
-    def queued(**_: Any) -> Any:
-        raise OperationSubmitted(operation=_operation(state="pending"))
-
-    monkeypatch.setattr(analysis_roots, "serve_spec", queued)
-    monkeypatch.setattr(current, "_head_is_fresh", lambda *_, **__: False)
-    served_on: list[str] = []
-    serve_head = analysis_door.serve_head
-
-    def recorded(**kwargs: Any) -> Any:
-        served_on.append(threading.current_thread().name)
-        return serve_head(**kwargs)
-
-    monkeypatch.setattr(analysis_door, "serve_head", recorded)
-
-    response = client.post(
-        "/api/datasets/analysis",
-        json={**body, "tree": _aggregate(root, group_by=["recipient", "time_period"])},
-    )
-
-    assert response.status_code == 202, response.text
-    assert response.json()["operations"] == ["op_1"]
-    assert [thread.split("_")[0] for thread in served_on] == ["datasets-work"]
-    assert prepared and all(thread.startswith("datasets-analysis-key") for thread in prepared)
+    assert held
+    assert all(held), held
 
 
 def test_a_version_whose_trace_counts_no_observations_and_whose_frame_is_gone_expires(
@@ -1558,20 +1381,16 @@ def test_a_head_that_moves_between_two_roots_of_one_derived_version_keeps_the_fi
     assert moved.content_version == new_head
     first = next(head for _, head in heads if head is not None and head.content_version != new_head)
     store._heads[spec_root["spec_id"]] = first
+    serve = analysis_roots.serve_spec
     serves: list[None] = []
 
-    def moving(serve: Callable[..., Any]) -> Callable[..., Any]:
-        def served(*args: Any, **kwargs: Any) -> Any:
-            serves.append(None)
-            if len(serves) == 2:
-                store._heads[spec_root["spec_id"]] = moved
-            return serve(*args, **kwargs)
+    def moving(**kwargs: Any) -> Any:
+        serves.append(None)
+        if len(serves) == 2:
+            store._heads[spec_root["spec_id"]] = moved
+        return serve(**kwargs)
 
-        return served
-
-    # Keying serves a head inside its recheck window without rendering (`serve_fresh_head`).
-    for name in ("serve_spec", "serve_fresh_head"):
-        monkeypatch.setattr(analysis_roots, name, moving(getattr(analysis_roots, name)))
+    monkeypatch.setattr(analysis_roots, "serve_spec", moving)
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},

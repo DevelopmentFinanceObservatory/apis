@@ -1188,9 +1188,10 @@ def test_a_verification_whose_planning_refuses_reserves_only_to_read_the_stored_
     monkeypatch: pytest.MonkeyPatch, hashed: bool, held: bool, status: int
 ) -> None:
     """A verification whose planning refuses computes nothing. It reads the stored frame only
-    when the pair records no frame hash, and only under a reservation: with the background cap
+    when the pair records no frame hash, and only under a reservation: with the outside cap
     full it refuses retryable 503, as any verification that cannot reserve at once does, and a
-    pair recording its hash answers `different` taking no reservation."""
+    pair recording its hash answers `different` taking no reservation. Verification reserves as
+    the outside class, so the test fills that class's cap."""
     stores = Stores()
     roots = source(stores)
     shared = (DepsCell(), RunningAnalyses())
@@ -1212,16 +1213,17 @@ def test_a_verification_whose_planning_refuses_reserves_only_to_read_the_stored_
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
         permits = shared[0].get().materialise_ledger
-        background = (
-            permits.try_reserve(permits.build_charge, caller=CallerClass.background)
+        outside = (
+            permits.try_reserve(permits.cap(CallerClass.outside), caller=CallerClass.outside)
             if held
             else None
         )
+        assert (outside is not None) == held
         try:
             response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
         finally:
-            if background is not None:
-                background.release()
+            if outside is not None:
+                outside.release()
 
     assert response.status_code == status, response.text
     if status == 503:
@@ -1237,8 +1239,8 @@ def test_a_verification_over_roots_past_the_root_row_bound_answers_with_no_reser
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Roots whose recorded rows pass the root-row bound refuse before any frame is read, so
-    the verification answers `different` with `over_ceiling` while the background cap is
-    full, taking no reservation."""
+    the verification answers `different` with `over_ceiling` while the outside cap, the
+    class it reserves as, is full, taking no reservation."""
     stores = Stores()
     roots = source(stores)
     shared = (DepsCell(), RunningAnalyses())
@@ -1258,12 +1260,12 @@ def test_a_verification_over_roots_past_the_root_row_bound_answers_with_no_reser
             lambda current: replace(bounds(current), max_root_rows=1),
         )
         permits = shared[0].get().materialise_ledger
-        background = permits.try_reserve(permits.build_charge, caller=CallerClass.background)
-        assert background is not None
+        outside = permits.try_reserve(permits.cap(CallerClass.outside), caller=CallerClass.outside)
+        assert outside is not None
         try:
             response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
         finally:
-            background.release()
+            outside.release()
 
     assert response.status_code == 200, response.text
     body = response.json()
