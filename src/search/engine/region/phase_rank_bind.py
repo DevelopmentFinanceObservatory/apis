@@ -50,7 +50,12 @@ from search.engine.bind_repair import (
 from search.engine.binders import BindRequest, BindResult, QuantityRequest
 from search.engine.binders.base import PolicyContractError
 from search.engine.binders.code_pinned import binds_on_code, code_pinned_bind
-from search.engine.binders.election import holds_mentioned_values, reelect
+from search.engine.binders.election import (
+    holds_an_equivalent,
+    holds_mentioned_values,
+    holds_named_values,
+    reelect,
+)
 from search.engine.binders.house_policy import (
     POLICY_ORDER,
     Context,
@@ -5142,7 +5147,16 @@ class _HousePolicyStep:
     (`qualifier_match.measure_values_named`), which that policy reads. They are the values
     its variable names and those the query's stretches no reader of the extraction claims
     name (`ResolveState.unclaimed`), so a measure word extraction leaves outside the
-    variable counts as well."""
+    variable counts as well.
+
+    A menu shape the binder left out also joins when it states the pick's measure and is
+    published by the dataset the part's basis convention or house default wants, which
+    no pool shape is (`_convention_shapes`), so `default_dataset` decides "ODA to Kenya"
+    as it decides "aid to Kenya" whatever the binder rated or declared. It joins only when
+    it holds each value the phrase names, on the same slot or as a code declared to name
+    the same concept (`election.holds_named_values`), and holds one of them as such a code:
+    a DAC2a shape whose aid type slot holds DAC2a 206 holds the "ODA" drafted on the CRS
+    type of flow."""
 
     shapes: Sequence[ShapeDraft]
     frame: Frame
@@ -5176,15 +5190,18 @@ class _HousePolicyStep:
         pick = pool.measuring[0]
         joined: dict[int, int] = {}
         variants: tuple[int, ...] = ()
+        conventional: tuple[int, ...] = ()
         if holds is not None and drafts is not None:
             joined = self._joining(pool.measuring, holds)
             variants = self._basis_variants(pool.measuring)
+            conventional = self._convention_shapes((*pool.measuring, *variants), drafts)
             holds = {
                 **holds,
                 **{
                     k: holds_mentioned_values(self.shapes[pick], self.shape(k), drafts)
                     for k in (*joined, *variants)
                 },
+                **dict.fromkeys(conventional, True),
             }
 
         def beside(values: Mapping[int, float] | None) -> Mapping[int, float] | None:
@@ -5192,7 +5209,7 @@ class _HousePolicyStep:
                 return None
             return {**values, **{k: values[i] for k, i in joined.items() if i in values}}
 
-        measuring = (*pool.measuring, *variants, *joined)
+        measuring = (*pool.measuring, *variants, *conventional, *joined)
         choice = apply_house_policies(
             self._facts_of(measuring),
             PolicyPool(measuring=measuring, election=beside(pool.election)),
@@ -5263,6 +5280,35 @@ class _HousePolicyStep:
             and {(m.code_system, m.code_dcid) for m in self.qualifiers_of(k)} == admitted
         )
 
+    def _convention_shapes(
+        self, pool: Sequence[int], drafts: Sequence[SlotBindingDraft]
+    ) -> tuple[int, ...]:
+        """The menu shapes outside `pool` the part's basis convention wants: each states
+        the reading of `pool`'s first index, the pick, on every measure axis and its
+        denominator, is published by the dataset the part's context over `pool` and the
+        shape wants (`Context.wanted_dataset`) where no pool shape is, and holds each value
+        the phrase names on the pick, on the same slot or as a declared equivalent code
+        (`election.holds_named_values`), one of them at least as an equivalent
+        (`election.holds_an_equivalent`). The equivalent is the evidence the shape measures
+        the phrase: "ODA" drafted on the CRS type of flow is DAC2a 206, while
+        "disbursements", which both tables hold on one slot, leaves the CRS pick alone."""
+        pick = pool[0]
+        facts = self._facts_of(range(self.menu))
+        pooled = {d for f in self._facts_of(pool) for d in f.datasets}
+        reading = _stated_measure(facts[pick], self.shapes[pick])
+        found: list[int] = []
+        for k in range(self.menu):
+            if k in pool or _stated_measure(facts[k], self.shapes[k]) != reading:
+                continue
+            wanted = self._context((*pool, k)).wanted_dataset
+            if wanted is None or wanted in pooled or wanted not in facts[k].datasets:
+                continue
+            if holds_an_equivalent(self.shapes[k], drafts) and holds_named_values(
+                self.shapes[pick], self.shapes[k], drafts
+            ):
+                found.append(k)
+        return tuple(found)
+
     def _family(self, index: int) -> str | None:
         if index not in self._families:
             self._families[index] = _family_ref(self.shapes[index])
@@ -5310,6 +5356,18 @@ class _HousePolicyStep:
                 named_values=self.named_values,
             )
         return self._contexts[key]
+
+
+def _stated_measure(facts: ShapeFacts, shape: ShapeDraft) -> tuple[str | None, ...]:
+    """The measure a shape states: its population type, measured property, statistic,
+    qualifier and denominator."""
+    return (
+        facts.population_type,
+        facts.measured_property,
+        facts.stat_type,
+        facts.qualifier,
+        stated_reading(shape).denominator,
+    )
 
 
 def _elected_index(state: ResolveState) -> int:

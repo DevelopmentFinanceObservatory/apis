@@ -499,6 +499,68 @@ def test_a_part_moved_to_the_recipient_dataset_keeps_no_stray_value(
     assert not [r for r in state.requirements if r.origin == "stray"]
 
 
+_TYPE_OF_FLOW = SlotKeyDraft(axis="how", property_dcid="crsTypeOfFlow", label="type of flow")
+_FLOW_TYPE = SlotKeyDraft(axis="how", property_dcid="financialFlowType", label="flow type")
+_CRS_FLOWS = _shape(
+    "crs_flows",
+    _TYPE_OF_FLOW,
+    _FLOW_TYPE,
+    taxonomy={
+        "how:crsTypeOfFlow": ["CRSTypeOfFlow10", "CRSTypeOfFlow21"],
+        "how:financialFlowType": ["Disbursement"],
+    },
+    datasets=(_HOUSE["sector"],),
+)
+# DAC2a's net ODA: aid type 206 is declared as the concept CRS type of flow 10 names.
+_DAC2A_ODA = _shape(
+    "dac2a_oda",
+    _AID_TYPE,
+    _FLOW_TYPE,
+    taxonomy={
+        "how:dac2aAidType": ["DAC2aAidType206"],
+        "how:financialFlowType": ["Disbursement"],
+    },
+    datasets=(_HOUSE["recipient"],),
+)
+
+
+@pytest.mark.parametrize(
+    ("draft", "rated", "elected", "bindings"),
+    [
+        pytest.param(_value("crsTypeOfFlow", "CRSTypeOfFlow10"), (0, 1), 1, [], id="oda-moves"),
+        pytest.param(
+            _value("crsTypeOfFlow", "CRSTypeOfFlow10"), (0,), 1, [], id="unrated-oda-moves"
+        ),
+        pytest.param(
+            _value("financialFlowType", "Disbursement"),
+            (0,),
+            0,
+            [("financialFlowType", ["Disbursement"])],
+            id="disbursements-stay",
+        ),
+    ],
+)
+def test_a_named_value_dac2a_declares_as_its_own_meets_the_recipient_convention(
+    draft: SlotBindingDraft,
+    rated: tuple[int, ...],
+    elected: int,
+    bindings: list[tuple[str, list[str]]],
+):
+    """ "ODA to Uganda" drafted on the CRS type of flow is a value DAC2a declares as its aid
+    type 206 (`CONCEPT_GROUPS`), so the DAC2a shape joins Gemini's pool of one, however it
+    rated it, and the recipient convention elects it. The draft leaves with the CRS shape
+    and the part keeps no stray requirement. "Disbursements to Uganda" names a value both
+    tables hold on one slot, which says nothing of the measure, so the CRS pick stands."""
+    reply = _reply(0, draft, rated=rated)
+    state = _state([_CRS_FLOWS, _DAC2A_ODA], llm=_StubLLM(reply), frame=_TO_UGANDA)
+
+    assert asyncio.run(_phase_bind(state)) is None
+
+    assert state.bind_result.chosen_shape_index == elected
+    assert [(b.property_dcid, b.value_dcids) for b in state.bind_result.bindings] == bindings
+    assert state.stray_requirements == ()
+
+
 def test_the_menu_rank_never_undoes_a_policy_move(caplog: pytest.LogCaptureFixture):
     """Two shapes the menu states alike are served from the sector and the recipient
     default. On aid to a recipient the dataset policy moves Gemini's pick to the recipient
