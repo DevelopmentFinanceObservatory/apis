@@ -35,8 +35,9 @@ the engine. `calls` is empty and each sum's code null. Past the cap the tap hold
 the distinct values of the columns those facts read (`_Columns`), and the default enrichment is
 read for one cell, to name the read's roles. A read whose roles the enrichment would add as
 columns states none, and so does a read whose columns hold more than `MOVE_FACTS_MAX_DISTINCT`
-distinct values together, which logs `MOVE_FACTS_SKIPPED_MARKER` and is no deferral: the same
-bytes hold the same values whatever a later read's time.
+distinct values together. A file of more than `MOVE_FACTS_MAX_DISTINCT` StatVars states none
+whatever its cells. Both log `MOVE_FACTS_SKIPPED_MARKER` and are no deferral: the same bytes
+hold the same values whatever a later read's time.
 
 A root holding two or more StatVars is read summed (`analysis_roots.implied_groupby`, `{"by":
 ["time_period"], "op": "sum"}`), which writes one row per group of the other columns under the
@@ -242,12 +243,14 @@ _SLICE_ROWS = 25_000
 
 
 MOVE_FACTS_MAX_DISTINCT = 100_000
-"""The most distinct values `_Columns` holds, over every column it reads together. A held
-value takes about 100 bytes as a member of a Python set of strings, so the budget holds
-about 10 MB, as much as a buffer of `MOVE_FACTS_MAX_CELLS` cells (about 11 MB). A CRS family
-over 150 recipients, 30 donors, 20 years and a few hundred StatVars holds about 1,000. A
-read past it states no facts: its distinct values are those of the same bytes whatever a
-later read's time, so a refill would pass the budget again."""
+"""The most distinct values the tap holds of a file's columns: its StatVars, which every read
+of the facts counts, and with them every column `_Columns` reads. A held value takes about
+100 bytes as a member of a Python set of strings, so the budget holds about 10 MB, as much as
+a buffer of `MOVE_FACTS_MAX_CELLS` cells (about 11 MB). A CRS family over 150 recipients, 30
+donors, 20 years and a few hundred StatVars holds about 1,000. A file of more StatVars states
+no facts, and so does a read past `MOVE_FACTS_MAX_CELLS` cells whose columns hold more: its
+distinct values are those of the same bytes whatever a later read's time, so a refill would
+pass the budget again."""
 
 
 class _Columns:
@@ -256,10 +259,13 @@ class _Columns:
     role, every column of a frame-layout file but `value` and the enrichment columns that
     describe a place or party another column names (`place_type.enrichment_role`). Each
     column's values are a running set, which a table adds only its own distinct values to.
-    Once the sets would hold more than `MOVE_FACTS_MAX_DISTINCT` values together, the
-    collector holds none (`over`)."""
+    The StatVars are the tap's own set, `stat_vars`, which it fills before each table is
+    added and which counts against the budget with the rest. Once the sets would hold more
+    than `MOVE_FACTS_MAX_DISTINCT` values together, the collector holds none of its own
+    (`over`)."""
 
-    def __init__(self) -> None:
+    def __init__(self, stat_vars: set[str]) -> None:
+        self._stat_vars = stat_vars
         self._held: dict[str, set[object]] = {}
         self._types: dict[str, pa.DataType] = {}
         self._count = 0
@@ -269,21 +275,27 @@ class _Columns:
         if self._over:
             return
         fresh: dict[str, set[object]] = {}
-        count = self._count
+        count = self._count + len(self._stat_vars)
         for field in table.schema:
             if field.name == VALUE_COLUMN or enrichment_role(field.name, roles=TYPED_ROLES):
+                continue
+            self._types.setdefault(field.name, field.type)
+            if field.name == STAT_VAR_COLUMN:
                 continue
             values = set(table.column(field.name).unique().to_pylist())
             values.difference_update(self._held.get(field.name, ()))
             count += len(values)
             if count > MOVE_FACTS_MAX_DISTINCT:
-                self._held, self._types, self._count, self._over = {}, {}, 0, True
+                self.drop()
                 return
             fresh[field.name] = values
-            self._types.setdefault(field.name, field.type)
         for name, values in fresh.items():
             self._held.setdefault(name, set()).update(values)
-        self._count = count
+        self._count = count - len(self._stat_vars)
+
+    def drop(self) -> None:
+        """Hold no more values, as past `MOVE_FACTS_MAX_DISTINCT`."""
+        self._held, self._types, self._count, self._over = {}, {}, 0, True
 
     @property
     def over(self) -> bool:
@@ -292,10 +304,14 @@ class _Columns:
         return self._over
 
     def distinct(self) -> dict[str, pa.Array | pa.ChunkedArray]:
-        """Each column's distinct values, in no stated order."""
+        """Each column's distinct values, in no stated order; none once `over`."""
+        if self._over:
+            return {}
+        held: dict[str, set[object] | set[str]] = {**self._held}
+        if self._stat_vars:
+            held[STAT_VAR_COLUMN] = self._stat_vars
         return {
-            name: pa.array(list(values), type=self._types[name])
-            for name, values in self._held.items()
+            name: pa.array(list(values), type=self._types[name]) for name, values in held.items()
         }
 
 
@@ -358,7 +374,10 @@ class MoveFactsTap:
         self._summed_read = summed_read
         self._clock = clock
         self._cells = _Cells()
-        self._columns = _Columns()
+        # The StatVars of the cells, at most `MOVE_FACTS_MAX_DISTINCT` (`_add_stat_vars`).
+        self._stat_vars: set[str] = set()
+        self._stat_vars_over = False
+        self._columns = _Columns(self._stat_vars)
         # The first cell, whose columns name the frame's roles past the cap (`_unchecked`).
         self._sample: pa.Table | None = None
         # Built once a second StatVar is seen, since only a frame of two or more is read
@@ -368,7 +387,6 @@ class MoveFactsTap:
             f"{STAT_VAR_COLUMN}_{code_system}"
             for code_system in summable_axes(code_index.declarations)
         )
-        self._stat_vars: set[str] = set()
         self._schema: pa.Schema | None = None
         self._rows = 0
         self._reading_budget_s = reading_budget_s
@@ -418,10 +436,27 @@ class MoveFactsTap:
         )
 
     def _settled_none(self) -> bool:
-        """Whether every read the facts may describe is past `MOVE_FACTS_MAX_CELLS` cells and
-        its columns past `MOVE_FACTS_MAX_DISTINCT` values, so the file states no facts and the
-        tap reads no more."""
-        return self._capped() and self._columns.over
+        """Whether the file's StatVars number more than `MOVE_FACTS_MAX_DISTINCT`, or every
+        read the facts may describe is past `MOVE_FACTS_MAX_CELLS` cells and its columns past
+        `MOVE_FACTS_MAX_DISTINCT` values, so the file states no facts and the tap reads no
+        more."""
+        return self._stat_vars_over or (self._capped() and self._columns.over)
+
+    def _add_stat_vars(self, cells: pa.Table) -> None:
+        """Add the StatVars of `cells`. Past `MOVE_FACTS_MAX_DISTINCT` of them the tap drops
+        every value and cell it holds and reads no more (`_settled_none`)."""
+        fresh = set(distinct(cells, STAT_VAR_COLUMN)).difference(self._stat_vars)
+        if len(self._stat_vars) + len(fresh) > MOVE_FACTS_MAX_DISTINCT:
+            self._stat_vars_over = True
+            self._release()
+            return
+        self._stat_vars.update(fresh)
+
+    def _release(self) -> None:
+        """Drop every value and cell held, once the file states no facts (`_settled_none`)."""
+        self._stat_vars.clear()
+        self._columns.drop()
+        self._cells, self._group_cells = _Cells(over=True), None
 
     def _add_cells(self, group: pa.Table) -> None:
         if self._settled_none():
@@ -430,8 +465,13 @@ class MoveFactsTap:
         if self._schema is None:
             self._schema = cells.schema
             self._sample = cells.take([0])
-        self._stat_vars.update(distinct(cells, STAT_VAR_COLUMN))
+        self._add_stat_vars(cells)
+        if self._stat_vars_over:
+            return
         self._columns.add(cells)
+        if self._settled_none():
+            self._release()
+            return
         if self._capped():
             return
         if (
@@ -483,8 +523,7 @@ class MoveFactsTap:
 
     def _facts(self, deadline: float) -> MoveFactsModel | None:
         if self._settled_none():
-            # Every read the facts may describe is unchecked, so the summed read's fold
-            # would decide nothing.
+            # The facts are none whatever the summed read's fold finds.
             return self._too_distinct()
         summed_read = None
         cells: pa.Table | None = None
@@ -683,12 +722,11 @@ class MoveFactsTap:
 
     def _too_distinct(self) -> None:
         logger.info(
-            "%s subject_id=%s rows=%s: the columns of a read past %s cells hold more than %s "
-            "distinct values",
+            "%s subject_id=%s rows=%s: the columns the facts read hold more than %s distinct "
+            "values",
             MOVE_FACTS_SKIPPED_MARKER,
             self._subject_id,
             self._rows,
-            MOVE_FACTS_MAX_CELLS,
             MOVE_FACTS_MAX_DISTINCT,
         )
 
