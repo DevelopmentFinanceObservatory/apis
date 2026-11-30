@@ -1074,7 +1074,9 @@ def restated_facts(
     member reads the result's rows, `complete_through` and whether `dimensionless` is False
     alone, so it stands while those do. None when `complete_through` moves, since the stated
     calls end at it, or when `dimensionless` moves to or from False and a growth is stated,
-    since that decides which change the growth tries first (`_stated_calls`). Checking calls
+    since that decides which change the growth tries first (`_stated_calls`), or when
+    `additive_across_entities` moves to or from True and a rank is stated, since that
+    decides whether the rank sums an entity's rows. Checking calls
     over another window or in another order needs the result's rows, so only a recompute
     states them."""
     complete_through = period_facts(
@@ -1085,6 +1087,10 @@ def restated_facts(
     if (carried.dimensionless is False) != (facts["dimensionless"] is False) and any(
         call["verb"] == "growth" for call in facts.get("calls") or ()
     ):
+        return None
+    if (carried.additive_across_entities is True) != (
+        facts["additive_across_entities"] is True
+    ) and any(call["verb"] == "rank" for call in facts.get("calls") or ()):
         return None
     return {
         **facts,
@@ -1117,8 +1123,8 @@ def move_facts(
     (`engine.move_facts.MoveFacts`), read as a call's input reads it: admitted with `time`,
     `marker` and `components` (`admit`), each sum's code the refusal `checked_call` gives it
     under `coverage_floor`, so a code is one `call_verb` gives before it computes a value,
-    each stated rank's the refusal `call_verb` gives it before it reduces, and the growth's
-    the refusal its run gives (`_stated_calls`). An input `admit` refuses states that refusal
+    and each stated rank's and the growth's the refusal its run gives (`_stated_calls`),
+    a rank summing an entity's rows only when `additive_across_entities` is true. An input `admit` refuses states that refusal
     for every shape. With `checked` False none of these checks runs, and the facts are those
     `frame`'s columns give (`unchecked_move_facts`).
 
@@ -1182,6 +1188,7 @@ def move_facts(
             periods=unchecked.periods,
             roles=roles,
             dimensionless=dimensionless,
+            additive_across_entities=additive_across_entities,
             coverage_floor=coverage_floor,
             in_time=in_time,
         ),
@@ -1281,12 +1288,17 @@ def _stated_calls(
     periods: PeriodFacts,
     roles: Sequence[RoleMoveFacts],
     dimensionless: bool | None,
+    additive_across_entities: bool | None,
     coverage_floor: float,
     in_time: Callable[[], None],
 ) -> tuple[StatedCall, ...]:
     """The windowed calls `MoveFacts.calls` states over `frame`, each ending at
     `periods.complete_through`, with the code `call_verb` gives each. `in_time` runs before
-    each check. The growth runs last, as the longest check."""
+    each check. The growth runs last, as the longest check.
+
+    Each rank sums an entity's rows only when `additive_across_entities` is true. Otherwise
+    it reduces nothing, so an entity of more than one row in the period refuses
+    (`role_ambiguous`) where a sum would add values that do not add, as two rates."""
     through = periods.complete_through
     if through is None or _CALENDAR_YEAR.fullmatch(through) is None:
         return ()
@@ -1294,12 +1306,12 @@ def _stated_calls(
     for role in roles:
         arguments: dict[str, str | list[str]] = {
             "rank_by": [role.column],
-            "aggregation": "sum",
+            **({"aggregation": "sum"} if additive_across_entities is True else {}),
             "window_start": through,
             "window_end": through,
         }
         in_time()
-        code = _shape_code({"verb": "rank", **arguments}, frame, coverage_floor=coverage_floor)
+        code = _rank_code(arguments, frame, coverage_floor=coverage_floor)
         stated.append(StatedCall(verb="rank", arguments=arguments, code=code))
     first = periods.first
     if first is not None and _CALENDAR_YEAR.fullmatch(first) is not None and first < through:
@@ -1338,6 +1350,23 @@ def _shape_code(
     assert isinstance(op_spec, AggregateOpSpec | RankOpSpec)
     try:
         checked_call(op_spec, frame, coverage_floor=coverage_floor).check_coverage()
+    except AnalysisRefused as refused:
+        return refused.code
+    return None
+
+
+def _rank_code(
+    arguments: Mapping[str, object], frame: Input | AnalysisRefused, *, coverage_floor: float
+) -> RefusalCode | None:
+    """The code of the refusal a `rank` call of `arguments` over `frame` gives when it
+    runs (`_rank`), its reduction's included, `frame`'s own when it is a refusal, None when
+    it ranks."""
+    if isinstance(frame, AnalysisRefused):
+        return frame.code
+    op_spec = build_op_spec({"verb": "rank", **arguments, "frame_ref": _SHAPE_FRAME_REF})
+    assert isinstance(op_spec, RankOpSpec)
+    try:
+        _rank(op_spec, frame, coverage_floor=coverage_floor)
     except AnalysisRefused as refused:
         return refused.code
     return None
