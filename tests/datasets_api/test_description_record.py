@@ -72,7 +72,6 @@ from materialise.statistics import (
     SourceUnitFigure,
     StatusFigures,
     compute_series_statistics_table,
-    fold_series_figures,
 )
 from tests.description._kit import validate_description
 from tests.description.test_accept_compose import _PROVIDERS as _WORKED_PROVIDERS
@@ -1173,7 +1172,8 @@ def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The record's figures are folded over slices with no Parquet file, and equal a fold
-    of the whole frame's statistics table; its rows and periods come from the whole frame."""
+    of the whole frame's statistics table through `SeriesStatisticsSink`, continuations
+    included; its rows and periods come from the whole frame."""
     monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
     frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=_mixed_rows())
     version = VersionRecord(
@@ -1181,11 +1181,10 @@ def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
         subject_kind="ops",
         content_version=OCV,
         schema_version=1,
-        facts=FrameLineage(input_content_versions=[OCV]),
+        facts=FrameLineage(input_content_versions=[OCV], continuations=_CONTINUING),
     )
-    whole = fold_series_figures(
-        [compute_series_statistics_table(frame)], continuing=continued_series_of_entries([])
-    )
+    whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
+    whole.write(compute_series_statistics_table(frame))
     slice_rows: list[int] = []
     per_slice = description_record.compute_series_statistics_table
 
@@ -1199,7 +1198,7 @@ def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
 
     assert len(slice_rows) > 1
     assert sum(slice_rows) == frame.num_rows
-    assert record.series == series_facts(whole, rows=43, periods=6)
+    assert record.series == series_facts(whole.finish().figures, rows=43, periods=6)
 
 
 def test_series_slices_cut_between_groups_and_keep_a_long_group_whole() -> None:

@@ -1,7 +1,8 @@
 """Build a version's `DescriptionRecord` from what the site that writes its version row holds.
 
 A record holds a version's facts and evidence, fixed when the version is made. Three builders
-cover the four version-writing sites, and each is pure:
+cover the four version-writing sites, and each is pure but for one side effect: `publish_record`
+logs the `FIGURES_UNORDERED_EVENT` warning through `frame_figures`:
 
 - `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
   `SeriesFigures` of its series statistics, and the code index.
@@ -1299,8 +1300,9 @@ def series_facts(figures: SeriesFigures, *, rows: int | None, periods: int | Non
 
 FIGURES_SLICE_ROWS = 5_000
 """The rows `frame_figures` computes statistics over at once: a slice holds at most this many
-unless one `(stat_var, role cells)` group alone holds more. Two cases defeat the bound: a frame
-in which a group appears in more than one run is folded in one pass, and group detection reads the `stat_var` and role
+unless one `(stat_var, role cells)` group alone holds more, and a short slice may precede a
+group longer than the bound. Two cases defeat the bound: a frame in which a group appears in
+more than one run is folded in one pass, and group detection reads the `stat_var` and role
 columns of the whole frame. Smaller slices lower the peak memory of the record build and add
 per-slice time."""
 
@@ -1312,9 +1314,10 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
 
     The statistics are computed over `_series_slices` of the frame and folded with no
     Parquet file, so one pass holds at most one slice's rows in working memory; the figures
-    equal one pass over the whole frame. Two cases defeat the slicing: a frame in
-    which a group appears in more than one run is folded in one pass (logged as
-    `FIGURES_UNORDERED_EVENT`), and group detection reads the `stat_var` and role columns of the whole frame."""
+    equal one pass over the whole frame. Two cases defeat the slicing: a frame in which a
+    group appears in more than one run is folded in one pass (logged as
+    `FIGURES_UNORDERED_EVENT`), and group detection reads the `stat_var` and role columns of
+    the whole frame."""
     return fold_series_figures(
         (
             compute_series_statistics_table(part)
