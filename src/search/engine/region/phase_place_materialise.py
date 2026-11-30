@@ -170,7 +170,8 @@ from search.engine.region.status_rule import (
     plan_status,
     shares_role_class,
 )
-from search.engine.region.unrealisable import asked_terms, unbind_unrealisable
+from search.engine.region.unrealisable import unbind_unrealisable
+from search.engine.region.value_labels import held_value_labels, named_values
 from search.engine.retrieval.bound_values import (
     RoleKeys,
     applies_value,
@@ -1383,14 +1384,17 @@ def _walk_key(index: int, plan: _WalkPlan) -> _WalkKey:
 def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
     """The bindings of the alternate at `index` as the election's pipeline settles the
     reply on its shape (`phase_election.settle_shape`), writing nothing to `state`. The
+    settling reads the part as it stood on entry to the election
+    (`ResolveState.pre_election`), as the elected shape's does, so no install of the
+    elected reading reaches it and no rule of that reading reads as engine-authored. The
     shape is the menu's as recalled (`state.capped_shapes`), so its sole options, partition
     values and breakdown read the whole population a question electing it reads. The
     drafts are the reply's as the binder wrote them (`ResolveState.reply_drafts`) and its
     stray drafts (`ResolveState.stray_drafts`), on the properties the shape declares
-    (`_alternate_drafts`). The places are the alternate's own (`_alternate_binder`). No rule
-    of an earlier settling reads as engine-authored, as on the elected shape's first
-    settling. Settled once per pass beside each elected shape
-    (`ResolveState.alternate_settles`)."""
+    (`_alternate_drafts`). The places are the alternate's own (`_alternate_binder`).
+    Settled once per pass beside each elected shape (`ResolveState.alternate_settles`),
+    since a direction rival's places are the elected shape's
+    (`ResolveState.direction_rivals`)."""
     if state.alternate_settles_beside is not state.shape_draft:
         state.alternate_settles.clear()
         state.alternate_settles_beside = state.shape_draft
@@ -1398,13 +1402,20 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
     if settled is None:
         shape = state.capped_shapes[index]
         settled = state.alternate_settles[index] = settle_shape(
-            state,
+            _election_entry(state),
             shape,
             _alternate_drafts(state, shape),
             _alternate_binder(state, index),
-            engine_authored_properties=frozenset(),
         )
     return settled
+
+
+def _election_entry(state: ResolveState) -> ResolveState:
+    """The part as it stood on entry to the election (`ResolveState.pre_election`), which
+    every settling reads."""
+    snapshot = state.pre_election
+    assert snapshot is not None  # taken on entry to `phase_election._phase_settle`
+    return snapshot
 
 
 def _alternate_drafts(state: ResolveState, shape: ShapeDraft) -> list[SlotBindingDraft]:
@@ -1421,26 +1432,28 @@ def _alternate_drafts(state: ResolveState, shape: ShapeDraft) -> list[SlotBindin
     return [draft for draft, _unheld in _held_drafts(state, shape)]
 
 
-def _named_unheld(state: ResolveState, shape: ShapeDraft) -> tuple[tuple[str, str], ...]:
-    """The drafted values on the properties `shape` declares that no taxonomy value of
-    `shape` holds and the question's words name, by property: a code the words read on the
-    property (`unrealisable.asked_terms`, `ResolveState.codes_named`), or any value of a
-    property a term of the words covers with no code. The elected answer refuses or departs
-    on such a value (`region.unrealisable`); an alternate states neither, so it is dropped
-    (`_walk_plan`)."""
+def _named_unheld(
+    state: ResolveState, shape: ShapeDraft, settled: SettledShape
+) -> tuple[tuple[str, str], ...]:
+    """The values of each draft on a property `shape` declares that no taxonomy value of
+    `shape` holds at all, which the question names for `shape`
+    (`value_labels.named_values`), by property: a value a qualifier match or menu choice of
+    its own settling (`settled`) covers, or one a name of which the question's words spell,
+    under the labels the part holds with no read (`value_labels.held_value_labels`). Such a
+    draft leaves its slot to the engine (`_held_drafts`), so the alternate would serve
+    every value of the slot where the elected answer refuses on the named one
+    (`region.unrealisable`); it is dropped instead (`_walk_plan`). A set the shape holds a
+    value of binds that value, by membership, as on the elected shape."""
+    matches = (*settled.reply.admitted_qualifiers, *settled.reply.menu_choices)
     named: list[tuple[str, str]] = []
     for draft, unheld in _held_drafts(state, shape):
         prop = draft.property_dcid
-        if prop is None or not unheld:
+        if prop is None or not unheld or draft.value_dcids:
             continue
-        terms = asked_terms(state, prop)
-        codes = {
-            code
-            for asked, term_codes in terms
-            for code in (*term_codes, *(ref.ref for ref in state.codes_named(asked, prop)))
-        }
-        covers_all = any(not term_codes for _asked, term_codes in terms)
-        named.extend((prop, value) for value in unheld if covers_all or value in codes)
+        labels = held_value_labels(state, unheld)
+        named.extend(
+            (prop, value) for value in named_values(state, prop, unheld, labels, matches=matches)
+        )
     return tuple(named)
 
 
@@ -1482,12 +1495,14 @@ def _held_drafts(
 
 def _alternate_binder(state: ResolveState, index: int) -> Callable[[ShapeDraft], PlacedRoles]:
     """The assignment of the query's places to the alternate at `index`: a direction rival's
-    own (`ResolveState.direction_rivals`), else the query's places assigned to the shape,
-    writing nothing (`place_roles.placed_roles`)."""
+    own (`ResolveState.direction_rivals`), else the query's places assigned to the shape on
+    the part as it stood on entry to the election (`ResolveState.pre_election`), writing
+    nothing (`place_roles.placed_roles`)."""
     rival = state.direction_rivals.get(index)
     if rival is not None:
         return lambda _shape: PlacedRoles(rival)
-    return lambda shape: placed_roles(state, shape)
+    snapshot = _election_entry(state)
+    return lambda shape: placed_roles(snapshot, shape)
 
 
 def _with_population(settled: ShapeDraft, offered: ShapeDraft, recalled: ShapeDraft) -> ShapeDraft:
@@ -1546,7 +1561,7 @@ def _walk_plan(
             "alternate %r dropped: its settled bindings refuse (%s)", shape.shape_id, refusal
         )
         return None
-    if named := _named_unheld(state, state.capped_shapes[index]):
+    if named := _named_unheld(state, state.capped_shapes[index], settled):
         logger.info(
             "alternate %r dropped: it holds no value of %s the question names",
             shape.shape_id,

@@ -14,6 +14,8 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_place_materialise
+from search.engine.region import pipeline as pipeline_module
+from search.engine.region.phase_election import SettledShape
 from search.engine.region.state import ResolveState
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.engine import test_aid_dataset_bind_e2e as aid
@@ -189,9 +191,9 @@ def _age_shape() -> ShapeDraft:
     )
 
 
-def _drafting_under_five(*, named: bool) -> ResolveState:
-    """A state whose reply drafted the under-five band on age, which the question's words
-    name through an admitted qualifier match when `named`."""
+def _drafting_under_five(*, named: bool) -> tuple[ResolveState, SettledShape]:
+    """A state whose reply drafted the under-five band on age, and an alternate's settling
+    that admits a qualifier match naming the band when `named`."""
     match = QualifierMatch(
         code_system="undataAge",
         code_dcid=_UNDER_FIVE,
@@ -206,11 +208,16 @@ def _drafting_under_five(*, named: bool) -> ResolveState:
             ),
         ),
         stray_drafts=(),
-        admitted_qualifiers=(match,) if named else (),
-        query_qualifiers=[],
-        codes_named=lambda _asked, _prop: [],
+        stray_requirements=(),
+        capped_shapes=[],
+        variable="population",
+        dropped_qualifier_phrases=(),
+        query_text=None,
     )
-    return cast("ResolveState", state)
+    settled = SimpleNamespace(
+        reply=SimpleNamespace(admitted_qualifiers=(match,) if named else (), menu_choices=())
+    )
+    return cast("ResolveState", state), cast("SettledShape", settled)
 
 
 @pytest.mark.parametrize(
@@ -225,17 +232,17 @@ def test_a_drafted_value_the_alternates_shape_lacks_opens_or_drops_by_the_questi
 ):
     """The reply drafted the under-five band for the elected shape, and an alternate's age
     slot holds the 5 to 9 band alone. The value does not transfer, so the alternate leaves
-    age to the engine (`_alternate_drafts`). Where the question's words name the value
-    (`unrealisable.asked_terms`), the alternate is dropped instead, as the elected answer
-    would refuse on it (`_named_unheld`)."""
-    state = _drafting_under_five(named=named)
+    age to the engine (`_alternate_drafts`). Where the question names the value for the
+    alternate (`value_labels.named_values`), the alternate is dropped instead, as the
+    elected answer would refuse on it (`_named_unheld`)."""
+    state, settled = _drafting_under_five(named=named)
     shape = _age_shape()
 
     assert [
         (draft.property_dcid, draft.kind, draft.value_dcids)
         for draft in phase_place_materialise._alternate_drafts(state, shape)
     ] == [("undataAge", "unbound", [])]
-    assert phase_place_materialise._named_unheld(state, shape) == dropped
+    assert phase_place_materialise._named_unheld(state, shape, settled) == dropped
 
 
 def test_an_alternate_settles_again_beside_another_elected_shape(
@@ -246,7 +253,7 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
     stand-in takes the elected shape's place, never reused from beside the old one."""
     settled_beside: list[object] = []
 
-    def settle(state, shape, drafts, binder, **_kwargs):
+    def settle(_entry, shape, drafts, binder, **_kwargs):
         settled_beside.append(state.shape_draft)
         return object()
 
@@ -259,6 +266,7 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
         shape_draft=elected,
         alternate_settles={},
         alternate_settles_beside=None,
+        pre_election=SimpleNamespace(),
     )
     settled = cast(ResolveState, state)
 
@@ -269,3 +277,44 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
 
     assert again is first and after is not first
     assert settled_beside == [elected, stand_in]
+
+
+def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lacks_it(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "male literacy rate in Bangladesh" elects the unsexed literacy rate, which has no
+    gender slot and admits no match on gender, and the reply drafts Male there, a stray
+    value. Each nominee's gender slot holds Female alone, so the draft does not transfer
+    and would leave gender to the engine, serving Female. The question names Male by its
+    words (`value_labels.named_values`), so the walk drops each nominee (`_walk_plan`,
+    `_named_unheld`); the guard refuses them on the stray value too, so the part's answer
+    is the refusal it was."""
+    placed: list[ResolveState] = []
+    facet_requests = pipeline_module._phase_facet_requests
+
+    async def recording(state: ResolveState):
+        placed.append(state)
+        return await facet_requests(state)
+
+    monkeypatch.setattr(
+        pipeline_module,
+        "_PHASES",
+        tuple(recording if phase is facet_requests else phase for phase in pipeline_module._PHASES),
+    )
+
+    result = zero_observation._resolve_stray_gender(
+        zero_observation._LITERACY_UNSEXED_SV,
+        [zero_observation._ADULT_FEMALE_LITERACY_SV, zero_observation._YOUTH_FEMALE_LITERACY_SV],
+        ["Male"],
+        "male literacy rate",
+    )
+
+    (state,) = placed
+    assert not any(match.code_system == "gender" for match in state.admitted_qualifiers)
+    assert [
+        phase_place_materialise._walk_plan(
+            state, index, state.capped_shapes[index], elected_has_data=True
+        )
+        for index in (1, 2)
+    ] == [None, None]
+    assert (result.status, result.no_data_reason) == ("no_data", "qualifier_not_bound")

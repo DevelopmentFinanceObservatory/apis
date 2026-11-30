@@ -188,7 +188,11 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.undirected import settle_undirected_axis
-from search.engine.region.value_labels import draft_value_labels, model_only_values, value_names
+from search.engine.region.value_labels import (
+    draft_value_labels,
+    named_values,
+    value_names,
+)
 from search.engine.retrieval.bound_values import (
     DefaultReading,
     applies_one_of,
@@ -5672,9 +5676,10 @@ async def _stray_requirements(
     state: ResolveState, stray: Sequence[SlotBindingDraft]
 ) -> tuple[Requirement, ...]:
     """One requirement per property `stray` binds values on: the values the bind drafted on
-    properties the elected shape has no slot for (`split_stray_bindings`). A value no
-    recorded term supports (`model_only_values`) is a requirement of its own that does not
-    refuse (`Requirement.refuses`). An answer that leaves it unapplied stands and departs
+    properties the elected shape has no slot for (`split_stray_bindings`). A value the
+    question does not name (`named_values`, under the qualifier matches the bind menu
+    admits, as no shape has settled) is a requirement of its own that does not refuse
+    (`Requirement.refuses`). An answer that leaves it unapplied stands and departs
     `measure_not_applied` under the value's name. The other values on one property are a
     set the request names (`ValueRule`), applied by membership: an
     answer that binds one of them, or every member of which holds one, applies it, and the
@@ -5700,7 +5705,14 @@ async def _stray_requirements(
         by_prop.setdefault(prop, []).append(value)
     requirements: list[Requirement] = []
     for prop, values_on in by_prop.items():
-        model = model_only_values(state, prop, values_on, labels)
+        named = named_values(
+            state,
+            prop,
+            values_on,
+            labels,
+            matches=state.admitted_qualifiers,
+        )
+        model = tuple(value for value in values_on if value not in named)
         requirements.extend(
             Requirement(
                 term=ResolvedQualifier(

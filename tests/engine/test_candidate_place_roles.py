@@ -2511,6 +2511,9 @@ def test_placeless_election_reads_presence_for_its_flagged_alternates_too() -> N
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[1])
     state.elected_index = 0
     state.query_place_roles = bind_place_roles(state, state.shape_draft)
+    # No install has run, so the part as it stands is the one the election entered with,
+    # which the alternate's settling reads (`ResolveState.pre_election`).
+    state.pre_election = state
 
     assert asyncio.run(_phase_place_bindings(state)) is None
     assert state.default_presence is not None

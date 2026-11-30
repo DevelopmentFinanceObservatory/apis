@@ -1304,6 +1304,7 @@ def test_settling_the_elected_shape_writes_nothing_to_the_state(
     changed: list[set[str]] = []
 
     async def settle(state: ResolveState) -> Any:
+        state.pre_election = state.fork()
         await phase_election.read_held_families(state.capped_shapes)
         phase_election._elect(state)
         before = _field_copies(state)
