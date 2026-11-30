@@ -235,7 +235,7 @@ def replay_case(case: Path) -> tuple[dict[str, str], dict[str, str]]:
         source=source,
     )
     facts = {
-        "frame_content_version": computed.evaluation.summary["frame_content_version"],
+        "frame_content_version": computed.evaluation.shape.frame_content_version,
         "output_digest": computed.output_digest,
     }
     return dict(body["expected"]), facts

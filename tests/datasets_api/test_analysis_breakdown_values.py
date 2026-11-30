@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+from dfo_client_contract import analysis_summary
+from dfo_client_contract.analysis_summary import check_wire_summary, summary_bytes
 
 from code_index import CodeIndex
 from datasets_api import analysis
@@ -274,3 +276,54 @@ def test_a_stored_recipe_filter_value_keeps_the_rows_of_its_code(
     assert [alone.json()["rows"], response.json()["rows"]] == [1, 1]
     assert (alone.json()["ref"] == first.json()["ref"]) is same_frame
     assert (first.json()["rows"] == 1) is same_frame
+
+
+def _unlabelled(summary: dict) -> dict:
+    """`summary` as the engine states it, before the codes its unmatched values hold are named."""
+    bounded = summary["bounded"]
+    return {
+        **summary,
+        "bounded": {
+            **bounded,
+            "unmatched_breakdown_values": [
+                {name: value for name, value in entry.items() if name != "codes"}
+                for entry in bounded["unmatched_breakdown_values"]
+            ],
+        },
+    }
+
+
+@pytest.mark.parametrize("path", ["fresh", "stored"])
+def test_the_byte_ceiling_is_measured_on_the_summary_as_served(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """Naming the codes an unmatched value holds (`analysis._with_unmatched_codes`) adds bytes
+    after the engine bounds its summary, and a stored answer's move facts are stated again
+    when it is read. A ceiling the engine's summary fits and the labelled one passes is
+    measured on the summary served, fresh or stored: it is stated by its header."""
+    tree = _keep(
+        {
+            **_rig()[2],
+            "rendering": {
+                "columns": [],
+                "groupby": {"by": ["testAxis", "time_period"], "op": "sum"},
+            },
+        },
+        "testAxis",
+        ["Z"],
+    )
+    client, _, _ = _rig()
+    labelled = _post(client, tree).json()["summary"]
+    ceiling = summary_bytes(_unlabelled(labelled))
+    assert ceiling < summary_bytes(labelled)
+    if path == "stored":
+        monkeypatch.setattr(analysis_summary, "SUMMARY_MAX_BYTES", ceiling)
+        served = _post(client, tree)
+    else:
+        monkeypatch.setattr(analysis_summary, "SUMMARY_MAX_BYTES", ceiling)
+        served = _post(_rig()[0], tree)
+
+    assert served.status_code == 200, served.text
+    summary = served.json()["summary"]
+    assert check_wire_summary(summary) == "omitted"
+    assert summary_bytes(summary) <= ceiling

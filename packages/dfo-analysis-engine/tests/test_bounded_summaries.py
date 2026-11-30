@@ -1,5 +1,5 @@
 """A call's summary states its result bounded (`dfo_analysis_engine.summary`): exactly what
-the client contract's `bound_summary` gives from the full summary, over the cases
+the client contract's `bound_result` gives from the full summary, over the cases
 analysis-mcp's fixtures were recorded from (`bounded_summary_cases`) and over seeded inputs
 whose measures tie at the cut, and built without serialising an entry it leaves out. The
 contract's table declares every field of every engine result, and a field it states whole
@@ -33,7 +33,7 @@ from dfo_client_contract.analysis_summary import (
     PAIRED,
     SUMMARY_TABLE,
     FieldBound,
-    bound_summary,
+    bound_result,
 )
 from dfo_frame_grammar import Frame
 
@@ -84,8 +84,8 @@ def _summaries(verb: str, case: Case) -> tuple[dict[str, Any], dict[str, Any]]:
     """The full summary of the call `case` builds, and the bounded one it states, as JSON."""
     frames, parameters = case()
     with patch.object(calls, "bounded_summary", _full_summary):
-        full = json.loads(json.dumps(_call(verb, frames, parameters).summary))
-    bounded = json.loads(json.dumps(_call(verb, frames, parameters).summary))
+        full = json.loads(json.dumps(_call(verb, frames, parameters).summary()))
+    bounded = json.loads(json.dumps(_call(verb, frames, parameters).summary()))
     return full, bounded
 
 
@@ -98,7 +98,7 @@ def test_a_recorded_case_states_the_bound_of_its_full_summary(name: str) -> None
     full, bounded = _summaries(verb, case)
 
     assert {stamp: bounded[stamp] for stamp in CAP_STAMPS} == CAP_STAMPS
-    assert bounded == bound_summary(full)
+    assert bounded == bound_result(full)
 
 
 # Seeded inputs whose measures take few values, so many entries tie at the cut, each
@@ -305,7 +305,7 @@ def test_a_result_tied_at_the_cut_states_the_bound_of_its_full_summary(
     verb, case = _TIED[name]
     full, bounded = _summaries(verb, lambda: case(random.Random(seed)))
 
-    assert bounded == bound_summary(full)
+    assert bounded == bound_result(full)
     listed = {name: value for name, value in full[FULL_MEMBER].items() if isinstance(value, list)}
     cut = {
         name
@@ -361,7 +361,7 @@ def test_a_summary_serialises_no_entry_it_leaves_out(
         return real(value, top=top)
 
     monkeypatch.setattr(summary, "facts_json", counting)
-    stated = _call(verb, frames, parameters).summary[BOUNDED_MEMBER]
+    stated = _call(verb, frames, parameters).summary()[BOUNDED_MEMBER]
 
     held = sum(len(stated.get(name, ())) for name in _BOUNDED_LISTS)
     whole = sum(stated.get(count, 0) for count in _BOUNDED_LISTS.values())
@@ -397,7 +397,7 @@ def test_a_rank_builds_an_entity_rank_only_for_each_rank_its_summary_shows(
         return real(**fields)
 
     monkeypatch.setattr(rank_module, "EntityRank", counted)
-    stated = _call("rank", {"frame_ref": frame}, {"aggregation": "sum", **parameters}).summary[
+    stated = _call("rank", {"frame_ref": frame}, {"aggregation": "sum", **parameters}).summary()[
         BOUNDED_MEMBER
     ]
 
@@ -416,7 +416,7 @@ def test_a_join_summary_reads_rows_only_for_the_keys_it_keeps(
         return rows(self, positions)
 
     monkeypatch.setattr(MatchedKeys, "rows", recording)
-    stated = _call("join", frames, parameters).summary[BOUNDED_MEMBER]
+    stated = _call("join", frames, parameters).summary()[BOUNDED_MEMBER]
 
     assert stated["matched_key_count"] == 290
     assert asked == [LIST_CAP]

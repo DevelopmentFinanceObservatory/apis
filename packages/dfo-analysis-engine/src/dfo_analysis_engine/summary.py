@@ -1,28 +1,27 @@
-"""The summary of a verb call (`calls.VerbCall.summary`) in its bounded form, the form the
+"""The summary of a verb call (`calls.VerbCall.summary`) in its normal envelope, the form the
 client contract's `dfo_client_contract.analysis_summary` states.
 
 `bounded_summary` gives the summary of a call from its header (every member but the engine
 result) and its engine result. The result is stated under `bounded`: each field
 `SUMMARY_TABLE` declares for the summary's kind (`summary_kind`), bounded by the field's
 rule, and no other, so every list a bounded summary holds has a declared bound. The
-summary carries `CAP_STAMPS`, and past `SUMMARY_MAX_BYTES` it states its header alone
-with `detail_omitted`, or its minimal header past it again. The contract module's
-docstring states each rule.
+summary carries `CAP_STAMPS`. No byte ceiling applies here: the summary served is fitted
+within `SUMMARY_MAX_BYTES` by the contract's `fit_summary`, after every member is added to
+it. The contract module's docstring states each rule.
 
-The contract's `bound_summary` applies the rules to a full summary as JSON. This module
+The contract's `bound_result` applies the rules to a full summary as JSON. This module
 applies the same rules to the engine's result as it holds it, so a rule reads the field it
 ranks or groups on from the entries it leaves out, off the Arrow columns where the engine
 holds them (a join's matched keys, a rank's `Ranking`), and serialises only the entries it
 keeps (`facts_json`). The two give equal summaries: `tests/test_summary_vectors.py` replays
 the contract's vectors through the engine, and `tests/test_bounded_summaries.py` checks
-the engine's summary against `bound_summary` of the full one.
+the engine's summary against `bound_result` of the full one.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import heapq
-import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -31,19 +30,13 @@ import pyarrow as pa
 from dfo_client_contract.analysis_summary import (
     BOUNDED_MEMBER,
     CAP_STAMPS,
-    DETAIL_OMITTED_MEMBER,
     LIST_CAP,
-    MINIMAL_HEADER_MEMBERS,
     NAMED_CAP,
-    OVER_BUDGET_CODE,
     PERIOD_CAP,
-    SUMMARY_MAX_BYTES,
     SUMMARY_TABLE,
-    WARNING_TEXT_CAP,
     FieldBound,
     period_window,
     preview_counts,
-    summary_bytes,
     summary_kind,
 )
 from dfo_frame_grammar import Frame, array_kernel
@@ -53,8 +46,6 @@ from dfo_analysis_engine.engine.common import FACT_WHEN_SET, NOT_A_FACT
 from dfo_analysis_engine.engine.join import MatchedKeys
 from dfo_analysis_engine.engine.rank import Ranking
 from dfo_analysis_engine.engine.two_sided import KeyPairs, KeyPeriods
-
-logger = logging.getLogger(__name__)
 
 
 def facts_json(value: object, *, top: bool = False) -> object:
@@ -98,57 +89,12 @@ def bounded_summary(
     header: Mapping[str, Any], result: object, *, partition_by: Sequence[str] = ()
 ) -> dict[str, Any]:
     """The summary of a call whose summary members but the result are `header` and whose
-    engine result is `result`, in its bounded form (see the module docstring).
+    engine result is `result`, in its normal envelope (see the module docstring).
     `partition_by` is a rank's, which its blocks are cut by."""
     table = SUMMARY_TABLE[summary_kind(header)]
     context = _Context(partition_by=frozenset(partition_by))
     bounded = _bounded(dict(_fact_fields(result, top=True)), table, context)
-    stated = {**header, BOUNDED_MEMBER: bounded, **CAP_STAMPS}
-    size = summary_bytes(stated)
-    if size <= SUMMARY_MAX_BYTES:
-        return stated
-    # Every list is bounded, so only strings of megabytes reach the ceiling.
-    logger.error(
-        "a %s summary of %d bytes passes SUMMARY_MAX_BYTES; it states its header alone",
-        header.get("verb"),
-        size,
-    )
-    omitted = {
-        **header,
-        "warnings": bounded.get("warnings", []),
-        DETAIL_OMITTED_MEMBER: {"code": OVER_BUDGET_CODE},
-        **CAP_STAMPS,
-    }
-    if summary_bytes(omitted) <= SUMMARY_MAX_BYTES:
-        return omitted
-    minimal = _minimal_header(header, bounded.get("warnings", []))
-    if summary_bytes(minimal) > SUMMARY_MAX_BYTES:
-        raise ValueError("the minimal header of a summary passes SUMMARY_MAX_BYTES")
-    return minimal
-
-
-def _minimal_header(header: Mapping[str, Any], warnings: Sequence[str]) -> dict[str, Any]:
-    """The summary's identity and counts (`MINIMAL_HEADER_MEMBERS`), the count of its role
-    keys, its first `LIST_CAP` warnings cut to `WARNING_TEXT_CAP` characters, and the rows
-    its exclusions leave out per reason and side, in the order each pair first appears."""
-    minimal = {name: header[name] for name in MINIMAL_HEADER_MEMBERS if name in header}
-    if isinstance(role_keys := header.get("role_keys"), list):
-        minimal["role_key_count"] = len(role_keys)
-    rows: dict[tuple[str, str | None], int] = {}
-    for exclusion in header.get("exclusions") or ():
-        pair = (exclusion["reason"], exclusion.get("side"))
-        rows[pair] = rows.get(pair, 0) + exclusion["rows"]
-    return {
-        **minimal,
-        "warnings": [str(warning)[:WARNING_TEXT_CAP] for warning in warnings[:LIST_CAP]],
-        "warning_count": len(warnings),
-        "exclusion_counts": [
-            {"reason": reason, "side": side, "rows": count}
-            for (reason, side), count in rows.items()
-        ],
-        DETAIL_OMITTED_MEMBER: {"code": OVER_BUDGET_CODE},
-        **CAP_STAMPS,
-    }
+    return {**header, BOUNDED_MEMBER: bounded, **CAP_STAMPS}
 
 
 @dataclass(kw_only=True)

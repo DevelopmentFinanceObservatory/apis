@@ -32,18 +32,23 @@ verb reads beside its rows: its `cv_`, its time kind, its derived marker, the
 composite components of the root it descends from through each first slot, and
 the facts about its measure and periods its roots state (`CarriedFacts`).
 
-`VerbCall.summary` is a JSON object of the facts a caller renders a digest
-from: the `result.VerbResult` fields, the verb, the canonical op-spec's
-parameters, the execution identity, the derived marker, and `bounded`, the
-engine result in the bounded form of the client contract's
-`dfo_client_contract.analysis_summary`, with the caps it is bounded by
-(`summary.bounded_summary`). A `compare` or `sum_of`
-summary adds `sides`, the engine side each of the call's `data` and `other`
-fills (`engine.paired.DATA_SIDE`): `compare` gives right minus left, so its
-`data` is `right`. A call paired by `on` is bounded as a paired result, whose
-cells are its per-period rows per member (`engine.paired.PairedResult`).
+A `VerbCall` holds what the call computed as typed data: `shape`, the
+`result.VerbResult` fields, and `sides`, the engine side each of a `compare`'s
+or `sum_of`'s `data` and `other` fills (`engine.paired.DATA_SIDE`): `compare`
+gives right minus left, so its `data` is `right`. A caller reads the result's
+shape, exclusions, time and sides from these fields.
 
-The summary's `move_facts` are the facts over the result frame, read as the
+`VerbCall.summary()` builds the JSON object a caller renders a digest from: the
+shape, the verb, the canonical op-spec's parameters, the execution identity,
+the derived marker, `sides` where the call has them, and `bounded`, the engine
+result in the normal envelope of the client contract's
+`dfo_client_contract.analysis_summary`, with the caps it is bounded by
+(`summary.bounded_summary`). No byte ceiling applies to it: the wire fits it
+(`dfo_client_contract.analysis_summary.fit_summary`). A call paired by `on` is
+bounded as a paired result, whose cells are its per-period rows per member
+(`engine.paired.PairedResult`).
+
+The shape's `move_facts` are the facts over the result frame, read as the
 next call reads it (`move_facts`), so each rank and aggregate refusal code is the
 one `checked_call` gives that call. `ordinal` is the result's derived marker, and
 `composed_unit` its units. `additive_across_entities`, `dimensionless` and
@@ -660,9 +665,11 @@ class VerbCall:
     frame's `cv_`, and `canonical_op_spec` the parsed RFC 8785 op-spec its id is
     minted over. `time`, `marker`, `components` and `carried` are what a next
     call reads beside the rows (`as_input`), and `carry_rule` how `carried` was read from the
-    call's inputs' (`carry`). `summary` is described in the module docstring.
-    `dropped` is every series the call dropped for a data gap, record by record, and `step`
-    the call's step record (`call_steps.call_step`), `None` when it could not be built."""
+    call's inputs' (`carry`). `shape` and `sides` are described in the module docstring,
+    and `result` is the engine's result, which `summary` bounds by `partition_by`, a
+    rank's. `dropped` is every series the call dropped for a data gap, record by record, and
+    `step` the call's step record (`call_steps.call_step`), `None` when it could not be
+    built."""
 
     ref: FrameRef
     frame: Frame
@@ -675,9 +682,26 @@ class VerbCall:
     components: tuple[CompositeComponent, ...]
     carried: CarriedFacts
     carry_rule: CarryRule
-    summary: dict[str, Any] = field(repr=False)
+    shape: VerbResult = field(repr=False)
+    sides: Mapping[str, str] | None = None
+    result: Any = field(repr=False)
+    partition_by: tuple[str, ...] = ()
     dropped: tuple[DroppedSeries, ...] = field(default=(), repr=False)
     step: Step | None = field(repr=False)
+
+    def summary(self) -> dict[str, Any]:
+        """The call's summary in its normal envelope (see the module docstring), built when
+        it is asked for: a caller asks for the top call's alone."""
+        header: dict[str, Any] = {
+            "verb": str(self.canonical_op_spec["verb"]),
+            **self.shape.model_dump(mode="json"),
+            "parameters": self.canonical_op_spec["parameters"],
+            "execution_identity": dataclasses.asdict(self.execution_identity),
+            "derived": None if self.marker is None else self.marker.detail(),
+        }
+        if self.sides is not None:
+            header["sides"] = dict(self.sides)
+        return bounded_summary(header, self.result, partition_by=self.partition_by)
 
     def as_input(self) -> Input:
         """This result, admitted as the input of a next call.
@@ -704,8 +728,8 @@ def call_verb(
     with_move_facts: bool = True,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
-    `with_move_facts` false leaves `move_facts` out of the summary, for a call whose
-    summary no caller reads.
+    `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
+    facts no caller reads.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -770,7 +794,7 @@ def _finished(
     components: tuple[CompositeComponent, ...],
     facts_floor: float | None,
 ) -> VerbCall:
-    """The `VerbCall` of `outcome`, with the summary's `move_facts` read under the coverage
+    """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
     floor `facts_floor`, or left out when it is None."""
     op_spec_hash, execution_identity, content_version = mint_identity(
         op_spec, input_content_versions=outcome.input_content_versions
@@ -810,20 +834,6 @@ def _finished(
             inputs=inputs,
         ),
     )
-    header: dict[str, Any] = {
-        "verb": str(op_spec.verb),
-        **shape.model_dump(mode="json"),
-        "parameters": canonical["parameters"],
-        "execution_identity": dataclasses.asdict(execution_identity),
-        "derived": None if outcome.marker is None else outcome.marker.detail(),
-    }
-    if outcome.sides is not None:
-        header["sides"] = dict(outcome.sides)
-    summary = bounded_summary(
-        header,
-        outcome.result,
-        partition_by=op_spec.partition_by if isinstance(op_spec, RankOpSpec) else (),
-    )
     return VerbCall(
         ref=FrameRef(spec_id=op_spec_hash, content_version=content_version),
         frame=frame,
@@ -836,7 +846,10 @@ def _finished(
         components=components,
         carried=carried,
         carry_rule=rule,
-        summary=summary,
+        shape=shape,
+        sides=outcome.sides,
+        result=outcome.result,
+        partition_by=tuple(op_spec.partition_by) if isinstance(op_spec, RankOpSpec) else (),
         dropped=_dropped(outcome.result.exclusions),
         step=_step(
             op_spec,

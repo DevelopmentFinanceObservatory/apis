@@ -324,7 +324,7 @@ def _called(
 
 
 def _summary_facts(call: VerbCall) -> MoveFacts:
-    return _FACTS.validate_python(call.summary["move_facts"])
+    return _FACTS.validate_python(call.summary()["move_facts"])
 
 
 # Each case: a call and the refusal code each shape's call gives over its result, which
@@ -423,7 +423,7 @@ def test_a_call_asked_for_no_move_facts_states_none() -> None:
         {"frame_ref": admit(frame, content_version=_FRAME_REF["content_version"])},
         with_move_facts=False,
     )
-    assert "move_facts" not in call.summary
+    assert "move_facts" not in call.summary()
 
 
 @pytest.mark.parametrize("bound", ["within", "cells", "budget"])
@@ -445,7 +445,7 @@ def test_a_result_past_its_cell_cap_or_budget_states_no_move_facts(
     )
 
     assert call.frame.num_rows == 6
-    assert ("move_facts" in call.summary) is (bound == "within")
+    assert ("move_facts" in call.summary()) is (bound == "within")
 
 
 def _sparse_sectors(value: float) -> Frame:

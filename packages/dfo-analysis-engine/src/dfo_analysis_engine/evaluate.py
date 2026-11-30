@@ -64,6 +64,7 @@ from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import Populations
 from dfo_analysis_engine.recipe import derived_nodes, pair, rolling_places
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
+from dfo_analysis_engine.result import VerbResult
 from dfo_analysis_engine.rolling import anchor_roots_of, canonical_populations
 from dfo_analysis_engine.steps import Step
 
@@ -118,8 +119,8 @@ _EXACT = Policy()
 class EvaluatedStep:
     """One derived node's call: `node`, its index in `recipe.derived_nodes`
     order over the tree, its `verb`, the engine side each of its call's `data`
-    and `other` fills where the call names them (`calls.VerbCall.summary`'s
-    `sides`, `None` otherwise), the series it dropped for a data gap
+    and `other` fills where the call names them (`calls.VerbCall.sides`, `None`
+    otherwise), the series it dropped for a data gap
     (`calls.VerbCall.dropped`), and its step record (`calls.VerbCall.step`), whose inputs
     name the pairs of the frames it read, `None` when it could not be built."""
 
@@ -135,8 +136,10 @@ class Evaluation:
     """A tree's result.
 
     `ref` and `frame` are the top node's `{ops_, ocv_}` pair and frame, and
-    `exclusions`, `execution_identity` and `summary` (`calls.VerbCall.summary`)
-    its call's. `resolved_periods` is the latest period the rolling op-specs
+    `exclusions`, `execution_identity` and `shape` (`calls.VerbCall.shape`) its
+    call's. `summary` is the top call's summary in its normal envelope
+    (`calls.VerbCall.summary`), the only node's summary `evaluate` builds.
+    `resolved_periods` is the latest period the rolling op-specs
     count from, `None` for a tree of fixed periods. `tree` is the tree as
     computed: each derived node with its `frame` pair and its canonical op-spec
     over its inputs' pairs, and each root node with its root frame's pair.
@@ -151,6 +154,7 @@ class Evaluation:
     resolved_periods: ResolvedPeriods | None
     exclusions: tuple[Exclusion, ...]
     execution_identity: ExecutionIdentity
+    shape: VerbResult = field(repr=False)
     summary: dict[str, Any] = field(repr=False)
     tree: dict[str, Any] = field(repr=False)
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
@@ -186,7 +190,8 @@ def evaluate(
         resolved_periods=periods,
         exclusions=call.exclusions,
         execution_identity=call.execution_identity,
-        summary=call.summary,
+        shape=call.shape,
+        summary=call.summary(),
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
@@ -373,7 +378,7 @@ class _Walk:
                 inputs,
                 coverage_floor=self.policy.coverage_floor,
                 max_frame_rows=self.policy.max_frame_rows,
-                # Only the top node's summary reaches the caller (`Evaluation.summary`).
+                # Only the top node's facts reach the caller (`Evaluation.shape`).
                 with_move_facts=index == 0,
             )
         except AnalysisRefused as refused:
@@ -390,7 +395,7 @@ class _Walk:
             EvaluatedStep(
                 node=index,
                 verb=str(op_spec["verb"]),
-                sides=call.summary.get("sides"),
+                sides=call.sides,
                 dropped=call.dropped,
                 step=call.step,
             )

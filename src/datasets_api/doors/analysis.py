@@ -3,8 +3,10 @@
 `POST /api/datasets/analysis` takes a recipe tree (`analysis.AnalysisRequest`) and answers:
 
 - 200 `AnalysisReady`: the format 2 ref of the stored frame, its frame `cv_` and output digest,
-  the top step's `summary` (`dfo_analysis_engine.calls.VerbCall.summary`) and the shape facts
-  it holds, the execution identity, and each period the recipe states relative to the latest.
+  the top step's `summary` (`dfo_analysis_engine.calls.VerbCall.summary`) as served
+  (`analysis.wire_summary`), the result's shape facts, the execution identity, and each period
+  the recipe states relative to the latest. Under a summary cut to its minimal envelope the body
+  states `exclusions` null and `exclusion_counts` in its place (`analysis.served_exclusions`).
   A `latest: "stored"` request adds `resolved_roots`, each dataset's stored head version and
   freshness from the roots it resolved (`analysis.stored_heads`), composed here and never
   stored. A request stating `include` receives `summary` only when it names it, reading a
@@ -277,6 +279,17 @@ class ResolvedRootBody(BaseModel):
     freshness: Literal["current", "pending", "stale"]
 
 
+class ExclusionCount(BaseModel):
+    """The rows a result leaves out for one reason on one side
+    (`dfo_client_contract.analysis_summary.exclusion_counts`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str
+    side: str | None
+    rows: int = Field(ge=0)
+
+
 class AnalysisReady(BaseModel):
     """The stored frame of a computed tree. A request without `include` and `latest:
     "stored"` receives the body it always has, `summary` included."""
@@ -295,12 +308,23 @@ class AnalysisReady(BaseModel):
         "bounded by the client contract's `analysis_summary` rule: each list cut to at most "
         "`list_cap`, `named_cap` or `period_cap` entries with the count of the whole list "
         "beside it. A summary past the rule's byte ceiling states `detail_omitted` in place of "
-        "`bounded`. Absent when the request states `include` without `summary`",
+        "`bounded`, and its minimal envelope past it again. Absent when the request states "
+        "`include` without `summary`",
     )
     rows: int = Field(ge=0)
     role_keys: list[str]
     stat_var_count: int = Field(ge=0)
-    exclusions: list[dict[str, JsonValue]]
+    exclusions: list[dict[str, JsonValue]] | None = Field(
+        description="each set of rows the result leaves out, with its reason, side and the "
+        "entities it names; null when `summary` is its minimal envelope, where "
+        "`exclusion_counts` states them"
+    )
+    exclusion_counts: list[ExclusionCount] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="present when `exclusions` is null: the rows the result leaves out per "
+        "reason and side, in the order each pair first appears",
+    )
     time: dict[str, JsonValue]
     execution_identity: dict[str, str]
     resolved_periods: list[dict[str, JsonValue]] = Field(

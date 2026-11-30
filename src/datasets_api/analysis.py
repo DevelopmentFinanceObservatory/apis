@@ -128,7 +128,13 @@ key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basi
 (`stored_answer`) while the frame file it names is still served, reading no frame. The roots'
 move facts decide no number and key nothing: the stored body's `summary.move_facts` is read
 again under the facts the request's roots carry (`restated_summary`), so a root whose file
-gains its facts answers the stored body with them. A taken-down
+gains its facts answers the stored body with them. The summary served, fresh or stored, passes
+through `wire_summary` last, after the codes its unmatched values hold are named and its move
+facts are stated again, so the contract's byte ceiling is measured on the JSON served. The body's
+shape facts (`rows`, `role_keys`, `stat_var_count`, `exclusions`, `time`, `execution_identity`)
+are read from the evaluation's typed fields, whatever envelope the summary takes; under the
+minimal envelope the body states `exclusions` null with `exclusion_counts` in its place
+(`AnalysisResult.body`). A taken-down
 output pair refuses `snapshot_revoked` on both paths, a stored answer and a run that would reuse
 the stored frame, as a derived read of the pair does.
 
@@ -155,7 +161,12 @@ from types import MappingProxyType
 from typing import Annotated, Any, Literal, Protocol, Self
 
 import rfc8785
-from dfo_client_contract.analysis_summary import BOUNDED_MEMBER
+from dfo_client_contract.analysis_summary import (
+    BOUNDED_MEMBER,
+    envelope_kind,
+    exclusion_counts,
+    fit_summary,
+)
 from dfo_descriptions import MAX_STEPS_BYTES, StepsError, check_steps, steps_bytes
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
 from dfo_frame_grammar.content_version import mint_content_version
@@ -1041,20 +1052,26 @@ class AnalysisResult:
         }
 
     def body(self) -> dict[str, Any]:
-        """The 200 body of `POST /api/datasets/analysis` (`doors.analysis.AnalysisReady`)."""
-        summary = self.evaluation.summary
+        """The 200 body of `POST /api/datasets/analysis` (`doors.analysis.AnalysisReady`): its
+        summary as served (`wire_summary`), and its shape facts read from the evaluation's
+        typed fields (`Evaluation.shape`), stating `exclusions` as `served_exclusions` does."""
+        evaluation = self.evaluation
+        summary = wire_summary(evaluation.summary)
+        shape = evaluation.shape.model_dump(
+            mode="json", include={"rows", "role_keys", "stat_var_count", "exclusions", "time"}
+        )
         return {
             "status": "ready",
             "ref": self.ref(),
             "frame_content_version": self.frame_content_version,
             "output_digest": self.output_digest,
             "summary": summary,
-            "rows": summary["rows"],
-            "role_keys": summary["role_keys"],
-            "stat_var_count": summary["stat_var_count"],
-            "exclusions": summary["exclusions"],
-            "time": summary["time"],
-            "execution_identity": summary["execution_identity"],
+            "rows": shape["rows"],
+            "role_keys": shape["role_keys"],
+            "stat_var_count": shape["stat_var_count"],
+            **served_exclusions(summary, shape["exclusions"]),
+            "time": shape["time"],
+            "execution_identity": asdict(evaluation.execution_identity),
             "resolved_periods": list(self.resolved_periods),
             "derived_roots": _unique(
                 version
@@ -1071,6 +1088,43 @@ class AnalysisResult:
                 if root.summed_count
             ),
         }
+
+
+def wire_summary(
+    summary: Mapping[str, Any],
+    *,
+    basis: Mapping[str, Any] | None = None,
+    resolved: Sequence[ResolvedRoot] = (),
+) -> dict[str, Any]:
+    """`summary` as `POST /api/datasets/analysis` serves it: its move facts stated again under
+    `basis` and `resolved` for a stored answer (`restated_summary`), then fitted within the
+    contract's byte ceiling (`dfo_client_contract.analysis_summary.fit_summary`). Nothing
+    changes a summary after this, so the ceiling holds on the JSON served. A summary the fit
+    cuts to a smaller envelope is logged at error, since only a value of megabytes reaches
+    the ceiling."""
+    restated = summary if basis is None else restated_summary(summary, basis, resolved)
+    fitted = fit_summary(restated)
+    if (kind := envelope_kind(fitted)) != envelope_kind(restated):
+        logger.error(
+            "a %s summary passes SUMMARY_MAX_BYTES and is served as its %s envelope",
+            summary.get("verb"),
+            kind,
+        )
+    return fitted
+
+
+def served_exclusions(summary: Mapping[str, Any], exclusions: list[Any] | None) -> dict[str, Any]:
+    """The body members stating a run's `exclusions` beside `summary`, the summary served:
+    the list whole, or, when the summary is its minimal envelope, `exclusions` null and
+    `exclusion_counts`, the rows they leave out per reason and side, since a list the summary
+    could not hold within the byte ceiling would make the body as large. `exclusions` null, as
+    a stored body states them under a minimal summary, stays null beside its stored
+    `exclusion_counts`."""
+    if exclusions is None:
+        return {"exclusions": None}
+    if envelope_kind(summary) == "minimal":
+        return {"exclusions": None, "exclusion_counts": exclusion_counts(exclusions)}
+    return {"exclusions": exclusions}
 
 
 def _unique(items: Iterator[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2374,7 +2428,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     _refuse_pins_without_basis(evaluation.tree)
     recipe = _recipe(evaluation, roots)
     ref = evaluation.ref
-    frame_content_version = str(evaluation.summary["frame_content_version"])
+    frame_content_version = evaluation.shape.frame_content_version
     held = _held_file(stores, ref)
     if (
         held is not None
@@ -2917,7 +2971,7 @@ def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] 
     the position among the request's resolved roots of each root index `carry` names
     (`order`); and `periods`, the result's distinct periods, which its
     `periods.complete_through` reads."""
-    if "move_facts" not in evaluation.summary:
+    if evaluation.shape.move_facts is None:
         return None
     return {
         "carry": evaluation.carry,
@@ -3045,7 +3099,8 @@ def compute_analysis(
 # beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
 # Format 7 states the summary's engine result bounded, under `bounded` with the caps it is
 # bounded by (`dfo_client_contract.analysis_summary`), in place of the full `result`, so no
-# answer stored with a full summary is served.
+# answer stored with a full summary is served, and states `exclusions` null with
+# `exclusion_counts` beside a summary in its minimal envelope (`served_exclusions`).
 ANSWER_FORMAT = "analysis_answer/7"
 
 
@@ -3169,9 +3224,10 @@ def stored_answer(
         if stored.recipe is None or dict(member["spec"]["recipe"]) != dict(stored.recipe):
             return None
         if "summary" in body:
-            body["summary"] = restated_summary(
-                body["summary"], stored.facts_basis, prepared.resolved
+            body["summary"] = wire_summary(
+                body["summary"], basis=stored.facts_basis, resolved=prepared.resolved
             )
+            body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
         return body
@@ -3211,6 +3267,12 @@ def run_prepared(
             computed.evaluation,
             ref=stored.ref,
             tree={**computed.evaluation.tree, "frame": pair(stored.ref)},
+            shape=computed.evaluation.shape.model_copy(
+                update={
+                    **pair(stored.ref),
+                    "frame_content_version": stored.frame_content_version,
+                }
+            ),
             summary={
                 **computed.evaluation.summary,
                 **pair(stored.ref),
@@ -3604,7 +3666,7 @@ def verify_analysis(
         if replayed is not None:
             compared = FrameRef(spec_id=replayed.spec_id, content_version=replayed.content_version)
             stored_cv, stored_identity = _stored_frame(stores, compared)
-    frame_content_version = str(evaluation.summary["frame_content_version"])
+    frame_content_version = evaluation.shape.frame_content_version
     stored_digest = (
         _stored_output_digest(stores, compared, computed)
         if stored_cv is not None and stored_cv != frame_content_version
@@ -3625,7 +3687,7 @@ def verify_analysis(
         stored_frame_content_version=stored_cv,
         stored_output_digest=stored_digest,
         stored_execution_identity=stored_identity,
-        execution_identity=dict(evaluation.summary["execution_identity"]),
+        execution_identity=asdict(evaluation.execution_identity),
         refusal_code=None,
         refusal_reason=None,
         unavailable_roots=(),

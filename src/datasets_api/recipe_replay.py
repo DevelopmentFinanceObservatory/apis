@@ -481,7 +481,7 @@ def replay_recipe(
         )
     stored = frame_facts(stored_frame, minted_variable_names(recipe["tree"], variables))
     facts = {
-        "frame_content_version": computed.evaluation.summary["frame_content_version"],
+        "frame_content_version": computed.evaluation.shape.frame_content_version,
         "output_digest": computed.output_digest,
     }
     return replay(

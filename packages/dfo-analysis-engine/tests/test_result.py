@@ -123,7 +123,7 @@ def test_a_call_summary_conforms_to_the_output_schema_with_its_move_facts() -> N
         ),
         {"frame_ref": admit(frame, content_version="cv_" + "1" * 32)},
     )
-    summary = json.loads(json.dumps(call.summary))
+    summary = json.loads(json.dumps(call.summary()))
     declared = {name: summary[name] for name in VERB_OUTPUT_SCHEMA["properties"] if name in summary}
 
     jsonschema.validate(declared, VERB_OUTPUT_SCHEMA)

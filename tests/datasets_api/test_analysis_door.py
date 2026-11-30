@@ -1424,6 +1424,7 @@ def test_an_answer_stored_with_its_full_summary_is_not_served(
             "bounded_summary",
             lambda header, result, **_: {**header, "result": facts_json(result, top=True)},
         )
+        earlier.setattr(analysis, "wire_summary", lambda summary, **_: dict(summary))
         with _client(stores, roots, monkeypatch) as client:
             full = client.post(_PATH, json={"tree": _TREE})
     with _client(stores, roots, monkeypatch) as client:

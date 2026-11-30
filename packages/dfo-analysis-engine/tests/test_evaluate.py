@@ -125,6 +125,33 @@ def test_a_chain_gives_the_frames_and_ids_of_its_verbs_called_one_at_a_time() ->
     assert evaluation.resolved_periods is None
 
 
+def test_only_the_top_node_builds_a_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A nested node's summary reaches no caller, so only the top call bounds its result."""
+    built: list[str] = []
+    bounded_summary = calls.bounded_summary
+
+    def counted(header: dict[str, Any], result: object, **kwargs: Any) -> dict[str, Any]:
+        built.append(header["verb"])
+        return bounded_summary(header, result, **kwargs)
+
+    monkeypatch.setattr(calls, "bounded_summary", counted)
+    tree = _node(
+        "rank",
+        {
+            "frame_ref": _node(
+                "aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["reporter"]
+            )
+        },
+        rank_by=["reporter"],
+        aggregation="sum",
+    )
+
+    evaluation = evaluate(tree, {0: RootFrame(ref=_ROOT, frame=plain_single_unit_frame())})
+
+    assert built == ["rank"]
+    assert evaluation.summary["verb"] == "rank"
+
+
 def test_a_summary_states_the_verbs_counts_as_json() -> None:
     oda, gni = join_compatible_frame_pair()
     tree = _node("join", {"frame_ref": _root(0), "right_frame_ref": _root(1)})

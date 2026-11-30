@@ -16,6 +16,7 @@ import jsonschema
 import pyarrow as pa
 import pytest
 import rfc8785
+from dfo_client_contract.analysis_summary import check_wire_summary
 from dfo_frame_grammar import Frame
 
 from artifact_store import Tier
@@ -39,7 +40,7 @@ from datasets_api.analysis import (
     run_prepared,
     stored_answer,
 )
-from datasets_api.doors.analysis import classify_analysis_exception
+from datasets_api.doors.analysis import AnalysisReady, classify_analysis_exception
 from datasets_api.manifest_models import ArtifactEntryModel, MoveFactsModel
 from datasets_api.output_digest import output_digest
 from datasets_api.recipe_store import RecipeFormRefused, ReplayedFrame
@@ -353,8 +354,8 @@ def _with_column(frame: Frame, column: str, cells: list) -> Frame:
 def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]:
     """Make every later run compute `ref`, as one does whose root pairs a later derivation of
     `analysis_roots.frame_ref_for` names apart from the stored run's. Its minted rows name
-    `ref`, as a minting step's rows name its pair, and its summary names `ref` and that frame's
-    `cv_`, which the list returned collects."""
+    `ref`, as a minting step's rows name its pair, and its shape and summary name `ref` and that
+    frame's `cv_`, which the list returned collects."""
     evaluated = analysis._evaluated
     moved_cvs: list[str] = []
 
@@ -374,6 +375,9 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
             ref=ref,
             frame=frame,
             tree={**evaluation.tree, "frame": pair(ref)},
+            shape=evaluation.shape.model_copy(
+                update={**pair(ref), "frame_content_version": moved_cvs[-1]}
+            ),
             summary={**evaluation.summary, **pair(ref), "frame_content_version": moved_cvs[-1]},
         )
         return dataclasses.replace(computed, evaluation=moved)
@@ -385,8 +389,8 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
 def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None) -> list[str]:
     """Make every later run compute other values, under `ref` when given, else under its own
     pair, as one does whose root cells changed format under unchanged root pairs: each value
-    doubled, the summary naming that frame's `cv_`, which the list returned collects, and
-    another output digest."""
+    doubled, the shape and summary naming that frame's `cv_`, which the list returned collects,
+    and another output digest."""
     if ref is not None:
         _computed_under(monkeypatch, ref)
     evaluated = analysis._evaluated
@@ -401,6 +405,7 @@ def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None
         moved = dataclasses.replace(
             evaluation,
             frame=frame,
+            shape=evaluation.shape.model_copy(update={"frame_content_version": apart_cvs[-1]}),
             summary={**evaluation.summary, "frame_content_version": apart_cvs[-1]},
         )
         return dataclasses.replace(computed, evaluation=moved, output_digest="out_" + "0" * 32)
@@ -1569,3 +1574,122 @@ def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> Non
     )
     ranked = prepared(step("rank", dataset(AID, AID_V1), rank_by=["destination"], limit=1))
     assert ranked.key != summed.key
+
+
+def _long_keyed_totals(*, totals: int = 21, length: int = 220_000) -> Frame:
+    """ODA from three providers to Kenya beside `totals` party totals whose dcids run to
+    `length` characters, so a rank's exclusions alone pass `SUMMARY_MAX_BYTES`."""
+    providers = [
+        *((f"country/P{index}", "party", float(10 + index)) for index in range(3)),
+        *((f"dcid:T{index:02d}" + "x" * length, "total", 1.0) for index in range(totals)),
+    ]
+    return build_frame(
+        role_keys=["financingRecipient", "financingProvider", "financingProvider_party_kind"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount_ODA",
+                "financingRecipient": "country/KEN",
+                "financingProvider": provider,
+                "financingProvider_party_kind": kind,
+                "time_period": "2024",
+                "value": value,
+                "unit": "USDollar",
+            }
+            for provider, kind, value in providers
+        ],
+    )
+
+
+def test_a_summary_cut_to_its_minimal_envelope_answers_fresh_and_stored() -> None:
+    """A rank leaving out 21 party totals of 220,000-character dcids states exclusions past
+    `SUMMARY_MAX_BYTES`, so its summary is its minimal envelope. The body answers from the
+    call's typed shape, states `exclusions` null with `exclusion_counts` in its place, and
+    reads alike from the stored answer, with or without its summary."""
+    stores = Stores()
+    roots = source(stores, frames={(AID, AID_V1): _long_keyed_totals()}, newest={AID: AID_V1})
+    request = AnalysisRequest.model_validate(
+        {"tree": step("rank", dataset(AID, AID_V1), rank_by=["financingProvider"])}
+    )
+    prepared = prepare_analysis(request, source=roots)
+
+    fresh = run_prepared(prepared, source=roots, stores=stores.analysis()).body()
+    stored = stored_answer(prepared, stores=stores.analysis())
+    lean = stored_answer(prepared, stores=stores.analysis(), summary=False)
+
+    assert stored == fresh
+    assert lean == {name: value for name, value in fresh.items() if name != "summary"}
+    assert check_wire_summary(fresh["summary"]) == "minimal"
+    assert (fresh["rows"], fresh["role_keys"], fresh["time"]) == (
+        3,
+        ["financingProvider", "financingProvider_party_kind"],
+        {"kind": "observation"},
+    )
+    assert fresh["exclusions"] is None
+    assert fresh["exclusion_counts"] == fresh["summary"]["exclusion_counts"]
+    assert [(entry["side"], entry["rows"]) for entry in fresh["exclusion_counts"]] == [(None, 21)]
+    AnalysisReady.model_validate(fresh)
+
+
+def _long_unmatched_members(*, members: int = 21, length: int = 220_000) -> Frame:
+    """CRS flows to Kenya and to `members` destinations whose dcids run to `length`
+    characters, which a net ODA frame holding Kenya alone leaves unmatched."""
+    destinations = ["country/KEN", *(f"dcid:D{at:02d}" + "x" * length for at in range(members))]
+    return build_frame(
+        role_keys=["destination"],
+        rows=[
+            {
+                "stat_var": "dcid:Flow_destination",
+                "destination": destination,
+                "time_period": "2022",
+                "value": 100.0,
+                "unit": "USDollar",
+            }
+            for destination in destinations
+        ],
+    )
+
+
+def test_a_nested_compare_names_the_input_it_left_a_series_out_of_by_its_typed_sides() -> None:
+    """A compare's `data` is its right side. The nested compare below leaves out 21 right-side
+    members whose dcids pass `SUMMARY_MAX_BYTES`, so a summary of it would be its minimal
+    envelope, which states no `sides`; each series it left out is still named on `data`."""
+    net = build_frame(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:NetOda",
+                "observationAbout": "country/KEN",
+                "time_period": "2022",
+                "value": 280.0,
+                "unit": "USDollar",
+            }
+        ],
+    )
+    compare = {
+        "op_spec": {"verb": "compare", "parameters": {"on": {"destination": "observationAbout"}}},
+        "inputs": {"frame_ref": {"root": 1}, "right_frame_ref": {"root": 0}},
+    }
+    tree = {
+        "op_spec": {"verb": "aggregate", "parameters": {"aggregation": "sum", "group_by": []}},
+        "inputs": {"frame_ref": compare},
+    }
+
+    evaluation = evaluate(
+        tree,
+        {
+            0: RootFrame(
+                ref=FrameRef(spec_id=AID, content_version=AID_V1),
+                frame=_long_unmatched_members(),
+            ),
+            1: RootFrame(
+                ref=FrameRef(spec_id=POPULATION, content_version=POPULATION_V1), frame=net
+            ),
+        },
+    )
+
+    nested = evaluation.steps[1]
+    assert (nested.verb, nested.sides) == ("compare", {"data": "right", "other": "left"})
+    assert {series.side for series in nested.dropped} == {"right"}
+    left_out = analysis.left_out_of(evaluation)
+    assert left_out.series
+    assert {(series.step.node, series.side) for series in left_out.series} == {(1, "data")}
