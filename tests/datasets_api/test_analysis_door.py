@@ -9,10 +9,12 @@ The door's roots come from a double source (`_analysis_doubles.FakeRootSource`) 
 from __future__ import annotations
 
 import contextvars
+import gc
 import hashlib
 import logging
 import threading
 import time
+import weakref
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -1310,6 +1312,41 @@ def test_a_verification_over_roots_past_the_root_row_bound_answers_with_no_reser
     body = response.json()
     assert (body["outcome"], body["refusal_code"]) == ("different", "over_ceiling")
     assert body["refusal_reason"].startswith("analysis_root_rows: ")
+
+
+def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The computed frame a verification compares with the stored one is unreachable when the
+    reservation that prices it is given back."""
+    stores = Stores()
+    roots = _RenamingSource(source(stores))
+    computed: list[weakref.ref[object]] = []
+    alive_at_release: list[int] = []
+
+    class Tracked(analysis.Computed):
+        def __init__(self, **fields: Any) -> None:
+            super().__init__(**fields)
+            computed.append(weakref.ref(self))
+
+    release = Reservation.release
+
+    def recorded(reservation: Reservation) -> None:
+        gc.collect()
+        alive_at_release.append(sum(ref() is not None for ref in computed))
+        release(reservation)
+
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client)
+        roots.renamed = True
+        monkeypatch.setattr(analysis, "Computed", Tracked)
+        monkeypatch.setattr(Reservation, "release", recorded)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == "same"
+    assert computed
+    assert alive_at_release == [0]
 
 
 @pytest.mark.parametrize("computed", [True, False], ids=["computed", "refused"])

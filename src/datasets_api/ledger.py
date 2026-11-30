@@ -171,6 +171,11 @@ class Reservation:
             self.release()
 
 
+def holding() -> bool:
+    """Whether the context holds a ledger reservation."""
+    return _held.get() is not None
+
+
 class ByteLedger:
     """The process's budget of resident bytes for frame holders (see the module docstring).
 
@@ -492,5 +497,6 @@ __all__ = [
     "Reservation",
     "admitting_as",
     "caller_class",
+    "holding",
     "rss_bytes",
 ]

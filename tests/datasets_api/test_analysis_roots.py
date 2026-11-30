@@ -59,7 +59,7 @@ from datasets_api.doors import analysis as analysis_door
 from datasets_api.doors.definition import JudgedHead
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.manifest_models import CoverageModel
-from datasets_api.mint_models import GroupbyOptions
+from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.store_errors import DatasetsStoreUnavailable
@@ -562,6 +562,7 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
         deps=deps,  # ty: ignore[invalid-argument-type]
         recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
         render=False,
+        reserved=True,
     )
     expired = roots.resolve(
         DatasetRoot(spec_id=_SPEC, content_version=expired_cv, rendering=RootRendering(columns=())),
@@ -580,6 +581,69 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
             trace_id=None,
         )
     assert renders == [rendered_cv]
+
+
+def test_a_root_source_outside_a_verification_makes_no_rendering_in_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source that renders nothing (`render` false) and holds no verification's reservation
+    refuses a rendering it would make in memory, since the rendering's bytes outlive any
+    reservation the render could take, and asks for none."""
+    renders: list[object] = []
+    monkeypatch.setattr(
+        analysis_roots,
+        "load_stored",
+        lambda **_: SimpleNamespace(
+            content_version=_CV,
+            coverage=CoverageModel(rows=2, dimensions=[]),
+            artifacts=[],
+            trace=_TWO_COUNTED,
+        ),
+    )
+    monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
+    monkeypatch.setattr(analysis_roots, "render_unstored", lambda **kwargs: renders.append(kwargs))
+    deps = SimpleNamespace(
+        snapshot_reader=SimpleNamespace(
+            read_version=lambda *_: SimpleNamespace(base_content_version=None, frame_summed=None)
+        ),
+        coverage=SimpleNamespace(snapshot=lambda: None),
+        code_index=_hierarchical_code_index(),
+        version_lister=None,
+    )
+    roots = LiveRootSource(
+        deps=deps,  # ty: ignore[invalid-argument-type]
+        recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
+        render=False,
+    )
+    summed = RootRendering(columns=(), groupby={"by": ["time_period"], "op": "sum"})
+
+    with pytest.raises(RuntimeError, match="outside a verification"):
+        roots.resolve(
+            DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=summed),
+            latest=False,
+            trace_id=None,
+        )
+    assert renders == []
+
+
+def test_an_in_memory_rendering_asked_outside_a_reservation_reads_nothing() -> None:
+    """`render_unstored` takes no reservation of its own, since its bytes outlive it: with a
+    ledger and none held in context it refuses before it reads a record or a byte."""
+    deps = SimpleNamespace(
+        materialise_ledger=ledger.ByteLedger.single(1),
+        snapshot_reader=Unwired("snapshot_reader"),
+        artifact_store=Unwired("artifact_store"),
+    )
+
+    with pytest.raises(RuntimeError, match="outside a ledger reservation"):
+        current.render_unstored(
+            subject_id=_SPEC,
+            content_version=_CV,
+            options=MintOptions(),
+            manifest=SimpleNamespace(coverage=CoverageModel(rows=2, dimensions=[])),  # ty: ignore[invalid-argument-type]
+            deps=deps,  # ty: ignore[invalid-argument-type]
+            coverage_snapshot=Unwired("coverage"),  # ty: ignore[invalid-argument-type]
+        )
 
 
 _TWO_COUNTED = {
@@ -654,6 +718,7 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
         deps=deps,  # ty: ignore[invalid-argument-type]
         recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
         render=False,
+        reserved=True,
     )
     summed = RootRendering(columns=(), groupby={"by": ["time_period"], "op": "sum"})
 

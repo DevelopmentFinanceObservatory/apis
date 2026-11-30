@@ -807,8 +807,9 @@ class LiveRootSource:
     `versions`.
 
     `reserved` says the caller holds the ledger reservation every frame this source reads is
-    charged to (`analysis.verify_analysis`): an in-memory rendering (`current.render_unstored`)
-    and the read of a stored frame for its StatVars then take none of their own."""
+    charged to (`analysis.verify_analysis`): the read of a stored frame for its StatVars then
+    takes none of its own. An in-memory rendering (`current.render_unstored`) takes none in
+    any case, so a source that is not `reserved` refuses to make one."""
 
     def __init__(
         self,
@@ -1278,9 +1279,15 @@ class LiveRootSource:
         stored frame (`current.render_unstored`), storing nothing, for a verification. A fold
         refusing the implied sum is kept on the source, so the next pass reads it unsummed.
 
+        The source must be `reserved`: the rendering's bytes outlive `render_unstored`, so
+        they are priced by the verification's reservation, which its caller holds.
+
         Raises:
             RootExpired: The version's stored frame cannot make the rendering.
+            RuntimeError: The source is not `reserved`.
         """
+        if not self._reserved:
+            raise RuntimeError("a root source rendered in memory outside a verification")
         named, stored = resolution.named, resolution.stored
         spec_id, content_version = named.spec_id, named.content_version
         try:
@@ -1291,7 +1298,6 @@ class LiveRootSource:
                 manifest=stored,
                 deps=self._deps,
                 coverage_snapshot=self._deps.coverage.snapshot(),
-                reserved=self._reserved,
             )
         except RollupNotSummableError as refused:
             if not self._folds_implied(resolution):

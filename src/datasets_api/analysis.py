@@ -3456,7 +3456,11 @@ def verify_analysis(
                 refusal = _refusal_of(refused)
                 computed = None
             if computed is not None:
-                return _compared(computed, named=named, stores=stores)
+                verification = _compared(computed, named=named, stores=stores)
+                # The computed frame is freed before the reservation that prices it is given
+                # back on the way out.
+                del computed
+                return verification
             stored_cv, stored_identity = (
                 (None, None) if named is None else _stored_frame(stores, named)
             )
