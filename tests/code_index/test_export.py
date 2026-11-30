@@ -3723,6 +3723,18 @@ def test_export_records_each_partys_nearest_published_parent_and_the_index_walks
     )
     assert index.party_ancestors("country/GBR") == ()
     assert index.party_ancestors("Unknown") == ()
+    published = (_TEST_PROVENANCE,)
+    assert index.party_closure("country/GBR", axis="origin", datasets=published) == (
+        "ForeignCommonwealthAndDevelopmentOffice",
+        "UKFundForAid",
+        "country/GBR",
+    )
+    assert index.party_closure("country/GBR", axis="origin", datasets=("Other",)) == (
+        "country/GBR",
+    )
+    assert index.party_closure("country/GBR", axis="destination", datasets=published) == (
+        "country/GBR",
+    )
 
 
 @pytest.mark.parametrize(

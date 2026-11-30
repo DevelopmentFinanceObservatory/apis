@@ -9,12 +9,14 @@ tested through `standard_resolve` on a small graph.
 from __future__ import annotations
 
 import dataclasses
+import json
 from collections.abc import Callable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from code_index.loader import parse_index
 from code_index.scope_conventions import REGION_READINGS
 from code_index.shared import get_index
 from entity_resolution import Entity
@@ -22,6 +24,7 @@ from entity_resolution.shared import shared_membership_policy
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.interpret import PinnedResolved
+from search.engine.region import place_roles
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.phase_intake import oecd_reading
 from search.engine.region.place_context import PlaceContext, UnsettledPlace
@@ -46,6 +49,7 @@ from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from search.models import ChoiceOrigin, Entry, Operation, RoleAxis, TimeWindow
 from search.scope.state import ScopeState
+from tests.code_index.conftest import FIXTURE_PATH
 from tests.fixtures import FakeGraph
 
 _GHA, _KEN, _TZA = "country/GHA", "country/KEN", "country/TZA"
@@ -1225,3 +1229,175 @@ def test_place_resolution_gives_each_declared_region_the_oecds_reading(row) -> N
     )
     assert reading.members == policy.members(total.totals).members
     assert oecd_reading(dataclasses.replace(_AFRICA, total="DACAfrica"), membership=policy) is None
+
+
+# A party read with its `parentEntity` descendants on the origin axis.
+
+_GBR, _SWE = "country/GBR", "country/SWE"
+_FCDO, _BII, _SIDA = (
+    "ForeignCommonwealthAndDevelopmentOffice",
+    "BritishInternationalInvestment",
+    "Sida",
+)
+_PUBLISHERS = "dataset/Publishers"
+_PUBLISHER_MEMBERS = (
+    "provenance/PublisherFCDO",
+    "provenance/PublisherBII",
+    "provenance/PublisherSida",
+)
+_CRS = "provenance/OECDCreditorReportingSystem"
+_UK = PlaceSet(name="the UK", kind="place", node=PlaceNode(_GBR, ("Country",)))
+_SWEDEN = PlaceSet(name="Sweden", kind="place", node=PlaceNode(_SWE, ("Country",)))
+
+
+def _party(dcid: str, types: list[str], *published: tuple[str, str], parent: str | None = None):
+    return {
+        "dcid": dcid,
+        "kind": "party",
+        "party_class": "official",
+        "totals": None,
+        "types": types,
+        "published": [{"dataset": dataset, "axis": axis} for dataset, axis in published],
+        **({"parent": parent} if parent else {}),
+    }
+
+
+def _closure_index():
+    """The small code-index fixture with a dataset of three publisher provenances declaring
+    `members_report_overlapping_accounts`, the UK on the CRS with the FCDO and BII under it
+    in that dataset, and Sweden keyed in that dataset beside Sida under it."""
+    payload = json.loads(FIXTURE_PATH.read_text())
+    payload["datasets"].append(
+        {
+            **payload["datasets"][0],
+            "id": _PUBLISHERS,
+            "label": "Publishers",
+            "rank": 1,
+            "opt_in": True,
+            "members": sorted(_PUBLISHER_MEMBERS),
+            "members_report_overlapping_accounts": True,
+        }
+    )
+    statvar = payload["statvars"][0]
+    payload["statvars"].append(
+        {**statvar, "dcid": f"{statvar['dcid']}_Publishers", "datasets": [_PUBLISHERS]}
+    )
+    payload["party_types"] = [
+        {"type": "Country", "kind": "party"},
+        {"type": "Organization", "kind": "party"},
+    ]
+    payload["parties"] = [
+        _party(_GBR, ["Country"], (_CRS, "origin")),
+        _party(_FCDO, ["Organization"], (_PUBLISHERS, "origin"), parent=_GBR),
+        _party(_BII, ["Organization"], (_PUBLISHERS, "origin"), parent=_GBR),
+        _party(_SWE, ["Country"], (_CRS, "origin"), (_PUBLISHERS, "origin")),
+        _party(_SIDA, ["Organization"], (_PUBLISHERS, "origin"), parent=_SWE),
+        _party(_KEN, ["Country"], (_CRS, "destination"), (_PUBLISHERS, "destination")),
+    ]
+    return parse_index(payload)
+
+
+def _closure_state(
+    donor: PlaceSet, filers: Sequence[str], operations: Sequence[Operation] = ()
+) -> ResolveState:
+    """A part naming `donor` as the provider and Kenya as the recipient, whose coverage has
+    `filers` file every series."""
+    state = _state(
+        [donor, _KENYA],
+        axes={donor.name: "origin", _KENYA.name: "destination"},
+        operations=operations,
+    )
+    index = SimpleNamespace(covers=lambda _variable: True, filers=lambda **_: frozenset(filers))
+    cast(Any, state).coverage = SimpleNamespace(index=index)
+    return state
+
+
+def _closure_shape(dataset: str) -> ShapeDraft:
+    return dataclasses.replace(_shape(*_PROVIDER_RECIPIENT), datasets=(dataset,))
+
+
+@pytest.fixture
+def closure_index(monkeypatch: pytest.MonkeyPatch):
+    index = _closure_index()
+    monkeypatch.setattr(place_roles, "get_index", lambda: index)
+    return index
+
+
+def _closure_settle(assignment: PlaceAssignment, index) -> tuple[PlaceLists, int]:
+    """The places `assignment` settles to, and how many reads the settling made."""
+    reads: list[PlaceLists] = []
+
+    def has_data(places: PlaceLists) -> bool:
+        reads.append(places)
+        return True
+
+    places = settle_place_sets(
+        assignment, admits=_admits_every_type, index=index, has_data=has_data, bound=None
+    )
+    return places, len(reads)
+
+
+@pytest.mark.parametrize(
+    ("donor", "filers", "operations", "origin", "asked"),
+    [
+        pytest.param(
+            _UK,
+            _PUBLISHER_MEMBERS[:2],
+            (),
+            (_BII, _FCDO),
+            True,
+            id="two-publishers-under-a-country-list-apart",
+        ),
+        pytest.param(
+            _SWEDEN,
+            _PUBLISHER_MEMBERS[2:],
+            (),
+            (_SIDA, _SWE),
+            False,
+            id="one-publisher-keying-the-country-and-its-agency-sums",
+        ),
+        pytest.param(
+            _UK,
+            _PUBLISHER_MEMBERS[:2],
+            (Operation(verb="aggregate", phrase="total", over="origin"),),
+            (_BII, _FCDO),
+            False,
+            id="a-stated-total-sums-two-publishers",
+        ),
+    ],
+)
+def test_a_party_on_the_origin_axis_reads_its_descendants_the_dataset_publishes(
+    closure_index, donor, filers, operations, origin, asked
+) -> None:
+    """A country on the origin axis binds itself, where the dataset publishes it, and every
+    party under it the dataset publishes there, as one reading with no read to choose it.
+    Where two reporting organisations file those parties of a dataset whose members' accounts
+    overlap, the answer lists them apart and names no group for them, unless the part states
+    a total over them; one organisation's parties are named as the country's group."""
+    state = _closure_state(donor, filers, operations)
+    shape = _closure_shape(_PUBLISHERS)
+    assignment = bind_place_roles(state, shape)
+
+    assert isinstance(assignment, PlaceAssignment)
+    (closure,) = assignment.sets["origin"]
+    assert closure.party_closure
+    assert (place_key(closure) in assignment.members_asked) is asked
+    places, reads = _closure_settle(assignment, closure_index)
+    assert (places, reads) == ({"destination": (_KEN,), "origin": origin}, 0)
+    groups = request_named_groups(state, settled_roles(shape, assignment, places))
+    assert [(group.dcid, group.member_dcids) for group in groups] == (
+        [] if asked else [(donor.node.dcid, frozenset(origin))]
+    )
+
+
+def test_a_party_on_the_crs_reads_itself_alone(closure_index) -> None:
+    """The CRS publishes no party under the UK, so the UK reads its own node, as before."""
+    assignment = bind_place_roles(_closure_state(_UK, _PUBLISHER_MEMBERS[:2]), _closure_shape(_CRS))
+
+    assert isinstance(assignment, PlaceAssignment)
+    assert assignment.sets["origin"] == (_UK,)
+    assert assignment.members_asked == frozenset()
+    assert _closure_settle(assignment, closure_index) == (
+        {"destination": (_KEN,), "origin": (_GBR,)},
+        0,
+    )

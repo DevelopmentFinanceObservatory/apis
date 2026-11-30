@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from fractions import Fraction
@@ -272,7 +272,7 @@ def _dataset_pins(
     return pins
 
 
-PARTY_READING_VERSION = 2
+PARTY_READING_VERSION = 3
 """The version of the rules that read a party's cells from its row (`PartyRow.kinds_over`,
 `PartyRow.marker_over`, `PartyRow.publishes`), hashed into `CodeIndex.enrichment_digest`.
 Bump it when those rules change what a row reads, so every file holding party cells
@@ -283,7 +283,8 @@ def _enrichment_digest(parties: Iterable[PartyRow]) -> str:
     """The hex SHA-256 of `PARTY_READING_VERSION`, each declared composite's component tables
     and the table and bound destination total it reads markers through
     (`declared_composite_reads`), sorted by composite, and `parties`'
-    `(dcid, kind, party_class, whole markers, dataset kinds, published)` rows, sorted by dcid,
+    `(dcid, kind, party_class, whole markers, dataset kinds, published, parent)` rows, sorted by
+    dcid,
     each marker as `(dataset, covers, years)`, each dataset kind as `(dataset, kind)` and each
     publication as `(dataset, axis)`. Neither row order nor a label or group change moves it.
     The markers are in it, windows included, because a whole total's frame cell depends on the
@@ -291,7 +292,8 @@ def _enrichment_digest(parties: Iterable[PartyRow]) -> str:
     because a party's kind and class cells depend on the row's dataset. The publications are
     in it because they decide which kind or marker a reader takes and which roles can hold a
     total (`PartyRow.publishes`), and the composites' tables and bound totals because a
-    composite provenance reads its kinds and markers through them."""
+    composite provenance reads its kinds and markers through them. The parent is in it
+    because a bound party reads its descendants' rows (`CodeIndex.party_closure`)."""
     rows = sorted(
         (
             party.dcid,
@@ -300,6 +302,7 @@ def _enrichment_digest(parties: Iterable[PartyRow]) -> str:
             [(marker.dataset, sorted(marker.covers), marker.years) for marker in party.whole],
             *([list(party.dataset_kinds)] if party.dataset_kinds else []),
             list(party.published),
+            party.parent,
         )
         for party in parties
     )
@@ -921,6 +924,29 @@ class CodeIndex:
             frontier = [child for node in frontier for child in self._party_children.get(node, ())]
             result.extend(frontier)
         return tuple(result)
+
+    def party_closure(
+        self, dcid: str, *, axis: RoleAxis, datasets: Collection[str]
+    ) -> tuple[str, ...]:
+        """The parties a binding of `dcid` on `axis` reads where `datasets` answer: `dcid`
+        and its descendants (`party_descendants`) that one of `datasets` publishes on `axis`
+        (`PartyRow.publishes`), sorted. `(dcid,)` where `datasets` publish none of its
+        descendants there, whether or not they publish `dcid`, so a binding with nothing
+        below it reads as before: on the CRS, which lists no agency, `country/GBR` reads
+        itself, and on IATI, where the Foreign, Commonwealth and Development Office files
+        under it, the office. Each party names one row, so the closure's rows are disjoint.
+        Search's place settling (`place_roles.assign_named_places`) and the mint's identity
+        (`datasets_api.adapter`) both read a bound party through it."""
+        below = [
+            party
+            for party in self.party_descendants(dcid)[1:]
+            if self.parties[party].publishes(axis, datasets)
+        ]
+        if not below:
+            return (dcid,)
+        row = self.parties.get(dcid)
+        own = (dcid,) if row is not None and row.publishes(axis, datasets) else ()
+        return tuple(sorted((*own, *below)))
 
     def whole_set(self, phrase: str) -> WholeTotalSet | None:
         """The whole total set a `phrase` names, compared under `fold_text`, or `None`."""

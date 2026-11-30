@@ -97,6 +97,11 @@ class PlaceSet:
     # one end and whole on the other (`place_roles.assign_named_places`), so each end holds
     # its own reading. `None` for a set read alike wherever it is placed.
     end: RoleAxis | None = None
+    # Whether the set is a party read with its `parentEntity` descendants on the origin axis
+    # (`code_index.query.CodeIndex.party_closure`): `members` are the parties the shape's
+    # datasets publish there, the node among them where they publish it, and the set binds
+    # them all as one reading (`place_roles.set_choices`), never its node alone.
+    party_closure: bool = False
 
     @property
     def expands(self) -> bool:

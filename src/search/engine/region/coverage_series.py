@@ -176,6 +176,22 @@ def holds_series(
     )
 
 
+def reporters_at(
+    state: ResolveState, shape: ShapeDraft, sets: Mapping[EntityRoleKey, Sequence[PlaceSet]]
+) -> frozenset[str]:
+    """The member provenances, the reporting organisations, that file a series of
+    role-bearing `shape`'s family at `sets`, the place sets bound on each role, read from the
+    request's coverage snapshot over every year (`CoverageIndex.filers`). A facet naming no
+    provenance adds none. Empty when no flow role binds a place."""
+    variables, bound = _family_at(state, shape, sets, ())
+    query = _held_query(state.coverage.index, variables, bound)
+    if query is None:
+        return frozenset()
+    covered, by_role = query
+    filers = state.coverage.index.filers(variables=covered, bound=by_role)
+    return frozenset(filer for filer in filers if filer is not None)
+
+
 def elected_measure_values(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> MeasurePartition | None:
