@@ -1632,6 +1632,38 @@ def test_a_summary_cut_to_its_minimal_envelope_answers_fresh_and_stored() -> Non
     AnalysisReady.model_validate(fresh)
 
 
+@pytest.mark.parametrize(
+    "carried",
+    [
+        # 2024 completes, so `complete_through` moves, as it does under a full summary.
+        CarriedFacts(complete_through="2024"),
+        # Only `additive_across_entities` moves, which a full summary states again in place.
+        CarriedFacts(additive_across_entities=True),
+    ],
+)
+def test_a_stored_minimal_envelope_is_a_miss_when_its_roots_facts_move(
+    carried: CarriedFacts,
+) -> None:
+    """A minimal envelope states no move facts, so the stored answer keeps them beside its
+    body: a request whose roots' facts move them computes again, while one under the facts
+    the answer read answers the stored body."""
+    stores = Stores()
+    roots = source(stores, frames={(AID, AID_V1): _long_keyed_totals()}, newest={AID: AID_V1})
+    request = AnalysisRequest.model_validate(
+        {"tree": step("rank", dataset(AID, AID_V1), rank_by=["financingProvider"])}
+    )
+    prepared = prepare_analysis(request, source=roots)
+    fresh = run_prepared(prepared, source=roots, stores=stores.analysis()).body()
+    moved = dataclasses.replace(
+        prepared,
+        resolved=tuple(dataclasses.replace(root, carried=carried) for root in prepared.resolved),
+    )
+
+    assert check_wire_summary(fresh["summary"]) == "minimal"
+    assert stored_answer(prepared, stores=stores.analysis()) == fresh
+    assert stored_answer(moved, stores=stores.analysis()) is None
+
+
 def _long_unmatched_members(*, members: int = 21, length: int = 220_000) -> Frame:
     """CRS flows to Kenya and to `members` destinations whose dcids run to `length`
     characters, which a net ODA frame holding Kenya alone leaves unmatched."""

@@ -84,9 +84,10 @@ any depth, only when its recipe's verdict is `Replayable` (`replay_verdict.repla
 the roots that verdict names: a version 1 recipe refuses retryable `recipe_not_migrated` (503),
 a root in a rendering the runner does not reproduce `rendering_not_recorded`, naming that root,
 and a recipe the owner accepted as frozen, or whose body is no recipe, `recipe_frozen` (422). A
-computation that stores nothing reads any recipe whose roots the runner reads, except one
-holding a root that states a scope, which it refuses by the recipe's verdict too
-(`replay_verdict.recorded_roots`). The refusal of a version 1 recipe in a run that stores its
+version 1 recipe holding a root that states a scope refuses `rendering_not_recorded`, naming
+that root, in every run, storing or not, since only `normalise-recipes` clears a scope and a
+row it left `scope_unverified` stays so. A computation that stores nothing reads any other
+recipe whose roots the runner reads (`replay_verdict.recorded_roots`). The refusal of a version 1 recipe in a run that stores its
 answer holds only with `AnalysisBounds.refuse_unmigrated_recipes` (setting
 `analysis_refuse_unmigrated_recipes`, off by default). Off, such a run reads a `Settleable`
 recipe as a computation storing nothing reads it, and every other verdict as above.
@@ -133,7 +134,9 @@ move facts decide no number and key nothing: the stored body's `summary.move_fac
 again under the facts the request's roots carry (`restated_summary`), so a root whose file
 gains its facts answers the stored body with them. When those facts move the result's
 `complete_through`, where the summary's stated calls end, the stored body is a miss and the
-run computes and stores the answer again. The summary served, fresh or stored, passes
+run computes and stores the answer again. A summary stored as its minimal envelope states no
+move facts, so its basis keeps them (`answer_basis`), and the stored body is a miss whenever
+the roots' facts move them. The summary served, fresh or stored, passes
 through `wire_summary` last, after the codes its unmatched values hold are named and its move
 facts are stated again, so the contract's byte ceiling is measured on the JSON served. The body's
 shape facts (`rows`, `role_keys`, `stat_var_count`, `exclusions`, `time`, `execution_identity`)
@@ -647,9 +650,10 @@ class RootRecipeMissing(FrameUnavailable):
 class RootRenderingUnreadable(FrameUnavailable):
     """A stored recipe reads a root in a rendering the runner does not reproduce at any
     version: options it does not read, such as a pivot, or a scope at `RECIPE_FORM`
-    (`replay_verdict.FrozenReason.ROOT_NOT_READ`), or options a mint record may have copied
-    from another request (`RENDERING_SHARED`). It names that root's dataset pair
-    (`replay_verdict.Frozen.root`). Maps to `rendering_not_recorded`."""
+    (`replay_verdict.FrozenReason.ROOT_NOT_READ`), a scope at version 1
+    (`replay_verdict.Settleable.scoped`), or options a mint record may have copied from another
+    request (`RENDERING_SHARED`). It names that root's dataset pair. Maps to
+    `rendering_not_recorded`."""
 
     code = "rendering_not_recorded"
     latest_clears = False
@@ -666,9 +670,9 @@ class RecipeNotMigrated(Refusal):
     expands a derived root, at any depth of its tree, whose stored recipe states a
     `schema_version` other than `RECIPE_FORM` (`replay_verdict.Settleable`). Such a row's hashes are its writer's, so a bare replay of it
     would answer another recipe than the one its card holds, and its roots are unrewritten and
-    unjudged, so a recipe the run stores over them would record roots nobody judged. A run
-    storing nothing refuses it too when a root states a scope, which no run reads before
-    `normalise-recipes` proves and clears it. Maps to retryable `recipe_not_migrated` (503).
+    unjudged, so a recipe the run stores over them would record roots nobody judged. A recipe
+    holding a root that states a scope refuses `rendering_not_recorded` instead
+    (`RootRenderingUnreadable`). Maps to retryable `recipe_not_migrated` (503).
     `maintenance normalise-recipes` settles such a row, and a retry then replays it, or the
     owner accepts it as frozen (`--accept`), and it then refuses `recipe_frozen`. Its
     `Retry-After` is `RECIPE_SETTLE_RETRY_AFTER_S`."""
@@ -683,26 +687,12 @@ class RecipeNotMigrated(Refusal):
         spec_id: str,
         content_version: str,
         schema_version: object,
-        scoped: Mapping[str, Any] | None = None,
     ) -> None:
-        """`scoped` is the dataset pair of the first root the recipe reads with a scope
-        (`replay_verdict.Settleable.scoped`), named in the message, `None` when none states
-        one."""
         self.spec_id = spec_id
         self.content_version = content_version
-        self.scoped = scoped
-        scope = (
-            ""
-            if scoped is None
-            else (
-                f"; its root {scoped.get('spec_id')}, {scoped.get('content_version')} states a "
-                "scope, which normalise-recipes clears only where it proves the scope a fixed "
-                "point of that root's spec, and otherwise leaves as scope_unverified"
-            )
-        )
         super().__init__(
             f"the recipe of {spec_id}, {content_version} states schema_version "
-            f"{schema_version!r}, a schema_version other than {RECIPE_FORM}{scope}; an operator "
+            f"{schema_version!r}, a schema_version other than {RECIPE_FORM}; an operator "
             "settles this recipe with normalise-recipes, and a retry then replays it"
         )
 
@@ -747,11 +737,11 @@ def _recipe_roots(
     any other by its verdict as a storing run does.
 
     Raises:
-        RecipeNotMigrated: The recipe is `Settleable`, under `stores_answer` with
-            `refuse_unmigrated`, or with a scoped root.
-        RootRenderingUnreadable: A root states a rendering the runner does not read, or a root
-            is marked `RENDERING_SHARED` under `stores_answer` or beside a scoped root. It names
-            that root.
+        RecipeNotMigrated: The recipe is `Settleable` with no scoped root, under
+            `stores_answer` with `refuse_unmigrated`.
+        RootRenderingUnreadable: A root states a rendering the runner does not read, a root of
+            a `Settleable` recipe states a scope, or a root is marked `RENDERING_SHARED` under
+            `stores_answer` or beside a scoped root. It names that root.
         RecipeFrozen: The body is no recipe the runner reads, or the owner accepted it as
             frozen under `stores_answer` or beside a scoped root.
     """
@@ -763,13 +753,20 @@ def _recipe_roots(
             return roots
         case tuple():
             return found
-        case Settleable(scoped=scoped):
+        case Settleable(scoped=int(scoped)):
+            # Only the sweep clears a scope, and a row it left `scope_unverified` stays so, so
+            # no retry clears this. Rules 1 and 2 read every root record as naming a dataset.
+            dataset = stored["roots"][scoped]["dataset"]
+            raise RootRenderingUnreadable(
+                spec_id=dataset["spec_id"],
+                content_version=dataset["content_version"],
+                reason="its recipe reads it under a scope the runner does not read",
+            )
+        case Settleable():
             raise RecipeNotMigrated(
                 spec_id=node.spec_id,
                 content_version=node.content_version,
                 schema_version=stored.get("schema_version"),
-                # Rules 1 and 2 read every root record as naming a dataset mapping.
-                scoped=None if scoped is None else stored["roots"][scoped]["dataset"],
             )
         case Frozen(reason=FrozenReason.ROOT_NOT_READ | FrozenReason.RENDERING_SHARED):
             # Both reasons name a root, whose record rules 1 and 2 read as naming a dataset pair.
@@ -3007,11 +3004,20 @@ def restated_summary(
     `resolved`, the request's roots, carry now, through `basis` (`facts_basis`)
     (`dfo_analysis_engine.calls.restated_facts`): the answer's numbers read no fact, so a root
     whose facts a refill stored answers the stored body with the facts a recompute states. A
-    summary with no facts, or no basis, stands. None when the roots' facts move the result's
-    `complete_through`, so only a recompute states its calls."""
-    facts = summary.get("move_facts")
-    if basis is None or not isinstance(facts, Mapping):
+    summary with no basis stands. None when the roots' facts move the result's
+    `complete_through`, so only a recompute states its calls.
+
+    A minimal envelope states no move facts, and the summary it was cut from is not stored, so
+    it is checked against the facts its basis keeps under `facts` (`answer_basis`): it stands
+    while they read the same under the roots' facts now, and is None when they move, since a
+    recompute states them and may fit a larger envelope. A minimal envelope whose basis keeps
+    no facts cannot be checked, and is None too."""
+    if basis is None:
         return dict(summary)
+    minimal = envelope_kind(summary) == "minimal"
+    facts = basis.get("facts") if minimal else summary.get("move_facts")
+    if not isinstance(facts, Mapping):
+        return None if minimal else dict(summary)
     roots = {
         index: resolved[position].carried or CarriedFacts()
         for index, position in enumerate(basis["roots"])
@@ -3020,7 +3026,23 @@ def restated_summary(
     restated = restated_facts(facts, carried=carried, periods=basis["periods"])
     if restated is None:
         return None
+    if minimal:
+        return dict(summary) if restated == dict(facts) else None
     return {**summary, "move_facts": restated}
+
+
+def answer_basis(
+    served: Mapping[str, Any], evaluation: Evaluation, basis: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """The facts basis stored beside a body whose summary is served as `served`: `basis`
+    (`facts_basis`), with the move facts of `evaluation`'s summary under `facts` when
+    `served` is its minimal envelope, which drops them, so a later read checks the envelope
+    against them (`restated_summary`)."""
+    if basis is None:
+        return None
+    if envelope_kind(served) != "minimal":
+        return dict(basis)
+    return {**basis, "facts": evaluation.summary["move_facts"]}
 
 
 SUMMED_READ: Mapping[str, Any] = {"by": ["time_period"], "op": "sum"}
@@ -3320,13 +3342,14 @@ def run_prepared(
         recipe=stored.recipe,
     )
     with phase("write_answer"):
+        body = result.body()
         stores.recipe_store.write_answer(
             AnswerRecord(
                 request_key=prepared.key,
                 spec_id=evaluation.ref.spec_id,
                 content_version=evaluation.ref.content_version,
-                body=result.body(),
-                facts_basis=computed.facts_basis,
+                body=body,
+                facts_basis=answer_basis(body["summary"], evaluation, computed.facts_basis),
             )
         )
     return result
