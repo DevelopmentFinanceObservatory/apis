@@ -119,6 +119,20 @@ def bound_release_served() -> Callable[[], bool]:
     return lambda: release.served
 
 
+_no_wait: ContextVar[bool] = ContextVar("datasets_materialise_no_wait", default=False)
+
+
+@contextmanager
+def refusing_materialise_waits() -> Iterator[None]:
+    """Make every `bounded_materialise_slot` entered in the block reserve with no wait, so a
+    job that must never queue for ledger bytes refuses at once whichever slot it reaches."""
+    token = _no_wait.set(True)
+    try:
+        yield
+    finally:
+        _no_wait.reset(token)
+
+
 @contextmanager
 def bounded_materialise_slot(
     ledger: ByteLedger | None,
@@ -133,7 +147,7 @@ def bounded_materialise_slot(
     bytes for a holder whose peak an estimator measured (`ByteLedger.bytes_for`).
 
     `deadline` is an absolute monotonic timestamp. A past deadline makes one zero-wait attempt.
-    A missing ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
+    Inside `refusing_materialise_waits` the wait is zero. A missing ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
     (503). A context that already holds a reservation raises `ledger.NestedReservation`. The
     wait records as the `materialise_wait` phase and adds its whole milliseconds to the
     `permit_wait_ms` count. The grant labels the request's `datasets.timings` line with the bytes
@@ -178,7 +192,7 @@ def bounded_materialise_slot(
             lift = flight.is_lifted
     ask = ledger.bytes_for(charge)
     background = caller is CallerClass.background
-    _wait_seconds = float(wait_seconds)
+    _wait_seconds = 0.0 if _no_wait.get() else float(wait_seconds)
     if deadline is not None:
         _wait_seconds = max(0.0, min(_wait_seconds, deadline - time.monotonic()))
     refusal = MintBackgroundDeclined if background else MintBackpressure
@@ -679,6 +693,7 @@ __all__ = [
     "refuse_async_over_ceiling",
     "refuse_excel_over_estimate",
     "refuse_inline_over_ceiling",
+    "refusing_materialise_waits",
     "sync_estimate",
     "within_sync_budget",
 ]

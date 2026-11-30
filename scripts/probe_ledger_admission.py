@@ -107,7 +107,7 @@ def run_probe(
                 "/api/datasets", json=_mint_body(definitions[index]), headers=headers
             )
             results[index] = _record(caller, started, response)
-        except httpx.HTTPError as exc:
+        except Exception as exc:
             results[index] = {"caller": caller, "status": None, "error": repr(exc)}
 
     threads = [threading.Thread(target=mint, args=(index, None)) for index in range(_OUTSIDE_MINTS)]
@@ -131,7 +131,7 @@ def run_probe(
                 result["status"] == 200 and result["served_from"] == "materialise"
                 for result in outside
             ),
-            "studio": mints[-1],
+            "studio": next(result for result in mints if result["caller"] == "studio"),
         },
         "mints": mints,
     }

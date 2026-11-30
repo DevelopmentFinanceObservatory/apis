@@ -131,7 +131,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from dataset_store.snapshot import SharedVersionReads
-from datasets_api.admission import bound_release_served, bounded_materialise_slot
+from datasets_api.admission import (
+    bound_release_served,
+    bounded_materialise_slot,
+    refusing_materialise_waits,
+)
 from datasets_api.analysis import (
     STORED,
     AnalysisBounds,
@@ -528,8 +532,8 @@ _VERIFY_HEADROOM = 1
 def _verify_job(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> dict[str, Any]:
-    """Verify `body` as the ledger's outside class (`ledger.admitting_as`), reserving the flat
-    charge without waiting, so it is taken within the outside cap and only when no ask waits
+    """Verify `body` as the ledger's outside class (`ledger.admitting_as`), reserving every
+    charge without waiting (`refusing_materialise_waits`), so it is taken within the outside cap and only when no ask waits
     ahead of it.
 
     Raises:
@@ -537,7 +541,7 @@ def _verify_job(
     """
     bounds = analysis_bounds(current)
     try:
-        with admitting_as(CallerClass.outside):
+        with admitting_as(CallerClass.outside), refusing_materialise_waits():
             verification = verify_analysis(
                 body,
                 source=LiveRootSource(
