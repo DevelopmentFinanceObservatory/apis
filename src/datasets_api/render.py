@@ -3664,6 +3664,9 @@ def render_and_store(
                 name_reads=name_reads,
                 groupby_fold_max_rows=groupby_fold_max_rows,
                 reading_budget_s=_MOVE_FACTS_BUDGET_S,
+                reading_deadline=(
+                    deadline - _MOVE_FACTS_MARGIN_S if deadline is not None else None
+                ),
             )
             if code_index is not None and states_move_facts(options)
             else None
@@ -3841,12 +3844,14 @@ def render_and_store(
                 facts_deadline -= tap.reading_s
             facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
             # Facts skipped for want of time, a permit or a graph read are a deferred read,
-            # which the link stores for the refill (`operations.move_facts_refill`).
+            # which the link stores for the refill (`operations.move_facts_refill`). A file
+            # that cannot state facts stores a settled none.
             artifact = artifact.model_copy(
                 update={
                     "move_facts": facts,
                     "move_facts_stamp": facts_stamp(code_index),
-                    "move_facts_deferred": facts_deadline is None or tap.deferred,
+                    "move_facts_deferred": tap.states_facts
+                    and (facts_deadline is None or tap.deferred),
                     "move_facts_graph": name_reads.read,
                 }
             )
@@ -3882,10 +3887,11 @@ def move_facts_tap(
     name_reads: _RenderReads,
     groupby_fold_max_rows: int,
     reading_budget_s: float | None = None,
+    reading_deadline: float | None = None,
 ) -> MoveFactsTap:
     """The tap that reads the move facts of a frame-layout file of `options` rendered from the
     frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`), with its
-    `reading_budget_s` (`MoveFactsTap`): the default
+    `reading_budget_s` and `reading_deadline` (`MoveFactsTap`): the default
     enrichment of `version_roles` read for its cells through `name_reads`
     (`with_root_enrichment`), and, for a file of a raw or cut frame with no `groupby`, the
     summed read over a fresh pass of the frame (`check_summed_read`). A file of a `groupby`
@@ -3937,6 +3943,7 @@ def move_facts_tap(
         ),
         clock=_monotonic,
         reading_budget_s=reading_budget_s,
+        reading_deadline=reading_deadline,
         summed_stat_var_refs=(
             selected_contributors(
                 resolved_stat_var_refs,
