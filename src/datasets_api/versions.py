@@ -354,12 +354,13 @@ class VersionRecordWriter(Protocol):
         content_version: str,
         rendering_key: str,
         artifact_digest: str,
-        expected: Mapping[str, object],
+        expected: Mapping[str, object] | None,
         move_facts: Mapping[str, object],
     ) -> bool:
         """Store `move_facts` with the link `rendering_key` of `{subject_id, content_version}`
         when it links `artifact_digest` and stores `expected`, the move facts a refill read of
-        it (`operations.move_facts_refill`): the same digest, stamp and deferral. `True` when
+        it (`operations.move_facts_refill`), `None` for a link that stored none: the same
+        digest, stamp and deferral, or the stale read it served. `True` when
         it stored them; a link written since, by a render or another refill, is left as it
         is."""
         ...
@@ -398,7 +399,7 @@ class NullVersionRecordWriter:
         content_version: str,
         rendering_key: str,
         artifact_digest: str,
-        expected: Mapping[str, object],
+        expected: Mapping[str, object] | None,
         move_facts: Mapping[str, object],
     ) -> bool:
         # Nothing is linked, so no link stores what the refill read.
