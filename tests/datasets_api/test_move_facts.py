@@ -388,9 +388,10 @@ def test_a_summed_read_s_group_cells_keep_a_role_after_a_column_dropped_ahead_of
     ]
 
 
-def test_a_tap_past_both_caps_reads_no_more_cells(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Once the file's cells and its summed read's group cells both pass the cap, the file
-    states no facts, so the tap scans no later row group and runs no summed read."""
+def test_a_tap_past_both_caps_holds_no_more_cells(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Once the file's cells and its summed read's group cells both pass the cap, the tap
+    reads no later row group's cells, and its facts are those each column's distinct values
+    give, with no check (`checked` false)."""
     monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", 2)
     monkeypatch.setattr(move_facts, "_SLICE_ROWS", 1)
     tap = _tap(_index(_A, _B), summed=True)
@@ -399,18 +400,17 @@ def test_a_tap_past_both_caps_reads_no_more_cells(monkeypatch: pytest.MonkeyPatc
     )
     tap.add(group)
     scans: list[str] = []
-    for name in ("_distinct", "distinct"):
-        scan = getattr(move_facts, name)
-        monkeypatch.setattr(
-            move_facts,
-            name,
-            lambda *args, name=name, scan=scan: scans.append(name) or scan(*args),
-        )
+    scan = move_facts._distinct
+    monkeypatch.setattr(
+        move_facts, "_distinct", lambda *args: scans.append("_distinct") or scan(*args)
+    )
 
     tap.add(group)
+    facts = tap.facts(deadline=time.monotonic() + 60)
 
     assert scans == []
-    assert tap.facts(deadline=time.monotonic() + 60) is None
+    assert facts is not None
+    assert (facts.checked, facts.calls, facts.sum_all) == (False, [], None)
 
 
 def test_a_tap_whose_reads_took_its_budget_reads_no_later_row_group() -> None:
@@ -1044,23 +1044,45 @@ def test_a_file_an_analysis_root_does_not_read_states_no_move_facts(options: Min
 
 
 @pytest.mark.parametrize(
-    ("case", "cap", "stated"),
+    ("case", "cap", "checked"),
     [
         # Twelve rows of two StatVars sum to six cells, which a cap of six holds.
         pytest.param("passes", 6, True, id="summed_cells_within_cap"),
         pytest.param("passes", 5, False, id="summed_cells_past_cap"),
         # A refused sum leaves the twelve cells of the file's own frame.
+        pytest.param("no_summable_axis", 12, True, id="unsummed_cells_within_cap"),
         pytest.param("no_summable_axis", 11, False, id="unsummed_cells_past_cap"),
     ],
 )
-def test_a_read_of_more_cells_than_the_cap_states_no_move_facts(
-    monkeypatch: pytest.MonkeyPatch, case: str, cap: int, stated: bool
+def test_a_read_of_more_cells_than_the_cap_states_the_facts_its_columns_give(
+    monkeypatch: pytest.MonkeyPatch, case: str, cap: int, checked: bool
 ) -> None:
-    monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", cap)
+    """A read within the cap states its checked facts, with no `checked` member. A read past
+    it states the facts each column's distinct values give, which are the checked facts but
+    for each sum's code and the calls, with `checked` false: the summed read's past its cap,
+    and the file's own when its sum refuses."""
     index, stat_vars, provenance_refs, _expected = _CASES[case]
-    rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE)
+    reference = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE).artifact
+    monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", cap)
+    rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE).artifact
 
-    assert (rendered.artifact.move_facts is not None) is stated
+    assert reference.move_facts is not None
+    assert rendered.move_facts is not None
+    within = reference.move_facts.model_dump(mode="json")
+    assert "checked" not in within
+    expected = (
+        within
+        if checked
+        else {
+            **within,
+            "sum_all": None,
+            "roles": [{**role, "sum_over": None} for role in within["roles"]],
+            "calls": [],
+            "checked": False,
+        }
+    )
+    assert rendered.move_facts.model_dump(mode="json") == expected
+    assert not rendered.move_facts_deferred
 
 
 def _overlapping_rows() -> list[tuple[object, ...]]:
@@ -1291,11 +1313,11 @@ def test_a_link_whose_facts_were_deferred_is_served_without_a_render(
 def test_a_link_storing_that_its_file_states_no_facts_is_served_without_a_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A file whose facts hold more cells than the cap states none for good under its index,
-    so a later serve renders nothing to read them again."""
+    """A file that states no facts, as one whose read's roles the enrichment would add, states
+    none for good under its index, so a later serve renders nothing to read them again."""
     rig = _Rig("fetched", monkeypatch, dataset="flow")
-    with monkeypatch.context() as capped:
-        capped.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", 0)
+    with monkeypatch.context() as stating_none:
+        stating_none.setattr(move_facts.MoveFactsTap, "_facts", lambda self, deadline: None)
         minted = _DATASETS["flow"].mint(rig.client, _FRAME)
     assert "move_facts" not in minted
     renders: list[object] = []
