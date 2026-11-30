@@ -74,11 +74,18 @@ A run is keyed first (`analysis.prepare_analysis`), on a thread of the analysis 
 its deadline, whichever comes first, and refuses retryable `service_unavailable` (503) at that
 bound, when `_KEY_QUEUE_PER_THREAD` requests per thread already wait, or as soon as a swap
 replaces the graph release it bound (`admission.bound_release_served`), as a request waiting for
-a ledger reservation does. Keying resolves the roots at the versions they are read at, so every
-refusal of a root, and the pending body of a root still building, answers from it. A
-`latest: "stored"` request keys from records alone, rendering nothing
-(`LiveRootSource(defer_renders=True)`); one whose roots need a rendering no record names to be
-keyed is keyed on its analysis thread instead. A key that holds a stored answer whose frame
+a ledger reservation does. Keying resolves every request's roots from records alone
+(`LiveRootSource(defer_renders=True)`): it renders nothing, reads no frame and no graph, and
+takes no ledger reservation, so every refusal the records decide, and the pending body of a
+`latest: "stored"` root still building, answers from it. A newest root (a Spec root, or a
+dataset root under `latest: true`) reads the version its dataset's head records serve. When a
+head's records cannot serve it, keying names every such dataset across the request's roots,
+and one job on the work executor settles them all (`analysis_roots.settle_heads`): each head
+judged as the definition door judges it and rebuilt inline within the sync budget, one 202
+naming every rebuild past it. The request is then keyed once more over the versions settled.
+The caller holds one of its keying share across keying and settling. A run whose roots need a
+frame read or a render to be keyed is keyed on its analysis thread, its newest roots reading
+the versions keying read, so no analysis thread reads a head. A key that holds a stored answer whose frame
 file is still served answers that body there (`analysis.stored_answer`), taking no analysis
 thread and no ledger reservation, so stored answers keep answering while every analysis thread
 computes. Any other run then waits for a thread of the analysis executor
@@ -87,7 +94,8 @@ or its deadline with `_RUN_QUEUE_PER_THREAD` runs waiting per thread, refusing r
 `service_unavailable` (503) at either bound or on a release swap, and computes the key it was
 given, keying nothing again. An anchor and a verification wait for a thread under the same
 bounds and queue, and while one waits every waiting run leaves free the threads it needs
-(`_Reservations`), so runs queued for every thread never starve it. A key another request of this process is computing answers the pending body, 202
+(`_Reservations`), so runs queued for every thread never starve it. A key another request of
+this process is computing answers the pending body, 202
 with `Retry-After` 5 and no operations, so a retry after a timeout joins the one run and later
 finds its answer stored. A run that holds its key reads the stored answer again before it
 computes, so an answer another request stored after this one keyed answers as stored. The key is
@@ -99,7 +107,8 @@ nothing, since the run never reaches an analysis thread, and a retry keys it aga
 
 A run's `Server-Timing` header and `datasets.timings` line carry phases whose sum covers
 `total`: `queue`, from the request's wait for an executor thread to the job's start, and
-`handoff`, from the job's end back to the event loop, summed over the keying and analysis hops;
+`handoff`, from the job's end back to the event loop, summed over the keying, settling and
+analysis hops;
 `resolve_roots`, planning the tree and resolving its roots (`analysis.prepare_analysis`);
 `request_key`; `stored_answer`, the answer read, its frame file check and the renewal of a file
 near the end of its retention; `derived_manifest`, under `include: ["manifest"]`; `body`,
@@ -122,9 +131,9 @@ import functools
 import logging
 import threading
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -144,7 +153,9 @@ from datasets_api.analysis import (
     AnalysisTooLarge,
     AnchorRequest,
     FrameUnavailable,
+    HeadsUnsettled,
     PreparedAnalysis,
+    RenderNeeded,
     RootExpired,
     RootNotStored,
     RootRecipeMissing,
@@ -158,7 +169,7 @@ from datasets_api.analysis import (
     stored_heads,
     verify_analysis,
 )
-from datasets_api.analysis_roots import LiveRootSource, RenderNeeded
+from datasets_api.analysis_roots import LiveRootSource, settle_heads
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes import CODE_CATALOG
 from datasets_api.codes_analysis import ANALYSIS_STATUSES
@@ -547,6 +558,7 @@ def _verify_job(
                     recipes=current.recipe_store,
                     render=False,
                     max_root_rows=bounds.max_root_rows,
+                    defer_renders=True,
                     reserved=True,
                 ),
                 stores=analysis_stores(current),
@@ -571,14 +583,19 @@ def _admit_verify(request: Request, settings: DatasetsBuildSettings) -> None:
 @dataclass(frozen=True, kw_only=True)
 class _Keyed:
     """A run keyed on the analysis key executor: the source that resolved its roots, which
-    the run reads them through, and the prepared run, or the stored answer of its key. A
-    `latest: "stored"` run whose roots cannot be keyed from records (`RenderNeeded`) holds
-    neither, and is prepared on its analysis thread."""
+    the run reads them through, and the prepared run, or the stored answer of its key. A run
+    whose roots cannot be keyed from records holds neither: `unsettled` names the newest
+    datasets whose heads need settling first (`HeadsUnsettled`), and with none a root needs
+    a frame read to be keyed (`RenderNeeded`), so the run is prepared on its analysis thread.
+    `versions` is the dataset version each newest dataset the key read, by its served id,
+    which every later stage reads in place of its head."""
 
     body: AnalysisRequest
     source: RootSource | None
     prepared: PreparedAnalysis | None
     answer: dict[str, Any] | None
+    versions: Mapping[str, str] = field(default_factory=dict)
+    unsettled: Mapping[str, str] = field(default_factory=dict)
 
 
 def _wants_summary(body: AnalysisRequest) -> bool:
@@ -623,19 +640,28 @@ def _ready(
 
 
 def _key_job(
-    *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
+    *,
+    deps: DefinitionDeps,
+    current: Deps,
+    body: AnalysisRequest,
+    trace_id: str | None,
+    settled: Mapping[str, str],
 ) -> _Keyed:
-    """Key `body` (`analysis.prepare_analysis`) and read the answer stored under its key. A
-    `latest: "stored"` request resolves its roots from records alone, rendering nothing
-    (`LiveRootSource` `defer_renders`), so keying writes nothing a version state holds (it
-    writes a head read mark and may queue renewals and head checks), and its reads share each
-    version's record, state and locations (`SharedVersionReads`): the roots' resolution, the
-    stored answer's file check and the derived manifest of a hit read each once for each set
-    of revoking ids. The sharing ends with this job. The source it
-    hands a run that misses, and that run's own reads on its analysis thread, read the stores
-    as they stand then, so a version revoked or renewed since keying is judged anew."""
+    """Key `body` (`analysis.prepare_analysis`) from records alone and read the answer stored
+    under its key. Its roots resolve with renders deferred (`LiveRootSource` `defer_renders`),
+    and a newest root reads the version `settled` names for its dataset, else the one its
+    head's records serve, so keying renders nothing, reads no frame and no graph, takes no
+    ledger reservation and writes nothing a version state holds (it writes a head read mark and
+    may queue renewals and head checks). A head the records cannot serve is named in
+    `_Keyed.unsettled`, every one across the roots, for the settle stage. A `latest:
+    "stored"` request's reads share each version's record, state and locations
+    (`SharedVersionReads`): the roots' resolution, the stored answer's file check and the
+    derived manifest of a hit read each once for each set of revoking ids. The sharing ends
+    with this job. The source it hands a run that misses, and that run's own reads on its
+    analysis thread, read the stores as they stand then, so a version revoked or renewed since
+    keying is judged anew."""
     if body.latest != STORED:
-        return _keyed(deps=deps, current=current, body=body, trace_id=trace_id)
+        return _keyed(deps=deps, current=current, body=body, trace_id=trace_id, settled=settled)
     reads = SharedVersionReads(current.snapshot_reader)
     try:
         return _keyed(
@@ -643,24 +669,39 @@ def _key_job(
             current=replace(current, snapshot_reader=reads),
             body=body,
             trace_id=trace_id,
+            settled=settled,
         )
     finally:
         reads.close()
 
 
 def _keyed(
-    *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
+    *,
+    deps: DefinitionDeps,
+    current: Deps,
+    body: AnalysisRequest,
+    trace_id: str | None,
+    settled: Mapping[str, str],
 ) -> _Keyed:
     """`_key_job` over the stores `deps` and `current` read."""
     source = LiveRootSource(
-        deps=deps, recipes=current.recipe_store, defer_renders=body.latest == STORED
+        deps=deps, recipes=current.recipe_store, defer_renders=True, settled=settled
     )
     try:
         prepared = prepare_analysis(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
+    except HeadsUnsettled as unsettled:
+        return _Keyed(
+            body=body,
+            source=None,
+            prepared=None,
+            answer=None,
+            versions=source.versions,
+            unsettled=unsettled.heads,
+        )
     except RenderNeeded:
-        return _Keyed(body=body, source=None, prepared=None, answer=None)
+        return _Keyed(body=body, source=None, prepared=None, answer=None, versions=source.versions)
     answer = stored_answer(
         prepared,
         stores=analysis_stores(current),
@@ -687,11 +728,12 @@ def _analysis_job(
 ) -> dict[str, Any]:
     """Compute and store the keyed run, joining a run of its key this process is computing.
     The answer stored under the key since it was keyed answers in its place. A run keying
-    could not prepare from records is prepared here, rendering what its roots need."""
+    could not prepare from records is prepared here, rendering what its roots need, its newest
+    roots reading the versions keying read (`_Keyed.versions`), so it reads no head."""
     stores = analysis_stores(current)
     body, source, prepared = keyed.body, keyed.source, keyed.prepared
     if prepared is None or source is None:
-        source = LiveRootSource(deps=deps, recipes=current.recipe_store)
+        source = LiveRootSource(deps=deps, recipes=current.recipe_store, settled=keyed.versions)
         prepared = prepare_analysis(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
@@ -959,31 +1001,76 @@ class _AnalysisRoutes:
 
         return answering
 
+    async def _on_key_thread(
+        self,
+        *,
+        current: Deps,
+        deps: DefinitionDeps,
+        timings: PhaseTimings,
+        body: AnalysisRequest,
+        trace_id: str | None,
+        settled: Mapping[str, str],
+    ) -> _Keyed:
+        """Key `body` on a thread of the analysis key executor (`_key_job`), waiting for one
+        as the module docstring says. The caller holds its keying share.
+
+        Raises:
+            AnalysisBackpressure: As above.
+        """
+        assert deps.deadline is not None
+        executor = current.analysis_key_executor
+        if self._keying >= executor.pool_size * (1 + _KEY_QUEUE_PER_THREAD):
+            raise AnalysisBackpressure()
+        self._keying += 1
+        try:
+            return await _run_retrieval(
+                executor,
+                _key_job,
+                deps=deps,
+                timings=timings,
+                refuse=AnalysisBackpressure,
+                wait_seconds=min(_KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
+                keep_waiting=bound_release_served(),
+                timed_hop=True,
+                current=current,
+                body=body,
+                trace_id=trace_id,
+                settled=settled,
+            )
+        finally:
+            self._keying -= 1
+
     def _keyed_run(self, body: AnalysisRequest) -> _Answering:
-        """Key `body` and read its stored answer on the analysis key executor, then compute any
-        other run on the analysis executor. The wait for a keying thread is bounded as the
-        module docstring says, and the caller holds one of its share of each stage while it
-        waits for or holds that stage's thread."""
+        """Key `body` and read its stored answer on the analysis key executor, settling the
+        newest heads keying names on the work executor in between, then compute any other run
+        on the analysis executor. The caller holds one of its keying share across keying and
+        settling, and one of its computing share while it waits for or holds an analysis
+        thread."""
 
         async def answering(
             current: Deps, deps: DefinitionDeps, timings: PhaseTimings, caller: str
         ) -> dict[str, Any]:
             assert deps.deadline is not None
             trace_id = get_trace_id()
-            executor = current.analysis_key_executor
             share = _share(
                 current.settings.analysis_key_max_per_caller,
-                pool_size=executor.pool_size,
+                pool_size=current.analysis_key_executor.pool_size,
                 queue_per_thread=_KEY_QUEUE_PER_THREAD,
             )
+            key = functools.partial(
+                self._on_key_thread,
+                current=current,
+                deps=deps,
+                timings=timings,
+                body=body,
+                trace_id=trace_id,
+            )
             with self._keying_shares.hold(caller, share=share, timings=timings):
-                if self._keying >= executor.pool_size * (1 + _KEY_QUEUE_PER_THREAD):
-                    raise AnalysisBackpressure()
-                self._keying += 1
-                try:
-                    keyed = await _run_retrieval(
-                        executor,
-                        _key_job,
+                keyed = await key(settled={})
+                if keyed.unsettled:
+                    settled = await _run_retrieval(
+                        current.work_executor,
+                        settle_heads,
                         deps=deps,
                         timings=timings,
                         refuse=AnalysisBackpressure,
@@ -992,12 +1079,14 @@ class _AnalysisRoutes:
                         ),
                         keep_waiting=bound_release_served(),
                         timed_hop=True,
-                        current=current,
-                        body=body,
+                        heads=keyed.unsettled,
                         trace_id=trace_id,
                     )
-                finally:
-                    self._keying -= 1
+                    keyed = await key(settled={**keyed.versions, **settled})
+                    if keyed.unsettled:
+                        # A root reached a dataset the first key did not, as when a registry
+                        # change moved a posted id to another served definition in between.
+                        raise AnalysisPending(operations=(), retry_after_s=_JOIN_RETRY_AFTER_S)
             if keyed.answer is not None:
                 return keyed.answer
             return await self._on_analysis_thread(

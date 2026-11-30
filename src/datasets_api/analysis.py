@@ -129,8 +129,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
-from contextvars import ContextVar
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Annotated, Any, Literal, Protocol, Self
 
@@ -692,6 +691,41 @@ class AnalysisPending(Exception):
         self.operations = tuple(operations)
         self.retry_after_s = retry_after_s
         super().__init__(f"the analysis waits on {len(operations)} rebuild(s)")
+
+
+class HeadsUnsettled(Exception):
+    """Newest roots whose dataset versions a source that settles no head cannot read from
+    records (`analysis_roots.LiveRootSource` given `settled`): `heads` maps each such
+    dataset's served id to the id a root posted it under. `resolve_roots` collects them across
+    every root, so the caller settles them all at once (`analysis_roots.settle_heads`) and
+    resolves the request again over the versions settled."""
+
+    def __init__(self, heads: Mapping[str, str]) -> None:
+        self.heads = dict(heads)
+        super().__init__(f"{len(self.heads)} dataset head(s) need settling")
+
+
+class RenderNeeded(Exception):
+    """A root whose version, and so its record and the request key, is known only once a frame
+    is read or rendered: a rendering no record names, or a version whose trace counts no
+    observations so its sum's StatVars are read from its stored frame. A source resolving with
+    renders deferred raises it after the refusals the records decide, and `read` resolves the
+    root again reading what it needs, for a caller that holds the reservation those reads
+    are charged to (`verify_analysis`). A door keys such a request on its analysis thread."""
+
+    def __init__(
+        self,
+        *,
+        spec_id: str,
+        content_version: str,
+        read: Callable[[], ResolvedRoot] | None = None,
+    ) -> None:
+        self.spec_id = spec_id
+        self.content_version = content_version
+        self.read = read
+        super().__init__(
+            f"the rendering of {spec_id} {content_version} the root reads is not recorded"
+        )
 
 
 # --- Roots ---------------------------------------------------------------------------------------
@@ -2332,19 +2366,34 @@ def resolve_roots(
     latest: Latest,
     trace_id: str | None,
 ) -> list[ResolvedRoot]:
-    """Every root at the version it is read at. Every root is resolved before any pending one
-    answers, so each rebuild a run waits on is submitted at once.
+    """Every root at the version it is read at. Every root is resolved before a root that
+    cannot be read yet answers, so each head to settle is named, and each rebuild a run waits
+    on is submitted, at once. Unsettled heads answer first, then a root needing a frame read,
+    then the pending ones; a refusal answers as soon as its root meets it.
 
     Raises:
+        HeadsUnsettled: Newest roots' heads need settling, every one named.
+        RenderNeeded: A root is keyed only once a frame is read, the first one met.
         AnalysisPending: A root's dataset is still building.
     """
     resolved: list[ResolvedRoot] = []
     pending: list[AnalysisPending] = []
+    unsettled: dict[str, str] = {}
+    needed: RenderNeeded | None = None
     for planned in roots:
         try:
             resolved.append(_resolve(planned, source=source, latest=latest, trace_id=trace_id))
         except AnalysisPending as waiting:
             pending.append(waiting)
+        except HeadsUnsettled as heads:
+            for served, posted in heads.heads.items():
+                unsettled.setdefault(served, posted)
+        except RenderNeeded as render:
+            needed = needed or render
+    if unsettled:
+        raise HeadsUnsettled(unsettled)
+    if needed is not None:
+        raise needed
     if pending:
         raise AnalysisPending(
             # Roots of one dataset wait on one rebuild, named once.
@@ -2375,7 +2424,12 @@ def _resolve(
             path_words=planned.path_words,
             codes=planned.codes,
         )
-    if STAT_VAR_WORD in planned.path_words:
+    return _marked(planned, resolved)
+
+
+def _marked(planned: PlannedRoot, resolved: ResolvedRoot) -> ResolvedRoot:
+    """`resolved`, marked when `planned`'s path words name `stat_var`."""
+    if planned.path_words is not None and STAT_VAR_WORD in planned.path_words:
         return replace(resolved, stat_var_named=True)
     return resolved
 
@@ -2989,27 +3043,59 @@ class _Unavailable:
         return tuple(self._roots.values())
 
 
-def _readable_roots(
+def _staged_roots(
     roots: Sequence[PlannedRoot],
     *,
     source: RootSource,
     trace_id: str | None,
     unavailable: _Unavailable,
-) -> list[LocatedRoot]:
-    """Each root resolved at the version it names and located. A root that refuses either
-    step, or whose version is taken down, is added to `unavailable` and the rest are still
-    resolved.
+    cap: int,
+) -> list[LocatedRoot | tuple[PlannedRoot, RenderNeeded]]:
+    """Each root resolved at the version it names with renders deferred and located, reading
+    no frame, in `roots`' order: a root whose version is known only once a frame is read or
+    rendered stays beside the `RenderNeeded` that resolves it (`_located_again`). A root that
+    refuses either step, or whose version is taken down, is added to `unavailable` and the
+    rest are still resolved. The refusals the records decide come here, before any
+    reservation: the source's (a rendering's stored render plan, a frame1 document past its
+    decode bound) and the root-row bound over the rows the located roots record.
 
     Raises:
-        AnalysisTooLarge: The roots resolved pass the root-row bound the source renders in
-            memory under (`analysis_roots.LiveRootSource` with `render` false).
+        AnalysisTooLarge: The located roots record more than `cap` rows.
+        OverCeilingError: As `RootSource.locate`, or a deferred rendering's own bounds.
     """
-    located: list[LocatedRoot] = []
+    staged: list[LocatedRoot | tuple[PlannedRoot, RenderNeeded]] = []
     for root in roots:
         try:
-            located.append(
+            staged.append(
                 source.locate(_resolve(root, source=source, latest=False, trace_id=trace_id))
             )
+        except RenderNeeded as needed:
+            staged.append((root, needed))
+        except (FrameUnavailable, SnapshotRevoked) as refused:
+            unavailable.add(refused)
+    recorded = sum(root.rows or 0 for root in staged if isinstance(root, LocatedRoot))
+    if recorded > cap:
+        raise AnalysisTooLarge(ceiling_kind="analysis_root_rows", count=recorded, cap=cap)
+    return staged
+
+
+def _located_again(
+    staged: Sequence[LocatedRoot | tuple[PlannedRoot, RenderNeeded]],
+    *,
+    source: RootSource,
+    unavailable: _Unavailable,
+) -> list[LocatedRoot]:
+    """`staged` with each root a frame read or render resolves resolved now and located, under
+    the verification's reservation. One that refuses is added to `unavailable`."""
+    located: list[LocatedRoot] = []
+    for held in staged:
+        if isinstance(held, LocatedRoot):
+            located.append(held)
+            continue
+        planned, needed = held
+        assert needed.read is not None, "a source that defers a render says how to resolve it"
+        try:
+            located.append(source.locate(_marked(planned, needed.read())))
         except (FrameUnavailable, SnapshotRevoked) as refused:
             unavailable.add(refused)
     return located
@@ -3140,16 +3226,17 @@ def verify_analysis(
     the tree is a derived root, else the pair the computation names, or failing a frame there
     the pair a recipe of its replay key is stored under. Writes nothing: no frame, recipe,
     answer, version record or rendering (`analysis_roots.LiveRootSource` with `render` false).
-    One `permit` is taken at the first step after planning that needs it and held to the end:
-    a rendering made in memory while the roots resolve (`LiveRootSource` with `reserved`,
-    through `hold_verification_reservation`), else the roots' read once their recorded rows
-    are within `bounds.max_root_rows`, else the read of a stored frame recording no hash. It
-    covers the roots, the computation and the read of the stored frame it is compared with.
-    The roots are dropped before the stored frame is read, so the reservation holds the roots,
-    or the computed frame and the stored one. A verification that reads nothing, as one whose
-    recorded roots pass the bound and need no rendering, takes no reservation. A `permit` that
-    cannot be taken raises as it does, so a verification answers no outcome without the
-    reservation its reads need.
+    It runs as a plan, then one reservation. The roots resolve with renders deferred and are
+    located from records (`_staged_roots`), so every refusal the records decide comes first: a
+    rendering's stored render plan, a frame1 document past its decode bound, and the rows the
+    roots record past `bounds.max_root_rows`. Then one `permit` is taken if any root will be
+    read, and held to the end: inside it a root whose version only a frame read or render names
+    is resolved (`RenderNeeded.read`), a rendering is made in memory, the roots are read, the
+    tree is computed and the stored frame it is compared with is read. The roots are dropped
+    before the stored frame is read, so the reservation holds the roots, or the computed frame
+    and the stored one. A verification that reads no root takes a reservation only to read a
+    stored frame recording no hash. A `permit` that cannot be taken raises as it does, so a
+    verification answers no outcome without the reservation its reads need.
 
     The outcome is:
 
@@ -3182,42 +3269,49 @@ def verify_analysis(
     )
     unavailable = _Unavailable()
     refusal: tuple[str, str] | None = None
+    staged: list[LocatedRoot | tuple[PlannedRoot, RenderNeeded]] = []
+    working: dict[str, Any] = {}
+    roots: list[PlannedRoot] = []
     try:
         # Planning resolves filter values, so a label naming several codes refuses here
         # (`breakdown_label_ambiguous`).
         working, roots = plan_roots(request, source=source, bounds=bounds)
     except AnalysisRefused as refused:
         refusal = _refusal_of(refused)
+    else:
+        try:
+            staged = _staged_roots(
+                roots,
+                source=source,
+                trace_id=trace_id,
+                unavailable=unavailable,
+                cap=bounds.max_root_rows,
+            )
+        except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
+            refusal = _refusal_of(refused)
+    if not staged:
         stored_cv, stored_identity = (
             (None, None) if named is None else _stored_frame(stores, named, permit=permit)
         )
     else:
-        with ExitStack() as stack:
-            reservation = _OneReservation(permit, stack)
-            token = _verification_reservation.set(reservation.hold)
+        with permit():
             try:
-                try:
-                    computed = _computed_again(
-                        working,
-                        roots,
-                        source=source,
-                        bounds=bounds,
-                        trace_id=trace_id,
-                        unavailable=unavailable,
-                        reservation=reservation,
-                    )
-                except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
-                    refusal = _refusal_of(refused)
-                    computed = None
-                if computed is not None:
-                    return _compared(computed, named=named, stores=stores)
-                stored_cv, stored_identity = (
-                    (None, None)
-                    if named is None
-                    else _stored_frame(stores, named, permit=reservation.held)
+                computed = _computed_again(
+                    working,
+                    roots,
+                    staged,
+                    source=source,
+                    bounds=bounds,
+                    unavailable=unavailable,
                 )
-            finally:
-                _verification_reservation.reset(token)
+            except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
+                refusal = _refusal_of(refused)
+                computed = None
+            if computed is not None:
+                return _compared(computed, named=named, stores=stores)
+            stored_cv, stored_identity = (
+                (None, None) if named is None else _stored_frame(stores, named)
+            )
     if unavailable:
         outcome: VerifyOutcome = "roots_unavailable"
     else:
@@ -3238,84 +3332,28 @@ def verify_analysis(
     )
 
 
-class _OneReservation:
-    """The one ledger reservation a verification holds, taken by the first step that needs it
-    (`hold`) and given back when `stack` closes, so every frame read or rendered after it stays
-    under it."""
-
-    def __init__(self, permit: Callable[[], AbstractContextManager[object]], stack: ExitStack):
-        self._permit = permit
-        self._stack = stack
-        self._held = False
-
-    def hold(self) -> None:
-        """Take the reservation, unless it is held already.
-
-        Raises:
-            As `permit` does when it cannot be taken.
-        """
-        if not self._held:
-            self._stack.enter_context(self._permit())
-            self._held = True
-
-    @contextmanager
-    def held(self) -> Iterator[None]:
-        """`hold` as a context manager, for a read that needs the reservation."""
-        self.hold()
-        yield
-
-
-# The `_OneReservation.hold` of the verification running in this context.
-_verification_reservation: ContextVar[Callable[[], None] | None] = ContextVar(
-    "datasets_verification_reservation", default=None
-)
-
-
-def hold_verification_reservation() -> None:
-    """Take the ledger reservation of the verification running in this context before a root
-    source renders or reads a frame for it (`analysis_roots.LiveRootSource` with `reserved`).
-
-    Raises:
-        RuntimeError: No verification runs in this context, so no reservation can cover the
-            read.
-        As the verification's `permit` does when it cannot be taken.
-    """
-    hold = _verification_reservation.get()
-    if hold is None:
-        raise RuntimeError("a reserved root source read a frame outside a verification")
-    hold()
-
-
 def _computed_again(
     working: dict[str, Any],
     roots: Sequence[PlannedRoot],
+    staged: Sequence[LocatedRoot | tuple[PlannedRoot, RenderNeeded]],
     *,
     source: RootSource,
     bounds: AnalysisBounds,
-    trace_id: str | None,
     unavailable: _Unavailable,
-    reservation: _OneReservation,
 ) -> Computed | None:
-    """The tree `working` computed again over `roots`, each resolved at the version it names
-    and located (`_readable_roots`), or `None` when a root cannot be read. The roots' recorded
-    rows are bounded before `reservation` is taken, unless a rendering made in memory took it
-    first, and every frame is read under it. The located roots, with any rendering made in
-    memory, and the root frames live only in this call, so a caller comparing the computed
-    frame with a stored one holds none of them.
+    """The tree `working` computed again over `roots`, staged from records
+    (`_staged_roots`), or `None` when a root cannot be read. The caller holds the
+    verification's reservation: the roots a frame read or render resolves are resolved here
+    (`_located_again`) and every frame is read under it. The located roots, with any rendering
+    made in memory, and the root frames live only in this call, so a caller comparing the
+    computed frame with a stored one holds none of them.
 
     Raises:
-        AnalysisTooLarge: The roots' recorded rows pass `bounds.max_root_rows`.
-        As `_readable_roots`, `_read_every_root` and `_evaluated_frames`.
+        As `_located_again`, `_read_every_root` and `_evaluated_frames`.
     """
-    located = _readable_roots(roots, source=source, trace_id=trace_id, unavailable=unavailable)
+    located = _located_again(staged, source=source, unavailable=unavailable)
     if not unavailable:
         working, located = merged_roots(working, located, roots)
-    recorded = sum(root.rows or 0 for root in located)
-    if recorded > bounds.max_root_rows:
-        raise AnalysisTooLarge(
-            ceiling_kind="analysis_root_rows", count=recorded, cap=bounds.max_root_rows
-        )
-    reservation.hold()
     frames = _read_every_root(
         located, source=source, cap=bounds.max_root_rows, unavailable=unavailable
     )
@@ -3456,11 +3494,13 @@ __all__ = [
     "DatasetRoot",
     "DerivedRoot",
     "FrameUnavailable",
+    "HeadsUnsettled",
     "Latest",
     "LocatedRoot",
     "PlannedRoot",
     "PreparedAnalysis",
     "RefRoot",
+    "RenderNeeded",
     "ResolvedRoot",
     "RootExpired",
     "RootNotStored",
@@ -3477,7 +3517,6 @@ __all__ = [
     "column_for",
     "compute_analysis",
     "described_steps",
-    "hold_verification_reservation",
     "left_out_of",
     "merged_roots",
     "plan_roots",

@@ -1190,31 +1190,31 @@ class UnstoredRendering:
     frame: UnstoredFile | None
 
 
-def render_unstored(
+@dataclass(frozen=True)
+class UnstoredPlan:
+    """What `plan_unstored` decided from records: the options with a default enrichment
+    resolved, the stored frame the render reads and the render plan."""
+
+    options: MintOptions
+    location: StoredArtifactLocation
+    plan: StoredRenderPlan
+
+
+def plan_unstored(
     *,
     subject_id: str,
     content_version: str,
     options: MintOptions,
     manifest: Manifest,
     deps: DefinitionDeps,
-    coverage_snapshot: CoverageSnapshot,
-    reserved: bool = False,
-) -> UnstoredRendering | None:
-    """The rendering `options` names of the stored version `manifest`, rendered in memory from
-    its servable stored frame as `_render_stored_rendering` renders it. It stores and records
-    nothing: no artifact, link or derived version. Its reads move no object between tiers
-    (`ArtifactStore.get`). `reserved` says the caller holds the ledger reservation the
-    rendering's bytes are held under until it reads them, so the render takes none.
-
-    Returns `None` when the version has no servable stored frame, the frame's bytes are gone or
-    corrupt, the version's own frame does not serve the rendering, or a derived version's own
-    frame renders another version (`_render_frame` falls back to the base frame then). It
-    refuses what `plan_stored_render` decides and a frame1 document past the decode bound
-    before its reservation, and takes one ledger reservation for the frame read and the render
-    unless `reserved`.
+) -> UnstoredPlan | None:
+    """The records half of `render_unstored`: the version's servable stored frame and the
+    render plan of `options` over it, with every refusal they decide made, before any
+    reservation or frame read. `None` where `render_unstored` answers `None` from records: no
+    servable stored frame, or the version's own frame does not serve the rendering.
 
     Raises:
-        As `_render_stored_rendering`.
+        As `plan_stored_render` and `refuse_located_frame_past_decode_bound`.
     """
     options = resolve_enrichment(options, coverage=manifest.coverage)
     locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
@@ -1235,6 +1235,44 @@ def render_unstored(
     if plan.frame_mode is None:
         return None
     refuse_located_frame_past_decode_bound(location, options=options, plan=plan, deps=deps)
+    return UnstoredPlan(options=options, location=location, plan=plan)
+
+
+def render_unstored(
+    *,
+    subject_id: str,
+    content_version: str,
+    options: MintOptions,
+    manifest: Manifest,
+    deps: DefinitionDeps,
+    coverage_snapshot: CoverageSnapshot,
+    reserved: bool = False,
+) -> UnstoredRendering | None:
+    """The rendering `options` names of the stored version `manifest`, rendered in memory from
+    its servable stored frame as `_render_stored_rendering` renders it. It stores and records
+    nothing: no artifact, link or derived version. Its reads move no object between tiers
+    (`ArtifactStore.get`). `reserved` says the caller holds the ledger reservation the
+    rendering's bytes are held under until it reads them, so the render takes none.
+
+    Returns `None` when the version has no servable stored frame, the frame's bytes are gone or
+    corrupt, the version's own frame does not serve the rendering, or a derived version's own
+    frame renders another version (`_render_frame` falls back to the base frame then). It
+    refuses what its records decide (`plan_unstored`) before its reservation, and takes one
+    ledger reservation for the frame read and the render unless `reserved`.
+
+    Raises:
+        As `_render_stored_rendering`.
+    """
+    planned = plan_unstored(
+        subject_id=subject_id,
+        content_version=content_version,
+        options=options,
+        manifest=manifest,
+        deps=deps,
+    )
+    if planned is None:
+        return None
+    options, location, plan = planned.options, planned.location, planned.plan
 
     def read() -> bytes | None:
         try:
@@ -1576,12 +1614,7 @@ def _serve_head(
         )
     if manifest is None:
         return _UNSERVABLE
-    window = manifest.coverage.window or {}
-    if (
-        window.get("start_year") is not None
-        and window.get("start_year") == window.get("end_year")
-        and not year_coverage_counted(manifest.coverage.model_dump(mode="json"))
-    ):
+    if _year_coverage_uncounted(manifest):
         return _YEAR_COVERAGE
     return stamp_trace(
         manifest,
@@ -1592,6 +1625,17 @@ def _serve_head(
             basis=family_basis(deps),
         ),
         coverage_stamp=coverage_snapshot.stamp,
+    )
+
+
+def _year_coverage_uncounted(manifest: Manifest) -> bool:
+    """Whether `manifest` is a frame of one year whose year coverage was never counted
+    (`year_coverage_counted`), which a head rebuilds once to count."""
+    window = manifest.coverage.window or {}
+    return (
+        window.get("start_year") is not None
+        and window.get("start_year") == window.get("end_year")
+        and not year_coverage_counted(manifest.coverage.model_dump(mode="json"))
     )
 
 
@@ -1848,6 +1892,47 @@ def stored_head_version(
     if state == "failed":
         raise OperationSubmitted(operation=operation)
     return StoredHeadVersion(content_version=head.content_version, freshness=state)
+
+
+def settled_version(
+    subject_id: str, content_version: str, *, deps: DefinitionDeps
+) -> Manifest | None:
+    """The record of the version `content_version` of the served definition `subject_id`
+    when a newest analysis root can read it as it stands: its stored frame servable now, else
+    `None`, for which a serve rebuilds the head (`analysis_roots.settle_heads`). It renders
+    nothing and reads no frame.
+
+    Raises:
+        SnapshotRevoked: The version is taken down under `subject_id`.
+    """
+    manifest = load_stored(
+        subject_id=subject_id, content_version=content_version, deps=deps, include_artifacts=False
+    )
+    locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
+    if servable_frame_location(locations, now=deps.now()) is None:
+        return None
+    return manifest
+
+
+def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str | None:
+    """The version the head of the served definition `stored` serves by its records alone,
+    as `serve_current` serves a head inside its recheck window: a head confirmed inside
+    `head_recheck_interval` whose import the bound release still carries, whose version's
+    stored frame is servable (`settled_version`) and whose year coverage is counted. `None` for
+    any other head, which only a serve can judge. It reads no graph, renders nothing and waits
+    on nothing.
+
+    Raises:
+        SnapshotRevoked: The head's version is taken down under the served id.
+    """
+    with phase("head_read"):
+        head = deps.head_store.read_head(stored.spec_id)
+    if head is None or not _head_is_fresh(head, now=deps.now(), deps=deps):
+        return None
+    manifest = settled_version(stored.spec_id, head.content_version, deps=deps)
+    if manifest is None or _year_coverage_uncounted(manifest):
+        return None
+    return head.content_version
 
 
 def serve_current_head(
@@ -2239,16 +2324,20 @@ __all__ = [
     "StoredTraceMissingResolvedStatVars",
     "Trigger",
     "UnstoredFile",
+    "UnstoredPlan",
     "UnstoredRendering",
+    "fresh_head_version",
     "head_rendering",
     "load_stored",
     "plan_stored_render",
+    "plan_unstored",
     "render_unstored",
     "serve_current",
     "serve_current_head",
     "serve_deps",
     "serve_fresh_head",
     "serve_stored_head",
+    "settled_version",
     "stamp_trace",
     "stored_head_servable",
     "stored_head_version",

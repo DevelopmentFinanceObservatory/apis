@@ -100,6 +100,7 @@ from datasets_api.current import (
     serve_current,
     serve_fresh_head,
     serve_stored_head,
+    settled_version,
     without_pointers,
 )
 from datasets_api.delivery import record_manifest
@@ -142,7 +143,7 @@ from datasets_api.query_options import (
     parse_query_options,
     pointer_for_key,
 )
-from datasets_api.render import check_options_supported, linked_under
+from datasets_api.render import FRAME_FILE_OPTIONS, check_options_supported, linked_under
 from datasets_api.retention import retaining, with_retention
 from datasets_api.schema import MembersEnvelope, OperationResource, ServedMember
 from datasets_api.shape import StatVarShape
@@ -418,6 +419,37 @@ def serve_spec(
         revoked_under=revoked_under,
         on_materialised=on_materialised,
     )
+
+
+def settle_head(*, stored: StoredDefinition, deps: DefinitionDeps, trace_id: str | None) -> str:
+    """The dataset version a newest analysis root of the served definition `stored` reads, its
+    head judged as a GET judges it (`serve_spec`): a head the judgement keeps answers when its
+    version's stored frame is servable (`current.settled_version`), and any other head
+    rebuilds, inline under the sync budget and as an operation past it. The serve names the
+    bare frame file (`render.FRAME_FILE_OPTIONS`), since a serve naming no rendering refuses
+    an estimate over the inline ceiling where this one submits an operation, and a rebuild
+    makes the raw version and that file alone; a root's own rendering of the version is made
+    when the root is read. Returns the raw version a rebuild of this call materialised, else
+    the version of the head it kept. Revocations under the served id refuse here, and those
+    under an id a root posted refuse when that root reads the version.
+
+    Raises:
+        OperationSubmitted: The rebuild is queued, or failed for good.
+        As `serve_spec`.
+    """
+    materialised: list[str] = []
+    manifest = serve_spec(
+        stored=stored,
+        options=FRAME_FILE_OPTIONS,
+        trigger="get",
+        deps=deps,
+        trace_id=trace_id,
+        load_head=lambda content_version, _snapshot: settled_version(
+            stored.spec_id, content_version, deps=deps
+        ),
+        on_materialised=materialised.append,
+    )
+    return materialised[-1] if materialised else manifest.content_version
 
 
 def _serve_spec_options(

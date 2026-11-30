@@ -26,6 +26,8 @@ from datasets_api import analysis, analysis_roots, current, ledger
 from datasets_api.analysis import (
     AnalysisPending,
     DatasetRoot,
+    HeadsUnsettled,
+    PlannedRoot,
     ResolvedRoot,
     RootExpired,
     RootRendering,
@@ -178,48 +180,81 @@ def test_a_record_keeps_the_columns_a_default_enrichment_resolved_to(
     assert list(recorded) == ["format", "bundle", "layout", *expected]
 
 
-@pytest.mark.parametrize(
-    ("identity", "roles", "columns"),
-    [
-        pytest.param(
-            {"entities": {}},
-            ("financingProvider", "financingRecipient"),
-            list(_FLOW_COLUMNS),
-            id="flow-binding-and-opening-no-role",
-        ),
-        pytest.param(
-            {"entities": {"observationAbout": ["country/KEN"]}},
-            ("observationAbout",),
-            ["observationAbout_type"],
-            id="place",
-        ),
-    ],
-)
-def test_a_spec_root_is_one_serve_of_the_default_enrichment_of_its_version(
-    monkeypatch: pytest.MonkeyPatch, identity: dict, roles: tuple, columns: list
-) -> None:
-    """The identity names no role for a total over a role's members, so the mint resolves the
-    enrichment from the version it serves, and the record keeps the columns it resolved."""
-    served: list[dict] = []
-
-    def serve(*, options: object, **_: object) -> object:
-        served.append(options.model_dump(exclude_defaults=True))  # ty: ignore[unresolved-attribute]
-        return SimpleNamespace(content_version=_CV, coverage=_coverage(*roles), artifacts=[])
-
+def _served(monkeypatch: pytest.MonkeyPatch, **served: str) -> None:
+    """Serve every posted id as the served definition `served.get(posted, posted)`."""
     monkeypatch.setattr(
         analysis_roots,
         "served_spec",
-        lambda **_: SimpleNamespace(spec_id=_SPEC, identity=identity),
+        lambda *, spec_id, **_: SimpleNamespace(spec_id=served.get(spec_id, spec_id), identity={}),
     )
-    monkeypatch.setattr(analysis_roots, "serve_spec", serve)
+
+
+def test_a_dataset_s_newest_roots_settle_its_head_once_and_read_it_as_pinned_roots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two newest roots of one dataset in two renderings, one posted under another id, settle
+    the dataset's head once, naming no rendering, and each reads the settled version as a
+    pinned root does, its revocations judged under the id it posts."""
+    alias = "spec_" + "b" * 32
+    _served(monkeypatch, **{alias: _SPEC})
+    settles: list[str] = []
+
+    def settle(*, stored: Any, **_: object) -> str:
+        settles.append(stored.spec_id)
+        return _CV
+
+    pinned: list[tuple[DatasetRoot, tuple[str, ...]]] = []
+
+    def at_version(self: object, root: DatasetRoot, *, revoked_under: Sequence[str], **_: object):
+        pinned.append((root, tuple(revoked_under)))
+        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
+        return ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={})
+
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(analysis_roots, "settle_head", settle)
+    monkeypatch.setattr(LiveRootSource, "_at_version", at_version)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
-    resolved = roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
+    roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
+    roots.resolve(
+        SpecRoot(spec_id=alias, rendering=RootRendering(columns=())), latest=False, trace_id=None
+    )
 
-    assert served == [
-        {"format": "parquet", "bundle": False, "layout": "frame", "enrichment": "default"}
+    assert settles == [_SPEC]
+    assert [(root.content_version, root.rendering.columns, posted) for root, posted in pinned] == [
+        (_CV, None, (_SPEC,)),
+        (_CV, (), (alias,)),
     ]
-    assert resolved.record["options"]["columns"] == columns
+    assert roots.versions == {_SPEC: _CV}
+
+
+def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no_head(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source given `settled` reads the version it names for a dataset, settles no head, and
+    names each dataset its head's records cannot serve, across every root of the request, so
+    one settle stage settles them all."""
+    other, third = "spec_" + "b" * 32, "spec_" + "c" * 32
+    _served(monkeypatch)
+    pair = FrameRef(spec_id=_SPEC, content_version=_CV)
+    monkeypatch.setattr(
+        LiveRootSource,
+        "_at_version",
+        lambda self, root, **_: ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={}),
+    )
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
+    roots = LiveRootSource(
+        deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
+        recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
+        settled={_SPEC: _CV},
+    )
+    planned = [PlannedRoot(root=SpecRoot(spec_id=spec_id)) for spec_id in (_SPEC, other, third)]
+
+    with pytest.raises(HeadsUnsettled) as unsettled:
+        analysis.resolve_roots(planned, source=roots, latest=False, trace_id=None)
+
+    assert unsettled.value.heads == {other: other, third: third}
 
 
 def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
@@ -227,20 +262,19 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
 ) -> None:
     """`resolve` leaves a root read from its stored frame unlocated, so a reader that skips
     `analysis.locate_roots` refuses before it reads a store."""
+    _served(monkeypatch)
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: _CV)
     monkeypatch.setattr(
         analysis_roots,
-        "served_spec",
-        lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
-    )
-    monkeypatch.setattr(
-        analysis_roots,
-        "serve_spec",
+        "load_stored",
         lambda **_: SimpleNamespace(
             content_version=_CV, coverage=_coverage("recipient"), artifacts=[]
         ),
     )
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
-    resolved = roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
+    resolved = roots.resolve(
+        SpecRoot(spec_id=_SPEC, rendering=RootRendering(columns=())), latest=False, trace_id=None
+    )
     assert "columns" not in resolved.record["options"]
 
     with pytest.raises(TypeError):
@@ -1197,10 +1231,9 @@ def test_a_root_whose_rebuild_was_queued_waits_unless_the_rebuild_failed(
     def submitted(**_: object) -> None:
         raise OperationSubmitted(operation=operation)
 
-    monkeypatch.setattr(
-        analysis_roots, "served_spec", lambda **_: SimpleNamespace(spec_id=_SPEC, identity={})
-    )
-    monkeypatch.setattr(analysis_roots, "serve_spec", submitted)
+    _served(monkeypatch)
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(analysis_roots, "settle_head", submitted)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(refused):
