@@ -145,6 +145,7 @@ import copy
 import hashlib
 import json
 import logging
+import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -451,6 +452,10 @@ docstring)."""
 # The optional members of a 200 a request names in `include`.
 type Included = Literal["manifest", "summary"]
 
+# The columns and the values of each a request's `selection` may name.
+_MAX_SELECTED_DIMENSIONS = 32
+_MAX_SELECTED_VALUES = 1000
+
 
 class AnalysisRequest(BaseModel):
     """`POST /api/datasets/analysis`: the tree to compute, and how its roots pick their
@@ -459,7 +464,10 @@ class AnalysisRequest(BaseModel):
     ids. `rolling` `"tree"` takes the populations and the latest period of every rolling
     overlay a derived root's recipe holds from the whole tree, so derived rolling inputs are
     computed again under one latest period. Left out, each keeps its stored populations and
-    periods. `include` names the optional members of the 200 (`doors.analysis.AnalysisReady`).
+    periods. `selection`, beside a bare derived root under `rolling` `"tree"`, narrows those
+    populations to the values it keeps (`_fill_populations`), so a card drawing fewer series
+    replays its frame's recipe over them in one call. `include` names the optional members of
+    the 200 (`doors.analysis.AnalysisReady`).
     `verify` computes the tree again at the versions it names, past any stored answer, and
     stores nothing (`verify_analysis`). It reads pinned versions only, so it refuses `latest`,
     `include` and a Spec root, which reads its dataset's newest version."""
@@ -490,6 +498,23 @@ class AnalysisRequest(BaseModel):
         json_schema_extra={"uniqueItems": True},
     )
     rolling: Literal["tree"] | None = None
+    selection: (
+        dict[
+            Annotated[str, Field(min_length=1, max_length=200)],
+            Annotated[
+                list[Annotated[str, Field(min_length=1, max_length=500)]],
+                Field(min_length=1, max_length=_MAX_SELECTED_VALUES),
+            ],
+        ]
+        | None
+    ) = Field(
+        default=None,
+        min_length=1,
+        max_length=_MAX_SELECTED_DIMENSIONS,
+        description="the series a card draws, each column to the values it keeps: the "
+        "populations every rolling step counts its latest period over are the tree's own, "
+        'narrowed to these values. Only with a bare derived `tree` and `rolling` "tree"',
+    )
     anchor_roots: (
         list[
             Annotated[
@@ -519,6 +544,37 @@ class AnalysisRequest(BaseModel):
         if len(set(include)) != len(include):
             raise ValueError("include names each member once")
         return include
+
+    @field_validator("selection")
+    @classmethod
+    def _selection_sorted(
+        cls, selection: dict[str, list[str]] | None
+    ) -> dict[str, list[str]] | None:
+        """`selection` in one spelling, so one selection keys one run: each column and value in
+        NFC, as the engine names a bound column and value
+        (`dfo_analysis_engine.rolling.canonical_bindings`), columns that normalise to one name
+        merged, and each column's values sorted and listed once."""
+        if selection is None:
+            return None
+        merged: dict[str, set[str]] = {}
+        for column, values in selection.items():
+            merged.setdefault(unicodedata.normalize("NFC", column), set()).update(
+                unicodedata.normalize("NFC", value) for value in values
+            )
+        return {column: sorted(values) for column, values in sorted(merged.items())}
+
+    @model_validator(mode="after")
+    def _selection_narrows_a_rolling_replay(self) -> Self:
+        if self.selection is None:
+            return self
+        if not isinstance(self.tree, DerivedRoot) or self.rolling != "tree":
+            raise ValueError(
+                "selection narrows the populations of a stored recipe replayed under rolling "
+                '"tree": send a bare derived tree {spec_id, content_version} with rolling "tree"'
+            )
+        if self.verify:
+            raise ValueError("verify computes the recipe as stored: send no selection")
+        return self
 
     @model_validator(mode="after")
     def _verify_reads_pinned_versions(self) -> Self:
@@ -1977,9 +2033,20 @@ def _renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[
 
 
 def _fill_populations(
-    tree: dict[str, Any], records: Sequence[Mapping[str, Any]], frames: Sequence[Frame]
+    tree: dict[str, Any],
+    records: Sequence[Mapping[str, Any]],
+    frames: Sequence[Frame],
+    *,
+    selection: Mapping[str, Sequence[str]] | None = None,
 ) -> None:
-    """Set the populations of every rolling overlay that states none, from the tree."""
+    """Set the populations of every rolling overlay that states none, from the tree, narrowed
+    to the values `selection` keeps on each column (`AnalysisRequest.selection`).
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, for populations the tree cannot give, a
+            `selection` over a tree with no rolling overlay left to fill, or a `selection`
+            column no rolling path's roots carry.
+    """
     missing = [
         node["op_spec"]["parameters"][_ROLLING]
         for node in derived_nodes(tree)
@@ -1987,10 +2054,16 @@ def _fill_populations(
         and "population" not in node["op_spec"]["parameters"][_ROLLING]
     ]
     if not missing:
+        if selection is not None:
+            raise AnalysisRefused(
+                EngineRefusal.op_spec_invalid(
+                    detail="selection: the recipe holds no rolling step whose series it narrows"
+                )
+            )
         return
     try:
         populations = anchor_populations(
-            tree, records, root_columns=[frame.columns for frame in frames]
+            tree, records, root_columns=[frame.columns for frame in frames], selection=selection
         )
     except (
         PopulationEmptyError,
@@ -2000,8 +2073,34 @@ def _fill_populations(
         raise AnalysisRefused(
             EngineRefusal.op_spec_invalid(detail=f"rolling.population: {exc}")
         ) from exc
+    bound = _bound_columns(populations)
+    # The request names each column in NFC (`AnalysisRequest.selection`), as the engine names a
+    # bound column.
+    if unbound := [column for column in selection or {} if column not in bound]:
+        raise AnalysisRefused(
+            EngineRefusal.op_spec_invalid(
+                detail=f"selection: no rolling path's roots carry {', '.join(unbound)}"
+            )
+        )
     for overlay in missing:
         overlay["population"] = populations
+
+
+def _bound_columns(populations: object) -> set[str]:
+    """The columns some population of `populations` binds, a pairing's sides included. A
+    `selection` column binds on every path whose roots carry it
+    (`dfo_analysis_engine.rolling.anchor_populations`), so a column outside this set is one no
+    rolling path's roots carry."""
+    bound: set[str] = set()
+    if isinstance(populations, Mapping):
+        if isinstance(bindings := populations.get("bindings"), Mapping):
+            bound.update(str(column) for column in bindings)
+        for value in populations.values():
+            bound |= _bound_columns(value)
+    elif isinstance(populations, list | tuple):
+        for value in populations:
+            bound |= _bound_columns(value)
+    return bound
 
 
 _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
@@ -2769,9 +2868,10 @@ def _evaluated(
     source: RootSource,
     bounds: AnalysisBounds,
     latest: bool,
+    selection: Mapping[str, Sequence[str]] | None = None,
 ) -> Computed:
-    """Read the resolved roots and evaluate the working tree over them. The caller holds the
-    run's materialise permit.
+    """Read the resolved roots and evaluate the working tree over them, the populations it
+    fills narrowed by `selection`. The caller holds the run's materialise permit.
 
     Raises:
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows
@@ -2779,7 +2879,13 @@ def _evaluated(
     """
     frames = _read_roots(resolved, source=source, cap=bounds.max_root_rows)
     computed = _evaluated_frames(
-        working, resolved, frames, bounds=bounds, latest=latest, codes=source.code_index
+        working,
+        resolved,
+        frames,
+        bounds=bounds,
+        latest=latest,
+        codes=source.code_index,
+        selection=selection,
     )
     if source.code_index is None:
         return computed
@@ -2821,17 +2927,27 @@ def _evaluated_frames(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
+    selection: Mapping[str, Sequence[str]] | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
-    (`_Engine.matched`). Times under the `evaluate` phase.
+    (`_Engine.matched`), the populations it fills narrowed by `selection`
+    (`_fill_populations`). Times under the `evaluate` phase.
 
     Raises:
         AnalysisTooLarge: The frame passes the rows the publish door stores
             (`PUBLISH_MAX_ROWS`), refused before it is digested.
     """
     with phase("evaluate"):
-        return _evaluated_tree(working, resolved, frames, bounds=bounds, latest=latest, codes=codes)
+        return _evaluated_tree(
+            working,
+            resolved,
+            frames,
+            bounds=bounds,
+            latest=latest,
+            codes=codes,
+            selection=selection,
+        )
 
 
 def _evaluated_tree(
@@ -2842,6 +2958,7 @@ def _evaluated_tree(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
+    selection: Mapping[str, Sequence[str]] | None = None,
 ) -> Computed:
     """`_evaluated_frames` outside its phase."""
     engine = _Engine(frames=frames, resolved=resolved, codes=codes)
@@ -2855,7 +2972,7 @@ def _evaluated_tree(
         tree[_ANCHOR_ROOTS] = sorted(tree[_ANCHOR_ROOTS], key=lambda node: node["root"])
     ordered = [resolved[index] for index in order]
     frames = [frames[index] for index in order]
-    _fill_populations(tree, [root.record for root in ordered], frames)
+    _fill_populations(tree, [root.record for root in ordered], frames, selection=selection)
     inputs = {
         index: RootFrame(ref=root.frame, frame=frame)
         for index, (root, frame) in enumerate(zip(ordered, frames, strict=True))
@@ -2975,7 +3092,12 @@ def compute_analysis(
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
     with permit():
         return _evaluated(
-            working, located, source=source, bounds=bounds, latest=request.latest is True
+            working,
+            located,
+            source=source,
+            bounds=bounds,
+            latest=request.latest is True,
+            selection=request.selection,
         )
 
 
@@ -3000,7 +3122,11 @@ def _keyed_tree(node: object) -> object:
 
 
 def request_key(
-    working: Mapping[str, Any], resolved: Sequence[ResolvedRoot], *, latest: bool
+    working: Mapping[str, Any],
+    resolved: Sequence[ResolvedRoot],
+    *,
+    latest: bool,
+    selection: Mapping[str, Sequence[str]] | None = None,
 ) -> str:
     """The key a run's answer is stored under: the sha256 of the canonical JSON of the working
     tree, each resolved root's record and the version it reads (`ResolvedRoot.version`, with
@@ -3008,8 +3134,9 @@ def request_key(
     requests under one key compute one frame and answer one body, so a body's `derived_roots`
     names the base each root was read through. A `latest: "stored"` request is keyed with
     `latest` false, over the versions its roots resolved to, so it shares its key with a pinned
-    request naming them (`prepare_analysis`)."""
-    preimage = {
+    request naming them (`prepare_analysis`). A request's `selection` enters the preimage only
+    when it states one, so a request without it has the key its other members give."""
+    preimage: dict[str, Any] = {
         "answer_format": ANSWER_FORMAT,
         "tree": _keyed_tree(working),
         "roots": [dict(root.record) for root in resolved],
@@ -3017,6 +3144,8 @@ def request_key(
         "latest": latest,
         "execution_identity": current_execution_identity().canonical_string(),
     }
+    if selection is not None:
+        preimage["selection"] = {column: list(values) for column, values in selection.items()}
     return hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()
 
 
@@ -3025,12 +3154,13 @@ class PreparedAnalysis:
     """A request planned and resolved, no frame read: its working tree, its roots at the
     versions they are read at, and its request key. `latest` is the engine's policy, true only
     for a `latest: true` request: a `"stored"` request runs as the pinned request naming the
-    versions it resolved to does."""
+    versions it resolved to does. `selection` is the request's (`AnalysisRequest.selection`)."""
 
     working: dict[str, Any]
     resolved: tuple[ResolvedRoot, ...]
     latest: bool
     key: str
+    selection: Mapping[str, Sequence[str]] | None = None
 
 
 def prepare_analysis(
@@ -3055,8 +3185,14 @@ def prepare_analysis(
         working, resolved = merged_roots(working, resolved, roots)
     latest = request.latest is True
     with phase("request_key"):
-        key = request_key(working, resolved, latest=latest)
-    return PreparedAnalysis(working=working, resolved=tuple(resolved), latest=latest, key=key)
+        key = request_key(working, resolved, latest=latest, selection=request.selection)
+    return PreparedAnalysis(
+        working=working,
+        resolved=tuple(resolved),
+        latest=latest,
+        key=key,
+        selection=request.selection,
+    )
 
 
 def stored_heads(prepared: PreparedAnalysis) -> list[StoredHead]:
@@ -3133,6 +3269,7 @@ def run_prepared(
             source=source,
             bounds=bounds,
             latest=prepared.latest,
+            selection=prepared.selection,
         )
         with phase("store_frame"):
             stored = _store(computed, stores, trace_id=trace_id)

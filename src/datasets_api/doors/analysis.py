@@ -31,6 +31,10 @@
   recipe the owner accepted as frozen, or whose body is no recipe, refuses `recipe_frozen`
   (422) with `retry_mode` `do_not_retry` and no fix (`analysis.RecipeFrozen`).
 
+A bare derived root with `rolling: "tree"` may state `selection`, the series a card draws, which
+narrows the populations its rolling steps count the latest period over
+(`analysis.AnalysisRequest`), so a narrowed card replays its frame's recipe in one request.
+
 `POST /api/datasets/analysis/anchor` takes roots and the populations a rolling step counts over
 (`analysis.AnchorRequest`) and answers the latest period, its rule and the series it leaves out,
 storing nothing.

@@ -11,6 +11,7 @@ from dfo_frame_grammar import Frame
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from code_index import CodeIndex
+from dataset_store import DatasetStore
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.analysis import (
     STORED,
@@ -216,10 +217,11 @@ class FakeRootSource:
 
 
 class Stores:
-    """The runner's stores over one SQLite-backed dataset store."""
+    """The runner's stores over one dataset store, a SQLite-backed one unless `store` is
+    given."""
 
-    def __init__(self) -> None:
-        self.store = FakeVersionRecordDatasetStore()
+    def __init__(self, store: DatasetStore | None = None) -> None:
+        self.store = FakeVersionRecordDatasetStore() if store is None else store
         self.now = datetime(2026, 10, 28, tzinfo=UTC)
         self.gcs = FakeGCSClient()
         self.artifact_store = LiveArtifactStore(

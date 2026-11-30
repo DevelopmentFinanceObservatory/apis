@@ -297,8 +297,9 @@ request computes again (`analysis.stored_answer`). The run writes nothing in the
 database. `INSTANT` is when the analysis route first wrote a recipe in the environment, with its
 UTC offset. `--survey` reads instead and writes one `datasets_recipes_surveyed` line: the rows
 and those at version 2, the newest `recorded_at` of a row holding a root copied from a data-mcp
-mint record (it carries `stat_var_count`), and how many rows holding no such root were recorded
-before `INSTANT`.
+mint record (it carries `stat_var_count`), how many rows holding no such root were recorded
+before `INSTANT`, and `verdicts`, every row at any version counted by its verdict
+(`replay_verdict`) and frozen reason with the live card heads and live share slots drawing them.
 
 The rewrite judges each root copied from a data-mcp mint record that carries no
 `rendering_shared`, from its options as stored, and writes the decision on it. The decision is
@@ -743,8 +744,10 @@ from datasets_api.render import (
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
 from datasets_api.replay_verdict import (
     Frozen,
+    FrozenReason,
     Replayable,
     Settleable,
+    Verdict,
     replay_verdict,
 )
 from datasets_api.retention_admission import sweep_copy_claims
@@ -4138,7 +4141,34 @@ def _holds_shared_root(recipe: Mapping[str, Any]) -> bool:
     return any(root.get(RENDERING_SHARED) is True for root in recipe["roots"])
 
 
-def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int:
+type _VerdictClass = tuple[str, FrozenReason | None]
+
+# Every class `verdicts` lists, in its order.
+_VERDICT_CLASSES: tuple[_VerdictClass, ...] = (
+    ("replayable", None),
+    ("settleable", None),
+    *(("frozen", reason) for reason in FrozenReason),
+)
+
+
+def _verdict_class(verdict: Verdict) -> _VerdictClass:
+    """`verdict` as the survey counts it: its kind and, for `Frozen`, its reason."""
+    match verdict:
+        case Replayable():
+            return ("replayable", None)
+        case Settleable():
+            return ("settleable", None)
+        case Frozen(reason=reason):
+            return ("frozen", reason)
+
+
+def run_survey_recipes(
+    *,
+    datasets: DatasetStore,
+    presentation: DatasetStore,
+    runner_since: datetime,
+    page_size: int = 500,
+) -> int:
     """Read every stored recipe and write one `datasets_recipes_surveyed` line: how many rows
     there are (`recipes`) and how many state schema version 2 (`current`), the newest
     `recorded_at` of a row holding a root copied from a data-mcp mint record (it carries
@@ -4146,12 +4176,31 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
     (`newest_copied_recorded_at`, `None` when no row holds one), and how many rows holding no
     such root at schema version 1 were recorded before `runner_since`, when the analysis route
     first wrote a recipe (`uncounted_before_runner`): data-mcp rows from before the count,
-    which `normalise-recipes` leaves as `count_unrecorded`. It writes nothing and returns 0."""
+    which `normalise-recipes` leaves as `count_unrecorded`.
+
+    `verdicts` counts every row, at any schema version, by its verdict (`replay_verdict`): one
+    entry per kind, `replayable`, `settleable`, then `frozen` once per `FrozenReason`, each
+    with `verdict`, `frozen` on a frozen entry, `recipes`, and the live references drawing a
+    frame of those rows, read as `list-frame-references` reads them: each card's latest
+    revision (`cards`, `presentation_store.store.frame_heads`) and each frame slot of a live
+    share's latest revision (`share_slots`, `presentation_store.shares.live_share_frames`),
+    both from one snapshot (`presentation_store.store.read_snapshot`). Every entry is listed,
+    zero or not. It writes nothing in either database and returns 0."""
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store.shares import live_share_frames
+    from presentation_store.store import frame_heads, read_snapshot
+
     with datasets.transaction() as tx:
-        rows = tx.fetch_all("SELECT recipe, recorded_at FROM datasets.frame_recipe")
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, recipe, recorded_at FROM datasets.frame_recipe"
+        )
     copied: list[datetime] = []
     uncounted = 0
+    classes: dict[tuple[str, str], _VerdictClass] = {}
     for row in rows:
+        classes[(str(row["subject_id"]), str(row["content_version"]))] = _verdict_class(
+            replay_verdict(row["recipe"])
+        )
         recorded_at = cast(datetime, row["recorded_at"])
         if _holds_copied_root(row["recipe"]):
             copied.append(recorded_at)
@@ -4159,6 +4208,16 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
             # A row already at version 2 was swept or written in the canonical form, so it
             # waits on no mark.
             uncounted += 1
+    counts = {kind: Counter[str]() for kind in _VERDICT_CLASSES}
+    for kind in classes.values():
+        counts[kind]["recipes"] += 1
+    with read_snapshot(presentation) as tx:
+        for head in frame_heads(tx, page_size=page_size):
+            if (kind := classes.get((head.spec_id, head.content_version))) is not None:
+                counts[kind]["cards"] += 1
+        for slot in live_share_frames(tx, page_size=page_size):
+            if (kind := classes.get((slot.spec_id, slot.content_version))) is not None:
+                counts[kind]["share_slots"] += 1
     emit(
         "datasets_recipes_surveyed",
         severity="INFO",
@@ -4167,6 +4226,14 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
         runner_since=runner_since.isoformat(),
         newest_copied_recorded_at=max(copied).isoformat() if copied else None,
         uncounted_before_runner=uncounted,
+        verdicts=[
+            {
+                "verdict": verdict,
+                **({} if reason is None else {"frozen": reason.value}),
+                **{key: counted[key] for key in ("recipes", "cards", "share_slots")},
+            }
+            for (verdict, reason), counted in counts.items()
+        ],
     )
     return 0
 
@@ -4350,13 +4417,15 @@ def _normalise_recipes(
         return 2
     datasets = LiveDatasetStore(connections=shared_pool())
     try:
-        if survey:
-            return run_survey_recipes(datasets=datasets, runner_since=runner_since)
         # Presentation is another surface's store, so its modules load for this task alone.
         from presentation_store import provider as presentation_provider
 
         presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
         try:
+            if survey:
+                return run_survey_recipes(
+                    datasets=datasets, presentation=presentation, runner_since=runner_since
+                )
             skipped = run_normalise_recipes(
                 datasets=datasets,
                 presentation=presentation,
@@ -5413,7 +5482,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     normalise.add_argument(
         "--survey",
         action="store_true",
-        help="count the rows copied from data-mcp mint records and the rows from before the count",
+        help=(
+            "count the rows copied from data-mcp mint records, the rows from before the count, "
+            "and every row by its replay verdict with the live cards and share slots drawing it"
+        ),
     )
     normalise.add_argument(
         "--runner-since",

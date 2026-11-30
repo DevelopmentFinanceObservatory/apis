@@ -5,6 +5,7 @@ Presentation store fake a page at a time."""
 from __future__ import annotations
 
 import contextlib
+import copy
 import io
 import json
 from collections.abc import Callable, Iterator
@@ -24,6 +25,7 @@ from datasets_api.maintenance import (
     main,
     run_list_frame_references,
 )
+from datasets_api.replay_verdict import FrozenReason
 from presentation_store import provider as presentation_provider
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry.reader import LiveSpecReader
@@ -784,6 +786,51 @@ def test_the_cli_writes_the_lines_to_out_and_exits_on_the_accepted_set(
     assert captured.out == ""
     (summary,) = [json.loads(line) for line in captured.err.splitlines()]
     assert summary["refused"] == (1 if code else 0)
+
+
+_SURVEYED: list[tuple[str, str | None]] = [
+    ("replayable", None),
+    ("settleable", None),
+    *(("frozen", reason.value) for reason in FrozenReason),
+]
+
+
+@pytest.mark.parametrize("case", CASES, ids=IDS)
+def test_the_survey_counts_each_row_by_its_verdict_with_the_live_references_drawing_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: VerdictCase
+):
+    """The survey counts a row at any schema version under its verdict and frozen reason, with
+    each card head and live share slot drawing its frame, and no earlier revision, snapshot or
+    deleted share. Every verdict is listed, so each other entry counts zero."""
+    stores = Stores()
+    frame, body = routed(stores, source(stores))
+    hold(stores, frame, case.change(body))
+    pair = (frame.spec_id, frame.content_version)
+    other = ("spec_other", "cv_other")
+    presentation = FakePresentationStore()
+    revisions = presentation.state.component_revisions
+    revisions["cmp_a"] = [_revision(1, pair)]
+    revisions["cmp_b"] = [_revision(1, pair), _revision(2, other)]
+    revisions["cmp_c"] = [_revision(1, other)]
+    _share(presentation, "ShareAaa", [[("cmp_c", 1, pair)], [("cmp_a", 1, pair), None]])
+    _share(presentation, "ShareBbb", [[("cmp_a", 1, pair)]], mode="snapshot")
+    _share(presentation, "ShareCcc", [[("cmp_a", 1, pair)]], deleted=True)
+    _share(presentation, "ShareDdd", [[("cmp_c", 1, other)]])
+    before = copy.deepcopy(presentation.state.component_revisions)
+    _wired(monkeypatch, stores, presentation)
+
+    assert main(["normalise-recipes", "--survey", "--runner-since", stores.now.isoformat()]) == 0
+
+    (line,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert line["verdicts"] == [
+        {
+            "verdict": kind,
+            **({} if reason is None else {"frozen": reason}),
+            **dict.fromkeys(("recipes", "cards", "share_slots"), int((kind, reason) == case.kind)),
+        }
+        for kind, reason in _SURVEYED
+    ]
+    assert presentation.state.component_revisions == before
 
 
 def test_the_cli_writes_to_stdout_without_out(
