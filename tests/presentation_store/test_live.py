@@ -1036,6 +1036,24 @@ def test_frame_heads_lists_each_head_drawing_a_frame_and_no_earlier_revision(liv
     ]
 
 
+def test_read_snapshot_opens_on_a_connection_the_pool_pinged():
+    """The pool pings a connection idle past `validate_after_idle_seconds` before lending it,
+    and the borrower's first statement still opens its transaction, as `SET TRANSACTION`
+    needs."""
+    _apply()
+    pool = ConnectionPool(connect=_connect, size=1, validate_after_idle_seconds=0.0)
+    store = LiveDatasetStore(connections=pool)
+    try:
+        with store.transaction() as tx:
+            tx.fetch_all("SELECT 1")
+        with read_snapshot(store) as tx:
+            row = tx.fetch_one("SELECT current_setting('transaction_isolation') AS level")
+    finally:
+        pool.close_all()
+
+    assert row == {"level": "repeatable read"}
+
+
 def _insert_revision(tx, component_id: str, revision: int, spec_id: str) -> None:
     intent = {"type": "line_chart", "frame_ref": {"spec_id": spec_id, "content_version": "cv"}}
     tx.execute(

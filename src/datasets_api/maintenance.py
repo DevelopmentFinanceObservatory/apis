@@ -521,23 +521,29 @@ version of, which a publish from the bucket restores both of.
 keeps that frame. `recipe_unmigrated` is a derived pair whose recipe is `Settleable`, which
 `normalise-recipes` may still settle. `artifact_expired` is a pair whose frame the load refuses
 now, as past working retention, and that a refresh restores: a dataset refresh renders it again
-and a derived replay computes it again. Every other pair is `served`. Links are read from the
-Datasets database alone, so a frame whose object is gone from its bucket still counts as held.
+and a derived replay computes it again. Every other pair is `served`. A frame the load's rule finds
+loads only once a metadata read finds its object in its bucket, which downloads nothing, so a
+link whose object the bucket deleted counts as a frame the load refuses.
 
 It writes one JSON line per reference to stdout, to a new local file `PATH` names, or to a new
 object a `gs://bucket/object` `PATH` names, with exactly the keys `kind` (`card` or `share`),
 `id`, `revision`, `slot` (shares alone), `spec_id`, `content_version` and `disposition`, then
 one `{"totals": {...}, "references": N}` line counting every disposition, zeros included. The
-lines are written once every reference is read. One `datasets_frame_references_listed` line goes
+run writes each line to a scratch file as it reads its reference, and copies the file to the
+target once every reference is read, so a failed run writes nothing there and memory does not
+grow with the list. One `datasets_frame_references_listed` line goes
 to stderr with the counts, the accepts that matched a reference in `accepted` and those that
 matched none in `accepts_unmatched`. It exits 0 when every reference is `served` or accepted,
 and 1 otherwise. An `--accept` names one pair and the one disposition the owner accepted it in,
 so it covers every reference drawing that pair while the pair takes that disposition, and a
-pair that takes another, or any other pair, fails the run. It exits 2 on any failure, with one
+pair that takes another, or any other pair, fails the run. An acceptance names the pair, not
+the card, so a card the owner edits after accepting keeps its acceptance while it draws the
+same pair in the same state. It exits 2 on any failure, with one
 `datasets_maintenance_failed` line on stderr holding `error_type`, the exception class, and the
 traceback: an `--accept` not of the form `SPEC_ID@CONTENT_VERSION=DISPOSITION`, naming
-`served` or naming a pair twice, a `PATH` naming an existing file or no `gs://` object, a missing setting, a store failure, a write that fails, or a defect. A `gs://` object is
-written with the runtime identity's credentials and only when no object holds its name, so a run
+`served` or naming a pair twice, a `PATH` naming an existing file or no `gs://` object, a
+missing setting, a store failure, an object read or a write that fails, or a defect. A `gs://`
+object is streamed up in 8 MiB chunks, written with the runtime identity's credentials and only when no object holds its name, so a run
 never overwrites an earlier list. An object found at the name stands as the write when its
 CRC32C is the list's, since the client retries an upload whose first attempt may have landed;
 any other exits 2. The summary line, written before the upload, still counts the run. On Cloud
@@ -583,10 +589,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import json
 import re
+import shutil
 import sys
+import tempfile
 import time
 import traceback
 from collections import Counter
@@ -4784,8 +4791,27 @@ def _revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | Non
         return None
 
 
+type ObjectHeld = Callable[[str, str], bool]
+"""Whether a bucket, the first argument, holds the object the second names."""
+
+
+def gcs_object_held(client: Any) -> ObjectHeld:
+    """`ObjectHeld` read from Cloud Storage with `client`, one metadata read per call, which
+    downloads nothing. A failed read raises."""
+
+    def held(bucket: str, object_name: str) -> bool:
+        return client.bucket(bucket).get_blob(object_name) is not None
+
+    return held
+
+
 def frame_disposition(
-    datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
+    datasets: DatasetStore,
+    *,
+    spec_id: str,
+    content_version: str,
+    now: datetime,
+    object_held: ObjectHeld,
 ) -> FrameReferenceDisposition:
     """The first `FrameReferenceDisposition` that applies to the pair at `now`.
 
@@ -4798,8 +4824,9 @@ def frame_disposition(
     stored recipe is judged by the runner's own rule (`replay_verdict`), which reads any body and
     raises nothing. A recipe the sweep can still settle (`Settleable`) reads `recipe_unmigrated`
     whatever its frame's age, since the sweep settles it first; after the sweep it reads
-    `artifact_expired` when its frame has aged out. Links are read from the Datasets database alone,
-    so a frame whose object is gone from its bucket still counts as held. A superseded recipe row
+    `artifact_expired` when its frame has aged out. A frame the rule finds is read as the load
+    fetches it only once `object_held` finds its object in its bucket, a metadata read, so a
+    link whose object the bucket deleted loads nothing, as at the load. A superseded recipe row
     still holds its pair's recipe.
     """
     # Presentation is another surface's store, so its modules load for this task alone.
@@ -4826,11 +4853,11 @@ def frame_disposition(
     except SnapshotRevoked:
         return FrameReferenceDisposition.ARTIFACT_MISSING
     try:
-        drawable_frame(stored, now=now)
+        location = drawable_frame(stored, now=now)
     except FrameUnavailable:
         loads = False
     else:
-        loads = True
+        loads = object_held(location.bucket, location.object_name)
     if not spec_id.startswith(_DERIVED_SPEC_PREFIX):
         return (
             FrameReferenceDisposition.SERVED
@@ -4900,6 +4927,7 @@ def run_list_frame_references(
     datasets: DatasetStore,
     presentation: DatasetStore,
     accept: Mapping[FramePair, FrameReferenceDisposition],
+    object_held: ObjectHeld,
     out: TextIO,
     now: Clock = utc_now,
     page_size: int = 500,
@@ -4910,73 +4938,81 @@ def run_list_frame_references(
     The references are each card's latest revision drawing a frame
     (`presentation_store.store.frame_heads`), then each slot naming a frame in the latest
     revision of each live share not taken down (`presentation_store.shares.live_share_frames`),
-    every page of both read in one Presentation snapshot (`presentation_store.store.read_snapshot`), so the list is
-    the references of one instant and a write landing during the read changes none of it.
-    A card line holds exactly `kind` (`card`), `id`, `revision`, `spec_id`, `content_version`
-    and `disposition`; a share line adds `slot`, with `id` and `revision` the share's. The
-    closing line is `{"totals": {disposition: count, ...}, "references": count}`, with every
-    disposition listed. Each pair is judged once (`frame_disposition`), at one instant. A
-    reference is accepted when `accept` holds its pair with the disposition it takes now, so a
-    pair accepted in one disposition fails the run once it takes another. The lines are
-    written once every reference is read, so a failed read writes none. One
-    `datasets_frame_references_listed` summary line goes to stderr."""
+    every page of both read in one Presentation snapshot
+    (`presentation_store.store.read_snapshot`), so the list is the references of one instant
+    and a write landing during the read changes none of it. Each line is written as its
+    reference is read, so the run holds one page and the judged pairs, never the list; a
+    caller that writes the list elsewhere passes a scratch file and copies it once the run
+    returns. A card line holds exactly `kind` (`card`), `id`, `revision`, `spec_id`,
+    `content_version` and `disposition`; a share line adds `slot`, with `id` and `revision` the
+    share's. The closing line is `{"totals": {disposition: count, ...}, "references": count}`,
+    with every disposition listed. Each pair is judged once (`frame_disposition`), at one
+    instant, its frame's object read with `object_held`. A reference is accepted when `accept`
+    holds its pair with the disposition it takes now, so a pair accepted in one disposition
+    fails the run once it takes another. One `datasets_frame_references_listed` summary line
+    goes to stderr."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store.shares import live_share_frames
     from presentation_store.store import frame_heads, read_snapshot
 
-    with read_snapshot(presentation) as tx:
-        heads = list(frame_heads(tx, page_size=page_size))
-        live_slots = list(live_share_frames(tx, page_size=page_size))
     at = now()
     judged = cache(
         lambda spec_id, content_version: frame_disposition(
-            datasets, spec_id=spec_id, content_version=content_version, now=at
+            datasets,
+            spec_id=spec_id,
+            content_version=content_version,
+            now=at,
+            object_held=object_held,
         )
     )
-    cards = [
-        {
-            "kind": "card",
-            "id": head.component_id,
-            "revision": head.revision,
-            "spec_id": head.spec_id,
-            "content_version": head.content_version,
-            "disposition": judged(head.spec_id, head.content_version).value,
-        }
-        for head in heads
-    ]
-    slots = [
-        {
-            "kind": "share",
-            "id": slot.share_id,
-            "revision": slot.revision,
-            "slot": slot.slot,
-            "spec_id": slot.spec_id,
-            "content_version": slot.content_version,
-            "disposition": judged(slot.spec_id, slot.content_version).value,
-        }
-        for slot in live_slots
-    ]
-    lines = [*cards, *slots]
     totals = dict.fromkeys(FrameReferenceDisposition, 0)
+    counts = {"card": 0, "share": 0}
     refused = 0
     matched: set[FramePair] = set()
-    for line in lines:
-        disposition = FrameReferenceDisposition(line["disposition"])
+
+    def write(line: dict[str, object], *, pair: FramePair) -> None:
+        nonlocal refused
+        disposition = judged(*pair)
+        out.write(json.dumps({**line, "disposition": disposition.value}, sort_keys=True) + "\n")
         totals[disposition] += 1
-        pair = (cast(str, line["spec_id"]), cast(str, line["content_version"]))
+        counts[cast(str, line["kind"])] += 1
         if disposition is FrameReferenceDisposition.SERVED:
-            continue
+            return
         if accept.get(pair) is disposition:
             matched.add(pair)
         else:
             refused += 1
-    for line in lines:
-        out.write(json.dumps(line, sort_keys=True) + "\n")
+
+    with read_snapshot(presentation) as tx:
+        for head in frame_heads(tx, page_size=page_size):
+            write(
+                {
+                    "kind": "card",
+                    "id": head.component_id,
+                    "revision": head.revision,
+                    "spec_id": head.spec_id,
+                    "content_version": head.content_version,
+                },
+                pair=(head.spec_id, head.content_version),
+            )
+        for slot in live_share_frames(tx, page_size=page_size):
+            write(
+                {
+                    "kind": "share",
+                    "id": slot.share_id,
+                    "revision": slot.revision,
+                    "slot": slot.slot,
+                    "spec_id": slot.spec_id,
+                    "content_version": slot.content_version,
+                },
+                pair=(slot.spec_id, slot.content_version),
+            )
+    references = counts["card"] + counts["share"]
     out.write(
         json.dumps(
             {
                 "totals": {disposition.value: count for disposition, count in totals.items()},
-                "references": len(lines),
+                "references": references,
             },
             sort_keys=True,
         )
@@ -4987,9 +5023,9 @@ def run_list_frame_references(
         "datasets_frame_references_listed",
         sys.stderr,
         severity="ERROR" if refused else "INFO",
-        references=len(lines),
-        cards=len(cards),
-        share_slots=len(slots),
+        references=references,
+        cards=counts["card"],
+        share_slots=counts["share"],
         accepted=sorted(f"{pair[0]}@{pair[1]}={accept[pair].value}" for pair in matched),
         accepts_unmatched=sorted(
             f"{pair[0]}@{pair[1]}={disposition.value}"
@@ -5037,38 +5073,51 @@ def _storage_client() -> Any:
     return storage.Client()
 
 
+def _artifact_objects() -> ObjectHeld:
+    """The `ObjectHeld` the task reads each drawable frame's object with, on the runtime
+    identity's default credentials."""
+    return gcs_object_held(_storage_client())
+
+
 def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
-    """Run `run_list_frame_references` over both runtime databases, then write its lines to
-    stdout, to a new local file `out` names, or to the new `gs://` object it names
-    (`_upload_references`). Every target is written once the run has read every reference, so
-    a failed read writes nothing. Any failure, a malformed `--accept` (`accepted_references`),
-    an `out` naming no `gs://` object or an existing file, a missing setting, a store or upload
+    """Run `run_list_frame_references` over both runtime databases into a scratch file, then
+    copy the file to stdout, to a new local file `out` names, or to the new `gs://` object it
+    names (`_upload_references`). Every target is written once the run has read every
+    reference, so a failed read writes nothing, and the copy streams, so memory does not grow
+    with the list. Any failure, a malformed `--accept` (`accepted_references`), an `out` naming
+    no `gs://` object or an existing file, a missing setting, a store, object read or upload
     failure, or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr holding
     the exception class and traceback."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store import provider as presentation_provider
 
-    lines = io.StringIO()
     try:
         accepted = accepted_references(accept)
         target = None if out is None else _references_out(out)
         with ExitStack() as stack:
-            datasets = LiveDatasetStore(connections=shared_pool())
-            stack.callback(close_shared_pool)
-            presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
-            stack.callback(presentation_provider.close_shared_pool)
-            code = run_list_frame_references(
-                datasets=datasets, presentation=presentation, accept=accepted, out=lines
-            )
-        data = lines.getvalue()
-        if target is None:
-            sys.stdout.write(data)
-            sys.stdout.flush()
-        elif isinstance(target, Path):
-            with target.open("x", encoding="utf-8") as file:
-                file.write(data)
-        else:
-            _upload_references(target, data.encode("utf-8"))
+            scratch = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "references"
+            with ExitStack() as stores:
+                datasets = LiveDatasetStore(connections=shared_pool())
+                stores.callback(close_shared_pool)
+                presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
+                stores.callback(presentation_provider.close_shared_pool)
+                with scratch.open("x", encoding="utf-8") as lines:
+                    code = run_list_frame_references(
+                        datasets=datasets,
+                        presentation=presentation,
+                        accept=accepted,
+                        object_held=_artifact_objects(),
+                        out=lines,
+                    )
+            if target is None:
+                with scratch.open(encoding="utf-8") as lines:
+                    shutil.copyfileobj(lines, sys.stdout)
+                sys.stdout.flush()
+            elif isinstance(target, Path):
+                with scratch.open("rb") as lines, target.open("xb") as file:
+                    shutil.copyfileobj(lines, file)
+            else:
+                _upload_references(target, scratch)
     except Exception as exc:
         emit(
             "datasets_maintenance_failed",
@@ -5092,11 +5141,16 @@ class ReferencesObjectTaken(Exception):
         )
 
 
-def _upload_references(target: GcsObject, data: bytes) -> None:
-    """Create the object `target` holding `data`, only when no object holds its name
-    (`if_generation_match=0`). When one does, the write stands only if that object's CRC32C
-    is `data`'s: the client retries an upload whose first attempt may have landed, and the
-    retry then finds the object the first attempt wrote.
+_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
+"""The resumable upload's chunk, a multiple of 256 KiB, so an upload holds one chunk of the
+list in memory, not the whole list."""
+
+
+def _upload_references(target: GcsObject, source: Path) -> None:
+    """Create the object `target` holding the bytes of the file `source`, streamed a chunk at a
+    time, only when no object holds its name (`if_generation_match=0`). When one does, the
+    write stands only if that object's CRC32C is the file's: the client retries an upload whose
+    first attempt may have landed, and the retry then finds the object the first attempt wrote.
 
     Raises:
         ReferencesObjectTaken: The object holds other bytes.
@@ -5107,13 +5161,20 @@ def _upload_references(target: GcsObject, data: bytes) -> None:
     from google.api_core.exceptions import PreconditionFailed
 
     bucket = _storage_client().bucket(target.bucket)
+    blob = bucket.blob(target.name)
+    blob.chunk_size = _UPLOAD_CHUNK_BYTES
     try:
-        bucket.blob(target.name).upload_from_string(
-            data, content_type=FRAME_REFERENCES_MEDIA_TYPE, if_generation_match=0
-        )
+        with source.open("rb") as file:
+            blob.upload_from_file(
+                file, content_type=FRAME_REFERENCES_MEDIA_TYPE, if_generation_match=0
+            )
     except PreconditionFailed:
+        checksum = google_crc32c.Checksum()
+        with source.open("rb") as file:
+            for chunk in iter(lambda: file.read(_UPLOAD_CHUNK_BYTES), b""):
+                checksum.update(chunk)
         held = bucket.get_blob(target.name)
-        sent = base64.b64encode(google_crc32c.value(data).to_bytes(4, "big")).decode("ascii")
+        sent = base64.b64encode(checksum.digest()).decode("ascii")
         if held is None or held.crc32c != sent:
             raise ReferencesObjectTaken(target) from None
 
@@ -5337,7 +5398,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="SPEC_ID@CONTENT_VERSION=DISPOSITION",
         help=(
             "a frame pair whose references do not fail the run while the pair takes this "
-            "disposition, one of "
+            "disposition, keyed on the pair so an edited card keeps its acceptance, one of "
             f"{', '.join(d.value for d in FrameReferenceDisposition if d.value != 'served')}; "
             "repeat per pair"
         ),

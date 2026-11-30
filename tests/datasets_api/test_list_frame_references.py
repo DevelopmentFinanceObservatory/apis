@@ -20,6 +20,7 @@ from datasets_api import maintenance
 from datasets_api.maintenance import (
     FrameReferenceDisposition,
     frame_disposition,
+    gcs_object_held,
     main,
     run_list_frame_references,
 )
@@ -42,6 +43,35 @@ _AGED = timedelta(days=400)
 
 _CARD_KEYS = {"kind", "id", "revision", "spec_id", "content_version", "disposition"}
 _SHARE_KEYS = _CARD_KEYS | {"slot"}
+
+
+def _disposition(
+    stores: Stores, pair: tuple[str, str], *, now: datetime
+) -> FrameReferenceDisposition:
+    return frame_disposition(
+        stores.store,
+        spec_id=pair[0],
+        content_version=pair[1],
+        now=now,
+        object_held=gcs_object_held(stores.gcs),
+    )
+
+
+def _object_gone(stores: Stores, pair: tuple[str, str]) -> None:
+    """Delete from its bucket every object a link of `pair` names, leaving the links, as a
+    bucket's lifecycle rule or a hand deletion would."""
+    with stores.store.transaction() as tx:
+        locations = tx.fetch_all(
+            "SELECT al.bucket, al.object_name FROM datasets.version_artifact va "
+            "JOIN datasets.artifact_location al ON al.artifact_digest = va.artifact_digest "
+            "WHERE va.subject_id = %s AND va.content_version = %s",
+            pair,
+        )
+    assert locations
+    for location in locations:
+        stores.gcs.bucket(cast(str, location["bucket"])).objects.pop(
+            cast(str, location["object_name"]), None
+        )
 
 
 def _derived(stores: Stores) -> tuple[str, str]:
@@ -150,6 +180,10 @@ _Change = Callable[[Stores, tuple[str, str]], None]
         ([_frozen], True, "artifact_missing"),
         ([_at_version_1], True, "recipe_unmigrated"),
         ([_drop_recipe], True, "recipe_missing"),
+        # A link whose object the bucket deleted loads nothing, as an aged-out frame.
+        ([_object_gone], False, "artifact_expired"),
+        ([_frozen, _object_gone], False, "artifact_missing"),
+        ([_at_version_1, _object_gone], False, "recipe_unmigrated"),
     ],
     ids=[
         "served",
@@ -166,6 +200,9 @@ _Change = Callable[[Stores, tuple[str, str]], None]
         "frozen-and-aged-out",
         "version-1-over-aged-out",
         "no-recipe-over-aged-out",
+        "object-gone",
+        "frozen-and-object-gone",
+        "version-1-over-object-gone",
     ],
 )
 def test_a_derived_pair_takes_the_first_disposition_that_applies(
@@ -177,7 +214,7 @@ def test_a_derived_pair_takes_the_first_disposition_that_applies(
         change(stores, pair)
     now = stores.now + _AGED if aged else stores.now
 
-    disposition = frame_disposition(stores.store, spec_id=pair[0], content_version=pair[1], now=now)
+    disposition = _disposition(stores, pair, now=now)
 
     assert disposition == FrameReferenceDisposition(expected)
 
@@ -195,9 +232,7 @@ def test_a_derived_pair_whose_frame_loads_is_listed_by_its_recipes_verdict(case:
     frame, body = routed(stores, source(stores))
     hold(stores, frame, case.change(body))
 
-    disposition = frame_disposition(
-        stores.store, spec_id=frame.spec_id, content_version=frame.content_version, now=stores.now
-    )
+    disposition = _disposition(stores, (frame.spec_id, frame.content_version), now=stores.now)
 
     assert disposition == FrameReferenceDisposition(_DISPOSITION_OF_VERDICT[case.kind[0]])
 
@@ -242,8 +277,9 @@ def _unlinked(stores: Stores, pair: tuple[str, str]) -> None:
         ("unlinked", False, "artifact_expired"),
         ("revoked", False, "artifact_missing"),
         ("base-revoked", False, "artifact_missing"),
+        ("object-gone", False, "artifact_expired"),
     ],
-    ids=["held", "aged-out", "unlinked", "revoked", "base-revoked"],
+    ids=["held", "aged-out", "unlinked", "revoked", "base-revoked", "object-gone"],
 )
 def test_a_dataset_pair_needs_no_recipe_only_a_servable_frame(
     change: str | None, aged: bool, expected: str
@@ -257,11 +293,11 @@ def test_a_dataset_pair_needs_no_recipe_only_a_servable_frame(
         _revoked(stores, pair)
     elif change == "base-revoked":
         _revoked(stores, dataset)
+    elif change == "object-gone":
+        _object_gone(stores, pair)
     now = stores.now + _AGED if aged else stores.now
 
-    assert frame_disposition(
-        stores.store, spec_id=pair[0], content_version=pair[1], now=now
-    ) == FrameReferenceDisposition(expected)
+    assert _disposition(stores, pair, now=now) == FrameReferenceDisposition(expected)
 
 
 @pytest.mark.parametrize(
@@ -276,9 +312,7 @@ def test_a_dataset_pair_needs_no_recipe_only_a_servable_frame(
 def test_a_pair_no_version_row_holds(pair: tuple[str, str], expected: str):
     stores = Stores()
 
-    assert frame_disposition(
-        stores.store, spec_id=pair[0], content_version=pair[1], now=stores.now
-    ) == FrameReferenceDisposition(expected)
+    assert _disposition(stores, pair, now=stores.now) == FrameReferenceDisposition(expected)
 
 
 def _load_refused(stores: Stores, pair: tuple[str, str], *, now: datetime) -> bool:
@@ -307,9 +341,16 @@ _VERDICTS = {case.id: case for case in CASES}
 @pytest.mark.parametrize(
     ("kind", "version", "verdict"),
     [
-        *(("derived", version, case.id) for version in ("held", "revoked") for case in CASES),
+        *(
+            ("derived", version, case.id)
+            for version in ("held", "revoked", "object-gone")
+            for case in CASES
+        ),
         ("derived", "absent", None),
-        *(("dataset", version, None) for version in ("held", "revoked", "base-revoked", "absent")),
+        *(
+            ("dataset", version, None)
+            for version in ("held", "revoked", "base-revoked", "object-gone", "absent")
+        ),
     ],
     ids=lambda value: value if isinstance(value, str) else "-",
 )
@@ -335,18 +376,21 @@ def test_the_card_load_refuses_exactly_the_pairs_listed_as_missing_or_expired(
         _revoked(stores, pair)
     elif version == "base-revoked":
         _revoked(stores, (_DATASET, _DATASET_V))
+    elif version == "object-gone":
+        _object_gone(stores, pair)
     now = stores.now + _AGED if aged else stores.now
 
-    disposition = frame_disposition(stores.store, spec_id=pair[0], content_version=pair[1], now=now)
+    disposition = _disposition(stores, pair, now=now)
 
     refused = _load_refused(stores, pair, now=now)
     if kind == "derived" and version == "absent":
         # The load refuses an unpublished derived frame until a publish restores it.
         assert (disposition, refused) == (FrameReferenceDisposition.RECIPE_MISSING, True)
         return
-    if verdict is not None and _VERDICTS[verdict].kind[0] == "settleable" and version == "held":
+    settleable = verdict is not None and _VERDICTS[verdict].kind[0] == "settleable"
+    if settleable and version in ("held", "object-gone"):
         assert disposition is FrameReferenceDisposition.RECIPE_UNMIGRATED
-        assert refused is aged
+        assert refused is (aged or version == "object-gone")
         return
     assert refused is (
         disposition
@@ -408,6 +452,7 @@ def _references(
         presentation=presentation,
         out=out,
         now=lambda: stores.now,
+        object_held=gcs_object_held(stores.gcs),
         **{"accept": {}, **options},
     )
     *lines, closing = [json.loads(line) for line in out.getvalue().splitlines()]
@@ -578,6 +623,36 @@ def test_a_write_landing_mid_scan_cannot_pass_a_reference_broken_at_every_instan
     assert code == 1
 
 
+def test_each_line_is_written_as_its_page_is_read():
+    """The run holds a page, not the list: the first card's line reaches `out` before the
+    second page is read."""
+    stores, presentation, pairs = _rig()
+    for component_id in ("cmp_a", "cmp_b", "cmp_c"):
+        presentation.state.component_revisions[component_id] = [_revision(1, pairs["served"])]
+    reads_before_line: list[int] = []
+
+    class _Out(io.StringIO):
+        def write(self, text: str) -> int:
+            if not reads_before_line:
+                reads_before_line.append(len(presentation.statement_log))
+            return super().write(text)
+
+    out = _Out()
+    run_list_frame_references(
+        datasets=stores.store,
+        presentation=presentation,
+        accept={},
+        object_held=gcs_object_held(stores.gcs),
+        out=out,
+        now=lambda: stores.now,
+        page_size=1,
+    )
+
+    # The isolation statement and the first page only.
+    assert reads_before_line == [2]
+    assert len(out.getvalue().splitlines()) == 4
+
+
 _UNMIGRATED = FrameReferenceDisposition.RECIPE_UNMIGRATED
 _MISSING = FrameReferenceDisposition.RECIPE_MISSING
 _FROZEN = FrameReferenceDisposition.RECIPE_FROZEN
@@ -676,6 +751,7 @@ def _wired(
     monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
     monkeypatch.setattr(presentation_provider, "shared_pool", lambda: "presentation")
     monkeypatch.setattr(presentation_provider, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(maintenance, "_artifact_objects", lambda: gcs_object_held(stores.gcs))
     stores_by_pool = {"datasets": stores.store, "presentation": presentation}
     monkeypatch.setattr(
         maintenance, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
