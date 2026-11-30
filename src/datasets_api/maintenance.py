@@ -320,7 +320,8 @@ reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_
 file the stored frame was computed from, which only a mint reads again. A root stating a `scope`
 other than `{}` leaves its row as `scope_unverified`: the runner reads a root by its dataset
 alone, and this build cannot prove that a root's `spec_id` names the identity its scope kept, so
-the row stays at version 1, whole. A root whose `options.columns` hold the legacy `kind`
+the row stays at version 1, whole, and no flag settles it. The hashes read no `scope`, and an
+edit to a root's `dataset` moves both, so no hand edit settles it either. A root whose `options.columns` hold the legacy `kind`
 token, which the mint door refuses as `column_unknown`, gets the party kind, class and whole
 columns in its place when the roles its
 version's stored coverage holds include a flow party role, a role on a flow axis as the mint
@@ -414,7 +415,8 @@ the rewrite cannot read, such as a tree naming a root index past its `roots`
 (`root_options.UNREADABLE_BODY`), which the run lists with the class of what reading it raised
 in `error` and passes over; and `replay_key_held`, its new key held by another live row it may
 not stand beside, or by a row still waiting when a pass changes nothing. Each such row gets one
-`datasets_recipe_normalise_skipped` line naming its pair, `reason`, every reason in `reasons`,
+`datasets_recipe_normalise_skipped` line naming its `spec_id` and `content_version`, `reason`,
+every reason in `reasons`,
 what settles it in `settle`, and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
 `anchor_cause`, `pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the
 `unread_roots`
@@ -2406,7 +2408,7 @@ _SETTLES: Mapping[RecipeSkip, str] = {
     RecipeSkip.ROOT_UNRESOLVED: (
         "record each unresolved root version's coverage, or rewrite its options by hand"
     ),
-    RecipeSkip.SCOPE_UNVERIFIED: "correct each unverified root's dataset by hand",
+    RecipeSkip.SCOPE_UNVERIFIED: "nothing in this build: the row stays at version 1",
     RecipeSkip.ANCHOR_UNDETERMINED: "correct the tree's rolling predicates by hand",
     RecipeSkip.BASIS_UNDETERMINED: (
         "pass --basis SPEC_ID@CONTENT_VERSION:PIN=BASIS for each pin, one of its "
@@ -2484,7 +2486,7 @@ type _RootRoles = Callable[[str, str], tuple[str, ...] | None]
 def _kind_roots(recipe: Mapping[str, Any]) -> int:
     """How many of `recipe`'s roots name `LEGACY_KIND_COLUMN` among their `options.columns`."""
     return sum(
-        LEGACY_KIND_COLUMN in (root.get("options", {}).get("columns") or ())
+        LEGACY_KIND_COLUMN in ((root.get("options") or {}).get("columns") or ())
         for root in recipe["roots"]
     )
 
@@ -2588,7 +2590,11 @@ def _with_canonical_roots(
     unresolved: list[tuple[str, RootCause]] = []
     widened = 0
     for root in recipe["roots"]:
-        options = root.get("options", {})
+        # Options left out or `null` read as `{}`, as the runner reads them
+        # (`root_options.record_rendering`).
+        options = root.get("options")
+        if options is None:
+            options = {}
         # data-mcp's former replay widened every mint record a recipe copied, and nothing
         # else: the runner reads its own roots as they state their rendering.
         widens = _is_copy(root)

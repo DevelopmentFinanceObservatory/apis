@@ -213,9 +213,10 @@ from datasets_api.recipe_store import (
     canonical_tree,
     pins_without_basis,
     recipe_hashes,
+    states_scope,
 )
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
-from datasets_api.root_options import ROOT_MINT_OPTIONS, RootRendering
+from datasets_api.root_options import ROOT_MINT_OPTIONS, RootRendering, record_rendering
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
@@ -602,29 +603,29 @@ class RootRenderingUnreadable(FrameUnavailable):
 
 def recorded_dataset_root(record: Mapping[str, Any]) -> DatasetRoot:
     """The dataset root a stored recipe's root record `record` names: its `dataset`, read with
-    the rendering its mint `options` state.
+    the rendering its mint `options` state (`root_options.record_rendering`), the rule the
+    canonical form reads a root by (`recipe_store.form_faults`).
 
     Raises:
-        RootRenderingUnreadable: The record has a scope, an option outside
-            `ROOT_MINT_OPTIONS`, or a rendering this build does not parse.
+        RootRenderingUnreadable: The record states a scope (`recipe_store.states_scope`), or
+            options `record_rendering` does not read, such as an option outside
+            `ROOT_MINT_OPTIONS`, another file than the route's, or a rendering this build does
+            not parse.
     """
-    options = record.get("options") or {}
     spec_id, content_version = record["dataset"]["spec_id"], record["dataset"]["content_version"]
-    unread = sorted(set(options) - ROOT_MINT_OPTIONS) + (["scope"] if record.get("scope") else [])
-    if unread:
+    if states_scope(record):
         raise RootRenderingUnreadable(
             spec_id=spec_id,
             content_version=content_version,
-            reason=f"its recipe reads it with options the runner does not read: {unread}",
+            reason="its recipe reads it under a scope the runner does not read",
         )
-    try:
-        rendering = RootRendering.of_options(options)
-    except ValidationError:
+    rendering = record_rendering(record)
+    if rendering is None:
         raise RootRenderingUnreadable(
             spec_id=spec_id,
             content_version=content_version,
-            reason="its recipe reads it with a rendering this runner does not parse",
-        ) from None
+            reason="its recipe reads it with options the runner does not read",
+        )
     return DatasetRoot(spec_id=spec_id, content_version=content_version, rendering=rendering)
 
 

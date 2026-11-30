@@ -1404,6 +1404,22 @@ def test_options_naming_no_frame_layout_file_take_the_routes_request(
     assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": expected}]})
 
 
+def test_a_root_stored_with_null_options_takes_the_routes_bare_request(
+    capsys: pytest.CaptureFixture[str],
+):
+    """Options stored as `null` read as `{}`, as the runner reads them
+    (`root_options.record_rendering`), so the root takes the route's bare request: the
+    frame-layout file and no columns."""
+    stores = Stores()
+    root = {**_legacy_root(_PLACE, []), "options": None}
+    old = _kind_recipe(stores, [root])
+
+    assert _run(stores) == 0
+    assert _kind_summary(capsys)["normalised"] == 1
+    (row,) = _stored(stores)
+    assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": dict(_FRAME_LAYOUT)}]})
+
+
 def test_options_outside_the_routes_request_leave_the_row_at_version_1(
     capsys: pytest.CaptureFixture[str],
 ):

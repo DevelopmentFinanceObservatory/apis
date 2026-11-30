@@ -411,8 +411,8 @@ stating 1 is in the form its writer sent, which the store takes as given. The ha
 recipe's `tree`, `roots` and `execution_identity` alone, so the version moves neither.
 
 The faults `form_faults` finds are fixed for this form number: every row stored at it passes
-the test, so a build that adds a `FormFault` once rows at this form exist names a new form,
-3."""
+the test, so a build may add a `FormFault` here only for a body no row stored at this form can
+hold, and any other change to the test names a new form, 3."""
 
 LEGACY_KIND_COLUMN = "kind"
 """The column token for every party role's kind that recipes recorded before the mint door read
