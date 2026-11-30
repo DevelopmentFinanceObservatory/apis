@@ -494,7 +494,7 @@ class DerivedReading:
 
 def _selects_no_member(reading: DerivedReading) -> str:
     """The reason an alternate whose own bindings select no member of its shape is refused
-    (`AlternateJudge.selected_members`): a question electing it would bind nothing the
+    (`AlternateJudge.selected_members`). A question electing it would bind nothing the
     shape's members hold together, so it offers no series."""
     bound = sorted(bound_values_from_bindings(reading.bindings))
     axis = bound[0] if bound else "members"
@@ -685,7 +685,7 @@ class AlternateJudge:
         no member facts reads as one stand-in, which no per-member axis refuses, as in
         `members`. A whole population none of whose members holds the bound values together
         selects none, and `_judge` refuses it."""
-        # Imported here: `phase_election` imports this module through `phase_rank_bind`.
+        # Imported here because `phase_election` imports this module through `phase_rank_bind`.
         from search.engine.region.phase_election import without_sampled_claims
 
         shape = reading.shape
@@ -755,7 +755,7 @@ class AlternateJudge:
 
     def _shape_verdict(self, alternate: ShapeDraft) -> _Verdict | None:
         """The verdict the shape-level checks give `alternate` with no member judged and
-        nothing derived: a registry twin that serves the quantity passes through its twin
+        nothing derived. A registry twin that serves the quantity passes through its twin
         members, and an alternate a shape-level check refuses is refused. `None` where the
         members decide."""
         quantity = self._quantity_refusal(alternate)
@@ -1016,7 +1016,7 @@ class AlternateJudge:
         (`bound_values.elected_role_class_shape`).
 
         Any other alternate is offered whole, as recalled, since a question electing it
-        settles its bindings on the whole shape (`phase_election.settle_shape`): a narrowed
+        settles its bindings on the whole shape (`phase_election.settle_shape`). A narrowed
         population would change the slots one value fills and the partition values. Only
         the shape-level checks decide which alternate is a twin (`is_twin`), so offering
         one settles nothing."""

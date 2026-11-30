@@ -165,7 +165,7 @@ def with_valid_requested_all(
     (`bind.validate_requested_all_bindings`), before the pool and `reelect` read them, so
     a "total" that names no slot keeps no shape out. The drafts as the reply wrote them
     (`_UniversalBindOutput.drafted`) are validated alike, since `reelect` grounds a moved
-    election from them: a claim demoted on the bindings alone would come back there."""
+    election from them. A claim demoted on the bindings alone would come back there."""
     update: dict[str, object] = {}
     update["bindings"], _applied = validate_requested_all_bindings(
         output.bindings, dropped_qualifier_phrases, slot_keys=pick.slot_keys

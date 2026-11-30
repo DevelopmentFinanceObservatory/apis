@@ -243,7 +243,7 @@ def walk_alternate(
     alternate from holds a row for those bindings (`bound_values.PartNotServed`), so an
     alternate is never served from a table outside the part's source scope or from a table
     of another family, or when no member of a role-bearing family it reads whole holds the
-    bindings together (`role_resolve.unrealisable_bound_values`): the alternate has no way
+    bindings together (`role_resolve.unrealisable_bound_values`). The alternate has no way
     to state the departure an unbinding would make. `text_recognized`, `grouped`,
     `measure_elected` and `defaulted` ride on the result (`_Alternate`).
 
@@ -320,9 +320,9 @@ def _judged_claims(
     """`bindings` with each claim a recall sample alone backs (`phase_election.sampled_claims`)
     judged on the family the walk settled (`shape`'s members), as the elected shape's are
     (`phase_place_materialise._judge_sampled_claims`). A claim every member asserts is
-    confirmed: it binds with `sampled` false (`SlotBindingDraft.sampled`) and keys the walk
-    to the query binding it (`WalkedMembers.binding`). Any other leaves its slot open. With no family settled
-    (`walked` is None) every claim stands on its sample."""
+    confirmed. It binds with `sampled` false (`SlotBindingDraft.sampled`) and keys the walk
+    to the query binding it (`WalkedMembers.binding`). Any other leaves its slot open. With
+    no family settled (`walked` is None) every claim stands on its sample."""
     claims = sampled_claims(bindings)
     if not claims or walked is None:
         return bindings, walked
@@ -415,7 +415,7 @@ def _materialise_alt_shapes(
     dataset the code index does not record for it publishes its observations
     (`DatasetDisagreementError`). An ``UnsupportedDraft`` blocks candidate collapse because
     the alternate is unevaluated. An alternate whose bindings no member holds together
-    (`BoundValuesUnrealisable`) is dropped: its bindings are those a question electing it
+    (`BoundValuesUnrealisable`) is dropped. Its bindings are those a question electing it
     binds (`phase_election.settle_shape`), and it has no way to state the departure an
     unbinding would make.
 
@@ -544,7 +544,8 @@ def _materialise_alt_shapes(
             if isinstance(result, BoundValuesUnrealisable):
                 # The bindings come from the request, as a question electing the alternate
                 # binds them, and no member holds them together. An election would unbind
-                # some and state the departure; an alternate states none, so it is dropped.
+                # some and state the departure, but an alternate states none, so it is
+                # dropped.
                 logger.info(
                     "alternate %r dropped: no member holds its bindings together",
                     alternate.shape.shape_id,

@@ -5688,8 +5688,9 @@ async def _stray_requirements(
 ) -> tuple[Requirement, ...]:
     """One requirement per property `stray` binds values on: the values the bind drafted on
     properties the elected shape has no slot for (`split_stray_bindings`). A value the
-    question does not name (`named_values`, read on the part's state) is a requirement of its own that does not refuse
-    (`Requirement.refuses`). An answer that leaves it unapplied stands and departs
+    question does not name (`named_values`, read on the part's state) is a requirement of
+    its own that does not refuse (`Requirement.refuses`). An answer that leaves it
+    unapplied stands and departs
     `measure_not_applied` under the value's name. The other values on one property are a
     set the request names (`ValueRule`), applied by membership: an
     answer that binds one of them, or every member of which holds one, applies it, and the
@@ -5868,7 +5869,7 @@ def _named_value_bindings(shape: ShapeDraft, variable: str) -> list[SlotBindingD
 
 
 # The five-tuple keys a measure noun must share with a shape for its constraint values to
-# bind there: a noun of another population or measured property names another measure.
+# bind there. A noun of another population or measured property names another measure.
 _NOUN_SHAPE_KEYS = (("populationType", "pop_type_dcid"), ("measuredProperty", "meas_prop_dcid"))
 
 

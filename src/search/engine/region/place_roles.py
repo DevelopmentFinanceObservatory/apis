@@ -968,7 +968,7 @@ def placed_roles(
     (`_held_party_words`) as the axis's one set: "multilateral ODA to Kenya" fills the
     provider axis of a DAC2a shape with its multilaterals total. The axes keep the order
     `assign_named_places` gives them, destination first. `direction` is
-    `assign_named_places`'s. Writes nothing to `state`: the region record the assignment
+    `assign_named_places`'s. Writes nothing to `state`. The region record the assignment
     settles is returned beside it (`PlacedRoles.region_record`).
 
     The assignment binds no total on a side the part leaves unnamed. Binding repair offers
@@ -1046,7 +1046,7 @@ def _with_region_residuals(
 
     A shape that binds a recipient region settles the part's region record, with the entry
     that settled it, returned beside the assignment while the part's scope selection
-    (`ResolveState.scope_selection`) holds none; the first one written stands. An entry
+    (`ResolveState.scope_selection`) holds none. The first one written stands. An entry
     read from the request's words rides on the record, and `scope.build.build_part_scope`
     applies it where the answer's identity holds the option the record settled.
 

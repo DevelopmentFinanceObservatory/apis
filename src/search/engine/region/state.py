@@ -597,7 +597,7 @@ class Requirement:
     departure naming no phrase in particular ("A requested gender value was not applied."),
     true of any of its requirements left unapplied, so it discloses those of its phrases
     that need it whatever the others. `refuses` is `False` for a value only the bind model
-    read (`value_labels.named_values` names it not). An answer is judged on it, and one leaving
+    read (`value_labels.named_values` leaves it out). An answer is judged on it, and one leaving
     it unapplied discloses it and stands."""
 
     term: ResolvedQualifier
@@ -877,8 +877,9 @@ class SlotDefaultDisclosure:
 
 # The fields of `ResolveState` a fork holds by reference: the request's clients and
 # catalogue, its caches, pools and memos of reads keyed by what they read, and the
-# pre-election snapshot, which nothing writes, with the one the settle memo is keyed to. A pass and every fork of it read and add to
-# these alike, so a fork must not copy them (`ResolveState.fork`).
+# pre-election snapshot, which nothing writes, with the entry the settle memo is keyed to.
+# A pass and every fork of it read and add to these alike, so a fork holds them by
+# reference (`ResolveState.fork`).
 _SHARED_ON_FORK = frozenset(
     {
         "admission",
@@ -955,8 +956,7 @@ def _forked(value: object, memo: dict[int, object], where: str) -> object:
     each field forked; a frozen one, or a tuple whose items are all shared, shared. `memo`
     maps each copied object's id to its copy, so an object two fields hold is one copy in
     the fork, as it is one object in the original. Raises `TypeError` naming `where` for a
-    value of any other type, so a field of a type nobody decided on is never silently
-    shared."""
+    value of any other type, so a field of a type nobody decided on fails loudly."""
     if isinstance(value, _IMMUTABLE_TYPES + _PENDING_TYPES):
         return value
     if (copied := memo.get(id(value))) is not None:
@@ -1831,8 +1831,8 @@ class ResolveState:
         `scope_selection` among them, are copied with their fields forked. Frozen
         dataclasses and models, and tuples of shared items, are shared. A field in
         `_EMPTIED_ON_FORK`, a memo whose entries close over the state that built them,
-        starts empty. A value of any other type raises `TypeError`, so a new field is never
-        shared by accident."""
+        starts empty. A value of any other type raises `TypeError`, so a new field of an
+        unclassified type fails loudly."""
         clone = copy.copy(self)
         memo: dict[int, object] = {}
         for item in fields(self):
@@ -1847,9 +1847,9 @@ class ResolveState:
         the fork's phases itself.
 
         The rule mirrors `fork`'s, over `dataclasses.fields`: a field in `_SHARED_ON_FORK`
-        is the one object both hold and stays, save those in `_TAKEN_ON_ADOPT`: the
-        pre-election snapshot, which the fork took when its own election began, and the
-        entry its settle memo is keyed to, which are taken. A field in `_EMPTIED_ON_FORK`
+        is the one object both hold and stays. Two shared fields are taken from the fork
+        (`_TAKEN_ON_ADOPT`): the pre-election snapshot, which the fork took when its own
+        election began, and the entry its settle memo is keyed to. A field in `_EMPTIED_ON_FORK`
         starts empty again, since the fork's entries close over the fork. A field in
         `_KEPT_ON_ADOPT` stays. Every other field is the fork's.
 
@@ -1858,7 +1858,7 @@ class ResolveState:
         its alternates' presence read, its related-measures reads, and its listings of
         Earth's countries. A listing the fork holds is the pass's one listing
         (`countries_listings`), whichever of the two started it. A read still queued never
-        runs; a running one finishes on its worker with its result dropped."""
+        runs, and a running one finishes on its worker with its result dropped."""
         held = {id(read) for read in (*fork.alternate_walks.values(), *fork.related_reads)}
         for read in [
             *(walk for walk in self.alternate_walks.values() if id(walk) not in held),

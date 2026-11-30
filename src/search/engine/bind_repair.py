@@ -270,7 +270,7 @@ type DefaultTrigger = Literal["when_named", "when_bound_under", "when_open"]
 variable or the query text, a query-derived binding under a ``when_bound_under`` scope, or
 the slot being open under a ``when_open`` default. A word that names the default is read
 first, then a binding under its scope, so a ``when_open`` default the text also names
-fired by its word (`_default_triggered`)."""
+counts as fired by its word (`_default_triggered`)."""
 
 
 def _beside_default_unnamed(

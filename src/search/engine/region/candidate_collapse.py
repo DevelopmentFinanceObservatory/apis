@@ -310,8 +310,8 @@ def _one_reading_per_series(specs: list[Spec], grounded: _GroundedCandidates) ->
     same years, or a subset of them.
 
     The copies are those of one shape a family with no total offers per breakdown
-    signature (`phase_place_materialise._settle_breakdown`): the elected reading and its
-    `breakdown` rivals, which differ only by the signature they leave open. The series a
+    signature (`phase_place_materialise._settle_breakdown`). They are the elected reading
+    and its `breakdown` rivals, which differ only by the signature they leave open. The series a
     copy serves are its answer: its rows, sources and dates all come from them. A family
     whose breakdowns share a narrower group of members, by age and sex and by age and
     wealth over by-age members, has a copy per wider breakdown, and each copy with its
@@ -800,20 +800,18 @@ async def _record_unheld_values(
     state: ResolveState, answers: Sequence[tuple[ShapeDraft, Sequence[SlotBindingDraft]]]
 ) -> None:
     """Record in the part's ledger each value the request's words name, drafted on the
-    elected shape (`election.mentioned_drafts`), that one of `answers`, the candidate set's
-    shapes with their own bindings, leaves unmet: one requirement per (property, value),
-    however many answers leave it unmet, judged as a value the request names (`ValueRule`,
-    origin ``unheld``) by the rule that settles it on each answer
-    (`phase_rank_bind.judge_value_requirements`), a value drafted in a set judged with
-    that set (`ValueRule.drafted_set`), and named by the value's label
-    (`value_labels.draft_value_labels`). Labels are read only for the values the value rules
-    leave unmet on some answer (`judge_value_requirements` with `read_words` false), so a set
-    whose every answer binds or holds each drafted value reads no labels. The words rule then
-    judges those values by their labels. A value no recorded term supports is the bind
-    model's reading of the measure the phrase names, not a value the user typed (`value_labels.named_values` names it not), as LiveBirth is of
-    "birth rate", and records nothing. The requirement refuses nothing, so the set offers
-    each candidate and departs the value once unless every candidate applies it
-    (`requirements.settle_candidate_set`)."""
+    elected shape (`election.mentioned_drafts`), that one of `answers`, the candidate set's shapes
+    with their own bindings, leaves unmet: one requirement per (property, value), however many
+    answers leave it unmet, judged as a value the request names (`ValueRule`, origin ``unheld``) by
+    the rule that settles it on each answer (`phase_rank_bind.judge_value_requirements`), a value
+    drafted in a set judged with that set (`ValueRule.drafted_set`), and named by the value's label
+    (`value_labels.draft_value_labels`). Labels are read only for the values the value rules leave
+    unmet on some answer (`judge_value_requirements` with `read_words` false), so a set whose every
+    answer binds or holds each drafted value reads no labels. The words rule then judges those
+    values by their labels. A value the question does not name (`value_labels.named_values`) is the
+    bind model's reading of the measure the phrase names, as LiveBirth is of "birth rate", and
+    records nothing. The requirement refuses nothing, so the set offers each candidate and departs
+    the value once unless every candidate applies it (`requirements.settle_candidate_set`)."""
     drafted_sets: dict[tuple[str, str], frozenset[tuple[str, str]]] = {}
     for draft in mentioned_drafts(state.bindings):
         if (prop := draft.property_dcid) is None:

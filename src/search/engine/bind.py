@@ -1231,7 +1231,7 @@ class PopulationKind(StrEnum):
     some members of (`bound_values.holds_family_members`), which a walk may extend.
     ``recall_sample``: the recalled members alone.
 
-    The index's rows come first: derive stamps a held family only on a five-tuple the index
+    The index's rows come first. Derive stamps a held family only on a five-tuple the index
     carries no family of (`derive.derive_shapes`), so no shape is both. The catalogue
     summarises each family from the members its tables hold (`origin_catalogue.families`),
     so a family held whole holds members too."""
@@ -1277,7 +1277,7 @@ def claim_needs_walk(shape: ShapeDraft) -> bool:
     family the catalogue holds a member of is judged on that family as whole.
 
     A held family of base variables is a floor a walk may extend (`narrows_at`), but a claim
-    names a value the question did not, so it stands on the family the catalogue states: a
+    names a value the question did not, so it stands on the family the catalogue states. A
     base member the walk adds outside it is no reading the claim leaves out. "fertility
     rate in Kenya" claims ``gender=Female``, which every member of the held World
     Development Indicators family asserts. Read as a sample, the claim goes to the walk with
@@ -1292,7 +1292,7 @@ def missing_value_reads_open(shape: ShapeDraft, *, index_decided: bool) -> bool:
     population lacks may hold it. `index_decided` says the guard's member read
     (`bound_values.shape_member_facts`) returned the index's rows for its query. Those rows,
     an exact elected set (`ShapeDraft.sv_arc_facts_complete`) and a held family a walk can
-    extend no further are whole, so a value they lack no member holds; any other population
+    extend no further are whole, so a value they lack no member holds. Any other population
     reads it open."""
     if index_decided or shape.sv_arc_facts_complete:
         return False
@@ -1303,15 +1303,14 @@ def _narrowed_to_held(
     bindings: list[SlotBindingDraft], shape: ShapeDraft
 ) -> list[SlotBindingDraft]:
     """The drafts with each set of two or more values narrowed to those some value of the
-    slot's taxonomy on `shape` applies (`bound_values.applies_value`), where at least one
-    is and not all are, on a shape whose sets narrow at grounding (`narrows_at`). The removed values ride on the draft
-    (`SlotBindingDraft.narrowed_out`), and the answer departs for each. "male and female
-    literacy rate" drafts Female and Male on a gender slot whose members hold Female alone,
-    and binds Female. A single value, a set no taxonomy value applies, and a slot with no
-    taxonomy entry stay as written: the unrealisable rules judge those
-    (`region.unrealisable`). On a recall sample a set stays as written too, since a member
-    the sample lacks may hold the value, and the walk of the family narrows it
-    (`phase_place_materialise._narrow_to_walked`)."""
+    slot's taxonomy on `shape` applies (`bound_values.applies_value`), where at least one is and not
+    all are, on a shape whose sets narrow at grounding (`narrows_at`). The removed values ride on
+    the draft (`SlotBindingDraft.narrowed_out`), and the answer departs for each. "male and female
+    literacy rate" drafts Female and Male on a gender slot whose members hold Female alone, and
+    binds Female. A single value, a set no taxonomy value applies, and a slot with no taxonomy entry
+    stay as written for the unrealisable rules to judge (`region.unrealisable`). On a recall sample
+    a set stays as written too, since a member the sample lacks may hold the value, and the walk of
+    the family narrows it (`phase_place_materialise._narrow_to_walked`)."""
     taxonomy = shape.slot_taxonomy or {}
     narrowed: list[SlotBindingDraft] = []
     complete: bool | None = None
@@ -1491,7 +1490,7 @@ def split_stray_bindings(
     applies it.
     Only a ``value`` or ``set`` draft binds anything; an ``unbound`` or ``absent`` draft,
     or one with no property, constrains no member and stays. A ``sole_option`` draft on
-    such a property leaves the output and is no stray: it claims only that the slot it was
+    such a property leaves the output and is no stray. It claims only that the slot it was
     drafted on offered one value, which names nothing the question asked of a shape
     without that slot. An output that asks, or whose index names no shape, elects nothing
     and is returned whole."""

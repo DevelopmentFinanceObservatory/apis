@@ -2996,7 +2996,7 @@ def held_family_exact(shape: ShapeDraft) -> bool:
 def holds_family_members(shape: ShapeDraft) -> bool:
     """Whether the bound catalogue's tables hold at least one member of the family `shape`
     is stamped with (`ShapeDraft.held_family`, `_held_members`). False for a shape holding
-    no family, or one whose family the catalogue no longer lists. Reads no graph."""
+    no family, or one whose family the catalogue does not list. Reads no graph."""
     return shape.held_family is not None and bool(_held_members(shape.held_family).arcs)
 
 

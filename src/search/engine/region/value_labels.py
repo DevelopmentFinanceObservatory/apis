@@ -2,7 +2,7 @@
 
 `draft_value_labels` names each drafted value, `value_names` lists every name the qualifier
 matcher reads for a value, and `named_values` keeps the values the question names for one
-shape; any other value is the bind model's alone."""
+shape. Any other value is the bind model's alone."""
 
 from __future__ import annotations
 
@@ -101,12 +101,13 @@ def named_values(
     own settling (`settled`) admits and its menu choices, or a value one of whose names
     (`value_names`, under its label in `labels`) is a run of the question's texts
     (`_worded_values`). A menu choice names its code although no label of the code is a run
-    of the words, since the phrase it reads chose it. The one test of a named value for an
-    alternate's drafted value its shape does not hold
-    (`phase_place_materialise._named_unheld`), for a stray value
-    (`phase_rank_bind._stray_requirements`), for a value an unbinding drops
-    (`unrealisable.unbind_unrealisable`) and for a drafted value a candidate leaves unmet
-    (`candidate_collapse._record_unheld_values`): a named value refuses or drops, any other
+    of the words, since the phrase it reads chose it.
+
+    This is the one test of a named value, used for an alternate's drafted value its shape
+    does not hold (`phase_place_materialise._named_unheld`), a stray value
+    (`phase_rank_bind._stray_requirements`), a value an unbinding drops
+    (`unrealisable.unbind_unrealisable`) and a drafted value a candidate leaves unmet
+    (`candidate_collapse._record_unheld_values`). A named value refuses or drops. Any other
     is the bind model's alone and departs or opens its slot."""
     matches = (*settled.admitted_qualifiers, *settled.menu_choices)
     covered = {

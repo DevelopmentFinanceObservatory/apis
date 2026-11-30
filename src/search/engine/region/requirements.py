@@ -327,7 +327,7 @@ def judge(
     it, or the answer leaves its set unmet, and is outside an answer that meets the set by
     membership without it, so it departs and refuses nothing. A `ValueRule` naming only values the
     answer's bindings removed from a set the bind drafted (`SlotBindingDraft.narrowed_out`) is
-    outside the answer: each value's own requirement (`phase_election.require_narrowed_out`)
+    outside the answer. Each value's own requirement (`phase_election.require_narrowed_out`)
     departs it and refuses nothing, so "male" in "male and female literacy rate" does not
     refuse a reading whose family holds Female alone. A query record of the elected
     reading no binding covers ("unbound") is unmet on every answer, but for a coverage
@@ -404,8 +404,8 @@ def judge(
                 applies = id(requirement) not in unmet_values
                 answer.append("met" if applies or set_unmet else "outside")
             elif isinstance(rule, ValueRule) and rule.values <= narrowed_out:
-                # Values the bindings narrowed out of a drafted set are the narrowed-out
-                # requirements', which depart them and refuse nothing.
+                # Values the bindings narrowed out of a drafted set have requirements of their
+                # own, which depart them and refuse nothing.
                 answer.append("outside")
             elif isinstance(rule, ValueRule):
                 if id(requirement) in unmet_values:

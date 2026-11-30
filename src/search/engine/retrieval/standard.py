@@ -253,7 +253,7 @@ def _elect_family(
     unbound properties raises nothing. An
     alternate or re-elected shape binds what the election's pipeline settles the bind reply
     to on its shape, as a fresh election of it does, and leaves every slot that reads
-    nothing open (`phase_election.settle_shape`): beside "education aid" it binds education
+    nothing open (`phase_election.settle_shape`). Beside "education aid" it binds education
     and reads the family's total on every other slot.
 
     Kept members sort totals first. With no total, the members narrowing the family least
@@ -853,7 +853,7 @@ def breakdown_decision(
 def _widest(signatures: Sequence[frozenset[str]]) -> tuple[frozenset[str], ...]:
     """The `signatures` no other strictly holds, in order. A copy carrying a signature
     serves every member asserting no slot outside it, so the copy of a signature another
-    holds serves only members the larger copy serves too: the larger copy alone serves
+    holds serves only members the larger copy serves too. The larger copy alone serves
     both signatures' members and duplicates none."""
     return tuple(s for s in signatures if not any(s < other for other in signatures))
 

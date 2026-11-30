@@ -199,8 +199,8 @@ def _elect(state: ResolveState) -> None:
 
 
 def _place_binder(state: ResolveState) -> Callable[[ShapeDraft], PlacedRoles]:
-    """The query's places assigned to a shape, with the region record they settle, written
-    nowhere (`place_roles.placed_roles`)."""
+    """The query's places assigned to a shape, with the region record they settle, without
+    writing to the state (`place_roles.placed_roles`)."""
     return lambda shape: placed_roles(state, shape)
 
 
@@ -282,7 +282,7 @@ NAMED_PROVENANCE: frozenset[BindingProvenance] = frozenset(
         "named_member",
     }
 )
-"""The provenances under which the question names a slot: its words, or the reply reading
+"""The provenances under which the question names a slot. Its words, or the reply reading
 them, chose the binding. A default that fired on an open slot or under a binding's scope,
 a sole option, the measure election, a pin and the other engine rules leave the slot
 unnamed."""
@@ -357,13 +357,13 @@ def settle_shape(
     Vetting settles the drafts on the shape and names the dataset the part is served from
     under them (`_settle_vetted`). Binding repair then binds the shared and series-code
     values, applies the query rules and settles the bindings under the query's places
-    (`_settle_repair`). `assign_places` assigns the query's places to a shape, writing
-    nothing (`place_roles.placed_roles`): to `shape` for the role keys the served dataset
-    is named under, and to the served shape for the places binding repair settles under.
-    The region record either assignment settles rides on the result
+    (`_settle_repair`). `assign_places` assigns the query's places to a shape without
+    writing to it (`place_roles.placed_roles`). It runs on `shape` for the role keys the
+    served dataset is named under, and on the served shape for the places binding repair
+    settles under. The region record either assignment settles rides on the result
     (`SettledShape.region_record`, `_RepairedBindings.region_record`). A refusal ends the
     settling where it arises (`SettledShape.refusal`). `_install` puts the result on the
-    state as the elected reading's; an alternate keeps it and installs nothing
+    state as the elected reading's, and an alternate keeps it and installs nothing
     (`phase_place_materialise._alternate_settled`).
 
     `engine_authored_properties` are the properties an engine rule bound, which trigger no
@@ -474,14 +474,14 @@ def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult |
 
     The reply's settled bindings and records go on the state (`_install_reply`), then the
     region record the places settled (`_install_region_record`), and the shape naming the
-    served dataset becomes the elected shape (`_install_served_shape`). A
-    weak retrieval score warns and sets no status (`status_rule`). Each tie the bindings
+    served dataset becomes the elected shape (`_install_served_shape`). A weak retrieval
+    score warns and sets no status (`status_rule`). Each tie the bindings
     leave unresolved, and each code a declined reading cannot bind, is a requirement; the
     dataset the elected shape names binds the source; and the measure values the elected
     shape carries are recorded, with a requirement for each it does not."""
     reply = vetted.reply
     # The grounded bindings vetting settled, which carry the values grounding narrowed out
-    # of a drafted set (`SlotBindingDraft.narrowed_out`); the vetted ones replace them.
+    # of a drafted set (`SlotBindingDraft.narrowed_out`). The vetted ones replace them.
     grounded = tuple(state.bind_result.bindings)
     _install_reply(state, reply)
     _install_region_record(state, vetted.region_record)
@@ -769,13 +769,13 @@ def require_narrowed_out(
     state: ResolveState, prop: str, values: Iterable[str], shape: ShapeDraft
 ) -> None:
     """Record each of `values`, removed on `prop` from a set the reply drafted because the
-    family of `shape` holds none of it, as a requirement that does not refuse: the answer,
+    family of `shape` holds none of it, as a requirement that does not refuse. The answer,
     which binds the rest of the set, departs ``measure_not_applied`` under the value's
-    label: `shape`'s own (`ShapeDraft.value_labels`), else the one the part holds with no
-    read (`value_labels.held_value_labels`: a menu shape's, then the code index's), else
-    its dcid. "male and female literacy rate" on a reading whose members hold Female alone
-    binds Female and departs "Male". Grounding removes such a value on a whole family
-    (`_require_narrowed_out`), and the walk on a recall sample
+    label. The label is `shape`'s own (`ShapeDraft.value_labels`), else the one the part
+    holds with no read (`value_labels.held_value_labels`, a menu shape's then the code
+    index's), else its dcid. "male and female literacy rate" on a reading whose members
+    hold Female alone binds Female and departs "Male". Grounding removes such a value on a
+    whole family (`_require_narrowed_out`), and the walk on a recall sample
     (`phase_place_materialise._narrow_to_walked`)."""
     values = tuple(values)
     labels = {**held_value_labels(state, values), **(shape.value_labels or {})}
@@ -797,7 +797,7 @@ def require_narrowed_out(
 
 def _install_region_record(state: ResolveState, record: AxisRecord | None) -> None:
     """Write `record`, the part's region record an assignment of its places settled
-    (`place_roles.PlacedRoles.region_record`), where its scope selection holds none: the
+    (`place_roles.PlacedRoles.region_record`), where its scope selection holds none. The
     first one written stands."""
     if record is not None and "region" not in state.scope_selection.records:
         state.scope_selection.write(record)
@@ -1495,9 +1495,8 @@ def query_rule_bindings(
     joins to a code the query names adds its code. A bound value the code index reads more
     broadly unless the query names a value on another slot binds the broader value
     (`apply_broad_readings`): "publicly guaranteed" reads public and publicly guaranteed
-    debt. A slot an invariant of
-    the dataset `shape` names fixes (`shape_invariants`) takes its value in canonical form,
-    so neither an exclusion nor a default binds it."""
+    debt. A slot an invariant of the dataset `shape` names fixes (`shape_invariants`) takes
+    its value in canonical form, so neither an exclusion nor a default binds it."""
     index = get_index()
     pinned = frozenset(shape_invariants(shape))
     bindings, named = apply_named_exclusions(
@@ -1525,7 +1524,7 @@ class _RepairedBindings:
     (`_settle_repair`), for `_install_repaired` to put on the state."""
 
     # The bindings once the shared and series-code values bind, with the claims a recall
-    # sample alone backs back on their slots: those a series-code refusal flags.
+    # sample alone backs back on their slots, which a series-code refusal flags.
     member_bindings: list[SlotBindingDraft]
     # Whether a slot the query asked to see in full holds one value across the series
     # code's StatVars. The part then refuses ``variable_not_resolved``, and nothing below
