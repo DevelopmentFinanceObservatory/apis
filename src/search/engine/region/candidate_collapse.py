@@ -107,7 +107,8 @@ from search.engine.region.state import (
 )
 from search.engine.region.un_system import member_labels
 from search.engine.region.value_labels import draft_value_labels, model_only_values
-from search.engine.retrieval.read_plan import ReadPlan, plan_coverage, serves_nothing
+from search.engine.retrieval.coverage import served_rows
+from search.engine.retrieval.read_plan import BulkPlan, ReadPlan, plan_coverage, serves_nothing
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.retrieval.standard import Narrow
 from search.engine.shape import ShapeDraft
@@ -287,6 +288,43 @@ def _handle_sparse_survivors(
         gate=ONLY_ALTERNATE_HAS_DATA,
         llm_usage=state.var_usage,
     )
+
+
+def _served_series(plan: ReadPlan | None) -> tuple[object, ...] | None:
+    """What `plan` serves: each served series at its places with the facets its group
+    dispatches (in bulk, each served member's dispatched facets, `coverage.served_rows`),
+    the years read and the roles bound. None for a plan unknown or serving nothing, which
+    states no series to compare."""
+    if plan is None or serves_nothing(plan):
+        return None
+    if isinstance(plan, BulkPlan):
+        rows: frozenset[object] = frozenset(served_rows(plan))
+    else:
+        rows = frozenset((s.key, s.group_ids) for s in plan.served)
+    return rows, plan.years, plan.roles
+
+
+def _one_reading_per_series(specs: list[Spec], grounded: _GroundedCandidates) -> list[Spec]:
+    """`specs` without each one serving the same series as an earlier one (`_served_series`):
+    the same StatVars at the same places, under the same facets, in the same years.
+
+    The series a reading serves are its answer: its rows, sources and dates all come from
+    them, so two readings serving the same series offer one answer twice, whatever slots
+    their identities carry. A family with no total whose breakdowns share a narrower group
+    of members, by age and sex and by age and wealth over by-age members, has a copy per
+    wider breakdown, and each copy with its extra slot open serves the by-age members, the
+    totals over that slot. Which members hold data depends on the places read, so the
+    breakdown decision cannot fold the copies before the read. The first-ranked reading
+    stays with its Spec; the elected one ranks first. A lone survivor then answers as any
+    lone breakdown does (`_note_lone_breakdown`). Readings serving different series stay
+    apart."""
+    kept: list[tuple[Spec, tuple[object, ...] | None]] = []
+    for spec in specs:
+        served = _served_series(grounded[spec.spec_id].plan)
+        if served is not None and any(served == other for _spec, other in kept):
+            continue
+        kept.append((spec, served))
+    return specs if len(kept) == len(specs) else [spec for spec, _served in kept]
 
 
 def _note_lone_breakdown(state: ResolveState, grounded: _GroundedCandidates, spec: Spec) -> None:
@@ -1059,6 +1097,7 @@ async def assemble_candidates(
         {spec_id: entry.candidate.shape for spec_id, entry in grounded.entries.items()},
         {spec_id: entry.measure_partition for spec_id, entry in grounded.entries.items()},
     )
+    unique_specs = _one_reading_per_series(unique_specs, grounded)
 
     if (
         not unique_specs

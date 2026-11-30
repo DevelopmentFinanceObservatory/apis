@@ -608,15 +608,22 @@ _BY_AGE_AND_SEX = {
 }
 
 
-def test_a_breakdown_nested_in_another_answers_alone_by_the_larger_one(
-    bind_catalogue,
-) -> None:
-    """The WHO series has no total, and breaks down by age and by age and sex, every member
-    holding data in Kenya. A copy by age would serve the by-age members the copy by age and
-    sex serves as the sex totals, so the part answers definite by age and sex alone, its
-    sex slot inapplicable, serving the by-age members of the six, warning that the family
-    has no total with the `closest_match` departure."""
-    members = _BY_AGE | _BY_AGE_AND_SEX
+_BY_AGE_AND_WEALTH = {
+    f"{sv}__WEALTH--Q{quintile}": constraints | {_WEALTH: f"undata/WEALTH-Q{quintile}"}
+    for sv, constraints in _BY_AGE.items()
+    for quintile in (1, 5)
+}
+
+
+_UNQUALIFIED = "under-five mortality"
+
+
+def _members_graph(
+    bind_catalogue, members: Mapping[str, dict[str, str]], *, query: str
+) -> FakeGraph:
+    """Bind tables holding a WHO series of `members`, each mapped to its slot values, and
+    return the graph in which every member holds five points at Kenya and recall answers
+    `query` with every member."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
@@ -634,12 +641,13 @@ def test_a_breakdown_nested_in_another_answers_alone_by_the_larger_one(
             ),
         )
     )
-    graph = FakeGraph(
+    return FakeGraph(
         nodes={
             "country/KEN": {"label": "Kenya", "type": "Country"},
             _SERIES: {"label": "Under-five mortality rate"},
             _AGE: {"label": "Age"},
             _SEX: {"label": "Sex"},
+            _WEALTH: {"label": "Wealth quintile"},
             **{sv: _member_node(sv, constraints) for sv, constraints in members.items()},
         },
         obs={
@@ -647,13 +655,25 @@ def test_a_breakdown_nested_in_another_answers_alone_by_the_larger_one(
             for sv in members
         },
         detect={
-            _WEALTH_QUERY: {
+            query: {
                 "svs": list(members),
                 "cosine_scores": [0.9 - 0.01 * i for i in range(len(members))],
             }
         },
         resolve={"Kenya": "country/KEN"},
     )
+
+
+def test_a_breakdown_nested_in_another_answers_alone_by_the_larger_one(
+    bind_catalogue,
+) -> None:
+    """The WHO series has no total, and breaks down by age and by age and sex, every member
+    holding data in Kenya. A copy by age would serve the by-age members the copy by age and
+    sex serves as the sex totals, so the part answers definite by age and sex alone, its
+    sex slot inapplicable, serving the by-age members of the six, warning that the family
+    has no total with the `closest_match` departure."""
+    members = _BY_AGE | _BY_AGE_AND_SEX
+    graph = _members_graph(bind_catalogue, members, query=_WEALTH_QUERY)
 
     result = _resolve_two_breakdowns(graph)
 
@@ -667,6 +687,43 @@ def test_a_breakdown_nested_in_another_answers_alone_by_the_larger_one(
         answer.spec_id
     ]
     assert [departure.code for departure in result.departure_facts.values()] == ["closest_match"]
+
+
+def test_two_breakdowns_serving_the_same_series_answer_as_one(bind_catalogue) -> None:
+    """The WHO series has no total and breaks down by age, by age and sex, and by age and
+    wealth quintile, every member holding data in Kenya. The copies by age and sex and by
+    age and wealth each serve the by-age members, the totals over their extra slot, so they
+    are one reading of the same series: the part answers definite by the first, serving the
+    by-age members, warning that the family has no total with the `closest_match`
+    departure."""
+    members = _BY_AGE | _BY_AGE_AND_SEX | _BY_AGE_AND_WEALTH
+
+    result = _resolve_two_breakdowns(
+        _members_graph(bind_catalogue, members, query=_UNQUALIFIED), query=_UNQUALIFIED
+    )
+
+    assert result.status == "definite"
+    (answer,) = result.specs
+    assert {sv.ref.ref for sv in answer.resolved.members} == set(_BY_AGE)
+    assert [w.spec_id for w in result.warnings if w.code == "family_total_absent"] == [
+        answer.spec_id
+    ]
+    assert [departure.code for departure in result.departure_facts.values()] == ["closest_match"]
+
+
+def test_two_breakdowns_serving_different_series_stay_two_readings(bind_catalogue) -> None:
+    """The WHO series breaks down by age and sex and by age and wealth quintile, with no
+    by-age member, so each copy serves its own members and the part offers both."""
+    result = _resolve_two_breakdowns(
+        _members_graph(bind_catalogue, _BY_AGE_AND_SEX | _BY_AGE_AND_WEALTH, query=_UNQUALIFIED),
+        query=_UNQUALIFIED,
+    )
+
+    assert result.status == "candidates"
+    assert {frozenset(sv.ref.ref for sv in spec.resolved.members) for spec in result.specs} == {
+        frozenset(_BY_AGE_AND_SEX),
+        frozenset(_BY_AGE_AND_WEALTH),
+    }
 
 
 # The WHO series read two ways: by sex alone, and estimated, by sex and by the highest
