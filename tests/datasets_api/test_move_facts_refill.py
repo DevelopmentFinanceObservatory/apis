@@ -5,8 +5,11 @@ later analysis states them; a read deferred on every attempt settles a stamped n
 
 from __future__ import annotations
 
+import contextvars
 import dataclasses
 import math
+from collections.abc import Callable
+from concurrent.futures import Future
 from typing import Any
 
 import pyarrow.parquet as pq
@@ -26,6 +29,7 @@ from datasets_api.operations.move_facts_refill import (
     refill_target,
 )
 from datasets_api.operations.task_client import FakeTaskClient
+from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.render import FileMoveFacts, RenderedDefinition, render_and_store
 from datasets_api.versions import ArtifactRecord
@@ -36,10 +40,13 @@ from .test_analysis_summed_roots import _aggregate, _post, _rig
 from .test_render_ahead import _captured_deps
 
 
-def _deferred_rig(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
+def _deferred_rig(
+    monkeypatch: pytest.MonkeyPatch, *, task_creates: TaskCreates | None = None
+) -> tuple[Any, ...]:
     """A summed root's client whose first analysis rendered the root's file with too little
     time for its facts, its version store, the tree, the first answer, the deps the analysis
-    ran with, its operation store and task client."""
+    ran with, its operation store and task client. Its task creates run inline unless
+    `task_creates` is given."""
     stores: list[LiveOperationStore] = []
 
     def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
@@ -47,7 +54,11 @@ def _deferred_rig(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
         return stores[-1]
 
     tasks = FakeTaskClient()
-    client, store, root = _rig(operation_store=operation_store, task_client=tasks)
+    client, store, root = _rig(
+        operation_store=operation_store,
+        task_client=tasks,
+        task_creates=task_creates if task_creates is not None else InlineTaskCreates(),
+    )
     tree = _aggregate(root, group_by=["recipient"])
     with monkeypatch.context() as short:
         short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
@@ -336,7 +347,9 @@ def _deferred_mint(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
     with monkeypatch.context() as short:
         short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
         captured = _captured_deps(short)
-        client, store, root = _rig(operation_store=operation_store, task_client=tasks)
+        client, store, root = _rig(
+            operation_store=operation_store, task_client=tasks, task_creates=InlineTaskCreates()
+        )
         assert _post(client, _aggregate(root, group_by=["recipient"])).status_code == 200
     (deferred,) = _mint_links(store)
     assert "facts" not in deferred
@@ -499,6 +512,50 @@ def test_a_refill_whose_first_queue_failed_is_queued_by_the_next_serve_of_the_fi
     assert len(_refill_identities(operations, tasks)) == 1
 
 
+class _HeldCreates:
+    """Holds each create it is offered, for the test to run once the response has left, as
+    the surface's pool runs one on its own thread in an empty context."""
+
+    def __init__(self) -> None:
+        self.held: list[Callable[[], object]] = []
+
+    def offer[T](self, create: Callable[[], T]) -> Future[T]:
+        self.held.append(create)
+        return Future()
+
+
+def test_a_stored_answer_queues_its_refill_off_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The render's queue finds the backlog full, so the link keeps its deferred read. The next
+    analysis answers from its stored answer having read no link and written no refill row,
+    and hands the queue to the task create pool, whose run, in an empty context, queues the
+    refill of the served file."""
+    creates = _HeldCreates()
+
+    def full(*_args: object, **_kwargs: object) -> object:
+        raise OperationBacklogFull(in_flight=20, limit=20)
+
+    with monkeypatch.context() as admission:
+        admission.setattr(LiveOperationStore, "create_or_get", full)
+        client, store, tree, _first, _deps, operations, tasks = _deferred_rig(
+            admission, task_creates=creates
+        )
+    creates.held.clear()
+    ((digest, _deferred),) = _summed_links(store)
+    evaluations = _counting_evaluations(monkeypatch)
+
+    served = _post(client, tree)
+
+    assert served.status_code == 200, served.text
+    assert evaluations == []
+    assert _refill_identities(operations, tasks) == []
+    (queue,) = creates.held
+    contextvars.Context().run(queue)
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == digest
+
+
 def _refill_target(operations: LiveOperationStore, tasks: FakeTaskClient) -> tuple[Any, Any]:
     """The identity of the one refill queued and the target it names."""
     (identity,) = _refill_identities(operations, tasks)
@@ -637,7 +694,9 @@ def _stale_rig(monkeypatch: pytest.MonkeyPatch, kind: str) -> tuple[Any, ...]:
         return stores[-1]
 
     tasks = FakeTaskClient()
-    client, store, root = _rig(operation_store=operation_store, task_client=tasks)
+    client, store, root = _rig(
+        operation_store=operation_store, task_client=tasks, task_creates=InlineTaskCreates()
+    )
     tree = _aggregate(root, group_by=["recipient"])
     captured = _captured_deps(monkeypatch)
     assert _post(client, tree).status_code == 200
