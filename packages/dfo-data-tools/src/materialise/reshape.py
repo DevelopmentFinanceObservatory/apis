@@ -477,7 +477,7 @@ def _estimated_total(column: str, values: Set[object]) -> str | None:
     return next(iter(estimated)) if len(estimated) == 1 else None
 
 
-SUM_FOLD_VERSION = 2
+SUM_FOLD_VERSION = 1
 """The version of the rules by which a groupby sum refuses `rollup_not_summable`: `groupby_sum`
 and its fold here, and the checks `datasets_api.groupby` and `datasets_api.render` make around
 them. A record of a refused sum keys on it (`datasets.version_sum_refusal.fold_version`), so

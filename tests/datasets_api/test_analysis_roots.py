@@ -24,6 +24,7 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pydantic_settings
 import pytest
 import rfc8785
 from dfo_frame_grammar.grammar import UnitRequest
@@ -1606,8 +1607,7 @@ _FOLD_MODULES = (
 
 # The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
 _FOLD_FINGERPRINTS = {
-    1: "0daad791107c57f47e1a33e1680ab89bfe83cf7fa76a127e82a8bff0b3a279ef",
-    2: "f8b504c7422e73b76d807b650c96a4af6528b470dd508522fd61ca571acd6869",
+    1: "5213c3acb69a25e77fad8858a70cc836084db8c046fc2d3caf393530ec4a6e41",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.
@@ -1727,10 +1727,22 @@ def _called(module: str, node: ast.AST) -> set[tuple[str, str]]:
     return called
 
 
+def _holds_values_only(module: str, node: _Definition) -> bool:
+    """Whether `node` of `module` is a pydantic settings class or a class with no method. A
+    value it holds reaches the fold as an argument, and a changed value is not changed code."""
+    if not isinstance(node, ast.ClassDef):
+        return False
+    cls = getattr(importlib.import_module(module), node.name)
+    if isinstance(cls, type) and issubclass(cls, pydantic_settings.BaseSettings):
+        return True
+    return not any(isinstance(held, ast.FunctionDef | ast.AsyncFunctionDef) for held in node.body)
+
+
 def _fold_definitions() -> dict[tuple[str, str], _Definition]:
     """Every top-level function and class of `_FOLD_MODULES` that raises
     `RollupNotSummableError`, and every function and class of the repository it calls, directly
-    or through another, keyed by module and name."""
+    or through another, keyed by module and name. A call into a settings class or a class that
+    holds data alone is not followed."""
     pending: list[tuple[str, str]] = []
     for name in _FOLD_MODULES:
         defined, _ = _module_names(name)
@@ -1752,7 +1764,11 @@ def _fold_definitions() -> dict[tuple[str, str], _Definition]:
         if (module, name) in kept:
             continue
         kept[module, name] = node = _module_names(module)[0][name]
-        pending.extend(_called(module, node))
+        pending.extend(
+            found
+            for found in _called(module, node)
+            if not _holds_values_only(found[0], _module_names(found[0])[0][found[1]])
+        )
     return kept
 
 
