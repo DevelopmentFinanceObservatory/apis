@@ -320,8 +320,10 @@ reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_
 file the stored frame was computed from, which only a mint reads again. A root stating a `scope`
 other than `{}` leaves its row as `scope_unverified`: the runner reads a root by its dataset
 alone, and this build cannot prove that a root's `spec_id` names the identity its scope kept, so
-the row stays at version 1, whole, and no flag settles it. The hashes read no `scope`, and an
-edit to a root's `dataset` moves both, so no hand edit settles it either. A root whose `options.columns` hold the legacy `kind`
+the row stays at version 1, whole, and no flag settles it. The hashes read no `scope`, so
+clearing a root's `scope` to `{}` by hand moves neither hash and settles the row; do it only
+where the root's `spec_id` names the scoped dataset, as the id data-mcp's `get_data` records
+does. A root whose `options.columns` hold the legacy `kind`
 token, which the mint door refuses as `column_unknown`, gets the party kind, class and whole
 columns in its place when the roles its
 version's stored coverage holds include a flow party role, a role on a flow axis as the mint
@@ -2408,7 +2410,10 @@ _SETTLES: Mapping[RecipeSkip, str] = {
     RecipeSkip.ROOT_UNRESOLVED: (
         "record each unresolved root version's coverage, or rewrite its options by hand"
     ),
-    RecipeSkip.SCOPE_UNVERIFIED: "nothing in this build: the row stays at version 1",
+    RecipeSkip.SCOPE_UNVERIFIED: (
+        "no flag in this build: clear each unverified root's scope to {} by hand where its"
+        " spec_id names the scoped dataset"
+    ),
     RecipeSkip.ANCHOR_UNDETERMINED: "correct the tree's rolling predicates by hand",
     RecipeSkip.BASIS_UNDETERMINED: (
         "pass --basis SPEC_ID@CONTENT_VERSION:PIN=BASIS for each pin, one of its "
