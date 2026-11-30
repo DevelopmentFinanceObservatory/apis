@@ -92,7 +92,6 @@ from dfo_analysis_engine.call_steps import call_step
 from dfo_analysis_engine.engine.aggregate import (
     AggregateGrid,
     CheckedAggregateInput,
-    KeyedColumn,
     UntypedCodeGroupError,
     aggregate_grid,
     checked_aggregate_input,
@@ -490,40 +489,24 @@ def _run[T](verb: str, engine: Callable[[], T], inputs: Sequence[Input]) -> T:
         raise AnalysisRefused(composite_refusal(refusal, components)) from exc
 
 
-def refuse_untyped_keys(frame: Input, keys: Mapping[str, str]) -> None:
-    """Refuse a keyed verb whose `keys`, the columns it keys `frame` on mapped to the parameter
-    naming each, merge places with no ISO code (`engine.aggregate.refuse_untyped_code_groups`).
-    Every keyed verb runs it on each input it keys: `aggregate` and `rank` after the engine's
-    input checks, the two-input verbs before their engine runs.
+def refuse_untyped_keys(frame: Input, keys: Mapping[str, str], *, table: pa.Table) -> None:
+    """Refuse an `aggregate` or `rank` whose `keys`, the columns it keys `frame` on mapped to
+    the parameter naming each, merge places with no ISO code within `table`, the rows of
+    `frame` the verb keeps (`engine.aggregate.refuse_untyped_code_groups`): `aggregate`'s
+    checked rows and `rank`'s window. The two-input verbs' engines check each input's kept
+    rows themselves (`engine.aggregate.refuse_untyped_code_matches`).
 
     Raises:
         AnalysisRefused: `role_ambiguous` (`Refusal.untyped_code_group`).
     """
     try:
-        refuse_untyped_code_groups(frame.frame, keys)
+        refuse_untyped_code_groups(frame.frame, keys, table=table)
     except UntypedCodeGroupError as exc:
         raise AnalysisRefused(
             Refusal.untyped_code_group(
                 parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
             )
         ) from exc
-
-
-def refuse_untyped_pairing(
-    left: Input, right: Input, pairs: Sequence[tuple[KeyedColumn, KeyedColumn]]
-) -> None:
-    """Refuse a two-input verb keyed on `pairs`, its key position by position as the left
-    input's column and parameter beside the right input's, whose key merges places with no
-    ISO code within an input (`refuse_untyped_keys`). `join`, the paired `compare` and
-    `sum_of`, and `share_of` and `quotient_of` over a keyed denominator run it before their
-    engine runs. A key matching such places across the two is the engine's to refuse once it
-    has narrowed both inputs (`engine.aggregate.refuse_untyped_code_matches`).
-
-    Raises:
-        AnalysisRefused: `role_ambiguous` (`Refusal.untyped_code_group`).
-    """
-    refuse_untyped_keys(left, dict(column for column, _ in pairs))
-    refuse_untyped_keys(right, dict(column for _, column in pairs))
 
 
 def _keyed(parameter: str, columns: Iterable[str]) -> dict[str, str]:
@@ -1086,14 +1069,20 @@ def restated_facts(
     its roots' facts decide read again from `carried`, the facts the result carries now
     (`carry`): `additive_across_entities`, `dimensionless` and `periods.complete_through`,
     over `periods`, the result's distinct periods, as `_result_facts` reads them. Every other
-    member reads the result's rows and `complete_through` alone, so it stands while
-    `complete_through` does. None when `complete_through` moves: the stated calls end at
-    it, and checking calls over another window needs the result's rows, so only a recompute
+    member reads the result's rows, `complete_through` and whether `dimensionless` is False
+    alone, so it stands while those do. None when `complete_through` moves, since the stated
+    calls end at it, or when `dimensionless` moves to or from False and a growth is stated,
+    since that decides which change the growth tries first (`_stated_calls`). Checking calls
+    over another window or in another order needs the result's rows, so only a recompute
     states them."""
     complete_through = period_facts(
         periods, _partial_periods(periods, carried.complete_through)
     ).complete_through
     if complete_through != facts["periods"]["complete_through"]:
+        return None
+    if (carried.dimensionless is False) != (facts["dimensionless"] is False) and any(
+        call["verb"] == "growth" for call in facts.get("calls") or ()
+    ):
         return None
     return {
         **facts,
@@ -1525,7 +1514,7 @@ def checked_call(
                 ),
                 [frame],
             )
-            refuse_untyped_keys(frame, _keyed("group_by", group_by))
+            refuse_untyped_keys(frame, _keyed("group_by", group_by), table=checked.table)
             grid = aggregate_grid(
                 checked,
                 group_by=group_by,
@@ -1560,9 +1549,6 @@ def checked_call(
                 ),
                 [frame],
             )
-            refuse_untyped_keys(
-                frame, {**_keyed("partition_by", partition_by), **_keyed("rank_by", rank_by)}
-            )
             window = _run(
                 "rank",
                 lambda: rank_window(
@@ -1573,6 +1559,11 @@ def checked_call(
                     allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
                 ),
                 [frame],
+            )
+            refuse_untyped_keys(
+                frame,
+                {**_keyed("partition_by", partition_by), **_keyed("rank_by", rank_by)},
+                table=window.table,
             )
             return CheckedRankCall(
                 checked=checked_rank,
@@ -1701,9 +1692,6 @@ def _slice_pair(op_spec: CompareOpSpec | SumOfOpSpec, left: Input, right: Input)
         "right_pinned_unit": op_spec.right_unit,
     }
     if op_spec.on:
-        refuse_untyped_pairing(
-            left, right, [((mine, "on"), (theirs, "on")) for mine, theirs in op_spec.on.items()]
-        )
         paired = run_paired_compare if compare else run_paired_sum_of
         result = _run(
             str(op_spec.verb),
@@ -1734,7 +1722,6 @@ def _share_of(op_spec: ShareOfOpSpec, numerator: Input, denominator: Input) -> _
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
     )
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
-    _refuse_untyped_two_sided(op_spec, numerator, denominator, numerator_by=numerator_by)
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     result = _run(
         "share_of",
@@ -1769,7 +1756,6 @@ def _quotient_of(op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input
                 Refusal.quotient_of_side_unit_unsupported(side=side, reason="dimensionless")
             )
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
-    _refuse_untyped_two_sided(op_spec, numerator, denominator, numerator_by=numerator_by)
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     result = _run(
         "quotient_of",
@@ -1809,49 +1795,8 @@ def _quotient_of(op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input
     )
 
 
-def _refuse_untyped_two_sided(
-    op_spec: ShareOfOpSpec | QuotientOfOpSpec,
-    numerator: Input,
-    denominator: Input,
-    *,
-    numerator_by: Sequence[str],
-) -> None:
-    """A keyed denominator pairs each `numerator_by` column with its `denominator_by` column
-    (`refuse_untyped_pairing`). A pooled denominator matches no key, and a `denominator_by`
-    that leaves a `numerator_by` column out is the engine's to refuse, so there each side's
-    keys are checked alone."""
-    if op_spec.denominator_by and set(numerator_by) <= set(op_spec.denominator_by):
-        refuse_untyped_pairing(
-            numerator,
-            denominator,
-            [
-                ((c, "numerator_by"), (op_spec.denominator_by[c], "denominator_by"))
-                for c in numerator_by
-            ],
-        )
-        return
-    refuse_untyped_keys(numerator, _keyed("numerator_by", numerator_by))
-    refuse_untyped_keys(
-        denominator,
-        _keyed("denominator_by", (op_spec.denominator_by.get(c, c) for c in numerator_by)),
-    )
-
-
 def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> _Outcome:
     join_keys = canonical_columns(op_spec.join_keys, description="join_keys")
-    refuse_untyped_pairing(
-        left,
-        right,
-        [
-            (
-                (c, "join_keys"),
-                (op_spec.right_keys[c], "right_keys")
-                if c in op_spec.right_keys
-                else (c, "join_keys"),
-            )
-            for c in join_keys
-        ],
-    )
     result = _run(
         "join",
         lambda: run_join(

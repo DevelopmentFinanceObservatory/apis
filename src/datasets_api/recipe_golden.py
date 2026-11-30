@@ -14,7 +14,8 @@ A case is one directory:
 
 `record_case` writes a case from the stores, read-only, through the same reads `diff-recipes`
 makes (`recipe_replay.StoredRootSource`), and skips a recipe whose frames together pass
-`max_bytes`. `FixtureRootSource` reads a case's roots back as an `analysis.RootSource`, and
+`max_bytes`. `FixtureRootSource` reads a case's roots back as an `analysis.RootSource`, each
+with the options its frame was read with (`root_options.read_options`), and
 `replay_case` computes its recipe through the runner (`analysis.compute_analysis`).
 """
 
@@ -48,6 +49,7 @@ from datasets_api.derived import root_rendering
 from datasets_api.output_digest import minted_variable_names, stat_vars
 from datasets_api.recipe_replay import StoredRootSource, frame_facts
 from datasets_api.replay_verdict import recorded_roots
+from datasets_api.root_options import read_options
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.formats import read_canonical_frame, write_canonical_frame
 
@@ -196,7 +198,7 @@ class FixtureRootSource:
             frame=FrameRef.model_validate(record["frame"]),
             dataset=FrameRef.model_validate(record["dataset"]),
             record=record,
-            rendering=root_rendering(record.get("options") or {}),
+            rendering=root_rendering(read_options(record)),
             source=held["file"],
         )
 

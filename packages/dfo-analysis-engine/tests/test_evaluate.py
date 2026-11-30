@@ -771,3 +771,47 @@ def test_a_results_facts_restated_under_new_root_facts_are_those_a_recompute_sta
     moves = (computed_under, read_under) in _BOUND_MOVES and tree not in _SPANNED
     assert (stated != through) is moves
     assert restated == (None if moves else recomputed.summary["move_facts"])
+
+
+@pytest.mark.parametrize(
+    ("computed_under", "read_under"), [(None, False), (False, None), (True, False)]
+)
+def test_a_results_facts_decline_a_restatement_that_reorders_its_growth(
+    computed_under: bool | None, read_under: bool | None
+) -> None:
+    """The stated growth tries the relative change first when the result is not
+    dimensionless and the absolute one first otherwise, so a growth both pass states the
+    change tried first. Root facts that move `dimensionless` across that line reorder the
+    growth, and the stated call is no longer the one a recompute states, so the restatement
+    declines and a stored answer is computed again."""
+    aid = _reporter_years([(r, y, 10.0 + float(y)) for r in _REPORTERS for y in _YEARS])
+
+    def carried(dimensionless: bool | None) -> calls.CarriedFacts:
+        return calls.CarriedFacts(
+            additive_across_entities=True, dimensionless=dimensionless, complete_through="2022"
+        )
+
+    def evaluated(dimensionless: bool | None) -> Any:
+        return evaluate(
+            _facts_trees()["aggregate"],
+            {0: RootFrame(ref=_ROOT, frame=aid, carried=carried(dimensionless))},
+        )
+
+    stored, recomputed = evaluated(computed_under), evaluated(read_under)
+    stored_change, recomputed_change = (
+        next(
+            call["arguments"]["change"]
+            for call in result.summary["move_facts"]["calls"]
+            if call["verb"] == "growth"
+        )
+        for result in (stored, recomputed)
+    )
+    assert stored_change != recomputed_change
+
+    restated = calls.restated_facts(
+        stored.summary["move_facts"],
+        carried=carried_through(stored.carry, {0: carried(read_under)}),
+        periods=sorted(set(stored.frame.table.column("time_period").to_pylist())),
+    )
+
+    assert restated is None

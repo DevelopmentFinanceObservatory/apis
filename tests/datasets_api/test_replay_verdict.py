@@ -16,6 +16,7 @@ import pytest
 
 from datasets_api.analysis import (
     RECIPE_SETTLE_RETRY_AFTER_S,
+    AnalysisBounds,
     AnalysisRequest,
     RecipeFrozen,
     RecipeNotMigrated,
@@ -41,7 +42,16 @@ from dfo_analysis_engine.frame_ref import FrameRef
 from tests.presentation_store.conftest import FakePresentationStore
 
 from ._analysis_doubles import AID, AID_V1, Stores, source, step
-from ._verdict_cases import CASES, IDS, VerdictCase, hold, kind_of, routed
+from ._verdict_cases import (
+    CASES,
+    IDS,
+    REFUSALS,
+    VerdictCase,
+    hold,
+    kind_of,
+    routed,
+    stored_code,
+)
 from .test_analysis_door import _client
 
 _PATH = "/api/datasets/analysis"
@@ -278,40 +288,46 @@ def test_each_case_body_takes_its_verdict(case: VerdictCase) -> None:
     assert kind_of(replay_verdict(case.change(body))) == case.kind
 
 
+@REFUSALS
 @pytest.mark.parametrize("case", CASES, ids=IDS)
 def test_a_bare_replay_answers_by_its_recipes_verdict(
-    monkeypatch: pytest.MonkeyPatch, case: VerdictCase
+    monkeypatch: pytest.MonkeyPatch, case: VerdictCase, refuse: bool
 ) -> None:
-    """A run that stores its answer expands a derived root only from a `Replayable` verdict:
-    a `Settleable` recipe refuses retryable `recipe_not_migrated`, a root the runner does not
-    reproduce `rendering_not_recorded`, and an accepted or unreadable recipe `recipe_frozen`,
-    which no retry clears."""
+    """A run that stores its answer expands a derived root from a `Replayable` verdict: with
+    `analysis_refuse_unmigrated_recipes` on, a `Settleable` recipe refuses retryable
+    `recipe_not_migrated`, and with it off it reads as a computation storing nothing reads it.
+    Either way a root the runner does not reproduce refuses `rendering_not_recorded`, and an
+    accepted or unreadable recipe `recipe_frozen`, which no retry clears."""
     stores = Stores()
     roots = source(stores)
     frame, body = routed(stores, roots, case.tree)
     hold(stores, frame, case.change(body))
     pair = {"spec_id": frame.spec_id, "content_version": frame.content_version}
+    code = stored_code(case, refuse=refuse)
 
-    with _client(stores, roots, monkeypatch) as client:
+    with _client(stores, roots, monkeypatch, analysis_refuse_unmigrated_recipes=refuse) as client:
         replayed = client.post(_PATH, json={"tree": pair, "latest": False})
 
-    if case.code is None:
+    if code is None:
         assert replayed.status_code == 200, replayed.text
         return
     problem = replayed.json()
     assert (replayed.status_code, problem["code"]) == (
-        {"recipe_not_migrated": 503}.get(case.code, 422),
-        case.code,
+        {"recipe_not_migrated": 503, "internal_error": 500}.get(code, 422),
+        code,
     ), replayed.text
-    assert problem["retryable"] is (case.code == "recipe_not_migrated")
+    assert problem["retryable"] is (code == "recipe_not_migrated")
+    if code == "internal_error":
+        # The run stored nothing under the row's pair, which keeps its frame and recipe.
+        return
     advice = (problem["retry_mode"], problem["fix"])
-    if case.code == "recipe_not_migrated":
+    if code == "recipe_not_migrated":
         assert advice == ("retry_after_delay", {})
         assert replayed.headers["retry-after"] == str(RECIPE_SETTLE_RETRY_AFTER_S)
     else:
         # A refusal no version clears names no `latest` fix.
         assert advice == ("do_not_retry", {})
-    if case.code == "rendering_not_recorded":
+    if code == "rendering_not_recorded":
         # The refusal names the root the recipe cannot read, never the derived pair.
         with pytest.raises(RootRenderingUnreadable) as raised:
             run_analysis(
@@ -453,11 +469,18 @@ def test_a_row_the_sweep_writes_takes_the_routes_request_and_replay_key(case: Ve
 
 
 @pytest.mark.parametrize(
-    ("case_id", "scoped"),
-    [("unmigrated", None), ("scope-unverified", {"spec_id": AID, "content_version": AID_V1})],
+    ("case_id", "refuse", "scoped"),
+    [
+        ("unmigrated", True, None),
+        ("scope-unverified", True, {"spec_id": AID, "content_version": AID_V1}),
+        # With the refusal off a scoped root still holds the row back, as it does a
+        # computation storing nothing.
+        ("scope-unverified", False, {"spec_id": AID, "content_version": AID_V1}),
+    ],
+    ids=["unmigrated-strict", "scope-unverified-strict", "scope-unverified-lenient"],
 )
 def test_recipe_not_migrated_names_the_scoped_root_that_holds_it_back(
-    case_id: str, scoped: dict[str, str] | None
+    case_id: str, refuse: bool, scoped: dict[str, str] | None
 ) -> None:
     (case,) = [case for case in CASES if case.id == case_id]
     stores = Stores()
@@ -471,6 +494,7 @@ def test_recipe_not_migrated_names_the_scoped_root_that_holds_it_back(
             AnalysisRequest.model_validate({"tree": pair, "latest": False}),
             source=roots,
             stores=stores.analysis(),
+            bounds=AnalysisBounds(refuse_unmigrated_recipes=refuse),
         )
     assert raised.value.scoped == scoped
 
@@ -480,23 +504,29 @@ def _over(frame: FrameRef) -> dict[str, Any]:
     return step("aggregate", pair, aggregation="sum")
 
 
+@REFUSALS
 def test_a_version_1_recipe_refuses_as_a_derived_input_and_computes_where_nothing_is_stored(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, refuse: bool
 ) -> None:
-    """A run that stores its answer expands no version 1 recipe at any depth, since a recipe
-    stored over it would record roots nobody judged; a computation that stores nothing, as
-    `diff-recipes` and `verify` run, reads it."""
+    """With `analysis_refuse_unmigrated_recipes` on, a run that stores its answer expands no
+    version 1 recipe at any depth, since a recipe stored over it would record roots nobody
+    judged; with it off, such a run reads it over its recorded roots. A computation that stores
+    nothing, as `diff-recipes` and `verify` run, reads it either way."""
     stores = Stores()
     roots = source(stores)
     frame, body = routed(stores, roots)
     hold(stores, frame, {**body, "schema_version": 1})
     request = AnalysisRequest.model_validate({"tree": _over(frame), "latest": False})
+    bounds = AnalysisBounds(refuse_unmigrated_recipes=refuse)
 
-    with pytest.raises(RecipeNotMigrated):
-        run_analysis(request, source=roots, stores=stores.analysis())
-    with _client(stores, roots, monkeypatch) as client:
-        nested = client.post(_PATH, json={"tree": _over(frame), "latest": False})
-
-    assert (nested.status_code, nested.json()["code"]) == (503, "recipe_not_migrated")
     computed = compute_analysis(request, source=roots)
     assert computed.output_digest
+    with _client(stores, roots, monkeypatch, analysis_refuse_unmigrated_recipes=refuse) as client:
+        nested = client.post(_PATH, json={"tree": _over(frame), "latest": False})
+    if refuse:
+        with pytest.raises(RecipeNotMigrated):
+            run_analysis(request, source=roots, stores=stores.analysis(), bounds=bounds)
+        assert (nested.status_code, nested.json()["code"]) == (503, "recipe_not_migrated")
+        return
+    assert nested.status_code == 200, nested.text
+    assert nested.json()["output_digest"] == computed.output_digest

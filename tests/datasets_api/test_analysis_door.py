@@ -955,6 +955,23 @@ class _RenamingSource(FakeRootSource):
         )
 
 
+def _sweep_marked(stores: Stores, pair: dict[str, str]) -> None:
+    """Give each root of the recipe stored under `pair` the `read_options` the recipe sweep
+    records on a root whose options it rewrites, which no hash reads."""
+    recipe = stores.recipe_store.read_recipe(**pair)
+    assert recipe is not None
+    roots = [
+        {**root, "read_options": {**root["options"], "columns": ["kind"]}}
+        for root in recipe.body["roots"]
+    ]
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            ({**recipe.body, "roots": roots}, pair["spec_id"], pair["content_version"]),
+        )
+
+
 def _stored_pair(client: TestClient) -> dict[str, str]:
     first = client.post(_PATH, json={"tree": _TREE})
     assert first.status_code == 200, first.text
@@ -1085,16 +1102,21 @@ def test_verify_records_a_root_past_the_decode_bound_as_over_ceiling(
     ] == unavailable
 
 
+@pytest.mark.parametrize("swept", [False, True], ids=["as-recorded", "swept"])
 def test_verify_reports_a_stored_frame_whose_roots_it_named_under_older_pairs_as_the_same(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, swept: bool
 ) -> None:
     """A stored run named its roots' frames under pairs this runner no longer derives, so the
     `quotient_of` step's rows carry another `ops_` id and the frame `cv_`s differ. The output
-    digest names that variable by what was computed, so the answer reproduces."""
+    digest names that variable by what was computed, so the answer reproduces. A root the
+    recipe sweep rewrote records the options it found in `read_options`, which name the file
+    the stored frame was read from and play no part in matching it to the root computed."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
         stored = _stored_pair(client)
+        if swept:
+            _sweep_marked(stores, stored)
         roots.renamed = True
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 

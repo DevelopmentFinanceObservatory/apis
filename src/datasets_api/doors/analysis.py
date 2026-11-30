@@ -511,14 +511,16 @@ def analysis_stores(current: Deps) -> AnalysisStores:
 
 
 def analysis_bounds(current: Deps) -> AnalysisBounds:
-    """The tree-size, root-row and join-row bounds the settings give a run, and whether its
-    inferred sums read the codes their filters keep."""
+    """The tree-size, root-row and join-row bounds the settings give a run, whether its
+    inferred sums read the codes their filters keep, and whether it refuses a derived root on a
+    recipe not yet at the canonical form."""
     settings = current.settings
     return AnalysisBounds(
         max_nodes=settings.analysis_max_nodes,
         max_root_rows=settings.analysis_max_root_rows,
         max_join_rows=settings.analysis_max_join_rows,
         sum_selected_codes=settings.analysis_sum_selected_codes,
+        refuse_unmigrated_recipes=settings.analysis_refuse_unmigrated_recipes,
     )
 
 

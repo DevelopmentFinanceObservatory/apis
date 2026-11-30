@@ -190,6 +190,15 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # same either way.
     analysis_sum_selected_codes: bool = False
 
+    # Whether a run that stores its answer refuses a derived root whose stored recipe is not at
+    # the canonical form, schema version 2, with retryable `recipe_not_migrated`
+    # (`analysis.AnalysisBounds.refuse_unmigrated_recipes`). Off, such a run reads that recipe
+    # over its recorded roots, as a computation storing nothing does, and refuses a frozen one
+    # either way. It turns on only once `maintenance reference-gate` passes after every writer
+    # of a version 1 recipe has stopped (deploy/README.md), and goes off again before a rollback
+    # that brings such a writer back.
+    analysis_refuse_unmigrated_recipes: bool = False
+
     # Subjects a described arm's member walk reads when its first reverse page truncates
     # without a confirmed root. The walk takes the whole filtered set up to this many and
     # confirms it by the subjects' arcs. The default, shared with Search's resubmit, covers the deepest measured

@@ -9,8 +9,9 @@ the rule of the frame grammar's `fill_empty_enrichment`. An empty `<role>_label`
 the place's own ref, as the graph names a node with no display name by its dcid
 (`dc_graph.label_or_self_name`), so a step over the column keeps two places apart. An empty
 `<role>_iso2` or `<role>_iso3` cell reads `untyped`, since a place with no code has none to
-give it. A step keyed on the column whose `untyped` key holds more than one place refuses
-`role_ambiguous`, in every keyed verb (`dfo_analysis_engine.calls.refuse_untyped_keys`), and
+give it. A step keyed on the column whose `untyped` key holds more than one place among the
+rows the step keeps refuses `role_ambiguous`, in every keyed verb
+(`dfo_analysis_engine.engine.aggregate.refuse_untyped_code_groups`), and
 so does a two-input step whose key matches `untyped` across its inputs in one period without
 the place column beside it, even for one place on both inputs
 (`dfo_analysis_engine.engine.aggregate.refuse_untyped_code_matches`). An empty type or party cell, a category,
