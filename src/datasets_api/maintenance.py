@@ -523,7 +523,7 @@ import traceback
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import cache, partial
 from itertools import permutations
@@ -629,9 +629,12 @@ from datasets_api.recipe_store import (
     RENDERING_SHARED,
     FormFault,
     LiveRecipeStore,
+    RecipeFormRefused,
+    RecipeRecord,
     canonical_recipe,
     constant_without_basis,
     form_faults,
+    form_refusal,
     recipe_hashes,
     side_without_basis,
     states_scope,
@@ -3277,6 +3280,76 @@ def _planned(
         error=error,
         shared_used=shared_used,
     )
+
+
+# The form fault each skip reason leaves on a recipe the store is sent, for its refusal. A
+# reason can leave the rewritten body passing `form_faults`, as a copied root whose version
+# cannot say its roles keeps options already sorted.
+_SKIP_FAULTS: Mapping[RecipeSkip, FormFault] = {
+    RecipeSkip.UNREPRODUCIBLE: FormFault.HASHES,
+    RecipeSkip.ROOT_UNRESOLVED: FormFault.ROOT_OPTIONS,
+    RecipeSkip.SCOPE_UNVERIFIED: FormFault.ROOT_SCOPED,
+    RecipeSkip.ANCHOR_UNDETERMINED: FormFault.TREE,
+    RecipeSkip.BASIS_UNDETERMINED: FormFault.PIN_WITHOUT_BASIS,
+    RecipeSkip.FORM_UNREACHED: FormFault.TREE,
+}
+
+
+def normalised_record(record: RecipeRecord, *, snapshots: LiveSnapshotReader) -> RecipeRecord:
+    """`record` as `normalise-recipes` would write it: a body stating schema version 1 brought
+    to the canonical form `RECIPE_FORM` names by the sweep's own rewrite (`_planned`), with
+    each rewritten root's former options in `READ_OPTIONS`, its hashes recomputed and version
+    2 stated, reading root versions through `snapshots`. A body stating `RECIPE_FORM` is
+    returned as it is once it passes `form_refusal`.
+
+    A body the sweep would leave at version 1 is refused, since no flag settles it at write
+    time: the sweep reads its row as one written after `--runner-since`, so a root copied from
+    a mint record must carry `stat_var_count`.
+
+    Raises:
+        RecipeFormRefused: The body states `RECIPE_FORM` outside the canonical form or under
+            hashes it does not give, or states any other version and the rewrite cannot bring
+            it to the canonical form, naming the faults it holds.
+    """
+    body = cast(Mapping[str, Any], record.body)
+    if _form_of(body) == RECIPE_FORM:
+        if (refused := form_refusal(record)) is not None:
+            raise refused
+        return record
+    row = {
+        "subject_id": record.spec_id,
+        "content_version": record.content_version,
+        "normal_form_hash": record.normal_form_hash,
+        "replay_key": record.replay_key,
+        "recipe": body,
+        "recorded_at": _WRITTEN_NOW,
+    }
+    plan = _planned(
+        row,
+        runner_since=_WRITTEN_NOW,
+        root_bases=cache(partial(_root_bases, snapshots)),
+        root_roles=cache(partial(_root_roles, snapshots)),
+        raw_single=cache(partial(_raw_single, snapshots)),
+    )
+    if plan.upgraded is None:
+        faults = {*plan.faults, *(_SKIP_FAULTS[reason] for reason in plan.reasons)}
+        raise RecipeFormRefused(
+            spec_id=record.spec_id,
+            content_version=record.content_version,
+            faults=[fault for fault in FormFault if fault in faults],
+        )
+    return RecipeRecord(
+        spec_id=record.spec_id,
+        content_version=record.content_version,
+        normal_form_hash=plan.upgraded["normal_form_hash"],
+        replay_key=plan.upgraded["replay_key"],
+        body=plan.upgraded,
+    )
+
+
+# The time `normalised_record` gives a written recipe's row: any time not before
+# `--runner-since`, so a root copied from a mint record is judged by its own `stat_var_count`.
+_WRITTEN_NOW = datetime.min.replace(tzinfo=UTC)
 
 
 def _marked_shared(recipe: Mapping[str, Any], shared: bool) -> Mapping[str, Any]:

@@ -31,14 +31,17 @@ from datasets_api.analysis import (
     run_analysis,
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
-from datasets_api.doors.publish import publish_built_frame
+from datasets_api.doors.publish import publish_built_frame, write_frame_recipe
 from datasets_api.maintenance import main, run_diff_recipes
 from datasets_api.mint_models import MintOptions
+from datasets_api.publish_models import Recipe
 from datasets_api.recipe_golden import CASE_FILE, cases
 from datasets_api.recipe_replay import StoredRootSource
+from datasets_api.recipe_store import form_faults, recipe_hashes
 from datasets_api.render import STATISTICS_MEDIA_TYPE, artifact_rendering
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import RENDER_FORMAT, ArtifactRecord
+from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.formats import FRAME1_MEDIA_TYPE, read_canonical_frame, write_frame1
 from materialise.frame_build import build_frame
 
@@ -591,10 +594,10 @@ def _label_file() -> bytes:
     return sink.getvalue()
 
 
-def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
-    """Store, at schema version 1, the recipe data-mcp's publish path stored for a sum over the
-    aid root read with the recipient label alone: its root the mint record it copied, the frame
-    named by the digest of the label-only file it read. Return the recipe's pair."""
+def _label_only_body(stores: Stores) -> tuple[FrameRef, Frame, dict[str, Any]]:
+    """Run a sum over the aid root read with the recipient label alone, and return its pair, its
+    frame, and the recipe data-mcp's publish path sent for it at schema version 1: its root the
+    mint record it copied, the frame named by the digest of the label-only file it read."""
     # A mint's version, whose coverage gives the sweep its flow roles.
     _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
     data = _label_file()
@@ -608,9 +611,10 @@ def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
     )
     root = {**dataset(AID, AID_V1), "rendering": {"columns": _LABEL_ONLY}}
     tree = step("aggregate", root, aggregation="sum", group_by=["financingRecipient"])
-    ref = run_analysis(
+    evaluation = run_analysis(
         AnalysisRequest.model_validate({"tree": tree}), source=held, stores=stores.analysis()
-    ).evaluation.ref
+    ).evaluation
+    ref = evaluation.ref
     stored = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
     )
@@ -624,13 +628,80 @@ def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
         if key not in ("normal_form_hash", "replay_key")
     }
     normal, key = _hashes(body)
-    _store_recipe(
-        stores,
-        ref.spec_id,
-        ref.content_version,
-        {**body, "normal_form_hash": normal, "replay_key": key},
-    )
+    return ref, evaluation.frame, {**body, "normal_form_hash": normal, "replay_key": key}
+
+
+def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
+    """Store, at schema version 1, the recipe of `_label_only_body`. Return its pair."""
+    ref, _, body = _label_only_body(stores)
+    _store_recipe(stores, ref.spec_id, ref.content_version, body)
     return ref.spec_id, ref.content_version
+
+
+def _put(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
+    """Send `recipe` as the recipe route does (`PUT .../recipe`)."""
+    write_frame_recipe(
+        recipe_store=stores.recipe_store,
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        recipe=recipe,
+    )
+
+
+def _publish(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
+    """Send `recipe` with its frame as the publish door does
+    (`POST /api/datasets/frames/publish`)."""
+    publish_built_frame(
+        frame=frame,
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        input_content_versions=[AID_V1],
+        artifact_store=stores.artifact_store,
+        snapshot_reader=stores.snapshot_reader,
+        version_writer=stores.version_writer,
+        recipe=recipe,
+        recipe_store=stores.recipe_store,
+        file_enrichment=ENRICHMENT,
+        site=SITE,
+        prepared_at=PREPARED_AT,
+    )
+
+
+@pytest.mark.parametrize("send", [_put, _publish], ids=["recipe-route", "publish-door"])
+def test_a_version_1_recipe_is_stored_in_the_form_the_sweep_writes(
+    send: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A version 1 recipe sent through a storing route is stored as the sweep would write it:
+    at version 2, its copied label-only root widened with the options it was read with kept in
+    `read_options`, under the hashes of that form, and archived replay reads the file it read."""
+    stores = Stores()
+    ref, frame, body = _label_only_body(stores)
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "DELETE FROM datasets.frame_recipe WHERE subject_id = %s AND content_version = %s",
+            (ref.spec_id, ref.content_version),
+        )
+
+    send(stores, ref, frame, Recipe.model_validate(body))
+
+    stored = stores.recipe_store.read_recipe(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+    assert stored is not None
+    assert stored.body["schema_version"] == 2
+    assert form_faults(stored.body) == []
+    assert (stored.normal_form_hash, stored.replay_key) == recipe_hashes(stored.body)
+    (root,) = stored.body["roots"]
+    assert root["read_options"] == {**_FRAME_LAYOUT, "columns": _LABEL_ONLY}
+    assert _run(stores) == 0
+    capsys.readouterr()
+    assert _diff(stores) == (0, [])
+    counts = _counts(capsys)
+    assert counts["equal"] == 1
+    assert counts["read_options_recipes"] == {
+        **dict.fromkeys(counts["read_options_recipes"], 0),
+        "equal": 1,
+    }
 
 
 def test_a_swept_label_only_copy_replays_on_the_file_it_read(

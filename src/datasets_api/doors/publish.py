@@ -119,10 +119,13 @@ or a `replay_key` another frame holds, refuses with `publish_conflict` (409)
 under its own `constraint_id` (`datasets_api.recipe_store`). The frame is
 recorded by then, so the caller may republish without the recipe. A
 `publish_frame` call given no recipe store refuses a publish carrying a recipe
-with `internal_error` (500) before it writes anything. A recipe stating
-`schema_version` 2 outside the canonical form, or under hashes it does not give,
-refuses `request_invalid` (400) before the publish writes anything
-(`recipe_store.form_refusal`).
+with `internal_error` (500) before it writes anything. The store keeps every
+recipe in the canonical form, schema version 2: one sent at version 1 is
+brought to it as `maintenance normalise-recipes` brings a stored row
+(`RecipeStore.normalised`). A recipe stating `schema_version` 2 outside the
+canonical form, or under hashes it does not give, and one at version 1 that
+cannot be brought to it, refuse `request_invalid` (400) before the publish
+writes anything.
 """
 
 from __future__ import annotations
@@ -191,7 +194,6 @@ from datasets_api.recipe_store import (
     RecipeStore,
     RecipeWritten,
     ReplayKeyHeld,
-    form_refusal,
 )
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -520,8 +522,8 @@ def publish_frame(
     A `recipe` goes to `recipe_store` after the version is verified, whether
     this call or an earlier one recorded it. It takes no part in the body
     comparison. A `recipe` with no `recipe_store` raises
-    `PublishRecipeStoreMissing`, and one stating schema version 2 outside the
-    canonical form raises `RecipeFormRefused`, both before any write.
+    `PublishRecipeStoreMissing`, and one the store cannot hold in the canonical
+    form raises `RecipeFormRefused`, both before any write.
 
     `steps` go to the version's description record, written in the version row's transaction
     (`version_descriptions.publish_describer`), `None` when the publish carried none. A pair
@@ -602,9 +604,9 @@ def publish_built_frame(
     """`publish_frame` for a frame already built, as the analysis runner holds one
     (`datasets_api.analysis`). Every check after the build is `publish_frame`'s: the row
     ceiling, the shared unit key, the recipe store, then the store, record and verify steps.
-    A `recipe` stating schema version 2 outside the canonical form, or under hashes it does
-    not give, raises `RecipeFormRefused` before the frame is stored or recorded
-    (`recipe_store.form_refusal`), so a refused publish leaves no version behind.
+    A `recipe` the recipe store cannot hold in the canonical form (`RecipeStore.normalised`)
+    raises `RecipeFormRefused` before the frame is stored or recorded, so a refused publish
+    leaves no version behind.
 
     Raises:
         StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
@@ -613,10 +615,11 @@ def publish_built_frame(
     """
     if recipe is not None and recipe_store is None:
         raise PublishRecipeStoreMissing(spec_id=spec_id, content_version=content_version)
-    if recipe is not None:
+    record: RecipeRecord | None = None
+    if recipe is not None and recipe_store is not None:
         record = _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
-        if (refused := form_refusal(record)) is not None:
-            raise refused
+        # Refuses before anything is stored; the write brings the record to that form again.
+        recipe_store.normalised(record)
 
     if frame.num_rows > ceiling:
         raise OverCeilingError(
@@ -727,15 +730,10 @@ def publish_built_frame(
             raise PublishLineageDiverge(spec_id=spec_id, content_version=content_version)
 
     def _store_recipe() -> RecipeWritten | None:
-        if recipe is None or recipe_store is None:
+        if record is None or recipe_store is None:
             return None
         with phase("recipe"):
-            return write_frame_recipe(
-                recipe_store=recipe_store,
-                spec_id=spec_id,
-                content_version=content_version,
-                recipe=recipe,
-            )
+            return recipe_store.write_recipe(record)
 
     with phase("check"):
         existing_version = snapshot_reader.read_version(spec_id, content_version)

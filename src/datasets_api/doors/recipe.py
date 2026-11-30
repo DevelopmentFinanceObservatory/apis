@@ -5,8 +5,10 @@ Routes:
 - `PUT /api/datasets/frames/{spec_id}/{content_version}/recipe` stores the recipe of a
   published `ops_`/`ocv_` frame and indexes its `replay_key`. It is how a frame published
   without a recipe gains one. A repeat write with the same `normal_form_hash` and `replay_key`
-  answers 200 with `created` false. A body stating `schema_version` 2 must be in the canonical
-  form and give its own hashes (`recipe_store.form_faults`); one that is not answers
+  answers 200 with `created` false. The store keeps the recipe in the canonical form,
+  `schema_version` 2: a body stating 1 is brought to it as `maintenance normalise-recipes`
+  brings a stored row (`RecipeStore.normalised`), and a body stating 2 must be in it and give
+  its own hashes (`recipe_store.form_faults`). One the store cannot hold so answers
   `request_invalid` (400) naming each fault.
 - `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` returns the stored recipe as
   stored, its `schema_version` with it: 2 for a canonical row, 1 for one in its writer's form.
