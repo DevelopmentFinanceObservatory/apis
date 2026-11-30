@@ -896,6 +896,8 @@ _FLOW = "spec_" + "4" * 32
 _PLACE = "spec_" + "5" * 32
 # A root whose stored coverage does not validate, so it cannot say its roles.
 _NO_COVERAGE = "spec_" + "6" * 32
+# A root whose version row holds no facts, so reading it raises `VersionFactsMissing`.
+_NO_FACTS = "spec_" + "d" * 32
 # A flow version holding one side, and one whose sides are spelt as the flow axes.
 _RECIPIENT_SIDE = "spec_" + "9" * 32
 _AXES = "spec_" + "c" * 32
@@ -983,7 +985,15 @@ def _kind_recipe(
     pair: tuple[str, str] = ("ops_pinned", "ocv_pinned"),
 ) -> dict[str, Any]:
     """Store, under `pair`, a sum over `roots`, recording each root version in `_ROLES` and
-    `_NO_COVERAGE` with no file, and return it. `unit` pins the sum's unit."""
+    `_NO_COVERAGE` with no file, and `_NO_FACTS` with no facts, and return it. `unit` pins the
+    sum's unit."""
+    if _NO_FACTS in {root["dataset"]["spec_id"] for root in roots}:
+        with stores.store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+                "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, %s)",
+                (_NO_FACTS, _CV, json.dumps({"revision": "first"}), "2026-01-01T00:00:00+00:00"),
+            )
     held = {root["dataset"]["spec_id"] for root in roots} & {*_ROLES, _NO_COVERAGE}
     for spec_id in sorted(held):
         if stores.snapshot_reader.read_version(spec_id, _CV) is None:
@@ -1330,8 +1340,27 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
             [(_UNHELD, "roles_unread")],
             "root_unread",
         ),
+        # A version row holding no facts says no roles, no basis and no contributors.
+        (
+            [
+                {
+                    key: value
+                    for key, value in _legacy_root(_NO_FACTS, ["kind"]).items()
+                    if key != "rendering_shared"
+                }
+            ],
+            _CONSTANT,
+            [(_NO_FACTS, "roles_unread")],
+            "root_unread",
+        ),
     ],
-    ids=["roles-unread", "axis-sides-unread", "rendering-unparsed", "with-undetermined-pin"],
+    ids=[
+        "roles-unread",
+        "axis-sides-unread",
+        "rendering-unparsed",
+        "with-undetermined-pin",
+        "version-without-facts",
+    ],
 )
 def test_a_kind_root_it_cannot_rewrite_is_reported_and_left_as_it_is(
     capsys: pytest.CaptureFixture[str],
@@ -2094,8 +2123,10 @@ def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
             "FrameError",
             "frozen",
         ),
+        # A jsonb row that is no object.
+        (lambda recipe: [recipe], "TypeError", "frozen"),
     ],
-    ids=["root-index-out-of-range", "root-dataset-null", "pin-unparsed"],
+    ids=["root-index-out-of-range", "root-dataset-null", "pin-unparsed", "not-an-object"],
 )
 def test_a_row_the_rewrite_cannot_read_is_listed_and_the_others_run(
     capsys: pytest.CaptureFixture[str], dry_run: bool, malformed: Any, error: str, verdict: str
@@ -2563,16 +2594,18 @@ def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("write", "inner", "moved"),
+    ("write", "inner", "moved", "hoisted"),
     [
         # The period was taken over the derived root's anchor alone, not the other path's.
-        ("rolling-over-derived-rolling", [0], 1),
+        ("rolling-over-derived-rolling", [0], 1, 1),
         # The stated anchors already named every frame the other path reads.
-        ("stated-anchors-over-derived", [0, 2], 0),
+        ("stated-anchors-over-derived", [0, 2], 0, 1),
+        # An empty `anchor_roots` on the derived root's node names no root to hoist.
+        ("rolling-over-derived-rolling", [], 0, 0),
     ],
 )
 def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_routes_recipe(
-    capsys: pytest.CaptureFixture[str], write: str, inner: list[int], moved: int
+    capsys: pytest.CaptureFixture[str], write: str, inner: list[int], moved: int, hoisted: int
 ):
     """A tree the route stored with a derived root's `anchor_roots` on that root's node, the
     top node naming none, is rewritten to the recipe the route now stores for its request, and
@@ -2584,7 +2617,7 @@ def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_rout
     routed = _routed_after(stores, lambda stores: request)
     pair = (routed["subject_id"], routed["content_version"])
     legacy = _inner_anchored(routed, inner)
-    assert legacy["roots"] != routed["recipe"]["roots"] or inner == [0]
+    assert legacy["roots"] != routed["recipe"]["roots"] or inner in ([0], [])
     _store_recipe(stores, *pair, legacy)
 
     assert _run(stores, allow_moved_periods=True) == 0
@@ -2595,7 +2628,7 @@ def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_rout
     assert {key: summary[key] for key in keys} == {
         "normalised": 1,
         "anchor_recipes": 0,
-        "anchors_hoisted": 1,
+        "anchors_hoisted": hoisted,
         "periods_moved": moved,
     }
     row = next(
@@ -3333,12 +3366,13 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
             "pin_without_basis",
         ),
         (lambda body: {**body, "roots": [*body["roots"], body["roots"][0]]}, "tree_not_canonical"),
+        # The form test leaves op-specs to the engine, so a verb it does not parse is no fault.
         (
             lambda body: {
                 **body,
                 "tree": {**body["tree"], "op_spec": {**body["tree"]["op_spec"], "verb": "median"}},
             },
-            "tree_not_canonical",
+            None,
         ),
         (
             lambda body: {
@@ -3369,12 +3403,13 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
         "frozen-mark",
     ],
 )
-def test_the_form_test_names_each_way_a_recipe_falls_short(change: Any, fault: str):
+def test_the_form_test_names_each_way_a_recipe_falls_short(change: Any, fault: str | None):
     stores = Stores()
     routed = _analysed(stores)
     assert recipe_store.form_faults(routed["recipe"]) == []
 
-    assert [str(found) for found in recipe_store.form_faults(change(routed["recipe"]))] == [fault]
+    found = recipe_store.form_faults(change(routed["recipe"]))
+    assert [str(fault) for fault in found] == ([] if fault is None else [fault])
 
 
 @pytest.mark.parametrize(
@@ -3750,8 +3785,10 @@ def test_a_later_run_that_settles_an_accepted_row_writes_it_without_the_mark(
         # A pair holding a version 2 row.
         (["current"], ["pair_not_held"]),
         ([_ACCEPTED, _ACCEPTED], ["pair_repeated", "pair_repeated"]),
+        # A jsonb row that is no object holds no body to mark.
+        (["ops_array@ocv_array"], ["recipe_unreadable"]),
     ],
-    ids=["row-normalised", "version-2-row", "repeated"],
+    ids=["row-normalised", "version-2-row", "repeated", "not-an-object"],
 )
 def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
     capsys: pytest.CaptureFixture[str],
@@ -3770,6 +3807,12 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
         stores, [_legacy_root(_FLOW, sorted(_COLUMNS))], pair=("ops_current", "ocv_current")
     )
     _store_recipe(stores, "ops_current", "ocv_current", {**current, "schema_version": 2})
+    array = _kind_recipe(stores, [_legacy_root(_PLACE, ["kind"])], pair=("ops_array", "ocv_array"))
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s WHERE subject_id = %s",
+            ([array], "ops_array"),
+        )
     named = ["ops_current@ocv_current" if pair == "current" else pair for pair in accepts]
     before = _stored(stores)
 

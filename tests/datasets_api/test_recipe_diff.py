@@ -930,6 +930,31 @@ def test_archived_replay_reads_the_file_it_read_before_the_sweep(root: dict[str,
     assert _located(stores, pair) == before
 
 
+def test_roots_whose_read_options_differ_read_their_own_files_under_one_request() -> None:
+    """Two roots the sweep rewrote to the same request, each read from its own file, resolve in
+    archived replay to the file each read: the replay names a root by the options it was read
+    with (`root_options.read_options`), so neither takes the other's record."""
+    stores = Stores()
+    _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
+    rewritten = {**_FRAME_LAYOUT, "columns": ["financingRecipient_label", "party_kind"]}
+    roots: list[dict[str, Any]] = []
+    for cell, columns in (("label", _LABEL_ONLY), ("type", ["financingRecipient_type"])):
+        read = {**_FRAME_LAYOUT, "columns": columns}
+        digest = _link_file(stores, _purpose_file(cell), options=read, render_format=None)
+        roots.append({**_copied(rewritten), "read_options": read, "artifact_digest": digest})
+    pair = ("ops_twins", "ocv_twins")
+    recipe = {
+        "schema_version": 2,
+        "tree": {"frame": {"spec_id": "ops_node", "content_version": "ocv_node"}, "root": 0},
+        "roots": roots,
+        "execution_identity": "engine-1",
+    }
+    recipe |= dict(zip(("normal_form_hash", "replay_key"), _hashes(recipe), strict=True))
+    _store_recipe(stores, *pair, recipe)
+
+    assert _located(stores, pair) == [root["artifact_digest"] for root in roots]
+
+
 @pytest.mark.parametrize("case", _GOLDEN_CASES, ids=lambda case: case.name)
 def test_archived_replay_of_a_recorded_case_reads_the_same_files_after_the_sweep(
     case: Path,

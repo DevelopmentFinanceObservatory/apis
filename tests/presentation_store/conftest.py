@@ -441,6 +441,11 @@ class FakeTransaction:
                     )
             return rows
 
+        if sql.startswith("UPDATE presentation.share SET kind = 'canvas' WHERE id = %s"):
+            (share_id,) = params
+            s.shares[cast(str, share_id)]["kind"] = "canvas"
+            return []
+
         if sql.startswith("UPDATE presentation.share SET mode = 'snapshot' WHERE id = %s"):
             (share_id,) = params
             s.shares[share_id]["mode"] = "snapshot"

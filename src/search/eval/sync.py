@@ -493,8 +493,8 @@ def nightly_markdown(
         if record is not None:
             langfuse += ", and the run record holds it in full"
     record_line = (
-        f"- Run record: `{record.parent.name}/{record.name}/`, kept as the workflow's "
-        "`eval-records` artifact and, on `dev`, uploaded to the eval runs bucket"
+        f"- Run record: `{record.parent.name}/{record.name}/`, written on the runner; on "
+        "`dev` the next step uploads it to the eval runs bucket, its only kept copy"
         if record is not None
         else "- Run record: not written"
     )
