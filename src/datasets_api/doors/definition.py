@@ -97,9 +97,11 @@ from datasets_api.current import (
     StoredHeadAnswer,
     StoredTraceMissingResolvedStatVars,
     Trigger,
+    judge_settled_head,
     serve_current,
     serve_fresh_head,
     serve_stored_head,
+    settled_version,
     without_pointers,
 )
 from datasets_api.delivery import record_manifest
@@ -142,7 +144,7 @@ from datasets_api.query_options import (
     parse_query_options,
     pointer_for_key,
 )
-from datasets_api.render import check_options_supported, linked_under
+from datasets_api.render import FRAME_FILE_OPTIONS, check_options_supported, linked_under
 from datasets_api.retention import retaining, with_retention
 from datasets_api.schema import MembersEnvelope, OperationResource, ServedMember
 from datasets_api.shape import StatVarShape
@@ -420,6 +422,98 @@ def serve_spec(
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class JudgedHead:
+    """A head of a newest analysis root judged with no rebuild (`judge_head`): `version` the
+    version a kept head serves, else `None` with `head_read` naming why it rebuilds.
+    `requests` resolves the served definition's members at most once across the judgement
+    and the rebuild."""
+
+    version: str | None
+    head_read: HeadRead | None
+    requests: Callable[[], Sequence[MaterialisationRequest]]
+
+
+def judge_head(
+    *, stored: StoredDefinition, deps: DefinitionDeps, trace_id: str | None, unusable: str | None
+) -> JudgedHead:
+    """The head of the served definition `stored` judged as `settle_head` judges it, a kept
+    head's frame renewed when aged, and nothing rebuilt (`current.judge_settled_head`), so
+    a caller settling several heads knows which rebuild before any does.
+
+    Raises:
+        As `current.judge_settled_head`.
+    """
+
+    @functools.cache
+    def requests() -> Sequence[MaterialisationRequest]:
+        with phase("resolve"):
+            return _rehydrate_stored(stored, deps=deps)
+
+    judged = judge_settled_head(
+        stored, requests=requests, deps=deps, trace_id=trace_id, unusable=unusable
+    )
+    if isinstance(judged, HeadRead):
+        return JudgedHead(version=None, head_read=judged, requests=requests)
+    return JudgedHead(version=judged.content_version, head_read=None, requests=requests)
+
+
+def settle_head(
+    *,
+    stored: StoredDefinition,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    unusable: str | None = None,
+    inline: bool = True,
+    on_materialised: Callable[[str], None] | None = None,
+    judged: JudgedHead | None = None,
+) -> str:
+    """The dataset version a newest analysis root of the served definition `stored` reads, its
+    head judged as a GET judges it (`serve_spec`): a head the judgement keeps answers when its
+    version's stored frame is servable or, aged out with its object present, renews
+    (`current.settled_version`), and any other head rebuilds, inline under the sync budget and
+    as an operation past it. A head whose version links `unusable`, a stored frame a read found
+    missing or corrupt, rebuilds. Without `inline` every rebuild is submitted as an operation
+    (`DefinitionDeps.inline_rebuilds`). The serve names the bare frame file
+    (`render.FRAME_FILE_OPTIONS`), since a serve naming no rendering refuses an estimate over
+    the inline ceiling where this one submits an operation, and a rebuild makes the raw version
+    and that file alone; a root's own rendering of the version is made when the root is read.
+    Returns the raw version a rebuild of this call materialised, which `on_materialised` is
+    told of, else the version of the head it kept. Revocations under the served id refuse
+    here, and those under an id a root posted refuse when that root reads the version.
+    `judged`, the head `judge_head` judged, is settled from that judgement: a kept head
+    answers its version, and any other rebuilds with no second read or judgement of it.
+
+    Raises:
+        OperationSubmitted: The rebuild is queued, or failed for good.
+        As `serve_spec`.
+    """
+    if judged is not None and judged.version is not None:
+        return judged.version
+    materialised: list[str] = []
+
+    def rebuilt(content_version: str) -> None:
+        materialised.append(content_version)
+        if on_materialised is not None:
+            on_materialised(content_version)
+
+    serving = deps if inline else dataclasses.replace(deps, inline_rebuilds=False)
+    manifest = serve_spec(
+        stored=stored,
+        options=FRAME_FILE_OPTIONS,
+        trigger="get",
+        deps=serving,
+        trace_id=trace_id,
+        load_head=lambda content_version, _snapshot: settled_version(
+            stored.spec_id, content_version, deps=serving, unusable=unusable
+        ),
+        head_read=judged.head_read if judged is not None else None,
+        requests=judged.requests() if judged is not None else None,
+        on_materialised=rebuilt,
+    )
+    return materialised[-1] if materialised else manifest.content_version
+
+
 def _serve_spec_options(
     *,
     spec_id: str,
@@ -575,7 +669,7 @@ def definition_deps(deps: Deps, *, deadline: float | None) -> DefinitionDeps:
         version_writer=deps.version_writer,
         head_store=deps.head_store,
         snapshot_reader=deps.snapshot_reader,
-        materialise_semaphore=deps.materialise_semaphore,
+        materialise_ledger=deps.materialise_ledger,
         head_recheck_interval=timedelta(seconds=settings.head_recheck_seconds),
         head_max_age=timedelta(seconds=settings.head_max_age_seconds),
         now=deps.now,
@@ -626,6 +720,7 @@ async def _run_retrieval[T](
     headroom: int | Callable[[], int] = 0,
     keep_waiting: Callable[[], bool] | None = None,
     timed_hop: bool = False,
+    on_done: Callable[[], None] | None = None,
     **kwargs: object,
 ) -> T:
     """Run `fn(deps=deps, **kwargs)` on `executor` under `deps.deadline`, bound as the request
@@ -633,6 +728,8 @@ async def _run_retrieval[T](
     `wait_seconds` is `DoorExecutor.run`'s wait for a permit, `headroom` the permits that
     must stay free after it takes one, and `keep_waiting` what ends the wait early. With
     `timed_hop`, `timings` also records the hop's `queue` and `handoff` (`DoorExecutor.run`).
+    `on_done` is called once, when the job ends or at once when it is never submitted
+    (`DoorExecutor.run`).
     The wait ends with the unwind margin after the deadline, however many hops the request
     made before, and answers timeout (504). The worker finishes after a client timeout."""
     deadline = deps.deadline
@@ -646,6 +743,7 @@ async def _run_retrieval[T](
                 wait_seconds=wait_seconds,
                 headroom=headroom,
                 keep_waiting=keep_waiting,
+                on_done=on_done,
             ),
             timeout=max(0.0, deadline - time.monotonic())
             + _unwind_seconds(deps.settings.definition_timeout_seconds),
@@ -892,7 +990,7 @@ _RUN_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     # A rebuild at one place whose tie needs an unread whole-variable breadth refuses rather
     # than store another facet (`current.serve_current`).
     VariableBreadthUnreadError,
-    # A materialisation and a head-hit render hold a permit of the materialise semaphore.
+    # A materialisation and a head-hit render hold a reservation of the byte ledger.
     MintBackpressure,
     # A frame the grammar refuses, built fresh or read back from the store.
     FrameError,

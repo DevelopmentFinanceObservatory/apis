@@ -82,6 +82,13 @@ the next request renders it again. It also names an analysis root read from a fr
 (`analysis_roots.frame_ref_for`), so an analysis over such a root after a change is a new output
 pair. Change it with any change to those cells."""
 
+EARLIER_RENDER_FORMATS: tuple[str | None, ...] = (None, "axis_label", "axis_dcid")
+"""Every format frame-layout files were written in before `RENDER_FORMAT`, oldest first: `None`
+for a key written before keys carried a format, then each value `RENDER_FORMAT` has held. A file
+linked under a key of one of them was written in an earlier format
+(`analysis_roots._holds_earlier_format`). Enter the old value here whenever `RENDER_FORMAT`
+changes."""
+
 
 def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
     """Whether `rendering` is a frame-layout file's (`layout: "frame"`), whose cells are the
@@ -476,6 +483,59 @@ class VersionLister(Protocol):
         """Record `read_at` as the last read of the links under `content_version` keyed by any
         of `rendering_keys`, as made from `head_content_version`, unless they record a read at
         or after `unless_read_since`. A link holding no row for that head records nothing."""
+        ...
+
+    def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
+        """Return the StatVars with rows in the version's stored frame, as bare dcids, as an
+        analysis read recorded them (`record_frame_stat_vars`), or `None` when none did."""
+        ...
+
+    def record_frame_stat_vars(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        stat_vars: Sequence[str],
+        recorded_at: datetime,
+    ) -> None:
+        """Record `stat_vars`, the StatVars with rows in the version's stored frame, unless a
+        read recorded them already."""
+        ...
+
+    def read_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
+        method_status: str,
+    ) -> dict[str, str] | None:
+        """Return the `{axis, precondition}` of the `rollup_not_summable` a read of the version
+        with the mint options whose RFC 8785 JSON hashes to `options_sha256` met under
+        `rendered_under` (`rendering_stamp`), the fold `fold_version`
+        (`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification
+        `method_status` (`materialise.method_status.method_status_classes_digest`), or `None`
+        when none is recorded."""
+        ...
+
+    def record_sum_refused(
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
+        method_status: str,
+        refused: Mapping[str, str],
+        recorded_at: datetime,
+    ) -> None:
+        """Record `refused`, the `{axis, precondition}` a read of the version with the mint
+        options hashing to `options_sha256` met under `rendered_under`, the fold
+        `fold_version` and the classification `method_status`, unless it is recorded
+        already."""
         ...
 
 

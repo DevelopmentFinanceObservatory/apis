@@ -52,8 +52,8 @@ _RECIPIENT = "country/KEN"
 
 # Match the pool default of 2.
 _POOL_SIZE = 2
-# Four matches the default mint concurrency and oversubscribes the pool. `make_client` widens
-# the materialise limit (default 2) so all four mints reach the SDMX barrier together.
+# Four matches the default outside work seats and oversubscribes the pool. `make_app` sizes the
+# ledger at four builds so all four mints reach the SDMX barrier together.
 _CONCURRENT_MINTS = 4
 # Forces queuing while keeping the serial case under a second.
 _SERVICE_TIME_SECONDS = 0.05
@@ -357,8 +357,9 @@ def test_concurrent_mints_never_oversubscribe_the_shared_pool(
             graph=graph,
             sdmx=sdmx,
             artifact_store=artifact_store,
-            work_max_concurrency=_CONCURRENT_MINTS,
-            materialise_max_concurrency=_CONCURRENT_MINTS,
+            # Two threads past the mints, which Studio keeps, so every outside mint is seated.
+            work_max_concurrency=_CONCURRENT_MINTS + 2,
+            materialise_builds=_CONCURRENT_MINTS,
             snapshot_reader=LiveSnapshotReader(store=store),
             version_writer=LiveVersionRecordWriter(store=store),
             head_writer=LiveHeadStore(store=store),

@@ -23,7 +23,7 @@ from spec_registry.registry import IDENTITY_COLLISION_QUARANTINED_MARKER
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, settings_with
 from ._executor_doubles import BrokenSubmitExecutor, NeverStartingExecutor
 from ._identity_builders import described_identity, pinned_identity, register_body
 from ._snapshot_doubles import FakeSnapshotReader
@@ -417,8 +417,8 @@ def test_cancellation_while_running_keeps_the_permit_held() -> None:
     store = BlockingFakeDatasetStore()
     door = build_register_door(
         deps=fake_deps_cell(
-            settings=DatasetsBuildSettings.from_env().model_copy(
-                update={"read_max_concurrency": 1}
+            settings=settings_with(
+                DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
             ),
             registry=LiveSpecRegistry(store=store),
         )
@@ -468,7 +468,9 @@ def test_shutdown_cancels_a_queued_call_and_frees_its_permit(
     monkeypatch.setattr(door_executor, "ContextCarryingExecutor", NeverStartingExecutor)
     store = FakeDatasetStore()
     cell = fake_deps_cell(
-        settings=DatasetsBuildSettings.from_env().model_copy(update={"read_max_concurrency": 1}),
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
+        ),
         registry=LiveSpecRegistry(store=store),
     )
     endpoint = _only_endpoint(build_register_door(deps=cell))
@@ -525,7 +527,9 @@ def test_post_shutdown_request_refuses_backpressure_not_500() -> None:
     """A request after the read executor shuts down maps its `RuntimeError` to retryable 503."""
     store = FakeDatasetStore()
     cell = fake_deps_cell(
-        settings=DatasetsBuildSettings.from_env().model_copy(update={"read_max_concurrency": 1}),
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
+        ),
         registry=LiveSpecRegistry(store=store),
     )
     endpoint = _only_endpoint(build_register_door(deps=cell))

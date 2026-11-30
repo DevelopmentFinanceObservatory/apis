@@ -37,7 +37,7 @@ and `NewestPending` into `NewestNotReady`.
 `DatasetsNewestFrames` reads the Datasets surface's `DepsCell`, so it answers only in an app
 that mounts that surface (`dfo_apis.app` passes the cell and the `RunningAnalyses` to both).
 The work runs on the share door's executor thread under the Presentation request's bound catalogue and release, holding
-the materialise permits Datasets' own reads hold.
+the ledger reservations Datasets' own reads hold.
 """
 
 from __future__ import annotations
@@ -139,7 +139,7 @@ class NewestFrames(Protocol):
 
 class DatasetsNewestFrames:
     """`NewestFrames` over the Datasets surface's dependencies. Each call gets `budget_seconds`
-    before its SDMX reads and materialise permit give up. `running` is the analysis door's set
+    before its SDMX reads and ledger reservation give up. `running` is the analysis door's set
     of keys computing, so a check and `POST /api/datasets/analysis` of one key compute once."""
 
     def __init__(self, cell: DepsCell, *, running: RunningAnalyses, budget_seconds: float) -> None:

@@ -260,9 +260,12 @@ def compute_series_statistics_table(frame: Frame) -> pa.Table:
         )
     )
 
-    joined = first_latest.join(minimum, keys=grain_columns, join_type="inner")
-    joined = joined.join(maximum, keys=grain_columns, join_type="inner")
-    joined = joined.join(first_appearance, keys=grain_columns, join_type="inner")
+    # The joins run on the calling thread, as the groupings do: Arrow's thread pool gives each
+    # of its threads a heap that stays resident, as much as about 290 MiB on 18 cores on its
+    # first use, against about 70 MiB on the calling thread alone.
+    joined = first_latest.join(minimum, keys=grain_columns, join_type="inner", use_threads=False)
+    joined = joined.join(maximum, keys=grain_columns, join_type="inner", use_threads=False)
+    joined = joined.join(first_appearance, keys=grain_columns, join_type="inner", use_threads=False)
     assert joined.num_rows == first_latest.num_rows, (
         "series-statistics grouping key lost or duplicated a series across "
         "the minimum/maximum/first-appearance joins"
