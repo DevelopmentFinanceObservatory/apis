@@ -116,8 +116,9 @@ MOVE_FACTS_FAILED_MARKER = "datasets_move_facts_failed"
 # facts cannot end by their deadline (`render.move_facts_deadline`).
 MOVE_FACTS_SKIPPED_MARKER = "datasets_move_facts_skipped"
 
-# The columns no cell keeps (the frame-layout reader drops `status`).
-_UNCELLED = frozenset({VALUE_COLUMN, "status"})
+UNCELLED = frozenset({VALUE_COLUMN, "status"})
+"""The columns no cell keeps (the frame-layout reader drops `status`), which a read of a file's
+row groups for its facts leaves out (`render.file_move_facts`)."""
 
 _METHOD_COLUMN = "measurementMethod"
 
@@ -238,7 +239,11 @@ class MoveFactsTap:
     cells lack (`render.with_root_enrichment`), and gives `None` when it cannot be read.
     `summed_read` runs the checks of the summed read an analysis root of more than one StatVar
     makes of the file's frame (`render.check_summed_read`), and is `None` when a root reads
-    the file as it is, as it does a file a `groupby` already sums."""
+    the file as it is, as it does a file a `groupby` already sums. `reading_budget_s` bounds the
+    time its `add` calls take together (`reading_s`): once they have taken it, the tap reads no
+    more and its facts are deferred. `None` leaves the bound to a caller that checks its own
+    deadline between row groups. `value_field` is the file's `value` field, for row groups
+    handed without the column."""
 
     def __init__(
         self,
@@ -255,6 +260,8 @@ class MoveFactsTap:
         summed_read: Callable[[float, int], CodesCollapse | None] | None,
         clock: Callable[[], float],
         summed_stat_var_refs: Sequence[str] | None = None,
+        reading_budget_s: float | None = None,
+        value_field: pa.Field | None = None,
     ) -> None:
         self._code_index = code_index
         self._identity = identity
@@ -277,27 +284,36 @@ class MoveFactsTap:
             for code_system in summable_axes(code_index.declarations)
         )
         self._stat_vars: set[str] = set()
-        self._value: pa.Field | None = None
+        self._value = value_field
         self._schema: pa.Schema | None = None
         self._rows = 0
+        self._reading_budget_s = reading_budget_s
+        self.reading_s = 0.0
         self.deferred = False
 
     def add(self, group: pa.Table) -> None:
         """Add the cells of `group`, one row group of the file. A group whose cells cannot be
         read is logged with `MOVE_FACTS_FAILED_MARKER` and ends the tap's reading, so the
-        file is written and states no facts."""
+        file is written and states no facts. A group handed once the reads have taken
+        `reading_budget_s` ends it too, and defers the facts."""
         self._rows += group.num_rows
         if STAT_VAR_COLUMN not in group.column_names:
             # A sum that is no grammar frame (`groupby.yields_grammar_frame`), which no root
             # reads as a frame.
             self._read_by_roots = False
-        if not self._read_by_roots or self._capped():
+        if not self._read_by_roots or self.deferred or self._capped():
             return
+        if self._reading_budget_s is not None and self.reading_s >= self._reading_budget_s:
+            self._deferred()
+            return
+        started = self._clock()
         try:
             self._add_cells(group)
         except Exception:
             logger.exception("%s subject_id=%s", MOVE_FACTS_FAILED_MARKER, self._subject_id)
             self._read_by_roots = False
+        finally:
+            self.reading_s += self._clock() - started
 
     def _capped(self) -> bool:
         """Whether every read the facts may describe holds more than `MOVE_FACTS_MAX_CELLS`
@@ -309,7 +325,7 @@ class MoveFactsTap:
     def _add_cells(self, group: pa.Table) -> None:
         if self._value is None:
             self._value = group.schema.field(VALUE_COLUMN)
-        cells = group.drop_columns([name for name in group.column_names if name in _UNCELLED])
+        cells = group.drop_columns([name for name in group.column_names if name in UNCELLED])
         if self._schema is None:
             self._schema = cells.schema
         self._stat_vars.update(distinct(cells, STAT_VAR_COLUMN))
@@ -352,7 +368,7 @@ class MoveFactsTap:
         permit, of time or of an enrichment read that failed, which a later render of the file
         may have, so its link stores no
         settled none (`ArtifactEntryModel.stored_move_facts`)."""
-        if not self._rows or not self._read_by_roots:
+        if not self._rows or not self._read_by_roots or self.deferred:
             return None
         try:
             return self._facts(deadline)

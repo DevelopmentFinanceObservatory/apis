@@ -49,7 +49,10 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
+from dfo_analysis_engine.engine.aggregate import (
+    ComposedUnitSumError,
+    refuse_untyped_code_matches,
+)
 from dfo_analysis_engine.engine.columnar import distinct, repeated
 from dfo_analysis_engine.engine.common import (
     Exclusions,
@@ -332,6 +335,13 @@ def _run_paired(
         right_pinned_unit=right_pinned_unit,
         left_by=left_by,
         right_by=right_by,
+    )
+    refuse_untyped_code_matches(
+        left_frame,
+        right_frame,
+        [((left, "on"), (right, "on")) for left, right in zip(left_by, right_by, strict=True)],
+        left_table=left_slice.table,
+        right_table=right_slice.table,
     )
     if verb == "sum_of":
         for side, side_slice in (("left", left_slice), ("right", right_slice)):

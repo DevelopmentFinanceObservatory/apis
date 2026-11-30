@@ -63,6 +63,7 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
+from dfo_analysis_engine.engine.aggregate import refuse_untyped_code_matches
 from dfo_analysis_engine.engine.columnar import group_rows, keys_unique, repeated
 from dfo_analysis_engine.engine.common import (
     Exclusions,
@@ -413,6 +414,17 @@ def run_join(
     )
     right_table, right_unit, right_facets, right_exclusions = _keyed_table(
         right_frame, side="right", key_columns=right_key_columns, pinned_unit=right_pinned_unit
+    )
+    right_parameter = "right_keys" if right_keys else "join_keys"
+    refuse_untyped_code_matches(
+        left_frame,
+        right_frame,
+        [
+            ((left, "join_keys"), (right, right_parameter))
+            for left, right in zip(key_columns, right_key_columns, strict=True)
+        ],
+        left_table=left_table,
+        right_table=right_table,
     )
 
     # Every key is unique on its side, so the key columns order the matches

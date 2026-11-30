@@ -81,7 +81,7 @@ from urllib.parse import urlencode
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import TIME_PERIOD_COLUMN, derive_columns, frame_sha256
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, derive_columns, frame_sha256
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 from pydantic import ValidationError
 
@@ -151,6 +151,7 @@ from datasets_api.manifest_models import (
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import (
     MOVE_FACTS_SKIPPED_MARKER,
+    UNCELLED,
     MoveFactsTap,
     RootViewUnread,
     facts_stamp,
@@ -3003,8 +3004,9 @@ def requests_default_enrichment_alone(
 
 
 _MOVE_FACTS_BUDGET_S = 2.0
-"""The longest a render's move facts may take once its file is written
-(`move_facts_deadline`). The type read stops at it, the summed read, which waits at most
+"""The longest a render's move facts may take: the tap's reading of the row groups its writer
+hands it (`MoveFactsTap.reading_s`), which stops at it, and the steps once its file is written
+(`move_facts_deadline`), whose deadline it moves earlier by that reading. The type read stops at it, the summed read, which waits at most
 `_FACTS_PERMIT_WAIT_S` for one of the facts' own fold permits, checks it before each slice it
 codes and each stage it folds, and
 the facts check it again once the fold ends and before the engine's checks
@@ -3661,6 +3663,7 @@ def render_and_store(
                 version_roles=version_roles,
                 name_reads=name_reads,
                 groupby_fold_max_rows=groupby_fold_max_rows,
+                reading_budget_s=_MOVE_FACTS_BUDGET_S,
             )
             if code_index is not None and states_move_facts(options)
             else None
@@ -3833,6 +3836,9 @@ def render_and_store(
         assert code_index is not None
         with phase("move_facts"):
             facts_deadline = move_facts_deadline(deadline, subject_id=subject_id)
+            if facts_deadline is not None:
+                # The budget counts the tap's reading of the row groups the writer handed it.
+                facts_deadline -= tap.reading_s
             facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
             # Facts skipped for want of time, a permit or a graph read are a deferred read,
             # which the link stores for the refill (`operations.move_facts_refill`).
@@ -3875,9 +3881,12 @@ def move_facts_tap(
     version_roles: Sequence[str] | None,
     name_reads: _RenderReads,
     groupby_fold_max_rows: int,
+    reading_budget_s: float | None = None,
+    value_field: pa.Field | None = None,
 ) -> MoveFactsTap:
     """The tap that reads the move facts of a frame-layout file of `options` rendered from the
-    frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`): the default
+    frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`), with its
+    `reading_budget_s` and `value_field` (`MoveFactsTap`): the default
     enrichment of `version_roles` read for its cells through `name_reads`
     (`with_root_enrichment`), and, for a file of a raw or cut frame with no `groupby`, the
     summed read over a fresh pass of the frame (`check_summed_read`). A file of a `groupby`
@@ -3928,6 +3937,8 @@ def move_facts_tap(
             summed_read if options.groupby is None and frame_mode is not FrameMode.SUMMED else None
         ),
         clock=_monotonic,
+        reading_budget_s=reading_budget_s,
+        value_field=value_field,
         summed_stat_var_refs=(
             selected_contributors(
                 resolved_stat_var_refs,
@@ -3973,7 +3984,8 @@ def file_move_facts(
     render's writer feeds (`move_facts_tap`), as the writer wrote them, and the summed read runs
     over `frame`. The default enrichment the cells lack reads the graph only when `graph`, as
     the render that wrote the file read a name (`ArtifactEntryModel.move_facts_graph`). The
-    facts end by `deadline`."""
+    facts end by `deadline`: the row groups are read with the columns the facts keep
+    (`move_facts.UNCELLED`), and a deadline passed before a row group defers them."""
     # A collapse's kept code axes render as the decoded codes its mint wrote them as.
     entity_columns = entity_roles(frame_entity_columns(frame.columns))
     name_reads = _RenderReads.for_render(
@@ -3985,6 +3997,8 @@ def file_move_facts(
         code_index=code_index,
     )
     name_reads.read = graph
+    parquet = pq.ParquetFile(pa.BufferReader(data))
+    schema = parquet.schema_arrow
     tap = move_facts_tap(
         options=options,
         frame_chunks=lambda: iter((frame,)),
@@ -4001,10 +4015,20 @@ def file_move_facts(
         version_roles=version_roles,
         name_reads=name_reads,
         groupby_fold_max_rows=groupby_fold_max_rows,
+        value_field=schema.field(VALUE_COLUMN) if VALUE_COLUMN in schema.names else None,
     )
-    parquet = pq.ParquetFile(pa.BufferReader(data))
+    columns = [name for name in schema.names if name not in UNCELLED]
     for index in range(parquet.num_row_groups):
-        tap.add(parquet.read_row_group(index))
+        if _monotonic() >= deadline:
+            logger.info(
+                "%s subject_id=%s: the deadline passed before row group %d of %d",
+                MOVE_FACTS_SKIPPED_MARKER,
+                subject_id,
+                index,
+                parquet.num_row_groups,
+            )
+            return FileMoveFacts(facts=None, deferred=True)
+        tap.add(parquet.read_row_group(index, columns=columns))
     facts = tap.facts(deadline=deadline)
     return FileMoveFacts(facts=facts, deferred=tap.deferred)
 

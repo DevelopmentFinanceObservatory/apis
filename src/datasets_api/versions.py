@@ -347,6 +347,23 @@ class VersionRecordWriter(Protocol):
         `artifact`'s, or the one a link kept."""
         ...
 
+    def settle_move_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        rendering_key: str,
+        artifact_digest: str,
+        expected: Mapping[str, object],
+        move_facts: Mapping[str, object],
+    ) -> bool:
+        """Store `move_facts` with the link `rendering_key` of `{subject_id, content_version}`
+        when it links `artifact_digest` and stores `expected`, the move facts a refill read of
+        it (`operations.move_facts_refill`): the same digest, stamp and deferral. `True` when
+        it stored them; a link written since, by a render or another refill, is left as it
+        is."""
+        ...
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         """Store `write` in one transaction. It writes the inventory rows, the record and its
         links, then the rendered links and collapsed version when the stored record holds the
@@ -373,6 +390,19 @@ class NullVersionRecordWriter:
         trace_id: str | None = None,
     ) -> str:
         return artifact.artifact_digest
+
+    def settle_move_facts(
+        self,
+        *,
+        subject_id: str,
+        content_version: str,
+        rendering_key: str,
+        artifact_digest: str,
+        expected: Mapping[str, object],
+        move_facts: Mapping[str, object],
+    ) -> bool:
+        # Nothing is linked, so no link stores what the refill read.
+        return False
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.

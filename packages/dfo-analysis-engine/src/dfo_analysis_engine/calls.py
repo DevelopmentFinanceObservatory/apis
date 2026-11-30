@@ -83,12 +83,10 @@ from dfo_analysis_engine.engine.aggregate import (
     CheckedAggregateInput,
     KeyedColumn,
     UntypedCodeGroupError,
-    UntypedCodeMatchError,
     aggregate_grid,
     checked_aggregate_input,
     reduce_aggregate,
     refuse_untyped_code_groups,
-    refuse_untyped_code_matches,
 )
 from dfo_analysis_engine.engine.columnar import count_distinct, distinct
 from dfo_analysis_engine.engine.common import (
@@ -504,25 +502,16 @@ def refuse_untyped_pairing(
 ) -> None:
     """Refuse a two-input verb keyed on `pairs`, its key position by position as the left
     input's column and parameter beside the right input's, whose key merges places with no
-    ISO code within an input (`refuse_untyped_keys`) or matches them across the two
-    (`engine.aggregate.refuse_untyped_code_matches`). `join`, the paired `compare` and
+    ISO code within an input (`refuse_untyped_keys`). `join`, the paired `compare` and
     `sum_of`, and `share_of` and `quotient_of` over a keyed denominator run it before their
-    engine runs.
+    engine runs. A key matching such places across the two is the engine's to refuse once it
+    has narrowed both inputs (`engine.aggregate.refuse_untyped_code_matches`).
 
     Raises:
-        AnalysisRefused: `role_ambiguous` (`Refusal.untyped_code_group`,
-            `Refusal.untyped_code_match`).
+        AnalysisRefused: `role_ambiguous` (`Refusal.untyped_code_group`).
     """
     refuse_untyped_keys(left, dict(column for column, _ in pairs))
     refuse_untyped_keys(right, dict(column for _, column in pairs))
-    try:
-        refuse_untyped_code_matches(left.frame, right.frame, pairs)
-    except UntypedCodeMatchError as exc:
-        raise AnalysisRefused(
-            Refusal.untyped_code_match(
-                parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
-            )
-        ) from exc
 
 
 def _keyed(parameter: str, columns: Iterable[str]) -> dict[str, str]:

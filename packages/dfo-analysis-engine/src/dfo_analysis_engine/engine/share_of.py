@@ -118,6 +118,7 @@ from dfo_analysis_engine.engine.two_sided import (
     pair_periods,
     record_unmatched_keys,
     record_unmatched_periods,
+    refuse_untyped_key_matches,
     result_coverage,
     split_keys,
     sum_side,
@@ -457,6 +458,14 @@ def run_share_of(
             pinned_unit=denominator_pinned_unit,
             numerator_by=numerator_by,
         )
+    refuse_untyped_key_matches(
+        numerator_frame,
+        denominator_frame,
+        numerator=numerator,
+        denominator=denominator,
+        numerator_by=numerator_by,
+        denominator_columns=denominator_columns,
+    )
     numerator_grouped, denominator_grouped = numerator.by_key, denominator.by_key
     numerator_unit, denominator_unit = numerator.unit, denominator.unit
     numerator_facets = numerator.facet_selections

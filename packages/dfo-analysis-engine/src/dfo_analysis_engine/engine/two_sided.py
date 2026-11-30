@@ -25,7 +25,10 @@ import pyarrow as pa
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, ComposedUnit, UnitCell
 
-from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
+from dfo_analysis_engine.engine.aggregate import (
+    ComposedUnitSumError,
+    refuse_untyped_code_matches,
+)
 from dfo_analysis_engine.engine.columnar import entity_counts, group_rows
 from dfo_analysis_engine.engine.common import (
     DATA_GAP_REASONS,
@@ -241,6 +244,32 @@ def sum_side(
         pooled_roles=tuple(
             column for column in role_columns(frame) if column not in (*entity, *by)
         ),
+    )
+
+
+def refuse_untyped_key_matches(
+    numerator_frame: Frame,
+    denominator_frame: Frame,
+    *,
+    numerator: SideSums,
+    denominator: SideSums,
+    numerator_by: Sequence[str],
+    denominator_columns: Sequence[str],
+) -> None:
+    """Refuse a keyed denominator whose key matches places with no ISO code across the two
+    sides' summed rows (`engine.aggregate.refuse_untyped_code_matches`), each `numerator_by`
+    column beside its `denominator_columns` column. A pooled denominator matches no key."""
+    if not denominator_columns:
+        return
+    refuse_untyped_code_matches(
+        numerator_frame,
+        denominator_frame,
+        [
+            ((column, "numerator_by"), (other, "denominator_by"))
+            for column, other in zip(numerator_by, denominator_columns, strict=True)
+        ],
+        left_table=numerator.table,
+        right_table=denominator.table,
     )
 
 

@@ -222,7 +222,7 @@ def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str]) -> None:
 class UntypedCodeMatchError(Exception):
     """A key of a two-input verb, named by its `parameter`, pairs an ISO code column of a role
     (`<role>_iso2` or `<role>_iso3`) with a column of the other input, and some key tuple both
-    inputs hold reads `untyped` there, the code of a place with none. The key pairs no
+    inputs hold in one period reads `untyped` there, the code of a place with none. The key pairs no
     place-identifier column of the two, so the match cannot tell which places it equates, and
     `places` are the places the matched tuples hold on either side, sorted."""
 
@@ -238,12 +238,12 @@ class UntypedCodeMatchError(Exception):
 
 
 def _untyped_key_tuples(
-    frame: Frame, columns: Sequence[str], *, position: int, role: str | None
+    table: pa.Table, columns: Sequence[str], *, position: int, role: str | None
 ) -> pa.Table:
-    """The key tuples over `columns` of `frame`'s rows reading `untyped` at `position`, as
-    string columns `key_<i>`, each beside its row's `role` value as `place`."""
-    rows = _untyped(frame.table, columns[position])
-    return pa.table(
+    """The distinct key tuples over `columns` of `table`'s rows reading `untyped` at
+    `position`, as string columns `key_<i>`, each beside its row's `role` value as `place`."""
+    rows = _untyped(table, columns[position])
+    tuples = pa.table(
         {
             **{f"key_{i}": rows.column(c).cast(pa.string()) for i, c in enumerate(columns)},
             "place": rows.column(role).cast(pa.string())
@@ -251,25 +251,37 @@ def _untyped_key_tuples(
             else pa.nulls(rows.num_rows, pa.string()),
         }
     )
+    return tuples.group_by(tuples.column_names).aggregate([])
 
 
 def refuse_untyped_code_matches(
-    left: Frame, right: Frame, pairs: Sequence[tuple[KeyedColumn, KeyedColumn]]
+    left: Frame,
+    right: Frame,
+    pairs: Sequence[tuple[KeyedColumn, KeyedColumn]],
+    *,
+    left_table: pa.Table,
+    right_table: pa.Table,
 ) -> None:
     """Raise `UntypedCodeMatchError` for the first of `pairs`, a two-input verb's key
     position by position as the left input's column beside the right input's, at which an ISO
-    code column of either side reads `untyped` in a key tuple both inputs hold. A match there
-    equates places with no code, so it stands only when the key pairs the left ISO column's
-    role with the right one's at another position: the tuples then also match on the place
-    identifier. A column an input lacks is the verb's own check to refuse. The two-input
-    verbs run this beside `refuse_untyped_code_groups` on each input
-    (`calls.refuse_untyped_pairing`)."""
-    left_columns = [column for (column, _), _ in pairs]
-    right_columns = [column for _, (column, _) in pairs]
-    if not set(left_columns) <= set(left.columns) or not set(right_columns) <= set(right.columns):
+    code column of either side reads `untyped` in a key tuple both inputs hold. `left_table`
+    and `right_table` are the rows of `left` and `right` the verb matches once it has narrowed
+    them, and a key tuple is the `pairs` columns with `time_period`, which every two-input verb
+    matches beside its key. A match there equates places with no code, so it stands only when
+    the key pairs the left ISO column's role with the right one's at another position: the
+    tuples then also match on the place identifier. A column a table lacks is the verb's own
+    check to refuse. Each side's tuples are deduplicated and kept by a semi-join on the other
+    side's, so the check holds at most one row per distinct tuple, however many rows match.
+    `join`, the paired `compare` and `sum_of`, and `share_of` and `quotient_of` over a keyed
+    denominator run this before they match."""
+    left_columns = [*(column for (column, _), _ in pairs), TIME_PERIOD_COLUMN]
+    right_columns = [*(column for _, (column, _) in pairs), TIME_PERIOD_COLUMN]
+    if not set(left_columns) <= set(left_table.column_names) or not set(right_columns) <= set(
+        right_table.column_names
+    ):
         return
-    paired = set(zip(left_columns, right_columns, strict=True))
-    keys = [f"key_{i}" for i in range(len(pairs))]
+    paired = {(left_column, right_column) for (left_column, _), (right_column, _) in pairs}
+    keys = [f"key_{i}" for i in range(len(left_columns))]
     for position, ((left_column, left_parameter), (right_column, right_parameter)) in enumerate(
         pairs
     ):
@@ -277,19 +289,24 @@ def refuse_untyped_code_matches(
         right_role = _iso_role(right, right_column)
         if (left_role is None and right_role is None) or (left_role, right_role) in paired:
             continue
-        matched = _untyped_key_tuples(left, left_columns, position=position, role=left_role).join(
-            _untyped_key_tuples(right, right_columns, position=position, role=right_role),
-            keys=keys,
-            join_type="inner",
-            left_suffix="_left",
-            right_suffix="_right",
+        left_tuples = _untyped_key_tuples(
+            left_table, left_columns, position=position, role=left_role
         )
-        if matched.num_rows == 0:
+        right_tuples = _untyped_key_tuples(
+            right_table, right_columns, position=position, role=right_role
+        )
+        if left_tuples.num_rows == 0 or right_tuples.num_rows == 0:
             continue
+        left_matched = left_tuples.join(right_tuples.select(keys), keys=keys, join_type="left semi")
+        if left_matched.num_rows == 0:
+            continue
+        right_matched = right_tuples.join(
+            left_tuples.select(keys), keys=keys, join_type="left semi"
+        )
         places = {
             place
-            for column in ("place_left", "place_right")
-            for place in matched.column(column).to_pylist()
+            for matched in (left_matched, right_matched)
+            for place in matched.column("place").to_pylist()
             if place is not None
         }
         column, parameter, role = (

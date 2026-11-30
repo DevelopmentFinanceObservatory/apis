@@ -90,6 +90,7 @@ from dfo_analysis_engine.engine.two_sided import (
     record_cells,
     record_unmatched_keys,
     record_unmatched_periods,
+    refuse_untyped_key_matches,
     result_coverage,
     split_keys,
     sum_side,
@@ -348,6 +349,14 @@ def run_quotient_of(
         by=denominator_columns,
         pinned_unit=denominator_pinned_unit,
         numerator_by=numerator_by,
+    )
+    refuse_untyped_key_matches(
+        numerator_frame,
+        denominator_frame,
+        numerator=numerator,
+        denominator=denominator,
+        numerator_by=numerator_by,
+        denominator_columns=denominator_columns,
     )
     numerator_stat_var = require_single_stat_var(numerator_frame)
     denominator_stat_var = require_single_stat_var(denominator_frame)

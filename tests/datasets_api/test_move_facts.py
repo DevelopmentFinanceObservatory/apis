@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import math
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -306,7 +307,12 @@ def _checked_refusal(
 
 
 def _tap(
-    index: CodeIndex, *, summed: bool, partial_years: frozenset[int] | None = None
+    index: CodeIndex,
+    *,
+    summed: bool,
+    partial_years: frozenset[int] | None = None,
+    reading_budget_s: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> move_facts.MoveFactsTap:
     return move_facts.MoveFactsTap(
         code_index=index,
@@ -319,7 +325,8 @@ def _tap(
         default_enrichment_alone=True,
         enrich=lambda cells, _deadline: cells,
         summed_read=(lambda _deadline, _stat_vars: None) if summed else None,
-        clock=time.monotonic,
+        clock=clock,
+        reading_budget_s=reading_budget_s,
     )
 
 
@@ -403,6 +410,26 @@ def test_a_tap_past_both_caps_reads_no_more_cells(monkeypatch: pytest.MonkeyPatc
 
     assert scans == []
     assert tap.facts(deadline=time.monotonic() + 60) is None
+
+
+def test_a_tap_whose_reads_took_its_budget_reads_no_later_row_group() -> None:
+    """Each read of a row group counts against the tap's reading budget, so once its reads
+    have taken it the tap reads no later group and its facts are deferred."""
+    ticks = iter(range(100))
+    tap = _tap(_index(_A, _B), summed=False, reading_budget_s=1.5, clock=lambda: next(ticks))
+    group = pa.table(
+        {name: [row[at] for row in _rows(("SV_A",))] for at, name in enumerate(_COLUMNS)}
+    )
+
+    tap.add(group)
+    tap.add(group)
+    cells = tap._cells.table()
+    tap.add(group)
+
+    assert tap.reading_s == 2
+    assert tap._cells.table() == cells
+    assert tap.facts(deadline=math.inf) is None
+    assert tap.deferred
 
 
 def test_a_span_covering_a_partial_year_is_partial() -> None:
