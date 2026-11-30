@@ -199,9 +199,15 @@ def frame_ref_for(
     "content_version"}`, with `groupby` when set, its `by` sorted, `"without_party_totals":
     true` when the cut is asked for, the `enrichment_stamp` of its file when the columns ask
     for kinds, `"render_format": versions.RENDER_FORMAT` when `columns` is not empty, and
-    `"sum_rule": versions.SUM_RULE` when `groupby` is set (`versions.sums`). data-mcp's
-    `frame_materialisation.frame_ref_for` names frames from the columns, the content version
-    and the groupby alone.
+    `"sum_rule": versions.SUM_RULE` when `groupby` is set (`versions.sums`).
+
+    data-mcp names a frame by another pair, from the columns, the content version, the
+    groupby, the cut, the enrichment stamp and the digest of the file it read, with no render
+    format or sum rule (dfo-ai `common.materialisation.frame_name.frame_ref_for`). The two
+    keys differ by design: data-mcp reads neither of this build's constants, and this build
+    holds no file digest for a deferred root (`LiveRootSource._deferred`). A join across the
+    services keys on a root's identity (`dfo_analysis_engine.recipe.root_identity`) and
+    options, never on a frame pair.
 
     The pair names what a recipe replays: a cut that leaves nothing out serves its base
     version, and the frame read with it is still named apart from the frame read without it,
