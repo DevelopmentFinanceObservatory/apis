@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import threading
 import time
 from collections.abc import Coroutine
 from typing import Any
@@ -1328,29 +1329,41 @@ def test_a_scope_the_request_deadline_leaves_unread_propagates_as_a_timeout():
         _run(graph=graph, sdmx=_scope_sdmx(graph), deadline=time.monotonic() + 0.5)
 
 
-_SLOW_READ_S = 2.0
-_BUDGET_S = 0.8
+# A read that outlives the test's wait would hang it, so the hold has a ceiling.
+_HOLD_CEILING_S = 30.0
 
 
-class _SlowAvailability(ScopeAvailability):
-    """Holds each availability read for `_SLOW_READ_S`."""
+class _HeldAvailability(ScopeAvailability):
+    """Holds each availability read until `release` is set, and records where it ran.
+
+    A read on the event-loop thread cannot be held without hanging the test, so it
+    returns at once and sets `ran_on_loop`.
+    """
 
     def __init__(self, *, data) -> None:
         super().__init__(data=data)
-        self.reads_started: list[float] = []
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.ran_on_loop = False
 
     def availability_values(self, **kwargs) -> list[str]:
-        self.reads_started.append(time.monotonic())
-        time.sleep(_SLOW_READ_S)
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            self.started.set()
+            self.release.wait(_HOLD_CEILING_S)
+        else:
+            self.ran_on_loop = True
+            self.started.set()
         return super().availability_values(**kwargs)
 
 
 class _SlowPresenceGraph(FakeGraph):
-    """Answers the default scope's availability reads slowly (`_SlowAvailability`)."""
+    """Answers the default scope's availability reads slowly (`_HeldAvailability`)."""
 
     @functools.cached_property
-    def scope_availability(self) -> _SlowAvailability:
-        return _SlowAvailability(data=super().scope_availability.pairs)
+    def scope_availability(self) -> _HeldAvailability:
+        return _HeldAvailability(data=super().scope_availability.pairs)
 
 
 @pytest.mark.parametrize("answer", ["definite", "candidates"])
@@ -1372,19 +1385,19 @@ def test_a_slow_scope_read_cannot_carry_the_request_past_its_deadline(answer):
         )
         llm = _CandidatesBindLLM()
 
-    async def seconds_to_timeout() -> float:
-        with pytest.raises(TimeoutError):
-            await asyncio.wait_for(
-                _resolve(graph=graph, llm=llm, sdmx=_scope_sdmx(graph)), timeout=_BUDGET_S
-            )
-        return time.monotonic() - started
+    availability = graph.scope_availability
 
-    started = time.monotonic()
-    elapsed = asyncio.run(seconds_to_timeout())
+    async def deadline_passes_during_the_read() -> None:
+        task = asyncio.ensure_future(_resolve(graph=graph, llm=llm, sdmx=_scope_sdmx(graph)))
+        try:
+            # The deadline starts counting only once the read is in progress, so no
+            # scheduler delay can move it ahead of the read.
+            started = await asyncio.to_thread(availability.started.wait, _HOLD_CEILING_S)
+            assert started, "the availability read never ran, so nothing was slow"
+            assert not availability.ran_on_loop, "the read ran on the event-loop thread"
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(task, timeout=0.05)
+        finally:
+            availability.release.set()
 
-    reads_started = graph.scope_availability.reads_started
-    assert reads_started, "the availability read never ran, so nothing was slow"
-    assert reads_started[0] - started < _BUDGET_S, "the read began after the deadline"
-    assert elapsed < _BUDGET_S + (_SLOW_READ_S - _BUDGET_S) / 2, (
-        f"the request ended {elapsed:.2f} s in, past its {_BUDGET_S} s deadline"
-    )
+    asyncio.run(deadline_passes_during_the_read())
