@@ -202,13 +202,13 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     StoredVersion,
 )
-from datasets_api.admission import bounded_materialise_slot
+from datasets_api.admission import bounded_materialise_slot, reserve_beside_held
 from datasets_api.backpressure import Backpressure
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import Deps, DepsCell
 from datasets_api.description_record import computed_inputs
 from datasets_api.doors.mint_errors import MintBackpressure
-from datasets_api.ledger import ByteLedger, CallerClass, caller_class, held_reservation
+from datasets_api.ledger import ByteLedger, CallerClass, caller_class
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.principals import Grant, Principal, Principals, PublishNotPermitted
@@ -581,6 +581,7 @@ def publish_frame(
     file_enrichment: EnrichmentLookup,
     site: PublicSiteSettings,
     prepared_at: datetime,
+    reserve_stored_read: Callable[[int], None] | None,
 ) -> PublishResult:
     """Publish one frame synchronously and verify the stored version.
 
@@ -612,6 +613,9 @@ def publish_frame(
     `file_enrichment`, `site` and `prepared_at` are what the frame file renders with
     (`render.render_and_store_frame_file`). None reaches the file's bytes, so the same frame
     stores the same digest whenever and wherever it is published.
+
+    `reserve_stored_read` prices the stored frame a pair recording no frame hash is compared
+    by, as `publish_built_frame` takes it.
     """
     if recipe is not None and recipe_store is None:
         raise PublishRecipeStoreMissing(spec_id=spec_id, content_version=content_version)
@@ -644,6 +648,7 @@ def publish_frame(
         file_enrichment=file_enrichment,
         site=site,
         prepared_at=prepared_at,
+        reserve_stored_read=reserve_stored_read,
     )
 
 
@@ -665,15 +670,18 @@ def publish_built_frame(
     file_enrichment: EnrichmentLookup,
     site: PublicSiteSettings,
     prepared_at: datetime,
-    reserve_stored_read: Callable[[int], None] | None = None,
+    reserve_stored_read: Callable[[int], None] | None,
 ) -> PublishResult:
     """`publish_frame` for a frame already built, as the analysis runner holds one
     (`datasets_api.analysis`). Every check after the build is `publish_frame`'s: the row
     ceiling, the shared unit key, the recipe store, then the store, record and verify steps.
 
     A pair that records no frame hash is compared by reading its stored frame while `frame` is
-    held. `reserve_stored_read`, when given, is handed the bytes that read holds before they
-    are allocated (`render.linked_stored_frame`'s `reserve`), and may refuse it.
+    held. `reserve_stored_read` is handed the bytes that read holds before they are allocated
+    (`render.linked_stored_frame`'s `reserve`), and may refuse it. It is required, so every
+    caller says how the read is priced: the caller holding `frame` under a ledger reservation
+    passes `admission.stored_read_reserver` of that ledger, and `None` is for a process no
+    ledger bounds.
 
     Raises:
         StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
@@ -986,27 +994,17 @@ def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeili
 
 def _reserve_stored_read(ledger: ByteLedger, extra: int) -> None:
     """Add `extra` bytes to the reservation the publish job holds on `ledger`, for a stored
-    frame read beside the published one (`publish_built_frame`'s `reserve_stored_read`),
-    without waiting (`ByteLedger.try_extend`).
+    frame read beside the published one (`admission.reserve_beside_held`).
 
     Raises:
         OverCeilingError: `bytes`, when the reservation with `extra` passes its class's cap,
             so the stored frame cannot be compared on this instance.
         PublishBackpressure: The bytes are not free now, or another ask is queued.
     """
-    reservation = held_reservation()
-    assert reservation is not None and reservation.ledger is ledger, "a publish job holds one"
-    cap = ledger.cap(reservation.caller)
-    total = reservation.ask + extra
-    if total > cap:
-        detail = (
-            f"this pair records no frame hash, and reading its stored frame beside the one "
-            f"published takes {total} bytes, more than the {cap} this caller may hold on this "
-            "instance"
-        )
-        raise OverCeilingError(detail, detail=detail, ceiling_kind="bytes", count=total, cap=cap)
-    if not ledger.try_extend(reservation, extra):
-        raise PublishBackpressure()
+    try:
+        reserve_beside_held(ledger, extra)
+    except MintBackpressure:
+        raise PublishBackpressure() from None
 
 
 def _publish_members_too_long(chars: int) -> OverCeilingError:

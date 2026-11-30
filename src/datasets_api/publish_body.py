@@ -8,8 +8,12 @@ each key), following `json.decoder.JSONObject` and `JSONArray` step for step, so
 than `rows` is decoded whole, once the walk has found that it ends within what is left of
 `MEMBERS_MAX_CHARS` (`PublishMembersTooLong` past it), a top-level array's members and a
 top-level value that is no object included. `rows` is decoded one row at a time and handed on in slices of at
-most `ROW_SLICE_CHARS` characters of JSON text or `ROW_SLICE_ROWS` rows, whichever comes first.
-The row bound keeps a slice of short rows from holding more objects than a slice of long ones.
+most `ROW_SLICE_CHARS` characters of JSON text or `ROW_SLICE_ROWS` rows, whichever comes first,
+or of one row alone when it spans more: a slice is checked before a row that would carry it past
+`ROW_SLICE_CHARS` is decoded. The row bound keeps a slice of short rows from holding more objects
+than a slice of long ones. A slice's decoded rows hold at most `SLICE_DECODED_MAX_BYTES`, and the
+members other than rows at most `MEMBERS_DECODED_MAX_BYTES`, which together fit the 128 MiB base
+of `doors.publish.publish_charge`.
 
 Each row is bounded before it is decoded (`PublishRowTooLong` past its bound). A row shaped as
 `publish_models.PublishRow` allows, an object of at most `MAX_ROW_WIDTH` members whose values
@@ -89,8 +93,9 @@ from datasets_api.publish_models import (
     check_row_units,
 )
 
-ROW_SLICE_CHARS = 4 << 20
-"""The most characters of JSON text one slice of rows spans, the rows' separators included."""
+ROW_SLICE_CHARS = 1 << 20
+"""The most characters of JSON text one slice of two or more rows spans, the rows' separators
+included."""
 
 ROW_SLICE_ROWS = 8_192
 """The most rows one slice holds."""
@@ -106,6 +111,10 @@ content versions of up to 68. A member decodes to up to 32 times its text, as `[
 `{"":[]}` repeated do (21 to 31 times measured), so the members of a body at this bound hold
 at most 34.5 MiB, within the 37.4 MiB that `doors.publish.publish_charge`'s 128 MiB base leaves
 above the largest measured publish overshoot of six times its body (90.6 MiB)."""
+
+MEMBERS_DECODED_MAX_BYTES = 32 * MEMBERS_MAX_CHARS
+"""The most bytes the members other than `rows` decode to, 32 bytes a character of
+`MEMBERS_MAX_CHARS`: 34.5 MiB."""
 
 # A JSON string, or a lone quote where a string does not close within the scanned span, or a
 # bracket: the tokens that decide where a container ends.
@@ -166,6 +175,29 @@ _ROW_SHAPE = re.compile(_object_pattern("(?>" + _SCALAR + "|" + _CELL_MAPPING + 
 """A row shaped as `PublishRow` allows (module docstring). It matches every row the model
 accepts, and a row it matches holds no array, at most 111 objects and at most 814 strings: 22
 members, each value a mapping of four members whose values are mappings of four."""
+
+SHAPED_ROW_BYTES = 1_024
+SHAPED_ROW_BYTES_PER_CHAR = 24
+"""A row `_ROW_SHAPE` matches decodes to at most `SHAPED_ROW_BYTES` and
+`SHAPED_ROW_BYTES_PER_CHAR` a character of its text, its separator included. Each object or
+string it decodes to takes at least two characters, and a member at least six. The widest
+measured were members of one-character strings past Latin-1, 20.5 bytes a character, which
+`tests/datasets_api/test_publish_body.py` pins with the other worst shapes."""
+
+SHAPED_ROW_OBJECT_BYTES = 128 * 1_024
+"""A row `_ROW_SHAPE` matches decodes to at most `SHAPED_ROW_OBJECT_BYTES` beside four bytes a
+character of its text, a string's widest: its 111 objects and the headers of its 814 strings,
+measured at 37,524 bytes at their widest."""
+
+SLICE_DECODED_MAX_BYTES = max(
+    ROW_SLICE_ROWS * SHAPED_ROW_BYTES
+    + SHAPED_ROW_BYTES_PER_CHAR * ROW_SLICE_CHARS
+    + 32 * OFF_SHAPE_ROW_MAX_CHARS,
+    SHAPED_ROW_OBJECT_BYTES + 4 * ROW_MAX_CHARS,
+)
+"""The most bytes one slice's decoded rows hold, 34 MiB: up to `ROW_SLICE_ROWS` rows spanning
+up to `ROW_SLICE_CHARS` characters and one row off the shape closing it, at 32 bytes a
+character, or one row alone, up to `ROW_MAX_CHARS` characters."""
 
 # The standard library's own scanner, string reader and whitespace rule, which `json.loads`
 # uses and the type stubs leave out, so they are read from the module and decoder by name.
@@ -536,21 +568,26 @@ class _Rows:
         if shaped is not None:
             if shaped.end() - at > ROW_MAX_CHARS:
                 raise PublishRowTooLong(row=row, chars=shaped.end() - at, cap=ROW_MAX_CHARS)
+            if self._pending_from is not None and shaped.end() - self._pending_from > (
+                ROW_SLICE_CHARS
+            ):
+                self._slice()
         else:
             if not _ends_within(text, at, left=OFF_SHAPE_ROW_MAX_CHARS):
                 raise PublishRowTooLong(
                     row=row, chars=OFF_SHAPE_ROW_MAX_CHARS + 1, cap=OFF_SHAPE_ROW_MAX_CHARS
                 )
             self._off_shape = True
+        if self._pending_from is None:
+            self._pending_from = at
         return _value(text, at)
 
     def take(self, row: object, end: int) -> None:
-        """Add `row`, which ends at `end` in the text, and check the slice it fills. A slice
-        holding a row `value` found off the row shape is checked at once, so it holds no other
-        such row."""
+        """Add `row`, which `value` read and which ends at `end` in the text, and check the
+        slice it fills. A slice holding a row `value` found off the row shape is checked at
+        once, so it holds no other such row."""
         self._pending.append(row)
-        if self._pending_from is None:
-            self._pending_from = end
+        assert self._pending_from is not None, "`value` reads every row `take` adds"
         if (
             self._off_shape
             or len(self._pending) >= ROW_SLICE_ROWS
@@ -706,11 +743,16 @@ def _joined(tables: list[pa.Table], *, role_keys: list[str]) -> Frame:
 
 
 __all__ = [
+    "MEMBERS_DECODED_MAX_BYTES",
     "MEMBERS_MAX_CHARS",
     "OFF_SHAPE_ROW_MAX_CHARS",
     "ROW_MAX_CHARS",
     "ROW_SLICE_CHARS",
     "ROW_SLICE_ROWS",
+    "SHAPED_ROW_BYTES",
+    "SHAPED_ROW_BYTES_PER_CHAR",
+    "SHAPED_ROW_OBJECT_BYTES",
+    "SLICE_DECODED_MAX_BYTES",
     "DecodedPublish",
     "PublishBodyUndecodable",
     "PublishMembersTooLong",

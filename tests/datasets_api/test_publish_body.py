@@ -8,6 +8,7 @@ Slices are shrunk to a few rows, so small bodies cross many slice boundaries.
 from __future__ import annotations
 
 import json
+import tracemalloc
 from collections.abc import Iterator
 from typing import Any
 
@@ -18,7 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
 from datasets_api import publish_body
-from datasets_api.doors.publish import _BodyReader
+from datasets_api.doors.publish import _BodyReader, publish_charge
 from datasets_api.publish_models import MAX_ROWS, PublishFrameRequest
 from dfo_platform.validation import validation_problem
 from materialise.errors import OverCeilingError
@@ -452,3 +453,124 @@ def test_a_row_past_its_bound_refuses_before_it_decodes(
             _READER.decoded([sent], content_type="application/json", ceiling=_CEILING)
         assert invalid.value.errors()[0]["loc"][:3] == ("body", "rows", 2)
         assert start in scanned
+
+
+def test_a_slice_of_two_or_more_rows_spans_no_more_than_its_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rows of uneven widths are sliced so that a slice of two or more rows spans at most
+    `ROW_SLICE_CHARS` characters, the rows' separators included: a slice is checked before the
+    row that would carry it past the bound is decoded. A row wider than the bound is a slice of
+    its own."""
+    monkeypatch.setattr(publish_body, "ROW_SLICE_ROWS", 1_000)
+    monkeypatch.setattr(publish_body, "ROW_SLICE_CHARS", 1_000)
+    spans: list[tuple[int, int]] = []
+    slice_rows = publish_body._Rows._slice
+
+    def recording_slice(rows: Any) -> None:
+        pending = rows._pending
+        spans.append((len(pending), sum(len(json.dumps(row)) + 2 for row in pending) - 2))
+        slice_rows(rows)
+
+    monkeypatch.setattr(publish_body._Rows, "_slice", recording_slice)
+    rows = [_row(index, recipient="country/" + "K" * (index * 37 % 1_000)) for index in range(40)]
+
+    decoded = _READER.decoded(
+        [_encoded(_members(rows))], content_type="application/json", ceiling=_CEILING
+    )
+
+    assert decoded.frame is not None and decoded.frame.num_rows == 40
+    assert sum(count for count, _ in spans) == 40
+    assert any(span > 1_000 for _, span in spans)
+    assert all(span <= 1_000 for count, span in spans if count > 1)
+
+
+def _shaped_rows() -> dict[str, str]:
+    """Rows `_ROW_SHAPE` matches, at the shapes that decode to the most bytes a character."""
+    keys = [chr(97 + index) for index in range(22)]
+    astral = [chr(0x1F600 + index) for index in range(400)]
+
+    def mapping(pairs: Any) -> str:
+        return "{" + ",".join(f"{key}:{value}" for key, value in pairs) + "}"
+
+    def text(value: str) -> str:
+        return json.dumps(value, ensure_ascii=False)
+
+    return {
+        "empty": "{}",
+        "integers": mapping((text(key), "1000") for key in keys),
+        "floats": mapping((text(key), "1.5") for key in keys),
+        "empty-mappings": mapping((text(key * 2), "{}") for key in keys),
+        "nested-integers": mapping(
+            (
+                text(key),
+                mapping(
+                    (text(side), mapping((text(m), "1000") for m in "abcd")) for side in "abcd"
+                ),
+            )
+            for key in keys
+        ),
+        "one-character-past-bmp": mapping(
+            (text(astral[index]), text(astral[index])) for index in range(22)
+        ),
+        "one-character-past-latin1": mapping(
+            (text(chr(0x400 + index)), text(chr(0x500 + index))) for index in range(22)
+        ),
+        "nested-past-bmp": mapping(
+            (
+                text(astral[index]),
+                mapping(
+                    (
+                        text(astral[index * 4 + side]),
+                        mapping(
+                            (text(astral[(index * 16 + side * 4 + m) % 400]), text(astral[m]))
+                            for m in range(4)
+                        ),
+                    )
+                    for side in range(4)
+                ),
+            )
+            for index in range(22)
+        ),
+        "long-past-bmp": mapping([(text("v"), text("\U0001f600" * 5_000))]),
+    }
+
+
+@pytest.mark.parametrize("name", list(_shaped_rows()))
+def test_a_shaped_row_decodes_within_its_stated_bytes(name: str) -> None:
+    """Each worst shape decodes, by tracemalloc, to no more than `SHAPED_ROW_BYTES` and
+    `SHAPED_ROW_BYTES_PER_CHAR` a character, nor than `SHAPED_ROW_OBJECT_BYTES` and four bytes
+    a character, the bounds `SLICE_DECODED_MAX_BYTES` is computed from."""
+    row = _shaped_rows()[name]
+    shaped = publish_body._ROW_SHAPE.match(row)
+    assert shaped is not None and shaped.end() == len(row)
+    chars = len(row) + 1
+
+    tracemalloc.start()
+    try:
+        decoded = publish_body._scan(row, 0)
+        held, _ = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert decoded[1] == len(row)
+    assert held <= publish_body.SHAPED_ROW_BYTES + publish_body.SHAPED_ROW_BYTES_PER_CHAR * chars
+    assert held <= publish_body.SHAPED_ROW_OBJECT_BYTES + 4 * chars
+
+
+def test_a_slice_and_the_members_fit_the_publish_base_charge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The decoded rows of one slice and the members decoded whole together fit the base every
+    publish reserves, 68.5 of its 128 MiB, from the constants alone."""
+    monkeypatch.undo()
+    rows = max(
+        publish_body.ROW_SLICE_ROWS * publish_body.SHAPED_ROW_BYTES
+        + publish_body.SHAPED_ROW_BYTES_PER_CHAR * publish_body.ROW_SLICE_CHARS
+        + 32 * publish_body.OFF_SHAPE_ROW_MAX_CHARS,
+        publish_body.SHAPED_ROW_OBJECT_BYTES + 4 * publish_body.ROW_MAX_CHARS,
+    )
+
+    assert rows == publish_body.SLICE_DECODED_MAX_BYTES
+    assert publish_body.MEMBERS_DECODED_MAX_BYTES == 32 * publish_body.MEMBERS_MAX_CHARS
+    assert rows + publish_body.MEMBERS_DECODED_MAX_BYTES <= publish_charge(0)

@@ -79,6 +79,7 @@ def _store_root(stores: Stores, spec_id: str, content_version: str, frame: Frame
         file_enrichment=ENRICHMENT,
         site=SITE,
         prepared_at=PREPARED_AT,
+        reserve_stored_read=None,
     )
 
 

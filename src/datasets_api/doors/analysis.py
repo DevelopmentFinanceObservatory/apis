@@ -464,6 +464,7 @@ def analysis_stores(current: Deps) -> AnalysisStores:
         enrichment=current.enrichment,
         site=current.settings.site,
         now=current.now,
+        ledger=current.materialise_ledger,
     )
 
 

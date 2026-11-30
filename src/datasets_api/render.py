@@ -3892,8 +3892,8 @@ def linked_stored_frame(
     *,
     artifact_store: ArtifactStore,
     now: datetime,
+    reserve: Callable[[int], None] | None,
     frame1_max_bytes: int | None = None,
-    reserve: Callable[[int], None] | None = None,
 ) -> Frame | None:
     """The version's stored frame read from `artifact_store` at the first of its links
     `locations` whose object a tier still holds and reads as a frame, or `None` when no tier
@@ -3908,11 +3908,11 @@ def linked_stored_frame(
     object is requested, so a later canonical copy still reads. When no other copy reads, the
     read refuses.
 
-    `reserve`, when given, is handed the bytes each copy's read holds before they are
-    allocated (`stored_frame_read_bytes`): before its object is requested, and for a canonical
-    frame again once its Parquet footer gives its rows, before any cell is decoded. Each call
-    adds to the earlier ones, so a copy passed over stays priced. Whatever it raises ends the
-    read.
+    `reserve` is handed the bytes each copy's read holds before they are allocated
+    (`stored_frame_read_bytes`): before its object is requested, and for a canonical frame
+    again once its Parquet footer gives its rows, before any cell is decoded. Each call adds to
+    the earlier ones, so a copy passed over stays priced. Whatever it raises ends the read. It
+    is required, so every caller states how the read is priced; `None` prices nothing.
 
     Raises:
         OverCeilingError: `bytes`, when a frame1 copy past the cap was passed over and no other
