@@ -65,6 +65,7 @@ def skill_entry(
         statvar_count=statvar_count,
         statvar_count_truncated=statvar_count_truncated,
         files=files,
+        frontmatter_text=parsed.text,
     )
 
 

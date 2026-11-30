@@ -45,11 +45,14 @@ class FrontMatterInvalid(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ParsedFrontMatter:
-    """The whole parsed `mapping`, with its string `name` and `description`."""
+    """The whole parsed `mapping`, with its string `name` and `description`, and
+    `text`, the block verbatim from the opening `---` line through the closing
+    `---` line and the newline after it."""
 
     name: str
     description: str
     mapping: dict[str, FrontMatterValue]
+    text: str
 
 
 def _refuse_unbounded_events(source: str) -> None:
@@ -108,4 +111,9 @@ def read_front_matter(text: str, *, skill_id: str) -> ParsedFrontMatter:
         raise FrontMatterInvalid(
             f"front matter does not serialise as the Skills API wire model: {exc}"
         ) from exc
-    return ParsedFrontMatter(name=name, description=description, mapping=parsed)
+    end = block.end()
+    if text.startswith("\r\n", end):
+        end += 2
+    elif text.startswith("\n", end):
+        end += 1
+    return ParsedFrontMatter(name=name, description=description, mapping=parsed, text=text[:end])

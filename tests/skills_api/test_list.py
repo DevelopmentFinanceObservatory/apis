@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from dfo_platform.app import create_app
 from dfo_platform.problem import ProblemDetails
 from skills_api.app import skills_surface
+from skills_index import config
 from skills_index.build import build_index
 from skills_index.types import SkillIssue
 from tests.skills_index.conftest import FakeSkillsGraph, skill_node, stored
@@ -44,6 +45,10 @@ def test_list_entry_carries_frontmatter_attached_and_resources():
             "description": ODA_CONCEPTS_DESCRIPTION,
             "license": "CC-BY-4.0",
         },
+        "frontmatter_text": (
+            f"---\nname: oda-concepts\ndescription: {ODA_CONCEPTS_DESCRIPTION}\n"
+            "license: CC-BY-4.0\n---\n"
+        ),
         "content_version": entry.front_matter.content_version,
         "url": "https://github.com/DevelopmentFinanceObservatory/skills/tree/main/skills/oda-concepts",
         "attached": True,
@@ -330,3 +335,55 @@ def test_generation_change_never_serves_the_previous_generations_body():
     assert first.json()["skills"][0]["description"] == "First wording."
     assert second.json()["skills"][0]["description"] == "Second wording."
     assert first.headers["etag"] != second.headers["etag"]
+
+
+def _listed_front_matter_text(text: str, *, skill_id: str = "oda-crs") -> str | None:
+    graph = FakeSkillsGraph(
+        subjects={("AgentSkill", "typeOf"): [f"skill/{skill_id}"]},
+        arcs={f"skill/{skill_id}": {"text": (stored(text),)}},
+    )
+    with client_for(build_index(graph=graph)) as client:
+        (skill,) = client.get("/api/skills").json()["skills"]
+    return skill["frontmatter_text"]
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_front_matter_text_is_the_block_verbatim_through_its_closing_newline(newline):
+    block = newline.join(
+        ["---", "name: oda-crs", "# a comment YAML drops", "description: Does things.", "--- "]
+    )
+    block += newline
+
+    assert _listed_front_matter_text(f"{block}\n# Body\n---\nnot front matter\n") == block
+
+
+def test_front_matter_over_the_bound_serves_null_and_logs_once(caplog):
+    bound = config.SKILL_FRONTMATTER_TEXT_MAX_BYTES
+    padding = "x" * bound
+    block = f"---\nname: oda-crs\ndescription: Does things.\nnotes: {padding}\n---\n"
+    text = f"{block}Body.\n"
+
+    with caplog.at_level("WARNING", logger="skills_index.build"):
+        served = _listed_front_matter_text(text)
+
+    assert served is None
+    assert [r.getMessage() for r in caplog.records if r.name == "skills_index.build"] == [
+        f"skill oda-crs front matter is {len(block.encode())} bytes, "
+        f"over the {bound} byte list bound; served as null"
+    ]
+
+
+def test_etag_moves_when_only_the_front_matter_text_changes():
+    """A YAML comment changes the block's text and leaves the parsed mapping alone."""
+    plain = "---\nname: oda-crs\ndescription: Does things.\n---\nBody.\n"
+    commented = "---\nname: oda-crs\ndescription: Does things.\n# note\n---\nBody.\n"
+    etags = []
+    for text in (plain, commented):
+        graph = FakeSkillsGraph(
+            subjects={("AgentSkill", "typeOf"): ["skill/oda-crs"]},
+            arcs={"skill/oda-crs": {"text": (stored(text),)}},
+        )
+        with client_for(build_index(graph=graph)) as client:
+            etags.append(client.get("/api/skills").headers["etag"])
+
+    assert etags[0] != etags[1]

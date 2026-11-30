@@ -82,6 +82,7 @@ from skills_index.config import (
     SKILL_APPLIES_TO_PROVENANCE_ARC,
     SKILL_BODY_MAX_BYTES,
     SKILL_DCID_PREFIX,
+    SKILL_FRONTMATTER_TEXT_MAX_BYTES,
     SKILL_ID_GRAMMAR_MAX_LENGTH,
     SKILL_NODE_ARCS,
     SKILL_REFERENCE_MAX_BYTES,
@@ -665,6 +666,7 @@ def _assemble_skills(
             statvar_count=statvar_count,
             statvar_count_truncated=statvar_truncated,
             files=files,
+            frontmatter_text=_servable_frontmatter_text(skill_id, skill_text.front_matter),
         )
 
         provenance_dcids = {
@@ -1045,6 +1047,21 @@ class _SkillReferences:
             SkillIssue(skill_id=skill_id, code="skill_resource_rejected", message=message)
             for message in messages
         ]
+
+
+def _servable_frontmatter_text(skill_id: str, front_matter: ParsedFrontMatter) -> str | None:
+    """The block the list door serves verbatim, or `None` and one log line when it
+    exceeds `SKILL_FRONTMATTER_TEXT_MAX_BYTES`."""
+    size = len(front_matter.text.encode())
+    if size <= SKILL_FRONTMATTER_TEXT_MAX_BYTES:
+        return front_matter.text
+    logger.warning(
+        "skill %s front matter is %d bytes, over the %d byte list bound; served as null",
+        skill_id,
+        size,
+        SKILL_FRONTMATTER_TEXT_MAX_BYTES,
+    )
+    return None
 
 
 def _first_or_none(values: Sequence[str]) -> str | None:
