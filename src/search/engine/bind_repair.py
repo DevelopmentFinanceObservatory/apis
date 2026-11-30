@@ -210,8 +210,8 @@ def _taxonomy_reads(
 ) -> bool:
     """Whether ``shape_draft``'s slot on ``property_dcid`` holds a code a binding of
     ``code`` reads (``CodeIndex.expansion``): the code itself or, in a system whose parent
-    sums its children, a child. A parent no StatVar holds, such as IATI's spending, reads
-    the children the shape holds."""
+    sums its children, a child. A parent no StatVar holds, such as IATI's disbursements
+    parent, reads the children the shape holds."""
     return any(
         _taxonomy_holds(shape_draft, property_dcid, value) for value in index.expansion(code)
     )
@@ -283,35 +283,43 @@ def _beside_default_unnamed(
     named_codes: frozenset[str],
     texts: Sequence[str | None],
 ) -> tuple[str, ...]:
-    """The reply's one value beside the declared `default`, neither at nor above it,
-    that the question does not name, on a system whose bound code names the measure
+    """The reply's values beside the declared `default` that its `when_named` word replaces,
+    on a system whose bound code names the measure
     (`CodeSystemDeclaration.bound_code_names_measure`), where one of `texts` states a
     `when_named` word of the default (`word_stated`); empty otherwise.
 
     On such a system the bound code is the measure, so the measure word decides it.
     "disbursements" on IATI's shape names the disbursements parent of types 3, 4, 7 and 8,
     and a reply binding expenditure (type 4) for "IATI disbursements" answers another
-    question. The value is the question's when it is one of `named_codes` or lies under one of them. A ``set``
-    reply is the binder's reading of a union ("disbursements and commitments"), so its
-    legs stay. On a system whose codes qualify the measure the reply's value stays, since
-    "aid" is a noun private flows take too ("private aid") and so decides no CRS flow over
-    the reply. A ``requested_all`` slot keeps its full requested scope.
+    question. A ``value`` reply's one value is replaced when it lies neither at nor above
+    the default and the question does not name it: it is none of `named_codes` and lies under
+    none of them. A ``set`` reply is the binder's reading of a union ("disbursements and
+    commitments"), where the word may follow its connective, so its legs beside the default stay
+    and a leg under the default reads the default, since "disbursements" alone means the
+    default's sum. On a system whose codes
+    qualify the measure the reply's value stays, since "aid" is a noun private flows take too
+    ("private aid") and so decides no CRS flow over the reply. A ``requested_all`` slot keeps
+    its full requested scope.
     """
     declaration = index.declarations.get(code_system)
     if declaration is None or not declaration.bound_code_names_measure:
         return ()
-    if binding.kind != "value" or binding.evidence == "requested_all":
+    if binding.kind not in ("value", "set") or binding.evidence == "requested_all":
         return ()
     if not _taxonomy_reads(shape_draft, code_system, default.code, index=index):
         return ()
     stated = [text for text in texts if text is not None]
-    if not any(word_stated(word, stated) for word in default.when_named):
+    if binding.kind == "value" and not any(
+        word_stated(word, stated) for word in default.when_named
+    ):
         return ()
+    under_default = set(index.descendants(default.code)) - {default.code}
     return tuple(
         value
         for value in binding.value_dcids
         if value != default.code
         and default.code not in index.descendants(value)
+        and (binding.kind == "value" or value in under_default)
         and not any(value in index.descendants(code) for code in named_codes)
     )
 
@@ -362,13 +370,14 @@ def apply_declared_defaults(
     fires on a `when_named` word stated as a modifier of the measure also replaces the
     reply's one value beside it that the question does not name, on a system whose bound
     code names the measure (`_beside_default_unnamed`). "IATI disbursements" with the reply
-    on expenditure binds type 3. Wherever the default does not fire the slot keeps the
+    on expenditure binds the disbursements parent, and a leg of a drafted set under the
+    default reads the default. Wherever the default does not fire the slot keeps the
     reply's values. ``pinned_properties`` names the pins, and every row of that dataset
     holds the pinned value, so the slot takes no default. Any raw qualifier match or tie for
     that code system blocks the default, including unresolved ambiguity, save one: a
     ``when_named`` word a union connective joins to a match of the system
-    (`_named_beside_match`) adds its code to the codes the slot holds, so "disbursements and expenditure" binds IATI's types 3 and 4. The question
-    names both, so the slot stays a named one and no fired default reports it. Otherwise
+    (`_named_beside_match`) adds its code to the codes the slot holds, so "disbursements and expenditure" binds the
+    disbursements parent beside type 4. The question names both, so the slot stays a named one and no fired default reports it. Otherwise
     either another query-derived ``value``/
     ``mentioned`` binding enters the declared scope on a non-engine-authored property, or
     the variable/query text names a ``when_named`` word outside negation or exclusion, or

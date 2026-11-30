@@ -1076,24 +1076,25 @@ class TestIatiTransactionTypeDefaults:
                 "disbursements and commitments",
                 [_IATI_DISBURSEMENT, _IATI_COMMITMENT],
                 (),
-                [_IATI_DISBURSEMENT, _IATI_COMMITMENT],
+                [_IATI_DISBURSEMENTS_ALL, _IATI_COMMITMENT],
                 id="union-default-word-first",
             ),
             pytest.param(
                 "commitments and disbursements",
                 [_IATI_COMMITMENT, _IATI_DISBURSEMENT],
                 (),
-                [_IATI_COMMITMENT, _IATI_DISBURSEMENT],
+                [_IATI_COMMITMENT, _IATI_DISBURSEMENTS_ALL],
                 id="union-default-word-last",
             ),
         ],
     )
-    def test_disbursements_replace_a_type_beside_type_3_the_question_does_not_name(
+    def test_disbursements_replace_a_type_under_or_beside_the_parent_the_question_does_not_name(
         self, variable: str, reply: list[str], named: tuple[str, ...], bound: list[str]
     ):
-        """ "disbursements" names type 3, so a reply's expenditure (type 4), beside it under
-        spending, gives way to type 3 unless the question names expenditure. A reply's set
-        is its reading of a union, so both legs stay in either order."""
+        """ "disbursements" names the disbursements parent, so a reply's expenditure (type 4),
+        a type under it, gives way to the parent unless the question names expenditure. A
+        reply's set is its reading of a union, so a leg beside the parent stays and a leg
+        under it reads the parent, in either order."""
         index = get_index()
         shape = _iati_shape(_IATI_COMMITMENT, _IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
         reply_binding = SlotBindingDraft(
@@ -1115,7 +1116,9 @@ class TestIatiTransactionTypeDefaults:
 
         assert [b.value_dcids for b in repaired] == [bound]
         assert [(f.default.code, f.replaced, f.replaced_beside) for f in defaulted] == (
-            [(_IATI_DISBURSEMENTS_ALL, (), (_IATI_EXPENDITURE,))] if bound != reply else []
+            [(_IATI_DISBURSEMENTS_ALL, (), tuple(v for v in reply if v not in bound))]
+            if bound != reply
+            else []
         )
 
     @pytest.mark.parametrize(

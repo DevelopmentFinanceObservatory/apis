@@ -65,11 +65,13 @@ from search.engine.enrichment import late_departures, part_sources
 from search.engine.errors import DefaultScopeIndexSourcedError, EngineInfraError
 from search.engine.events import ObservationsEvent
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
+from search.engine.options.population import _widen_hierarchical_slots
 from search.engine.region import phase_intake, phase_rank_bind, place_roles
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.codes import OBSERVATIONS_NO_POINTS
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
+from search.engine.retrieval.bound_values import _expand_values
 from search.engine.source_scope import SourceReference, SourceScope, source_label
 from search.models import (
     DefinitePart,
@@ -442,7 +444,7 @@ def test_unfpas_spending_and_disbursements_answer_from_its_expenditure(
 def test_a_question_naming_no_dataset_leaves_the_opt_in_iati_out(variable: str):
     """IATI's shape, recalled first beside the CRS shape, is not offered to a part naming no
     dataset, and "disbursements" names the measure both tables publish. "spending", "spend"
-    and "expenditure" read IATI's spending parent and type 4 on its shape, but as amount
+    and "expenditure" read IATI's disbursements parent and type 4 on its shape, but as amount
     words they name no breakdown only IATI offers. The CRS answers under its own partition
     label."""
     llm = _ScriptedLLM(variable, entities=(_TO_KENYA,))
@@ -1853,3 +1855,47 @@ def test_the_disbursements_parent_widens_to_the_transaction_types_it_sums():
     ]
 
     assert parents == [_DISBURSEMENTS_ALL]
+    assert set(index.expansion(_DISBURSEMENTS_ALL)) == {
+        _DISBURSEMENTS_ALL,
+        _DISBURSEMENT,
+        _EXPENDITURE,
+        "IATITransactionType7",
+        "IATITransactionType8",
+    }
+
+
+def test_the_parent_and_type_3_carry_distinct_names():
+    """Both are disbursements, so a heading or a replacement warning that named each by the
+    same words would not say which sum the answer covers."""
+    index = get_index()
+    parent = index.code_by_dcid(_DISBURSEMENTS_ALL)
+    type_3 = index.code_by_dcid(_DISBURSEMENT)
+
+    assert parent is not None and type_3 is not None
+    assert parent.short_name == "disbursements"
+    assert type_3.short_name != parent.short_name
+    assert parent.label != type_3.label
+
+
+def test_a_set_of_the_parent_and_type_4_widens_to_each_type_once():
+    """ "IATI disbursements and expenditure" binds the parent beside type 4. Both widenings
+    read the set as one pool that holds the parent and types 3, 4, 7 and 8 once each, so a sum
+    over it cannot count type 4 twice."""
+    index = get_index()
+    expected = {
+        _DISBURSEMENTS_ALL,
+        _DISBURSEMENT,
+        _EXPENDITURE,
+        "IATITransactionType7",
+        "IATITransactionType8",
+    }
+
+    searched = _expand_values(index, [_EXPENDITURE, _DISBURSEMENTS_ALL])
+    widened = _widen_hierarchical_slots(
+        {_TRANSACTION_TYPE: ("set", (_EXPENDITURE, _DISBURSEMENTS_ALL))}
+    )[_TRANSACTION_TYPE]
+    assert widened[0] == "set"
+    optioned = widened[1]
+
+    assert sorted(searched) == sorted(expected)
+    assert sorted(optioned) == sorted(expected)

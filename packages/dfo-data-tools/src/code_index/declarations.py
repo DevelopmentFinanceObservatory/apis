@@ -355,7 +355,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         bound_code_names_measure=True,
         # "disbursements" names the CRS measure, so it is no synonym of type 3, and a part
         # saying it binds the disbursements parent through this default, as does a part naming
-        # no transaction type. Type 3 alone takes IATI's own words ("IATI type 3").
+        # no transaction type. Type 3 alone takes IATI's own words ("transaction type 3").
         defaults=(
             DeclaredDefault(
                 code=IATI_DISBURSEMENTS_ALL,
@@ -380,7 +380,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         declared_parents=(
             DeclaredParent(
                 dcid=IATI_DISBURSEMENTS_ALL,
-                name="disbursements (IATI Transaction Type)",
+                name="disbursements of types 3, 4, 7 and 8 (IATI Transaction Type)",
                 children=(
                     IATI_DISBURSEMENT,
                     IATI_EXPENDITURE,
@@ -1485,7 +1485,7 @@ CODE_SHORT_NAMES: Mapping[str, str] = {
     # An IATI transaction type bound alone is the answer's measure label
     # (`CodeSystemConfig.bound_code_names_measure`), so each short name is a noun naming a measure.
     "IATITransactionType2": "outgoing commitments",
-    "IATITransactionType3": "disbursements",
+    "IATITransactionType3": "type 3 disbursements",
     "IATITransactionType4": "expenditure",
     "IATITransactionType7": "reimbursements",
     "IATITransactionType8": "purchases of equity",
