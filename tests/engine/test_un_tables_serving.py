@@ -567,7 +567,7 @@ def test_the_breakdown_read_is_chunked_and_bounded(monkeypatch: pytest.MonkeyPat
     graph = _RecordingFacets()
     state = cast(ResolveState, SimpleNamespace(shape_draft=shape, graph=graph, deadline=None))
 
-    asyncio.run(phase_place_materialise._breakdown_coverage(state, Candidates(members=members)))
+    phase_place_materialise._breakdown_coverage(state, shape, Candidates(members=members))
 
     asked = [sv for stat_vars, _places in graph.requests for sv in stat_vars]
     assert len(graph.requests) > 1

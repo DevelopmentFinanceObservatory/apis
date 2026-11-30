@@ -566,14 +566,12 @@ async def _settle_breakdown(state: ResolveState) -> None:
     decision = state.breakdown
     if not isinstance(decision, Candidates):
         return
-    coverage = await _breakdown_coverage(state, decision)
-    copies = breakdown_copies(
-        decision,
-        state.shape_draft,
-        state.bindings,
-        coverage,
-        requested_window(state.date_request),
-    )
+    if _breakdown_unread(state.shape_draft, decision):
+        copies = await asyncio.to_thread(
+            elect_breakdown, state, state.shape_draft, state.bindings, decision
+        )
+    else:
+        copies = elect_breakdown(state, state.shape_draft, state.bindings, decision)
     state.breakdown_truncated = len(copies) < len(decision.signatures)
     (elected, bindings, signature), *others = copies
     state.shape_draft = state.capped_shapes[state.elected_index] = elected
@@ -583,6 +581,25 @@ async def _settle_breakdown(state: ResolveState) -> None:
     for copy, copy_bindings, _signature in others:
         state.breakdown_rivals[len(state.capped_shapes)] = copy_bindings
         state.capped_shapes.append(copy)
+
+
+def elect_breakdown(
+    state: ResolveState,
+    shape: ShapeDraft,
+    bindings: Sequence[SlotBindingDraft],
+    decision: Candidates,
+) -> list[tuple[ShapeDraft, list[SlotBindingDraft], frozenset[str]]]:
+    """The copies of `shape`, bound as `bindings`, its `Candidates` breakdown `decision`
+    offers, in rank order (`breakdown_copies`), ranked on the coverage of its members at the
+    part's places (`_breakdown_coverage`) inside the years the part asks for. The elected
+    shape installs the first (`_settle_breakdown`), and an alternate's plan walks it
+    (`alternate_plan`), so both take the copy a question electing the shape takes. Reads
+    coverage when `max_candidates` cuts a signature (`_breakdown_unread`), so a caller on
+    the event loop runs it off the loop then."""
+    coverage = _breakdown_coverage(state, shape, decision)
+    return breakdown_copies(
+        decision, shape, bindings, coverage, requested_window(state.date_request)
+    )
 
 
 def breakdown_copies(
@@ -596,8 +613,7 @@ def breakdown_copies(
     (`_breakdown_rank` on `coverage` and `window`) and capped at `max_candidates`: each
     narrowed to the bound properties and its signature
     (`phase_election.narrowed_to_breakdown`), bound as `bindings` with the signature's
-    slots open (`_breakdown_bindings`), with the signature. The elected shape installs the
-    first (`_settle_breakdown`), and so does an alternate (`_walk_plan`)."""
+    slots open (`_breakdown_bindings`), with the signature (`elect_breakdown`)."""
     rank = _breakdown_rank(decision, shape, coverage, window)
     signatures = sorted(decision.signatures, key=rank)[: settings().max_candidates]
     return [
@@ -610,41 +626,49 @@ def breakdown_copies(
     ]
 
 
-async def _breakdown_coverage(
-    state: ResolveState, decision: Candidates
+def _breakdown_unread(shape: ShapeDraft, decision: Candidates) -> list[str]:
+    """The members of `decision` whose coverage `_breakdown_coverage` reads: none unless
+    `max_candidates` cuts a signature and `shape` carries coverage at places it can read
+    more at (`ShapeDraft.availability_places`); then those `shape`'s coverage lacks, at most
+    `region_max_members` of them, the bound the facet prewarm holds, one from each breakdown
+    in turn, so a family of thousands reads a sample of each breakdown."""
+    coverage = shape.named_place_coverage or shape.member_coverage
+    if (
+        coverage is None
+        or len(decision.members) <= settings().max_candidates
+        or not shape.availability_places
+    ):
+        return []
+    by_breakdown = [
+        [sv for sv in members if sv not in coverage] for members in decision.members.values()
+    ]
+    return [sv for turn in itertools.zip_longest(*by_breakdown) for sv in turn if sv is not None][
+        : settings().region_max_members
+    ]
+
+
+def _breakdown_coverage(
+    state: ResolveState, shape: ShapeDraft, decision: Candidates
 ) -> Mapping[str, ReadingCoverage]:
-    """The coverage `_breakdown_rank` reads for the members of `decision`: the elected
-    shape's at the places the part names (`ShapeDraft.named_place_coverage`, else
+    """The coverage `_breakdown_rank` reads for the members of `decision`: `shape`'s at the
+    places the part names (`ShapeDraft.named_place_coverage`, else
     `ShapeDraft.member_coverage`). When `max_candidates` cuts a signature, the members
     recall did not return, which the catalogue's tables or the code index hold in the
     family, are read at the same places (`ShapeDraft.availability_places`) in batched facet
     reads (`availability.read_coverage`), so a breakdown holding data only in them is
-    ranked as one recalled would be. The read takes at most `region_max_members` of them,
-    the bound the facet prewarm holds, one from each breakdown in turn, so a family of
-    thousands reads a sample of each breakdown. A failed read leaves them without data. A
-    part naming no place has no coverage at places and makes no read, so its cut ranks on
-    the members recall returned."""
-    shape = state.shape_draft
+    ranked as one recalled would be (`_breakdown_unread`). A failed read leaves them without
+    data. A part naming no place has no coverage at places and makes no read, so its cut
+    ranks on the members recall returned. The read blocks."""
     coverage = shape.named_place_coverage or shape.member_coverage
     if coverage is None:
         return {}
-    by_breakdown = [
-        [sv for sv in members if sv not in coverage] for members in decision.members.values()
-    ]
-    unread = [sv for turn in itertools.zip_longest(*by_breakdown) for sv in turn if sv is not None][
-        : settings().region_max_members
-    ]
-    if (
-        len(decision.members) <= settings().max_candidates
-        or not unread
-        or not shape.availability_places
-    ):
+    unread = _breakdown_unread(shape, decision)
+    if not unread:
         return coverage
-    read = await asyncio.to_thread(
-        read_coverage,
+    read = read_coverage(
         unread,
         graph=state.graph,
-        places=sorted(shape.availability_places),
+        places=sorted(shape.availability_places or ()),
         deadline=state.deadline,
         read="breakdown availability",
     )
@@ -1189,41 +1213,25 @@ def _guard_judge(state: ResolveState, *, elected_has_data: bool) -> AlternateJud
     return judge
 
 
-def _derived_reading(state: ResolveState, shape: ShapeDraft) -> DerivedReading | None:
+def _derived_reading(state: ResolveState, shape: ShapeDraft) -> DerivedReading | str | None:
     """The reading of `shape`, a menu shape beside the elected one (`state.capped_shapes`),
-    as a question electing it gives: the shape, bindings and role keys the election's
-    pipeline settles the reply on it (`_alternate_settled`), and the properties those
-    bindings name (`_named_properties`). `None` for a shape off the menu, as a sibling
-    narrowed to its stand-in members is, for a breakdown of the elected shape, which keeps
-    its own bindings, and where the settling refuses or its places do not bind, as its walk
-    then drops it (`_walk_plan`)."""
+    as a question electing it gives: the shape and bindings its walk reads
+    (`alternate_plan`), the breakdown copy it walks included, the role keys its places bind
+    under, and the properties those bindings name (`_named_properties`). Where its plan
+    drops it, the reason the guard refuses it on, so nothing counts or admits an alternate
+    the walk drops. `None` for a shape off the menu, as a sibling narrowed to its stand-in
+    members is, and for a breakdown of the elected shape, which keeps its own bindings."""
     index = next((i for i, menu in enumerate(state.capped_shapes) if menu is shape), None)
     if index is None or index == state.elected_index or index in state.breakdown_rivals:
         return None
-    settled = _alternate_settled(state, index)
-    if (refusal := settled.refusal) is not None:
-        logger.info(
-            "alternate %r judged on the leg's bindings: its settled bindings refuse (%s)",
-            shape.shape_id,
-            refusal,
-        )
-        return None
-    repair = settled.repair
-    assert repair is not None and repair.settled is not None  # set wherever none refuses
-    if not isinstance(repair.place_roles, PlaceAssignment):
-        logger.info(
-            "alternate %r judged on the leg's bindings: its places do not bind (%s)",
-            shape.shape_id,
-            repair.place_roles,
-        )
-        return None
-    provenance = binding_provenance(settled, stray_properties=_stray_properties(state))
-    served = repair.settled.shape
+    plan = alternate_plan(state, index)
+    if isinstance(plan, Drop):
+        return f"dropped: {plan.reason}"
     return DerivedReading(
-        shape=served,
-        bindings=tuple(repair.settled.bindings),
-        role_keys=repair.place_roles.role_keys,
-        named=_named_properties(state.scope, served, provenance),
+        shape=plan.shape,
+        bindings=tuple(plan.bindings),
+        role_keys=plan.roles.role_keys,
+        named=_named_properties(state.scope, plan.shape, plan.provenance),
     )
 
 
@@ -1367,15 +1375,34 @@ class _WalkedAlternate:
 @dataclass(frozen=True)
 class _WalkPlan:
     """What the walk of an alternate reads (`_walk_plan`): the shape it walks, its
-    bindings, the assignment of the query's places it is walked under, and what rides on the
-    alternate the walk returns (`candidates._Alternate`)."""
+    bindings, the assignment of the query's places it is walked under, where each binding
+    came from (`phase_election.binding_provenance`), and what rides on the alternate the
+    walk returns (`candidates._Alternate`): the properties its settling binds as the query's
+    text reads them, those that bound a grouping, those its measure election forced and
+    those its declared and slot defaults bound. A breakdown or a registry twin carries
+    none."""
 
     shape: ShapeDraft
     bindings: list[SlotBindingDraft]
     roles: PlaceAssignment
     text_recognized: frozenset[str] = frozenset()
     grouped: frozenset[str] = frozenset()
+    measure_elected: frozenset[str] = frozenset()
+    defaulted: frozenset[str] = frozenset()
     provenance: Mapping[str, BindingProvenance] = dataclasses.field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Drop:
+    """Why an alternate's plan drops it (`alternate_plan`): no walk reads it, the guard
+    refuses it on this reason (`_derived_reading`), and neither the status rule nor the
+    candidate budget counts it."""
+
+    reason: str
+
+
+type AlternatePlan = _WalkPlan | Drop
+"""An alternate's plan: what its walk reads, or why it drops (`alternate_plan`)."""
 
 
 _WalkKey = tuple[int, tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[object, ...]]
@@ -1414,9 +1441,7 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
     Settled once per pass beside each elected shape (`ResolveState.alternate_settles`),
     since a direction rival's places are the elected shape's
     (`ResolveState.direction_rivals`)."""
-    if state.alternate_settles_beside is not state.shape_draft:
-        state.alternate_settles.clear()
-        state.alternate_settles_beside = state.shape_draft
+    _settles_beside(state)
     settled = state.alternate_settles.get(index)
     if settled is None:
         shape = state.capped_shapes[index]
@@ -1427,6 +1452,73 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
             _alternate_binder(state, index),
         )
     return settled
+
+
+def _settles_beside(state: ResolveState) -> None:
+    """Empty the settle and plan memos when another elected shape has taken the place of
+    the one they were made beside (`ResolveState.alternate_settles_beside`)."""
+    if state.alternate_settles_beside is not state.shape_draft:
+        state.alternate_settles.clear()
+        state.alternate_plans.clear()
+        state.alternate_settles_beside = state.shape_draft
+
+
+def alternate_plan(state: ResolveState, index: int) -> AlternatePlan:
+    """The plan of the alternate at `index`, a capped shape settled on its own reading:
+    what its walk reads, or why it drops. The guard derives its reading from the plan
+    (`_derived_reading`), and through the guard the status rule (`_plan_status`) and the
+    candidate budget (`_plan_admission`) count only what the walk (`_walk_plan`) reads.
+    Made once per pass beside each elected shape, as its settling is
+    (`ResolveState.alternate_plans`).
+
+    The walk reads the bindings the election's pipeline settles the reply on its shape
+    (`_alternate_settled`), under the places that settling binds, with the shape the
+    settling leaves, naming the dataset the part is served from and narrowed to the slots
+    its identity carries. A family with no total the settling offers as a breakdown walks as
+    the copy a question electing the shape installs (`elect_breakdown`). A settling that
+    refuses (`SettledShape.refusal`), a drafted value the question names that its shape does
+    not hold (`_named_unheld`), or places that refuse to bind drop the alternate. The plan
+    carries the settling's records, so the alternate's Spec states the slots its measure
+    election forced and its defaults bound as the same shape elected states them."""
+    _settles_beside(state)
+    plan = state.alternate_plans.get(index)
+    if plan is None:
+        plan = state.alternate_plans[index] = _alternate_plan(state, index)
+    return plan
+
+
+def _alternate_plan(state: ResolveState, index: int) -> AlternatePlan:
+    """`alternate_plan`, made. Where `max_candidates` cuts the signatures of a breakdown
+    the settling offers, `elect_breakdown` reads coverage here, on the caller's thread: the
+    guard reads the plan inside the status rule's synchronous judgement, and the read is
+    one batched facet read under the part's deadline."""
+    settled = _alternate_settled(state, index)
+    if (refusal := settled.refusal) is not None:
+        return Drop(f"its settled bindings refuse ({refusal})")
+    if named := _named_unheld(state, state.capped_shapes[index], settled):
+        return Drop(f"it holds no value of {named} the question names")
+    repair = settled.repair
+    assert repair is not None and repair.settled is not None  # set wherever none refuses
+    if not isinstance(repair.place_roles, PlaceAssignment):
+        return Drop(f"its places do not bind ({repair.place_roles})")
+    shape, bindings = repair.settled.shape, repair.settled.bindings
+    if isinstance(decision := repair.settled.breakdown, Candidates):
+        shape, bindings, _signature = elect_breakdown(state, shape, bindings, decision)[0]
+    return _WalkPlan(
+        shape,
+        bindings,
+        repair.place_roles,
+        text_recognized=settled.reply.text_recognized_properties,
+        grouped=settled.reply.grouped_properties,
+        measure_elected=repair.settled.measure_forced,
+        defaulted=frozenset(
+            prop
+            for fired in repair.fired_defaults
+            if (prop := fired.entry.property_dcid) is not None
+        )
+        | repair.settled.shape_defaulted,
+        provenance=binding_provenance(settled, stray_properties=_stray_properties(state)),
+    )
 
 
 def _election_entry(state: ResolveState) -> ResolveState:
@@ -1524,21 +1616,6 @@ def _alternate_binder(state: ResolveState, index: int) -> Callable[[ShapeDraft],
     return lambda shape: placed_roles(snapshot, shape)
 
 
-def _with_population(settled: ShapeDraft, offered: ShapeDraft, recalled: ShapeDraft) -> ShapeDraft:
-    """`settled`, the shape an alternate's settling leaves (`_alternate_settled`), standing
-    for the members it is offered through (`offered`, `_offered_shapes`) where those narrow
-    `recalled`, the menu's shape. A shape spanning a ratio family's classes is walked whole,
-    and the walk elects its class (`bound_values.elected_role_class_shape`)."""
-    if offered is recalled or spans_ratio_twins(recalled):
-        return settled
-    return dataclasses.replace(
-        settled,
-        sv_arc_facts=offered.sv_arc_facts,
-        held_family=offered.held_family,
-        walk_seeds=offered.walk_seeds,
-    )
-
-
 def _walk_plan(
     state: ResolveState, index: int, shape: ShapeDraft, *, elected_has_data: bool
 ) -> _WalkPlan | None:
@@ -1552,17 +1629,8 @@ def _walk_plan(
     (`alternate_representative`, under `elected_has_data`). Each judges the whole totals
     its places offer under those bindings (`_judged_assignment`).
 
-    Any other alternate walks under the bindings the election's pipeline settles the reply
-    on its shape (`_alternate_settled`), and under the places that settling binds, a whole
-    total included where its bindings hold the total's series. A family with no total the
-    settling offers as a breakdown walks as its first-ranked copy (`breakdown_copies`), as
-    the elected shape does; the ranking reads the coverage the shape carries and makes no
-    read of its own. Its shape is the settled one,
-    naming the dataset the part is served from and narrowed to the slots its identity
-    carries, standing for the members it is offered through (`_with_population`). A
-    settling that refuses (`SettledShape.refusal`), a drafted value the question names
-    that its shape does not hold (`_named_unheld`), or places that refuse to bind drop the
-    alternate."""
+    Any other alternate walks as its plan says (`alternate_plan`), which is offered whole
+    (`AlternateJudge.offered`), and is dropped where its plan drops it."""
     if index in state.breakdown_rivals:
         bindings = list(state.breakdown_rivals[index])
         return _WalkPlan(shape, bindings, _judged_assignment(state, index, shape, bindings))
@@ -1574,49 +1642,11 @@ def _walk_plan(
             return None
         bindings = standard_bindings_from_arcs(shape=shape, rep_sv_dcid=rep_sv)
         return _WalkPlan(shape, bindings, _judged_assignment(state, index, shape, bindings))
-    settled = _alternate_settled(state, index)
-    if (refusal := settled.refusal) is not None:
-        logger.info(
-            "alternate %r dropped: its settled bindings refuse (%s)", shape.shape_id, refusal
-        )
+    plan = alternate_plan(state, index)
+    if isinstance(plan, Drop):
+        logger.info("alternate %r dropped: %s", shape.shape_id, plan.reason)
         return None
-    if named := _named_unheld(state, state.capped_shapes[index], settled):
-        logger.info(
-            "alternate %r dropped: it holds no value of %s the question names",
-            shape.shape_id,
-            named,
-        )
-        return None
-    repair = settled.repair
-    assert repair is not None and repair.settled is not None  # set wherever none refuses
-    if not isinstance(repair.place_roles, PlaceAssignment):
-        logger.info(
-            "alternate %r dropped: its places do not bind (%s)",
-            shape.shape_id,
-            repair.place_roles,
-        )
-        return None
-    strays = _stray_properties(state)
-    walked = _with_population(repair.settled.shape, shape, state.capped_shapes[index])
-    bindings = repair.settled.bindings
-    if isinstance(decision := repair.settled.breakdown, Candidates):
-        # As the elected shape installs the first-ranked copy of a family with no total
-        # (`_settle_breakdown`), ranked on the coverage the shape carries.
-        walked, bindings, _signature = breakdown_copies(
-            decision,
-            walked,
-            bindings,
-            walked.named_place_coverage or walked.member_coverage or {},
-            requested_window(state.date_request),
-        )[0]
-    return _WalkPlan(
-        walked,
-        bindings,
-        repair.place_roles,
-        text_recognized=settled.reply.text_recognized_properties,
-        grouped=settled.reply.grouped_properties,
-        provenance=binding_provenance(settled, stray_properties=strays),
-    )
+    return plan
 
 
 def _judged_assignment(
@@ -1673,7 +1703,8 @@ def _walk_args(state: ResolveState, plan: _WalkPlan) -> dict:
         "scope": state.scope,
         "text_recognized": plan.text_recognized,
         "grouped": plan.grouped,
-        "provenance": plan.provenance,
+        "measure_elected": plan.measure_elected,
+        "defaulted": plan.defaulted,
     }
 
 
@@ -2302,7 +2333,7 @@ def _sibling_shapes_of(state: ResolveState) -> dict[int, ShapeDraft]:
     follows from the query and the index alone. A sibling whose roles cannot choose between
     the ratio and its twin is left out, as its walk would drop it
     (`candidates.walk_alternate`). Its walk elects the class again under its own settled
-    bindings (`_with_population`)."""
+    bindings (`alternate_plan`)."""
     bindings = without_sampled_claims(state.bindings)
     siblings: dict[int, ShapeDraft] = {}
     for i in state.reelection_siblings:

@@ -11,7 +11,14 @@ import pytest
 from code_index.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.region import related_read as related_read_module
-from search.engine.region.candidates import _Candidate, _materialise_alt_shapes, elect_alternate
+from search.engine.region.arcs import standard_bindings_from_arcs
+from search.engine.region.candidates import (
+    _Alternate,
+    _Candidate,
+    _materialise_alt_shapes,
+    alternate_representative,
+    walk_alternate,
+)
 from search.engine.region.grounding import requested_window_from_date_request
 from search.engine.region.place_context import PlaceContext
 from search.engine.region.place_roles import (
@@ -317,23 +324,29 @@ def materialise_alternates(
     role_class_walks: RoleClassWalks | None = None,
     **kwargs: Any,
 ) -> tuple[list[_Candidate], UnsupportedDraft | None]:
-    """Elect each alternate under its place context's roles (`elect_alternate`), walked
-    through `role_class_walks` when given, and materialise the ones the election keeps, as
-    candidate admission does."""
+    """Walk each alternate under its place context's roles and the bindings of the StatVar
+    it is offered as (`alternate_representative`), as a registry twin is walked
+    (`phase_place_materialise._walk_plan`), through `role_class_walks` when given, and
+    materialise the ones the walk keeps, as candidate admission does."""
+
+    def walked(shape: ShapeDraft, place: PlaceContext) -> _Alternate | None:
+        rep_sv = alternate_representative(
+            shape, elected_bindings=elected_bindings, elected_has_data=elected_has_data
+        )
+        if rep_sv is None:
+            return None
+        return walk_alternate(
+            shape,
+            entity_role_keys(place.roles.resolved_entities, open_axes=place.roles.open_axes),
+            standard_bindings_from_arcs(shape=shape, rep_sv_dcid=rep_sv),
+            graph=graph,
+            role_class_walks=role_class_walks,
+        )
+
     kept = [
         (alternate, place)
         for shape, place in zip(shapes, places, strict=True)
-        if (
-            alternate := elect_alternate(
-                shape,
-                entity_role_keys(place.roles.resolved_entities, open_axes=place.roles.open_axes),
-                elected_bindings=elected_bindings,
-                elected_has_data=elected_has_data,
-                graph=graph,
-                role_class_walks=role_class_walks,
-            )
-        )
-        is not None
+        if (alternate := walked(shape, place)) is not None
     ]
     read = _materialise_alt_shapes(
         [alternate for alternate, _ in kept],

@@ -1007,9 +1007,10 @@ def _finish_candidate(
         role_axis_facts=cand_role_axis_facts,
         facet_bindings=answer.facet_bindings,
         answer=answer.identity,
-        # An alternate's own text-recognised properties are those it binds as the query
-        # reads them (`candidates._Alternate`). It carries no measure-elected or defaulted
-        # property, so the provenance sets stay disjoint.
+        # An alternate states where its slots came from as the same shape elected states
+        # them: the properties its own settling binds as the query's text reads them, those
+        # that bound a grouping, those its measure election forced, and those its declared
+        # and slot defaults bound (`candidates._Alternate`).
         text_recognized_properties=(
             text_recognized_properties if cand_bindings is state.bindings else cand.text_recognized
         ),
@@ -1026,10 +1027,10 @@ def _finish_candidate(
             uncovered=cand.uncovered,
         ),
         measure_elected_properties=(
-            measure_elected_properties if cand_bindings is state.bindings else frozenset()
+            measure_elected_properties if cand_bindings is state.bindings else cand.measure_elected
         ),
         defaulted_properties=(
-            defaulted_properties if cand_bindings is state.bindings else frozenset()
+            defaulted_properties if cand_bindings is state.bindings else cand.defaulted
         ),
         named_groups=request_named_groups(state, cand.place.roles),
         measure_served_rows=measure_served_counter(groundwork.served_filter),

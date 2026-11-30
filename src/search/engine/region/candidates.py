@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -24,16 +24,11 @@ from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
 from search.engine.errors import FamilyNotResolvableError, RoleSignatureError
 from search.engine.extract import DateRequest
 from search.engine.place import ConsultedPresence
-from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.codes import OBSERVATIONS_NOTHING_TO_PROBE
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.materialise_step import Departed
 from search.engine.region.named_source import with_named_source
-from search.engine.region.phase_election import (
-    BindingProvenance,
-    sampled_claims,
-    without_sampled_claims,
-)
+from search.engine.region.phase_election import sampled_claims, without_sampled_claims
 from search.engine.region.place_context import (
     PlaceContext,
     UnsettledPlace,
@@ -130,8 +125,11 @@ class _Candidate:
     `text_recognized` and `grouped` are the properties an alternate binds as the query's
     text reads them (`_Alternate`) that still hold values, which its Spec marks as the
     elected Spec marks `ResolveState.text_recognized_properties` and
-    `ResolveState.grouped_properties`. The elected shape reads those from the state and
-    leaves both empty."""
+    `ResolveState.grouped_properties`. `measure_elected` and `defaulted` are the properties
+    its settling's measure election forced and its declared and slot defaults bound
+    (`_Alternate`), which its Spec marks as the elected Spec marks
+    `ResolveState.measure_elected_properties` and `ResolveState.defaulted_properties`. The
+    elected shape reads all four from the state and leaves them empty."""
 
     shape: ShapeDraft
     bindings: list[SlotBindingDraft]
@@ -145,6 +143,8 @@ class _Candidate:
     reading: ReadingDecision | None = field(kw_only=True)
     text_recognized: frozenset[str] = field(default=frozenset(), kw_only=True)
     grouped: frozenset[str] = field(default=frozenset(), kw_only=True)
+    measure_elected: frozenset[str] = field(default=frozenset(), kw_only=True)
+    defaulted: frozenset[str] = field(default=frozenset(), kw_only=True)
 
 
 def _prewarm_places(
@@ -184,9 +184,12 @@ class _Alternate:
     bindings the election's pipeline settles the reply on its shape
     (`phase_election.settle_shape`), so its identity is the one a question electing it
     mints. `text_recognized` and `grouped` are the properties that settling binds as the
-    query's text reads them, with those that bound a sector concept's grouping, and
-    `provenance` says where each of its bindings came from
-    (`phase_election.binding_provenance`). A twin or a breakdown carries none."""
+    query's text reads them, with those that bound a sector concept's grouping;
+    `measure_elected` those its measure election forced
+    (`phase_election._SettledBindings.measure_forced`), and `defaulted` those its fired
+    declared defaults and the shape's slot defaults bound, as a question electing the
+    shape installs them (`phase_election._install_repaired`, `_install_settled`). A twin
+    or a breakdown carries none."""
 
     shape: ShapeDraft
     bindings: list[SlotBindingDraft]
@@ -194,14 +197,16 @@ class _Alternate:
     walked: WalkedMembers | None = None
     text_recognized: frozenset[str] = frozenset()
     grouped: frozenset[str] = frozenset()
-    provenance: Mapping[str, BindingProvenance] = field(default_factory=dict)
+    measure_elected: frozenset[str] = frozenset()
+    defaulted: frozenset[str] = frozenset()
 
 
 def alternate_representative(
     shape: ShapeDraft, *, elected_bindings: list[SlotBindingDraft], elected_has_data: bool
 ) -> str | None:
     """The StatVar a registry twin of the elected reading is offered as, whose constraint
-    bindings are the twin's (`elect_alternate`), or `None` when it has none.
+    bindings are the twin's (`phase_place_materialise._walk_plan`), or `None` when it has
+    none.
 
     The shape arrives narrowed to the members the alternate guard offers it through, those
     matching the elected reading first (`alternate_guard.offered_alternates`), so its first
@@ -230,7 +235,8 @@ def walk_alternate(
     scope: SourceScope | None = None,
     text_recognized: frozenset[str] = frozenset(),
     grouped: frozenset[str] = frozenset(),
-    provenance: Mapping[str, BindingProvenance] | None = None,
+    measure_elected: frozenset[str] = frozenset(),
+    defaulted: frozenset[str] = frozenset(),
 ) -> _Alternate | None:
     """Narrow an alternate bound as `bindings` to the role class its entities elect, or
     return `None` when the mint refuses its identity, when no table the part may answer the
@@ -238,8 +244,8 @@ def walk_alternate(
     alternate is never served from a table outside the part's source scope or from a table
     of another family, or when no member of a role-bearing family it reads whole holds the
     bindings together (`role_resolve.unrealisable_bound_values`): the alternate has no way
-    to state the departure an unbinding would make. `text_recognized`, `grouped` and
-    `provenance` ride on the result (`_Alternate`).
+    to state the departure an unbinding would make. `text_recognized`, `grouped`,
+    `measure_elected` and `defaulted` ride on the result (`_Alternate`).
 
     The alternate names the dataset its shape names (`with_named_source`), as the chosen
     shape does, so its identity is the one a question electing it mints. When the shape
@@ -300,7 +306,8 @@ def walk_alternate(
         walked,
         text_recognized=text_recognized,
         grouped=grouped,
-        provenance=provenance or {},
+        measure_elected=measure_elected,
+        defaulted=defaulted,
     )
 
 
@@ -355,36 +362,6 @@ def _served_alternate(
     if source is not None and shape.named_dataset is None:
         shape = shape_for_part(shape, named_scope(source))
     return shape, with_named_source(bindings, shape)
-
-
-def elect_alternate(
-    shape: ShapeDraft,
-    role_keys: RoleKeys,
-    *,
-    elected_bindings: list[SlotBindingDraft],
-    elected_has_data: bool,
-    graph: EngineGraphClient,
-    deadline: float | None = None,
-    role_class_walks: RoleClassWalks | None = None,
-    scope: SourceScope | None = None,
-) -> _Alternate | None:
-    """`walk_alternate` under the constraint bindings of the StatVar an alternate is
-    offered as (`alternate_representative`), the binding of a registry twin of the elected
-    reading, or `None` when it has none."""
-    rep_sv = alternate_representative(
-        shape, elected_bindings=elected_bindings, elected_has_data=elected_has_data
-    )
-    if rep_sv is None:
-        return None
-    return walk_alternate(
-        shape,
-        role_keys,
-        standard_bindings_from_arcs(shape=shape, rep_sv_dcid=rep_sv),
-        graph=graph,
-        deadline=deadline,
-        role_class_walks=role_class_walks,
-        scope=scope,
-    )
 
 
 class _AlternatesRead(NamedTuple):
@@ -590,6 +567,8 @@ def _materialise_alt_shapes(
                         reading=reads.settled(place),
                         text_recognized=alternate.text_recognized & held,
                         grouped=alternate.grouped & held,
+                        measure_elected=alternate.measure_elected,
+                        defaulted=alternate.defaulted,
                     )
                 )
     return _AlternatesRead(results, None, consulted)

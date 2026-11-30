@@ -7,11 +7,13 @@ registry twin, a breakdown of the elected shape nor a direction rival), runs it 
 the same reply, its election switched to the alternate's capped-shape index
 (`bind.ground_bind_output`) and the part kept to the one shape it elects
 (`ResolveState.force_single_shape_path`). Each switched run's answer binds the codes the
-alternate's Spec binds on every slot, under the same `spec_id`. `assert_stand_in_replays`
+alternate's Spec binds on every slot, states each slot as coming from where the switched
+run's does (`stated_slots`), under the same `spec_id`. `assert_stand_in_replays`
 does the same for a stand-in that answers in place of an elected shape with no data, with
 the switched run offering what a question electing the stand-in offers, and asserts that
 both runs read the same members. Neither run drafts anything the other
-lacks: both read one reply. A stand-in's answer also states the whole part the switched
+lacks: both read one reply. In both, no alternate the status plan names or the candidate
+budget admits has a plan that drops it (`phase_place_materialise.alternate_plan`). A stand-in's answer also states the whole part the switched
 run's states, save its timings and the warning that the elected shape had no data
 (`whole_part`).
 """
@@ -25,7 +27,12 @@ from typing import Any
 import pytest
 
 from search.engine import bind as bind_module
-from search.engine.region import candidate_admission, candidate_collapse, phase_election
+from search.engine.region import (
+    candidate_admission,
+    candidate_collapse,
+    phase_election,
+    phase_place_materialise,
+)
 from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
@@ -41,6 +48,16 @@ def bound_slots(spec: Spec) -> dict[str | None, dict[str, Any]]:
     return {
         slot.property: slot.binding.model_dump(mode="json")
         for slot in spec.definition.identity.slots
+    }
+
+
+def stated_slots(spec: Spec) -> dict[str | None, str]:
+    """Where each slot of `spec` came from, by its property, as its trace states it
+    (`ResolvedFilter.provenance`): the binder, the query's text, a grouping, the measure
+    election or a declared default."""
+    return {
+        filt.key.property.ref if filt.key.property is not None else None: filt.provenance
+        for filt in spec.resolved.trace.slot_filters
     }
 
 
@@ -113,6 +130,31 @@ class _Run:
     state: ResolveState | None = None
     elected: int | None = None
     specs: dict[int, Spec] = field(default_factory=dict)
+    # Each alternate the status plan names or the candidate budget admits that settles on
+    # its own reading and whose plan drops it (`phase_place_materialise.alternate_plan`),
+    # with the reason, over every admission plan the run made.
+    dropped: dict[int, str] = field(default_factory=dict)
+
+
+def _planned_alternates(state: ResolveState, alt_indices: list[int]) -> set[int]:
+    """The indices the status plan names and the candidate budget admits that settle on
+    their own reading: no registry twin, breakdown of the elected shape or the elected
+    shape itself."""
+    plan = state.status_plan
+    named = {
+        *(alternative.index for alternative in plan.rivals),
+        *plan.equivalents,
+        *plan.stand_ins,
+        *plan.riders,
+        *alt_indices,
+    }
+    return {
+        index
+        for index in named
+        if index != state.elected_index
+        and index not in plan.twins
+        and index not in state.breakdown_rivals
+    }
 
 
 def _observed(
@@ -143,6 +185,18 @@ def _observed(
                 state.force_single_shape_path = True
 
         patch.setattr(phase_election, "_elect", recording_elect)
+
+        admission = phase_place_materialise._plan_admission
+
+        def recording_admission(state: ResolveState) -> Any:
+            plan = admission(state)
+            for index in _planned_alternates(state, plan.alt_indices):
+                planned = phase_place_materialise.alternate_plan(state, index)
+                if isinstance(planned, phase_place_materialise.Drop):
+                    run.dropped[index] = planned.reason
+            return plan
+
+        patch.setattr(phase_place_materialise, "_plan_admission", recording_admission)
 
         materialise = candidate_admission._materialise_candidates
 
@@ -191,6 +245,7 @@ def assert_alternates_replay(
     first, _response = _observed(monkeypatch, resolve)
     state = first.state
     assert state is not None, "the question elects no shape"
+    assert not first.dropped, first.dropped
     derived = sorted(
         index
         for index in first.specs
@@ -206,6 +261,7 @@ def assert_alternates_replay(
         elected = _answered(response)
         alternate = first.specs[index]
         assert bound_slots(elected) == bound_slots(alternate), index
+        assert stated_slots(elected) == stated_slots(alternate), index
         assert elected.spec_id == alternate.spec_id, index
     return {index: first.specs[index] for index in derived}
 
@@ -220,6 +276,7 @@ def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[
     first, response = _observed(monkeypatch, resolve)
     state = first.state
     assert state is not None, "the question elects no shape"
+    assert not first.dropped, first.dropped
     assert state.elected_index != first.elected, "no stand-in answers the question"
     answered = _answered(response)
     states = whole_part(response, state)

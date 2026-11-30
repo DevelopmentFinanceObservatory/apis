@@ -265,6 +265,7 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
         capped_shapes=[elected, stand_in, alternate],
         shape_draft=elected,
         alternate_settles={},
+        alternate_plans={},
         alternate_settles_beside=None,
         pre_election=SimpleNamespace(),
     )

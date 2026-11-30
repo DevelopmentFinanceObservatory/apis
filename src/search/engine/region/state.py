@@ -174,6 +174,9 @@ if TYPE_CHECKING:
     # `phase_election` imports this module.
     from search.engine.region.phase_election import SettledShape
 
+    # `phase_place_materialise` imports this module.
+    from search.engine.region.phase_place_materialise import AlternatePlan
+
     # Shares the same runtime cycle, so this import is type-checking only.
     from search.engine.region.place_options import PlaceOptionsPool
     from search.engine.region.reading import ReadingDecision
@@ -1620,6 +1623,10 @@ class ResolveState:
     # does. Each pass, ours and the UN pass, holds a state of its own.
     alternate_settles: dict[int, SettledShape] = field(default_factory=dict)
     alternate_settles_beside: ShapeDraft | None = None
+    # Each alternate's plan, by capped-shape index: what its walk reads, or why it drops
+    # (`phase_place_materialise.alternate_plan`). Built from its settling, so it is held and
+    # emptied with `alternate_settles`.
+    alternate_plans: dict[int, AlternatePlan] = field(default_factory=dict)
     # The alternate guard's judges of the elected shape this pass, one per set of pins
     # (`phase_place_materialise._guard_judge`), so admission, re-election and the walks read
     # each alternate's members once.

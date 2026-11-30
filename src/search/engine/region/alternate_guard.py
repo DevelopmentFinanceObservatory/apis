@@ -524,11 +524,13 @@ class AlternateJudge:
     Each memo entry holds its shape, so no other shape takes the same identity while the
     judge lives.
 
-    `derive` gives an alternate's own reading (`DerivedReading`), or `None` where its caller
-    derives none. The per-member axes of an alternate with one are judged on the members its
-    bindings select, and a property counts as named where its bindings name it. Without
-    one, they are judged on the members `_serving_query` selects, and a property counts as
-    named where the leg's bindings name it (`named`).
+    `derive` gives an alternate's own reading (`DerivedReading`), the reason a question
+    electing it would refuse or drop it, which refuses it, or `None` for a shape its caller
+    holds off the menu. The per-member axes of an alternate with a reading are judged on the
+    members its bindings select, and a property counts as named where its bindings name it.
+    Without one, they are judged on the members `_serving_query` selects, and a property
+    counts as named where the leg's bindings name it (`named`). Either way the alternate
+    passes when any member passes.
     """
 
     def __init__(
@@ -537,7 +539,7 @@ class AlternateJudge:
         elected: ShapeDraft,
         *,
         role_keys: Callable[[ShapeDraft], RoleKeys] = lambda _shape: RoleKeys(),
-        derive: Callable[[ShapeDraft], DerivedReading | None] = lambda _shape: None,
+        derive: Callable[[ShapeDraft], DerivedReading | str | None] = lambda _shape: None,
     ) -> None:
         self.pins = pins
         self.elected = elected
@@ -715,6 +717,8 @@ class AlternateJudge:
             return shape_level
         same_family = _family(alternate) == _family(self.elected)
         reading = self._derive(alternate)
+        if isinstance(reading, str):
+            return _Verdict(reading, ())
         if reading is None:
             members, named = self.members(alternate)[0], self.named
         else:
