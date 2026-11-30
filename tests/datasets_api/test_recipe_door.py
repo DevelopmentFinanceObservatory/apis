@@ -795,3 +795,141 @@ def test_recipe_routes_refuse_ids_outside_their_grammar(
 
     assert response.status_code == 400, response.text
     assert response.json()["code"] == "request_invalid"
+
+
+def _columns(*columns: str, schema_version: int = 1) -> dict[str, object]:
+    """`_canonical()` stating `schema_version`, its root read with `columns` in that order. The
+    store sorts them, so a body naming them out of order is written under other hashes than it
+    was sent with."""
+    options = {**_ROUTE_OPTIONS, "columns": list(columns)}
+    return _canonical(
+        schema_version=schema_version, roots=[{**_canonical_root(), "options": options}]
+    )
+
+
+def _hold(deps: _Deps, body: dict[str, Any], pair: tuple[str, str]) -> None:
+    """Store `body` under `pair` as written, under the hashes it states, as a row stored before
+    writes were brought to the canonical form."""
+    with deps.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+            "replay_key, recipe, recorded_at) VALUES (%s, %s, %s, %s, %s, %s)",
+            (*pair, body["normal_form_hash"], body["replay_key"], body, deps.now),
+        )
+
+
+def _write(deps: _Deps, client: TestClient, route: str, body: dict[str, Any], **publish: str):
+    """Send `body` through the recipe route or with a publish, to `publish`'s pair if given."""
+    if route == "publish":
+        return deps.publish(client, recipe=body, **publish)
+    pair = (publish.get("spec_id", _SPEC_ID), publish.get("content_version", _CONTENT_VERSION))
+    return client.put(
+        f"/api/datasets/frames/{pair[0]}/{pair[1]}/recipe", json=body, headers=_AUTH_HEADERS
+    )
+
+
+@pytest.mark.parametrize("route", ["publish", "recipe"])
+def test_a_repeat_write_of_the_version_1_recipe_a_pair_holds_succeeds(
+    deps: _Deps, route: str
+) -> None:
+    """A pair holding a version 1 row, as one stored before writes were brought to the
+    canonical form or one the sweep leaves, takes a write of that same body as a repeat: the
+    hashes it was sent under are the row's own, though its canonical form's are not."""
+    client = deps.client()
+    deps.publish(client)
+    held = _columns("b", "a")
+    _hold(deps, held, (_SPEC_ID, _CONTENT_VERSION))
+
+    response = _write(deps, client, route, held)
+
+    assert response.status_code == 200, response.text
+    assert deps.stored_recipe() == held
+    hashes = {"normal_form_hash": held["normal_form_hash"], "replay_key": held["replay_key"]}
+    if route == "recipe":
+        assert response.json() == {
+            "spec_id": _SPEC_ID,
+            "content_version": _CONTENT_VERSION,
+            "created": False,
+            **hashes,
+        }
+    else:
+        assert response.json()["recipe"] == hashes
+
+
+@pytest.mark.parametrize("route", ["publish", "recipe"])
+def test_a_version_1_recipe_whose_key_a_canonical_version_1_row_holds_is_stored_retired(
+    deps: _Deps, route: str
+) -> None:
+    """A version 1 row already in the canonical form, stored before the sweep stated it at 2,
+    is the same recipe as a version 1 write the store brings to its hashes, so the write is
+    stored retired beside it as beside a version 2 twin."""
+    client = deps.client()
+    deps.publish(client)
+    holder = _columns("a", "b")
+    _hold(deps, holder, (_SPEC_ID, _CONTENT_VERSION))
+    other = {"spec_id": _OTHER_SPEC_ID, "content_version": _OTHER_CONTENT_VERSION}
+    assert deps.publish(client, **other).status_code == 200
+
+    response = _write(deps, client, route, _columns("b", "a"), **other)
+
+    assert response.status_code == 200, response.text
+    stored = deps.recipe_store.read_recipe(
+        spec_id=_OTHER_SPEC_ID, content_version=_OTHER_CONTENT_VERSION
+    )
+    assert stored is not None
+    assert (stored.normal_form_hash, stored.replay_key) == (
+        holder["normal_form_hash"],
+        holder["replay_key"],
+    )
+    assert deps.recipe_store.read_replay(replay_key=cast(str, holder["replay_key"])) == (
+        ReplayedFrame(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
+    )
+
+
+def test_a_publish_answers_with_the_hashes_its_recipe_is_stored_under(deps: _Deps) -> None:
+    """A version 1 recipe is stored under its canonical form's hashes, which the publish
+    answers with, as the recipe route does; a publish carrying no recipe answers with none."""
+    client = deps.client()
+    sent = _columns("b", "a")
+
+    response = deps.publish(client, recipe=sent)
+    bare = deps.publish(client, spec_id=_OTHER_SPEC_ID, content_version=_OTHER_CONTENT_VERSION)
+
+    assert response.status_code == 200, response.text
+    stored = deps.recipe_store.read_recipe(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
+    assert stored is not None and stored.replay_key != sent["replay_key"]
+    assert response.json()["recipe"] == {
+        "normal_form_hash": stored.normal_form_hash,
+        "replay_key": stored.replay_key,
+    }
+    assert bare.status_code == 200, bare.text
+    assert bare.json()["recipe"] is None
+
+
+@pytest.mark.parametrize("route", ["publish", "recipe"])
+def test_a_version_1_recipe_whose_root_version_holds_no_facts_is_stored_at_version_1(
+    deps: _Deps, route: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A root version row holding no facts cannot say its roles, so a root naming the legacy
+    `kind` column keeps it and the recipe is stored as sent, as the sweep leaves such a row."""
+    dataset = _canonical_root()["dataset"]
+    with deps.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, %s, %s)",
+            (dataset["spec_id"], dataset["content_version"], {"revision": "first"}, deps.now),
+        )
+    client = deps.client()
+    deps.publish(client)
+    sent = _columns("kind")
+
+    with caplog.at_level("WARNING"):
+        response = _write(deps, client, route, sent)
+
+    assert response.status_code == 200, response.text
+    assert deps.stored_recipe() == sent
+    (logged,) = json_fields(caplog, "event")
+    assert (logged["event"], logged["reason"]) == (
+        "datasets_recipe_stored_unnormalised",
+        "root_unresolved",
+    )
