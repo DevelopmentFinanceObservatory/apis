@@ -807,7 +807,7 @@ provides-extras = ["sdmx", "formats", "surface", "resolve", "generation", "cover
 [[package]]
 name = "dfo-evals"
 version = "0.1.0"
-source = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git?rev=732a431e186ca4ee549273fea19f9ec3ea698e07#732a431e186ca4ee549273fea19f9ec3ea698e07" }
+source = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git?tag=v0.1.0#6ddca86fd5260e17433d771a0a015841a7628ceb" }
 dependencies = [
     { name = "pydantic" },
     { name = "pydantic-evals", version = "2.67.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
@@ -3262,7 +3262,7 @@ requires-dist = [
     { name = "dfo-data-tools", extras = ["resolve", "sdmx", "coverage"], marker = "extra == 'graph'", editable = "packages/dfo-data-tools" },
     { name = "dfo-data-tools", extras = ["sdmx"], marker = "extra == 'sdmx'", editable = "packages/dfo-data-tools" },
     { name = "dfo-data-tools", extras = ["surface", "resolve", "coverage", "sdmx"], marker = "extra == 'engine'", editable = "packages/dfo-data-tools" },
-    { name = "dfo-evals", extras = ["langfuse"], marker = "extra == 'eval'", git = "https://github.com/DevelopmentFinanceObservatory/evals.git?rev=732a431e186ca4ee549273fea19f9ec3ea698e07" },
+    { name = "dfo-evals", extras = ["langfuse"], marker = "extra == 'eval'", git = "https://github.com/DevelopmentFinanceObservatory/evals.git?tag=v0.1.0" },
     { name = "dfo-spec-kit", marker = "extra == 'engine'", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=38bbc92191a519ed7af3b1bdc1069d3410cd0437" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.138" },
     { name = "google-auth", marker = "extra == 'datasets'", specifier = ">=2.34" },
