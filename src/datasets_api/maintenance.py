@@ -568,8 +568,8 @@ argument. It reads its exceptions from `REFERENCE_GATE_ACCEPTS`, which the job's
 sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by whitespace, each read as
 `list-frame-references` reads an `--accept`. It runs that listing to stdout with them, then
 reads every stored recipe row not at schema version 2 and judges it (`replay_verdict`): a
-`Settleable` row is one no sweep has settled, a v1 writer's row since the last sweep or one
-the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
+`Settleable` row is one no sweep has settled, a version 1 row written since the last sweep or
+one the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
 `datasets_reference_gate_unswept` line naming its pair. One `datasets_reference_gate` line
 counts `unswept`, `unswept_accepted` and `unswept_refused` and states `references_passed`. It
 exits 0 when the listing passes and no unswept row is refused, 1 otherwise, and 2 on any
@@ -5273,9 +5273,11 @@ def run_list_frame_references(
 def unswept_recipes(datasets: DatasetStore) -> list[FramePair]:
     """Every stored recipe row `normalise-recipes` may still bring to `RECIPE_FORM`, a row whose
     verdict is `replay_verdict.Settleable`, oldest first. These are the rows the analysis route
-    of a release that refuses unmigrated recipes answers `recipe_not_migrated`, and so are a v1
-    writer's rows since the last sweep, whether or not a card draws them now: a derived root
-    nested in another recipe is read only through that recipe."""
+    answers `recipe_not_migrated` once `analysis_refuse_unmigrated_recipes` is on, and so are
+    the rows a version 1 store wrote since the last sweep, whether or not a card draws them now:
+    a derived root nested in another recipe is read only through that recipe. The recipe store
+    writes none (`recipe_store.RecipeStore.write_recipe`), so such a row is one the sweep left,
+    one `restore-recipes` put back, or one an apis release older than that store wrote."""
     form = json.dumps(RECIPE_FORM)
     with datasets.transaction() as tx:
         rows = tx.fetch_all(
@@ -5308,8 +5310,8 @@ def run_reference_gate(
     `accept` does not name gets one `datasets_reference_gate_unswept` line on stderr, then one
     `datasets_reference_gate` line counts the rows (`unswept`), those accepted
     (`unswept_accepted`) and those refused (`unswept_refused`), and states whether the listing
-    passed (`references_passed`). An unswept row is a v1 writer's row that no sweep has
-    reached, so a pass means no such writer wrote after the last sweep it saw."""
+    passed (`references_passed`). An unswept row is a version 1 row that no sweep has reached,
+    so a pass means none was written after the last sweep it saw."""
     listed = run_list_frame_references(
         datasets=datasets,
         presentation=presentation,
