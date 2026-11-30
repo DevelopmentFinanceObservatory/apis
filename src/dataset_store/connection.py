@@ -292,7 +292,7 @@ class ConnectionSettings(BaseConnectionSettings):
     connection, then raises `PoolTimeoutError`, which doors answer as a
     retryable 503. A refresh waiting for a ledger reservation or a shared
     rebuild holds no connection, and at most the holders the byte ledger
-    admits (`ByteLedger.most_holders`, the budget over the smaller charge, 3)
+    admits (`ByteLedger.most_holders`, 4 at the defaults)
     write at once, each holding up to two. `deps.build_ledger` calls
     `datasets_api.config.check_pool_covers_holders` when it builds the ledger,
     and it refuses a `pool_size` below those holders' connections and two

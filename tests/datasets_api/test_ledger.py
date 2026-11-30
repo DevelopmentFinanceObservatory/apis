@@ -30,6 +30,7 @@ from datasets_api.ledger import (
     caller_class,
 )
 from datasets_api.operation_store import NullOperationStore
+from datasets_api.version_store import LiveHeadStore
 from dc_sdmx import SdmxClient
 from dfo_platform.caller import (
     UNRESOLVED_IDENTITY,
@@ -47,6 +48,7 @@ from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
 from ._graph_doubles import FakeMintGraphReader
 from ._snapshot_doubles import FakeSnapshotReader
+from ._version_record_store import FakeVersionRecordDatasetStore
 from .conftest import FakeDatasetStore
 from .test_materialise_semaphore import _CSV_HEADER, _FACET, _csv_row, _scope
 from .test_pin_door import FakeArtifactReferenceWriter
@@ -410,6 +412,34 @@ def test_a_small_ask_holds_its_own_bytes_and_most_holders_bounds_every_holder() 
     whole.release()
 
 
+@pytest.mark.parametrize(
+    "callers",
+    [(_OUTSIDE,) * 4, (_OUTSIDE, _BACKGROUND, _OUTSIDE, _OUTSIDE)],
+    ids=["outside", "outside-and-background"],
+)
+def test_a_studio_build_finds_a_holder_beside_small_publishes_on_default_settings(
+    callers: tuple[CallerClass, ...],
+) -> None:
+    """Studio keeps a holder as it keeps bytes. On default settings three small publishes by
+    other callers, a decoded MiB each and charged 13 MiB, take every holder other callers may
+    hold and leave 1,401 MiB free: a fourth is refused, and a Studio build is granted at once,
+    within the holders the default store pool serves."""
+    settings = DatasetsBuildSettings.from_env()
+    ledger = build_ledger(settings)
+    ask = 2**20 * _PUBLISH_BYTES_PER_BODY_BYTE
+    *granted, refused = (ledger.try_reserve(ask, caller=caller) for caller in callers)
+    assert all(reservation is not None for reservation in granted)
+    assert refused is None
+    assert ledger.budget - sum(ledger.held_by_class().values()) == 1_401 * 2**20
+    studio = ledger.reserve(ledger.bytes_for(Charge.build), caller=_STUDIO, timeout=0)
+    assert studio is not None
+    assert (ledger.most_holders, settings.store_pool_size) == (4, 10)
+    studio.release()
+    for reservation in granted:
+        assert reservation is not None
+        reservation.release()
+
+
 def test_keep_waiting_is_asked_outside_the_ledger_lock() -> None:
     """`keep_waiting` may take other locks or read a store, so the ledger never holds its own
     lock while asking it, and a false answer ends the wait with nothing held."""
@@ -703,6 +733,69 @@ def test_a_studio_mint_joining_a_queued_outside_rebuild_moves_it_to_the_studio_r
         **dict.fromkeys(_STAT_VARS[4:_MINTS], 503),
         "studio": 200,
     }
+
+
+def test_a_studio_mint_joining_an_outside_build_that_holds_its_bytes_shares_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An outside mint builds, holding outside bytes. A Studio mint of the same scope waits for
+    that build under its own deadline and reserves nothing: the build keeps its outside
+    charge, no second build starts, and both mints answer once it ends."""
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _PRINCIPAL)
+    settings = DatasetsBuildSettings.from_env()
+    builds = _HeldBuilds()
+    store = FakeDatasetStore()
+    cell = DepsCell()
+    client = make_client(
+        registry=LiveSpecRegistry(store=store),
+        spec_reader=LiveSpecReader(store=store),
+        graph=_graph(),
+        sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(builds)),
+        artifact_store=FakeArtifactStore(),
+        head_writer=LiveHeadStore(store=FakeVersionRecordDatasetStore()),
+        snapshot_reader=FakeSnapshotReader(),
+        reference_writer=FakeArtifactReferenceWriter(),
+        operation_store=NullOperationStore(),
+        coverage=_coverage(),
+        settings=settings,
+        deps_cell=cell,
+    )
+    ledger = cell.get().materialise_ledger
+    statuses: dict[str, int] = {}
+    threads: list[threading.Thread] = []
+
+    def mint(key: str, headers: dict[str, str] | None) -> None:
+        def post() -> None:
+            response = client.post(
+                "/api/datasets", json=_scope(statvar=f"dcid:{_STAT_VARS[0]}"), headers=headers
+            )
+            statuses[key] = response.status_code
+
+        thread = threading.Thread(target=contextvars.copy_context().run, args=(post,))
+        thread.start()
+        threads.append(thread)
+
+    try:
+        mint("outside", None)
+        assert _within(lambda: builds.classes() == [_OUTSIDE], seconds=10)
+        mint("studio", _STUDIO_HEADERS)
+        time.sleep(0.3)
+        assert builds.classes() == [_OUTSIDE]
+        assert statuses == {}
+        assert ledger.queued() == 0
+        assert ledger.held_by_class() == {
+            _STUDIO: 0,
+            _OUTSIDE: settings.materialise_build_charge_bytes,
+            _BACKGROUND: 0,
+        }
+    finally:
+        builds.release.set()
+        for thread in threads:
+            thread.join(timeout=20)
+        client.__exit__(None, None, None)
+
+    assert statuses == {"outside": 200, "studio": 200}
+    assert builds.classes() == [_OUTSIDE]
 
 
 def _within(condition, *, seconds: float = 5.0) -> bool:

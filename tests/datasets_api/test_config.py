@@ -154,28 +154,29 @@ _BACKGROUND = "DATASETS_MATERIALISE_BACKGROUND_CAP_BYTES"
 @pytest.mark.parametrize(
     ("env", "pool_size", "refused"),
     [
-        pytest.param({}, 8, False, id="three-builds-on-eight"),
-        pytest.param({}, 7, True, id="three-builds-past-seven"),
-        pytest.param(
-            {"DATASETS_MATERIALISE_FLAT_CHARGE_BYTES": str(240 * _MIB)},
-            10,
-            True,
-            id="six-flat-holders-past-ten",
-        ),
+        pytest.param({}, 10, False, id="three-builds-and-studio-on-ten"),
+        pytest.param({}, 9, True, id="three-builds-and-studio-past-nine"),
         pytest.param(
             {"DATASETS_MATERIALISE_FLAT_CHARGE_BYTES": str(240 * _MIB)},
             14,
+            True,
+            id="six-flat-holders-and-studio-past-fourteen",
+        ),
+        pytest.param(
+            {"DATASETS_MATERIALISE_FLAT_CHARGE_BYTES": str(240 * _MIB)},
+            16,
             False,
-            id="six-flat-holders-on-fourteen",
+            id="six-flat-holders-and-studio-on-sixteen",
         ),
     ],
 )
 def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], pool_size: int, refused: bool
 ) -> None:
-    """The ledger a process builds admits budget over the smaller charge holders at once, two
-    connections each and two more for reads, and refuses a smaller pool. A single-build ledger,
-    the worker's, needs four connections whatever the API's budget admits."""
+    """The ledger a process builds admits budget over the smaller charge holders at once and
+    one more kept for Studio, two connections each and two more for reads, and refuses a
+    smaller pool. A single-build ledger, the worker's, needs four connections whatever the
+    API's budget admits."""
     for variable, value in {**env, "DATASET_STORE_POOL_SIZE": str(pool_size)}.items():
         monkeypatch.setenv(variable, value)
     settings = DatasetsBuildSettings.from_env()

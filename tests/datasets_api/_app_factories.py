@@ -61,11 +61,12 @@ def ledger_sized(builds: int) -> dict[str, int]:
     default build charges, beside the one build the Studio reserve keeps, with a store pool
     that serves every holder (`config.check_pool_covers_holders`)."""
     charge = DatasetsBuildSettings.model_fields["materialise_build_charge_bytes"].default
-    holders = builds + 1
     sizes = {
-        "materialise_budget_bytes": holders * charge,
+        "materialise_budget_bytes": (builds + 1) * charge,
         "materialise_studio_reserve_bytes": charge,
     }
+    # A build per charge of the budget, and the holder the ledger keeps for Studio.
+    holders = builds + 2
     if holders * 2 + 2 > DatasetsBuildSettings.model_fields["store_pool_size"].default:
         sizes["store_pool_size"] = holders * 2 + 2
     return sizes
