@@ -248,14 +248,14 @@ Run by `just sentence-panel`. Runnable by hand.
 
 ## `stage_eval_data.py`
 
-Stages the deployed graph release and origin catalogue for the eval apps. It copies the release the deployed pointer names, with its manifest and parts. For each checkout it asks `origin_catalogue.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket, downloads that one version into a local root, and prints the `file://` URIs.
+Stages the deployed graph release and origin catalogue for the eval apps. For each checkout it asks `graph_release.format.FORMAT` for the release format and copies the release that format's deployed pointer names, with its manifest and parts, so a base and a head on different formats each find their pointer. It also asks `origin_catalogue.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket, downloads that one version into a local root, and prints the `file://` URIs.
 
 ```bash
 uv run python scripts/stage_eval_data.py --checkout <head-checkout> --checkout <base-checkout> \
     --dest staged --release-uri gs://<release bucket>/ --catalogue-uri gs://<catalogue bucket>/
 ```
 
-Needs read access to the deployed release and catalogue buckets. Exits 3 when a root or the release is missing from the bucket.
+Needs read access to the deployed release and catalogue buckets. Exits 3 when a root or a release format is missing from the bucket.
 
 Run by `.github/workflows/eval-gate.yml` before the apps start.
 

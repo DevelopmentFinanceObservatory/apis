@@ -346,10 +346,12 @@ class ProvenanceRefresh:
     `members_revision` is a digest of its sorted member provenances, each with its own date,
     so a member's move or a change of membership changes it where the newest date can hold.
     The revision is `None` when a member's date is unknown, as a refresh date is, and for a
-    plain table, whose date is its revision."""
+    plain table, whose date is its revision. `member_set` is a digest of the member
+    provenances alone, known whatever their dates, and `None` for a plain table."""
 
     last_data_refresh_date: str | None
     members_revision: str | None = None
+    member_set: str | None = None
     declared_dataset: bool = False
 
 

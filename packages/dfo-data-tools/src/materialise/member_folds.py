@@ -26,7 +26,8 @@ The rule of each fact:
 - the refresh date (`refresh_nodes`, `newest_refresh`): the newest of the Dataset node's
   date and every member's. Its revision (`members_revision`) digests each member with its own
   date, so a dependency fingerprint sees a member move under a newer member's date, and is
-  unknown while a member's date is.
+  unknown while a member's date is. The member set (`member_set_digest`) digests the members
+  alone, so it is known whatever dates the graph serves.
 - the conversion recipe (`dataset_recipe_id`): the Dataset node's own, else the one every
   member names, else none (`recipe_undeclared` at the mint).
 - a declared default policy (`dataset_policy`, `dataset_policies`): a provenance default
@@ -73,6 +74,7 @@ __all__ = [
     "dataset_recipe_id",
     "entry_licence",
     "is_projection",
+    "member_set_digest",
     "members_of",
     "members_revision",
     "newest_refresh",
@@ -287,13 +289,22 @@ def newest_refresh(dates: Iterable[str | None]) -> str | None:
     return max((date for date in dates if date is not None), default=None)
 
 
+def member_set_digest(members: Iterable[str]) -> str:
+    """`sha256:` and the hex digest of the JSON list of `members`, the member provenances of a
+    dataset (`members_of`), sorted and distinct. It moves when a member is added or removed,
+    whatever dates the members carry."""
+    encoded = json.dumps(sorted(set(members)), separators=(",", ":")).encode("utf-8")
+    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+
 def members_revision(dates: Mapping[str, str | None]) -> str | None:
     """`sha256:` and the hex digest of the JSON list of `[member, date]` pairs of `dates`,
     sorted by member, each member provenance of a dataset (`members_of`) with its own
     `lastDataRefreshDate`. It moves when any member's date moves or the member set changes,
     which the newest date (`newest_refresh`) misses when another member holds a newer date.
     `None`, unknown, when a member's date is `None`, so a date the graph stops serving reads
-    as a refresh date with no value does (`dependencies.dependency_changes`)."""
+    as a refresh date with no value does (`dependencies.dependency_changes`). The member set
+    alone (`member_set_digest`) stays known then."""
     if any(date is None for date in dates.values()):
         return None
     pairs = sorted(dates.items())

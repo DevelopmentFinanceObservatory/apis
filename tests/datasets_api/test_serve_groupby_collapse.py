@@ -18,13 +18,16 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame
+from pydantic.experimental.missing_sentinel import MISSING
 
 import datasets_api.serve as serve_module
 import materialise.generation as generation_module
 from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.types import StatVarRow
+from datasets_api.description_store import read_description
 from datasets_api.warnings import reporters_summed_message
+from description.facts import CaveatFact
 from origin_catalogue import DFO, Catalogue
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
@@ -930,9 +933,12 @@ def test_a_sum_over_two_reporting_organisations_warns_reporters_summed(
 ):
     """Both datasets declare their members reporting organisations. The sum over the
     recipient of North's and South's rows warns `reporters_summed`, and the
-    unsummed version does not; Solo's one member files both rows, so its sum does not."""
+    unsummed version does not; Solo's one member files both rows, so its sum does not. The
+    summed version's description states it as a caveat on its `sum_variables` step, which
+    holds `reporters_summed`."""
     spec_id, sidecar = _ledger_spec()
-    client = _ledger_client(declared=declared)
+    store = FakeVersionRecordDatasetStore()
+    client = _ledger_client(declared=declared, version_store=store)
 
     raw, summed = (
         _mint(client, spec_id=spec_id, sidecar=sidecar, options=options)
@@ -945,6 +951,16 @@ def test_a_sum_over_two_reporting_organisations_warns_reporters_summed(
     assert "reporters_summed" not in {warning["code"] for warning in raw["warnings"]}
     assert [w["message"] for w in summed["warnings"] if w["code"] == "reporters_summed"] == (
         [reporters_summed_message()] if warned else []
+    )
+    with store.transaction() as tx:
+        record = read_description(
+            tx, id=summed["definition"]["spec_id"], content_version=summed["content_version"]
+        )
+    assert record is not None and record.steps is not None and record.caveats is not None
+    (sum_step,) = [step for step in record.steps if step.op == "sum_variables"]
+    assert sum_step.reporters_summed is (True if warned else MISSING)
+    assert [caveat for caveat in record.caveats if caveat.kind == "reporters_summed"] == (
+        [CaveatFact(kind="reporters_summed", step=sum_step.id)] if warned else []
     )
 
 
