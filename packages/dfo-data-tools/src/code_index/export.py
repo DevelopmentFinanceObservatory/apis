@@ -2,7 +2,8 @@
 
 `export_graph_blocks` reads the graph through `ExportReader` and joins it with the authored
 declarations (`code_index.declarations`). `export_index` completes those blocks into the
-document: provenances and parties from the coverage it joins, and the stamp.
+document: provenances and parties from the release's series it joins (`CoverageJoin`), and the
+stamp.
 `graph_release.dfo` builds a release's code index part with it. `index_bytes` is the one
 serialisation of an index document, so the same document gives the same bytes. Nothing here
 imports `dc_graph`: a reader supplies the graph reads, and the names the export needs from
@@ -1527,14 +1528,15 @@ def listed_dcids(
 ) -> tuple[str, ...]:
     """Return the sorted StatVars `provenances` assigns to any of `datasets`.
 
-    `provenances` maps a StatVar to the datasets publishing it (`CoverageJoin.provenances`). A
-    dataset of `datasets` with no StatVar raises `ExportRefused`, since the export could not list
-    its rows."""
+    `provenances` maps a StatVar to the datasets publishing it (`CoverageJoin.provenances`), so a
+    StatVar any series of a dataset measures is listed whatever roles it declares. A dataset of
+    `datasets` with no StatVar raises `ExportRefused`, since the export could not list its
+    rows."""
     found = {dcid: set(datasets).intersection(sets) for dcid, sets in provenances.items()}
     empty = sorted(set(datasets).difference(*found.values()))
     if empty:
         raise ExportRefused(
-            f"listed dataset(s) {empty!r} hold no StatVar in the coverage build -- the export "
+            f"listed dataset(s) {empty!r} hold no StatVar in the release's series -- the export "
             "cannot list their rows"
         )
     return tuple(sorted(dcid for dcid, datasets_of in found.items() if datasets_of))
@@ -1544,12 +1546,13 @@ def export_source_codes(reader: ExportReader, dcids: Sequence[str]) -> list[dict
     """Build the `source_codes` rows from the `sourceIndicatorCode` arcs of `dcids`: one row
     per arc provenance and upper-cased code, naming its StatVars, sorted.
 
-    The rows key on the provenance each arc value carries. The coverage build gives the same
-    StatVar its provenances separately, and `parse_index` refuses a code row whose provenance
-    its StatVar's row lacks. A StatVar of `dcids` with no code, and a code value with no
-    provenance or no text, raise `ExportRefused`. Every listed dataset gives each of its
-    StatVars a series code (World Bank IDS is the only one), so a listed dataset without codes
-    must lift this rule before it is listed."""
+    The rows key on the provenance each arc value carries. `CoverageJoin.provenances` gives the
+    same StatVar its provenances separately, and `parse_index` refuses a code row whose
+    provenance its StatVar's row lacks. A StatVar of `dcids` with no code, and a code value with
+    no provenance or no text, raise `ExportRefused`. Every listed dataset (World Bank IDS and the
+    IMF World Economic Outlook) gives each StatVar it has series of a series code, and a StatVar
+    may carry several (WEO's GDP in national currency and in US dollars). A listed dataset
+    without codes must lift this rule before it is listed."""
     arcs = reader.node_arcs_batch(list(dcids))
     members: dict[tuple[str, str], set[str]] = defaultdict(set)
     uncoded: list[str] = []
@@ -2317,8 +2320,9 @@ def export_graph_blocks(
 
 @dataclass(frozen=True)
 class CoverageJoin:
-    """What the export takes from the coverage it joins: each covered variable's sorted
-    provenances, and the donors and recipients of the declared and listed datasets."""
+    """What the export takes from the release's series: each variable's sorted provenances,
+    from every series of it whatever roles it declares, and, from the coverage rows, the donors
+    and recipients of the declared and listed datasets."""
 
     provenances: Mapping[str, Sequence[str]]
     parties: Mapping[str, PartyPublication]
@@ -2358,7 +2362,7 @@ def export_index(
     The stamp holds only what the blocks determine and `graph_endpoint`: an empty
     `exported_at` and no `coverage_build`, which `graph_release.views` fills from the release
     manifest, so an unchanged index keeps its bytes. `statvars_without_coverage` counts the
-    StatVar rows `coverage` gives no provenance.
+    StatVar rows `coverage` gives no provenance, those no series measures.
 
     Raises `ExportRefused` where a step refuses the graph or the declarations. Whether the
     finished document loads is checked once, where it is read: the release gate refuses a code

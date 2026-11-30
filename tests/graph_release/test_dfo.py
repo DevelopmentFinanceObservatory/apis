@@ -27,12 +27,14 @@ from code_index.export import WHOLE_MARKER_IN_COMPOSITE
 from code_index.loader import content_hash, parse_index
 from dc_graph import GraphClient, parse_arcs
 from graph_release import declarations as release_declarations
+from graph_release.coverage import role_map
 from graph_release.declarations import DECLARATIONS, Declarations
 from graph_release.dfo import (
     GRAPH_ENDPOINT,
     MissingBaseParties,
     ReleaseGraphReader,
     _parties,
+    _variable_provenances,
     base_party_ids,
     build_dfo_parts,
     dfo_inputs,
@@ -55,6 +57,13 @@ from tests.graph_release.recorded import (
 
 _IDS_FIXTURE = Path(__file__).parents[1] / "fixtures/dc_graph/visible_arcs/ids_variables.json"
 _CRS = "provenance/OECDCreditorReportingSystem"
+_IDS = "provenance/WorldBankInternationalDebtStatistics"
+_WEO = "provenance/IMFWorldEconomicOutlook"
+_OUTPUT_GAP = (
+    "OutputGap_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_RealValue"
+    "_AsAFractionOf_ValueAdded_EconomicProduction_IncludingProductTaxes"
+    "_GrossOfFixedCapitalConsumption_CyclicallyAdjusted_RealValue"
+)
 
 
 @pytest.fixture(scope="module")
@@ -242,6 +251,49 @@ def test_dfo_parts_rebuild_byte_for_byte_and_join_coverage(tmp_path: Path) -> No
         "DACAsiaUnallocated": ("residual", "Asia, regional", ["destination"]),
         "country/KGZ": ("party", "Kyrgyzstan", ["destination"]),
         "country/TJK": ("party", "Tajikistan", ["destination"]),
+    }
+
+
+def test_dfo_parts_list_a_listed_datasets_statvar_that_declares_no_role() -> None:
+    """The slice's WEO output gap declares no `observationProperties` role, so it has no
+    coverage row, and its series still give it WEO's provenance: it is a listed row with its
+    series code. The slice's IDS StatVars share five-tuples with DAC StatVars the slice does not
+    export, so IDS stays unlisted here."""
+    parts = slice_platform_parts()
+    declarations = dataclasses.replace(
+        SLICE_DECLARATIONS,
+        listed_datasets=tuple(
+            dataset for dataset in DECLARATIONS.listed_datasets if dataset != _IDS
+        ),
+    )
+
+    built = build_dfo_parts(dfo_inputs(parts, declarations), SLICE_BASE_PARTIES)
+    index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
+
+    assert _OUTPUT_GAP not in role_map(parts.edges, declarations.role_axes)
+    assert [(row.dcid, row.provenances) for row in index.listed_statvars] == [
+        (_OUTPUT_GAP, (_WEO,))
+    ]
+    assert index.source_code_members("NGAP_NPGDP") == {_WEO: (_OUTPUT_GAP,)}
+
+
+def test_variable_provenances_read_series_chunks_with_their_own_dictionaries() -> None:
+    """A loaded release's `series` holds one chunk per file, each with its own dictionaries."""
+
+    def chunk(variables: list[str], facets: list[str]) -> pa.Table:
+        return pa.table(
+            {
+                "variable_measured": pa.array(variables).dictionary_encode(),
+                "facet_id": pa.array(facets).dictionary_encode(),
+            }
+        )
+
+    series = pa.concat_tables([chunk(["A", "B"], ["f1", "f1"]), chunk(["B", "C"], ["f2", "f2"])])
+
+    assert _variable_provenances(series, {"f1": "d/X", "f2": "d/Y"}) == {
+        "A": ("d/X",),
+        "B": ("d/X", "d/Y"),
+        "C": ("d/Y",),
     }
 
 

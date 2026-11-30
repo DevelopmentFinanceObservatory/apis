@@ -4,8 +4,9 @@
 `base_party_ids` and `build_dfo_parts`. `build_dfo_parts` returns each DFO part's bytes. `declarations` is `declarations_json`.
 `code_index_blocks` is the code index document, built by `code_index.export.export_index` over
 `ReleaseGraphReader`, a reader over the `edges` and `nodes` parts. It takes each variable's
-provenances, the listed datasets' variables and the parties from `coverage_rows` over `series`,
-so the code index and coverage read one release. The document's stamp holds only what its
+provenances, and so the listed datasets' variables, from every row of `series`, whatever roles
+the variable declares, and the parties from `coverage_rows` over `series`, so the code index and
+coverage read one release. The document's stamp holds only what its
 blocks determine, so an unchanged index keeps its bytes and its part across releases. `graph_release.views` stamps
 the release id and read time from the manifest when it opens the index.
 
@@ -109,12 +110,14 @@ class DfoParts:
 @dataclass(frozen=True)
 class DfoInputs:
     """What the DFO layer reads of one release: `declarations`, the coverage view `coverage`
-    (`coverage_rows` over `series`), each facet's provenance and a `ReleaseGraphReader` over
-    `edges` and `nodes`."""
+    (`coverage_rows` over `series`), each facet's provenance, each variable's sorted
+    provenances from every series of it and a `ReleaseGraphReader`
+    over `edges` and `nodes`."""
 
     declarations: Declarations
     coverage: pa.Table
     facet_provenances: Mapping[str, str]
+    provenances: Mapping[str, tuple[str, ...]]
     reader: ReleaseGraphReader
 
 
@@ -132,10 +135,12 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
     ]
     if empty:
         raise ValueError(f"declarations hold no {', '.join(empty)}; the DFO layer needs them")
+    facet_provenances = _facet_provenances(platform.facets)
     return DfoInputs(
         declarations=declarations,
         coverage=coverage_rows(platform.series, role_map(platform.edges, declarations.role_axes)),
-        facet_provenances=_facet_provenances(platform.facets),
+        facet_provenances=facet_provenances,
+        provenances=_variable_provenances(platform.series, facet_provenances),
         reader=ReleaseGraphReader(edges=platform.edges, nodes=platform.nodes),
     )
 
@@ -195,14 +200,14 @@ def build_dfo_parts(inputs: DfoInputs, base_parties: bytes) -> DfoParts:
 
 def _code_index_document(inputs: DfoInputs, base_parties: Mapping[str, dict | None]) -> dict:
     """The code index document (`code_index.export.export_index`) over the release, provenances
-    and parties from the coverage view, party types and names from the release or
-    `base_parties`, and `GRAPH_ENDPOINT` as its source."""
+    from every series (`DfoInputs.provenances`), parties from the coverage view, party types and
+    names from the release or `base_parties`, and `GRAPH_ENDPOINT` as its source."""
     declarations = inputs.declarations
     return export_index(
         inputs.reader,
         graph_endpoint=GRAPH_ENDPOINT,
         coverage=CoverageJoin(
-            provenances=_variable_provenances(inputs),
+            provenances=inputs.provenances,
             parties=_parties(inputs, _party_datasets(declarations)),
         ),
         party_reader=_PartyReader(inputs.reader, base=base_parties),
@@ -266,16 +271,28 @@ def _facet_provenances(facets: pa.Table) -> dict[str, str]:
     )
 
 
-def _variable_provenances(inputs: DfoInputs) -> dict[str, tuple[str, ...]]:
-    """Each covered variable's sorted provenances, from its rows' facets."""
-    pairs = inputs.coverage.group_by(["variable", FACET_COLUMN], use_threads=False).aggregate([])
+def _variable_provenances(
+    series: pa.Table, facet_provenances: Mapping[str, str]
+) -> dict[str, tuple[str, ...]]:
+    """Each variable of `series` with its sorted provenances, from its series' facets.
+
+    Every series counts, whatever roles its variable declares: a variable whose
+    `observationProperties` name no donor or recipient (one observed `observationAbout` a
+    place alone) has no coverage row and is still published by its facets' datasets.
+    """
+    pairs = (
+        series.select(["variable_measured", "facet_id"])
+        .unify_dictionaries()
+        .group_by(["variable_measured", "facet_id"], use_threads=False)
+        .aggregate([])
+    )
     found: dict[str, set[str]] = {}
     for variable, facet_id in zip(
-        cast("list[str]", _strings(pairs["variable"]).to_pylist()),
-        cast("list[str]", _strings(pairs[FACET_COLUMN]).to_pylist()),
+        cast("list[str]", _strings(pairs["variable_measured"]).to_pylist()),
+        cast("list[str]", _strings(pairs["facet_id"]).to_pylist()),
         strict=True,
     ):
-        found.setdefault(variable, set()).add(inputs.facet_provenances[facet_id])
+        found.setdefault(variable, set()).add(facet_provenances[facet_id])
     return {variable: tuple(sorted(provenances)) for variable, provenances in found.items()}
 
 

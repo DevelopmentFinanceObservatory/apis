@@ -87,6 +87,7 @@ DAC1 = "provenance/OECDDAC1"
 DAC2A = "provenance/OECDDAC2A"
 _DAC2B = "provenance/OECDDAC2B"
 _IDS = "provenance/WorldBankInternationalDebtStatistics"
+_WEO = "provenance/IMFWorldEconomicOutlook"
 _ONE_CLIMATE_FINANCE = "provenance/ONEClimateFinance"
 _OECD_CRDF = "provenance/OECDClimateRelatedDevelopmentFinance"
 _UNFCCC_BTR = "provenance/UNFCCCBiennialTransparencyReports"
@@ -118,8 +119,9 @@ DAC2A_BILATERAL = "provenance/ONEDAC2aBilateral"
 DAC_MULTILATERALS = "DACMultilaterals"
 
 # Datasets whose StatVars declare no code system, so no code read reaches them. The export lists
-# their StatVars from the coverage build into `listed_statvars` (`listed_dcids`).
-LISTED_DATASETS: tuple[str, ...] = (_IDS,)
+# every StatVar a series of theirs measures into `listed_statvars` (`listed_dcids`), each with
+# its series codes (`export_source_codes`).
+LISTED_DATASETS: tuple[str, ...] = (_IDS, _WEO)
 
 # Exported declarations set CRS behaviour.
 # `crsTypeOfFlow` is flat, with nine root codes.
