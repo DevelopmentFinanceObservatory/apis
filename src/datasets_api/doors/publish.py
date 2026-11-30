@@ -197,7 +197,6 @@ from datasets_api.recipe_store import (
     RecipeStore,
     RecipeWritten,
     ReplayKeyHeld,
-    form_refusal,
 )
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -529,7 +528,8 @@ def publish_frame(
     comparison. A `recipe` with no `recipe_store` raises
     `PublishRecipeStoreMissing`, and one stating version 2 outside the canonical
     form raises `RecipeFormRefused`, both before any write. A version 1 recipe the sweep cannot
-    bring to version 2 is stored as sent and logged (`RecipeStore.write_recipe`).
+    bring to version 2 is stored as sent and logged (`RecipeStore.write_recipe`), or with the
+    write fence on refused before any write (`RecipeStore.write_refusal`).
 
     `steps` go to the version's description record, written in the version row's transaction
     (`version_descriptions.publish_describer`), `None` when the publish carried none. A pair
@@ -613,7 +613,8 @@ def publish_built_frame(
     A `recipe` stating version 2 outside the canonical form (`recipe_store.form_refusal`)
     raises `RecipeFormRefused` before the frame is stored or recorded, so a refused publish
     leaves no version behind. A version 1 `recipe` the sweep cannot bring to version 2 is
-    stored as sent.
+    stored as sent, or with the write fence on refused the same way
+    (`RecipeStore.write_refusal`).
 
     Raises:
         StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
@@ -625,9 +626,9 @@ def publish_built_frame(
     record: RecipeRecord | None = None
     if recipe is not None and recipe_store is not None:
         record = _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
-        # Refuses before anything is stored. A version 1 record is never refused, so the
-        # write alone brings it to the canonical form.
-        if (refused := form_refusal(record)) is not None:
+        # Refuses before anything is stored. A version 1 record is refused only while the
+        # write fence is on; otherwise the write alone brings it to the canonical form.
+        if (refused := recipe_store.write_refusal(record)) is not None:
             raise refused
 
     if frame.num_rows > ceiling:

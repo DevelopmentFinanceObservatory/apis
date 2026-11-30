@@ -23,6 +23,7 @@ from datasets_api.analysis import (
     RootRenderingUnreadable,
     compute_analysis,
     run_analysis,
+    verify_analysis,
 )
 from datasets_api.maintenance import (
     run_diff_recipes,
@@ -366,6 +367,34 @@ def test_a_computation_storing_nothing_reads_a_recipe_its_verdict_lets_it(
     with pytest.raises(_REFUSED_UNSTORED[case.computed]) as raised:
         compute_analysis(request, source=roots)
     assert raised.value.code == case.computed
+
+
+@pytest.mark.parametrize(
+    "case", [case for case in CASES if case.computed is None], ids=lambda case: case.id
+)
+def test_verify_answers_a_match_over_a_root_marked_rendering_shared_as_unproven(
+    case: VerdictCase,
+) -> None:
+    """`verify` answers a computation matching the stored frame `same`, unless a root is marked
+    `rendering_shared`: its recorded options may be another request's, so the match proves
+    nothing about the stored frame's rendering, and it answers `rendering_unproven`, naming
+    that root and keeping the comparison."""
+    stores = Stores()
+    roots = source(stores)
+    frame, body = routed(stores, roots, case.tree)
+    hold(stores, frame, case.change(body))
+    pair = {"spec_id": frame.spec_id, "content_version": frame.content_version}
+    shared = case.kind == ("frozen", "rendering_shared")
+
+    verified = verify_analysis(
+        AnalysisRequest.model_validate({"tree": pair, "verify": True}),
+        source=roots,
+        stores=stores.analysis(),
+    )
+
+    assert verified.frame_content_version == verified.stored_frame_content_version
+    assert verified.outcome == ("rendering_unproven" if shared else "same")
+    assert verified.unproven_roots == (((AID, AID_V1),) if shared else ())
 
 
 @pytest.mark.parametrize("case", CASES, ids=IDS)
