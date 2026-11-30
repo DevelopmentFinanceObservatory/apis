@@ -9,7 +9,7 @@ import sqlite3
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import BinaryIO, cast
 
 import pytest
 
@@ -262,6 +262,16 @@ class FakeGCSBlob:
         self._bucket.time_created[self.name] = datetime.now(UTC)
         self._bucket.upload_log.append(self.name)
         self._bucket.cache_control[self.name] = self.cache_control
+
+    def upload_from_file(
+        self,
+        file_obj: BinaryIO,
+        content_type: str | None = None,
+        if_generation_match: int | None = None,
+    ) -> None:
+        self.upload_from_string(
+            file_obj.read(), content_type=content_type, if_generation_match=if_generation_match
+        )
 
     @property
     def time_created(self) -> datetime | None:

@@ -2,8 +2,9 @@
 
 Differential over frames that refuse for every reason the checks name, and controls that
 pass: each case calls `call_verb` in the shapes `move_facts` describes, as dfo-ai renders
-them, and compares the call's refusal code with the fact's. The same differential runs
-over the `move_facts` of a verb call's summary, against the call over its result.
+them, and compares the call's refusal code with the fact's, and runs every call the facts
+state, with exactly its arguments. The same differential runs over the `move_facts` of a
+verb call's summary, against the call over its result.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import dataclasses
 import itertools
 import logging
 from collections.abc import Callable, Sequence
+from typing import Any
 
 import pytest
 from dfo_frame_grammar import Frame
@@ -27,9 +29,8 @@ from dfo_analysis_engine.calls import (
     call_verb,
     move_facts,
 )
-from dfo_analysis_engine.engine.move_facts import MoveFacts
+from dfo_analysis_engine.engine.move_facts import MoveFacts, StatedCall
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from dfo_analysis_engine.time_grain import is_interval
 
 _ODA = "dcid:Oda"
 _GNI = "dcid:GrossNationalIncome"
@@ -143,7 +144,7 @@ _CASES: dict[str, tuple[Callable[[], Frame], dict[str, RefusalCode | None]]] = {
         {
             "sum_all": None,
             "sum_over:recipient": RefusalCode.COVERAGE_INSUFFICIENT,
-            # The rank reads the last year alone, which every ranked recipient holds.
+            # The rank reads the last complete year alone, which every ranked recipient holds.
             "rank:recipient": None,
         },
     ),
@@ -203,30 +204,32 @@ def _call_code(arguments: dict[str, object], frame: Input) -> RefusalCode | None
     return None
 
 
-def _call_codes(frame: Input, roles: Sequence[str]) -> dict[str, RefusalCode | None]:
+def _call_codes(
+    frame: Input, roles: Sequence[str], complete_through: str | None
+) -> dict[str, RefusalCode | None]:
     """The refusal code of each shape the facts describe, from `call_verb` itself, run as
-    dfo-ai renders it: a top five of each role in the last period, windowed on its year
-    unless it is a span, which no window names."""
-    periods = sorted(set(frame.frame.table.column("time_period").to_pylist()))
-    last = periods[-1] if periods and not is_interval(periods[-1]) else None
-    window = {"window_start": last[:4], "window_end": last[:4]} if last else {}
+    dfo-ai renders it: the sums, and a top five of each role in `complete_through`, the last
+    complete period, when it is a calendar year."""
+    year = complete_through if complete_through and complete_through.isdigit() else None
     codes = {
         "sum_all": _call_code(
             {"verb": "aggregate", "group_by": ["time_period"], "aggregation": "sum"}, frame
         )
     }
     for column in roles:
-        codes[f"rank:{column}"] = _call_code(
-            {
-                "verb": "rank",
-                "rank_by": [column],
-                "aggregation": "sum",
-                "ascending": False,
-                "limit": 5,
-                **window,
-            },
-            frame,
-        )
+        if year is not None:
+            codes[f"rank:{column}"] = _call_code(
+                {
+                    "verb": "rank",
+                    "rank_by": [column],
+                    "aggregation": "sum",
+                    "ascending": False,
+                    "limit": 5,
+                    "window_start": year,
+                    "window_end": year,
+                },
+                frame,
+            )
         codes[f"sum_over:{column}"] = _call_code(
             {"verb": "aggregate", "group_by": [column, "time_period"], "aggregation": "sum"},
             frame,
@@ -237,9 +240,24 @@ def _call_codes(frame: Input, roles: Sequence[str]) -> dict[str, RefusalCode | N
 def _fact_codes(facts: MoveFacts) -> dict[str, RefusalCode | None]:
     codes = {"sum_all": facts.sum_all}
     for role in facts.roles:
-        codes[f"rank:{role.column}"] = role.rank
         codes[f"sum_over:{role.column}"] = role.sum_over
+    for call in facts.calls:
+        if call.verb == "rank":
+            (column,) = call.arguments["rank_by"]
+            codes[f"rank:{column}"] = call.code
     return codes
+
+
+def _stated_codes(facts: MoveFacts, frame: Input) -> list[tuple[StatedCall, RefusalCode | None]]:
+    """Each call `facts` state, with the code `call_verb` gives it, sent with exactly its
+    arguments."""
+    return [
+        (call, _call_code({"verb": call.verb, **call.arguments}, frame)) for call in facts.calls
+    ]
+
+
+# A shape no stated call covers.
+_ABSENT = "absent"
 
 
 @pytest.mark.parametrize("case", list(_CASES))
@@ -247,13 +265,14 @@ def test_fact_codes_match_the_calls(case: str) -> None:
     build, expected = _CASES[case]
     frame = build()
     facts = move_facts(frame, partial_periods=())
+    admitted = admit(frame, content_version=_FRAME_REF["content_version"])
 
     called = _call_codes(
-        admit(frame, content_version=_FRAME_REF["content_version"]),
-        [role.column for role in facts.roles],
+        admitted, [role.column for role in facts.roles], facts.periods.complete_through
     )
     assert _fact_codes(facts) == called
-    assert {shape: called[shape] for shape in expected} == expected
+    assert {shape: called.get(shape, _ABSENT) for shape in expected} == expected
+    assert [(call, call.code) for call in facts.calls] == _stated_codes(facts, admitted)
 
 
 def test_counts_and_periods() -> None:
@@ -289,6 +308,119 @@ def test_complete_through_needs_the_partial_periods_stated(
 ) -> None:
     facts = move_facts(_places({"dcid:KEN": "Country"}), partial_periods=partial)
     assert facts.periods.complete_through == complete_through
+
+
+def _series(values: dict[str, dict[str, float]]) -> Frame:
+    """One StatVar over places, each place's value in each year it names."""
+    return Frame.build(
+        role_keys=[_PLACE],
+        rows=[
+            {
+                "stat_var": _ODA,
+                _PLACE: place,
+                "time_period": year,
+                "value": value,
+                "unit": _USD,
+            }
+            for place, years in values.items()
+            for year, value in years.items()
+        ],
+    )
+
+
+def _growth(facts: MoveFacts) -> StatedCall:
+    (growth,) = [call for call in facts.calls if call.verb == "growth"]
+    return growth
+
+
+@pytest.mark.parametrize(
+    ("values", "dimensionless", "change", "value"),
+    [
+        # A series from 0 has no base for a relative change, so the stated growth is the
+        # absolute one, which computes 8.
+        pytest.param({"dcid:KEN": {"2023": 0.0, "2024": 8.0}}, False, "absolute", 8.0, id="zero"),
+        pytest.param(
+            {"dcid:KEN": {"2023": 2.0, "2024": 8.0}}, False, "relative", 3.0, id="control"
+        ),
+        # A measure not known to have dimension, such as a share, reads an absolute change.
+        pytest.param({"dcid:KEN": {"2023": 2.0, "2024": 8.0}}, None, "absolute", 6.0, id="share"),
+    ],
+)
+def test_the_stated_growth_is_one_the_verb_computes(
+    values: dict[str, dict[str, float]], dimensionless: bool | None, change: str, value: float
+) -> None:
+    frame = _series(values)
+    facts = move_facts(frame, partial_periods=(), dimensionless=dimensionless)
+    admitted = admit(frame, content_version=_FRAME_REF["content_version"])
+
+    growth = _growth(facts)
+    assert (growth.arguments, growth.code) == (
+        {"window_start": "2023", "window_end": "2024", "entity_by": [], "change": change},
+        None,
+    )
+    pair = {"spec_id": _FRAME_REF["spec_id"], "content_version": admitted.content_version}
+    answered = call_verb(
+        build_op_spec({"verb": "growth", **growth.arguments, "frame_ref": pair}),
+        {"frame_ref": admitted},
+    )
+    assert answered.frame.table.column("value").to_pylist() == [value]
+
+
+def test_a_growth_no_change_computes_states_the_first_tried_with_its_code() -> None:
+    """Kenya holds no 2024 row, so no entity holds both ends of 2023 to 2024."""
+    frame = _series({"dcid:KEN": {"2023": 1.0}, "dcid:ETH": {"2024": 1.0}})
+    facts = move_facts(frame, partial_periods=(), dimensionless=False)
+
+    growth = _growth(facts)
+    assert growth.arguments["change"] == "relative"
+    assert growth.code == RefusalCode.GROWTH_GAP_YEAR
+
+
+@pytest.mark.parametrize(
+    ("partial", "windows"),
+    [
+        pytest.param(set(), [("rank", "2023", "2023"), ("growth", "2021", "2023")], id="none"),
+        pytest.param(
+            {"2023"}, [("rank", "2022", "2022"), ("growth", "2021", "2022")], id="last_partial"
+        ),
+        # The first complete year is the last one, so no growth window fits.
+        pytest.param({"2022", "2023"}, [("rank", "2021", "2021")], id="one_complete"),
+        pytest.param({"2021"}, [], id="first_partial"),
+        pytest.param(None, [], id="unstated"),
+    ],
+)
+def test_every_stated_window_ends_at_the_last_complete_period(
+    partial: set[str] | None, windows: list[tuple[str, str, str]]
+) -> None:
+    frame = _places({"dcid:KEN": "Country"})
+    facts = move_facts(frame, partial_periods=partial, dimensionless=False)
+    admitted = admit(frame, content_version=_FRAME_REF["content_version"])
+
+    assert [
+        (call.verb, call.arguments["window_start"], call.arguments["window_end"])
+        for call in facts.calls
+    ] == windows
+    assert [code for _, code in _stated_codes(facts, admitted)] == [None] * len(windows)
+
+
+def test_a_month_bound_states_no_windowed_call() -> None:
+    frame = Frame.build(
+        role_keys=[_PLACE],
+        rows=[
+            {
+                "stat_var": _ODA,
+                _PLACE: "dcid:KEN",
+                "time_period": month,
+                "value": 1.0,
+                "unit": _USD,
+            }
+            for month in ("2024-01", "2024-02")
+        ],
+    )
+    facts = move_facts(frame, partial_periods=())
+
+    assert facts.periods.complete_through == "2024-02"
+    assert facts.calls == ()
 
 
 def test_mixed_facets_read_not_uniform() -> None:
@@ -350,7 +482,8 @@ _CALLS: dict[str, tuple[Callable[[], VerbCall], dict[str, RefusalCode | None]]] 
             {"verb": "rank", "rank_by": [_PROVIDER], "aggregation": "sum"},
             _parties({**_MEMBERS, "dcid:DAC": ("total", "official", "false")}),
         ),
-        {"sum_all": None, "rank:financingProvider": None},
+        # Its one period spans every year, so no period is complete and no rank is stated.
+        {"sum_all": None, "rank:financingProvider": _ABSENT},
     ),
     "rank_positions": (
         lambda: _called(
@@ -373,7 +506,9 @@ _CALLS: dict[str, tuple[Callable[[], VerbCall], dict[str, RefusalCode | None]]] 
             },
             _places(_COUNTRIES),
         ),
-        {"sum_all": None, "rank:observationAbout": None},
+        # Its one period, the window as a span, ends past the roots' bound, so no period is
+        # complete and no rank is stated.
+        {"sum_all": None, "rank:observationAbout": _ABSENT},
     ),
     "share_of": (
         lambda: _called({"verb": "share_of"}, _places(_COUNTRIES)),
@@ -403,9 +538,14 @@ def test_a_call_summary_states_the_codes_the_calls_give_over_its_result(case: st
     call = run()
     facts = _summary_facts(call)
 
-    called = _call_codes(call.as_input(), [role.column for role in facts.roles])
+    called = _call_codes(
+        call.as_input(), [role.column for role in facts.roles], facts.periods.complete_through
+    )
     assert _fact_codes(facts) == called
-    assert {shape: called[shape] for shape in expected} == expected
+    assert {shape: called.get(shape, _ABSENT) for shape in expected} == expected
+    assert [(stated, stated.code) for stated in facts.calls] == _stated_codes(
+        facts, call.as_input()
+    )
     assert facts.rows == call.frame.num_rows
 
 
@@ -430,9 +570,18 @@ def test_a_call_asked_for_no_move_facts_states_none() -> None:
 def test_a_result_past_its_cell_cap_or_budget_states_no_move_facts(
     monkeypatch: pytest.MonkeyPatch, bound: str
 ) -> None:
-    """A result of six rows states its facts under the cap and the budget. Past a cap of five
-    cells, or with each clock reading 1.5 s after the last so the second check starts past
-    the 2 s budget, the call answers with none."""
+    """A result of six rows states its facts under the cap and the budget, its growth among
+    them. Past a cap of five cells, or with each clock reading 1.5 s after the last so the
+    second check starts past the 2 s budget, the call answers with none, and no growth runs
+    for its facts."""
+    call_growth = calls._growth
+    growths: list[object] = []
+
+    def counted(op_spec: Any, frame: Input) -> Any:
+        growths.append(op_spec)
+        return call_growth(op_spec, frame)
+
+    monkeypatch.setattr(calls, "_growth", counted)
     if bound == "cells":
         monkeypatch.setattr(calls, "RESULT_FACTS_MAX_CELLS", 5)
     if bound == "budget":
@@ -446,6 +595,7 @@ def test_a_result_past_its_cell_cap_or_budget_states_no_move_facts(
 
     assert call.frame.num_rows == 6
     assert ("move_facts" in call.summary) is (bound == "within")
+    assert len(growths) == (1 if bound == "within" else 0)
 
 
 def _sparse_sectors(value: float) -> Frame:

@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import math
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -264,6 +265,7 @@ def _fields(cls: Any) -> set[str]:
         (engine.MoveFacts, manifest_models.MoveFactsModel),
         (engine.PeriodFacts, manifest_models.PeriodFactsModel),
         (engine.RoleMoveFacts, manifest_models.RoleMoveFactsModel),
+        (engine.StatedCall, manifest_models.StatedCallModel),
         (engine.SummedRead, manifest_models.SummedReadModel),
     ],
 )
@@ -306,7 +308,12 @@ def _checked_refusal(
 
 
 def _tap(
-    index: CodeIndex, *, summed: bool, partial_years: frozenset[int] | None = None
+    index: CodeIndex,
+    *,
+    summed: bool,
+    partial_years: frozenset[int] | None = None,
+    reading_budget_s: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> move_facts.MoveFactsTap:
     return move_facts.MoveFactsTap(
         code_index=index,
@@ -319,7 +326,8 @@ def _tap(
         default_enrichment_alone=True,
         enrich=lambda cells, _deadline: cells,
         summed_read=(lambda _deadline, _stat_vars: None) if summed else None,
-        clock=time.monotonic,
+        clock=clock,
+        reading_budget_s=reading_budget_s,
     )
 
 
@@ -403,6 +411,26 @@ def test_a_tap_past_both_caps_reads_no_more_cells(monkeypatch: pytest.MonkeyPatc
 
     assert scans == []
     assert tap.facts(deadline=time.monotonic() + 60) is None
+
+
+def test_a_tap_whose_reads_took_its_budget_reads_no_later_row_group() -> None:
+    """Each read of a row group counts against the tap's reading budget, so once its reads
+    have taken it the tap reads no later group and its facts are deferred."""
+    ticks = iter(range(100))
+    tap = _tap(_index(_A, _B), summed=False, reading_budget_s=1.5, clock=lambda: next(ticks))
+    group = pa.table(
+        {name: [row[at] for row in _rows(("SV_A",))] for at, name in enumerate(_COLUMNS)}
+    )
+
+    tap.add(group)
+    tap.add(group)
+    cells = tap._cells.table()
+    tap.add(group)
+
+    assert tap.reading_s == 2
+    assert tap._cells.table() == cells
+    assert tap.facts(deadline=math.inf) is None
+    assert tap.deferred
 
 
 def test_a_span_covering_a_partial_year_is_partial() -> None:
@@ -640,8 +668,35 @@ def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
 
 # The facts of a file of two StatVars describe the summed read an analysis root makes of
 # it, and the file itself when that read refuses.
-_UNRESOLVED = {"rank": "stat_var_unresolved", "sum_over": "stat_var_unresolved"}
-_PASSING = {"rank": None, "sum_over": None}
+_UNRESOLVED = {"sum_over": "stat_var_unresolved"}
+_PASSING = {"sum_over": None}
+
+
+def _windowed(code: str | None) -> list[dict[str, object]]:
+    """The calls the facts of a recipient frame of 2021 to 2023, 2023 partial, state, each
+    refusing `code`."""
+    return [
+        {
+            "verb": "rank",
+            "arguments": {
+                "rank_by": ["recipient"],
+                "aggregation": "sum",
+                "window_start": "2022",
+                "window_end": "2022",
+            },
+            "code": code,
+        },
+        {
+            "verb": "growth",
+            "arguments": {
+                "window_start": "2021",
+                "window_end": "2022",
+                "entity_by": ["recipient"],
+                "change": "relative",
+            },
+            "code": code,
+        },
+    ]
 
 
 @pytest.mark.parametrize(
@@ -655,6 +710,7 @@ _PASSING = {"rank": None, "sum_over": None}
                 "summed_read": {"refusal": None, "stat_vars": 2},
                 "sum_all": None,
                 "roles": [{"column": "recipient", "count": 2, **_PASSING}],
+                "calls": _windowed(None),
             },
             id="summed",
         ),
@@ -666,6 +722,7 @@ _PASSING = {"rank": None, "sum_over": None}
                 "summed_read": {"refusal": "no_summable_axis", "stat_vars": 2},
                 "sum_all": "stat_var_unresolved",
                 "roles": [{"column": "recipient", "count": 2, **_UNRESOLVED}],
+                "calls": _windowed("stat_var_unresolved"),
             },
             id="sum_refused",
         ),
@@ -694,6 +751,7 @@ def test_a_manifest_states_the_move_facts_of_the_frame_file_it_lists(
     wire = manifest.model_dump(mode="json", exclude_none=True)["move_facts"]
 
     assert wire == {
+        "version": 2,
         "periods": {"count": 3, "first": "2021", "last": "2023", "complete_through": "2022"},
         "units": 1,
         "facets_uniform": True,
@@ -723,9 +781,10 @@ def _call_code(arguments: dict[str, Any], frame: Frame) -> str | None:
 
 def _call_codes(frame: Frame, facts: manifest_models.MoveFactsModel) -> dict[str, str | None]:
     """The refusal code of each shape `facts` describes, from `call_verb` over `frame`, run
-    as dfo-ai renders it: a top five of each role in the last year."""
-    last = facts.periods.last
-    assert last is not None
+    as dfo-ai renders it: the sums, and a top five of each role in the last complete year,
+    and each call the facts state, sent with exactly its arguments."""
+    through = facts.periods.complete_through
+    assert through is not None and through.isdigit()
     codes = {
         "sum_all": _call_code(
             {"verb": "aggregate", "group_by": ["time_period"], "aggregation": "sum"}, frame
@@ -737,8 +796,8 @@ def _call_codes(frame: Frame, facts: manifest_models.MoveFactsModel) -> dict[str
                 "verb": "rank",
                 "rank_by": [role.column],
                 "aggregation": "sum",
-                "window_start": last,
-                "window_end": last,
+                "window_start": through,
+                "window_end": through,
                 "ascending": False,
                 "limit": 5,
             },
@@ -748,14 +807,20 @@ def _call_codes(frame: Frame, facts: manifest_models.MoveFactsModel) -> dict[str
             {"verb": "aggregate", "group_by": [role.column, "time_period"], "aggregation": "sum"},
             frame,
         )
+    for at, call in enumerate(facts.calls):
+        codes[f"stated:{at}"] = _call_code({"verb": call.verb, **call.arguments}, frame)
     return codes
 
 
 def _fact_codes(facts: manifest_models.MoveFactsModel) -> dict[str, str | None]:
     codes = {"sum_all": facts.sum_all}
     for role in facts.roles:
-        codes[f"rank:{role.column}"] = role.rank
         codes[f"sum_over:{role.column}"] = role.sum_over
+    for at, call in enumerate(facts.calls):
+        if call.verb == "rank":
+            (column,) = call.arguments["rank_by"]
+            codes[f"rank:{column}"] = call.code
+        codes[f"stated:{at}"] = call.code
     return codes
 
 
@@ -779,11 +844,68 @@ def test_a_file_of_several_stat_vars_states_the_facts_of_its_summed_read() -> No
         True,
         False,
     )
-    assert (
-        _fact_codes(summed.move_facts)
-        == _call_codes(frame, summed.move_facts)
-        == {"sum_all": None, "rank:recipient": None, "sum_over:recipient": None}
+    assert _fact_codes(summed.move_facts) == _call_codes(frame, summed.move_facts)
+    assert {
+        shape: code
+        for shape, code in _fact_codes(summed.move_facts).items()
+        if not shape.startswith("stated:")
+    } == {"sum_all": None, "rank:recipient": None, "sum_over:recipient": None}
+
+
+def _growth_rows(stat_vars: tuple[str, ...], base: float) -> list[tuple[object, ...]]:
+    """Each StatVar's rows for two recipients: `base` in 2021, then 2.0, then 3.0 more for
+    each later StatVar, so the summed read goes from twice `base` to 7.0 for two."""
+    return [
+        (f"dcid:{stat_var}", recipient, year, value, "USD", "p1")
+        for at, stat_var in enumerate(stat_vars)
+        for recipient in ("country/KEN", "country/ETH")
+        for year, value in (("2021", base), ("2022", 2.0), ("2023", 3.0 + at))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stat_vars", "base", "change"),
+    [
+        pytest.param(("SV_A",), 0.0, "absolute", id="file-from-zero"),
+        pytest.param(("SV_A",), 1.0, "relative", id="file-control"),
+        pytest.param(("SV_A", "SV_B"), 0.0, "absolute", id="summed-from-zero"),
+        pytest.param(("SV_A", "SV_B"), 1.0, "relative", id="summed-control"),
+    ],
+)
+def test_a_file_s_stated_growth_reads_the_values_its_root_reads(
+    stat_vars: tuple[str, ...], base: float, change: str
+) -> None:
+    """A series from 0 has no base for a relative change, so the file's facts state the
+    absolute growth, read from the file's own values or from the totals of its summed read,
+    and that call runs over the frame the root reads."""
+    index = _index(_A, _B)
+    rows = _growth_rows(stat_vars, base)
+    store = FakeArtifactStore()
+    facts = _render(index, stat_vars, ("p1",), options=_FRAME_FILE, rows=rows).artifact.move_facts
+    read = _render(
+        index,
+        stat_vars,
+        ("p1",),
+        options=_SUMMED_FRAME_FILE if len(stat_vars) > 1 else _FRAME_FILE,
+        artifact_store=store,
+        rows=rows,
+    ).artifact
+    assert facts is not None and facts.dimensionless is False
+
+    (growth,) = [call for call in facts.calls if call.verb == "growth"]
+    assert (growth.arguments, growth.code) == (
+        {
+            "window_start": "2021",
+            "window_end": "2023",
+            "entity_by": ["recipient"],
+            "change": change,
+        },
+        None,
     )
+    frame = frame_from_frame_layout(store.fetch(read.url))
+    assert _call_code({"verb": "growth", **growth.arguments}, frame) is None
+    relative = {"verb": "growth", **growth.arguments, "change": "relative"}
+    assert (_call_code(relative, frame) is None) is (change == "relative")
 
 
 def _sparse_rows(stat_vars: tuple[str, ...]) -> list[tuple[object, ...]]:
@@ -1048,6 +1170,8 @@ _STORED_FACTS = manifest_models.MoveFactsModel.model_validate(
         "summed_read": None,
         "sum_all": None,
         "roles": [],
+        "version": 2,
+        "calls": [],
     }
 )
 
@@ -1359,7 +1483,10 @@ def test_a_summed_read_missing_a_member_states_its_refusal_and_the_file_s_own_fa
     ],
 )
 def test_a_family_root_states_the_codes_the_route_gives_over_its_summed_read(
-    rows: Sequence[_DoorRow] | None, summed_read: dict[str, object], unsummed: bool
+    monkeypatch: pytest.MonkeyPatch,
+    rows: Sequence[_DoorRow] | None,
+    summed_read: dict[str, object],
+    unsummed: bool,
 ) -> None:
     """A root of two StatVars that names no groupby is read summed by the analysis route, and
     unsummed when that read refuses. Read unsummed every call refuses `stat_var_unresolved`.
@@ -1367,9 +1494,15 @@ def test_a_family_root_states_the_codes_the_route_gives_over_its_summed_read(
 
     A step over a `stat_var_<axis>` column names that axis, so the route sums by it as well
     (`analysis_roots.implied_groupby`), while the facts state the read by `time_period` alone.
-    Those shapes are compared only where that read sums."""
+    Those shapes are compared only where that read sums.
+
+    The version states that it serves no partial year, so its last year is complete and the
+    facts state a rank and a growth ending there."""
+    for module in (serve, current):
+        monkeypatch.setattr(
+            module, "served_partial_years", lambda _coverage, *, incomplete_after: frozenset()
+        )
     client, facts, root = _door_mint(rows)
-    last = facts["periods"]["last"]
     trees = {"sum_all": summed_roots._aggregate(root, group_by=["time_period"])}
     stated = {"sum_all": facts["sum_all"]}
     for role in facts["roles"]:
@@ -1379,22 +1512,16 @@ def test_a_family_root_states_the_codes_the_route_gives_over_its_summed_read(
         trees[f"sum_over:{column}"] = summed_roots._aggregate(
             root, group_by=[column, "time_period"]
         )
-        trees[f"rank:{column}"] = {
-            "verb": "rank",
-            "arguments": {
-                "aggregation": "sum",
-                "rank_by": [column],
-                "window_start": last,
-                "window_end": last,
-                "ascending": False,
-                "limit": 5,
-            },
-            "inputs": {"data": root},
-        }
         stated[f"sum_over:{column}"] = role["sum_over"]
-        stated[f"rank:{column}"] = role["rank"]
+    for at, call in enumerate(facts["calls"]):
+        if unsummed and any(column.startswith("stat_var_") for column in _call_roles(call)):
+            continue
+        trees[f"{call['verb']}:{at}"] = _stated_tree(root, call)
+        stated[f"{call['verb']}:{at}"] = call["code"]
 
     assert facts["summed_read"] == summed_read
+    assert facts["periods"]["complete_through"] == facts["periods"]["last"]
+    assert any(name.startswith("rank:") for name in stated)
     assert {name: _route_code(client, tree) for name, tree in trees.items()} == stated
     assert ("stat_var_unresolved" in stated.values()) is unsummed
 
@@ -1419,27 +1546,28 @@ def _flow_client() -> Any:
     )
 
 
+def _call_roles(call: dict[str, Any]) -> list[str]:
+    """The role columns a stated call names."""
+    arguments = call["arguments"]
+    return [*arguments.get("rank_by", ()), *arguments.get("entity_by", ())]
+
+
+def _stated_tree(root: dict[str, Any], call: dict[str, Any]) -> dict[str, Any]:
+    """The analysis route's step of the stated `call` over `root`, sent with exactly its
+    arguments."""
+    return {"verb": call["verb"], "arguments": call["arguments"], "inputs": {"data": root}}
+
+
 def _route_codes(client: Any, root: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
     """The code the analysis route gives each shape the facts state, over `root`."""
-    last = facts["periods"]["last"]
     trees = {"sum_all": summed_roots._aggregate(root, group_by=["time_period"])}
     for role in facts["roles"]:
         column = role["column"]
         trees[f"sum_over:{column}"] = summed_roots._aggregate(
             root, group_by=[column, "time_period"]
         )
-        trees[f"rank:{column}"] = {
-            "verb": "rank",
-            "arguments": {
-                "aggregation": "sum",
-                "rank_by": [column],
-                "window_start": last,
-                "window_end": last,
-                "ascending": False,
-                "limit": 5,
-            },
-            "inputs": {"data": root},
-        }
+    for at, call in enumerate(facts["calls"]):
+        trees[f"{call['verb']}:{at}"] = _stated_tree(root, call)
     return {name: _route_code(client, tree) for name, tree in trees.items()}
 
 
@@ -1447,7 +1575,8 @@ def _stated_codes(facts: dict[str, Any]) -> dict[str, Any]:
     stated = {"sum_all": facts["sum_all"]}
     for role in facts["roles"]:
         stated[f"sum_over:{role['column']}"] = role["sum_over"]
-        stated[f"rank:{role['column']}"] = role["rank"]
+    for at, call in enumerate(facts["calls"]):
+        stated[f"{call['verb']}:{at}"] = call["code"]
     return stated
 
 

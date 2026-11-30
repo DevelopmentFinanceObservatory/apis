@@ -238,16 +238,14 @@ class CodesCollapse:
 
     def cells(self, columns: Sequence[str]) -> pa.Table:
         """The output's `columns`, one row per group, each a frame column or a decoded column
-        the collapse keeps, `value` aside, with each group's method as `table` writes it. The
-        rows come in no set order and no value is read, so the cost is one `take` of each
+        the collapse keeps, with each group's total as a `float64` `value` and its method as
+        `table` writes them. The rows come in no set order, so the cost is one `take` of each
         column over the output's groups.
 
         Raises:
-            MaterialisationUsageError: A column the output does not keep, or `value`.
+            MaterialisationUsageError: A column the output does not keep.
         """
-        unknown = [
-            column for column in columns if column not in self._columns or column == _VALUE_COLUMN
-        ]
+        unknown = [column for column in columns if column not in self._columns]
         if unknown:
             raise MaterialisationUsageError(f"cells() reads no column {unknown!r} of the output")
         return _frame_cells(self._codes, self._rows, columns)

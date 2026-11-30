@@ -6,8 +6,10 @@ later analysis states them; a read deferred on every attempt settles a stamped n
 from __future__ import annotations
 
 import dataclasses
+import math
 from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 
 from artifact_store import Tier
@@ -27,6 +29,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.render import FileMoveFacts, RenderedDefinition, render_and_store
 from datasets_api.versions import ArtifactRecord
+from materialise import formats
 
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _post, _rig
@@ -257,11 +260,9 @@ def _mint_links(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
     return [row["move_facts"] for row in rows if "groupby" not in row["rendering"]]
 
 
-def test_a_mint_that_deferred_its_facts_gains_its_summed_read_through_the_refill(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A mint left too little time queues the refill of its file of two StatVars. The worker
-    runs the summed read over the stored frame and stores the facts a mint with time states."""
+def _deferred_mint(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
+    """The version store, the deps, the operation store and the claimed refill of a rig whose
+    mint, left too little time, deferred the facts of its file of two StatVars."""
     stores: list[LiveOperationStore] = []
 
     def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
@@ -290,6 +291,15 @@ def test_a_mint_that_deferred_its_facts_gains_its_summed_read_through_the_refill
         is not None
         and operation.request_identity["content_version"] == root["content_version"]
     )
+    return store, deps, operations, refill
+
+
+def test_a_mint_that_deferred_its_facts_gains_its_summed_read_through_the_refill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mint left too little time queues the refill of its file of two StatVars. The worker
+    runs the summed read over the stored frame and stores the facts a mint with time states."""
+    store, deps, operations, refill = _deferred_mint(monkeypatch)
     renders = _counting_renders(monkeypatch)
 
     run_operation(operation=refill, deps=deps, operation_store=operations)
@@ -424,3 +434,117 @@ def test_a_refill_whose_first_queue_failed_is_queued_by_the_next_serve_of_the_fi
     # A served link storing a read queues nothing more.
     assert _post(client, tree).status_code == 200
     assert len(_refill_identities(operations, tasks)) == 1
+
+
+def _refill_target(operations: LiveOperationStore, tasks: FakeTaskClient) -> tuple[Any, Any]:
+    """The identity of the one refill queued and the target it names."""
+    (identity,) = _refill_identities(operations, tasks)
+    target = refill_target(identity)
+    assert target is not None
+    return identity, target
+
+
+def test_a_refill_whose_deadline_passes_mid_file_reads_no_later_row_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The refill reads the file's row groups with the columns the facts keep, and checks its
+    deadline before each: once it passes after the first group, no later group is decoded and
+    the read is deferred."""
+    monkeypatch.setattr(formats, "_PARQUET_ROW_GROUP_ROWS", 1)
+    _store, deps, _operations, refill = _deferred_mint(monkeypatch)
+    identity = refill.request_identity
+    target = refill_target(identity)
+    assert target is not None
+    read: list[tuple[int, list[str]]] = []
+    read_row_group = pq.ParquetFile.read_row_group
+
+    def timed_out_after(self: pq.ParquetFile, *args: Any, **kwargs: Any) -> Any:
+        group = read_row_group(self, *args, **kwargs)
+        read.append((self.num_row_groups, group.column_names))
+        monkeypatch.setattr(render, "_monotonic", lambda: math.inf)
+        return group
+
+    monkeypatch.setattr(pq.ParquetFile, "read_row_group", timed_out_after)
+
+    outcome = refill_move_facts(
+        subject_id=identity["subject_id"],
+        content_version=identity["content_version"],
+        target=target,
+        deps=deps,
+        final=False,
+    )
+
+    assert outcome is RefillOutcome.DEFERRED
+    ((groups, columns),) = read
+    assert groups > 1
+    # The facts' growth reads the values; `status` no root reads.
+    assert "status" not in columns and {"value", "stat_var"} <= set(columns)
+
+
+def test_a_refill_whose_pinned_copy_is_gone_reads_the_working_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The link's pinned location names an object its tier no longer holds, while the working
+    tier holds the bytes intact: the refill reads them there and stores the facts."""
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    ((digest, _deferred),) = _summed_links(store)
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name) "
+            "VALUES (%s, %s, %s, %s)",
+            (digest, "pinned", "pinned-bucket", f"artifacts/{digest}"),
+        )
+
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+
+    ((_digest, refilled),) = _summed_links(store)
+    assert refilled["facts"] is not None
+
+
+def test_a_refill_stores_nothing_over_a_link_written_while_it_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While the refill reads, a render under a later code index stores its own read with the
+    link. The refill's facts, read under the earlier stamp, leave that read in place."""
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    identity, target = _refill_target(operations, tasks)
+    ((digest, _deferred),) = _summed_links(store)
+    (location,) = [
+        location
+        for location in deps.snapshot_reader.read_artifact_locations(
+            identity["subject_id"], identity["content_version"]
+        )
+        if location.rendering_key == target.rendering_key
+    ]
+    later = {"artifact_digest": digest, "stamp": "stamp-later", "facts": None}
+    file_move_facts = move_facts_refill.file_move_facts
+
+    def raced(*args: Any, **kwargs: Any) -> FileMoveFacts:
+        read = file_move_facts(*args, **kwargs)
+        deps.version_writer.record_artifact(
+            subject_id=identity["subject_id"],
+            content_version=identity["content_version"],
+            artifact=ArtifactRecord(
+                artifact_digest=digest,
+                rendering=location.rendering,
+                media_type=location.media_type,
+                enrichment_digest=deps.code_index.enrichment_digest,
+                move_facts=later,
+            ),
+        )
+        return read
+
+    monkeypatch.setattr(move_facts_refill, "file_move_facts", raced)
+
+    outcome = refill_move_facts(
+        subject_id=identity["subject_id"],
+        content_version=identity["content_version"],
+        target=target,
+        deps=deps,
+        final=False,
+    )
+
+    assert outcome is RefillOutcome.NOTHING
+    assert _summed_links(store) == [(digest, later)]

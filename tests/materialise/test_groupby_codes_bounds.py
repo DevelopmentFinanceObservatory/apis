@@ -148,11 +148,12 @@ def test_an_answer_decodes_its_output_rows_alone(
     assert len(seen["lookups"]) == (_PURPOSES + 1) * len(_REQUESTS)
 
 
-def test_the_cells_of_an_answer_are_its_output_rows_without_their_values(
-    slices: list[_Slice],
+@pytest.mark.parametrize("values", [False, True])
+def test_the_cells_of_an_answer_are_its_output_rows_with_or_without_their_values(
+    slices: list[_Slice], values: bool
 ):
     collapse = _collapse(slices, absent_zero=True)
-    columns = [column for column in collapse.columns if column != "value"]
+    columns = [column for column in collapse.columns if values or column != "value"]
     output = collapse.table().select(columns)
 
     cells = collapse.cells(columns)
