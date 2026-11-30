@@ -3,11 +3,13 @@ snapshots, deletes and reads shares.
 
 `POST /api/presentation/shares` takes `{cards: [{component_id, revision}], latest, title?, kind?,
 payload?, write_token?}`. `latest` has no default. True makes a live share, which follows new
-data, and false a snapshot, which keeps the versions its cards drew. `kind` defaults to `card`.
-A `card` share takes exactly one card, a `canvas` or `conversation` share 0 to 24, and a `search`
-share none, and a `conversation` share is a snapshot. A live share holds at most
-`MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on create and on replace
-(the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
+data, and false a snapshot, which keeps the versions its cards drew. A create with no `kind`
+makes a `card` share of zero or one card and a `canvas` share of several, so a client that names
+no kind can publish any number of cards. A `card` share takes exactly one card, a `canvas` or
+`conversation` share 0 to 24, and a `search` share none, and a `conversation` share is a
+snapshot. The kind is fixed at create, and a replace takes the card count that kind takes. A live
+share holds at most `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on
+create and on replace (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
 `payload` is website-owned JSON of at most `presentation_store.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
 as compact UTF-8, stored as given and read back on GET. A larger one refuses 413
 `payload_too_large`, and one holding NaN or Infinity, which JSON lacks, 400 `request_invalid`
@@ -354,6 +356,7 @@ from presentation_store import (
 from presentation_store import close_shared_pool as close_presentation_pool
 from presentation_store import shared_pool as presentation_shared_pool
 from presentation_store.share_import import ShareImport, SlotDrawsNoFrame, import_website_share
+from presentation_store.shares import ShareKind
 from spec_registry.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 
 __all__ = [
@@ -474,11 +477,13 @@ class CreateShareBody(BaseModel):
     title: str | None = Field(
         default=None, min_length=1, max_length=_MAX_TITLE_LENGTH, description="the share's title"
     )
-    kind: Literal["card", "canvas", "search", "conversation"] = Field(
-        default="card",
-        description="what the share publishes. The website renders a canvas, search or "
-        "conversation share from its payload, drawing a slotted card from its slot. A "
-        "conversation share is a snapshot",
+    kind: Literal["card", "canvas", "search", "conversation"] | None = Field(
+        default=None,
+        description="what the share publishes, fixed at create. Left out, one card makes a card "
+        "share and several a canvas share. A card share takes exactly one card, so kind card "
+        "with several is refused. The website renders a canvas, search or conversation share "
+        "from its payload, drawing a slotted card from its slot. A conversation share is a "
+        "snapshot",
     )
     payload: JsonValue = Field(
         default=None,
@@ -504,23 +509,37 @@ class CreateShareBody(BaseModel):
         return payload
 
     @model_validator(mode="after")
-    def _fits_its_kind(self) -> Self:
-        if refusal := _card_count_refusal(self.kind, len(self.cards)):
-            raise ValueError(refusal)
+    def _snapshot_conversation(self) -> Self:
         if self.kind == "conversation" and self.latest:
             raise ValueError("a conversation share is a snapshot: send latest=false")
         return self
 
+    @property
+    def share_kind(self) -> ShareKind:
+        """The kind the share is made as: `kind`, or with none a canvas for several cards and
+        a card otherwise."""
+        if self.kind is not None:
+            return self.kind
+        return "canvas" if len(self.cards) > 1 else "card"
+
+    def card_count_refusal(self) -> str | None:
+        """Why the share's kind cannot show these cards, or `None` when it can. The create
+        asks after it answers an exact retry, so the retry of a card share stored with several
+        cards answers that share."""
+        return _card_count_refusal(self.share_kind, len(self.cards))
+
     def request_digest(self) -> bytes:
         """The digest a client's write token keys: the body as sent, less the token, with its
-        defaults filled.
+        defaults filled. An absent `kind` enters as `card`, so the retry of a create that named
+        no kind matches the digest its share was stored with, whatever kind it was made as.
 
         Raises:
             CreateRequestInvalid: The payload holds a value RFC 8785 cannot represent.
         """
-        return request_digest(
-            self.model_dump(mode="json", exclude={"write_token"}), pointer="/payload"
-        )
+        body = self.model_dump(mode="json", exclude={"write_token"})
+        if body["kind"] is None:
+            body["kind"] = "card"
+        return request_digest(body, pointer="/payload")
 
 
 class WriteTokenRequired(Exception):
@@ -824,6 +843,10 @@ async def create_share(body: CreateShareBody, request: Request, deps: SharesDeps
             )
         ):
             return replayed
+        if refusal := body.card_count_refusal():
+            raise RequestValidationError(
+                [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
+            )
         cards, renderings = _read_cards(body.cards, revision_store=deps.revision_store)
         if body.latest:
             _require_live_data_cards(cards)
@@ -831,7 +854,7 @@ async def create_share(body: CreateShareBody, request: Request, deps: SharesDeps
             with spending(deps.allowances, caller, AllowanceKind.share, deps.now()):
                 _pin(cards, caller=caller, deps=deps)
                 share = deps.share_store.create_share(
-                    kind=body.kind,
+                    kind=body.share_kind,
                     mode="live" if body.latest else "snapshot",
                     title=body.title,
                     write_token_sha256=token_sha256,

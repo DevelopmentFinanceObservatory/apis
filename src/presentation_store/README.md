@@ -85,7 +85,7 @@ Database tables reside in the `presentation` schema. Migrations run through `dat
 - `0017_served_frame_timeline.sql`: Replaces `served_frame`'s natural key with an identity `id`, lets its card and frame columns hold NULL together for an emptied slot, and indexes each slot's newest entry.
 - `0018_served_frame_share_newest.sql`: Indexes each share's `served_frame` entries newest first by `first_served_at` and `id`, the keyset the history route pages by.
 - `0019_served_frame_slot_frame.sql`: Indexes each slot's `served_frame` entries by card, card revision and frame, newest first, so a slot read naming a frame finds its entry, or its absence, in one index probe.
-- `0020_multi_card_share_to_canvas.sql`: Makes each card share whose latest revision fills more than one slot, and that is not taken down, a `canvas` share, changing no revision or slot row.
+- `0020_multi_card_share_to_canvas.sql`: Makes each card share with a revision that fills more than one slot a `canvas` share, taken down or not, changing no revision or slot row, and adds the trigger `share_slot_card_to_canvas`, which does the same for each slot written later.
 
 ### Running Migrations
 

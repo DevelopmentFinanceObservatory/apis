@@ -35,6 +35,8 @@ from presentation_store.shares import (
     LiveShareStore,
     ShareCard,
     ShareIdTaken,
+    ShareKind,
+    ShareMode,
     ShareNotFound,
     SlotCheck,
 )
@@ -285,11 +287,13 @@ def test_formatter_profile_migration_fills_2026_8_0_rows_and_refuses_any_other(
 
 
 _CANVAS_MIGRATION = "0020_multi_card_share_to_canvas.sql"
+_CANVAS_TRIGGER = "share_slot_card_to_canvas"
 
 
 def _seed_share(tx, *, kind: str, revisions: list[int], deleted: bool = False) -> str:
     """Inserts a share whose revision `n` (from 1) fills the first `revisions[n - 1]` of
-    `max(revisions)` slots, as each revision writes every slot the share has had."""
+    `max(revisions)` slots, as each revision writes every slot the share has had. The caller
+    disables 0020's trigger to seed a share as it was stored before the migration."""
     share_id = "Zc" + secrets.token_hex(3)
     tx.execute(
         "INSERT INTO presentation.share (id, kind, mode, deleted_at) VALUES (%s, %s, 'live', "
@@ -324,17 +328,23 @@ def _share_rows(tx, share_ids: list[str]) -> tuple[dict[str, str], list[dict]]:
     return {row["id"]: row["kind"] for row in kinds}, slots
 
 
-def test_canvas_migration_makes_only_live_multi_card_card_shares_canvas(live_store):
-    """0020 rerun on seeded shares: a card share whose latest revision fills two slots becomes
-    a canvas, and every other share, every revision and every slot stays as it was."""
+def test_canvas_migration_makes_only_multi_card_card_shares_canvas(live_store):
+    """0020 rerun on shares seeded past its trigger: a card share with a revision filling two
+    slots becomes a canvas, taken down or not, and every other share, every revision and every
+    slot stays as it was."""
     _apply()
     with live_store.transaction() as tx:
+        # ALTER TABLE is transactional, so no other session sees the trigger disabled.
+        tx.execute(f"ALTER TABLE presentation.share_slot DISABLE TRIGGER {_CANVAS_TRIGGER}")
         two_cards = _seed_share(tx, kind="card", revisions=[2])
         one_card = _seed_share(tx, kind="card", revisions=[1])
+        one_each_time = _seed_share(tx, kind="card", revisions=[1, 1])
         down_to_one = _seed_share(tx, kind="card", revisions=[2, 1])
         taken_down = _seed_share(tx, kind="card", revisions=[2], deleted=True)
         canvas = _seed_share(tx, kind="canvas", revisions=[3])
-    seeded = [two_cards, one_card, down_to_one, taken_down, canvas]
+        conversation = _seed_share(tx, kind="conversation", revisions=[2])
+        tx.execute(f"ALTER TABLE presentation.share_slot ENABLE TRIGGER {_CANVAS_TRIGGER}")
+    seeded = [two_cards, one_card, one_each_time, down_to_one, taken_down, canvas, conversation]
     with live_store.transaction() as tx:
         _kinds, slots_before = _share_rows(tx, seeded)
 
@@ -348,9 +358,11 @@ def test_canvas_migration_makes_only_live_multi_card_card_shares_canvas(live_sto
     assert kinds == {
         two_cards: "canvas",
         one_card: "card",
-        down_to_one: "card",
-        taken_down: "card",
+        one_each_time: "card",
+        down_to_one: "canvas",
+        taken_down: "canvas",
         canvas: "canvas",
+        conversation: "conversation",
     }
     assert slots_after == slots_before
 
@@ -359,6 +371,81 @@ def test_canvas_migration_makes_only_live_multi_card_card_shares_canvas(live_sto
     assert _apply() == [_CANVAS_MIGRATION]
     with live_store.transaction() as tx:
         assert tx.fetch_all("SELECT id, kind FROM presentation.share ORDER BY id") == every_kind
+
+
+def _connect_as_runtime():
+    """A connection acting as the runtime role the bootstrap migration grants."""
+    conn = _connect()
+    conn.cursor().execute(f'SET ROLE "{_RUNTIME_USER_PLACEHOLDER}"')
+    conn.commit()
+    return conn
+
+
+def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_canvas(live_store):
+    """0020's trigger under the runtime role, on the writes an image accepting a card share of
+    several cards makes: a create, a replace and an import. A card share of one card per
+    revision stays a card, and a canvas or conversation keeps its kind."""
+    _apply()
+    pool = ConnectionPool(connect=_connect_as_runtime, size=2)
+    try:
+        runtime = LiveDatasetStore(connections=pool)
+        with runtime.transaction() as tx:
+            role = tx.fetch_one("SELECT current_user AS role")
+        shares = LiveShareStore(store=runtime)
+
+        def create(kind: ShareKind, names: list[str], *, mode: ShareMode = "live") -> str:
+            return shares.create_share(
+                kind=kind,
+                mode=mode,
+                title=None,
+                write_token_sha256=None,
+                cards=[_share_card(name) for name in names],
+                renderings={},
+            ).id
+
+        created = create("card", ["cmp_a", "cmp_b"])
+        one = create("card", ["cmp_a"])
+        grown = create("card", ["cmp_a"])
+        shares.replace_share(
+            share_id=grown,
+            revision=1,
+            cards=[_share_card("cmp_b"), _share_card("cmp_c")],
+            renderings={},
+        )
+        replaced_with_one = create("card", ["cmp_a"])
+        shares.replace_share(
+            share_id=replaced_with_one, revision=1, cards=[_share_card("cmp_b")], renderings={}
+        )
+        canvas = create("canvas", ["cmp_a", "cmp_b"])
+        conversation = create("conversation", ["cmp_a", "cmp_b"], mode="snapshot")
+        imported = ImportedShare(
+            id="Ic" + secrets.token_hex(3),
+            kind="card",
+            mode="live",
+            title=None,
+            owner=None,
+            payload=None,
+            created_at=datetime(2026, 9, 1, tzinfo=UTC),
+            write_token_sha256=None,
+            cards=(_share_card("cmp_a"), _share_card("cmp_b")),
+            renderings={},
+        )
+        assert shares.import_share(imported) is True
+        ids = [created, one, grown, replaced_with_one, canvas, conversation, imported.id]
+        kinds = {share_id: shares.read_share(share_id=share_id).kind for share_id in ids}
+    finally:
+        pool.close_all()
+
+    assert role == {"role": _RUNTIME_USER_PLACEHOLDER}
+    assert kinds == {
+        created: "canvas",
+        one: "card",
+        grown: "canvas",
+        replaced_with_one: "card",
+        canvas: "canvas",
+        conversation: "conversation",
+        imported.id: "canvas",
+    }
 
 
 # -- idempotent create against Postgres: the write-token index and the race it settles

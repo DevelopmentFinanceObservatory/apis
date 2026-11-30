@@ -9,7 +9,9 @@ with fewer cards leaves the later slots empty and keeps their URLs. It locks the
 refuses a snapshot, or a share whose revision moved since the caller read it, so a replace
 racing a snapshot conversion cannot write new cards into the snapshot. Revision rows are
 append-only. A delete sets `deleted_at`, after which every read and write answers
-`ShareNotFound`.
+`ShareNotFound`. A `card` share fills at most one slot in each revision: migration 0020's trigger
+makes a card share whose written revision fills more than one a `canvas` share, in the
+transaction that writes it.
 
 A snapshot conversion (`snapshot_share`) writes the next revision with the frame each slot
 serves and sets the share's mode to `snapshot`, so its slots keep those frames for good.

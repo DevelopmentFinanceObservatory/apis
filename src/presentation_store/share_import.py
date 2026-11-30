@@ -18,12 +18,16 @@ slot's frame, as a snapshot conversion does, so no slot's frame leaves the worki
 signed-in user's share, and null for a guest's share, which nobody can then change or delete.
 The token itself never reaches this service. A digest needs an `owner`.
 
+A card share holds one card, so a `card` share arriving with several slots is placed as a
+`canvas` share (`ShareImport.placed_kind`), as migration 0020 placed the card shares stored with
+several, and the import compares and stores that kind.
+
 The import is idempotent, and the first import of an id wins. A share is the same share as one the
-id holds when its kind, `created_at` and digest match. It was imported before and is left as it is,
-taken down since or not, even when its owner, mode, title, slots or payload now differ, and the
-import reads nothing else and pins nothing. An id holding another share, or this one under another
-digest, and a digest another share holds, refuse (`ShareIdTaken`) before anything is pinned; the
-write checks again, for an import racing this one. A share is refused before anything is stored when
+id holds when its placed kind, `created_at` and digest match. It was imported before and is left
+as it is, taken down since or not, even when its owner, mode, title, slots or payload now differ,
+and the import reads nothing else and pins nothing. An id holding another share, or this one under
+another digest, and a digest another share holds, refuse (`ShareIdTaken`) before anything is
+pinned; the write checks again, for an import racing this one. A share is refused before anything is stored when
 it is not a share as the export defines it, its payload is over `MAX_SHARE_PAYLOAD_BYTES` as a
 create's would be, it is a live conversation or a search share with slots, a slot names a card
 revision this service does not hold or one drawing no frame, or a frame cannot be pinned. The
@@ -49,7 +53,13 @@ from pydantic import (
 from assembler.pipeline.stored_revision import read_stored_revision
 from assembler.ports import DraftNotFound, EditConflict, FrameRef, FrameStore, RevisionStore
 from presentation_store.card_pins import pin_card_frames
-from presentation_store.shares import ImportedShare, ShareCard, ShareStore, payload_refusal
+from presentation_store.shares import (
+    ImportedShare,
+    ShareCard,
+    ShareKind,
+    ShareStore,
+    payload_refusal,
+)
 
 __all__ = ["ShareImport", "SlotDrawsNoFrame", "import_website_share"]
 
@@ -93,8 +103,8 @@ class ShareImport(BaseModel):
     @model_validator(mode="after")
     def _placeable(self) -> Self:
         """The share, when its kind, mode, owner and payload fit together. The card count goes
-        unchecked: an import places a legacy share's slots as it held them, so a card share may
-        arrive with several slots. The create and replace doors bound the count."""
+        unchecked: an import places a website share's slots as it held them, so a card share may
+        arrive with several slots, and `placed_kind` places it as a canvas."""
         if self.kind == "conversation" and self.mode == "live":
             raise ValueError("a conversation share is a snapshot, and this one is live")
         if self.kind == "search" and self.slots:
@@ -104,6 +114,12 @@ class ShareImport(BaseModel):
         if refusal := payload_refusal(self.payload):
             raise ValueError(refusal)
         return self
+
+    @property
+    def placed_kind(self) -> ShareKind:
+        """The kind the share is stored as: a canvas for a card share with several slots, and
+        `kind` otherwise."""
+        return "canvas" if self.kind == "card" and len(self.slots) > 1 else self.kind
 
 
 class SlotDrawsNoFrame(Exception):
@@ -141,7 +157,10 @@ def import_website_share(
         bytes.fromhex(share.write_token_sha256) if share.write_token_sha256 is not None else None
     )
     if share_store.held_import(
-        share_id=share_id, kind=share.kind, created_at=share.created_at, write_token_sha256=digest
+        share_id=share_id,
+        kind=share.placed_kind,
+        created_at=share.created_at,
+        write_token_sha256=digest,
     ):
         return False
     read = [
@@ -153,7 +172,7 @@ def import_website_share(
     return share_store.import_share(
         ImportedShare(
             id=share_id,
-            kind=share.kind,
+            kind=share.placed_kind,
             mode=share.mode,
             title=share.title,
             owner=share.owner,
