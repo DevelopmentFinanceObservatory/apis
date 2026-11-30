@@ -46,6 +46,7 @@ from presentation_store.store import (
     count_drawing_cards,
     described_heads,
     frame_heads,
+    read_snapshot,
 )
 from presentation_store.store_errors import GeneratedIdCollision
 
@@ -1021,17 +1022,84 @@ def test_frame_heads_lists_each_head_drawing_a_frame_and_no_earlier_revision(liv
                     (component_id, revision, intent),
                 )
 
-    heads = [
-        (head.component_id, head.revision, head.spec_id, head.content_version)
-        for head in frame_heads(live_store, page_size=2)
-        if head.component_id.startswith(f"cmp_{suffix}_")
-    ]
+    with read_snapshot(live_store) as tx:
+        heads = [
+            (head.component_id, head.revision, head.spec_id, head.content_version)
+            for head in frame_heads(tx, page_size=2)
+            if head.component_id.startswith(f"cmp_{suffix}_")
+        ]
 
     assert heads == [
         (f"cmp_{suffix}_a", 2, new["spec_id"], new["content_version"]),
         (f"cmp_{suffix}_b", 1, old["spec_id"], old["content_version"]),
         (f"cmp_{suffix}_d", 1, new["spec_id"], new["content_version"]),
     ]
+
+
+def test_read_snapshot_opens_on_a_connection_the_pool_pinged():
+    """The pool pings a connection idle past `validate_after_idle_seconds` before lending it,
+    and the borrower's first statement still opens its transaction, as `SET TRANSACTION`
+    needs."""
+    _apply()
+    pool = ConnectionPool(connect=_connect, size=1, validate_after_idle_seconds=0.0)
+    store = LiveDatasetStore(connections=pool)
+    try:
+        with store.transaction() as tx:
+            tx.fetch_all("SELECT 1")
+        with read_snapshot(store) as tx:
+            row = tx.fetch_one("SELECT current_setting('transaction_isolation') AS level")
+    finally:
+        pool.close_all()
+
+    assert row == {"level": "repeatable read"}
+
+
+def _insert_revision(tx, component_id: str, revision: int, spec_id: str) -> None:
+    intent = {"type": "line_chart", "frame_ref": {"spec_id": spec_id, "content_version": "cv"}}
+    tx.execute(
+        "INSERT INTO presentation.component_revision (component_id, revision, "
+        "stored_intent, resolved_payload, catalog_version, schema_version) "
+        "VALUES (%s, %s, %s, '{}', 'test', 1)",
+        (component_id, revision, intent),
+    )
+
+
+@pytest.mark.parametrize("snapshot", [True, False], ids=["read-snapshot", "plain-transaction"])
+def test_frame_heads_in_a_read_snapshot_miss_every_write_committed_between_pages(
+    live_store, snapshot: bool
+):
+    """A write committed after the first page, adding a card behind the cursor's next page and
+    a revision to a card a later page reads, reaches no page read in `read_snapshot`. In a
+    plain transaction each page reads the writes committed before it."""
+    _apply()
+    suffix = secrets.token_hex(4)
+    first, added, later = (f"cmp_{suffix}_{letter}" for letter in "ace")
+    with live_store.transaction() as tx:
+        for component_id in (first, later):
+            _seed_component(tx, component_id)
+            _insert_revision(tx, component_id, 1, f"spec_{suffix}_old")
+    writer = LiveDatasetStore(connections=_pool(size=1))
+    opened = read_snapshot(live_store) if snapshot else live_store.transaction()
+
+    with opened as tx:
+        heads = []
+        for head in frame_heads(tx, page_size=1):
+            if not head.component_id.startswith(f"cmp_{suffix}_"):
+                continue
+            heads.append((head.component_id, head.revision, head.spec_id))
+            if head.component_id == first:
+                with writer.transaction() as write:
+                    _seed_component(write, added)
+                    _insert_revision(write, added, 1, f"spec_{suffix}_new")
+                    _insert_revision(write, later, 2, f"spec_{suffix}_new")
+
+    read_once = [(first, 1, f"spec_{suffix}_old"), (later, 1, f"spec_{suffix}_old")]
+    read_moving = [
+        (first, 1, f"spec_{suffix}_old"),
+        (added, 1, f"spec_{suffix}_new"),
+        (later, 2, f"spec_{suffix}_new"),
+    ]
+    assert heads == (read_once if snapshot else read_moving)
 
 
 def _share_id(suffix: str, letter: str) -> str:
@@ -1086,11 +1154,12 @@ def test_live_share_frames_lists_the_frame_slots_of_each_live_shares_latest_revi
                         (share_id, revision, slot, *card),
                     )
 
-    listed = [
-        slot
-        for slot in live_share_frames(live_store, page_size=1)
-        if slot.share_id.startswith(f"Lf{suffix}")
-    ]
+    with read_snapshot(live_store) as tx:
+        listed = [
+            slot
+            for slot in live_share_frames(tx, page_size=1)
+            if slot.share_id.startswith(f"Lf{suffix}")
+        ]
 
     def at(letter: str, revision: int, slot: int) -> LiveShareFrame:
         return LiveShareFrame(

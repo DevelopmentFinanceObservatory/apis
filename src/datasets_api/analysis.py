@@ -106,7 +106,11 @@ output digest (`datasets_api.output_digest`) and stores the result: the frame th
 step list its description record names (`described_steps`), and its recipe through the recipe
 store, unless the frame file is stored and servable already, in which
 case it writes the recipe alone, which the store keeps once. A rerun of one tree on the same
-roots therefore stores nothing new and answers the same ref. The ref's `artifact.digest` names
+roots therefore stores nothing new and answers the same ref. A tree pinning a unit at constant
+prices that names no deflation basis is refused `op_spec_invalid` before anything is stored
+(`_refuse_pins_without_basis`): the engine matches it only to cells naming no basis, so neither
+the pin as given, outside the recipe store's canonical form, nor a pin naming a basis, which
+would not recompute the frame, can be its recipe. The ref's `artifact.digest` names
 the frame file (`render.FRAME_FILE_OPTIONS`), as a dataset ref names the file it was read as. The
 recipe carries `left_out`, every series a step of the tree dropped for a data gap (`left_out_of`), which the derived reads serve
 (`datasets_api.derived`). `compute_analysis` computes a tree as a run does and stores nothing.
@@ -217,6 +221,7 @@ from datasets_api.recipe_store import (
     ReplayKeyHeld,
     canonical_recipe,
     canonical_tree,
+    pins_without_basis,
     recipe_hashes,
 )
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
@@ -2446,6 +2451,8 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
     Raises:
         AnalysisStoreDiverges: The pair holds a recipe or frame bytes that differ from these,
             or a servable frame whose `cv_` differs from the evaluated frame's.
+        AnalysisRefused: `op_spec_invalid` for a tree pinning a constant-price unit that names
+            no deflation basis (`_refuse_pins_without_basis`), before anything is written.
         AnalysisRecipeInvalid: The recipe store refuses the recipe the run built.
         SnapshotRevoked: The pair answered is taken down.
         StoredFrameUnreadable: A pair recording no frame hash holds a copy of its stored frame
@@ -2453,6 +2460,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
             `publish_built_frame`), and no other copy reads (`render.linked_stored_frame`).
     """
     evaluation, roots = computed.evaluation, computed.roots
+    _refuse_pins_without_basis(evaluation.tree)
     recipe = _recipe(evaluation, roots)
     ref = evaluation.ref
     frame_content_version = str(evaluation.summary["frame_content_version"])
@@ -2551,6 +2559,37 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
         raise AnalysisStoreDiverges(
             spec_id=ref.spec_id, content_version=ref.content_version
         ) from refused
+
+
+def _refuse_pins_without_basis(tree: Mapping[str, Any]) -> None:
+    """Refuse `tree` as `op_spec_invalid` when an op-spec pins a unit at constant prices that
+    names no deflation basis (`recipe_store.pins_without_basis`), the pin the recipe store
+    refuses as `FormFault.PIN_WITHOUT_BASIS`.
+
+    The engine matches a pin to a frame's `unit` cells by equality, and every conversion since
+    deflation bases were recorded writes the basis into its cells, so such a pin evaluates only
+    over cells that name none either: roots converted before then, or a pin whose slice holds
+    no row. A recipe naming a basis the cells lack would not recompute its own frame, and one
+    naming none is outside the canonical form, so the run stores neither and refuses.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, naming each such pin's parameter.
+    """
+    pins = pins_without_basis(tree)
+    if not pins:
+        return
+    named = ", ".join(dict.fromkeys(pins))
+    raise AnalysisRefused(
+        EngineRefusal.op_spec_invalid(
+            detail=(
+                f"{named} pins a unit at constant prices with no deflation_basis, and a "
+                "result is stored only for a pin naming whose prices deflate it (donor, "
+                "recipient or national); pin a unit the input's unit_heterogeneous refusal "
+                "lists, reading the roots at their current versions where their units name "
+                "no basis"
+            )
+        )
+    )
 
 
 def _held_hashes(recipe: Recipe, written: RecipeWritten | None) -> dict[str, str]:

@@ -1119,6 +1119,81 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
     assert recipes.read_recipe(spec_id=old, content_version="ocv1") == record(old)
 
 
+@pytest.mark.parametrize(
+    "release",
+    [
+        pytest.param(
+            "UPDATE datasets.frame_recipe SET superseded_at = now() WHERE subject_id = %s",
+            id="retired",
+        ),
+        pytest.param(
+            "UPDATE datasets.frame_recipe SET replay_key = 'rpk_moved_' || subject_id "
+            "WHERE subject_id = %s",
+            id="rekeyed",
+        ),
+    ],
+)
+def test_a_recipe_write_takes_a_replay_key_released_after_its_insert_conflicts(live_store, release):
+    """Another transaction can release the key between the write's conflicting insert and
+    its lookup of the holder, as the recipe sweep does when it retires or rewrites a row. The
+    write then takes the key."""
+    old, new = f"ops_{uuid4().hex}", f"ops_{uuid4().hex}"
+    for subject_id in (old, new):
+        _insert_version_record(live_store, subject_id=subject_id, content_version="ocv1")
+    replay_key = f"rpk_{uuid4().hex}"
+
+    def record(subject_id: str) -> RecipeRecord:
+        return RecipeRecord(
+            spec_id=subject_id,
+            content_version="ocv1",
+            normal_form_hash="rnf_" + "0" * 32,
+            replay_key=replay_key,
+            body={"replay_key": replay_key},
+        )
+
+    assert LiveRecipeStore(store=live_store).write_recipe(record(old)).created
+    sweep_pool = _pool(size=1)
+    sweep = LiveDatasetStore(connections=sweep_pool)
+    released: list[str] = []
+
+    class ReleasingTransaction:
+        def __init__(self, tx) -> None:
+            self._tx = tx
+
+        def execute(self, sql, params=()):
+            self._tx.execute(sql, params)
+
+        def fetch_all(self, sql, params=()):
+            return self._tx.fetch_all(sql, params)
+
+        def fetch_one(self, sql, params=()):
+            row = self._tx.fetch_one(sql, params)
+            if sql.startswith("INSERT INTO datasets.frame_recipe") and not released:
+                with sweep.transaction() as sweep_tx:
+                    sweep_tx.execute(release, (old,))
+                released.append(old)
+            return row
+
+    class ReleasingStore:
+        @contextmanager
+        def transaction(self):
+            with live_store.transaction() as tx:
+                yield ReleasingTransaction(tx)
+
+    try:
+        written = LiveRecipeStore(store=cast(LiveDatasetStore, ReleasingStore())).write_recipe(
+            record(new)
+        )
+    finally:
+        sweep_pool.close_all()
+
+    assert released == [old]
+    assert written.created
+    assert LiveRecipeStore(store=live_store).read_replay(replay_key=replay_key) == ReplayedFrame(
+        spec_id=new, content_version="ocv1"
+    )
+
+
 def test_subject_head_table_exists_after_migration(live_store):
     # migrations.yml applies every pending migration (including
     # 0009_subject_head.sql) before running this file, mirroring

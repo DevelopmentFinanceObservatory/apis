@@ -1026,15 +1026,15 @@ _LIVE_SHARE_FRAMES_SELECT = (
 )
 
 
-def live_share_frames(store: DatasetStore, *, page_size: int = 500) -> Iterator[LiveShareFrame]:
+def live_share_frames(tx: Transaction, *, page_size: int = 500) -> Iterator[LiveShareFrame]:
     """The slots of each live share's latest revision that name a frame, in share id and then
-    slot order, read `page_size` shares to a transaction. A snapshot share, a share taken down,
-    an earlier revision, and a slot holding no card or a card that draws no frame are left
-    out."""
+    slot order, read `page_size` shares to a query, every page in `tx`. A snapshot share, a
+    share taken down, an earlier revision, and a slot holding no card or a card that draws no
+    frame are left out. A caller that opens `tx` at REPEATABLE READ reads every page from one
+    snapshot."""
     after = ""
     while True:
-        with store.transaction() as tx:
-            rows = tx.fetch_all(_LIVE_SHARE_FRAMES_SELECT, (after, page_size))
+        rows = tx.fetch_all(_LIVE_SHARE_FRAMES_SELECT, (after, page_size))
         for row in rows:
             if row["frame_spec_id"] is None:
                 continue

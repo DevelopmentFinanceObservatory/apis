@@ -649,6 +649,84 @@ def test_a_recipe_the_store_refuses_from_the_runner_answers_500_logged_with_its_
     assert stores.version_count() == 0
 
 
+_EUR_CONSTANT: dict[str, object] = {"currency": "EUR", "prices": "constant", "base_year": 2020}
+_USD_CURRENT: dict[str, object] = {"currency": "USD", "prices": "current"}
+
+
+def _converted_frame(constant: dict[str, object]) -> Frame:
+    """Aid from one donor to two recipients, each row once at `constant` and once in current
+    US dollars, so an unpinned step refuses `unit_heterogeneous`."""
+    return build_frame(
+        role_keys=["financingRecipient", "financingRecipient_party_kind", "origin"],
+        rows=[
+            {
+                "stat_var": "dcid:Amount_ODA",
+                "financingRecipient": recipient,
+                "financingRecipient_party_kind": "party",
+                "origin": "country/DEU",
+                "time_period": "2022",
+                "value": value,
+                "unit": unit,
+            }
+            for recipient, value in (("country/KEN", 10.0), ("country/NGA", 20.0))
+            for unit in (constant, _USD_CURRENT)
+        ],
+    )
+
+
+def _pinned(pin: dict[str, object]) -> dict:
+    return step(
+        "aggregate",
+        dataset(AID, AID_V1),
+        aggregation="max",
+        group_by=["origin"],
+        unit=pin,
+    )
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [_EUR_CONSTANT, {"numerator": _EUR_CONSTANT, "denominator": "dcid:SquareKilometer"}],
+    ids=["converted", "composed"],
+)
+def test_a_constant_price_pin_naming_no_basis_refuses_before_anything_is_stored(
+    pin: dict[str, object],
+) -> None:
+    """A pin naming no deflation basis matches only cells naming none, which no recipe in the
+    store's canonical form recomputes, so the run refuses it as a request fault (422) and
+    writes no version, where the store would refuse its recipe as a 500."""
+    stores = Stores()
+    roots = source(stores, frames={(AID, AID_V1): _converted_frame(pin)}, newest={AID: AID_V1})
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(stores, _pinned(pin), root_source=roots)
+
+    assert raised.value.refusal.code is RefusalCode.OP_SPEC_INVALID
+    spec = classify_analysis_exception(raised.value)
+    assert spec is not None
+    assert (spec.status, spec.code) == (422, "op_spec_invalid")
+    assert "unit pins" in raised.value.refusal.fix["detail"]
+    assert stores.version_count() == 0
+
+
+def test_a_constant_price_pin_naming_its_basis_stores_a_canonical_recipe() -> None:
+    """The control: the same frame and pin with the basis named computes and stores a recipe
+    the store takes at version 2."""
+    based: dict[str, object] = {**_EUR_CONSTANT, "deflation_basis": "donor"}
+    stores = Stores()
+    roots = source(stores, frames={(AID, AID_V1): _converted_frame(based)}, newest={AID: AID_V1})
+
+    result = _run(stores, _pinned(based), root_source=roots)
+
+    ref = result.evaluation.ref
+    stored = stores.recipe_store.read_recipe(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+    assert stored is not None
+    assert stored.body["schema_version"] == 2
+    assert stored.body["tree"]["op_spec"]["parameters"]["unit"] == based
+
+
 @pytest.mark.parametrize("computed", [None, _ELSEWHERE], ids=["own_pair", "replayed_pair"])
 def test_a_pair_holding_another_recipe_answers_500_logged_with_both_identities(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, computed: FrameRef | None
