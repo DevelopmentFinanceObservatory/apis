@@ -24,6 +24,7 @@ from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
 from dc_graph import GraphDeadlineExceededError, GraphReadError
 from dfo_platform.request_deadline import request_deadline
+from origin_catalogue import BASE
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
 from search.engine.errors import GraphInfraError
 from search.engine.region import promote_reread, resolve_spec_resubmit, resolve_variable
@@ -91,7 +92,10 @@ from tests.engine.test_role_class_shapes import (
     _walk_reader,
 )
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
+from tests.origin_catalogue.support import build_arc_tables
 
+_WDI = "dc/base/WorldDevelopmentIndicators"
 _KENYA = {"Kenya": [DoorRole(axis="destination", span="Kenya")]}
 
 
@@ -797,6 +801,39 @@ def test_a_sampled_claim_the_walked_family_confirms_states_the_members_the_mint_
     )
     assert [shape.stat_var.removeprefix("dcid:") for shape in minted.shapes] == [_POPULATION_FEMALE]
     assert spec.resolved.shape.member_digest == member_digest([_POPULATION_FEMALE])
+
+
+def test_a_claim_every_held_member_asserts_binds_though_the_walk_reaches_further(
+    bind_catalogue,
+):
+    """ "fertility rate in Kenya": the catalogue holds the female part alone as the family of
+    base variables, and a reply drafting `gender` unbound has it claimed as `Female`. The
+    claim stands on the held family (`bind.claim_needs_walk`), so the answer binds `Female`
+    and the walk settles the female part under it, though a walk with `gender` open would
+    reach the total, which asserts no gender."""
+    graph = _population_graph(_POPULATION_FEMALE)
+    arcs = {_POPULATION_FEMALE: _TOTAL_AND_PART_NODES[_POPULATION_FEMALE]["arcs"]}
+    bind_catalogue(
+        restrictive_catalogue(
+            provenances=[provenance_row(_WDI, BASE)],
+            base_variables={dcid: ([_WDI], []) for dcid in arcs},
+            arcs=build_arc_tables(dfo={}, base=arcs, schema={}),
+        )
+    )
+    member_graph = member_walk_reader(graph, stat_vars=[_POPULATION, _POPULATION_FEMALE])
+
+    result = _run_place_less(
+        graph=graph,
+        llm=_OpenSlotsBindLLM("gender"),
+        sdmx=_scope_sdmx(graph),
+        materialise_graph=member_graph,
+    )
+
+    assert result.status == "definite", result.no_data_reason
+    (spec,) = result.specs
+    (gender,) = [slot for slot in spec.definition.identity.slots if slot.property == "gender"]
+    assert gender.binding.model_dump(mode="json") == {"state": "value", "ref": "Female"}
+    assert [sv.ref.ref for sv in spec.resolved.members] == [_POPULATION_FEMALE]
 
 
 # ---------------------------------------------------------------------------

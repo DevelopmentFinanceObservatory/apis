@@ -9,10 +9,9 @@ from typing import TYPE_CHECKING
 
 from search.engine.bind import (
     SlotBindingDraft,
-    _grounded_in_taxonomy,
     _UniversalBindOutput,
-    _without_partly_stated_values,
     covered_leaves,
+    grounded_drafts,
     reads_bound_values_alike,
 )
 from search.engine.bind_repair import _label_named_in_text
@@ -80,8 +79,9 @@ def reelect(
     The reply drafted its bindings and judged its `unplaced` phrases on the shape it
     elected. On a move, a ``sole_option`` draft leaves unless the new shape's slot holds
     its value, since it bound only because the old slot held one member. The rest are
-    grounded in the new shape's taxonomy (`bind._grounded_in_taxonomy`,
-    `bind._without_partly_stated_values`). The pool admitted the new shape only if it
+    grounded on the new shape (`bind.grounded_drafts`) as the reply wrote them
+    (`_UniversalBindOutput.drafted`), so a set the old shape narrowed is narrowed on the new
+    shape's values alone. The pool admitted the new shape only if it
     holds each value the phrase names (`holds_mentioned_values`), and a move to one that
     does not raises `PolicyContractError`. The check reads `output`'s drafts on its elected
     shape, or the shape and drafts `judged` names, the ones the pool admitted the new shape
@@ -110,18 +110,18 @@ def reelect(
                 "hold a value the phrase names"
             )
         slots = _slot_property_dcids(shape)
+        # The reply as written, before its grounding on the old shape narrowed a set.
+        written = output.bindings if output.drafted is None else output.drafted
         kept = [
             draft
-            for draft in output.bindings
+            for draft in written
             if draft.evidence != "sole_option"
             or (
                 draft.property_dcid in slots
                 and reads_bound_values_alike(shapes[old], shape, [draft])
             )
         ]
-        update["bindings"] = _without_partly_stated_values(
-            _grounded_in_taxonomy(kept, shape), shape
-        )
+        update["bindings"] = grounded_drafts(kept, shape)
         admitted = admitted_qualifiers[elected] if admitted_qualifiers else ()
         update["unplaced"] = [
             phrase

@@ -35,6 +35,7 @@ from search.engine.bind import (
     SlotBindingDraft,
     _slot_name,
     _UniversalBindOutput,
+    grounded_drafts,
     rank_elected,
     sole_option_properties,
     split_stray_bindings,
@@ -152,12 +153,12 @@ from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
 from search.engine.region.phase_timing import timed_step
 from search.engine.region.place_roles import (
-    bind_place_roles,
     held_party_words,
     names_a_place,
     on_undirected_axis,
     part_states,
     parties_of_kind,
+    placed_roles,
     without_open_axis_gaps,
     without_unasked_axes,
 )
@@ -187,7 +188,11 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.undirected import settle_undirected_axis
-from search.engine.region.value_labels import draft_value_labels, model_only_values, value_names
+from search.engine.region.value_labels import (
+    draft_value_labels,
+    named_values,
+    value_names,
+)
 from search.engine.retrieval.bound_values import (
     DefaultReading,
     applies_one_of,
@@ -2848,7 +2853,7 @@ def dataset_noted_words(
     Climate Finance.
 
     The coverage rule reads each such word (`_conversational_words`) and the answer states
-    each one's note (`phase_election._repair_bindings`). The family election reads one
+    each one's note (`phase_election.settle_shape`). The family election reads one
     only on a family that reads a phrase of its own codes (`_phrases_reader`), and recall
     reads none, so "aid to Kenya" draws no climate finance table into its pool."""
     datasets = declared_datasets(shape, index)
@@ -3227,14 +3232,14 @@ def _candidate_menus(state: ResolveState, shape: ShapeDraft) -> tuple[CandidateM
     offers no flow type but ODA itself. "population policies and reproductive health" holds
     the phrase "population policies", which "and" joins to 130.
 
-    A shape the query's places do not bind to (`bind_place_roles` refuses) has no menu. It
+    A shape the query's places do not bind to (`placed_roles` refuses) has no menu. It
     refuses whatever the model binds on it, and a menu would lift it in the model's
     election: on "how much do African countries spend on their own health care?" the CRS
     flow shape, which takes "African countries" in no role, would offer "general
     government and civil society support" for "domestic general government health", and
     the model would elect it over the expenditure series that answers.
     """
-    if isinstance(bind_place_roles(state, shape), str):
+    if isinstance(placed_roles(state, shape).assignment, str):
         return ()
     index = get_index()
     variable = state.variable
@@ -5243,10 +5248,18 @@ def _elected_index(state: ResolveState) -> int:
     the model's own choice where the menu tells every higher-ranked shape apart from it.
     The rank reads only the shapes the house policies left standing in their pool
     (`BindResult.policy_choice`), so it breaks a tie among the survivors and leaves
-    a policy's move in place. The model's bindings and nominations stand as drafted: the bindings
-    read the elected shape unchanged, and a nominated shape that is elected here is no
-    alternative to itself (`phase_place_materialise._plan_status`). A reading the model
-    declined every menu shape for stands in as it is (`_stand_in_declined`)."""
+    a policy's move in place. The model's bindings and nominations stand as drafted: the
+    bindings read the elected shape unchanged, and a nominated shape that is elected here
+    is no alternative to itself (`phase_place_materialise._plan_status`). A reading the
+    model declined every menu shape for stands in as it is (`_stand_in_declined`).
+
+    A stand-in's replayed election (`ResolveState.replayed_index`) elects the stand-in
+    outright. Its probe already chose it on a read of its own data, and the rank would
+    move the fork to the first shape stating the same reading, an equivalent the probe
+    read empty or never read, so the fork would settle elsewhere and the stand-in's data
+    would go unserved."""
+    if state.replayed_index is not None:
+        return state.replayed_index
     bind_result = state.bind_result
     if state.declined is not None:
         return bind_result.chosen_shape_index
@@ -5256,7 +5269,10 @@ def _elected_index(state: ResolveState) -> int:
         dropped = decision.policy_choice.dropped if decision.policy_choice is not None else ()
         among = frozenset(decision.policy_pool.measuring) - frozenset(dropped)
     return rank_elected(
-        state.capped_shapes, bind_result, availability=state.menu_availability, among=among
+        state.capped_shapes,
+        bind_result,
+        availability=state.menu_availability,
+        among=among,
     )
 
 
@@ -5369,8 +5385,8 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     value) refuses ``variable_not_resolved`` with the call's usage and warns
     ``degenerate_binding_detected``. A value or set draft on a property the elected shape
     has no slot for leaves the output (`split_stray_bindings`), and its value is recorded
-    in the ledger as a requirement (`_stray_requirements`). Every answer is held to a value
-    a recorded term supports. The part answers from the readings that apply it, and refuses
+    in the ledger as a requirement (`elect_reply`). Every answer is held to a value a
+    recorded term supports. The part answers from the readings that apply it, and refuses
     ``qualifier_not_bound`` on it, with the elected reading flagged, when none does. An
     answer that leaves a value only the model read unapplied stands and discloses it.
 
@@ -5506,10 +5522,9 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
                 except PolicyContractError as exc:
                     breach = str(exc)
         if breach is None and refusal is None:
-            bind_result, stray = split_stray_bindings(bind_result, state.capped_shapes)
             state.bind_result = bind_result
-            if stray:
-                state.stray_requirements = await _stray_requirements(state, stray)
+            await elect_reply(state, bind_result.chosen_shape_index)
+            bind_result = state.bind_result
     finally:
         # The basis siblings serve this bind's pool alone.
         state.basis_siblings = []
@@ -5573,11 +5588,38 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
                 "qualifier_not_bound", unbound_qualifiers=unelected, llm_usage=_var_usage
             )
         return _declined_terminal(state, llm_usage=_var_usage)
-    # The bind elected a shape, so each value it drafted on a slot that shape lacks enters
-    # the ledger here, before any refusal of settlement can judge or name it.
-    for requirement in state.stray_requirements:
-        state.requirements = with_requirement(state.requirements, requirement)
     return None
+
+
+async def elect_reply(state: ResolveState, index: int) -> None:
+    """Make the kept reply (`ResolveState.bind_result`) elect the menu shape at `index`.
+
+    At the reply's own index its drafts stand as the binder grounded them. At another, the
+    drafts as the binder wrote them (`bind._UniversalBindOutput.drafted`) are grounded on
+    that shape (`bind.grounded_drafts`), as a reply electing it is
+    (`bind.ground_bind_output`). The drafts that bind a value on a property the shape has
+    no slot for then leave the reply (`split_stray_bindings`, `ResolveState.stray_drafts`),
+    and each value they draft is a requirement (`_stray_requirements`) that replaces the
+    previous election's in the ledger, before any refusal of settlement can judge or name
+    it. A reply that elects nothing drafts no stray, so it records none."""
+    output = state.bind_result
+    if index != output.chosen_shape_index:
+        drafted = output.bindings if output.drafted is None else output.drafted
+        output = output.model_copy(
+            update={
+                "chosen_shape_index": index,
+                "bindings": grounded_drafts(list(drafted), state.capped_shapes[index]),
+            }
+        )
+    output, stray = split_stray_bindings(output, state.capped_shapes)
+    previous = state.stray_requirements
+    state.bind_result = output
+    state.stray_drafts = stray
+    state.stray_requirements = await _stray_requirements(state, stray) if stray else ()
+    requirements = tuple(r for r in state.requirements if r not in previous)
+    for requirement in state.stray_requirements:
+        requirements = with_requirement(requirements, requirement)
+    state.requirements = requirements
 
 
 def _answer_on_basis_sibling(
@@ -5645,9 +5687,10 @@ async def _stray_requirements(
     state: ResolveState, stray: Sequence[SlotBindingDraft]
 ) -> tuple[Requirement, ...]:
     """One requirement per property `stray` binds values on: the values the bind drafted on
-    properties the elected shape has no slot for (`split_stray_bindings`). A value no
-    recorded term supports (`model_only_values`) is a requirement of its own that does not
-    refuse (`Requirement.refuses`). An answer that leaves it unapplied stands and departs
+    properties the elected shape has no slot for (`split_stray_bindings`). A value the
+    question does not name (`named_values`, read on the part's state) is a requirement of
+    its own that does not refuse (`Requirement.refuses`). An answer that leaves it
+    unapplied stands and departs
     `measure_not_applied` under the value's name. The other values on one property are a
     set the request names (`ValueRule`), applied by membership: an
     answer that binds one of them, or every member of which holds one, applies it, and the
@@ -5658,7 +5701,11 @@ async def _stray_requirements(
     A set of two or more values adds one requirement per value (origin ``set_value``),
     named by its label: an answer that meets the set but whose selected members hold not
     one value discloses that value, and neither refuses nor drops the answer for it
-    (`requirements.judge`)."""
+    (`requirements.judge`).
+
+    The part's state holds the qualifier matches the bind menu admits. It holds the menu
+    choices of the shape a settling installed (`phase_election._install_reply`), and on a
+    first election none, since the bind elects before any shape settles."""
     values = list(
         dict.fromkeys(
             (draft.property_dcid, value)
@@ -5673,7 +5720,8 @@ async def _stray_requirements(
         by_prop.setdefault(prop, []).append(value)
     requirements: list[Requirement] = []
     for prop, values_on in by_prop.items():
-        model = model_only_values(state, prop, values_on, labels)
+        named = named_values(state, prop, values_on, labels, settled=state)
+        model = tuple(value for value in values_on if value not in named)
         requirements.extend(
             Requirement(
                 term=ResolvedQualifier(
@@ -5820,17 +5868,72 @@ def _named_value_bindings(shape: ShapeDraft, variable: str) -> list[SlotBindingD
     return bindings
 
 
+# The five-tuple keys a measure noun must share with a shape for its constraint values to
+# bind there. A noun of another population or measured property names another measure.
+_NOUN_SHAPE_KEYS = (("populationType", "pop_type_dcid"), ("measuredProperty", "meas_prop_dcid"))
+
+
+def _noun_value_bindings(
+    shape: ShapeDraft, nouns: Sequence[NamedMeasure]
+) -> list[SlotBindingDraft]:
+    """A binding for each slot of `shape` on which the measure nouns the variable phrase
+    names (`ResolveState.named_measures`) name one value some member of `shape` holds and
+    not every member does: "GDP" binds ``activitySource`` to GrossDomesticProduction on a
+    real-value economic-activity shape whose members also hold gross value added. A noun
+    names a value on `shape` only where its population type and measured property, as far
+    as it states them, are the shape's, so "GDP" names nothing on a shape of gross
+    national income's population. A slot on which the applicable nouns name two held
+    values, and a measure axis's slot (`MeasureIndex.axes`), bind nothing."""
+    pairs = [
+        pair
+        for name in nouns
+        for noun in name.alternatives
+        if all(
+            value == getattr(shape, attribute)
+            for key, attribute in _NOUN_SHAPE_KEYS
+            for axis, value in noun.axis_values
+            if axis == key
+        )
+        for pair in noun.axis_values
+    ]
+    if not pairs:
+        return []
+    population = shape_population_arcs(shape)
+    measure_axes = {axis.axis for axis in get_measure_index().axes}
+    bindings: list[SlotBindingDraft] = []
+    for slot in shape.slot_keys:
+        prop = slot.property_dcid
+        if prop is None or prop in measure_axes:
+            continue
+        held = [read_constraints(member).get(prop) for member in population.values()]
+        if len(set(held)) == 1:
+            continue
+        named = sorted({value for axis, value in pairs if axis == prop and value in held})
+        if len(named) == 1:
+            bindings.append(
+                SlotBindingDraft(
+                    axis=slot.axis, property_dcid=prop, kind="value", value_dcids=named
+                )
+            )
+    return bindings
+
+
 def _with_named_values(
-    bindings: list[SlotBindingDraft], shape: ShapeDraft, variable: str
+    bindings: list[SlotBindingDraft],
+    shape: ShapeDraft,
+    variable: str,
+    nouns: Sequence[NamedMeasure] = (),
 ) -> tuple[list[SlotBindingDraft], frozenset[str]]:
     """`bindings` with each slot they leave ``unbound`` bound to the one value of it the
-    variable phrase names (`_named_value_bindings`), and the properties so bound. A slot
-    drafted ``requested_all``, by the reply or by a stated breakdown or operation
+    variable phrase names, by a value's label (`_named_value_bindings`) or through a
+    measure noun among `nouns` (`_noun_value_bindings`), and the properties so bound. A
+    label the phrase names wins a slot a noun also names. A slot drafted
+    ``requested_all``, by the reply or by a stated breakdown or operation
     (`_open_breakdown_slots`, `_open_operation_slots`), stays open, and so does every slot
     when the named values match no member together with the values `bindings` hold."""
     named = {
         b.property_dcid: b
-        for b in _named_value_bindings(shape, variable)
+        for b in (*_noun_value_bindings(shape, nouns), *_named_value_bindings(shape, variable))
         if b.property_dcid is not None
     }
     result = [

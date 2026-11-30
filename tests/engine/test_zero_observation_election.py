@@ -7,35 +7,39 @@ count as a variant.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import threading
+import time
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from search.engine.assemble import build_no_data_part
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
+from search.engine.clients.graph import force_full_facets
+from search.engine.degraded_reads import DegradedReads
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_collapse,
     phase_answer,
+    phase_election,
     phase_place_materialise,
     resolve_variable,
 )
-from search.engine.region.candidates import _AlternatesRead
 from search.engine.region.codes import (
     ELECTED_SHAPE_NO_DATA,
     MEMBERSHIP_UNVERIFIED,
     PLACE_SCOPE_DEFAULTED,
 )
-from search.engine.region.state import EngineOptions
+from search.engine.region.state import EngineOptions, ResolveState
 from search.engine.stated_words_read import StatedWordsOutput
 from search.models import DatasetResubmitInput, Operation, ResolveRequest
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import offline_resolve
+from tests.engine._harness import offline_resolve, walk_options
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.engine.test_dataset_resubmit import _identity_entry_from_spec
 from tests.fixtures import FakeGraph, make_resolver
@@ -354,35 +358,6 @@ def test_single_sibling_reelection_names_the_stand_in_specs_shape_label(
         "elected": [stand_in.resolved.shape.label],
     }
     assert stand_in.resolved.shape.label == "Estimated mortality event count"
-
-
-def test_a_sibling_beside_an_unevaluated_sibling_keeps_the_elected_no_data_answer(
-    monkeypatch,
-) -> None:
-    """The estimated count holds data at Kenya, as in
-    `test_single_sibling_within_margin_reelects_to_definite`, but another sibling's presence
-    read after unbinding times out, so it is unevaluated rather than disproven. The
-    estimated count is not installed in the elected shape's place: the elected no-data
-    answer stands, as it does beside an over-cap sibling."""
-    materialise = phase_place_materialise._materialise_alt_shapes
-
-    def beside_a_timed_out_sibling(alternates, **kwargs) -> _AlternatesRead:
-        read = materialise(alternates, **kwargs)
-        timed_out = dataclasses.replace(alternates[0], bindings=[])
-        return read._replace(unevaluated=(*read.unevaluated, (timed_out, "timed_out")))
-
-    monkeypatch.setattr(
-        phase_place_materialise, "_materialise_alt_shapes", beside_a_timed_out_sibling
-    )
-
-    result = _run(
-        svs=[_ELECTED_SV, _SIBLING_SV],
-        scores=[0.90, 0.85],
-        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
-    )
-
-    assert result.status == "no_data", result
-    assert ELECTED_SHAPE_NO_DATA not in [w.code for w in result.warnings]
 
 
 def test_two_siblings_within_margin_become_candidates():
@@ -1549,10 +1524,14 @@ def _resolve_stray_gender(
     drafted: list[str],
     query: str = _LITERACY_QUERY,
     operations: tuple[Operation, ...] = (),
+    *,
+    walk: bool = False,
 ):
     """Resolve `query` in Bangladesh over `elected` and `others`, all with
     data, with `drafted` drafted on `gender` on the elected shape and the others
-    nominated."""
+    nominated. With `walk`, the mint's walk settles each family over a graph holding no
+    literacy StatVar beyond these (`walk_options`), so a family holds the members named
+    here and no more."""
     nodes = {
         **_LITERACY_NODES,
         _LITERACY_UNSEXED_SV: _literacy_node("Literacy rate", None),
@@ -1585,6 +1564,12 @@ def _resolve_stray_gender(
         ),
     }
     svs = [elected, *others]
+    if walk:
+        nodes = {
+            dcid: node
+            for dcid, node in nodes.items()
+            if dcid in svs or not dcid.endswith("ZeroObsGuard")
+        }
     graph = FakeGraph(
         nodes=nodes,
         detect={query: {"svs": svs, "cosine_scores": [0.90, 0.85, 0.84]}},
@@ -1608,7 +1593,7 @@ def _resolve_stray_gender(
                 observations={}, availability={}, scope_availability=graph.scope_availability
             ),
             coverage=empty_coverage_snapshot(),
-            options=EngineOptions(),
+            options=walk_options(graph) if walk else EngineOptions(),
         )
     )
 
@@ -1702,7 +1687,7 @@ def test_a_stray_value_binds_every_candidate_the_elected_reading_included(
     male nominees are the candidates, without the unsexed elected reading, and with no
     reading holding a value of the set the part refuses naming the set."""
     query = _LITERACY_QUERY if drafted == ["Female"] else "male and female literacy rate"
-    result = _resolve_stray_gender(elected, others, drafted, query)
+    result = _resolve_stray_gender(elected, others, drafted, query, walk=True)
 
     answers = result.flagged_match or () if result.status == "no_data" else result.specs
     assert (
@@ -1778,6 +1763,7 @@ def test_a_lone_reading_of_a_drafted_set_discloses_the_value_it_leaves_out():
         [_PROJECTED_FEMALE_LITERACY_SV, _LITERACY_NO_GENDER_SV],
         ["Female", "Male"],
         "male and female literacy rate",
+        walk=True,
     )
 
     assert result.status == "definite"
@@ -1788,6 +1774,33 @@ def test_a_lone_reading_of_a_drafted_set_discloses_the_value_it_leaves_out():
         ("measure_not_applied", "Male")
     ]
     assert sum(w.code == "query_qualifier_dropped" for w in result.warnings) == 1
+
+
+def test_a_drafted_set_the_elected_reading_holds_part_of_binds_that_part_and_departs_the_rest():
+    """ "male and female literacy rate in Bangladesh" elects the adult female literacy rate,
+    whose gender slot holds Female alone, and the reply drafts Female and Male there.
+    Grounding narrows the set to Female (`bind.grounded_drafts`), so the elected reading
+    binds Female, makes no closest match, and departs "Male" (`measure_not_applied`)."""
+    result = _resolve_stray_gender(
+        _ADULT_FEMALE_LITERACY_SV,
+        [_LITERACY_NO_GENDER_SV, _ESTIMATED_LITERACY_UNSEXED_SV],
+        ["Female", "Male"],
+        "male and female literacy rate",
+        walk=True,
+    )
+
+    (elected,) = [
+        spec
+        for spec in result.specs
+        if [m.ref.ref for m in spec.resolved.members] == [_ADULT_FEMALE_LITERACY_SV]
+    ]
+    assert {
+        slot.property: slot.binding.model_dump(mode="json")
+        for slot in elected.definition.identity.slots
+    }["gender"] == {"state": "value", "ref": "Female"}
+    departed = [(fact.code, fact.asked) for fact in result.departure_facts.values()]
+    assert ("measure_not_applied", "Male") in departed
+    assert all(code != "closest_match" for code, _asked in departed)
 
 
 @pytest.mark.parametrize(
@@ -1883,6 +1896,7 @@ def _resolve_by_sex(
     *,
     query: str = "male and female literacy rate",
     with_data: list[str] | None = None,
+    walk: bool = False,
 ):
     """Resolve `query` in Bangladesh over the unsexed literacy rate, elected, and the
     by-sex literacy members `others`, with `drafted` drafted on `gender` and the next two
@@ -1915,7 +1929,7 @@ def _resolve_by_sex(
                 observations={}, availability={}, scope_availability=graph.scope_availability
             ),
             coverage=empty_coverage_snapshot(),
-            options=EngineOptions(),
+            options=walk_options(graph) if walk else EngineOptions(),
         )
     )
 
@@ -1953,11 +1967,12 @@ _YOUTH_BY_SEX = [_YOUTH_FEMALE_BY_SEX, _YOUTH_MALE_BY_SEX]
 def test_a_drafted_set_reaches_readings_whose_families_hold_each_value(others, members, departed):
     """ "male and female literacy rate in Bangladesh" drafts Female and Male on an unsexed
     elected reading and nominates adult and youth literacy. Each nominee binds its gender
-    slot to the drafted values its members hold (`candidates._with_stray_values`), so it is
-    represented and read with exactly those members: a family of a Female and a Male member
+    slot to the drafted values its members hold, as a reply electing it grounds them
+    (`bind.grounded_drafts`), so it is read with exactly those members: a family of a
+    Female and a Male member
     serves both sexes, a family's total, which holds no sex, is pinned out and never read,
     and a family holding only Female serves it and departs "Male" once."""
-    result = _resolve_by_sex(others, ["Female", "Male"])
+    result = _resolve_by_sex(others, ["Female", "Male"], walk=True)
 
     assert result.status == "candidates"
     assert _members_by_answer(result) == sorted(members)
@@ -2024,3 +2039,176 @@ def test_a_part_with_no_stray_value_keeps_its_answer_and_identities():
         "spec_9e7c933a8ebea23245636e6c69f73dc5",
         "spec_ac60a40b1496bf76499ce6503248c19e",
     ]
+
+
+def test_a_stand_in_whose_probe_read_data_is_replayed_past_the_deadline(monkeypatch):
+    """The request's deadline passes once the stand-in's probe has read its data. The
+    replayed election still runs, its materialise read served from what the probe read, and
+    the part answers with the stand-in."""
+    replayed = phase_place_materialise._replayed_election
+
+    async def past_the_deadline(state, index, **kwargs):
+        state.deadline = time.monotonic()
+        return await replayed(state, index, **kwargs)
+
+    monkeypatch.setattr(phase_place_materialise, "_replayed_election", past_the_deadline)
+
+    result = _run(
+        svs=[_ELECTED_SV, _SIBLING_SV],
+        scores=[0.90, 0.85],
+        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+    )
+
+    assert result.status == "definite"
+    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_SIBLING_SV]
+
+
+def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkeypatch):
+    """Two qualifier siblings stand in for the elected shape, and the probe reads data for
+    the second alone: the presence read lists the first at Kenya, but its probe reads none.
+    The second's replayed election elects it outright (`ResolveState.replayed_index`) and
+    holds every shape the request read empty (`ResolveState.read_empty`), the elected
+    shape and the first sibling, as confirmed absences."""
+    probe = phase_place_materialise._materialise_alt_shapes
+
+    def first_sibling_reads_empty(alternates, **kwargs):
+        read = probe(alternates, **kwargs)
+        return read._replace(
+            candidates=[
+                cand
+                for cand in read.candidates
+                if _SIBLING_SV not in (cand.shape.sv_arc_facts or {})
+            ]
+        )
+
+    monkeypatch.setattr(
+        phase_place_materialise, "_materialise_alt_shapes", first_sibling_reads_empty
+    )
+    phases = phase_place_materialise._replayed_phases
+    read_empty: list[frozenset[int]] = []
+
+    async def spying_phases(fork, index, **kwargs):
+        read_empty.append(fork.read_empty)
+        return await phases(fork, index, **kwargs)
+
+    monkeypatch.setattr(phase_place_materialise, "_replayed_phases", spying_phases)
+
+    result = _run(
+        svs=[_ELECTED_SV, _SIBLING_SV, _SIBLING_SV_2],
+        scores=[0.90, 0.85, 0.82],
+        obs={
+            f"{_SIBLING_SV}|country/KEN": _KEN_OBS,
+            f"{_SIBLING_SV_2}|country/KEN": _KEN_OBS,
+        },
+    )
+
+    assert result.status == "definite"
+    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_SIBLING_SV_2]
+    assert read_empty == [frozenset({0, 1})]
+
+
+@pytest.mark.parametrize(
+    ("record", "read_empty"),
+    [
+        pytest.param(DegradedReads(), frozenset({0, 1}), id="completed-empty"),
+        pytest.param(DegradedReads(reads=["facets"]), frozenset({0}), id="lost-a-read"),
+        pytest.param(DegradedReads(cut=["facets"]), frozenset({0}), id="cut-a-read"),
+    ],
+)
+def test_only_a_probe_that_completed_empty_is_a_confirmed_absence(record, read_empty):
+    """A stand-in's replayed election takes as confirmed absences the elected shape and
+    each stand-in whose probe read completed with no data (`_read_empty`). A probe that
+    lost or cut a read found no data on a partial read, and the one with data is none."""
+    state = cast(ResolveState, SimpleNamespace(elected_index=0))
+
+    assert (
+        phase_place_materialise._read_empty(state, {1: record, 2: DegradedReads()}, with_data=[2])
+        == read_empty
+    )
+
+
+def test_a_stand_in_s_held_facets_key_on_the_date_need_the_graph_reads_with():
+    """A read inside a block forcing full facets reads dated facets, as the live client keys
+    it, so the replay's view serves a forced read from a forced probe and reads a dateless
+    one through the graph (`_FacetReads`)."""
+    reads: list[bool] = []
+
+    class _Graph:
+        def observation_facets_batch(self, stat_vars, entities, needs_dates=False, **_kwargs):
+            reads.append(needs_dates)
+            return {sv: {entity: [] for entity in entities} for sv in stat_vars}
+
+    probe = phase_place_materialise._FacetReads(_Graph())
+    with force_full_facets(True):
+        probe.observation_facets_batch(["sv"], ["place"], False)
+    replay = probe.served()
+    with force_full_facets(True):
+        replay.observation_facets_batch(["sv"], ["place"], False)
+    replay.observation_facets_batch(["sv"], ["place"], False)
+
+    assert reads == [False, False]
+
+
+def test_the_values_grounding_narrowed_out_are_those_the_grounded_bindings_carry(monkeypatch):
+    """The answer departs each value grounding removed from a drafted set, read from the
+    grounded bindings vetting settled (`phase_election._install_vetted`), so a rank that moves
+    the election to another shape departs the values grounding on the reply's shape
+    removed, and grounds nothing again on the shape the rank elected."""
+    recorded: list[tuple[str, tuple[str, ...]]] = []
+    monkeypatch.setattr(
+        phase_election,
+        "require_narrowed_out",
+        lambda _state, prop, values, _shape: recorded.append((prop, tuple(values))),
+    )
+    monkeypatch.setattr(
+        phase_election,
+        "grounded_drafts",
+        lambda drafts, _shape: [d.model_copy(update={"narrowed_out": ()}) for d in drafts],
+        raising=False,
+    )
+    narrowed = SlotBindingDraft(
+        axis="how",
+        property_dcid="gender",
+        kind="value",
+        value_dcids=["Female"],
+        narrowed_out=("Male",),
+    )
+    drafted = narrowed.model_copy(
+        update={"kind": "set", "value_dcids": ["Female", "Male"], "narrowed_out": ()}
+    )
+    state = SimpleNamespace(
+        declined=None,
+        capped_shapes=[object(), object()],
+        elected_index=0,
+        reply_drafts=(drafted,),
+        bind_result=SimpleNamespace(bindings=[narrowed], chosen_shape_index=1),
+    )
+
+    phase_election._require_narrowed_out(state, state.bind_result.bindings)
+
+    assert recorded == [("gender", ("Male",))]
+
+
+def test_an_adopted_stand_in_reads_through_the_part_s_own_graph(monkeypatch):
+    """Only the replay's materialise read goes through the probe's view of the graph
+    (`_FacetReads`), so nothing the part holds once it adopts the stand-in reads through
+    it: the pre-election snapshot reads the part's graph."""
+    adopted: list[object] = []
+    adopt = phase_place_materialise.ResolveState.adopt
+
+    def recording_adopt(self, fork):
+        adopt(self, fork)
+        adopted.append(self)
+
+    monkeypatch.setattr(phase_place_materialise.ResolveState, "adopt", recording_adopt)
+
+    result = _run(
+        svs=[_ELECTED_SV, _SIBLING_SV],
+        scores=[0.90, 0.85],
+        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+    )
+
+    assert result.status == "definite"
+    [part] = adopted
+    assert not isinstance(part.graph, phase_place_materialise._FacetReads)
+    assert not isinstance(part.pre_election.graph, phase_place_materialise._FacetReads)

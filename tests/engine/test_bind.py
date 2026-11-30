@@ -16,6 +16,8 @@ from code_index import shared as code_index_shared
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import IndexStamp, MeasureValueRow, PartlyStatedValue, StatVarRow
+from origin_catalogue.families import FamilyKey
+from search.engine import bind as bind_module
 from search.engine.bind import (
     SlotBindingDraft,
     _build_universal_bind_prompt,
@@ -37,7 +39,7 @@ from search.engine.region import value_labels
 from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.requirements import judge
-from search.engine.region.value_labels import model_only_values
+from search.engine.region.value_labels import named_values
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.models import GraphRef, QuantityForm
@@ -409,6 +411,11 @@ def test_bind_universal_unbinds_a_value_a_dataset_states_on_only_some_of_its_ser
 _AGE_SLOT = SlotKeyDraft(axis="how", property_dcid="undataAge", label="age")
 
 
+# The family the under-five shape stands for, held whole, so its taxonomy is the
+# family's and a drafted set narrows on it (`bind.narrows_at`).
+_UNDER5_FAMILY = FamilyKey("Person", "count", "measuredValue", None, None, False, False)
+
+
 @pytest.mark.parametrize(
     ("written", "taxonomy", "expected"),
     [
@@ -457,31 +464,53 @@ _AGE_SLOT = SlotKeyDraft(axis="how", property_dcid="undataAge", label="age")
             id="ambiguous-normalised-match-unbinds",
         ),
         pytest.param(
+            ["Female"],
+            ["undata/AGE-Y0T4", "undata/AGE-Y5T9"],
+            SlotBindingDraft(
+                axis="how",
+                property_dcid="undataAge",
+                kind="value",
+                value_dcids=["Female"],
+                drafted_by="reply",
+            ),
+            id="unmatched-value-binds-as-written",
+        ),
+        pytest.param(
             ["undataAGE-Y0T4", "Female"],
             ["undata/AGE-Y0T4", "undata/AGE-Y5T9"],
             SlotBindingDraft(
                 axis="how",
                 property_dcid="undataAge",
-                kind="set",
-                value_dcids=["undata/AGE-Y0T4", "Female"],
+                kind="value",
+                value_dcids=["undata/AGE-Y0T4"],
                 drafted_by="reply",
+                narrowed_out=("Female",),
             ),
-            id="unmatched-value-binds-as-written",
+            id="set-narrows-to-the-held-values",
         ),
     ],
 )
 def test_bind_universal_grounds_values_in_the_chosen_shapes_taxonomy(
-    bind, written, taxonomy, expected
+    bind, written, taxonomy, expected, monkeypatch: pytest.MonkeyPatch
 ):
     """under5-mortality-ethiopia-2015-2020: the model wrote ``undataAGE-Y0T4`` for
     ``undata/AGE-Y0T4``. A value grounds by exact or unique normalised match, an ambiguous
     one opens its slot while the elected shape stays chosen, and one matching nothing binds
-    as written for materialise to refuse as a value no member holds. A value the reply
+    as written for materialise to refuse as a value no member holds. A set holding such a
+    value beside a held one narrows to the held one, and the draft keeps the value it left
+    out (`SlotBindingDraft.narrowed_out`). A value the reply
     drafted stays the reply's draft once grounded, and a slot the engine opens is the
     engine's."""
+    # The UN tables hold the under-five family whole (`bound_values.held_family_exact`).
+    monkeypatch.setattr(
+        bind_module, "held_family_exact", lambda shape: shape.held_family == _UNDER5_FAMILY
+    )
     shapes = [
         _shape("other_shape", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": ["x"]}),
-        _shape("under5", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": taxonomy}),
+        dataclasses.replace(
+            _shape("under5", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": taxonomy}),
+            held_family=_UNDER5_FAMILY,
+        ),
     ]
     output = elected_reply(
         1,
@@ -689,6 +718,34 @@ def test_a_bind_answer_the_schema_refuses_carries_its_usage_and_names_its_detail
     assert "response.parsed is None" in record.getMessage()
 
 
+@pytest.mark.parametrize(
+    ("index_sourced_taxonomy", "bound"),
+    [
+        pytest.param(True, ["Female"], id="taxonomy-of-the-index-rows"),
+        pytest.param(False, ["Female", "Male"], id="taxonomy-of-a-recall-sample"),
+    ],
+)
+def test_a_drafted_set_narrows_only_on_the_taxonomy_of_the_whole_family(
+    monkeypatch: pytest.MonkeyPatch, index_sourced_taxonomy: bool, bound: list[str]
+):
+    """The index carries the family the shape's identity denotes, so its members are the
+    whole family. A drafted set narrows to the values the slot's taxonomy holds only where
+    that taxonomy was read from the index's rows (`bind.narrows_at`); one read from a
+    recall sample may lack a value a member holds, and the set stays as written."""
+    monkeypatch.setattr(bind_module, "identity_member_facts", lambda shape: ({}, True))
+    shape = dataclasses.replace(
+        _shape("by_sex", slot_keys=(_GENDER_SLOT,), slot_taxonomy={"how:gender": ["Female"]}),
+        slot_taxonomy_index_sourced=index_sourced_taxonomy,
+    )
+    drafted = SlotBindingDraft(
+        axis="how", property_dcid="gender", kind="set", value_dcids=["Female", "Male"]
+    )
+
+    (grounded,) = bind_module.grounded_drafts([drafted], shape)
+
+    assert grounded.value_dcids == bound
+
+
 def _value(prop: str, value: str) -> SlotBindingDraft:
     return SlotBindingDraft(axis="how", property_dcid=prop, kind="value", value_dcids=[value])
 
@@ -704,7 +761,7 @@ def _value(prop: str, value: str) -> SlotBindingDraft:
 def test_a_value_bound_on_a_slot_the_elected_shape_lacks_is_disclosed(drafts):
     """The bind elects the population shape, which has no slots, and binds values on
     properties it lacks that no word of "population" names. Each stray value is the
-    model's alone (`model_only_values`), so the population reading answers and departs
+    model's alone (`value_labels.named_values` names it not), so the population reading answers and departs
     `measure_not_applied` under each value's name, and the trace records none of them."""
     result = _resolve_population(_ForeignSlotLLM(drafts))
 
@@ -715,6 +772,18 @@ def test_a_value_bound_on_a_slot_the_elected_shape_lacks_is_disclosed(drafts):
         value for draft in drafts for value in draft.value_dcids
     ]
     assert spec.resolved.trace.query_qualifiers == []
+
+
+def test_a_sole_option_on_a_slot_the_elected_shape_lacks_states_nothing():
+    """A ``sole_option`` value says only that the slot it was drafted on offered one value,
+    so on the population shape, which has no gender slot, it leaves the reply as no stray
+    (`split_stray_bindings`): the answer binds nothing for it, records no requirement and
+    departs nothing."""
+    sole = _value("gender", "Female").model_copy(update={"evidence": "sole_option"})
+    result = _resolve_population(_ForeignSlotLLM([sole]))
+
+    assert result.status == "definite"
+    assert result.departure_facts == {}
 
 
 @pytest.mark.parametrize(
@@ -767,6 +836,7 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
         capped_shapes=[population],
         label_dcids=lambda values: values,
         admitted_qualifiers=(),
+        menu_choices=(),
         query_qualifiers=[],
         variable="population",
         query_text=None,
@@ -785,15 +855,23 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
 def test_a_value_name_cannot_span_request_text_sources():
     state = SimpleNamespace(
         admitted_qualifiers=(),
+        menu_choices=(),
         query_qualifiers=[],
         variable="primary",
         query_text=None,
         dropped_qualifier_phrases=("education",),
     )
 
-    assert model_only_values(
-        state, "crsPurpose", ["CRSPurposeCode11220"], {"CRSPurposeCode11220": "primary education"}
-    ) == ("CRSPurposeCode11220",)
+    assert (
+        named_values(
+            state,
+            "crsPurpose",
+            ["CRSPurposeCode11220"],
+            {"CRSPurposeCode11220": "primary education"},
+            settled=state,
+        )
+        == ()
+    )
 
 
 # The prompt's member sample uses recall members, even when the index has more.

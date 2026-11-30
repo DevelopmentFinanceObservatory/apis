@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple
 
 from pydantic import BaseModel, BeforeValidator, Field, create_model, model_validator
@@ -34,6 +35,9 @@ from search.engine.quantity import (
 from search.engine.retrieval.bound_values import (
     applies_value,
     five_tuple_member_facts,
+    held_family_exact,
+    holds_family_members,
+    identity_member_facts,
     pair_datasets,
     ratio_base_axis,
     shape_invariants,
@@ -146,6 +150,10 @@ class SlotBindingDraft(BaseModel):
     # family backs and for every draft the validator did not judge. Left out of the schema
     # and of every dump, as `drafted_by` is.
     sampled: SkipJsonSchema[bool] = Field(default=False, exclude=True)
+    # The values of a drafted set the shape it was grounded on holds none of, removed from
+    # it (`bind.grounded_drafts`): the answer departs ``measure_not_applied`` for each. Left
+    # out of the schema and of every dump, as `drafted_by` is.
+    narrowed_out: SkipJsonSchema[tuple[str, ...]] = Field(default=(), exclude=True)
 
     @model_validator(mode="after")
     def _names_its_values(self) -> SlotBindingDraft:
@@ -255,6 +263,12 @@ class _UniversalBindOutput(BaseModel):
             "measures it. Empty when ask is set."
         ),
     )
+    # The reply's drafts as the binder wrote them, stamped as the reply's and with the source
+    # axis left to the engine, before any grounding on a shape (`ground_bind_output`). Each
+    # alternate grounds these on its own shape (`grounded_drafts`), as a reply electing it
+    # does. None for an output no grounding saw. Left out of the schema the model fills and
+    # of every dump.
+    drafted: SkipJsonSchema[list[SlotBindingDraft] | None] = Field(default=None, exclude=True)
 
 
 # The header line of the bind prompt's DROPPED QUALIFIERS block. `promptlab.bindmenu` parses it.
@@ -1188,10 +1202,137 @@ def ground_bind_output(
     bindings = _without_source_values(
         [draft.model_copy(update={"drafted_by": "reply"}) for draft in output.bindings]
     )
+    drafted = bindings
     if 0 <= output.chosen_shape_index < len(shapes):
-        chosen = shapes[output.chosen_shape_index]
-        bindings = _without_partly_stated_values(_grounded_in_taxonomy(bindings, chosen), chosen)
-    return output.model_copy(update={"bindings": bindings})
+        bindings = grounded_drafts(bindings, shapes[output.chosen_shape_index])
+    return output.model_copy(update={"bindings": bindings, "drafted": drafted})
+
+
+def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list[SlotBindingDraft]:
+    """A reply's drafts grounded on `shape`, the shape it elects: each value in the slot's
+    taxonomy (`_grounded_in_taxonomy`), each drafted set narrowed to the values the shape
+    holds (`_narrowed_to_held`), and each value the shape's datasets state on only some of
+    the series that hold it unbound (`_without_partly_stated_values`)."""
+    return _without_partly_stated_values(
+        _narrowed_to_held(_grounded_in_taxonomy(bindings, shape), shape), shape
+    )
+
+
+class PopulationKind(StrEnum):
+    """What the members of the family `shape`'s identity denotes (`identity_member_facts`)
+    are, the one fact every question of a shape's population reads (`narrows_at`,
+    `claim_needs_walk`, `missing_value_reads_open`).
+
+    ``index_rows``: the index's rows, with the slot taxonomy read from them
+    (`ShapeDraft.slot_taxonomy_index_sourced`). ``index_rows_recalled_taxonomy``: the
+    index's rows, with a taxonomy recall read. ``held_family_exact``: a family the
+    catalogue holds whole, which a walk can extend no further
+    (`bound_values.held_family_exact`). ``held_family_floor``: a family the catalogue holds
+    some members of (`bound_values.holds_family_members`), which a walk may extend.
+    ``recall_sample``: the recalled members alone.
+
+    The index's rows come first. Derive stamps a held family only on a five-tuple the index
+    carries no family of (`derive.derive_shapes`), so no shape is both. The catalogue
+    summarises each family from the members its tables hold (`origin_catalogue.families`),
+    so a family held whole holds members too."""
+
+    INDEX_ROWS = "index_rows"
+    INDEX_ROWS_RECALLED_TAXONOMY = "index_rows_recalled_taxonomy"
+    HELD_FAMILY_EXACT = "held_family_exact"
+    HELD_FAMILY_FLOOR = "held_family_floor"
+    RECALL_SAMPLE = "recall_sample"
+
+
+def population_kind(shape: ShapeDraft) -> PopulationKind:
+    """The kind of population `shape`'s identity denotes (`PopulationKind`)."""
+    _population, index_sourced = identity_member_facts(shape)
+    if index_sourced:
+        if shape.slot_taxonomy_index_sourced:
+            return PopulationKind.INDEX_ROWS
+        return PopulationKind.INDEX_ROWS_RECALLED_TAXONOMY
+    if held_family_exact(shape):
+        return PopulationKind.HELD_FAMILY_EXACT
+    if holds_family_members(shape):
+        return PopulationKind.HELD_FAMILY_FLOOR
+    return PopulationKind.RECALL_SAMPLE
+
+
+def narrows_at(shape: ShapeDraft) -> Literal["grounding", "walk"]:
+    """Where a set drafted on `shape` narrows to the values its family holds: at grounding
+    (`_narrowed_to_held`) where the slot taxonomy describes the whole family, so a value no
+    taxonomy value applies to is one no member holds, and on the family the walk settles
+    otherwise (`phase_place_materialise._narrow_to_walked`), since a member the taxonomy
+    lacks may hold the value. The taxonomy is the whole family's on the index's rows when
+    it was read from them, and on a held family the tables hold whole, whose members the
+    taxonomy of a shape stamped with it describes. One of the two narrows every set."""
+    if population_kind(shape) in (PopulationKind.INDEX_ROWS, PopulationKind.HELD_FAMILY_EXACT):
+        return "grounding"
+    return "walk"
+
+
+def claim_needs_walk(shape: ShapeDraft) -> bool:
+    """Whether a ``sole_option`` claim on `shape` rests on a recall sample, so a claim the
+    sample does not refute is marked `SlotBindingDraft.sampled` for the walk to settle
+    (`phase_election._validate_sole_option_bindings`). A claim on the index's rows or on any
+    family the catalogue holds a member of is judged on that family as whole.
+
+    A held family of base variables is a floor a walk may extend (`narrows_at`), but a claim
+    names a value the question did not, so it stands on the family the catalogue states. A
+    base member the walk adds outside it is no reading the claim leaves out. "fertility
+    rate in Kenya" claims ``gender=Female``, which every member of the held World
+    Development Indicators family asserts. Read as a sample, the claim goes to the walk with
+    ``gender`` open, which settles a family holding a member that asserts no gender, and the
+    walk refutes the value the held family forces."""
+    return population_kind(shape) is PopulationKind.RECALL_SAMPLE
+
+
+def missing_value_reads_open(shape: ShapeDraft, *, index_decided: bool) -> bool:
+    """Whether a bound value none of `shape`'s members holds reads open in the alternate
+    guard (`alternate_guard.AlternateJudge.selected_members`), since a member the
+    population lacks may hold it. `index_decided` says the guard's member read
+    (`bound_values.shape_member_facts`) returned the index's rows for its query. Those rows,
+    an exact elected set (`ShapeDraft.sv_arc_facts_complete`) and a held family a walk can
+    extend no further are whole, so a value they lack no member holds. Any other population
+    reads it open."""
+    if index_decided or shape.sv_arc_facts_complete:
+        return False
+    return population_kind(shape) is not PopulationKind.HELD_FAMILY_EXACT
+
+
+def _narrowed_to_held(
+    bindings: list[SlotBindingDraft], shape: ShapeDraft
+) -> list[SlotBindingDraft]:
+    """The drafts with each set of two or more values narrowed to those some value of the
+    slot's taxonomy on `shape` applies (`bound_values.applies_value`), where at least one is and not
+    all are, on a shape whose sets narrow at grounding (`narrows_at`). The removed values ride on
+    the draft (`SlotBindingDraft.narrowed_out`), and the answer departs for each. "male and female
+    literacy rate" drafts Female and Male on a gender slot whose members hold Female alone, and
+    binds Female. A single value, a set no taxonomy value applies, and a slot with no taxonomy entry
+    stay as written for the unrealisable rules to judge (`region.unrealisable`). On a recall sample
+    a set stays as written too, since a member the sample lacks may hold the value, and the walk of
+    the family narrows it (`phase_place_materialise._narrow_to_walked`)."""
+    taxonomy = shape.slot_taxonomy or {}
+    narrowed: list[SlotBindingDraft] = []
+    complete: bool | None = None
+    for draft in bindings:
+        options = taxonomy.get(f"{draft.axis}:{draft.property_dcid}")
+        if draft.kind in ("value", "set") and len(draft.value_dcids) > 1 and options:
+            if complete is None:
+                complete = narrows_at(shape) == "grounding"
+            if not complete:
+                narrowed.append(draft)
+                continue
+            held = [v for v in draft.value_dcids if any(applies_value(v, o) for o in options)]
+            if held and len(held) < len(draft.value_dcids):
+                draft = draft.model_copy(
+                    update={
+                        "kind": "set" if len(held) > 1 else "value",
+                        "value_dcids": held,
+                        "narrowed_out": tuple(v for v in draft.value_dcids if v not in held),
+                    }
+                )
+        narrowed.append(draft)
+    return narrowed
 
 
 def slot_label(slot_key_draft: SlotKeyDraft) -> str:
@@ -1328,7 +1469,7 @@ def _without_partly_stated_values(
         }
     partly_stated = asserted - stated_in_full
     return [
-        _left_to_the_engine(draft)
+        left_to_the_engine(draft)
         if draft.kind in ("value", "set")
         and draft.value_dcids
         and all((draft.property_dcid, value) in partly_stated for value in draft.value_dcids)
@@ -1348,8 +1489,11 @@ def split_stray_bindings(
     answer to it, and the part refuses with the elected reading when no other reading
     applies it.
     Only a ``value`` or ``set`` draft binds anything; an ``unbound`` or ``absent`` draft,
-    or one with no property, constrains no member and stays. An output that asks, or
-    whose index names no shape, elects nothing and is returned whole."""
+    or one with no property, constrains no member and stays. A ``sole_option`` draft on
+    such a property leaves the output and is no stray. It claims only that the slot it was
+    drafted on offered one value, which names nothing the question asked of a shape
+    without that slot. An output that asks, or whose index names no shape, elects nothing
+    and is returned whole."""
     if output.ask or not 0 <= output.chosen_shape_index < len(shapes):
         return output, ()
     slots = {slot.property_dcid for slot in shapes[output.chosen_shape_index].slot_keys}
@@ -1357,8 +1501,11 @@ def split_stray_bindings(
     stray: list[SlotBindingDraft] = []
     for draft in output.bindings:
         binds = draft.kind in ("value", "set") and draft.property_dcid is not None
-        (stray if binds and draft.property_dcid not in slots else kept).append(draft)
-    if not stray:
+        if not binds or draft.property_dcid in slots:
+            kept.append(draft)
+        elif draft.evidence != "sole_option":
+            stray.append(draft)
+    if len(kept) == len(output.bindings):
         return output, ()
     return output.model_copy(update={"bindings": kept}), tuple(stray)
 
@@ -1378,7 +1525,7 @@ def _without_source_values(bindings: list[SlotBindingDraft]) -> list[SlotBinding
     ]
 
 
-def _left_to_the_engine(draft: SlotBindingDraft) -> SlotBindingDraft:
+def left_to_the_engine(draft: SlotBindingDraft) -> SlotBindingDraft:
     """`draft` unbound, as the engine's own draft of its slot."""
     return draft.model_copy(
         update={
@@ -1419,7 +1566,7 @@ def _grounded_in_taxonomy(
                 for value in draft.value_dcids
             ]
             if None in values:
-                draft = _left_to_the_engine(draft)
+                draft = left_to_the_engine(draft)
             elif values != draft.value_dcids:
                 draft = draft.model_copy(update={"value_dcids": values})
         grounded.append(draft)

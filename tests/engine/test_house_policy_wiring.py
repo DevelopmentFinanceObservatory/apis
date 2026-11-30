@@ -5,16 +5,20 @@ running once per bind call that elects a shape, the drafts a moved election keep
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
 
 from code_index.shared import get_index
 from entity_resolution import Admission, EntityResolver
+from origin_catalogue.families import FamilyKey
+from search.engine import bind as bind_module
 from search.engine.bind import (
     _MEASURING_BIND_SYSTEM_PROMPT,
     ShapeRating,
@@ -22,6 +26,7 @@ from search.engine.bind import (
     _UniversalBindOutput,
     bind_schema,
     bind_universal,
+    ground_bind_output,
     rank_elected,
 )
 from search.engine.binders import BindRequest, BindResult, GeminiBinder, JevBinder
@@ -31,6 +36,7 @@ from search.engine.binders.gemini import (
     RATED_POOL_FRACTION,
     rated_pool,
     shape_ratings,
+    with_valid_requested_all,
 )
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool
 from search.engine.binders.house_policy import context_of as policy_context_of
@@ -366,6 +372,36 @@ def test_a_moved_election_keeps_only_the_drafts_the_new_shape_holds():
         ("flowKind", ["Grant"])
     ]
     assert moved_to(1).also_plausible == [2]
+
+
+def test_a_move_grounds_the_replys_drafts_as_written_on_the_new_shape(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A set the reply drafted is grounded on the shape the move elects from the reply as
+    written (`_UniversalBindOutput.drafted`), as a reply electing that shape grounds it.
+    The old shape holds Grant alone and narrowed the set to it; the new one holds both, so
+    the move binds both and narrows nothing out."""
+    # The old shape's family is held whole (`bound_values.held_family_exact`), so its
+    # taxonomy is the family's and grounding narrows a drafted set on it
+    # (`bind.narrows_at`).
+    monkeypatch.setattr(
+        bind_module, "held_family_exact", lambda shape: shape.held_family is not None
+    )
+    old = dataclasses.replace(
+        _shape("old", _FLOW, taxonomy={"how:flowKind": ["Grant"]}),
+        held_family=FamilyKey("Flow", "amount", "measuredValue", None, None, False, False),
+    )
+    new = _shape("new", _FLOW, taxonomy={"how:flowKind": ["Grant", "Loan"]})
+    both = SlotBindingDraft(
+        axis="how", property_dcid="flowKind", kind="set", value_dcids=["Grant", "Loan"]
+    )
+    output = ground_bind_output(_reply(0, both, also_plausible=[1]), [old, new])
+    assert output.bindings[0].narrowed_out == ("Loan",)
+    choice = PolicyChoice(survivor=1, fired=("default_dataset",), dropped=frozenset({0}), facts=())
+
+    (moved,) = reelect(output, choice, [old, new]).bindings
+
+    assert (moved.value_dcids, moved.narrowed_out) == (["Grant", "Loan"], ())
 
 
 def test_a_move_to_a_shape_without_a_named_value_is_refused():
@@ -865,6 +901,30 @@ def test_a_twin_of_the_pick_joins_the_pool_whatever_its_rating(ratings: Mapping[
     assert rank_elected(shapes, result.output, among=among) == 0
 
 
+def test_a_stand_ins_replay_elects_the_stand_in_outright():
+    """A stand-in's replayed election elects the stand-in its probe chose
+    (`ResolveState.replayed_index`), so the menu rank, which would elect the first of two
+    twins, leaves the stand-in elected whether or not the request read the twin. A part's
+    own election ranks."""
+    shapes = [replace(_OUTPUT, shape_id="output_first"), _OUTPUT]
+    reply = _rated(1, {1: 1.0})
+
+    result = _rated_bind(shapes, reply)
+
+    replay = SimpleNamespace(
+        bind_result=result.output,
+        declined=None,
+        bind_decision=result,
+        capped_shapes=shapes,
+        menu_availability=(),
+        read_empty=frozenset(),
+        replayed_index=1,
+    )
+    assert _elected_index(cast(ResolveState, replay)) == 1
+    replay.replayed_index = None
+    assert _elected_index(cast(ResolveState, replay)) == 0
+
+
 def test_a_pick_the_reply_leaves_unrated_takes_its_twins_rating():
     """The menu prints the pick and its twin alike, so the reply's rating of the twin rates
     the pick, and the pick the reply leaves unrated stands on it."""
@@ -1026,6 +1086,30 @@ def test_a_slot_asked_for_in_full_keeps_every_value_through_the_policies(
     result = _bind_every_sector(binder, phrase=phrase)
 
     assert result.output.chosen_shape_index == elected
+
+
+@pytest.mark.parametrize(("phrase", "kept"), [("across all sectors", True), ("in total", False)])
+def test_a_demoted_claim_stays_demoted_in_the_drafts_a_move_grounds_from(phrase: str, kept: bool):
+    """Gemini's ``requested_all`` claims are validated on its pick in the bindings and in
+    the drafts as the reply wrote them (`with_valid_requested_all`), since `reelect`
+    grounds a moved election from those drafts. "In total" names no slot, so its claim is
+    demoted in both, and a move cannot restore it."""
+    claim = SlotBindingDraft(
+        axis="how",
+        property_dcid="crsPurpose",
+        kind="unbound",
+        evidence="requested_all",
+        requested_all_phrase=phrase,
+    )
+    reply = _reply(0, claim, drafted=[claim])
+
+    validated = with_valid_requested_all(reply, _EVERY_SECTOR, (phrase,))
+
+    assert validated.drafted is not None
+    assert [d.evidence == "requested_all" for d in (*validated.bindings, *validated.drafted)] == [
+        kept,
+        kept,
+    ]
 
 
 # The binder's pick, and the amounts ("source") whose grant equivalents recall adds as a

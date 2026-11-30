@@ -265,6 +265,14 @@ def declared_default_words_named(text: str, *, index: CodeIndex) -> tuple[tuple[
     )
 
 
+type DefaultTrigger = Literal["when_named", "when_bound_under", "when_open"]
+"""What fired a declared default (`apply_declared_defaults`): a ``when_named`` word of the
+variable or the query text, a query-derived binding under a ``when_bound_under`` scope, or
+the slot being open under a ``when_open`` default. A word that names the default is read
+first, then a binding under its scope, so a ``when_open`` default the text also names
+counts as fired by its word (`_default_triggered`)."""
+
+
 def _beside_default_unnamed(
     binding: SlotBindingDraft,
     shape_draft: ShapeDraft,
@@ -315,13 +323,13 @@ class FiredDefault:
     before the default, the default that fired, the reply's values above the default that
     it replaced (`_above_default_unnamed`), and the reply's values beside the default that
     a `when_named` word it fired on replaced (`_beside_default_unnamed`). Both are empty
-    where the slot was open. `trigger` is what fired it (`_default_triggered`)."""
+    where the slot was open. `trigger` is what fired it (`DefaultTrigger`)."""
 
     entry: SlotBindingDraft
     default: DeclaredDefault
     replaced: tuple[str, ...] = ()
     replaced_beside: tuple[str, ...] = ()
-    trigger: DefaultTrigger = "open"
+    trigger: DefaultTrigger = "when_open"
 
 
 def apply_declared_defaults(
@@ -437,7 +445,7 @@ def apply_declared_defaults(
                     named_codes=named_codes,
                     texts=(variable, query_text),
                 )
-                if trigger == "named"
+                if trigger == "when_named"
                 else ()
             )
             if (
@@ -556,9 +564,6 @@ def _named_beside_match(word: str, matched: Sequence[str], text: str) -> bool:
     return False
 
 
-DefaultTrigger = Literal["named", "bound_under", "open"]
-
-
 def _default_triggered(
     default: DeclaredDefault,
     bindings: Sequence[SlotBindingDraft],
@@ -568,19 +573,19 @@ def _default_triggered(
     engine_authored_properties: frozenset[str],
 ) -> DefaultTrigger | None:
     """Which trigger fires `default` (`apply_declared_defaults`), or `None` where none
-    does: ``"named"`` where one of `texts` names a `when_named` word, else
-    ``"bound_under"`` where a query-derived binding enters its `when_bound_under` scope,
-    else ``"open"`` where it fires on every open slot (`when_open`). A named word comes
+    does: ``when_named`` where one of `texts` names a `when_named` word, else
+    ``when_bound_under`` where a query-derived binding enters its `when_bound_under` scope,
+    else ``when_open`` where it fires on every open slot. A named word comes
     first, since only it replaces a reply's value beside the default
     (`_beside_default_unnamed`)."""
     if any(_names_trigger_word(default.when_named, text) for text in texts if text is not None):
-        return "named"
+        return "when_named"
     scoping_dcids = frozenset(
         dcid for scope in default.when_bound_under for dcid in index.descendants(scope)
     )
     if _some_binding_triggers_default(bindings, scoping_dcids, engine_authored_properties):
-        return "bound_under"
-    return "open" if default.when_open else None
+        return "when_bound_under"
+    return "when_open" if default.when_open else None
 
 
 def apply_named_exclusions(

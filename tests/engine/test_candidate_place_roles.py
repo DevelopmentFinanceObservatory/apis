@@ -41,7 +41,7 @@ from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import SubjectPage
 from search.engine.bind import SlotBindingDraft
 from search.engine.core import resolve_async
-from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
+from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import GraphInfraError, GraphReadFailure
 from search.engine.extract import Extraction
 from search.engine.interpret import Recall
@@ -57,7 +57,6 @@ from search.engine.region import (
     place_roles,
     undirected,
 )
-from search.engine.region.candidates import _AlternatesRead
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.phase_intake import _party_word_sets
 from search.engine.region.phase_place_materialise import _phase_place_bindings
@@ -2512,6 +2511,9 @@ def test_placeless_election_reads_presence_for_its_flagged_alternates_too() -> N
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[1])
     state.elected_index = 0
     state.query_place_roles = bind_place_roles(state, state.shape_draft)
+    # No install has run, so the part as it stands is the one the election entered with,
+    # which the alternate's settling reads (`ResolveState.pre_election`).
+    state.pre_election = state
 
     assert asyncio.run(_phase_place_bindings(state)) is None
     assert state.default_presence is not None
@@ -3270,37 +3272,6 @@ def test_an_unevaluated_alternate_leaves_the_elected_answer_standing_and_stated(
     assert _untraced(_without_unevaluated(scenarios._projection(answer))) == _untraced(
         scenarios._projection(scenarios._resolve(without_alternate))
     )
-
-
-@pytest.mark.parametrize("reason", ["timed_out", "upstream_error"])
-def test_an_alternate_whose_presence_read_after_unbinding_fails_is_unevaluated(
-    monkeypatch, reason
-) -> None:
-    """GNI PPP's presence is known, and materialising it unbinds values that match no member
-    together; the presence read its relaxed bindings need does not complete
-    (`candidates._presence_after_unbinding`). The reading is unevaluated, not found empty:
-    the admission result carries the reason, and the answer states `alternates_unevaluated`
-    for it and stays out of the cache."""
-    reasons = _admission_reasons(monkeypatch)
-    monkeypatch.setattr(
-        candidate_admission,
-        "_materialise_alt_shapes",
-        lambda alternates, *args, presence, **kwargs: _AlternatesRead(
-            [],
-            None,
-            presence,
-            tuple((alternate, reason) for alternate in alternates),
-            tuple(DegradedReads() for _ in alternates),
-        ),
-    )
-
-    answer = scenarios._resolve(
-        scenarios._SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
-    )
-
-    assert reasons[0] == {1: reason}
-    assert _states_unevaluated(answer, reason)
-    assert answer.alternates_left_out
 
 
 class _GniRequestLLM(scenarios._Bind):

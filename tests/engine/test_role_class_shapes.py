@@ -2893,11 +2893,11 @@ def test_bound_values_no_unbinding_can_admit_a_member_under_refuse_binding_misma
     assert not result.unbound_qualifiers
 
 
-def test_an_alternate_whose_values_no_member_holds_together_unbinds_a_minimal_set():
-    """An alternate's values come from its representative, none from the request, so the
-    candidate read weighs no class: the smallest conflict goes, the first member's on a
-    tie, and the alternate answers from that member with its value still bound. A property
-    it bound as the query reads it stays text-recognised only while it holds a value."""
+def test_an_alternate_whose_values_no_member_holds_together_is_dropped():
+    """An alternate binds what a question electing it binds (`phase_election.settle_shape`),
+    and no member holds its guarantee, instrument and maturity together. An election would
+    unbind some and state the departure; an alternate states none, so it is dropped and
+    offers no candidate."""
     graph = FakeGraph(nodes={**_PLACES, **_RELAX_NODES}, obs=_RELAX_OBS, detect={}, resolve={})
     (shape,) = derive_shapes(confirmed_svs=list(_RELAX_NODES), graph=graph)
     bindings = [
@@ -2923,12 +2923,7 @@ def test_an_alternate_whose_values_no_member_holds_together_unbinds_a_minimal_se
         operations=(),
     )
 
-    (candidate,) = read.candidates
-    assert candidate.mat.sv_dcids == [_RELAX_BONDS]
-    assert {
-        b.property_dcid: b.value_dcids for b in candidate.bindings if b.property_dcid is not None
-    } == {"guarantee": [], "instrument": ["Bond"], "maturity": []}
-    assert candidate.text_recognized == {"instrument"}
+    assert (read.candidates, read.blocking) == ([], None)
 
 
 def test_a_resubmit_posting_values_no_member_holds_together_refuses_and_unbinds_nothing():

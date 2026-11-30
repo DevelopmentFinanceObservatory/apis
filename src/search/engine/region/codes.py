@@ -93,7 +93,7 @@ SLOT_DEFAULTED = "slot_defaulted"
 # A slot default the code index declares for the elected shape's population type was not
 # applied, because no member reading the default value has data at the queried places while
 # another member has, so the slot stays open and the family's total answers. Raised by the
-# settle stage (`phase_election._repair_bindings`).
+# settle stage (`phase_election.settle_shape`).
 SLOT_DEFAULT_NOT_APPLIED = "slot_default_not_applied"
 # The single member an answer names is not its family's total: the family holds
 # none, or its total had no data at the place. Raised by the election of a first

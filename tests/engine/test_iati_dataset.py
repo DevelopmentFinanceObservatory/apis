@@ -24,6 +24,7 @@ import pytest
 from code_index.members import absent_member_reads_zero
 from code_index.shared import get_index
 from code_index.types import PartyWord, summable_axes
+from entity_resolution.shared import shared_membership_policy
 from materialise.reshape import (
     ExpectedPopulation,
     RollupNotSummableError,
@@ -56,18 +57,22 @@ from search.engine.region import pipeline as pipeline_module
 from search.engine.region.codes import OBSERVATIONS_NO_POINTS
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
-from search.engine.source_scope import SourceScope
+from search.engine.source_scope import SourceReference, SourceScope, source_label
 from search.models import (
     DefinitePart,
     NoDataPart,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
+    ResolveResponse,
+    SourceMention,
     omitted_observations,
 )
 from search.render.heading import heading_for
 from search.render.tokens import plan_words
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.engine._alternate_replay import assert_stand_in_replays
+from tests.engine._binders import ReplyBinder
 from tests.engine._builders import conjoin_spec, shape_five_tuple
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -134,7 +139,13 @@ def _patch_coverage(
     default the UK's disbursements to Kenya, and DAC2a the UK's net ODA to Kenya, each under
     its own provenance."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
-    members = (_IATI_DISBURSEMENTS, _IATI_EXPENDITURE, _CRS_DISBURSEMENTS, _DAC2A_NET_ODA)
+    members = (
+        _IATI_DISBURSEMENTS,
+        _IATI_EXPENDITURE,
+        _CRS_DISBURSEMENTS,
+        _DAC2A_NET_ODA,
+        *(row[0] for row in iati),
+    )
     patch_coverage(
         monkeypatch,
         [
@@ -1379,6 +1390,205 @@ def test_purchase_of_equity_with_iati_recalled_alone_keeps_iati(
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     assert _sources(part.spec) == [_IATI]
+
+
+# ---------------------------------------------------------------------------
+# IATI answering beside a CRS election binds what a question electing IATI binds.
+# ---------------------------------------------------------------------------
+
+# The four CRS properties IATI's basic nutrition members hold beside the transaction type.
+_CRS_PROPERTIES = ("crsTypeOfFlow", "crsTypeOfFinance", "crsCooperationModality", "crsPurpose")
+
+
+def _scoped_to_the_crs_and_iati(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scope every part to the CRS and IATI, at the seam shape candidacy reads
+    (`ResolveState.scope`), with the CRS holding no series at Kenya."""
+    scope = SourceScope(
+        allowed=frozenset({_CRS, _IATI}),
+        named=True,
+        mentions=(SourceMention(ref=_CRS), SourceMention(ref=_IATI)),
+        references=tuple(
+            SourceReference(ref=ref, label=source_label(ref), kind="provenance")
+            for ref in (_CRS, _IATI)
+        ),
+        expansions=(frozenset({_CRS}), frozenset({_IATI})),
+    )
+
+    async def scoped(state: ResolveState):
+        state.scope = scope
+        return await phase_rank_bind._phase_prune_and_rank(state)
+
+    phases = pipeline_module._PHASES
+    monkeypatch.setattr(
+        pipeline_module,
+        "_PHASES",
+        tuple(
+            scoped if phase is phase_rank_bind._phase_prune_and_rank else phase for phase in phases
+        ),
+    )
+    _patch_coverage(monkeypatch, crs=())
+
+
+def _beside_the_crs(
+    variable: str, drafted: tuple[SlotBindingDraft, ...] = ()
+) -> Callable[[], ResolveResponse]:
+    """`variable` to Kenya, bind electing the CRS shape and nominating IATI's with the reply
+    drafting `drafted`, and recall ranking IATI's expenditure member ahead of its
+    disbursements member."""
+    return lambda: offline_resolve(
+        make_request(f"{variable} to Kenya"),
+        graph=_graph(variable, _CRS_DISBURSEMENTS, _IATI_EXPENDITURE, _IATI_DISBURSEMENTS),
+        llm=_ScriptedLLM(variable, entities=(_TO_KENYA,), drafted=drafted, also_plausible=[1]),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+        binder=ReplyBinder(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("variable", "drafted", "transaction_type"),
+    [
+        pytest.param("disbursements", (), _DISBURSEMENT, id="disbursements"),
+        pytest.param(
+            "disbursements",
+            _binds(_EXPENDITURE),
+            _DISBURSEMENT,
+            id="disbursements-with-expenditure-drafted",
+        ),
+        pytest.param("funding", (), _SPENDING, id="funding-with-iati-named-in-scope"),
+    ],
+)
+def test_iati_answering_beside_the_crs_binds_what_electing_iati_binds(
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    drafted: tuple[SlotBindingDraft, ...],
+    transaction_type: str,
+):
+    """Bind elects the CRS shape and nominates IATI's, and the CRS holds no series at Kenya,
+    so IATI, another reading of the CRS five-tuple, stands in. Its bindings are the ones the
+    same reply electing IATI settles, with the four CRS slots open
+    (`assert_stand_in_replays`). "disbursements" fires the transaction type's `when_named`
+    default, type 3, also over a drafted expenditure beside it, which the measure word
+    replaces (`bind_repair._beside_default_unnamed`). "funding" names no transaction type,
+    so the `when_open` default binds spending, and the scope naming IATI names the
+    property (`phase_place_materialise._named_properties`)."""
+    _scoped_to_the_crs_and_iati(monkeypatch)
+
+    spec = assert_stand_in_replays(monkeypatch, _beside_the_crs(variable, drafted))
+
+    bound = _bound(spec)
+    assert _sources(spec) == [_IATI]
+    assert bound[_TRANSACTION_TYPE] == transaction_type
+    assert not set(_CRS_PROPERTIES) & set(bound), bound
+
+
+# Other official flows, the CRS member at that flow the bind elects, which holds no series
+# at Kenya, and IATI's disbursements member at it, which the FCDO publishes to Kenya.
+_OTHER_OFFICIAL_FLOW = "CRSTypeOfFlow21"
+_CRS_OOF_DISBURSEMENTS = (
+    f"Amount_FinancialFlow_Gross_Disbursement_{_OTHER_OFFICIAL_FLOW}"
+    "_CRSTypeOfFinance1100_CRSCooperationModalityC01_CRSPurposeCode23110_Nominal"
+)
+_IATI_OOF_DISBURSEMENTS = (
+    f"Amount_FinancialFlow_Gross_Disbursement_{_DISBURSEMENT}_{_OTHER_OFFICIAL_FLOW}"
+    "_CRSTypeOfFinance110_CRSCooperationModalityB01_CRSPurposeCode99810_Nominal"
+)
+
+
+def test_a_flow_the_reply_drafts_on_an_aid_question_reaches_the_stand_in(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "aid disbursements to Kenya", with the reply drafting other official flows (21) on
+    the CRS shape, which holds no series at Kenya: IATI stands in bound to flow 21, as the
+    same reply electing IATI binds it (`assert_stand_in_replays`). The drafted flow holds
+    the slot, so no ODA default reads it open."""
+    _scoped_to_the_crs_and_iati(monkeypatch)
+    _patch_coverage(
+        monkeypatch, iati=[(_IATI_OOF_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _KEN, _IATI_YEARS)]
+    )
+    variable = "aid disbursements"
+    drafted = (
+        SlotBindingDraft(
+            axis="what",
+            property_dcid="crsTypeOfFlow",
+            kind="value",
+            value_dcids=[_OTHER_OFFICIAL_FLOW],
+        ),
+    )
+    members = (
+        _CRS_OOF_DISBURSEMENTS,
+        _CRS_DISBURSEMENTS,
+        _IATI_EXPENDITURE,
+        _IATI_DISBURSEMENTS,
+        _IATI_OOF_DISBURSEMENTS,
+    )
+
+    spec = assert_stand_in_replays(
+        monkeypatch,
+        lambda: offline_resolve(
+            make_request(f"{variable} to Kenya"),
+            graph=_graph(variable, *members),
+            llm=_ScriptedLLM(variable, entities=(_TO_KENYA,), drafted=drafted, also_plausible=[1]),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            binder=ReplyBinder(),
+        ),
+    )
+
+    bound = _bound(spec)
+    assert _sources(spec) == [_IATI]
+    assert (bound["crsTypeOfFlow"], bound[_TRANSACTION_TYPE]) == (
+        _OTHER_OFFICIAL_FLOW,
+        _DISBURSEMENT,
+    )
+
+
+_AFRICA_MEMBERS = shared_membership_policy().members("africa").members
+_AFRICA_RESIDUALS = get_index().totals_by_group["africa"].residuals
+_TO_AFRICA = ExtractedEntity(text="Africa", span="Africa", role="recipient", cue="to")
+
+
+def test_a_stand_in_for_a_recipient_region_states_the_region_choice(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "disbursements to Africa", the CRS elected with no series at any African recipient
+    and the FCDO publishing IATI disbursements to each: IATI stands in and states the region
+    record a question electing IATI settles (`assert_stand_in_replays`), which the elected
+    shape's own install wrote before the stand-in took its place."""
+    _scoped_to_the_crs_and_iati(monkeypatch)
+    _patch_coverage(
+        monkeypatch,
+        crs=(),
+        iati=[
+            (_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, recipient, _IATI_YEARS)
+            for recipient in (*_AFRICA_MEMBERS, *_AFRICA_RESIDUALS)
+            if recipient != _KEN
+        ],
+    )
+    variable = "disbursements"
+
+    def resolve() -> ResolveResponse:
+        graph = _graph(variable, _CRS_DISBURSEMENTS, _IATI_EXPENDITURE, _IATI_DISBURSEMENTS)
+        graph._nodes["africa"] = {"label": "Africa", "type": "Continent"}
+        for member in _AFRICA_MEMBERS:
+            graph._nodes.setdefault(member, {"label": member, "type": "Country"})
+        for residual in _AFRICA_RESIDUALS:
+            graph._nodes[residual] = {
+                "label": get_index().parties[residual].label,
+                "type": "Organization",
+            }
+        graph._resolve["Africa"] = "africa"
+        return offline_resolve(
+            make_request(f"{variable} to Africa"),
+            graph=graph,
+            llm=_ScriptedLLM(variable, entities=(_TO_AFRICA,), also_plausible=[1]),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            binder=ReplyBinder(),
+        )
+
+    spec = assert_stand_in_replays(monkeypatch, resolve)
+
+    assert _sources(spec) == [_IATI]
+    scope = spec.resolved.scope_choices
+    assert scope is not None and [c.axis for c in scope.choices] == ["region"]
 
 
 # ---------------------------------------------------------------------------

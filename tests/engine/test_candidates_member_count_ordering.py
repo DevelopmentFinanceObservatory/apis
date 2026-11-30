@@ -38,10 +38,12 @@ _RECALLED_SV0 = (
 )
 _EXTRA_SV0 = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
-    "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
+    "CRSCooperationModalityB01_CRSPurposeCode12110_Nominal"
 )
 _PROP_PURPOSE = "crsPurpose"
-_EXTRA_PURPOSE = "CRSPurposeCode51010"
+# The purpose the reply drafts, which the alternate binds as a question electing it does,
+# so its members hold it too.
+_EXTRA_PURPOSE = "CRSPurposeCode12110"
 
 # Index-sourced FinancialObligation/amount alternate.
 _POP_TYPE_1 = "FinancialObligation"
@@ -138,7 +140,7 @@ _NODES = {
         constraint_props=list(_real_row(_RECALLED_SV0).constraint_properties),
     ),
     _EXTRA_SV0: {"label": "test index-only sibling 0", "type": "StatisticalVariable"},
-    _EXTRA_PURPOSE: {"label": "CRS purpose 51010"},
+    _EXTRA_PURPOSE: {"label": "CRS purpose 12110"},
     _RECALLED_SV1: _sv_node(
         _RECALLED_SV1,
         pop_type=_POP_TYPE_1,
@@ -237,8 +239,10 @@ def _spec_for(specs, sv_dcid: str):
 
 
 def test_broad_candidate_reports_its_real_population_in_menu_order():
-    """The two-member index-sourced population reports its real member count and keeps its
-    menu place ahead of the one-member non-indexed shape."""
+    """The index-sourced population reports its real member count, every CRS obligation
+    commitment at the purpose the reply drafts, whose other slots it leaves open as a
+    question electing it does, and keeps its menu place ahead of the one-member non-indexed
+    shape. IATI's commitments on the same five-tuple are another dataset's family."""
     result = _run(binder=ReplyBinder())
     assert result.status == "candidates"
     specs = result.specs
@@ -250,8 +254,17 @@ def test_broad_candidate_reports_its_real_population_in_menu_order():
     broad_count = broad_spec.resolved.shape.member_count
     narrow_count = narrow_spec.resolved.shape.member_count
 
-    # The fixture index has exactly two members matching the four bound axes.
-    assert broad_count == 2
+    held = [
+        row
+        for row in get_index().statvars
+        if (row.population_type, row.measured_property, row.stat_type)
+        == (_POP_TYPE_1, _MEAS_PROP_1, _STAT_TYPE_1)
+        and row.measurement_qualifier == _MEAS_QUAL_1
+        and row.constraint_properties.get(_PROP_PURPOSE) == _EXTRA_PURPOSE
+        and row.constraint_properties.get("financialObligationType") == "Commitment"
+        and row.datasets == ("provenance/OECDCreditorReportingSystem",)
+    ]
+    assert broad_count == len(held) > 2
     assert narrow_count == 1
     assert broad_count > narrow_count
 

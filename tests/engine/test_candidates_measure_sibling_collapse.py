@@ -47,10 +47,11 @@ _EXTRA_PURPOSE = "CRSPurposeCode51010"
 _ROLES = ("financingProvider", "financingRecipient")
 _ROLE_RECIPIENT = "financingRecipient"
 
-# Alternate FinancialFlow/amount measure sibling.
+# Alternate FinancialFlow/amount measure sibling, holding the purpose the reply drafts, which
+# it binds as a question electing it does.
 _ALT_SV = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
-    "CRSCooperationModalityA02_CRSPurposeCode11110_Nominal"
+    "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
 
 

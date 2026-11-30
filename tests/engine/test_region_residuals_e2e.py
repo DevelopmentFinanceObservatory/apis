@@ -24,7 +24,9 @@ from code_index.shared import get_index
 from entity_resolution.shared import shared_membership_policy
 from search.engine.departures import spec_departure_facts
 from search.engine.entry import dataset_resubmit
-from search.engine.region import scope_decision
+from search.engine.region import phase_election, scope_decision
+from search.engine.region import pipeline as pipeline_module
+from search.engine.region.state import ResolveState
 from search.models import (
     ChoiceOrigin,
     DatasetResubmitInput,
@@ -41,7 +43,13 @@ from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
 from tests.engine.test_aid_dataset_bind_e2e import _CRS_MEMBER, _DAC2A, _ScriptedLLM
-from tests.engine.test_whole_total_bind_e2e import _FRA, _VARIABLE, _graph, _parsed
+from tests.engine.test_whole_total_bind_e2e import (
+    _FRA,
+    _VARIABLE,
+    _field_copies,
+    _graph,
+    _parsed,
+)
 from tests.fixtures import FakeGraph
 
 # The CRS member binds CRS 11330, under education (110), which "education" names.
@@ -159,6 +167,49 @@ def test_a_summed_region_binds_its_residuals_and_states_the_choice(operations):
         (),
         len(_AFRICA_RESIDUALS),
     )
+
+
+def test_settling_the_elected_shape_leaves_the_region_record_to_the_install(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The elected shape's settling assigns the query's places, which settle the part's
+    region record, and writes nothing (`phase_election.settle_shape`): with the record
+    cleared before it, every field of the state holds what it held, save the held codes
+    read once per shape, and the install writes the record the answer states."""
+    changed: list[set[str]] = []
+
+    async def settle(state: ResolveState) -> Any:
+        await phase_election.read_held_families(state.capped_shapes)
+        phase_election._elect(state)
+        del state.scope_selection.records["region"]
+        before = _field_copies(state)
+        settled = phase_election.settle_shape(
+            state,
+            state.shape_draft,
+            state.bind_result.bindings,
+            phase_election._place_binder(state),
+        )
+        changed.append(
+            {name for name, value in _field_copies(state).items() if before[name] != value}
+        )
+        assert "region" not in state.scope_selection.records
+        assert settled.repair is not None and settled.repair.region_record is not None
+        return phase_election._install(state, settled)
+
+    monkeypatch.setattr(
+        pipeline_module,
+        "_PHASES",
+        tuple(
+            settle if phase is phase_election._phase_settle else phase
+            for phase in pipeline_module._PHASES
+        ),
+    )
+
+    part = _ask({})
+
+    (fields,) = changed
+    assert fields <= {"shape_held_codes"}
+    assert _region(part.spec) == (_ALL, "default", None)
 
 
 @pytest.mark.parametrize(

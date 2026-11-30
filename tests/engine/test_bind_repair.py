@@ -370,6 +370,42 @@ class TestApplyDeclaredDefaultsFires:
         finance = next(b for b in repaired if b.property_dcid == "crsTypeOfFinance")
         assert finance.value_dcids == ["CRSTypeOfFinance110"]
 
+    @pytest.mark.parametrize(
+        ("bindings", "shape", "variable", "trigger"),
+        [
+            pytest.param(
+                [_finance(kind="unbound"), _flow_unbound()],
+                _grants_shape(),
+                "aid to Kenya",
+                "when_named",
+                id="a-word-names-it",
+            ),
+            pytest.param(
+                [_finance(), _flow_unbound()],
+                _grants_shape(),
+                "aid to Kenya",
+                "when_named",
+                id="a-word-names-it-beside-a-binding-under-its-scope",
+            ),
+            pytest.param(
+                [_finance(), _flow_unbound()],
+                _grants_shape(),
+                "grants to Kenya",
+                "when_bound_under",
+                id="a-binding-under-its-scope",
+            ),
+        ],
+    )
+    def test_each_fired_default_states_its_trigger(self, bindings, shape, variable, trigger):
+        """A word that names the default fired it before a binding under its scope
+        (`bind_repair.DefaultTrigger`); an open slot fires a `when_open` default
+        (`TestOpenSlotDefault`)."""
+        _repaired, defaulted = apply_declared_defaults(
+            bindings, shape, index=get_index(), variable=variable
+        )
+
+        assert [fired.trigger for fired in defaulted] == [trigger]
+
     def test_fires_through_a_descendant_of_the_grant_row_not_only_the_row_itself(self):
         """The real descendant CRSTypeOfFinance210 triggers the grant default through the index."""
         shape = _grants_shape()
@@ -812,6 +848,7 @@ class TestOpenSlotDefault:
         )
 
         assert [b.value_dcids for b in repaired] == [["DAC1AidType1010"]]
+        assert [fired.trigger for fired in defaulted] == ["when_open"]
         notes = defaulted_slot_notes(defaulted, index=get_index())
         assert notes == [get_index().declarations["dac1AidType"].defaults[0].note]
         assert defaulted_slots_named(defaulted, index=get_index(), texts=["aid type"]) == []

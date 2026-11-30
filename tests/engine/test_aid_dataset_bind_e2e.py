@@ -667,6 +667,100 @@ def test_a_question_excluding_the_crs_answers_from_dac2a_in_its_menu(
     assert _sources(spec) == [_DAC2A]
 
 
+class _LeavingNothingOut:
+    """`llm`'s answers under a double `_read_recorded_exclusions` does not know, so the
+    question reads as leaving nothing out."""
+
+    def __init__(self, llm: _ScriptedLLM) -> None:
+        self._llm = llm
+
+    async def generate_structured(self, *, prompt, system, schema):
+        return await self._llm.generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+_EVERY_AID_TYPE = SlotBindingDraft(
+    axis="how",
+    property_dcid="dac2aAidType",
+    kind="unbound",
+    evidence="requested_all",
+    requested_all_phrase="by aid type",
+)
+
+
+@pytest.mark.parametrize(
+    ("query", "drafted", "answer"),
+    [
+        pytest.param("aid to Kenya", (), None, id="when-open-default-no-source-named"),
+        pytest.param(
+            _query("aid", (_naming("CRS"), _naming("DAC2A"))),
+            (),
+            {"dac2aAidType": "DAC2aAidType206"},
+            id="when-open-default-its-dataset-named",
+        ),
+        pytest.param(
+            "aid to Kenya by aid type", (_EVERY_AID_TYPE,), {}, id="every-aid-type-asked-for"
+        ),
+    ],
+)
+def test_an_alternate_is_judged_on_the_properties_its_own_bindings_name(
+    monkeypatch: pytest.MonkeyPatch,
+    bind_catalogue: Callable[[Catalogue], None],
+    query: str,
+    drafted: tuple[SlotBindingDraft, ...],
+    answer: dict[str, str] | None,
+):
+    """The CRS, elected for aid to Kenya, holds no series there and no DAC2a aid type,
+    and DAC2a is nominated beside it. DAC2a's aid type is a property the elected reading
+    lacks, so DAC2a answers only where its own bindings name it
+    (`phase_place_materialise._named_properties`). Its declared default, total ODA, fires on
+    the open slot and names it only where the part's sources name DAC2a; a reply asking for
+    every aid type names it with the slot open. A question naming no source leaves it
+    unnamed, and the part has no data."""
+    bind_catalogue(
+        FakeCatalogue(
+            provenances={
+                row.id: row
+                for row in (
+                    _catalogue_row(CRS_PROVENANCE, _CRS_LABEL, "OECD"),
+                    _catalogue_row(_DAC2A, "DAC2A", "OECD"),
+                )
+            }
+        )
+    )
+    patch_coverage(
+        monkeypatch,
+        [(_DAC2A_MEMBER, "dac2a", _FRA, _KEN, [2019, 2020, 2021])],
+        role_names={
+            _DAC2A_MEMBER: RoleNames(donor="financingProvider", recipient="financingRecipient")
+        },
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
+    )
+    llm = _ScriptedLLM(
+        "aid",
+        drafted=drafted,
+        dropped=tuple(d.requested_all_phrase for d in drafted if d.requested_all_phrase),
+        also_plausible=[1],
+    )
+
+    response = _resolve_scripted(
+        query,
+        llm if query == "aid to Kenya" else _LeavingNothingOut(llm),
+        graph=_graph("aid", members=(_CRS_MEMBER, _DAC2A_MEMBER)),
+        binder=ReplyBinder(),
+    )
+
+    (part,) = response.parts
+    if answer is None:
+        assert isinstance(part, NoDataPart), part
+        assert part.no_data.reason == "no_observations"
+        return
+    assert isinstance(part, DefinitePart), part
+    assert _sources(part.spec) == [_DAC2A]
+    assert {
+        prop: value for prop, value in _bound(part.spec).items() if prop == "dac2aAidType"
+    } == answer
+
+
 _MULTILATERALS = "DACMultilaterals"
 
 
@@ -1706,37 +1800,20 @@ def test_electing_the_opt_in_shape_names_its_table():
 
 
 @pytest.mark.parametrize(
-    ("variable", "drafts_purpose"),
+    "variable",
     [
         # "education aid" reads purpose 110 on both shapes, so the alternate binds 110, as
-        # the fresh question electing the imputed shape with nothing drafted does, where its
-        # representative states 11110.
-        (_E, False),
+        # the fresh question electing the imputed shape with nothing drafted does.
+        _E,
     ],
     ids=["purpose-read"],
 )
 def test_the_opt_in_table_reached_as_an_alternate_mints_the_identity_electing_it(
-    variable: str, drafts_purpose: bool, monkeypatch: pytest.MonkeyPatch
+    variable: str, monkeypatch: pytest.MonkeyPatch
 ):
     """Bind elects the CRS commitments shape and nominates the imputed shape beside it. The
     alternate names the opt-in table its shape alone may answer from, so its identity is the
-    one a fresh question naming that table mints: under the purpose the query reads where it
-    reads one, else under the purpose the alternate's representative member binds."""
-    purpose = next(
-        row.constraint_properties["crsPurpose"]
-        for row in get_index().statvars
-        if row.dcid == _IMPUTED_MEMBER
-    )
-    drafted = (
-        (
-            SlotBindingDraft(
-                axis="how", property_dcid="crsPurpose", kind="value", value_dcids=[purpose]
-            ),
-        )
-        if drafts_purpose
-        else ()
-    )
-
+    one a fresh question naming that table mints, under the purpose the query reads."""
     offered = _resolve_scripted(
         f"{variable} to Kenya",
         _ScriptedLLM(variable, also_plausible=[1]),
@@ -1746,7 +1823,7 @@ def test_the_opt_in_table_reached_as_an_alternate_mints_the_identity_electing_it
     _name_dataset(monkeypatch, IMPUTED_PROVENANCE)
     fresh = _resolve_scripted(
         f"{variable} to Kenya",
-        _ScriptedLLM(variable, drafted=drafted),
+        _ScriptedLLM(variable),
         graph=_graph(variable, members=(_IMPUTED_MEMBER, _CRS_MEMBER)),
     )
 

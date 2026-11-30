@@ -325,7 +325,11 @@ def judge(
     names it by its slot when its shape has one (`_value_term`). A value of a drafted set
     (origin ``set_value``) is met when the answer's bindings or some selected member hold
     it, or the answer leaves its set unmet, and is outside an answer that meets the set by
-    membership without it, so it departs and refuses nothing. A query record of the elected
+    membership without it, so it departs and refuses nothing. A `ValueRule` naming only values the
+    answer's bindings removed from a set the bind drafted (`SlotBindingDraft.narrowed_out`) is
+    outside the answer. Each value's own requirement (`phase_election.require_narrowed_out`)
+    departs it and refuses nothing, so "male" in "male and female literacy rate" does not
+    refuse a reading whose family holds Female alone. A query record of the elected
     reading no binding covers ("unbound") is unmet on every answer, but for a coverage
     record, which an answer names by its own record of the phrase (`_unbound_outcome`), and
     a term no answer is judged on (`None`) is outside
@@ -354,6 +358,9 @@ def judge(
             if binding.property_dcid is not None:
                 bound.setdefault(binding.property_dcid, set()).update(binding.value_dcids)
         unmet_values = {id(r) for r in judge_value_requirements(values, shape, bindings, state)}
+        narrowed_out = {
+            (binding.property_dcid, value) for binding in bindings for value in binding.narrowed_out
+        }
         # The drafted sets this answer leaves unmet, whose own values it discloses nothing for.
         unmet_sets = [
             r.rule.values
@@ -396,6 +403,10 @@ def judge(
                 set_unmet = any(rule.values <= drafted for drafted in unmet_sets)
                 applies = id(requirement) not in unmet_values
                 answer.append("met" if applies or set_unmet else "outside")
+            elif isinstance(rule, ValueRule) and rule.values <= narrowed_out:
+                # Values the bindings narrowed out of a drafted set have requirements of their
+                # own, which depart them and refuse nothing.
+                answer.append("outside")
             elif isinstance(rule, ValueRule):
                 if id(requirement) in unmet_values:
                     answer.append("unmet")
