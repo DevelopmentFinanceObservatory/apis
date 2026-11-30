@@ -37,13 +37,16 @@
 storing nothing.
 
 A request with `verify` set computes the tree again at the versions its roots name and
-answers 200 `AnalysisVerified` (`analysis.verify_analysis`): `outcome` (`same`, `different`,
-`not_stored` or `roots_unavailable`), the pair the computation names with its frame `cv_` and
+answers 200 `AnalysisVerified` (`analysis.verify_analysis`): `outcome` (`same`,
+`rendering_unproven`, `different`, `not_stored` or `roots_unavailable`), the pair the computation names with its frame `cv_` and
 output digest, the pair compared with and the `cv_` of the frame stored there, the stored
 frame's output digest when the two `cv_`s differ, the execution identity that computed it and
 the one the stored recipe records, the refusal the computation met (`refusal_code`,
-`refusal_reason`), and `unavailable_roots`. An answer reproduces when the `cv_`s or the output
-digests match. An engine refusal or a cap the computation meets answers `different` when a
+`refusal_reason`), `unavailable_roots`, and `unproven_roots`. An answer reproduces when the
+`cv_`s or the output digests match and no expanded recipe marks a root `rendering_shared`;
+with such a root they answer `rendering_unproven`, naming its dataset pair in `unproven_roots`,
+since its recorded options may be another request's and which rendering the stored frame was
+computed from cannot be proved. An engine refusal or a cap the computation meets answers `different` when a
 frame is stored under the pair compared with. `unavailable_roots` names every root that cannot
 be read at its version, up to the root-row bound (`over_ceiling` then), with its code:
 `artifact_expired` once its stored frame has aged out, `snapshot_revoked` once its version is
@@ -348,7 +351,7 @@ class AnalysisVerified(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["verified"] = "verified"
-    outcome: Literal["same", "different", "not_stored", "roots_unavailable"]
+    outcome: Literal["same", "rendering_unproven", "different", "not_stored", "roots_unavailable"]
     frame: dict[str, str] | None = Field(description="the pair the computation names")
     frame_content_version: str | None = Field(pattern=r"^cv_[0-9a-f]{32}$")
     output_digest: str | None = Field(pattern=r"^out_[0-9a-f]{32}$")
@@ -367,6 +370,12 @@ class AnalysisVerified(BaseModel):
     )
     refusal_reason: str | None
     unavailable_roots: list[UnavailableRootBody]
+    unproven_roots: list[dict[str, str]] = Field(
+        description=(
+            "the dataset pair of each root an expanded recipe marks rendering_shared, whose "
+            "recorded options may be another request's"
+        )
+    )
 
 
 class AnalysisPendingBody(BaseModel):
