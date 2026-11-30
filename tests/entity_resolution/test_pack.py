@@ -62,7 +62,7 @@ def test_committed_records_have_expected_population():
     records = json.loads(pack.records_path().read_text())
     organisations = [r for r in records if r["kind"] == "organisation"]
     aggregates = [r for r in records if r["kind"] == "aggregate"]
-    assert len(organisations) == 195
+    assert len(organisations) == 200
     assert len(aggregates) == 52
 
     dcids = [r["dcid"] for r in records]
@@ -153,6 +153,11 @@ def test_build_pack_refuses_a_curated_alias_naming_an_unknown_dcid(tmp_path: Pat
         ("996", "EuropeanUnionInstitutions"),
         ("IMF", "InternationalMonetaryFund"),
         ("WHO", "WorldHealthOrganization"),
+        # IATI publishers: an abbreviation (curated) and a full graph name (exported).
+        ("FCDO", "ForeignCommonwealthAndDevelopmentOffice"),
+        ("Sida", "SwedishInternationalDevelopmentCooperationAgency"),
+        ("Irish Aid", "IrelandDepartmentOfForeignAffairs"),
+        ("Global Affairs Canada", "GlobalAffairsCanada"),
         ("Asian Development Bank", "AsianDevelopmentBank"),
         ("official donors", "DACOfficialDonors"),
         ("official donors (DAC)", "DACOfficialDonors"),

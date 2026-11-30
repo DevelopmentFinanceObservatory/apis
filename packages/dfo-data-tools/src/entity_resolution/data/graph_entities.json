@@ -211,6 +211,13 @@
     "dac_code": null
   },
   {
+    "dcid": "BelgianDevelopmentCooperation",
+    "name": "Belgian Development Cooperation",
+    "kind": "organisation",
+    "aliases": [],
+    "dac_code": null
+  },
+  {
     "dcid": "BezosEarthFund",
     "name": "Bezos Earth Fund",
     "kind": "organisation",
@@ -1131,6 +1138,13 @@
     "dac_code": "1627"
   },
   {
+    "dcid": "ForeignCommonwealthAndDevelopmentOffice",
+    "name": "Foreign, Commonwealth and Development Office",
+    "kind": "organisation",
+    "aliases": [],
+    "dac_code": null
+  },
+  {
     "dcid": "GatesFoundation",
     "name": "Gates Foundation",
     "kind": "organisation",
@@ -1167,6 +1181,13 @@
       "Deutsche Postcode Lotterie"
     ],
     "dac_code": "1647"
+  },
+  {
+    "dcid": "GlobalAffairsCanada",
+    "name": "Global Affairs Canada",
+    "kind": "organisation",
+    "aliases": [],
+    "dac_code": null
   },
   {
     "dcid": "GlobalEnvironmentFacility",
@@ -1461,6 +1482,13 @@
       "WTO - International Trade Centre"
     ],
     "dac_code": "1401"
+  },
+  {
+    "dcid": "IrelandDepartmentOfForeignAffairs",
+    "name": "Irish Department of Foreign Affairs",
+    "kind": "organisation",
+    "aliases": [],
+    "dac_code": null
   },
   {
     "dcid": "IslamicDevelopmentBank",
@@ -1854,6 +1882,13 @@
       "Susan T. Buffett Foundation"
     ],
     "dac_code": "1641"
+  },
+  {
+    "dcid": "SwedishInternationalDevelopmentCooperationAgency",
+    "name": "Swedish International Development Cooperation Agency",
+    "kind": "organisation",
+    "aliases": [],
+    "dac_code": null
   },
   {
     "dcid": "SwedishPostcodeLottery",
