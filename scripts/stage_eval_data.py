@@ -135,8 +135,8 @@ def stage_release(source_uri: str, dest: Path, *, format_version: int) -> str:
     its manifest and every part the manifest lists into ``dest``, and the pointer beside
     them. A manifest or part already in ``dest`` is left as copied.
 
-    The manifest is read as JSON, not through ``Manifest.from_json``, which refuses a format
-    other than this tree's, and each part is named by its ``sha256`` and ``suffix`` alone.
+    The manifest is read as plain JSON, so a manifest of any release format reads, and each
+    part is named by its ``sha256`` and ``suffix``.
 
     Returns the staged release id.
 

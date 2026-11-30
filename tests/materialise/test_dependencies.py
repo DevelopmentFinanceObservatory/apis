@@ -534,6 +534,49 @@ def test_a_declared_dataset_is_stale_when_a_member_moves_or_its_membership_chang
 
 
 @pytest.mark.parametrize(
+    ("after", "changed"),
+    [
+        pytest.param({NORTH: "2026-01-01", SOUTH: "2026-03-01"}, (), id="same-set"),
+        pytest.param(
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01", _EAST: "2026-02-01"},
+            (f"revisions:{LEDGER}",),
+            id="a-member-added",
+        ),
+    ],
+)
+def test_a_stored_fingerprint_with_no_member_sets_key_does_not_know_the_member_set(after, changed):
+    """A fingerprint stored before `member_sets` was recorded names no member set, so its
+    member set is unknown, as an unknown date is, and never differs; its other members
+    compare as stored."""
+    request = _request(_STAT_VAR, RequestedWindow(kind="all"))
+    before = {NORTH: "2026-01-01", SOUTH: "2026-03-01"}
+
+    def graph(dates: dict[str, str]) -> FakeGraphReader:
+        return FakeGraphReader(
+            arcs={dcid: {"lastDataRefreshDate": (date,)} for dcid, date in dates.items()}
+        )
+
+    with bound_ledger_index(tuple(sorted(before))):
+        stored = build_dependencies(
+            [request],
+            source_refs=[LEDGER],
+            provenance_refresh=_probe_provenance_refresh([LEDGER], graph=graph(before)),
+            conversion_records=(),
+            latest_years={},
+            candidate_provenances=(),
+            scope_settled=True,
+        )
+    with bound_ledger_index(tuple(sorted(after))) as index:
+        refreshed = refreshed_dependencies(
+            stored, [request], graph=graph(after), coverage=None, code_index=index
+        )
+    unkeyed = stored.as_json()
+    assert unkeyed.pop("member_sets")
+
+    assert dependency_changes(unkeyed, refreshed) == changed
+
+
+@pytest.mark.parametrize(
     ("source", "origins", "keyed"),
     [
         pytest.param(LEDGER, {NORTH: DFO, SOUTH: DFO}, True, id="two-dfo-members"),

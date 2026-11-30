@@ -196,7 +196,7 @@ def test_every_name_comes_from_the_environment_variables():
             r"gcloud run (?:jobs|services) [\w-]+ (\S+ \S+ \S+)", step.get("run", "")
         )
     ]
-    # Seven job updates, twelve job executions, two service updates, two reads of the apis
+    # Nine job updates, twelve job executions, two service updates, two reads of the apis
     # service, and four traffic updates.
     assert Counter(targets) == {
         f'"${{{{ vars.{name} }}}}"': count
@@ -206,8 +206,8 @@ def test_every_name_comes_from_the_environment_variables():
             "JOB_DATASETS_MAINTENANCE": 5,
             "JOB_ORIGIN_CATALOGUE": 1,
             "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
-            "JOB_GRAPH_RELEASE": 3,
-            "JOB_SEARCH_CATALOGUE": 3,
+            "JOB_GRAPH_RELEASE": 4,
+            "JOB_SEARCH_CATALOGUE": 4,
             "SERVICE_WORKER": 1,
             "SERVICE_APIS": 7,
         }.items()
@@ -303,10 +303,9 @@ def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_t
     image reads fresh, moves only once traffic has."""
     names = [step.get("name") for step in _steps()]
     candidate = 'gcloud run jobs {} "${{{{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}}}"'
-    scheduled = 'gcloud run jobs {} "${{{{ vars.JOB_ORIGIN_CATALOGUE }}}}"'
     point_candidate = "Point the origin catalogue candidate job at the new image"
     ensure = "Ensure a compatible origin catalogue is published"
-    point_scheduled = "Point the scheduled origin catalogue job at the new image"
+    point_scheduled = "Point the scheduled jobs at the staged revision's image"
     move = "Move traffic to the candidate revision"
 
     assert candidate.format("update") in _named(point_candidate)["run"]
@@ -316,7 +315,7 @@ def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_t
         for step in _steps()
         if '"${{ vars.JOB_ORIGIN_CATALOGUE }}"' in step.get("run", "")
     ] == [point_scheduled]
-    assert scheduled.format("update") in _named(point_scheduled)["run"]
+    assert '"${{ vars.JOB_ORIGIN_CATALOGUE }}"' in _named(point_scheduled)["run"]
     # The staged revision's image by digest, the string the decide and reconcile steps compare
     # with the serving revision's image.
     assert "--image=${{ steps.stage.outputs.image }}" in _named(point_scheduled)["run"].replace(
@@ -489,7 +488,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Fail on errors the candidate revision answered while warming",
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
-        "Point the scheduled origin catalogue job at the new image",
+        "Point the scheduled jobs at the staged revision's image",
         "Settle rows the previous image wrote",
         "Rewrite warnings in an old format",
         "Backfill warning counts",
@@ -661,7 +660,7 @@ def test_a_failure_after_the_move_makes_traffic_follow_the_latest_revision():
     assert _named("Follow the latest revision again")["id"] == "follow"
 
 
-_SCHEDULED_JOB = "Point the scheduled origin catalogue job at the new image"
+_SCHEDULED_JOB = "Point the scheduled jobs at the staged revision's image"
 
 
 @pytest.mark.parametrize(
@@ -862,17 +861,56 @@ _MOVE = "Move traffic to the candidate revision"
         ),
     ],
 )
-def test_the_graph_release_and_search_catalogue_jobs_take_the_digest_the_revision_records(
+def test_the_graph_release_and_search_catalogue_jobs_move_before_their_runs_and_traffic(
     update: str, execute: str
 ):
-    """Both scheduled jobs move to the new image before their verify and build run on them,
-    by the digest the serving revision records, so a finished deploy leaves them on the image
-    string the decide step compares with the serving one."""
+    """Both scheduled jobs move to the pushed image by its linux/amd64 manifest digest before
+    their verify and build run on them, and before traffic moves."""
     names = [step.get("name") for step in _steps()]
     run = _named(update)["run"]
 
     assert "--image=${{ steps.pushed.outputs.image }}" in run.replace('"', "")
     assert names.index(update) < names.index(execute) < names.index(_MOVE)
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [_PUSHED, "host/repo/dfo-apis@sha256:index"],
+    ids=["manifest-digest", "index-digest"],
+)
+def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image(
+    tmp_path: Path, recorded: str
+):
+    """The decide step compares each scheduled job's image with the string the serving
+    revision records. The step after the traffic move points all three scheduled jobs at
+    the staged revision's image, so whichever digest Cloud Run recorded, the graph release
+    and search catalogue jobs, which took the manifest digest earlier, end on that string."""
+    step = _named("Point the scheduled jobs at the staged revision's image")
+    names = [s.get("name") for s in _steps()]
+    assert names.index(step["name"]) == names.index(_MOVE) + 1
+
+    jobs = {
+        "origin-catalogue": "host/repo/dfo-apis@sha256:old",
+        "graph-release": _PUSHED,
+        "search-catalogue": _PUSHED,
+    }
+    state = cloud_run_fake.install(tmp_path / "bin", service={}, revisions={}, jobs=jobs)
+    run = re.sub(
+        r"\$\{\{ vars\.JOB_(\w+) \}\}",
+        lambda m: m.group(1).lower().replace("_", "-"),
+        step["run"],
+    ).replace("${{ steps.stage.outputs.image }}", recorded)
+    run = re.sub(r"\$\{\{ vars\.\w+ \}\}", "x", run)
+    ran = subprocess.run(
+        ["bash", "-c", run],
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert cloud_run_fake.read(state)["jobs"] == dict.fromkeys(jobs, recorded)
 
 
 def test_a_deploy_that_stops_before_traffic_moves_returns_both_jobs_to_the_serving_image(

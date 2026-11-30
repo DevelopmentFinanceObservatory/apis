@@ -16,13 +16,13 @@
 #
 # In the known state, a target equal to the serving commit, or one whose diff
 # from it touches none of the watched paths, needs no deploy, provided every
-# scheduled job in JOBS runs the serving image. A deploy points the scheduled
-# origin catalogue job at the serving revision's image after traffic moves,
-# and the update continues on error, so a run that failed or stopped there
-# leaves the service released and that job behind. It points the graph
-# release and search catalogue jobs at the new image before traffic moves and
-# back at the serving image when it stops before the move, so a run whose
-# runner was lost in between leaves them ahead. Each job's image is compared
+# scheduled job in JOBS runs the serving image. A deploy points all three
+# scheduled jobs at the serving revision's image after traffic moves, and the
+# update continues on error, so a run that failed or stopped there leaves the
+# service released and a job behind. It points the graph release and search
+# catalogue jobs at the new image before traffic moves and back at the serving
+# image when it stops before the move, so a run whose runner was lost in
+# between leaves them ahead. Each job's image is compared
 # with the image of the revision serving (serving_image.sh), and a job on any
 # other image makes the target deploy, so a rerun of the same commit reaches
 # deploy.yml's reconcile step. A serving tag that isn't a commit this checkout knows (a

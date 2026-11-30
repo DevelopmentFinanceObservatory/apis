@@ -637,6 +637,37 @@ def test_stored_warning_codes_become_the_steps_and_caveats_they_route_to(
     assert [ref.ref for ref in step.summed.variables] == [family_fixture._MEMBER_A, _GONE]
 
 
+_SUMMED = {
+    "code": "stat_vars_summed",
+    "severity": "info",
+    "message": "summed",
+    "contributing_member_count": 3,
+    "stat_var_ref": f"dcid:{_SPEC_ID}",
+}
+_REPORTERS = {"code": "reporters_summed", "severity": "warn", "message": "stored"}
+
+
+@pytest.mark.parametrize(
+    "warnings", [[_SUMMED, _REPORTERS], [_REPORTERS, _SUMMED]], ids=["sum-first", "sum-last"]
+)
+def test_a_stored_reporters_summed_states_its_caveat_on_the_sum_step(
+    warnings: list[dict[str, Any]],
+) -> None:
+    """A stored `reporters_summed` beside `stat_vars_summed` flags the sum step that code adds
+    and points a `reporters_summed` caveat at it, whichever order the warnings are stored in."""
+    body = _family_body()
+    body["warnings"] = warnings
+
+    record = _backfilled(body)
+
+    assert record.steps is not None
+    (step,) = record.steps
+    assert (step.op, step.reporters_summed) == ("sum_variables", True)
+    assert [(caveat.kind, caveat.step) for caveat in record.caveats] == [
+        ("reporters_summed", step.id)
+    ]
+
+
 def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_from_it() -> None:
     """A version whose trace records the places (`trace.origin_gaps`) states each gap from the
     trace, naming every place, and its stored warnings add no second caveat."""
@@ -722,8 +753,16 @@ _PROJECTED_CONVERSION = {"members": [{"native_unit": "dcid:EUR"}], "projected": 
         ("currency_unmapped_omitted", None, None),
         ("deflator_missing_omitted", None, None),
         ("deflator_projected", None, []),
+        ("reporters_summed", None, []),
     ],
-    ids=["choice", "choice-beside-a-conversion", "unmapped", "deflator-missing", "projected"],
+    ids=[
+        "choice",
+        "choice-beside-a-conversion",
+        "unmapped",
+        "deflator-missing",
+        "projected",
+        "reporters-with-no-sum",
+    ],
 )
 def test_a_stored_warning_the_trace_contradicts_is_left_out_with_a_warning(
     code: str,
@@ -982,6 +1021,53 @@ def test_a_collapse_is_backfilled_from_its_base_versions_record() -> None:
         (dimension.property, dimension.within_set, dimension.values)
         for dimension in record.variables.dimensions or ()
     ] == [("testAxis", ["TestAxisA", "TestAxisB"], [])]
+
+
+@pytest.mark.parametrize(
+    ("declared", "warned"),
+    [(family_fixture._TWO_MEMBERS, True), (family_fixture._ONE_MEMBER, False)],
+    ids=["two-reporters", "one-reporter"],
+)
+def test_a_backfilled_collapse_states_the_reporters_summed_caveat_its_mint_states(
+    declared: Any, warned: bool
+) -> None:
+    """A collapse whose manifest warns `reporters_summed` is backfilled with the flag on its
+    sum step and the caveat pointing at it, as its minted record holds them; one whose
+    manifest does not holds neither."""
+    store = FakeVersionRecordDatasetStore()
+    spec_id, sidecar = family_fixture._ledger_spec()
+    summed = family_fixture._mint(
+        family_fixture._ledger_client(declared=declared, version_store=store),
+        spec_id=spec_id,
+        sidecar=sidecar,
+        options={"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
+    )
+    content_version = summed["content_version"]
+    assert ("reporters_summed" in {w["code"] for w in summed["warnings"]}) is warned
+    minted = read_record(store, subject_id=spec_id, content_version=content_version)
+    assert minted is not None
+    for version in version_rows(store, spec_id):
+        forget_record(store, subject_id=spec_id, content_version=version)
+
+    assert (
+        run_backfill_descriptions(
+            store=store,
+            artifact_store=FakeArtifactStore(),
+            code_index=family_fixture._ledger_code_index(declared),
+            now=lambda: _BACKFILL_AT,
+        )
+        == 0
+    )
+    record = read_record(store, subject_id=spec_id, content_version=content_version)
+
+    assert record is not None and record.basis == "backfill"
+    assert record.steps == minted.steps
+    assert record.caveats == minted.caveats
+    (sum_step,) = [step for step in record.known_steps if step.op == "sum_variables"]
+    assert (sum_step.reporters_summed is True) is warned
+    assert [
+        caveat.step for caveat in record.caveats or [] if caveat.kind == "reporters_summed"
+    ] == ([sum_step.id] if warned else [])
 
 
 @pytest.mark.parametrize(

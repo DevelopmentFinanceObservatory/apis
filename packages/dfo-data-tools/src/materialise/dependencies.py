@@ -549,7 +549,8 @@ def _composite_digest_now(provenance: str, *, code_index: CodeIndex) -> str | No
 
 # The pair fields whose tokens are refresh dates, or a digest of them (`revisions`). A current
 # `None` says nothing about the source, so it never differs from a stored one
-# (`dependency_changes`). `member_sets` is absent: a dataset's member set is always known.
+# (`dependency_changes`). `member_sets` is absent: the bound code index always names a
+# dataset's members, so a current member set is always known.
 _DATE_FIELDS = ("sources", "conversion_sources", "revisions")
 
 
@@ -583,16 +584,21 @@ def dependency_changes(
     conversion source whose current refresh date is `None`, and a declared dataset whose
     current members revision is `None`, is unknown and never differs, so a source with no
     refresh date, or one whose date the graph stops serving, never rebuilds on its token. A
-    declared dataset's member set is always known, so a member added or removed differs in
-    `member_sets` whatever its date. A missing, malformed, or other-schema `stored` returns `("schema",)`.
+    declared dataset's current member set is always known, so a member added or removed differs
+    in `member_sets` whatever its date. A `stored` with no `member_sets` key records no member
+    set, so its member set is unknown and no `member_sets:<dataset id>` differs; its other
+    members compare as stored. A missing, malformed, or other-schema `stored` returns
+    `("schema",)`.
     """
-    decoded = decode_dependencies(stored) if stored is not None else None
-    if decoded is None:
+    if stored is None or (decoded := decode_dependencies(stored)) is None:
         return ("schema",)
     stored_members = _pairs_by_name(decoded)
     current_members = _pairs_by_name(current)
+    member_sets_known = "member_sets" in stored
 
     def _differs(name: str) -> bool:
+        if name.partition(":")[0] == "member_sets" and not member_sets_known:
+            return False
         if name not in stored_members or name not in current_members:
             return True
         if current_members[name] is None and name.partition(":")[0] in _DATE_FIELDS:

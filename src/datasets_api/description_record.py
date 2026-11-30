@@ -46,6 +46,7 @@ from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from datasets_api.groupby import selected_contributors
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.versions import VersionRecord
+from datasets_api.warnings import REPORTERS_SUMMED
 from description.facts import (
     Basis,
     Builds,
@@ -763,7 +764,9 @@ def _backfilled_collapse(
     summed: bool,
 ) -> DescriptionRecord:
     """A collapse's backfilled record: derived from `base` with `own`'s series facts and the
-    dimensions its `statistics`, else its stored output profile, say its frame keeps."""
+    dimensions its `statistics`, else its stored output profile, say its frame keeps. Its sum
+    step states `reporters_summed`, and a `reporters_summed` caveat points at it, when the
+    stored warnings hold that code, as the minted record does (`collapsed_record`)."""
     record = _collapsed(
         base,
         facts,
@@ -771,6 +774,7 @@ def _backfilled_collapse(
         series=own.series,
         columns=_collapse_columns(facts, statistics),
         summed=summed,
+        reporters_summed=any(warning.get("code") == REPORTERS_SUMMED for warning in facts.warnings),
     )
     return record.model_copy(update={"basis": "backfill"})
 
@@ -839,17 +843,22 @@ def stored_warning_facts(
     (`trace.origin_gaps`), as `_mint_caveats` reads them. A code routed to a gap, diagnostics or
     the manifest's warnings adds nothing to the record.
 
+    The codes routed to a step are read first, so a caveat code reads the steps they add.
+    `reporters_summed` states the flag on the last `sum_variables` step, the trace's or the
+    one `stat_vars_summed` adds, and a `reporters_summed` caveat pointing at it, as the mint
+    states them on the sum it appends (`collapse_steps`).
+
     A code whose fact cannot be stated, because its message names nothing in a format its
-    producer wrote or the trace holds no step for it to point at, adds nothing and is listed
-    in the third member. `reporters_summed` is one: a backfill cannot tell which sum step
-    added the rows of several reporting organisations. A step it should have stated leaves the steps incomplete, so they
-    are `None`, served as a gap, and each caveat pointing at a step goes with them.
+    producer wrote or the steps hold none for it to point at, adds nothing and is listed in
+    the third member; `reporters_summed` with no `sum_variables` step is one. A step it should
+    have stated leaves the steps incomplete, so they are `None`, served as a gap, and each
+    caveat pointing at a step goes with them.
     """
     steps = list(steps)
     caveats = _mint_caveats(facts, steps)
     unstated: list[str] = []
     steps_incomplete = False
-    for warning in facts.warnings:
+    for warning in sorted(facts.warnings, key=_caveat_route):
         code = warning.get("code")
         route = WARNING_DESTINATIONS.get(code) if isinstance(code, str) else None
         if route is None or route.destination not in ("step", "caveat"):
@@ -862,6 +871,13 @@ def stored_warning_facts(
     if steps_incomplete:
         return None, [caveat for caveat in caveats if caveat.step is None], unstated
     return steps, caveats, unstated
+
+
+def _caveat_route(warning: Mapping[str, object]) -> bool:
+    """Whether `warning`'s code routes to anything but a step, so step codes sort first."""
+    code = warning.get("code")
+    route = WARNING_DESTINATIONS.get(code) if isinstance(code, str) else None
+    return route is None or route.destination != "step"
 
 
 class _Unstated(Exception):
@@ -951,14 +967,21 @@ def _un_unread_caveat(
     caveats.append(CaveatFact(kind="coverage_gap", entities=entities, count=count))
 
 
-def _reporters_unstated(
+def _reporters_caveat(
     _warning: Mapping[str, object],
     _facts: ManifestFacts,
-    _steps: list[Step],
-    _caveats: list[CaveatFact],
+    steps: list[Step],
+    caveats: list[CaveatFact],
 ) -> None:
-    # The trace records no sum step for the caveat to point at.
-    raise _Unstated
+    # The caveat points at the last sum step; with none it has nothing to point at.
+    summed = [index for index, step in enumerate(steps) if step.op == _SUM_VARIABLES_OP]
+    if not summed:
+        raise _Unstated
+    step = steps[summed[-1]].model_copy(update={"reporters_summed": True})
+    steps[summed[-1]] = step
+    caveat = CaveatFact(kind="reporters_summed", step=step.id)
+    if caveat not in caveats:
+        caveats.append(caveat)
 
 
 def _counted_refs(warning: Mapping[str, object], field: str) -> tuple[list[str], int | None]:
@@ -981,7 +1004,7 @@ _STORED_WARNING_TRANSLATIONS: Mapping[str, _Translation] = {
     "deflator_projected": _projected_caveat,
     "withheld_by_registry": _withheld_caveat,
     "un_system_unavailable": _un_unread_caveat,
-    "reporters_summed": _reporters_unstated,
+    "reporters_summed": _reporters_caveat,
 }
 """How a backfill states each code `WARNING_DESTINATIONS` routes to a step or caveat."""
 
