@@ -1548,7 +1548,7 @@ class LiveRootSource:
         location = servable_frame_location(locations, now=self._deps.now())
         if location is not None:
             refuse_frame1_past_decode_bound(
-                location, fold_max_rows=self._deps.settings.groupby_fold_max_rows
+                location, max_bytes=self._deps.settings.frame1_decode_max_bytes
             )
         return location
 
@@ -2015,11 +2015,12 @@ class LiveRootSource:
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
         """`root`, with the version's servable stored frame located when `read` reads it, and a
-        frame1 document past `render.frame1_decode_max_bytes` refused on its recorded size. A
-        root read from its frame-layout file, or from a rendering a verification made in
-        memory, returns as it is. A root resolved from records (`_Deferred`) renders here
-        (`_rendered`). A source that renders logs one `datasets_analysis_root_sum_refused` line
-        for a root it reads unsummed because the door refused its implied sum.
+        frame1 document past `DatasetsBuildSettings.frame1_decode_max_bytes` refused on its
+        recorded size. A root read from its frame-layout file, or from a rendering a
+        verification made in memory, returns as it is. A root resolved from records
+        (`_Deferred`) renders here (`_rendered`). A source that renders logs one
+        `datasets_analysis_root_sum_refused` line for a root it reads unsummed because the door
+        refused its implied sum.
 
         Raises:
             RootExpired: The version has no servable stored frame.
@@ -2086,7 +2087,7 @@ class LiveRootSource:
                 reason="its stored frame has expired",
             )
         refuse_frame1_past_decode_bound(
-            location, fold_max_rows=self._deps.settings.groupby_fold_max_rows
+            location, max_bytes=self._deps.settings.frame1_decode_max_bytes
         )
         return LocatedRoot.of(replace(root, source=_LocatedFrame(location)))
 

@@ -9,7 +9,9 @@ with fewer cards leaves the later slots empty and keeps their URLs. It locks the
 refuses a snapshot, or a share whose revision moved since the caller read it, so a replace
 racing a snapshot conversion cannot write new cards into the snapshot. Revision rows are
 append-only. A delete sets `deleted_at`, after which every read and write answers
-`ShareNotFound`.
+`ShareNotFound`. A `card` share fills at most one slot in each revision. A replace that gives a
+card share several cards makes it a `canvas` share, and migration 0020's trigger does the same for
+any other write of such a revision, in the transaction that writes it. A canvas share stays one.
 
 A snapshot conversion (`snapshot_share`) writes the next revision with the frame each slot
 serves and sets the share's mode to `snapshot`, so its slots keep those frames for good.
@@ -353,7 +355,7 @@ class ShareStore(Protocol):
     ) -> ShareRecord:
         """Write the live share's next revision after `revision`: `cards` in slots 1 to
         `len(cards)`, and every further slot the latest revision has left empty. Record what
-        each slot shows.
+        each slot shows. A card share given more than one card becomes a canvas share.
 
         Raises:
             ShareNotFound: No share exists at `share_id`, or it was taken down.
@@ -586,6 +588,10 @@ class LiveShareStore:
                 raise EditConflict(
                     f"share {share_id!r} moved to revision {current.revision} while it was "
                     f"replaced at revision {revision}; retry"
+                )
+            if current.kind == "card" and len(cards) > 1:
+                tx.execute(
+                    "UPDATE presentation.share SET kind = 'canvas' WHERE id = %s", (share_id,)
                 )
             count = max(len(current.slots), len(cards))
             slots = tuple(

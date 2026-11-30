@@ -33,7 +33,7 @@ the read needs no short-of-latest guard.
 Reads run on the surface's read executor with `submit_with_context`, so the request's origin
 catalogue stays bound. The frame load and decode hold a reservation of the surface's
 byte ledger, since the frame loads whole. A version recording more rows than
-`groupby_fold_max_rows`, and a frame1 document past its decode bound, refuse `over_ceiling` before
+`groupby_fold_max_rows`, and a frame1 document past `frame1_decode_max_bytes`, refuse `over_ceiling` before
 the reservation is taken. A canonical frame is read without its `status` column, which the preview
 never reads.
 """
@@ -307,11 +307,12 @@ def _series_reads(
 
 
 def _refuse_past_row_bound(rows: int, *, cap: int) -> None:
-    """Raises `OverCeilingError` (`rows`) when the version records more than `cap` rows, the
-    `groupby_fold_max_rows` the frame1 decode bound derives from. A preview decodes every row of
-    the stored frame to Python objects, 250 to 370 bytes a row measured over canonical frames of
-    300,000 and 1,000,000 rows, within the 1,083 a fold at that ceiling holds, so this bounds a
-    canonical frame's read as `refuse_frame1_past_decode_bound` bounds a frame1 document's."""
+    """Raises `OverCeilingError` (`rows`) when the version records more than `cap` rows,
+    `groupby_fold_max_rows`. A preview decodes every row of the stored frame to Python objects,
+    250 to 370 bytes a row measured over canonical frames of 300,000 and 1,000,000 rows, so at
+    the default 700,000 rows it holds at most 247 MiB, within the flat charge it reserves. This
+    bounds a canonical frame's read as `refuse_frame1_past_decode_bound` bounds a frame1
+    document's."""
     if rows > cap:
         raise OverCeilingError(
             f"the stored frame holds {rows} rows, past the ceiling of {cap} rows a preview "
@@ -446,9 +447,8 @@ def read_snapshot_observations(*, id: str, content_version: str, deps: Deps) -> 
         conversions = stored_series_conversions(facts)
         # The recorded size and rows decide these, so they refuse before the reservation, which a
         # refusal bound to come would otherwise wait on.
-        fold_max_rows = deps.settings.groupby_fold_max_rows
-        refuse_frame1_past_decode_bound(frame, fold_max_rows=fold_max_rows)
-        _refuse_past_row_bound(manifest.coverage.rows, cap=fold_max_rows)
+        refuse_frame1_past_decode_bound(frame, max_bytes=deps.settings.frame1_decode_max_bytes)
+        _refuse_past_row_bound(manifest.coverage.rows, cap=deps.settings.groupby_fold_max_rows)
         try:
             with bounded_materialise_slot(
                 deps.materialise_ledger,

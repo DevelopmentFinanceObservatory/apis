@@ -87,6 +87,7 @@ from datasets_api.current import (
     DefinitionDeps,
     StoredTraceMissingResolvedStatVars,
     head_rendering,
+    located_frame_charge,
     plan_stored_render,
     read_located_frame,
     refuse_located_frame_past_decode_bound,
@@ -380,8 +381,9 @@ def _render_from_stored_frame(
     aged_frame = stored_frame_location(source.aged_out)
     if aged_frame is None:
         return None
+    manifest = stored_manifest(source.version)
     plan = plan_stored_render(
-        stored_manifest(source.version),
+        manifest,
         options=options,
         subject_id=source.version.subject_id,
         content_version=source.version.content_version,
@@ -391,10 +393,12 @@ def _render_from_stored_frame(
     )
     if plan.frame_mode is None:
         return None
-    refuse_located_frame_past_decode_bound(aged_frame, options=options, plan=plan, deps=deps)
+    refuse_located_frame_past_decode_bound(aged_frame, deps=deps)
     with bounded_materialise_slot(
         deps.materialise_ledger,
-        charge=Charge.flat,
+        charge=located_frame_charge(
+            aged_frame, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
+        ),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):

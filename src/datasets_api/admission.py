@@ -3,13 +3,14 @@
 `bounded_materialise_slot` reserves the bytes a whole frame holds on the process's
 `ledger.ByteLedger` before a mint, a rebuild, a head render, a file renewal, an observations read
 or an analysis run touches frame bytes, and caps waiting at both the configured wait and client
-deadline. A build reserves the ledger's `build_charge` and every other holder its `flat_charge`.
-A publish reserves its decoded body's bytes at its door (`doors.publish`). A request reads the
-code index and coverage of the graph release it bound at entry. `ByteLedger.exclusive` holds the
-whole ledger, and a release swap runs under it, so a swap never overlaps a frame holder. A
-request confirms that the service still serves its bound release
-(`graph_release.service.Release.served`) before it waits for bytes, while it waits and once it
-holds them, and is refused with retryable `MintBackpressure` when a swap replaced it, so a
+deadline. A build reserves the ledger's `build_charge`, a render from a stored frame a charge
+priced from the frame's recorded rows (`render.stored_render_charge`), and every other
+holder its `flat_charge`. A publish reserves a base and a charge per decoded body byte at its
+door (`doors.publish.publish_charge`). A request reads the code index and coverage of the graph release it bound at
+entry. `ByteLedger.exclusive` holds the whole ledger, and a release swap runs under it, so a
+swap never overlaps a frame holder. A request confirms that the service still serves its bound
+release (`graph_release.service.Release.served`) before it waits for bytes, while it waits and
+once it holds them, and is refused with retryable `MintBackpressure` when a swap replaced it, so a
 request that holds bytes builds its frame beside the one release the service serves. A request
 waiting for bytes or for its turn at a shared rebuild (`RebuildFlights.turn`) refuses within
 `STALE_CHECK_SECONDS` of the swap. Before it waits, a request can hold a replaced release for as
@@ -165,7 +166,9 @@ def bounded_materialise_slot(
 
     A background caller makes one attempt with no wait (`ByteLedger.try_reserve`), and raises
     `MintBackgroundDeclined` where a foreground caller would wait or raise `MintBackpressure`, a
-    replaced release included.
+    replaced release included. An ask above the background class's cap declines the same way
+    without an attempt, since a foreground caller may run what the background class cannot
+    hold.
 
     An outside caller leading a shared rebuild (`RebuildFlights.turn`) that a Studio caller has
     joined reserves as Studio, and one still waiting when a Studio caller joins moves to the
@@ -199,7 +202,8 @@ def bounded_materialise_slot(
     started = time.perf_counter()
     with phase("materialise_wait"):
         if background:
-            reservation = ledger.try_reserve(ask, caller=caller) if served() else None
+            fits = ask <= ledger.cap(caller)
+            reservation = ledger.try_reserve(ask, caller=caller) if fits and served() else None
         else:
             reservation = ledger.reserve(
                 ask,
