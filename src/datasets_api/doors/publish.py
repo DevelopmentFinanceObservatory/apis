@@ -64,12 +64,9 @@ Publishing requires the `publish` grant (`datasets_api.principals`), which
 `DATASETS_FIRST_PARTY_PRINCIPAL` holds. No other secret holds it, and none of the
 pin or live-refresh secrets opens this route.
 
-`publish_frame` rejects more than 250,000 rows with `over_ceiling` (422), before
-`Frame.build`. The byte cap binds first for any frame whose rows average more than about
-44 bytes of JSON from an outside caller, or 67 from a Studio conversation
-(`publish_decoded_cap` over 250,000 at the defaults), which a row of a real frame exceeds, so the
-cap is the door's bound: about 160,000 rows of 70 bytes from an outside caller and 240,000 from
-Studio, or 85,000 and 128,000 rows of 131 bytes. Coverage cannot estimate derived-frame size because analysis-mcp computes the rows.
+A publish of more than 250,000 rows (`PUBLISH_MAX_ROWS`) refuses `over_ceiling` (422) once its
+body has validated, and the door builds none of its rows past the ceiling. Coverage cannot estimate derived-frame size
+because analysis-mcp computes the rows.
 Frame grammar rejects empty strings and lone surrogates.
 A frame in which a unit ref spells the key text of a converted or composed unit
 (`materialise.unit_cells.shared_unit_key`) is refused `request_invalid` at `/rows`
@@ -90,9 +87,9 @@ permanent and eligible for pinned-tier retention.
 middleware before the door reads the body. The first refuses any
 `Content-Encoding` other than `identity` (or none) and `gzip`. The second
 refuses missing or unparseable lengths, before parsing chunked bodies, and
-lengths past `publish_decoded_cap`, the request's caller class's ledger cap over
-`_PUBLISH_BYTES_PER_BODY_BYTE` (16.0 MiB for a Studio conversation and 10.7 MiB for any
-other caller at the defaults), or `MAX_PUBLISH_BODY_BYTES` when that is smaller.
+lengths past `publish_decoded_cap`: `MAX_PUBLISH_BODY_BYTES`, or fewer where the request's
+caller class's ledger cap cannot hold the charge of that many (`publish_charge`). At the
+defaults `MAX_PUBLISH_BODY_BYTES` binds for every class.
 A length past the cap refuses `over_ceiling` (422, `ceiling_kind`
 `publish_body_decoded_bytes`), an identity or a gzip body alike, since a gzip
 body longer than the cap decodes to more than it. The legitimate client holds
@@ -116,18 +113,18 @@ each of these refusals included, logs the door's `datasets.timings` line.
 The rest is one job on the seat's thread (`_publish_job`). It measures a gzip body
 by inflating it in steps of at most `_INFLATE_STEP_BYTES`, keeping nothing, and
 refuses `over_ceiling` once the decoded size passes `publish_decoded_cap`, so a gzip
-bomb inflates one step past the cap at most. It then reserves
-`_PUBLISH_BYTES_PER_BODY_BYTE` times the measured size on the byte ledger for the
-request's caller class (`admission.bounded_materialise_slot`), and no more, waiting up to
+bomb inflates one step past the cap at most. It then reserves `publish_charge` of the
+measured size on the byte ledger for the request's caller class
+(`admission.bounded_materialise_slot`), and no more, waiting up to
 `DATASETS_MATERIALISE_WAIT_SECONDS` and refusing `service_unavailable` (503) after
 it, and inside the reservation inflates the body again keeping at most the measured
-size, decodes its JSON, validates it and builds the frame. The ledger sees only measured bytes, the
-reservation's grant labels the request's timings line, and the wait counts as
-`permit_wait_ms`. A body whose decoding or validation fails answers what FastAPI's
-own body handling answers (`_BodyReader`). The decode (`json.loads`) and the
-validation run on the seat's thread and each holds the GIL for its whole call, so
-other requests can wait for one such call. The slowest measured waited 0.26 s
-during a 68 MiB publish. Corrupt or truncated gzip data, or bytes after the gzip
+size, then decodes, validates and builds it a slice of rows at a time
+(`publish_body.decode_publish_body`), so its peak grows with its bytes whatever its rows hold.
+The ledger sees only measured bytes, the reservation's grant labels the request's timings line,
+and the wait counts as `permit_wait_ms`. A body whose decoding or validation fails answers what
+FastAPI's own body handling answers (`_BodyReader`). The decode runs on the seat's thread, and
+each member's scan and each slice's validation and build holds the GIL for its call, so other
+requests can wait for one such call. Corrupt or truncated gzip data, or bytes after the gzip
 member, refuse with `PublishBodyEncodingInvalid`, `request_invalid`
 (400). The executor future releases the seat when the job ends, so a cancelled
 request leaves the job its seat and its bytes until it returns.
@@ -201,6 +198,7 @@ from datasets_api.ledger import ByteLedger, CallerClass, caller_class
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.principals import Grant, Principal, Principals, PublishNotPermitted
+from datasets_api.publish_body import DecodedPublish, decode_publish_body
 from datasets_api.publish_models import (
     MAX_ECHO_CHARS,
     MAX_RECIPE_BYTES,
@@ -276,8 +274,8 @@ PUBLISH_MAX_ROWS = 250_000
 # bytes a row is about 2.3 times the measured row. The 1,000,000 bytes cover metadata and JSON
 # punctuation, and are the recipe's own allowance (`MAX_RECIPE_BYTES`). Step records add
 # `MAX_STEPS_BYTES` (65,536) of their own. At 250,000 rows the bound is 129,065,536 bytes, about
-# 123 MiB. Each class's ledger cap bounds a publish more tightly at the defaults
-# (`publish_decoded_cap`), below the 32 MiB Cloud Run carries in an HTTP/1 request.
+# 123 MiB. It is the door's ceiling for every class at the defaults (`publish_decoded_cap`). Cloud
+# Run carries at most 32 MiB in an HTTP/1 request, so a body near it arrives gzipped.
 _ADMISSION_ROW_BYTES = 512
 MAX_PUBLISH_BODY_BYTES = (
     PUBLISH_MAX_ROWS * _ADMISSION_ROW_BYTES + MAX_RECIPE_BYTES + MAX_STEPS_BYTES
@@ -291,16 +289,17 @@ _INFLATE_STEP_BYTES = 1 << 20
 # steps is at most this long.
 _INFLATE_FEED_BYTES = 1 << 16
 
-# Resident bytes a publish adds per decoded body byte at its peak: the body, its JSON, its rows,
-# its frame and its description record. The door knows only the decoded size when it reserves,
-# so this is the most any measured shape held. The description record holds facts per series,
-# so a frame whose rows each start a series costs most, and short rows cost most per byte.
-# Published through this door in a fresh process on Linux with the image's allocator settings,
-# rows that each start a series peak at 87.2 times their decoded size at 10,000 rows of 70 bytes,
-# 73.8 at 50,000, 55.7 at 100,000 and 45.9 at 250,000 (3,350 to 6,081 bytes a row), and at 37.0
-# to 25.8 times at 531 bytes a row. Rows in series of 50 periods peak at 9.2 to 18.8 times. This
-# rounds the most up.
-_PUBLISH_BYTES_PER_BODY_BYTE = 90
+# What a publish reserves on the byte ledger: `_PUBLISH_BASE_BYTES` and
+# `_PUBLISH_BYTES_PER_BODY_BYTE` times its decoded body (`publish_charge`). Measured through this
+# door in a fresh process on Linux with the image's allocator settings, the larger of a publish
+# whose rows each start a series and one of the same bytes in series of 50 periods peaked above
+# the idle process at 26.9 MiB at 10,000 rows of 70 bytes, 88.0 MiB at 100,000 rows of 72 bytes,
+# 194.9 MiB at 250,000 rows of 73 bytes, 184.7 MiB at 250,000 rows of 132 bytes, and 721.5 MiB
+# at 240,000 rows of 532 bytes (121.8 MiB). Bodies past 30 MiB peak at 5.5 to 6.0 times their
+# size, and smaller ones at up to 90.6 MiB beyond six times it. The base covers both. At the
+# defaults `MAX_PUBLISH_BODY_BYTES` is charged 866.5 MiB, within the 960 MiB outside cap.
+_PUBLISH_BASE_BYTES = 128 * 2**20
+_PUBLISH_BYTES_PER_BODY_BYTE = 6
 
 # Longest a publish body may take to arrive once the door holds a work seat for it, so a slow
 # sender holds a seat no longer than this.
@@ -529,6 +528,15 @@ def write_frame_recipe(
     )
 
 
+def _rows_over_ceiling(count: int, *, ceiling: int) -> OverCeilingError:
+    """The `over_ceiling` refusal of a frame of `count` rows, more than `ceiling`."""
+    detail = (
+        f"published frame has {count} rows, exceeding the sync materialisation ceiling of "
+        f"{ceiling} rows"
+    )
+    return OverCeilingError(detail, detail=detail, ceiling_kind="rows", count=count, cap=ceiling)
+
+
 def publish_frame(
     *,
     spec_id: str,
@@ -584,17 +592,7 @@ def publish_frame(
         raise PublishRecipeStoreMissing(spec_id=spec_id, content_version=content_version)
 
     if len(rows) > ceiling:
-        raise OverCeilingError(
-            f"published frame has {len(rows)} rows, exceeding the sync materialisation "
-            f"ceiling of {ceiling} rows",
-            detail=(
-                f"published frame has {len(rows)} rows, exceeding the sync materialisation "
-                f"ceiling of {ceiling} rows"
-            ),
-            ceiling_kind="rows",
-            count=len(rows),
-            cap=ceiling,
-        )
+        raise _rows_over_ceiling(len(rows), ceiling=ceiling)
 
     try:
         with phase("build"):
@@ -656,17 +654,7 @@ def publish_built_frame(
         raise PublishRecipeStoreMissing(spec_id=spec_id, content_version=content_version)
 
     if frame.num_rows > ceiling:
-        raise OverCeilingError(
-            f"published frame has {frame.num_rows} rows, exceeding the sync materialisation "
-            f"ceiling of {ceiling} rows",
-            detail=(
-                f"published frame has {frame.num_rows} rows, exceeding the sync materialisation "
-                f"ceiling of {ceiling} rows"
-            ),
-            ceiling_kind="rows",
-            count=frame.num_rows,
-            cap=ceiling,
-        )
+        raise _rows_over_ceiling(frame.num_rows, ceiling=ceiling)
 
     unit_column = frame.table.column(UNIT_COLUMN)
     shared = shared_unit_key(
@@ -745,8 +733,8 @@ def publish_built_frame(
         """Whether `stored` holds this call's frame, by its frame hash
         (`render.stored_frame_sha256`) over its links (`render.linked_stored_frame`). A version
         with no hash to name its frame by does not match. `locations` are the pair's when the
-        caller holds them, else they are read. The read needs no decode bound: an `ops_` pair's
-        frame holds at most `PUBLISH_MAX_ROWS` rows."""
+        caller holds them, else they are read. The read refuses `over_ceiling` when the pair's
+        only copy is a frame1 document past the frame1 decode cap."""
         if stored.frame_sha256 is None and locations is None:
             locations = snapshot_reader.read_artifact_locations(spec_id, content_version)
         links = locations or ()
@@ -877,17 +865,23 @@ def _admit_publish_content_encoding(request: Request) -> ProblemSpec | None:
     )
 
 
-def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
-    """The most decoded bytes one publish of `caller`'s class may send: `caller`'s ledger cap
-    over `_PUBLISH_BYTES_PER_BODY_BYTE`, or `MAX_PUBLISH_BODY_BYTES` when that is smaller. At
-    the defaults a Studio conversation may send 16,777,216 bytes (16.0 MiB), the whole budget
-    over 90, and any other caller 11,184,810 (10.7 MiB), the outside cap over 90.
+def publish_charge(decoded_bytes: int) -> int:
+    """The bytes a publish of `decoded_bytes` decoded body bytes reserves on the byte ledger:
+    `_PUBLISH_BASE_BYTES` and `_PUBLISH_BYTES_PER_BODY_BYTE` times its size."""
+    return _PUBLISH_BASE_BYTES + _PUBLISH_BYTES_PER_BODY_BYTE * decoded_bytes
 
-    The `Content-Length` check, the measuring inflation and the reservation all read it, so a
-    publish's ask stays within its class's cap and no publish is exclusive. A Studio publish at
-    its cap waits for an empty ledger, as any Studio ask of the whole budget does.
+
+def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
+    """The most decoded bytes one publish of `caller`'s class may send: `MAX_PUBLISH_BODY_BYTES`,
+    or fewer where `caller`'s ledger cap cannot hold the charge of that many
+    (`publish_charge`), so a publish's ask stays within its class's cap. At the defaults that is
+    `MAX_PUBLISH_BODY_BYTES` for Studio and outside callers, and 58.7 MiB for the background
+    class.
+
+    The `Content-Length` check, the measuring inflation and the reservation all read it.
     """
-    return min(MAX_PUBLISH_BODY_BYTES, ledger.cap(caller) // _PUBLISH_BYTES_PER_BODY_BYTE)
+    room = (ledger.cap(caller) - _PUBLISH_BASE_BYTES) // _PUBLISH_BYTES_PER_BODY_BYTE
+    return max(0, min(MAX_PUBLISH_BODY_BYTES, room))
 
 
 def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeilingError:
@@ -898,10 +892,7 @@ def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeili
         if measured
         else f"the publish body's Content-Length is {count} bytes"
     )
-    detail = (
-        f"{what}; this instance admits a publish of at most {cap} decoded bytes, the bytes "
-        f"{_PUBLISH_BYTES_PER_BODY_BYTE} times its size holds while it builds fit"
-    )
+    detail = f"{what}; this instance admits a publish of at most {cap} decoded bytes"
     return OverCeilingError(
         detail, detail=detail, ceiling_kind="publish_body_decoded_bytes", count=count, cap=cap
     )
@@ -1049,13 +1040,23 @@ class _BodyReader:
         route with one unembedded body parameter."""
         return _body_field_binding(self.field)
 
-    def validated(
-        self, decoded: bytes | bytearray, *, content_type: str | None
-    ) -> PublishFrameRequest:
-        """Decode and validate `decoded` as FastAPI would for this route, raising the same
-        `RequestValidationError` (`json_invalid`, a missing body, or the schema's errors at
-        `body`) or the same 400 `HTTPException` for a body that does not decode. A
-        `MemoryError` propagates as the server fault it is."""
+    def validate(self, body: object) -> tuple[Any, list[Any]]:
+        """`body` validated against the route's body field: the value and the errors, a missing
+        body's error for `None`."""
+        if body is None:
+            return None, [_missing_body_error()]
+        return _validate_body_field(self.field, body)
+
+    def decoded(
+        self, holder: list[bytes | bytearray], *, content_type: str | None, ceiling: int
+    ) -> DecodedPublish:
+        """Decode and validate the body `holder` holds, which this call takes out of it, as
+        FastAPI would for this route, building its frame of at most `ceiling` rows
+        (`publish_body.decode_publish_body`). Raises the same `RequestValidationError`
+        (`json_invalid`, a missing body, or the schema's errors at `body`), or the same 400
+        `HTTPException` for a body that does not decode. A `MemoryError` propagates as the
+        server fault it is."""
+        decoded = holder.pop()
         body: Any = None
         # The decoding errors hold the body (`UnicodeDecodeError.object`,
         # `JSONDecodeError.doc`), so each refusal is raised after its `except` block, where no
@@ -1073,8 +1074,13 @@ class _BodyReader:
                     json_body = message.get_content_maintype() == "application" and (
                         subtype == "json" or subtype.endswith("+json")
                     )
-                body = json.loads(decoded) if json_body else bytes(decoded)
-        except MemoryError:
+                if json_body:
+                    # `json.loads` reads bytes as this text.
+                    texts = [decoded.decode(json.detect_encoding(decoded), "surrogatepass")]
+                    del decoded
+                    return decode_publish_body(texts, validate=self.validate, ceiling=ceiling)
+                body = bytes(decoded)
+        except (MemoryError, RequestValidationError):
             raise
         except json.JSONDecodeError as exc:
             json_error = (exc.pos, exc.msg)
@@ -1098,12 +1104,8 @@ class _BodyReader:
                 # error, so the door passes none.
                 body=None,
             )
-        if body is None:
-            raise RequestValidationError([_missing_body_error()], body=body)
-        value, errors = _validate_body_field(self.field, body)
-        if errors:
-            raise RequestValidationError(errors, body=body)
-        return value
+        _, errors = self.validate(body)
+        raise RequestValidationError(errors, body=body)
 
 
 @dataclass(frozen=True)
@@ -1131,7 +1133,7 @@ def _publish_job(
 
     A gzip body is first inflated keeping nothing, to its true size or the `over_ceiling`
     refusal at `caller`'s `publish_decoded_cap`. The job then reserves
-    `_PUBLISH_BYTES_PER_BODY_BYTE` times that size for the request's caller class
+    `publish_charge` of that size for the request's caller class
     (`admission.bounded_materialise_slot`), and no more, so a small publish fits beside holders
     that leave no build charge free. It waits up to `DATASETS_MATERIALISE_WAIT_SECONDS`, refuses
     `PublishBackpressure` after it, and holds the bytes until the work inside them ends
@@ -1156,7 +1158,7 @@ def _publish_job(
             stack.enter_context(
                 bounded_materialise_slot(
                     deps.materialise_ledger,
-                    charge=measured * _PUBLISH_BYTES_PER_BODY_BYTE,
+                    charge=publish_charge(measured),
                     wait_seconds=deps.settings.materialise_wait_seconds,
                 )
             )
@@ -1194,17 +1196,31 @@ def _publish_reserved(
     trace_id: str | None,
 ) -> PublishResult:
     """Inflate (keeping at most `measured` bytes), decode, validate and publish the body `sent`
-    holds, inside the job's reservation."""
+    holds, inside the job's reservation. The body's bytes go once its text is decoded, and its
+    rows a slice at a time once built (`publish_body`)."""
     body: bytes | bytearray = sent.pop()
     if gzip:
         _, body = _inflate_gzip(body, limit=measured)
-    published = reader.validated(body, content_type=content_type)
+    holder = [body]
     del body
-    return publish_frame(
+    with phase("build"):
+        decoded = reader.decoded(holder, content_type=content_type, ceiling=state.ceiling)
+    published = decoded.request
+    if published.recipe is not None and deps.recipe_store is None:
+        raise PublishRecipeStoreMissing(
+            spec_id=published.spec_id, content_version=published.content_version
+        )
+    if decoded.rows > state.ceiling:
+        raise _rows_over_ceiling(decoded.rows, ceiling=state.ceiling)
+    if decoded.frame_error is not None:
+        raise PublishFrameInvalid(
+            category=decoded.frame_error.category, message=str(decoded.frame_error)
+        ) from decoded.frame_error
+    assert decoded.frame is not None
+    return publish_built_frame(
+        frame=decoded.frame,
         spec_id=published.spec_id,
         content_version=published.content_version,
-        role_keys=published.role_keys,
-        rows=published.rows,
         input_content_versions=published.input_content_versions,
         artifact_store=deps.artifact_store,
         snapshot_reader=deps.snapshot_reader,
@@ -1450,6 +1466,7 @@ __all__ = [
     "build_publish_door",
     "classify_publish_exception",
     "publish_built_frame",
+    "publish_charge",
     "publish_decoded_cap",
     "publish_frame",
     "write_frame_recipe",

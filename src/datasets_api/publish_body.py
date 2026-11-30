@@ -1,0 +1,511 @@
+"""Decode a publish body's JSON a slice of rows at a time, so the rows of a body never live as
+Python objects all at once.
+
+`decode_publish_body` walks the top-level object of the body's text with the standard
+library's own scanner (`json.JSONDecoder.scan_once` for each member's value, `scanstring` for
+each key), following `json.decoder.JSONObject` and `JSONArray` step for step, so a body that
+`json.loads` refuses is refused with the same message at the same position. Every member other
+than `rows` is decoded whole. `rows` is decoded one row at a time and handed on in slices of at
+most `ROW_SLICE_CHARS` characters of JSON text or `ROW_SLICE_ROWS` rows, whichever comes first.
+The row bound keeps a slice of short rows from holding more objects than a slice of long ones.
+
+Each slice is checked as `PublishFrameRequest` checks its rows: the raw-key bounds
+(`publish_models.check_row_keys`), each row against `publish_models.PublishRow` with its
+index offset by the rows before the slice, then the unit bounds
+(`publish_models.check_row_units`). Every other member is validated by the route's own body
+field with an empty `rows` in place of the posted one. The first error and any `schema_version`
+error are all `dfo_platform.validation.validation_problem` reads, so the refusal gives the code,
+pointer and detail the whole-body model gives: errors of members before `rows` in the model's
+field order, then the rows' first error by the model's precedence (a raw-key refusal, then more
+than `MAX_ROWS` rows, then the first row that fails its type, then the unit bounds), then the
+rest. A syntax error anywhere in the body outranks every validation error, as with `json.loads`,
+so validation errors are raised only once the walk has reached the body's end.
+
+A slice that validates is built with `Frame.build`, and only its Arrow table is kept. Once the
+walk ends the tables are concatenated and `build_frame_from_arrow` sorts the rows and checks
+their grains once over the whole frame, as `materialise.formats.read_frame1` does. A grammar
+refusal is kept, not raised: the first cell a slice refuses is the first the whole frame's
+`Frame.build` would refuse, a slice's duplicate grain gives way to a cell refusal in a later
+slice, and the caller raises it after the checks `publish_frame` makes before its build. No
+slice is built once a validation error is found or the rows pass `ceiling`.
+
+`Frame.build` takes the role keys, which a body may post after its rows. The slices are built
+during the walk with the `role_keys` member decoded before `rows`, and when that differs from
+the validated `role_keys`, as when the body posts `role_keys` after `rows` or posts it twice,
+the rows are walked a second time from their recorded start and built with the validated ones.
+
+One difference from `json.loads` stays: the walker takes the top-level object and the `rows`
+array off the C scanner's recursion, so a member nested within two levels of the scanner's
+recursion limit decodes here where `json.loads` raises `RecursionError`. The model then refuses
+any such member.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Annotated, Any, TypeGuard
+
+import pyarrow as pa
+from dfo_frame_grammar import (
+    REPORTING_ORGANISATION_COLUMN,
+    STATUS_COLUMN,
+    UNIT_COLUMN,
+    Frame,
+    FrameError,
+    canonical_frame_schema,
+    derive_columns,
+    widen_frame_table,
+)
+from dfo_frame_grammar.arrow import build_frame_from_arrow
+from fastapi.exceptions import RequestValidationError
+from pydantic import AfterValidator, BeforeValidator, TypeAdapter, ValidationError
+from pydantic_core import InitErrorDetails
+
+from datasets_api.publish_models import (
+    MAX_ROWS,
+    PublishFrameRequest,
+    PublishRow,
+    check_row_keys,
+    check_row_units,
+)
+
+ROW_SLICE_CHARS = 4 << 20
+"""The most characters of JSON text one slice of rows spans, the rows' separators included."""
+
+ROW_SLICE_ROWS = 8_192
+"""The most rows one slice holds."""
+
+_ROWS_KEY = "rows"
+
+# The standard library's own scanner, string reader and whitespace rule, which `json.loads`
+# uses and the type stubs leave out, so they are read from the module and decoder by name.
+_DECODER = json.JSONDecoder()
+_scan: Callable[[str, int], tuple[object, int]] = vars(_DECODER)["scan_once"]
+_scanstring: Callable[[str, int, bool], tuple[str, int]] = vars(json.decoder)["scanstring"]
+_whitespace: Callable[[str, int], re.Match[str]] = vars(json.decoder)["WHITESPACE"].match
+_WHITESPACE_CHARS: str = vars(json.decoder)["WHITESPACE_STR"]
+
+
+def _passing(check: Callable[[Any], None]) -> Callable[[Any], Any]:
+    def validate(value: Any) -> Any:
+        check(value)
+        return value
+
+    return validate
+
+
+_ROW_KEYS = TypeAdapter(Annotated[Any, BeforeValidator(_passing(check_row_keys))])
+_ROW_ITEMS = TypeAdapter(list[PublishRow])
+_ROW_UNITS = TypeAdapter(Annotated[Any, AfterValidator(_passing(check_row_units))])
+
+
+class PublishBodyUndecodable(Exception):
+    """The body's text raised something other than `json.JSONDecodeError` while it was scanned,
+    as a number past Python's integer digit limit does, which `json.loads` raises too. Holds no
+    part of the body."""
+
+
+Validate = Callable[[object], tuple[Any, list[dict[str, Any]]]]
+"""The route's body field validation: a body, then its value and its errors, each located from
+`body` (`doors.publish._validate_body_field`)."""
+
+
+@dataclass(frozen=True)
+class DecodedPublish:
+    """A publish body that decoded and validated.
+
+    `request` holds every member but `rows`, which it holds empty. `rows` is how many rows the
+    body posted. `frame` is the frame they build, `None` past `ceiling` or when the grammar
+    refused them, and `frame_error` that refusal."""
+
+    request: PublishFrameRequest
+    rows: int
+    frame: Frame | None
+    frame_error: FrameError | None
+
+
+def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -> DecodedPublish:
+    """Decode and validate the publish body whose text `texts` holds (module docstring), which
+    this call takes out of it, building the frame of at most `ceiling` rows. The text goes
+    before the slices' tables are joined into the frame, so the two are never held together.
+
+    Raises:
+        json.JSONDecodeError: What `json.loads` raises for the text.
+        PublishBodyUndecodable: Scanning the text raised another error, a `MemoryError` aside.
+        RequestValidationError: The errors the route's body field gives for the body, located
+            from a stand-in body that holds every member but `rows` and, under `rows`, the row
+            the first error names.
+    """
+    text = texts.pop()
+    top, rows, rows_start = _walk_body(text, ceiling=ceiling)
+    if not isinstance(top, dict):
+        _, errors = validate(top)
+        assert errors, "no model validates a body that is no JSON object"
+        raise RequestValidationError(errors, body=top)
+    request, errors = validate(top)
+    rows_error = None if rows is None else rows.first_error()
+    if rows_error is not None:
+        assert rows is not None
+        order = list(PublishFrameRequest.model_fields)
+        before = order.index(_ROWS_KEY)
+
+        def precedes(error: dict[str, Any]) -> bool:
+            field = error["loc"][1] if len(error["loc"]) > 1 else None
+            return field in order and order.index(field) < before
+
+        errors = [
+            *(error for error in errors if precedes(error)),
+            rows_error,
+            *(error for error in errors if not precedes(error)),
+        ]
+        top = {**top, _ROWS_KEY: rows.pointer_rows()}
+    if errors:
+        raise RequestValidationError(errors, body=top)
+    # Validation refuses a body whose `rows` is absent or no list.
+    assert isinstance(request, PublishFrameRequest) and rows is not None
+    role_keys = list(request.role_keys)
+    if rows.count <= ceiling and rows.role_keys != role_keys:
+        rows = _Rows(role_keys=role_keys, ceiling=ceiling, validated=True)
+        _walk_array(text, rows_start + 1, rows.take)
+        rows.end()
+    del text
+    frame, frame_error = rows.frame()
+    return DecodedPublish(request=request, rows=rows.count, frame=frame, frame_error=frame_error)
+
+
+def _walk_body(text: str, *, ceiling: int) -> tuple[object, _Rows | None, int]:
+    """`text`'s top-level value, a top-level object's `rows` replaced by an empty list and its
+    rows walked by the returned `_Rows`, and where that `rows` array starts. A top-level array
+    is walked a member at a time and returned empty, since validation refuses any array."""
+    at = _whitespace(text, 0).end()
+    rows: _Rows | None = None
+    rows_start = -1
+    head = text[at : at + 1]
+    if head == "{":
+        top, rows, rows_start, end = _walk_object(text, at + 1, ceiling=ceiling)
+    elif head == "[":
+        top, end = [], _walk_array(text, at + 1, _discard)
+    else:
+        top, end = _value(text, at)
+    end = _whitespace(text, end).end()
+    if end != len(text):
+        raise json.JSONDecodeError("Extra data", text, end)
+    return top, rows, rows_start
+
+
+def _discard(_row: object, _end: int) -> None:
+    return None
+
+
+def _value(text: str, at: int) -> tuple[object, int]:
+    """The JSON value starting at `at` and where it ends, as `json.decoder.JSONObject` and
+    `JSONArray` scan each member's value. The refusals are raised outside the `except` blocks,
+    so none chains an error whose frames hold the text."""
+    try:
+        return _scan(text, at)
+    except StopIteration as err:
+        position: int | None = err.value
+    except (json.JSONDecodeError, MemoryError):
+        raise
+    except Exception:
+        position = None
+    if position is None:
+        raise PublishBodyUndecodable("the publish body's JSON could not be scanned")
+    raise json.JSONDecodeError("Expecting value", text, position)
+
+
+def _walk_object(
+    text: str, end: int, *, ceiling: int
+) -> tuple[dict[str, object], _Rows | None, int, int]:
+    """The object whose `{` is just before `end`, following `json.decoder.JSONObject`. A
+    `rows` member holding an array is walked by a `_Rows` and kept as an empty list. Returns
+    the object, the `_Rows` of its last `rows` member (`None` when that holds no array), where
+    that array starts, and where the object ends."""
+    members: dict[str, object] = {}
+    rows: _Rows | None = None
+    rows_start = -1
+    nextchar = text[end : end + 1]
+    if nextchar != '"':
+        if nextchar in _WHITESPACE_CHARS:
+            end = _whitespace(text, end).end()
+            nextchar = text[end : end + 1]
+        if nextchar == "}":
+            return members, rows, rows_start, end + 1
+        if nextchar != '"':
+            raise json.JSONDecodeError(
+                "Expecting property name enclosed in double quotes", text, end
+            )
+    end += 1
+    while True:
+        key, end = _scanstring(text, end, True)
+        if text[end : end + 1] != ":":
+            end = _whitespace(text, end).end()
+            if text[end : end + 1] != ":":
+                raise json.JSONDecodeError("Expecting ':' delimiter", text, end)
+        end += 1
+        try:
+            if text[end] in _WHITESPACE_CHARS:
+                end += 1
+                if text[end] in _WHITESPACE_CHARS:
+                    end = _whitespace(text, end + 1).end()
+        except IndexError:
+            pass
+        if key == _ROWS_KEY and text[end : end + 1] == "[":
+            role_keys = members.get("role_keys")
+            rows = _Rows(
+                role_keys=role_keys if _strings(role_keys) else None,
+                ceiling=ceiling,
+                validated=False,
+            )
+            rows_start = end
+            end = _walk_array(text, end + 1, rows.take)
+            rows.end()
+            members[key] = []
+        else:
+            value, end = _value(text, end)
+            if key == _ROWS_KEY:
+                rows = None
+            members[key] = value
+        try:
+            nextchar = text[end]
+            if nextchar in _WHITESPACE_CHARS:
+                end = _whitespace(text, end + 1).end()
+                nextchar = text[end]
+        except IndexError:
+            nextchar = ""
+        end += 1
+        if nextchar == "}":
+            break
+        if nextchar != ",":
+            raise json.JSONDecodeError("Expecting ',' delimiter", text, end - 1)
+        end = _whitespace(text, end).end()
+        nextchar = text[end : end + 1]
+        end += 1
+        if nextchar != '"':
+            raise json.JSONDecodeError(
+                "Expecting property name enclosed in double quotes", text, end - 1
+            )
+    return members, rows, rows_start, end
+
+
+def _walk_array(text: str, end: int, take: Callable[[object, int], None]) -> int:
+    """Hand each member of the array whose `[` is just before `end` to `take` with where it
+    ends, keeping none, following `json.decoder.JSONArray`, and return where the array ends."""
+    nextchar = text[end : end + 1]
+    if nextchar in _WHITESPACE_CHARS:
+        end = _whitespace(text, end + 1).end()
+        nextchar = text[end : end + 1]
+    if nextchar == "]":
+        return end + 1
+    while True:
+        value, end = _value(text, end)
+        take(value, end)
+        del value
+        nextchar = text[end : end + 1]
+        if nextchar in _WHITESPACE_CHARS:
+            end = _whitespace(text, end + 1).end()
+            nextchar = text[end : end + 1]
+        end += 1
+        if nextchar == "]":
+            break
+        if nextchar != ",":
+            raise json.JSONDecodeError("Expecting ',' delimiter", text, end - 1)
+        try:
+            if text[end] in _WHITESPACE_CHARS:
+                end += 1
+                if text[end] in _WHITESPACE_CHARS:
+                    end = _whitespace(text, end + 1).end()
+        except IndexError:
+            pass
+    return end
+
+
+def _strings(value: object) -> TypeGuard[list[str]]:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+class _Rows:
+    """The rows of one `rows` array, taken a member at a time and checked and built a slice at a
+    time (module docstring). With `validated` the rows were validated by an earlier walk and are
+    only built."""
+
+    def __init__(self, *, role_keys: list[str] | None, ceiling: int, validated: bool) -> None:
+        self.role_keys = role_keys
+        self.count = 0
+        self._ceiling = ceiling
+        self._validated = validated
+        self._pending: list[object] = []
+        self._pending_from: int | None = None
+        self._key_error: dict[str, Any] | None = None
+        self._item_error: dict[str, Any] | None = None
+        self._item_error_row: object = None
+        self._unit_error: dict[str, Any] | None = None
+        self._building = role_keys is not None
+        self._tables: list[pa.Table] = []
+        self._frame_error: FrameError | None = None
+        self._duplicate: FrameError | None = None
+
+    def take(self, row: object, end: int) -> None:
+        """Add `row`, which ends at `end` in the text, and check the slice it fills."""
+        self._pending.append(row)
+        if self._pending_from is None:
+            self._pending_from = end
+        if len(self._pending) >= ROW_SLICE_ROWS or end - self._pending_from >= ROW_SLICE_CHARS:
+            self._slice()
+
+    def end(self) -> None:
+        """Check the last slice, once the array has ended."""
+        if self._pending:
+            self._slice()
+
+    def _slice(self) -> None:
+        rows, self._pending, self._pending_from = self._pending, [], None
+        offset = self.count
+        self.count += len(rows)
+        if self._validated:
+            self._build(rows)
+            return
+        if self._key_error is None:
+            try:
+                _ROW_KEYS.validate_python(rows)
+            except ValidationError as exc:
+                self._key_error = _at_rows(exc.errors(include_url=False)[0])
+                self._stop_building()
+        if self._key_error is not None or self._item_error is not None or self.count > MAX_ROWS:
+            # These refusals outrank every later row's, so the later rows are only counted.
+            self._stop_building()
+            return
+        try:
+            checked = _ROW_ITEMS.validate_python(rows, from_attributes=True)
+        except ValidationError as exc:
+            first = exc.errors(include_url=False)[0]
+            index, *within = first["loc"]
+            assert isinstance(index, int)
+            self._item_error = _at_rows({**first, "loc": (offset + index, *within)})
+            self._item_error_row = rows[index]
+            self._stop_building()
+            return
+        del rows
+        if self._unit_error is None:
+            try:
+                _ROW_UNITS.validate_python(checked)
+            except ValidationError as exc:
+                self._unit_error = _at_rows(exc.errors(include_url=False)[0])
+        if self._unit_error is not None:
+            self._stop_building()
+            return
+        self._build(checked)
+
+    def _build(self, rows: list[Any]) -> None:
+        if not self._building:
+            return
+        if self.count > self._ceiling:
+            self._stop_building()
+            return
+        assert self.role_keys is not None
+        try:
+            table = Frame.build(role_keys=self.role_keys, rows=rows).table
+        except FrameError as exc:
+            if exc.category != "duplicate_row_key":
+                self._frame_error = exc
+                self._stop_building()
+                return
+            # A cell a later slice refuses outranks the duplicate, so the later slices are still
+            # built, and none is kept.
+            self._duplicate = self._duplicate or exc
+            self._tables.clear()
+            return
+        if self._duplicate is None:
+            self._tables.append(table)
+
+    def _stop_building(self) -> None:
+        self._building = False
+        self._tables.clear()
+
+    def first_error(self) -> dict[str, Any] | None:
+        """The error the whole-body model reports first for these rows, `None` when they
+        validate."""
+        if self._key_error is not None:
+            return self._key_error
+        if self.count > MAX_ROWS:
+            return _at_rows(_too_many_rows(self.count))
+        return self._item_error or self._unit_error
+
+    def pointer_rows(self) -> list[object]:
+        """A stand-in for the rows that resolves the first error's pointer: the row it names at
+        its index, and `None` before it."""
+        error = self.first_error()
+        if error is None or error is not self._item_error:
+            return []
+        index = error["loc"][2]
+        return [*([None] * index), self._item_error_row]
+
+    def frame(self) -> tuple[Frame | None, FrameError | None]:
+        """The frame the rows build, or the grammar's refusal of them. Neither past the
+        ceiling."""
+        if self.count > self._ceiling:
+            return None, None
+        refusal = self._frame_error or self._duplicate
+        if refusal is not None:
+            return None, refusal
+        assert self.role_keys is not None
+        try:
+            if self.count == 0:
+                return Frame.build(role_keys=self.role_keys, rows=()), None
+            return _joined(self._tables, role_keys=self.role_keys), None
+        except FrameError as exc:
+            return None, exc
+        finally:
+            self._tables.clear()
+
+
+def _at_rows(error: Mapping[str, Any]) -> dict[str, Any]:
+    """`error` of the rows array located from the body, as the route's body field locates it."""
+    return {**error, "loc": ("body", _ROWS_KEY, *error["loc"])}
+
+
+def _too_many_rows(count: int) -> dict[str, Any]:
+    """The error the model gives a `rows` list of `count` members, more than `MAX_ROWS`."""
+    error = ValidationError.from_exception_data(
+        _ROWS_KEY,
+        [
+            InitErrorDetails(
+                type="too_long",
+                loc=(),
+                input=[],
+                ctx={"field_type": "List", "max_length": MAX_ROWS, "actual_length": count},
+            )
+        ],
+    )
+    return dict(error.errors(include_url=False)[0])
+
+
+def _joined(tables: list[pa.Table], *, role_keys: list[str]) -> Frame:
+    """One frame of the slices' tables, sorted and checked by `build_frame_from_arrow`. Every
+    slice takes the `reporting_organisation` column when one has it, null where it held none,
+    and the `unit` layout that holds every slice's cells."""
+    with_organisation = any(REPORTING_ORGANISATION_COLUMN in table.column_names for table in tables)
+    columns = derive_columns(role_keys, reporting_organisation=with_organisation)
+    recipe_unit = canonical_frame_schema(columns, recipe=True).field(UNIT_COLUMN).type
+    recipe = any(table.schema.field(UNIT_COLUMN).type == recipe_unit for table in tables)
+    shaped = []
+    for table in tables:
+        if with_organisation and REPORTING_ORGANISATION_COLUMN not in table.column_names:
+            table = table.append_column(
+                REPORTING_ORGANISATION_COLUMN, pa.nulls(table.num_rows, type=pa.string())
+            ).select(list(columns))
+        shaped.append(widen_frame_table(table, recipe=recipe))
+    combined = pa.concat_tables(shaped).drop_columns([STATUS_COLUMN])
+    return build_frame_from_arrow(combined, role_keys=role_keys)
+
+
+__all__ = [
+    "ROW_SLICE_CHARS",
+    "ROW_SLICE_ROWS",
+    "DecodedPublish",
+    "PublishBodyUndecodable",
+    "decode_publish_body",
+]

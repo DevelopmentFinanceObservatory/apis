@@ -32,11 +32,13 @@ from __future__ import annotations
 import datetime
 import hashlib
 import importlib.resources
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import cache
 from typing import Literal, NamedTuple, cast
 
-from dfo_frame_grammar import DeflationBasis, Frame
+import pyarrow as pa
+import pyarrow.compute as pc
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, DeflationBasis, Frame
 from pydantic.experimental.missing_sentinel import MISSING
 
 from code_index.flow_family import flow_family
@@ -91,8 +93,8 @@ from materialise.continued_series import continued_series_of_entries
 from materialise.statistics import (
     RoleFigure,
     SeriesFigures,
-    SeriesStatisticsSink,
     compute_series_statistics_table,
+    fold_series_figures,
 )
 
 WarningDestination = Literal["gap", "diagnostics", "step", "caveat", "warning", "retired"]
@@ -539,7 +541,7 @@ def publish_record(
         series=series_facts(
             frame_figures(frame, lineage=lineage),
             rows=table.num_rows,
-            periods=len(set(table.column("time_period").to_pylist())),
+            periods=pc.count_distinct(table.column(TIME_PERIOD_COLUMN)).as_py(),
         ),
         computed_at=computed_at,
     )
@@ -1281,13 +1283,49 @@ def series_facts(figures: SeriesFigures, *, rows: int | None, periods: int | Non
     )
 
 
+_FIGURE_CHUNK_ROWS = 8_192
+"""About how many rows of a frame `frame_figures` takes statistics of at once."""
+
+
 def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
     """The series figures of an `ops_` version's frame, folded as a mint folds its statistics
     tables, a series and the estimates continuing it counting once under the continuations its
-    `lineage` stores (`FrameLineage.continuations`), as Presentation groups them."""
-    sink = SeriesStatisticsSink(continuing=continued_series_of_entries(lineage.continuations))
-    sink.write(compute_series_statistics_table(frame))
-    return sink.finish().figures
+    `lineage` stores (`FrameLineage.continuations`), as Presentation groups them.
+
+    The statistics are taken a chunk of the frame at a time (`_series_chunks`) and folded
+    without writing their file, so the series objects of one chunk are alive at once."""
+    return fold_series_figures(
+        (compute_series_statistics_table(chunk) for chunk in _series_chunks(frame)),
+        continuing=continued_series_of_entries(lineage.continuations),
+    )
+
+
+def _series_chunks(frame: Frame, *, rows: int = _FIGURE_CHUNK_ROWS) -> Iterator[Frame]:
+    """`frame` in chunks of at least `rows` rows, the last aside, each cut where the variable
+    or an entity changes. A frame sorts its rows by variable, then entities, then period
+    (`dfo_frame_grammar.derive_columns`), so every row of a series falls in one chunk, and so
+    does every row of the series continuing it under another method, which shares its variable
+    and entities. A mint's statistics tables hold each series whole the same way."""
+    table = frame.table
+    count = table.num_rows
+    if count <= rows:
+        yield frame
+        return
+    keys = frame.columns[: frame.columns.index(TIME_PERIOD_COLUMN)]
+    changed: pa.BooleanArray | None = None
+    for key in keys:
+        column = table.column(key).combine_chunks()
+        differs = cast("pa.BooleanArray", pc.not_equal(column.slice(1), column.slice(0, count - 1)))
+        changed = differs if changed is None else cast("pa.BooleanArray", pc.or_(changed, differs))
+    assert changed is not None
+    # Each run of one variable and its entities starts at a position after a change.
+    starts = pc.indices_nonzero(changed).to_numpy() + 1
+    begin = 0
+    while (at := int(starts.searchsorted(begin + rows))) < len(starts):
+        end = int(starts[at])
+        yield Frame(columns=frame.columns, table=table.slice(begin, end - begin))
+        begin = end
+    yield Frame(columns=frame.columns, table=table.slice(begin))
 
 
 def unit_from_cell(cell: str | Mapping[str, object] | None) -> Unit:

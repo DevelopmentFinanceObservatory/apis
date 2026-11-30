@@ -1,7 +1,7 @@
 """Tests the byte ledger (`datasets_api.ledger`) and the work seats by caller class
 (`datasets_api.door_executor.ClassSeats`): the caps every grant keeps, arrival order, the
-exclusive ask, nested asks, and a default-sized service that keeps a Studio build free while
-outside mints fill their share.
+refused ask above a class cap, nested asks, and a default-sized service that keeps a Studio
+build free while outside mints fill their share.
 """
 
 from __future__ import annotations
@@ -19,8 +19,9 @@ from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell, build_ledger
 from datasets_api.door_executor import ClassSeats
-from datasets_api.doors.publish import _PUBLISH_BYTES_PER_BODY_BYTE, publish_decoded_cap
+from datasets_api.doors.publish import publish_charge, publish_decoded_cap
 from datasets_api.ledger import (
+    AskAboveCap,
     ByteLedger,
     CallerClass,
     Charge,
@@ -95,8 +96,8 @@ class _CheckedLedger(ByteLedger):
 def test_no_sequence_of_reservations_passes_a_cap(seed: int) -> None:
     """Random asks of one to four units by every class, taken without waiting and given back
     in random order, never put the ledger past its budget, the outside cap or the background
-    cap. An ask past its class cap holds the ledger alone, and a ledger whose holders all gave
-    back is empty."""
+    cap. An ask past its class cap raises and holds nothing, and a ledger whose holders all
+    gave back is empty."""
     rng = random.Random(seed)
     ledger = _small_ledger()
     held: list[Reservation] = []
@@ -106,15 +107,14 @@ def test_no_sequence_of_reservations_passes_a_cap(seed: int) -> None:
         else:
             caller = rng.choice(list(CallerClass))
             ask = rng.randint(1, 4) * _UNIT
+            if ask > ledger.cap(caller):
+                with pytest.raises(AskAboveCap):
+                    ledger.try_reserve(ask, caller=caller)
+                continue
             reservation = ledger.try_reserve(ask, caller=caller)
             if reservation is not None:
                 held.append(reservation)
         by_class = ledger.held_by_class()
-        if any(r.exclusive for r in held):
-            # An ask past its class cap holds the whole ledger, alone.
-            assert len(held) == 1
-            assert by_class == dict.fromkeys(CallerClass, 0) | {held[0].caller: ledger.budget}
-            continue
         assert sum(by_class.values()) <= ledger.budget, by_class
         assert by_class[_OUTSIDE] + by_class[_BACKGROUND] <= ledger.cap(_OUTSIDE), by_class
         assert by_class[_BACKGROUND] <= ledger.cap(_BACKGROUND), by_class
@@ -126,8 +126,8 @@ def test_no_sequence_of_reservations_passes_a_cap(seed: int) -> None:
 
 def test_threads_reserving_at_random_never_pass_a_cap() -> None:
     """Eight threads of mixed classes reserve, hold briefly and give back for a while, some
-    asks past their class cap. Every grant keeps the caps, an exclusive holder holds alone, and
-    the ledger is empty at the end."""
+    asks past their class cap, which raise. Every grant keeps the caps, and the ledger is empty
+    at the end."""
     ledger = _small_ledger(_CheckedLedger)
     ledger.violations = []
     stop = time.monotonic() + 1.0
@@ -139,6 +139,10 @@ def test_threads_reserving_at_random_never_pass_a_cap() -> None:
             while time.monotonic() < stop:
                 caller = rng.choice(list(CallerClass))
                 ask = rng.choice([1, 2, 3, 8]) * _UNIT
+                if ask > ledger.cap(caller):
+                    with pytest.raises(AskAboveCap):
+                        ledger.reserve(ask, caller=caller, timeout=0.05)
+                    continue
                 reservation = ledger.reserve(ask, caller=caller, timeout=0.05)
                 if reservation is not None:
                     time.sleep(rng.random() / 500)
@@ -214,32 +218,24 @@ def test_a_waiting_outside_ask_keeps_its_place_before_later_outside_asks() -> No
     assert sorted(order) == ["large", "small"]
 
 
-def test_an_ask_past_its_class_cap_waits_for_an_empty_ledger_and_holds_all_of_it() -> None:
-    """An outside ask above the outside cap is exclusive. It waits for every holder, Studio's
-    included, then holds the whole budget, so even a Studio ask waits until it gives back."""
+@pytest.mark.parametrize(("caller", "units"), [(_OUTSIDE, 8), (_BACKGROUND, 3), (_STUDIO, 11)])
+def test_an_ask_past_its_class_cap_raises_and_holds_nothing(
+    caller: CallerClass, units: int
+) -> None:
+    """An ask above its class's cap raises `AskAboveCap`, waiting or not, and leaves nothing
+    queued or held, so no holder takes more than its class may."""
     ledger = _small_ledger()
-    studio = ledger.try_reserve(_UNIT, caller=_STUDIO)
-    assert studio is not None
-    granted = threading.Event()
-    holder: list[Reservation] = []
 
-    def ask_large() -> None:
-        reservation = ledger.reserve(9 * _UNIT, caller=_OUTSIDE, timeout=5)
-        assert reservation is not None
-        holder.append(reservation)
-        granted.set()
+    with pytest.raises(AskAboveCap):
+        ledger.try_reserve(units * _UNIT, caller=caller)
+    with pytest.raises(AskAboveCap):
+        ledger.reserve(units * _UNIT, caller=caller, timeout=5)
 
-    thread = threading.Thread(target=ask_large)
-    thread.start()
-    time.sleep(0.05)
-    assert not granted.is_set()
-    studio.release()
-    assert granted.wait(5)
-    thread.join(timeout=5)
-    assert ledger.held_by_class()[_OUTSIDE] == ledger.budget
-    assert ledger.reserve(_UNIT, caller=_STUDIO, timeout=0.05) is None
-    holder[0].release()
+    assert ledger.queued() == 0
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+    reservation = ledger.try_reserve(ledger.cap(caller), caller=caller)
+    assert reservation is not None
+    reservation.release()
 
 
 def test_a_background_ask_never_waits_and_is_refused_while_any_ask_is_queued() -> None:
@@ -337,8 +333,7 @@ def test_a_release_of_more_than_was_granted_changes_nothing_and_stalls_no_waiter
 
 def test_no_door_asks_an_exclusive_hold_on_default_settings() -> None:
     """On the default settings every charge a door reserves, and the largest publish, fit the
-    cap of each class that asks them, so no request drains the instance. Only a release swap
-    holds the whole ledger."""
+    cap of each class that asks them, so no door's ask raises `AskAboveCap`."""
     ledger = build_ledger(DatasetsBuildSettings.from_env())
     asks = {
         (charge, caller): ledger.bytes_for(charge)
@@ -346,8 +341,7 @@ def test_no_door_asks_an_exclusive_hold_on_default_settings() -> None:
         for caller in CallerClass
     }
     asks |= {
-        ("largest publish", caller): publish_decoded_cap(ledger, caller=caller)
-        * _PUBLISH_BYTES_PER_BODY_BYTE
+        ("largest publish", caller): publish_charge(publish_decoded_cap(ledger, caller=caller))
         for caller in (_STUDIO, _OUTSIDE)
     }
     assert {key: ask for key, ask in asks.items() if ask > ledger.cap(key[1])} == {}
@@ -391,9 +385,9 @@ def test_only_a_vouched_conversation_caller_is_charged_as_studio(
 
 
 def test_a_small_ask_holds_its_own_bytes_and_most_holders_bounds_every_holder() -> None:
-    """An ask of one byte, a small publish's, holds one byte, and the ledger admits no more
-    than `most_holders` reservations at once however few bytes each holds, the count the store
-    pool is sized for. A holder of no bytes still keeps an exclusive ask waiting."""
+    """An ask of one byte holds one byte, and the ledger admits no more than `most_holders`
+    reservations at once however few bytes each holds, the count the store pool is sized
+    for."""
     ledger = build_ledger(DatasetsBuildSettings.from_env())
     held = [ledger.try_reserve(1, caller=_STUDIO) for _ in range(ledger.most_holders)]
     assert all(reservation is not None for reservation in held)
@@ -402,14 +396,6 @@ def test_a_small_ask_holds_its_own_bytes_and_most_holders_bounds_every_holder() 
     for reservation in held:
         assert reservation is not None
         reservation.release()
-
-    empty = ledger.try_reserve(0, caller=_OUTSIDE)
-    assert empty is not None
-    assert ledger.try_reserve(ledger.budget, caller=_OUTSIDE) is None
-    empty.release()
-    whole = ledger.try_reserve(ledger.budget, caller=_OUTSIDE)
-    assert whole is not None and whole.exclusive
-    whole.release()
 
 
 @pytest.mark.parametrize(
@@ -421,16 +407,16 @@ def test_a_studio_build_finds_a_holder_beside_small_publishes_on_default_setting
     callers: tuple[CallerClass, ...],
 ) -> None:
     """Studio keeps a holder as it keeps bytes. On default settings three small publishes by
-    other callers, a decoded MiB each and charged 90 MiB, take every holder other callers may
-    hold and leave 1,170 MiB free: a fourth is refused, and a Studio build is granted at once,
+    other callers, a decoded MiB each, take every holder other callers may hold and leave more
+    than a build's bytes free: a fourth is refused, and a Studio build is granted at once,
     within the holders the default store pool serves."""
     settings = DatasetsBuildSettings.from_env()
     ledger = build_ledger(settings)
-    ask = 2**20 * _PUBLISH_BYTES_PER_BODY_BYTE
+    ask = publish_charge(2**20)
     *granted, refused = (ledger.try_reserve(ask, caller=caller) for caller in callers)
     assert all(reservation is not None for reservation in granted)
     assert refused is None
-    assert ledger.budget - sum(ledger.held_by_class().values()) == 1_170 * 2**20
+    assert ledger.budget - sum(ledger.held_by_class().values()) >= ledger.build_charge
     studio = ledger.reserve(ledger.bytes_for(Charge.build), caller=_STUDIO, timeout=0)
     assert studio is not None
     assert (ledger.most_holders, settings.store_pool_size) == (4, 10)

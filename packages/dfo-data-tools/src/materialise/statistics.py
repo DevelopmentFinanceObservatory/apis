@@ -23,7 +23,7 @@ import io
 import json
 import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import cast
@@ -260,9 +260,12 @@ def compute_series_statistics_table(frame: Frame) -> pa.Table:
         )
     )
 
-    joined = first_latest.join(minimum, keys=grain_columns, join_type="inner")
-    joined = joined.join(maximum, keys=grain_columns, join_type="inner")
-    joined = joined.join(first_appearance, keys=grain_columns, join_type="inner")
+    # The joins run on the calling thread, as the groupings do: Arrow's thread pool gives each
+    # of its threads a heap that stays resident, as much as about 290 MiB on 18 cores on its
+    # first use, against about 70 MiB on the calling thread alone.
+    joined = first_latest.join(minimum, keys=grain_columns, join_type="inner", use_threads=False)
+    joined = joined.join(maximum, keys=grain_columns, join_type="inner", use_threads=False)
+    joined = joined.join(first_appearance, keys=grain_columns, join_type="inner", use_threads=False)
     assert joined.num_rows == first_latest.num_rows, (
         "series-statistics grouping key lost or duplicated a series across "
         "the minimum/maximum/first-appearance joins"
@@ -596,6 +599,20 @@ class _FiguresFold:
             actual_by_source=dict(self.actual_ends),
             projected_by_source=dict(self.projected_starts),
         )
+
+
+def fold_series_figures(
+    tables: Iterable[pa.Table],
+    *,
+    continuing: Sequence[ContinuedSeries],
+    component_of: Mapping[str, str] | None = None,
+) -> SeriesFigures:
+    """The figures `SeriesStatisticsSink` folds from statistics `tables`, each holding whole
+    series and the series continuing them, without writing their file."""
+    fold = _FiguresFold(continuing=continuing, component_of=component_of or {})
+    for table in tables:
+        fold.add(table)
+    return fold.figures()
 
 
 @dataclass(frozen=True)

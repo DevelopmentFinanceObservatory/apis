@@ -24,6 +24,7 @@ import types
 import weakref
 import zlib
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 import pytest
 from fastapi import APIRouter, FastAPI, Request
@@ -32,7 +33,7 @@ from starlette.types import ASGIApp, Message
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api import admission
+from datasets_api import admission, publish_body
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
@@ -43,10 +44,8 @@ from datasets_api.doors.publish import (
     PublishBodyEncodingInvalid,
     PublishResult,
     build_publish_door,
+    publish_charge,
     publish_decoded_cap,
-)
-from datasets_api.doors.publish import (
-    _PUBLISH_BYTES_PER_BODY_BYTE as _PER_BYTE,
 )
 from datasets_api.ledger import ByteLedger, CallerClass, Charge, NestedReservation, Reservation
 from datasets_api.publish_models import PublishFrameRequest, PublishFrameResponse
@@ -56,7 +55,6 @@ from dfo_platform.app import Surface, create_app
 from dfo_platform.doors import endpoint_exemplars
 from tests.artifact_store.conftest import FakeGCSClient
 
-from ._app_factories import ledger_sized
 from ._deps_doubles import fake_deps_cell, settings_with
 from ._snapshot_doubles import make_client_for_door
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -493,7 +491,7 @@ def _second_publish_while_first_holds_the_permit(
         )
 
     if first_holds_permit_in == "build":
-        monkeypatch.setattr(publish, "publish_frame", stalled_publish_frame)
+        monkeypatch.setattr(publish, "publish_built_frame", stalled_publish_frame)
 
     async def scenario() -> tuple[int, int, dict[str, object], int]:
         first_reading = asyncio.Event()
@@ -681,25 +679,25 @@ def test_a_gzip_publish_reserves_its_charge_per_measured_byte(
     trailer: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The door measures a gzip body by inflating it before it asks the ledger, and asks
-    `_PUBLISH_BYTES_PER_BODY_BYTE` times the size it measured. A body of about 77 KiB whose
+    `publish_charge` of the size it measured. A body of about 77 KiB whose
     trailer states 11,000,000 bytes, a size deflate could decode from that length and the
     outside cap admits, refuses as invalid gzip with no ask made, so no outside ask waits behind
     it."""
     log = _ReserveLog(monkeypatch)
-    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
     client, deps = _client_and_deps()
     decoded = _rows_body(9_500)
     honest = gzip.compress(decoded)
     stated = 11_000_000
     assert stated <= len(honest) * 1032
-    assert stated * _PER_BYTE <= deps.materialise_ledger.cap(CallerClass.outside)
+    assert publish_charge(stated) <= deps.materialise_ledger.cap(CallerClass.outside)
     sent = honest if trailer == "true" else honest[:-4] + stated.to_bytes(4, "little")
 
     response = client.post(_PUBLISH_ROUTE, content=sent, headers={**_GZIP, **_AUTH_HEADERS})
 
     if trailer == "true":
         assert response.status_code == 200, response.text
-        assert log.asks == [(len(decoded) * _PER_BYTE, CallerClass.outside)]
+        assert log.asks == [(publish_charge(len(decoded)), CallerClass.outside)]
     else:
         assert response.status_code == 400, response.text
         assert response.json()["code"] == "request_invalid"
@@ -738,7 +736,7 @@ def test_a_gzip_publish_keeps_inflated_bytes_only_inside_its_reservation(
 
     assert response.status_code == 200, response.text
     seat = {CallerClass.studio: 0, CallerClass.outside: 1, CallerClass.background: 0}
-    held = len(decoded) * _PER_BYTE
+    held = publish_charge(len(decoded))
     cap = publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside)
     assert seen == [
         (False, cap, dict.fromkeys(CallerClass, 0), seat),
@@ -747,7 +745,7 @@ def test_a_gzip_publish_keeps_inflated_bytes_only_inside_its_reservation(
 
 
 _LEDGER_400 = {
-    "materialise_budget_bytes": 1_240 * _MIB,
+    "materialise_budget_bytes": 1_350 * _MIB,
     "materialise_build_charge_bytes": 400 * _MIB,
     "materialise_flat_charge_bytes": 400 * _MIB,
     "materialise_studio_reserve_bytes": 400 * _MIB,
@@ -757,10 +755,10 @@ _LEDGER_400 = {
 @pytest.mark.parametrize(
     ("settings_update", "held_asks"),
     [
-        # Default settings: an outside build and a 5 MB publish hold 909 of the 960 MiB the
+        # Default settings: an outside build and a 10 MB publish hold 665 of the 960 MiB the
         # outside class may hold, so no build or flat charge fits beside them.
-        ({}, (Charge.build, 5_000_000 * _PER_BYTE)),
-        # Builds of 400 MiB: two hold 800 of the 840 MiB outside cap, and a third cannot fit.
+        ({}, (Charge.build, publish_charge(10_000_000))),
+        # Builds of 400 MiB: two hold 800 of the 950 MiB outside cap, and a third cannot fit.
         (_LEDGER_400, (Charge.build, Charge.build)),
     ],
     ids=["build-and-publish-on-defaults", "two-builds-fill-the-outside-cap"],
@@ -774,7 +772,7 @@ def test_a_small_publish_is_admitted_at_once_while_builds_hold_the_outside_cap(
     within a wait of a tenth of a second while the outside class holds all but a few MiB of
     its cap, with no build charge free beside the holders."""
     log = _ReserveLog(monkeypatch)
-    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
     client, deps = _client_and_deps(materialise_wait_seconds=0.1, **settings_update)
     ledger = deps.materialise_ledger
     held = [
@@ -797,7 +795,7 @@ def test_a_small_publish_is_admitted_at_once_while_builds_hold_the_outside_cap(
                 reservation.release()
 
     assert response.status_code == 200, response.text
-    assert log.asks[-1] == (len(decoded) * _PER_BYTE, CallerClass.outside)
+    assert log.asks[-1] == (publish_charge(len(decoded)), CallerClass.outside)
 
 
 # What presentation-mcp sends for a Studio conversation's publish: the caller principal that
@@ -828,29 +826,32 @@ _STUDIO_CALLER = {
 def test_a_publish_past_its_class_cap_refuses_over_ceiling_before_it_asks(
     caller_headers: dict[str, str], caller: CallerClass, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """On a ledger of 3 MiB whose outside cap is 2 MiB, a publish may decode to its class's cap
-    over 90: 3 MiB / 90 for a vouched Studio conversation, 2 MiB / 90 for any other caller. A
-    body between the two is admitted for Studio and refused `over_ceiling` for the others, as an
-    identity body before its stream is read. A gzip body past the Studio cap refuses at each
-    class's own cap once its inflation counts past it. No refusal asks for bytes, and an
-    admitted publish charges its caller's class."""
+    """On a ledger whose class caps leave room for the charge of a 35,000-byte publish for
+    Studio and a 23,350-byte one for other callers (`publish_charge`), a publish may decode to
+    its class's room: a body between the two is admitted for a vouched Studio conversation and
+    refused `over_ceiling` for the others, as an identity body before its stream is read. A
+    gzip body past the Studio room refuses at each class's own cap once its inflation counts
+    past it. No refusal asks for bytes, and an admitted publish charges its caller's class."""
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
     log = _ReserveLog(monkeypatch)
-    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    reserve = publish_charge(11_650) - publish_charge(0)
     client, deps = _client_and_deps(
-        materialise_budget_bytes=3 * _MIB,
-        materialise_build_charge_bytes=_MIB,
-        materialise_flat_charge_bytes=_MIB,
-        materialise_studio_reserve_bytes=_MIB,
-        materialise_background_cap_bytes=_MIB,
+        materialise_budget_bytes=publish_charge(35_000),
+        materialise_build_charge_bytes=reserve,
+        materialise_flat_charge_bytes=reserve,
+        materialise_studio_reserve_bytes=reserve,
+        materialise_background_cap_bytes=reserve,
+        # Charges this small admit about 1,900 holders, which the pool must serve.
+        store_pool_size=4_000,
     )
     cap = publish_decoded_cap(deps.materialise_ledger, caller=caller)
-    assert cap == (3 if caller is CallerClass.studio else 2) * _MIB // _PER_BYTE
+    assert cap == (35_000 if caller is CallerClass.studio else 23_350)
     headers = {**_AUTH_HEADERS, **caller_headers}
     between = _rows_body(280)
-    assert 2 * _MIB < len(between) * _PER_BYTE <= 3 * _MIB
+    assert 23_350 < len(between) <= 35_000
     over = _rows_body(450)
-    assert len(over) * _PER_BYTE > 3 * _MIB
+    assert len(over) > 35_000
 
     middle = client.post(_PUBLISH_ROUTE, content=between, headers={**_JSON, **headers})
     past = client.post(_PUBLISH_ROUTE, content=gzip.compress(over), headers={**_GZIP, **headers})
@@ -864,21 +865,21 @@ def test_a_publish_past_its_class_cap_refuses_over_ceiling_before_it_asks(
     )
     if caller is CallerClass.studio:
         assert middle.status_code == 200, middle.text
-        assert log.asks == [(len(between) * _PER_BYTE, caller)]
+        assert log.asks == [(publish_charge(len(between)), caller)]
     else:
         assert (middle.status_code, middle.json()["cap"]) == (422, cap), middle.text
         assert log.asks == []
 
 
-# Resident bytes a row of a frame whose rows each start a series peaks at, above the idle
-# process, published through this door at the row ceiling: 250,000 rows of 104 bytes with one
-# role key, in a fresh process on Linux with the image's allocator settings.
-_SPARSE_CEILING_PEAK_BYTES_PER_ROW = 4_339
+# Resident bytes above the idle process that one publish of `_sparse_ceiling_body`, 27,546,449
+# bytes, peaked at: 219.9 MiB, published through this door in a fresh process on Linux with the
+# image's allocator settings.
+_SPARSE_CEILING_PEAK_BYTES = 220 * _MIB
 
 
 @functools.cache
 def _sparse_ceiling_body() -> bytes:
-    """A publish body at the row ceiling whose rows each start a series, about 26 MB."""
+    """A publish body at the row ceiling whose rows each start a series, about 27.5 MB."""
     return _rows_body(publish.PUBLISH_MAX_ROWS)
 
 
@@ -887,9 +888,9 @@ def test_three_sparse_ceiling_publishes_and_a_studio_mint_fit_the_budget(
     caller: CallerClass, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Three publishes of 250,000 rows, each row its own series, sent at once on the default
-    settings, are admitted only as far as their measured peaks fit the budget beside a Studio
-    mint's build charge, and the Studio mint then finds its bytes and a holder at once. Each
-    admitted publish is held inside its reservation until the Studio mint has been granted."""
+    settings, are each charged at least their measured peak (`publish_charge`), all three are
+    admitted together, and a Studio mint's build charge is then granted at once beside them.
+    Each publish is held inside its reservation until the Studio mint has been granted."""
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
     entered, release = threading.Semaphore(0), threading.Event()
 
@@ -898,10 +899,11 @@ def test_three_sparse_ceiling_publishes_and_a_studio_mint_fit_the_budget(
         assert release.wait(30)
         return _stub_publish_frame()
 
-    monkeypatch.setattr(publish, "publish_frame", held_publish)
+    monkeypatch.setattr(publish, "publish_built_frame", held_publish)
     client, deps = _client_and_deps()
     ledger = deps.materialise_ledger
     sent = _sparse_ceiling_body()
+    assert publish_charge(len(sent)) >= _SPARSE_CEILING_PEAK_BYTES
     headers = {**_JSON, **_AUTH_HEADERS, **(_STUDIO_CALLER if caller is CallerClass.studio else {})}
     statuses: list[int] = []
 
@@ -915,27 +917,70 @@ def test_three_sparse_ceiling_publishes_and_a_studio_mint_fit_the_budget(
     for thread in posts:
         thread.start()
     try:
-        deadline = time.monotonic() + 60
-        admitted = 0
-        while len(statuses) + admitted < len(posts) and time.monotonic() < deadline:
-            if entered.acquire(timeout=0.05):
-                admitted += 1
-        assert len(statuses) + admitted == len(posts)
+        admitted = sum(entered.acquire(timeout=60) for _ in posts)
+        held = ledger.held_by_class()
         studio = ledger.reserve(
             ledger.bytes_for(Charge.build), caller=CallerClass.studio, timeout=0
         )
-        held = sum(ledger.held_by_class().values())
     finally:
         release.set()
         for thread in posts:
             thread.join(60)
 
+    assert admitted == 3
+    assert held[caller] == 3 * publish_charge(len(sent))
     assert studio is not None
     studio.release()
-    assert held <= ledger.budget
-    peaks = admitted * publish.PUBLISH_MAX_ROWS * _SPARSE_CEILING_PEAK_BYTES_PER_ROW
-    assert peaks + ledger.build_charge <= ledger.budget, (admitted, statuses)
-    assert sorted(statuses) == sorted([200] * admitted + [422] * (len(posts) - admitted))
+    assert statuses == [200, 200, 200]
+
+
+def _series_body(rows: int, *, periods: int) -> bytes:
+    """A publish body of `rows` rows of about 131 bytes, in series of `periods` periods each."""
+    return json.dumps(
+        {
+            "schema_version": 1,
+            "spec_id": f"ops_{periods:06d}",
+            "content_version": f"ocv_{periods:06d}",
+            "role_keys": ["provider", "recipient"],
+            "rows": [
+                {
+                    "stat_var": "dcid:Amount_Flow",
+                    "time_period": str(2020 - offset % periods),
+                    "value": offset + 0.25,
+                    "provider": f"country/P{offset // periods // 500:04d}",
+                    "recipient": f"country/R{offset // periods % 500:04d}",
+                }
+                for offset in range(rows)
+            ],
+            "input_content_versions": ["cv_00000000000000000000000000abc123"],
+        }
+    ).encode()
+
+
+def test_equal_byte_sparse_and_dense_publishes_peak_alike() -> None:
+    """A publish of 20,000 rows that each start a series allocates at most 1.25 times what one
+    of the same bytes in series of 50 periods allocates at its peak. The door decodes and
+    builds the rows a slice at a time and takes their series statistics a chunk at a time, so
+    its Python objects grow with the bytes, whatever the series. Traced by `tracemalloc`, the two
+    peak at 11.3 MiB each, where the whole-body decode and one statistics table peaked at 33.4
+    and 16.1 MiB. Resident peaks on Linux with the image's allocator settings are in
+    `doors.publish`'s pricing note."""
+    client = _client()
+    sparse, dense = _series_body(20_000, periods=1), _series_body(20_000, periods=50)
+    assert abs(len(sparse) - len(dense)) < 0.02 * len(dense)
+    peaks = []
+    for sent in (sparse, dense):
+        gc.collect()
+        tracemalloc.start()
+        try:
+            response = client.post(_PUBLISH_ROUTE, content=sent, headers={**_JSON, **_AUTH_HEADERS})
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert response.status_code == 200, response.text
+        peaks.append(peak)
+
+    assert peaks[0] <= 1.25 * peaks[1], peaks
 
 
 @pytest.mark.parametrize("ends", ["wait-expires", "release-replaced"])
@@ -1000,7 +1045,7 @@ def _body_held_by(exc: BaseException | None, *, size: int) -> list[str]:
 
 
 _FAILED_BODIES = {
-    "validation": (_body_bytes(), 400),
+    "validation": (_body_bytes()[:-1] + b', "unexpected_field": true}', 400),
     "publish": (_body_bytes(), 409),
     "undecodable": (_body_bytes().replace(b"Exemplar", b"Exempl\xffr", 1), 400),
     "json-invalid": (_body_bytes()[:-1], 400),
@@ -1012,29 +1057,29 @@ def test_a_failed_publish_frees_its_body_before_its_bytes_go_back(
     fails_in: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A publish whose body fails validation, does not decode or is not JSON, or whose publish
-    raises, frees its parsed body, its validated request and what the publish held, and leaves
+    raises, frees its parsed members, its decoded request and frame and what the publish held,
+    and leaves
     the slot with an exception that holds none of the body, before the ledger takes its bytes
     back. So none of them waits on the event loop for the refusal to render while the ledger
     grants those bytes again."""
     sent, status = _FAILED_BODIES[fails_in]
     tracked: list[weakref.ref[object]] = []
     at_release: list[tuple[list[bool], list[str]]] = []
-    loads, validated, leave = json.loads, publish._BodyReader.validated, Reservation.__exit__
+    walk, decode, leave = publish_body._walk_body, publish.decode_publish_body, Reservation.__exit__
 
-    def tracking_loads(document: bytes | bytearray) -> object:
-        parsed = _TrackedDict(loads(document))
-        if fails_in == "validation":
-            parsed["unexpected_field"] = True
+    def tracking_walk(text: str, *, ceiling: int) -> tuple[object, object, int]:
+        top, rows, start = walk(text, ceiling=ceiling)
+        parsed = _TrackedDict(top)
         tracked.append(weakref.ref(parsed))
-        return parsed
+        return parsed, rows, start
 
-    def tracking_validated(self, decoded, *, content_type):
-        request = validated(self, decoded, content_type=content_type)
-        tracked.append(weakref.ref(request))
-        return request
+    def tracking_decode(texts, *, validate, ceiling):
+        decoded = decode(texts, validate=validate, ceiling=ceiling)
+        tracked.append(weakref.ref(decoded))
+        return decoded
 
     def failing_publish(**kwargs: object) -> PublishResult:
-        held = _TrackedDict(rows=kwargs["rows"])
+        held = _TrackedDict(rows=kwargs["frame"])
         tracked.append(weakref.ref(held))
         raise publish.PublishBytesDiverge(spec_id="ops_abc123", content_version="ocv_abc123")
 
@@ -1045,13 +1090,9 @@ def test_a_failed_publish_frees_its_body_before_its_bytes_go_back(
         )
         leave(self, exc_type, exc, tb)
 
-    monkeypatch.setattr(
-        publish,
-        "json",
-        types.SimpleNamespace(loads=tracking_loads, JSONDecodeError=json.JSONDecodeError),
-    )
-    monkeypatch.setattr(publish._BodyReader, "validated", tracking_validated)
-    monkeypatch.setattr(publish, "publish_frame", failing_publish)
+    monkeypatch.setattr(publish_body, "_walk_body", tracking_walk)
+    monkeypatch.setattr(publish, "decode_publish_body", tracking_decode)
+    monkeypatch.setattr(publish, "publish_built_frame", failing_publish)
     monkeypatch.setattr(Reservation, "__exit__", checking_exit)
 
     response = _client().post(
@@ -1113,14 +1154,10 @@ def test_a_publish_that_runs_out_of_memory_parsing_answers_a_server_fault(
 ) -> None:
     """A parse that runs out of memory answers the 500 a server fault gets."""
 
-    def exhausted_loads(document: bytes | bytearray) -> object:
+    def exhausted_decode(texts: list[str], **kwargs: object) -> object:
         raise MemoryError
 
-    monkeypatch.setattr(
-        publish,
-        "json",
-        types.SimpleNamespace(loads=exhausted_loads, JSONDecodeError=json.JSONDecodeError),
-    )
+    monkeypatch.setattr(publish, "decode_publish_body", exhausted_decode)
 
     response = _client().post(
         _PUBLISH_ROUTE, content=gzip.compress(_body_bytes()), headers={**_GZIP, **_AUTH_HEADERS}
@@ -1131,12 +1168,12 @@ def test_a_publish_that_runs_out_of_memory_parsing_answers_a_server_fault(
 
 
 def test_an_identity_publish_over_the_cap_refuses_with_its_stream_never_read() -> None:
-    """A 100 MiB identity body, under the row ceiling's byte bound and over the ledger's cap,
-    refuses `over_ceiling` on its `Content-Length` before the door reads a byte of it."""
+    """An identity body one byte past the row ceiling's byte bound, which binds on the default
+    ledger, refuses `over_ceiling` on its `Content-Length` before the door reads a byte of it."""
     client, deps = _client_and_deps()
     cap = publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside)
-    content_length = 100 * _MIB
-    assert cap < content_length < publish.MAX_PUBLISH_BODY_BYTES
+    content_length = publish.MAX_PUBLISH_BODY_BYTES + 1
+    assert cap == publish.MAX_PUBLISH_BODY_BYTES
     reads = 0
 
     async def receive() -> Message:
@@ -1225,7 +1262,7 @@ def test_a_cancelled_publish_keeps_its_bytes_until_its_job_returns(
         return inflate(body, limit=limit, keep=keep)
 
     monkeypatch.setattr(publish, "_inflate_gzip", stalled_inflate)
-    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
 
     async def scenario() -> dict[CallerClass, int]:
         delivered = False
@@ -1248,7 +1285,7 @@ def test_a_cancelled_publish_keeps_its_bytes_until_its_job_returns(
         return ledger.held_by_class()
 
     held_after_cancel = asyncio.run(scenario())
-    assert held_after_cancel[CallerClass.outside] == len(decoded) * _PER_BYTE
+    assert held_after_cancel[CallerClass.outside] == publish_charge(len(decoded))
     assert _seats_held(deps)[CallerClass.outside] == 1
 
     finish.set()
@@ -1316,7 +1353,7 @@ def test_a_publish_whose_ledger_release_raises_still_frees_its_seat(
         raise ValueError("the ledger was given back more than it granted")
 
     monkeypatch.setattr(Reservation, "release", failing_release)
-    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
     client, deps = _client_and_deps()
 
     response = client.post(
@@ -1338,19 +1375,15 @@ def test_the_event_loop_serves_other_requests_while_a_publish_parses(
     arrives while a publish parses is answered before the parse ends."""
     client = _client()
     parsing, answered = threading.Event(), threading.Event()
-    loads = json.loads
+    decode = publish.decode_publish_body
 
-    def held_loads(document: bytes) -> object:
+    def held_decode(texts: list[str], **kwargs: Any) -> object:
         parsing.set()
         assert answered.wait(10), "the other request was not answered while the body parsed"
-        return loads(document)
+        return decode(texts, **kwargs)
 
-    monkeypatch.setattr(
-        publish,
-        "json",
-        types.SimpleNamespace(loads=held_loads, JSONDecodeError=json.JSONDecodeError),
-    )
-    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    monkeypatch.setattr(publish, "decode_publish_body", held_decode)
+    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
     body = _body_bytes()
 
     async def scenario() -> int:
@@ -1370,24 +1403,18 @@ def test_the_event_loop_serves_other_requests_while_a_publish_parses(
     assert asyncio.run(scenario()) == 200
 
 
-def test_the_event_loop_answers_other_requests_while_a_cap_sized_publish_parses(
+def test_the_event_loop_answers_other_requests_while_a_ceiling_sized_publish_parses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A publish inflates, decodes and validates its body on its seat's thread, so cheap
-    requests sent back to back while a body near the cap is parsed keep being answered, and the
-    slowest waits for one call that holds the GIL (`json.loads` or validation). If the parse ran on the event loop, the requests sent during it would wait for
-    all of it. The build is stubbed, so the publish's time is its inflation and parse."""
-    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
-    # A ledger of 13 outside builds puts the cap near 72 MB, a body whose parse is long enough
-    # for the loop's answers to be counted.
-    client, deps = _client_and_deps(**ledger_sized(13))
-    body = _rows_body(650_000)
-    assert 0.9 * publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside) < len(
-        body
-    )
-    assert len(body) <= publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside)
-    sent = gzip.compress(body, compresslevel=1)
-    del body
+    """A publish inflates, decodes, validates and builds its body on its seat's thread, so
+    cheap requests sent back to back while a body at the row ceiling is parsed keep being
+    answered, and the slowest waits for one call that holds the GIL (a slice's validation or
+    build). If the parse ran on the event loop, the requests sent during it would wait for all
+    of it. The publish after the build is stubbed, so the publish's time is its inflation,
+    parse and build."""
+    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    client = _client()
+    sent = gzip.compress(_sparse_ceiling_body(), compresslevel=1)
 
     async def scenario() -> tuple[float, list[float]]:
         async def receive() -> Message:
@@ -1408,9 +1435,9 @@ def test_the_event_loop_answers_other_requests_while_a_cap_sized_publish_parses(
         return time.perf_counter() - started, waits
 
     took, waits = asyncio.run(scenario())
-    # On an M-series Mac this answers about 115 requests, the slowest taking 0.39 of the
-    # publish's 0.66 s. A parse on the loop answers about 4, the slowest taking 0.96 of it. The
-    # bounds keep a margin of five times on the count and about two on the ratio.
+    # On an M-series Mac this answers about 240 requests, the slowest taking about 0.13 s of the
+    # publish's 3 s. The bounds keep a margin of ten times on the count, and a parse on the loop
+    # would hold the requests sent during it for most of the publish.
     assert len(waits) >= 20, (took, len(waits), max(waits))
     assert max(waits) < 0.75 * took, (took, len(waits), max(waits))
 
@@ -1461,7 +1488,7 @@ def test_a_publish_build_marks_its_reservation_held(monkeypatch: pytest.MonkeyPa
             outcomes.append("nested")
         raise RuntimeError("stop after the nested ask")
 
-    monkeypatch.setattr(publish, "publish_frame", nested_publish)
+    monkeypatch.setattr(publish, "publish_built_frame", nested_publish)
     client = _client(ledger=ledger)
 
     client.post(

@@ -23,12 +23,14 @@ from pydantic.experimental.missing_sentinel import MISSING
 from code_index.shared import get_index, get_measure_index
 from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel
 from dataset_store.snapshot import FrameLineage, ManifestFacts
+from datasets_api import description_record
 from datasets_api.description_record import (
     CHOICE_RANKING,
     ROLE_VALUES_MAX,
     WARNING_DESTINATIONS,
     bounded_text,
     collapsed_record,
+    frame_figures,
     method_status_build,
     mint_record,
     named_refs,
@@ -55,6 +57,7 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
 from description.vocabulary import Vocabulary, build_vocabulary
+from materialise.continued_series import continued_series_of_entries
 from materialise.frame_build import build_frame
 from materialise.statistics import (
     EntityFigure,
@@ -64,6 +67,7 @@ from materialise.statistics import (
     SourceUnitFigure,
     StatusFigures,
     compute_series_statistics_table,
+    fold_series_figures,
 )
 from tests.description._kit import validate_description
 from tests.description.test_accept_compose import _PROVIDERS as _WORKED_PROVIDERS
@@ -1115,6 +1119,45 @@ def test_a_publish_record_names_each_retrieved_input_by_its_step() -> None:
     assert record.series.entities_by_role == [RoleCount(role="recipient", entities=1)]
     assert record.evidence.prepared == _COMPUTED_AT.date()
     assert record.evidence.builds.method_status == method_status_build()
+
+
+def test_series_figures_taken_a_run_at_a_time_equal_the_whole_frames() -> None:
+    """`frame_figures` takes statistics a chunk of rows at a time, cut where the variable or an
+    entity changes. Cut at every such change, the figures equal those of the whole frame, with
+    a series and the estimates continuing it under another method counted once."""
+    rows = [
+        {
+            "stat_var": f"dcid:Var{variable}",
+            "recipient": f"country/R{recipient}",
+            "time_period": str(year),
+            "value": float(variable + recipient + year),
+            "unit": unit,
+            "measurementMethod": method,
+            "provenance": "dc/base/OECD",
+        }
+        for variable in range(2)
+        for recipient in range(3)
+        for unit in ("USD", "EUR")
+        for method, years in (("Reported", range(2000, 2004)), ("Estimate", range(2004, 2006)))
+        for year in years
+    ]
+    frame = build_frame(role_keys=["recipient"], rows=rows)
+    lineage = FrameLineage(
+        input_content_versions=["cv_00000000000000000000000000abc123"],
+        continuations=[{"method": "Estimate", "continues": "Reported", "provenance": None}],
+    )
+    chunks = list(description_record._series_chunks(frame, rows=1))
+    whole = frame_figures(frame, lineage=lineage)
+
+    assert len(chunks) == 6
+    assert whole.series == 12
+    assert (
+        fold_series_figures(
+            (compute_series_statistics_table(chunk) for chunk in chunks),
+            continuing=continued_series_of_entries(lineage.continuations),
+        )
+        == whole
+    )
 
 
 def test_a_publish_without_steps_keeps_each_input_without_an_id() -> None:
