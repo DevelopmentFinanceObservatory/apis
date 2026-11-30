@@ -3138,11 +3138,13 @@ def verify_analysis(
     the tree is a derived root, else the pair the computation names, or failing a frame there
     the pair a recipe of its replay key is stored under. Writes nothing: no frame, recipe,
     answer, version record or rendering (`analysis_roots.LiveRootSource` with `render` false).
-    `permit` covers the root frames' read, the computation and the read of the stored frame it
-    is compared with, the root frames dropped before the stored frame is read, so the one
-    reservation holds the roots, or the computed frame and the stored one. A verification that
-    computes nothing reads the stored frame, when its record names no hash, under a `permit`
-    of its own.
+    One `permit` covers everything after planning: resolving the roots, with any rendering made
+    in memory (`LiveRootSource` with `reserved`), their read, the computation and the read of
+    the stored frame it is compared with. The roots are dropped before the stored frame is
+    read, so the reservation holds the roots, or the computed frame and the stored one. A
+    verification whose planning refuses reads the stored frame, when its record names no hash,
+    under a `permit` of its own. A `permit` that cannot be taken raises as it does, so a
+    verification answers no outcome without the reservation its reads need.
 
     The outcome is:
 
@@ -3181,29 +3183,28 @@ def verify_analysis(
         working, roots = plan_roots(request, source=source, bounds=bounds)
     except AnalysisRefused as refused:
         refusal = _refusal_of(refused)
+        stored_cv, stored_identity = (
+            (None, None) if named is None else _stored_frame(stores, named, permit=permit)
+        )
     else:
-        try:
-            located = _readable_roots(
-                roots, source=source, trace_id=trace_id, unavailable=unavailable
-            )
-            if not unavailable:
-                working, located = merged_roots(working, located, roots)
-            recorded = sum(root.rows or 0 for root in located)
-            if recorded > bounds.max_root_rows:
-                raise AnalysisTooLarge(
-                    ceiling_kind="analysis_root_rows", count=recorded, cap=bounds.max_root_rows
-                )
-            with permit():
+        with permit():
+            try:
                 computed = _computed_again(
-                    working, located, source=source, bounds=bounds, unavailable=unavailable
+                    working,
+                    roots,
+                    source=source,
+                    bounds=bounds,
+                    trace_id=trace_id,
+                    unavailable=unavailable,
                 )
-                if computed is not None:
-                    return _compared(computed, named=named, stores=stores)
-        except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
-            refusal = _refusal_of(refused)
-    stored_cv, stored_identity = (
-        (None, None) if named is None else _stored_frame(stores, named, permit=permit)
-    )
+            except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
+                refusal = _refusal_of(refused)
+                computed = None
+            if computed is not None:
+                return _compared(computed, named=named, stores=stores)
+            stored_cv, stored_identity = (
+                (None, None) if named is None else _stored_frame(stores, named)
+            )
     if unavailable:
         outcome: VerifyOutcome = "roots_unavailable"
     else:
@@ -3226,20 +3227,31 @@ def verify_analysis(
 
 def _computed_again(
     working: dict[str, Any],
-    located: Sequence[LocatedRoot],
+    roots: Sequence[PlannedRoot],
     *,
     source: RootSource,
     bounds: AnalysisBounds,
+    trace_id: str | None,
     unavailable: _Unavailable,
 ) -> Computed | None:
-    """The tree `working` computed again over `located`, or `None` when a root's frame is gone
-    (`_read_every_root`). The root frames live only in this call, so a caller comparing the
-    computed frame with a stored one holds no root frame. The caller holds the ledger
-    reservation.
+    """The tree `working` computed again over `roots`, each resolved at the version it names
+    and located (`_readable_roots`), or `None` when a root cannot be read. The located roots,
+    with any rendering made in memory, and the root frames live only in this call, so a caller
+    comparing the computed frame with a stored one holds none of them. The caller holds the
+    ledger reservation.
 
     Raises:
-        As `_read_every_root` and `_evaluated_frames`.
+        AnalysisTooLarge: The roots' recorded rows pass `bounds.max_root_rows`.
+        As `_readable_roots`, `_read_every_root` and `_evaluated_frames`.
     """
+    located = _readable_roots(roots, source=source, trace_id=trace_id, unavailable=unavailable)
+    if not unavailable:
+        working, located = merged_roots(working, located, roots)
+    recorded = sum(root.rows or 0 for root in located)
+    if recorded > bounds.max_root_rows:
+        raise AnalysisTooLarge(
+            ceiling_kind="analysis_root_rows", count=recorded, cap=bounds.max_root_rows
+        )
     frames = _read_every_root(
         located, source=source, cap=bounds.max_root_rows, unavailable=unavailable
     )

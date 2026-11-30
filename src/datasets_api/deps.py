@@ -8,8 +8,9 @@ whole-variable breadth reader, one byte ledger, and four executors.
 
 The analysis executor runs analysis trees (`datasets_api.doors.analysis`), so a long
 computation queues behind no mint and delays no read. The analysis key executor keys each run
-and reads its stored answer before the run takes an analysis thread, so a stored answer waits
-behind no computation. The read executor runs snapshot, description, observations, operations polls, members, pin, register,
+from records alone, taking no ledger reservation, and reads its stored answer before the run
+takes an analysis thread, so a stored answer waits behind no computation and no ledger wait.
+The read executor runs snapshot, description, observations, operations polls, members, pin, register,
 recipe, and head-hit reads. The work executor runs mints, definition rebuilds, frame refreshes,
 and publishes, which parse and write frames of up to 250,000 rows, so a queue of builds cannot
 delay a poll or a download. A

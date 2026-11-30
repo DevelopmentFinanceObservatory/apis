@@ -63,9 +63,10 @@ is then read as a pinned root naming that version is (`LiveRootSource._stored_he
 key alike. Every root of one dataset reads that one version, and the head's check is submitted
 once. With `defer_renders` a root resolves from records alone, taking no ledger reservation: a
 rendering whose file or stored frame is not served resolves to the version its records name,
-its party-kind file named by the stamp a render now writes, and renders when the root is
-located (`_Deferred`); a root that needs a frame read or a serve to resolve raises
-`RenderNeeded`.
+its party-kind file named by the stamp a render writes, and renders when the root is located
+(`_Deferred`); a newest root reads a head inside its recheck window that holds its rendering
+(`current.serve_fresh_head`); and a root that needs a frame read, a render or a rebuild to
+resolve raises `RenderNeeded`.
 """
 
 from __future__ import annotations
@@ -74,6 +75,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, cast
@@ -128,11 +130,13 @@ from datasets_api.analysis import (
 )
 from datasets_api.current import (
     DefinitionDeps,
+    HeadRead,
     UnstoredFile,
     UnstoredRendering,
     head_rendering,
     load_stored,
     render_unstored,
+    serve_fresh_head,
     stored_head_version,
 )
 from datasets_api.default_enrichment import (
@@ -689,9 +693,16 @@ class LiveRootSource:
     (`doors.analysis`). A pinned or stored root reads a rendering the version links or a
     version a minting records serves, and one whose file is not served resolves to the version
     the records name and renders at `locate` (`_Deferred`), so a key and a stored answer read no
-    frame and make no rendering. A minting rendering no record names, a trace that counts no
-    observations (`_contributing`), and a newest root, which only a serve resolves, raise
-    `RenderNeeded`. Without it a root renders on `resolve`."""
+    frame and make no rendering. A newest root reads its head only inside the recheck window
+    and only in a rendering the head holds (`_serve`). A minting rendering no record names, a
+    trace that counts no observations (`_contributing`), and a newest root whose head is past
+    the window or lacks the rendering raise `RenderNeeded`. Without it a root renders on
+    `resolve`.
+
+    `reserved` says the caller holds one ledger reservation across `resolve`, `locate` and
+    `read`, as a verification does (`analysis.verify_analysis`), so a rendering made in memory
+    (`render` false) and a frame read to count StatVars are held under it until they are read,
+    and the source takes no reservation of its own."""
 
     def __init__(
         self,
@@ -701,8 +712,10 @@ class LiveRootSource:
         render: bool = True,
         max_root_rows: int | None = None,
         defer_renders: bool = False,
+        reserved: bool = False,
     ) -> None:
         self._deps = deps
+        self._reserved = reserved
         self._recipes = recipes
         self._render = render
         self._max_root_rows = max_root_rows
@@ -795,11 +808,6 @@ class LiveRootSource:
         if latest == STORED:
             return self._stored_head(root, path_words=path_words, codes=codes, trace_id=trace_id)
         if isinstance(root, SpecRoot) or latest:
-            if self._defer_renders:
-                raise RenderNeeded(
-                    spec_id=root.spec_id,
-                    content_version=root.content_version if isinstance(root, DatasetRoot) else None,
-                )
             return self._newest(root, path_words=path_words, codes=codes, trace_id=trace_id)
         return self._at_version(
             root,
@@ -1005,8 +1013,9 @@ class LiveRootSource:
         refuses on its recorded size (`refuse_frame1_past_decode_bound`), and a canonical frame
         of more rows than `groupby_fold_max_rows` refuses on its Parquet row count
         (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
-        frame is fetched and read inside a ledger reservation of the flat charge
-        (`_distinct_stat_vars`), and a canonical frame is read for its `stat_var` column alone.
+        frame is fetched and read inside a ledger reservation of the flat charge, the caller's
+        when `reserved` (`_distinct_stat_vars`), and a canonical frame is read for its
+        `stat_var` column alone.
         A version with no servable stored frame, or whose file is gone, names every StatVar its
         trace resolved: the read that needs the frame then refuses as `RootExpired`.
 
@@ -1026,12 +1035,17 @@ class LiveRootSource:
         deps = self._deps
         fold_max_rows = deps.settings.groupby_fold_max_rows
         refuse_frame1_past_decode_bound(location, fold_max_rows=fold_max_rows)
-        with bounded_materialise_slot(
-            deps.materialise_ledger,
-            charge=Charge.flat,
-            wait_seconds=deps.settings.materialise_wait_seconds,
-            deadline=deps.deadline,
-        ):
+        slot = (
+            nullcontext()
+            if self._reserved
+            else bounded_materialise_slot(
+                deps.materialise_ledger,
+                charge=Charge.flat,
+                wait_seconds=deps.settings.materialise_wait_seconds,
+                deadline=deps.deadline,
+            )
+        )
+        with slot:
             cells = _distinct_stat_vars(
                 location, artifact_store=deps.artifact_store, fold_max_rows=fold_max_rows
             )
@@ -1076,6 +1090,8 @@ class LiveRootSource:
             codes=codes,
             trace_id=trace_id,
             revoked_under=(root.spec_id,),
+            defer=self._deferring,
+            defer_unserved=False,
         )
 
     def _serve_newest(
@@ -1291,6 +1307,7 @@ class LiveRootSource:
                     manifest=stored,
                     deps=deps,
                     coverage_snapshot=coverage_snapshot,
+                    reserved=self._reserved,
                 )
                 if unstored is not None:
                     return self._unstored(
@@ -1538,9 +1555,16 @@ class LiveRootSource:
         record keeps when two heads make the same version, else `None` for its record's base
         (`_base_version`), read only when a caller needs it.
 
+        While renders are deferred the serve is `current.serve_fresh_head`: a head inside its
+        recheck window answers in a rendering a record or its links already hold, with no
+        render, graph read, rebuild or ledger reservation, so the key it gives is the one the
+        full serve gives that head.
+
         Raises:
             AnalysisPending: A rebuild runs past the inline budget.
             RefreshRebuildFailed: The rebuild failed and will not be retried.
+            RenderNeeded: While renders are deferred, a head past its recheck window, or one
+                that holds no such rendering, which only a render or a rebuild serves.
         """
         revoked_under = (posted,)
         # The head each manifest `load_head` answered was read from, by its version, and the
@@ -1570,6 +1594,7 @@ class LiveRootSource:
                     options=options,
                     trace_id=trace_id,
                     coverage_snapshot=coverage_snapshot,
+                    render=not self._deferring,
                     revoked_under=revoked_under,
                 )
                 self._mark_read(served.spec_id, content_version, manifest)
@@ -1577,6 +1602,19 @@ class LiveRootSource:
                 read_from[manifest.content_version] = content_version
             return manifest
 
+        if self._deferring:
+            fresh = serve_fresh_head(
+                served,
+                deps=self._deps,
+                options=options,
+                trigger="get",
+                trace_id=trace_id,
+                revoked_under=revoked_under,
+                load_head=load_head,
+            )
+            if isinstance(fresh, HeadRead):
+                raise RenderNeeded(spec_id=served.spec_id, content_version=None)
+            return fresh, read_from.get(fresh.content_version)
         try:
             manifest = serve_spec(
                 stored=served,

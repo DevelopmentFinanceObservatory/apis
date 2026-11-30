@@ -20,7 +20,7 @@ from dfo_frame_grammar.grammar import UnitRequest
 
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import SnapshotRevoked
-from datasets_api import analysis_roots
+from datasets_api import analysis_roots, current, ledger
 from datasets_api.analysis import (
     AnalysisPending,
     DatasetRoot,
@@ -729,6 +729,73 @@ def test_verify_renders_no_root_in_memory_past_the_root_row_bound(
     assert verified.status_code == 200, verified.text
     assert len(renders) == rendered
     assert (verified.json()["refusal_code"] == "over_ceiling") is not rendered
+
+
+def test_verify_reads_a_root_rendered_in_memory_under_the_reservation_it_was_rendered_under(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root whose groupby file is not stored is rendered in memory and read under the one
+    reservation the verification holds, so its bytes are never held outside a reservation
+    between the render and the read."""
+    rendered_under: list[object] = []
+    read_under: list[object] = []
+    render = current._rendered_from_frame
+
+    def recorded_render(*args: Any, **kwargs: Any) -> Any:
+        rendered_under.append(ledger._held.get())
+        return render(*args, **kwargs)
+
+    def recorded_read(read: Any) -> Any:
+        def reading(*args: Any, **kwargs: Any) -> Any:
+            read_under.append(ledger._held.get())
+            return read(*args, **kwargs)
+
+        return reading
+
+    monkeypatch.setattr(current, "_rendered_from_frame", recorded_render)
+    for name in ("frame_from_frame_layout", "read_stored_frame"):
+        monkeypatch.setattr(analysis_roots, name, recorded_read(getattr(analysis_roots, name)))
+    store = FakeVersionRecordDatasetStore()
+    artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
+    client = _client(
+        graph=_graph(),
+        sdmx_transport=_sdmx_transport(),
+        version_store=store,
+        artifact_store=artifact_store,
+        code_index=_hierarchical_code_index(),
+        coverage=_coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
+        ),
+    )
+    spec_id, sidecar = _spec_id_and_sidecar()
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)["content_version"]
+    root = {
+        "spec_id": spec_id,
+        "content_version": raw,
+        "rendering": {"columns": [], "groupby": _STAT_VARS_SUM},
+    }
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": root},
+    }
+    rendered_under.clear()
+    read_under.clear()
+    verified = client.post(
+        "/api/datasets/analysis",
+        json={"tree": tree, "verify": True},
+        headers={"x-dfo-principal": "probe-secret"},
+    )
+
+    assert verified.status_code == 200, verified.text
+    assert len(rendered_under) == 1 and rendered_under[0] is not None
+    assert read_under and all(held is rendered_under[0] for held in read_under), (
+        rendered_under,
+        read_under,
+    )
 
 
 def _summed_stat_vars(client, data: dict, *, latest: bool = False) -> dict:

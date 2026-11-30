@@ -748,6 +748,49 @@ def test_a_pinned_root_whose_rendering_is_recorded_answers_its_stored_answer_whi
     ), answered_on
 
 
+@pytest.mark.parametrize("fresh", [True, False], ids=["fresh-head", "stale-head"])
+def test_a_newest_repeat_answers_on_the_key_executor_only_while_its_head_is_fresh(
+    monkeypatch: pytest.MonkeyPatch, fresh: bool
+) -> None:
+    """A `latest: true` repeat whose head is inside its recheck window and holds the rendering
+    is keyed from records and answers its stored answer on the analysis key executor. Past the
+    window, where the serve may rebuild, it is keyed on an analysis thread. Neither reserves
+    ledger bytes on the key executor."""
+    client, _, root = _rig()
+    body = {"tree": _aggregate(root, group_by=["recipient"]), "latest": True}
+    first = client.post("/api/datasets/analysis", json=body)
+    assert first.status_code == 200, first.text
+    answered_on: list[str] = []
+    reserved_on: list[str] = []
+    stored_answer = analysis_door.stored_answer
+    reserve, try_reserve = ledger.ByteLedger.reserve, ledger.ByteLedger.try_reserve
+
+    def recorded_answer(*args: Any, **kwargs: Any) -> Any:
+        answered_on.append(threading.current_thread().name)
+        return stored_answer(*args, **kwargs)
+
+    def recorded(reserving: Callable[..., Any]) -> Callable[..., Any]:
+        def reserved(self: ledger.ByteLedger, *args: Any, **kwargs: Any) -> Any:
+            reserved_on.append(threading.current_thread().name)
+            return reserving(self, *args, **kwargs)
+
+        return reserved
+
+    monkeypatch.setattr(analysis_door, "stored_answer", recorded_answer)
+    monkeypatch.setattr(ledger.ByteLedger, "reserve", recorded(reserve))
+    monkeypatch.setattr(ledger.ByteLedger, "try_reserve", recorded(try_reserve))
+    if not fresh:
+        monkeypatch.setattr(current, "_head_is_fresh", lambda *_, **__: False)
+
+    again = client.post("/api/datasets/analysis", json=body)
+
+    assert again.status_code == 200, again.text
+    assert again.json()["frame_content_version"] == first.json()["frame_content_version"]
+    keyed = [thread.startswith("datasets-analysis-key") for thread in answered_on]
+    assert keyed == ([True] if fresh else [False]), answered_on
+    assert not [thread for thread in reserved_on if thread.startswith("datasets-analysis-key")]
+
+
 def test_a_version_whose_trace_counts_no_observations_and_whose_frame_is_gone_expires(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1455,16 +1498,20 @@ def test_a_head_that_moves_between_two_roots_of_one_derived_version_keeps_the_fi
     assert moved.content_version == new_head
     first = next(head for _, head in heads if head is not None and head.content_version != new_head)
     store._heads[spec_root["spec_id"]] = first
-    serve = analysis_roots.serve_spec
     serves: list[None] = []
 
-    def moving(**kwargs: Any) -> Any:
-        serves.append(None)
-        if len(serves) == 2:
-            store._heads[spec_root["spec_id"]] = moved
-        return serve(**kwargs)
+    def moving(serve: Callable[..., Any]) -> Callable[..., Any]:
+        def served(*args: Any, **kwargs: Any) -> Any:
+            serves.append(None)
+            if len(serves) == 2:
+                store._heads[spec_root["spec_id"]] = moved
+            return serve(*args, **kwargs)
 
-    monkeypatch.setattr(analysis_roots, "serve_spec", moving)
+        return served
+
+    # Keying serves a head inside its recheck window without rendering (`serve_fresh_head`).
+    for name in ("serve_spec", "serve_fresh_head"):
+        monkeypatch.setattr(analysis_roots, name, moving(getattr(analysis_roots, name)))
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},

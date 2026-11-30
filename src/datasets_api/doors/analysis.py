@@ -36,8 +36,10 @@ frame is stored under the pair compared with. `unavailable_roots` names every ro
 be read at its version, up to the root-row bound (`over_ceiling` then), with its code:
 `artifact_expired` once its stored frame has aged out, `snapshot_revoked` once its version is
 taken down. A root whose rendering's file has aged out is rendered in memory from its stored
-frame. A verification reads no stored answer and writes nothing: no frame, recipe, answer,
-version record or rendering, and it pins nothing. It admits the caller holding the `verify`
+frame. One ledger reservation covers the roots' resolution, any such rendering, their read, the
+computation and the stored frame it is compared with (`analysis.verify_analysis`). A
+verification reads no stored answer and writes nothing: no frame, recipe, answer, version
+record or rendering, and it pins nothing. It admits the caller holding the `verify`
 grant (`datasets_api.principals`, `VERIFY_PRINCIPAL`) alone and refuses any other
 `verify_not_permitted` (403). It takes an analysis thread only while another stays free for
 runs and anchors, waiting for one as a run waits, and reserves ledger bytes as the background
@@ -74,16 +76,18 @@ replaces the graph release it bound (`admission.bound_release_served`), as a req
 a ledger reservation does. Keying resolves the roots at the versions they are read at, so every
 refusal of a root, and the pending body of a root still building, answers from it. Keying
 resolves from records alone and takes no ledger reservation, so no keying thread waits on the
-ledger (`LiveRootSource(defer_renders=True)`): a pinned or `latest: "stored"` root reads the
+ledger (`LiveRootSource(defer_renders=True)`). A pinned or `latest: "stored"` root reads the
 version and rendering its records name, and a rendering whose file is not served renders when
-the run locates it on its analysis thread. A request with a root that only a frame read or a
-reservation resolves is keyed on its analysis thread instead (`RenderNeeded`): a minting
-rendering no record names, a trace that counts no observations, whose StatVars are counted from
-the stored frame, and a Spec root or a root under `latest: true`, which a serve resolves and
-may rebuild or render. A key that holds a stored answer whose frame
-file is still served answers that body there (`analysis.stored_answer`), taking no analysis
-thread and no ledger reservation, so stored answers keep answering while every analysis thread
-computes. Any other run then waits for a thread of the analysis executor
+the run locates it on its analysis thread. A Spec root or a root under `latest: true` reads its
+dataset's head while the head is inside its recheck window and holds the rendering
+(`current.serve_fresh_head`). A request with a root that only a render, a rebuild or a frame
+read resolves is keyed on its analysis thread instead (`RenderNeeded`): a minting rendering no
+record names, a trace that counts no observations, whose StatVars are counted from the stored
+frame, and a newest root whose head is past its recheck window or lacks the rendering. A key
+that holds a stored answer whose frame file is still served answers that body there
+(`analysis.stored_answer`), taking no analysis thread and no ledger reservation, so stored
+answers keep answering while every analysis thread computes. Any other run then waits for a
+thread of the analysis executor
 (`DATASETS_ANALYSIS_MAX_CONCURRENCY`) as keying waits for its own, up to `_RUN_WAIT_SECONDS`
 or its deadline with `_RUN_QUEUE_PER_THREAD` runs waiting per thread, refusing retryable
 `service_unavailable` (503) at either bound or on a release swap, and computes the key it was
@@ -548,6 +552,7 @@ def _verify_job(
                     recipes=current.recipe_store,
                     render=False,
                     max_root_rows=bounds.max_root_rows,
+                    reserved=True,
                 ),
                 stores=analysis_stores(current),
                 bounds=bounds,

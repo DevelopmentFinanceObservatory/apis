@@ -77,7 +77,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TypeGuard, cast
@@ -1198,17 +1198,20 @@ def render_unstored(
     manifest: Manifest,
     deps: DefinitionDeps,
     coverage_snapshot: CoverageSnapshot,
+    reserved: bool = False,
 ) -> UnstoredRendering | None:
     """The rendering `options` names of the stored version `manifest`, rendered in memory from
     its servable stored frame as `_render_stored_rendering` renders it. It stores and records
     nothing: no artifact, link or derived version. Its reads move no object between tiers
-    (`ArtifactStore.get`).
+    (`ArtifactStore.get`). `reserved` says the caller holds the ledger reservation the
+    rendering's bytes are held under until it reads them, so the render takes none.
 
     Returns `None` when the version has no servable stored frame, the frame's bytes are gone or
     corrupt, the version's own frame does not serve the rendering, or a derived version's own
     frame renders another version (`_render_frame` falls back to the base frame then). It
     refuses what `plan_stored_render` decides and a frame1 document past the decode bound
-    before its reservation, and takes one ledger reservation for the frame read and the render.
+    before its reservation, and takes one ledger reservation for the frame read and the render
+    unless `reserved`.
 
     Raises:
         As `_render_stored_rendering`.
@@ -1244,12 +1247,17 @@ def render_unstored(
     held = _HeldInMemory()
     # The render writes through `open_put` alone, which `_HeldInMemory` keeps in memory.
     memory = cast("ArtifactStore", held)
-    with bounded_materialise_slot(
-        deps.materialise_ledger,
-        charge=Charge.flat,
-        wait_seconds=deps.settings.materialise_wait_seconds,
-        deadline=deps.deadline,
-    ):
+    slot = (
+        nullcontext()
+        if reserved
+        else bounded_materialise_slot(
+            deps.materialise_ledger,
+            charge=Charge.flat,
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        )
+    )
+    with slot:
         stored_frame = read_located_frame(location, read=read)
         if stored_frame is None:
             return None
@@ -1641,13 +1649,16 @@ def serve_fresh_head(
     trigger: Trigger,
     trace_id: str | None,
     revoked_under: Sequence[str] = (),
+    load_head: HeadLoader | None = None,
 ) -> Manifest | HeadRead:
     """The head's answer when the head is current and holds the requested rendering, or the
-    head it read. `revoked_under` is `load_stored`'s.
+    head it read. `revoked_under` is `load_stored`'s, and `load_head`, which must render
+    nothing, is `serve_current`'s.
 
     This is `serve_current`'s recheck-window branch without rendering. It reads no graph, renders
-    nothing, and materialises nothing, so it runs on the read executor. A `HeadRead` hands the call
-    to the work executor, whose `serve_current` starts from that head.
+    nothing, materialises nothing and takes no ledger reservation, so it runs on the read
+    executor, and the analysis key executor keys a newest root through it. A `HeadRead` hands
+    the call to the work executor, whose `serve_current` starts from that head.
     """
     with phase("coverage"):
         coverage_snapshot = deps.coverage.snapshot()
@@ -1662,7 +1673,7 @@ def serve_fresh_head(
         coverage_snapshot=coverage_snapshot,
         options=options,
         trace_id=trace_id,
-        load_head=None,
+        load_head=load_head,
         render=False,
         revoked_under=revoked_under,
     )

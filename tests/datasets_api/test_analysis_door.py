@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 import pytest
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitRequest
 from fastapi.testclient import TestClient
 
 import datasets_api.analysis as analysis
@@ -33,6 +34,7 @@ from datasets_api.doors.publish import PublishRecordMissing
 from datasets_api.ledger import CallerClass
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_release_or_none
 from graph_release.service import get_release_service
@@ -1108,6 +1110,97 @@ def test_verify_reports_a_stored_frame_whose_roots_it_named_under_older_pairs_as
     assert body["frame_content_version"] != body["stored_frame_content_version"]
     assert body["outcome"] == "same"
     assert body["stored_output_digest"] == body["output_digest"]
+
+
+def test_verify_answers_a_failed_read_of_the_stored_frame_as_its_error_not_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The computation succeeds and reading the stored frame to compare it fails: the
+    verification answers that failure's code, and records no refused computation."""
+    stores = Stores()
+    roots = _RenamingSource(source(stores))
+
+    def refused(*_: Any, **__: Any) -> Any:
+        raise OverCeilingError("frame1 too large", ceiling_kind="bytes", count=2, cap=1)
+
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client)
+        roots.renamed = True
+        monkeypatch.setattr(analysis, "linked_stored_frame", refused)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+
+    assert response.status_code != 200, response.text
+    assert response.json()["code"] == "over_ceiling"
+
+
+def _planning_refused(*_: Any, **__: Any) -> Any:
+    def usd(basis: str) -> UnitRequest:
+        return UnitRequest(
+            currency="USD", prices="constant", base_year=2024, recipe=None, deflation_basis=basis
+        )
+
+    raise AnalysisRefused(
+        Refusal.cross_frame_unit_mismatch(
+            left_label="aid",
+            left_unit=usd("donor"),
+            right_label="debt",
+            right_unit=usd("recipient"),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("hashed", "held", "status"),
+    [(False, True, 503), (True, True, 200), (False, False, 200)],
+    ids=["frame-read-cap-full", "no-read-cap-full", "frame-read-cap-free"],
+)
+def test_a_verification_whose_planning_refuses_reserves_only_to_read_the_stored_frame(
+    monkeypatch: pytest.MonkeyPatch, hashed: bool, held: bool, status: int
+) -> None:
+    """A verification whose planning refuses computes nothing. It reads the stored frame only
+    when the pair records no frame hash, and only under a reservation: with the background cap
+    full it refuses retryable 503, as any verification that cannot reserve at once does, and a
+    pair recording its hash answers `different` taking no reservation."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        materialise_builds=2,
+        verify_principal=_PROBE_PRINCIPAL,
+    ) as client:
+        stored = _stored_pair(client)
+        monkeypatch.setattr(analysis, "plan_roots", _planning_refused)
+        if not hashed:
+            held_file = analysis._held_file
+            monkeypatch.setattr(
+                analysis,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+        permits = shared[0].get().materialise_ledger
+        background = (
+            permits.try_reserve(permits.build_charge, caller=CallerClass.background)
+            if held
+            else None
+        )
+        try:
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        finally:
+            if background is not None:
+                background.release()
+
+    assert response.status_code == status, response.text
+    if status == 503:
+        assert response.json()["code"] == "service_unavailable"
+    else:
+        body = response.json()
+        assert body["outcome"] == "different"
+        assert body["refusal_code"] == "cross_frame_unit_mismatch"
+        assert body["stored_frame_content_version"] is not None
 
 
 @pytest.mark.parametrize("computed", [True, False], ids=["computed", "refused"])
