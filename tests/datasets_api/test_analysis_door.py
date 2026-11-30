@@ -26,12 +26,13 @@ import datasets_api.doors.analysis as analysis_door
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
 from dataset_store.snapshot import SnapshotRevoked
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
-from datasets_api.ledger import CallerClass, Reservation
+from datasets_api.ledger import CallerClass, Charge, Reservation
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
@@ -366,6 +367,44 @@ def test_a_verification_takes_outside_bytes_beside_background_work_and_none_whil
         CallerClass.outside: ledger.build_charge,
         CallerClass.background: ledger.build_charge,
     }
+
+
+def test_a_verification_never_waits_for_ledger_bytes_in_any_slot_it_reaches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the outside cap held, a slot the verification reaches beyond its run permit (the
+    in-memory render of an aged-out root) refuses at once instead of waiting out its wait."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        materialise_builds=1,
+        verify_principal=_PROBE_PRINCIPAL,
+    ) as client:
+        stored = _stored_pair(client)
+        ledger = shared[0].get().materialise_ledger
+
+        def slot_like_an_unstored_render(*args: Any, **kwargs: Any) -> Any:
+            with bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=5.0):
+                raise AssertionError("the outside cap is held")
+
+        monkeypatch.setattr(analysis_door, "verify_analysis", slot_like_an_unstored_render)
+        held = ledger.try_reserve(ledger.build_charge, caller=CallerClass.outside)
+        assert held is not None
+        try:
+            started = time.monotonic()
+            refused = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+            waited = time.monotonic() - started
+        finally:
+            held.release()
+
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["code"] == "service_unavailable"
+    assert waited < 2.0
 
 
 class _ReadBlockingSource(FakeRootSource):

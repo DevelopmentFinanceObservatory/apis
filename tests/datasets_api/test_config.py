@@ -21,6 +21,7 @@ from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
+from dfo_platform.config import env_validation_errors
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 
@@ -156,6 +157,8 @@ _BACKGROUND = "DATASETS_MATERIALISE_BACKGROUND_CAP_BYTES"
     [
         pytest.param({}, 10, False, id="three-builds-and-studio-on-ten"),
         pytest.param({}, 9, True, id="three-builds-and-studio-past-nine"),
+        pytest.param({_RESERVE: "0"}, 8, False, id="three-builds-and-no-studio-reserve-on-eight"),
+        pytest.param({_RESERVE: "0"}, 7, True, id="three-builds-and-no-studio-reserve-past-seven"),
         pytest.param(
             {"DATASETS_MATERIALISE_FLAT_CHARGE_BYTES": str(240 * _MIB)},
             14,
@@ -386,3 +389,24 @@ def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
         assert "DATASETS_WORK_MAX_CONCURRENCY" in str(error["ctx"]["error"])
     updated = settings_with(base, update={"work_max_concurrency": 3, "store_pool_size": 12})
     assert (updated.work_max_concurrency, updated.store_pool_size) == (3, 12)
+
+
+@pytest.mark.parametrize(
+    ("variable", "env_name"),
+    [
+        ("DATASET_STORE_POOL_SIZE", "DATASET_STORE_POOL_SIZE"),
+        ("DATASETS_ANALYSIS_MAX_CONCURRENCY", "DATASETS_ANALYSIS_MAX_CONCURRENCY"),
+    ],
+)
+def test_an_invalid_setting_is_reported_under_the_variable_it_is_read_from(
+    monkeypatch: pytest.MonkeyPatch, variable: str, env_name: str
+) -> None:
+    """A field read from its own variable (`validation_alias`) is named without the `DATASETS_`
+    prefix, and any other field with it."""
+    monkeypatch.setenv(variable, "0")
+    with pytest.raises(ValidationError) as raised:
+        DatasetsBuildSettings()
+    [(reported, _)] = env_validation_errors(
+        raised.value, env_prefix="DATASETS_", settings=DatasetsBuildSettings
+    )
+    assert reported == env_name

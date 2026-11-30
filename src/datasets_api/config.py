@@ -76,7 +76,7 @@ class FoldCeilingSettings(BaseSettings):
             return cls()
         except ValidationError as exc:
             raise DatasetsConfigError(
-                env_validation_error_message(exc, env_prefix="DATASETS_")
+                env_validation_error_message(exc, env_prefix="DATASETS_", settings=cls)
             ) from exc
 
 
@@ -391,22 +391,29 @@ class DatasetsBuildSettings(FoldCeilingSettings):
         """Require every ledger class's cap to fit one build and one flat holder: the budget
         Studio may fill, what outside callers may hold, and the background cap. A class that
         could not hold one would run each such holder alone on an empty ledger, or refuse it.
-        The Studio reserve must fit one of each too, so a Studio build or read finds its bytes
+        A Studio reserve above 0 must fit one of each too, so a Studio build or read finds its bytes
         free while outside callers hold all they may."""
         charges = (
             ("DATASETS_MATERIALISE_BUILD_CHARGE_BYTES", self.materialise_build_charge_bytes),
             ("DATASETS_MATERIALISE_FLAT_CHARGE_BYTES", self.materialise_flat_charge_bytes),
         )
         outside = self.materialise_budget_bytes - self.materialise_studio_reserve_bytes
-        for name, value in (
+        covered = [
             ("DATASETS_MATERIALISE_BUDGET_BYTES", self.materialise_budget_bytes),
             (
                 "DATASETS_MATERIALISE_BUDGET_BYTES less DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES",
                 outside,
             ),
             ("DATASETS_MATERIALISE_BACKGROUND_CAP_BYTES", self.materialise_background_cap_bytes),
-            ("DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES", self.materialise_studio_reserve_bytes),
-        ):
+        ]
+        if self.materialise_studio_reserve_bytes > 0:
+            covered.append(
+                (
+                    "DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES",
+                    self.materialise_studio_reserve_bytes,
+                )
+            )
+        for name, value in covered:
             for charge_name, charge in charges:
                 if value < charge:
                     raise ValueError(
@@ -551,7 +558,7 @@ class DatasetsSettings(BaseSettings):
             return cls()
         except ValidationError as exc:
             raise DatasetsConfigError(
-                env_validation_error_message(exc, env_prefix="DATASETS_")
+                env_validation_error_message(exc, env_prefix="DATASETS_", settings=cls)
             ) from exc
 
 

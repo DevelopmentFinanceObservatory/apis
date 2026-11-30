@@ -3264,7 +3264,7 @@ requires-dist = [
     { name = "dfo-data-tools", extras = ["surface", "resolve", "coverage", "sdmx"], marker = "extra == 'engine'", editable = "packages/dfo-data-tools" },
     { name = "dfo-evals", extras = ["langfuse"], marker = "extra == 'eval'", git = "https://github.com/DevelopmentFinanceObservatory/evals.git?rev=732a431e186ca4ee549273fea19f9ec3ea698e07" },
     { name = "dfo-spec-kit", marker = "extra == 'engine'", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=433bd1e0a645b848221640705bc5f90b9f41d674" },
-    { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.138" },
+    { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.138,<0.139" },
     { name = "google-auth", marker = "extra == 'datasets'", specifier = ">=2.34" },
     { name = "google-auth", extras = ["requests"], marker = "extra == 'eval'", specifier = ">=2.34" },
     { name = "google-cloud-storage", marker = "extra == 'datasets'", specifier = ">=2.18" },

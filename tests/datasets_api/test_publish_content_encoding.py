@@ -1187,6 +1187,53 @@ def test_a_cancelled_publish_keeps_its_bytes_until_its_job_returns(
     assert _seats_held(deps)[CallerClass.outside] == 0
 
 
+def test_a_failed_publish_empties_the_list_that_held_its_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The list a job takes its body from outlives a failed job, so the door empties it before
+    the refusal renders."""
+    lists: list[list[bytearray]] = []
+
+    def failing_job(sent: list[bytearray], **_: object) -> PublishResult:
+        assert sent
+        lists.append(sent)
+        raise publish.PublishBytesDiverge(spec_id="ops_abc123", content_version="ocv_abc123")
+
+    monkeypatch.setattr(publish, "_publish_job", failing_job)
+
+    response = _client().post(_PUBLISH_ROUTE, content=_body_bytes(), headers=_AUTH_HEADERS)
+
+    assert response.status_code == 409, response.text
+    assert [list(sent) for sent in lists] == [[]]
+
+
+def test_the_fastapi_adapter_reads_the_installed_fastapi() -> None:
+    """The door's three uses of `fastapi._compat` work against the installed FastAPI: the
+    route's body field validates a good body, returns located errors for a bad one, binds the
+    field for a refusal's pointer, and a missing body has the error FastAPI raises."""
+    router = APIRouter()
+
+    @router.post("/probe")
+    def probe(body: PublishFrameRequest) -> None: ...
+
+    [route] = router.routes
+    field = route.dependant.body_params[0]  # type: ignore[attr-defined]
+
+    value, errors = publish._validate_body_field(field, json.loads(_body_bytes()))
+    assert errors == []
+    assert isinstance(value, PublishFrameRequest)
+
+    _, errors = publish._validate_body_field(field, {})
+    assert errors
+    assert all(error["loc"][0] == "body" for error in errors)
+
+    binding = publish._body_field_binding(field)
+    assert field.alias in binding.by_name
+    assert binding.embedded is False
+
+    assert publish._missing_body_error()["loc"] == ("body",)
+
+
 def test_a_publish_whose_ledger_release_raises_still_frees_its_seat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
