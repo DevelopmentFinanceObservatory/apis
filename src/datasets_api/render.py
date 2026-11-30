@@ -576,21 +576,23 @@ def _facts_fold_permits() -> threading.BoundedSemaphore:
 
 
 _FACTS_PERMIT_WAIT_S = 0.5
-"""The longest the facts' summed read waits for one of the facts' fold permits
+"""The longest a render's facts' summed read waits for one of the facts' fold permits
 (`_facts_fold_permit`), so a read behind another render's facts usually takes the permit
 that render frees."""
 
 
 @contextmanager
-def _facts_fold_permit(deadline: float | None) -> Iterator[None]:
+def _facts_fold_permit(deadline: float | None, *, wait_s: float | None) -> Iterator[None]:
     """Holds one of the facts' fold permits (`_facts_fold_permits`) for the block, waiting at
-    most `_FACTS_PERMIT_WAIT_S` and never past `deadline`, the facts' own, and raises
-    `FoldPermitBusy` when none comes free in that time."""
+    most `wait_s`, or until `deadline` when `wait_s` is `None`, and never past `deadline`, the
+    facts' own, and raises `FoldPermitBusy` when none comes free in that time. With neither,
+    it waits for a permit."""
     permits = _facts_fold_permits()
-    wait = _FACTS_PERMIT_WAIT_S
+    wait = wait_s
     if deadline is not None:
-        wait = min(wait, deadline - _monotonic())
-    if not permits.acquire(timeout=max(0.0, wait)):
+        left = deadline - _monotonic()
+        wait = left if wait is None else min(wait, left)
+    if not permits.acquire(timeout=-1 if wait is None else max(0.0, wait)):
         raise FoldPermitBusy("no move facts fold permit came free")
     try:
         yield
@@ -769,6 +771,7 @@ def _reshape_groupby_collapse(
     components: bool = False,
     selection: Mapping[str, frozenset[str]] | None = None,
     check_only: bool = False,
+    facts_permit_wait_s: float | None = _FACTS_PERMIT_WAIT_S,
     frame_layout: bool = False,
 ) -> _Collapsed:
     """Collapses `stat_var` then each requested axis. With `selection`, a `groupby.codes`
@@ -793,7 +796,7 @@ def _reshape_groupby_collapse(
     runs these checks in this order over integer codes and gives the outputs, totals and
     refusals of the folds over the frame held as rows. With `check_only` the collapse stops once
     that fold passes and returns it (`_Collapsed.checked`), building no output; it needs frame
-    slices.
+    slices, and waits `facts_permit_wait_s` for a facts' fold permit (`_facts_fold_permit`).
 
     With `grammar_frame`, it restores `stat_var` on every row and builds a frame whose roles are
     `entity_columns` plus the `stat_var_{code_system}` column of each `kept` axis. That frame leaves out the column of each
@@ -868,7 +871,11 @@ def _reshape_groupby_collapse(
         )
         # One fold permit covers the collapse from its first read of a slice to its output.
         # A check-only fold, the move facts', takes one of the facts' own permits.
-        with _facts_fold_permit(deadline) if check_only else _fold_permit(deadline):
+        with (
+            _facts_fold_permit(deadline, wait_s=facts_permit_wait_s)
+            if check_only
+            else _fold_permit(deadline)
+        ):
             # The fold codes each slice as it arrives and keeps none, and coding refuses
             # nothing, so a frame past the fold ceiling refuses at the slice that crosses it
             # (`_within_fold_ceiling`), before any check.
@@ -1141,6 +1148,7 @@ def _reshape_groupby(
     frame_chunks: Iterable[Table] | None,
     deadline: float | None = None,
     check_only: bool = False,
+    facts_permit_wait_s: float | None = _FACTS_PERMIT_WAIT_S,
 ) -> _GroupbyOutcome:
     """Applies `groupby` when options and `code_index` are set. Otherwise inputs pass through.
     Unknown `by` axes fail before frame classification. The collapse set is the frame's decoded,
@@ -1168,7 +1176,8 @@ def _reshape_groupby(
     frame unchanged and so shares the base version.
 
     With `check_only` a collapse of frame slices runs its checks and returns its fold
-    (`_GroupbyOutcome.checked`) with `table` unchanged, building no output.
+    (`_GroupbyOutcome.checked`) with `table` unchanged, building no output, under a facts'
+    fold permit it waits `facts_permit_wait_s` for (`_reshape_groupby_collapse`).
 
     Raises `RollupNotSummableError` when a family has multiple contributors and no summable axis,
     or `ValueError` when a grammar frame lacks `subject_id`.
@@ -1256,6 +1265,7 @@ def _reshape_groupby(
             components=components,
             selection=selection,
             check_only=check_only,
+            facts_permit_wait_s=facts_permit_wait_s,
             frame_layout=options.layout == FRAME_LAYOUT,
         )
 
@@ -3152,6 +3162,7 @@ def check_summed_read(
     frame_rows: int | None,
     deadline: float | None,
     stat_vars: int | None = None,
+    permit_wait_s: float | None = _FACTS_PERMIT_WAIT_S,
 ) -> CodesCollapse | None:
     """Runs the checks of the summed read an analysis root makes of the frame `frame_chunks`
     passes over (`_SUMMED_READ`), as `_reshape_stream` runs them for a render of that groupby,
@@ -3159,9 +3170,10 @@ def check_summed_read(
     when the frame holds no row, or the groupby sums no `stat_var` and the frame's StatVars
     with rows number one at most: `stat_vars` of them when the caller counted them, as the tap
     does over the file's rows, else as a second pass of the frame counts them. The read takes
-    one of the facts' own fold permits (`_facts_fold_permits`), waiting at most
-    `_FACTS_PERMIT_WAIT_S`, so it never delays a collapse, and ends by `deadline`: its fold
-    stops within one slice or one stage of it.
+    one of the facts' own fold permits (`_facts_fold_permits`), so it never delays a
+    collapse, waiting at most `permit_wait_s`, a render's `_FACTS_PERMIT_WAIT_S` by default,
+    or until `deadline` when it is `None`, and ends by `deadline`: its fold stops within one
+    slice or one stage of it.
 
     Raises:
         RollupNotSummableError: As the summed read refuses, before or during its fold.
@@ -3215,6 +3227,7 @@ def check_summed_read(
         frame_chunks=_within_fold_ceiling(rest_of_frame_chunks, cap=fold_max_rows),
         deadline=deadline,
         check_only=True,
+        facts_permit_wait_s=permit_wait_s,
     ).checked
 
 
@@ -3893,14 +3906,17 @@ def move_facts_tap(
     groupby_fold_max_rows: int,
     reading_budget_s: float | None = None,
     reading_deadline: float | None = None,
+    permit_wait_s: float | None = _FACTS_PERMIT_WAIT_S,
 ) -> MoveFactsTap:
     """The tap that reads the move facts of a frame-layout file of `options` rendered from the
     frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`), with its
     `reading_budget_s` and `reading_deadline` (`MoveFactsTap`): the default
     enrichment of `version_roles` read for its cells through `name_reads`
     (`with_root_enrichment`), and, for a file of a raw or cut frame with no `groupby`, the
-    summed read over a fresh pass of the frame (`check_summed_read`). A file of a `groupby`
-    sum reads the arcs of the StatVars its sum adds (`groupby.selected_contributors`)."""
+    summed read over a fresh pass of the frame (`check_summed_read`), which waits
+    `permit_wait_s` for a facts' fold permit, or until the facts' deadline when it is `None`.
+    A file of a `groupby` sum reads the arcs of the StatVars its sum adds
+    (`groupby.selected_contributors`)."""
     roles = version_roles if version_roles is not None else entity_columns
 
     def summed_read(facts_deadline: float, stat_vars: int) -> CodesCollapse | None:
@@ -3917,6 +3933,7 @@ def move_facts_tap(
             frame_rows=frame_rows,
             deadline=facts_deadline,
             stat_vars=stat_vars,
+            permit_wait_s=permit_wait_s,
         )
 
     def root_enrichment(cells: pa.Table, facts_deadline: float) -> pa.Table | None:
@@ -3995,9 +4012,10 @@ def file_move_facts(
     (`recorded_rendering.serving_frames`), read with no render: its row groups go through the
     tap the render's writer feeds (`move_facts_tap`), as the writer wrote them, and the summed
     read runs over `frame`, less the party totals a cut version leaves out when `frame` is its
-    base version's, as `render_and_store` cuts them. The default enrichment the cells lack
-    reads the graph only when `graph`, as
-    the render that wrote the file read a name (`ArtifactEntryModel.move_facts_graph`). The
+    base version's, as `render_and_store` cuts them. Off the request, the summed read waits
+    for a facts' fold permit until `deadline` (`check_summed_read`). The default enrichment
+    the cells lack reads the graph only when `graph`, as the render that wrote the file read a
+    name (`ArtifactEntryModel.move_facts_graph`). The
     facts end by `deadline`: the row groups are read with the columns the facts keep, every
     one but those in `move_facts.UNCELLED`, and a deadline passed before a row group defers
     them."""
@@ -4045,6 +4063,7 @@ def file_move_facts(
         version_roles=version_roles,
         name_reads=name_reads,
         groupby_fold_max_rows=groupby_fold_max_rows,
+        permit_wait_s=None,
     )
     columns = [name for name in schema.names if name not in UNCELLED]
     for index in range(parquet.num_row_groups):

@@ -618,6 +618,8 @@ def test_main_writes_the_record_and_pushes_it_onto_the_synced_items(tmp_path, mo
     markdown = summary.read_text()
     assert "Langfuse experiment: `apis-search/r1 abc 0123`" in markdown
     assert "Run record: `apis-search/r1/`" in markdown
+    assert "the next step uploads it to the eval runs bucket, its only kept copy" in markdown
+    assert "artifact" not in markdown
 
 
 def test_a_nightly_without_a_project_id_exits_2_before_any_case_runs(tmp_path, monkeypatch):

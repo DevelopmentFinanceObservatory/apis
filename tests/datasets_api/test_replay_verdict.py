@@ -296,7 +296,8 @@ def test_a_bare_replay_answers_by_its_recipes_verdict(
     """A run that stores its answer expands a derived root from a `Replayable` verdict: with
     `analysis_refuse_unmigrated_recipes` on, a `Settleable` recipe refuses retryable
     `recipe_not_migrated`, and with it off it reads as a computation storing nothing reads it.
-    Either way a root the runner does not reproduce refuses `rendering_not_recorded`, and an
+    Either way a root the runner does not reproduce, a scoped one among them, refuses
+    `rendering_not_recorded`, and an
     accepted or unreadable recipe `recipe_frozen`, which no retry clears."""
     stores = Stores()
     roots = source(stores)
@@ -466,37 +467,6 @@ def test_a_row_the_sweep_writes_takes_the_routes_request_and_replay_key(case: Ve
         root["options"] for root in body["roots"]
     ]
     assert (record.replay_key, record.body["replay_key"]) == (body["replay_key"],) * 2
-
-
-@pytest.mark.parametrize(
-    ("case_id", "refuse", "scoped"),
-    [
-        ("unmigrated", True, None),
-        ("scope-unverified", True, {"spec_id": AID, "content_version": AID_V1}),
-        # With the refusal off a scoped root still holds the row back, as it does a
-        # computation storing nothing.
-        ("scope-unverified", False, {"spec_id": AID, "content_version": AID_V1}),
-    ],
-    ids=["unmigrated-strict", "scope-unverified-strict", "scope-unverified-lenient"],
-)
-def test_recipe_not_migrated_names_the_scoped_root_that_holds_it_back(
-    case_id: str, refuse: bool, scoped: dict[str, str] | None
-) -> None:
-    (case,) = [case for case in CASES if case.id == case_id]
-    stores = Stores()
-    roots = source(stores)
-    frame, body = routed(stores, roots, case.tree)
-    hold(stores, frame, case.change(body))
-    pair = {"spec_id": frame.spec_id, "content_version": frame.content_version}
-
-    with pytest.raises(RecipeNotMigrated) as raised:
-        run_analysis(
-            AnalysisRequest.model_validate({"tree": pair, "latest": False}),
-            source=roots,
-            stores=stores.analysis(),
-            bounds=AnalysisBounds(refuse_unmigrated_recipes=refuse),
-        )
-    assert raised.value.scoped == scoped
 
 
 def _over(frame: FrameRef) -> dict[str, Any]:

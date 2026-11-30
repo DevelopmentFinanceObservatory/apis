@@ -165,12 +165,13 @@ class _Door:
         assert resp.status_code == 201, resp.json()
         return resp.json()["component_id"]
 
-    def share(self, *component_ids: str, latest: bool) -> dict:
+    def share(self, *component_ids: str, latest: bool, kind: str = "card") -> dict:
         resp = self.client.post(
             "/api/presentation/shares",
             json={
                 "cards": [{"component_id": cid, "revision": 1} for cid in component_ids],
                 "latest": latest,
+                "kind": kind,
             },
             headers=_HEADERS,
         )
@@ -945,7 +946,7 @@ def test_a_slot_whose_frame_does_not_load_answers_by_cause(
 
 def test_an_emptied_slot_and_a_notes_slot_answer_not_found(door: _Door):
     note = door.card({"type": "note_narration", "text": "Grants rose."})
-    share = door.share(door.card(), note, latest=True)
+    share = door.share(door.card(), note, latest=True, kind="canvas")
     door.client.put(
         f"/api/presentation/shares/{share['id']}",
         json={"cards": [{"component_id": note, "revision": 1}]},
@@ -1105,7 +1106,7 @@ def test_the_history_reads_each_frames_retention_once(door: _Door, monkeypatch: 
         return {"pinned": True}
 
     monkeypatch.setattr(presentation_retention, "frame_retention", stated)
-    share = door.share(door.card(), door.card(), door.card(), latest=True)
+    share = door.share(door.card(), door.card(), door.card(), latest=True, kind="canvas")
     read.clear()
 
     served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
@@ -1142,7 +1143,7 @@ def test_a_create_and_a_replace_record_what_the_slots_show_before_any_read(door:
 
 def test_the_history_records_a_slot_a_replace_empties_and_refills(door: _Door):
     cards = [door.card(), door.card(), door.card()]
-    share = door.share(*cards, latest=True)
+    share = door.share(*cards, latest=True, kind="canvas")
     share_path = f"/api/presentation/shares/{share['id']}"
 
     def replace(*shown: str) -> None:
@@ -1267,6 +1268,7 @@ def test_a_replace_or_a_replayed_create_records_the_frame_a_kept_live_slot_serve
     body = {
         "cards": [{"component_id": kept, "revision": 1}],
         "latest": True,
+        "kind": "canvas",
         "write_token": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
     }
     share = door.client.post("/api/presentation/shares", json=body, headers=_HEADERS).json()
@@ -1292,7 +1294,7 @@ def test_a_replace_or_a_replayed_create_records_the_frame_a_kept_live_slot_serve
 
 def test_a_snapshot_conversion_keeps_and_pins_the_frame_each_slot_serves(door: _Door):
     card, other = door.card(), door.card()
-    share = door.share(card, other, latest=True)
+    share = door.share(card, other, latest=True, kind="canvas")
     door.newest.answer = _MOVED
     door.data(share["id"], 1)
     door.frame_store._pins.clear()
