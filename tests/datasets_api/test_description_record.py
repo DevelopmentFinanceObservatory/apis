@@ -27,6 +27,7 @@ from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel
 from dataset_store.snapshot import FrameLineage, ManifestFacts
 from datasets_api.description_record import (
     CHOICE_RANKING,
+    FIGURES_UNORDERED_EVENT,
     ROLE_VALUES_MAX,
     WARNING_DESTINATIONS,
     _series_slices,
@@ -37,6 +38,7 @@ from datasets_api.description_record import (
     mint_record,
     named_refs,
     publish_record,
+    series_facts,
     unit_from_cell,
     with_labels,
 )
@@ -59,6 +61,7 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
 from description.vocabulary import Vocabulary, build_vocabulary
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise.continued_series import continued_series_of_entries
 from materialise.frame_build import build_frame
 from materialise.statistics import (
@@ -69,6 +72,7 @@ from materialise.statistics import (
     SourceUnitFigure,
     StatusFigures,
     compute_series_statistics_table,
+    fold_series_figures,
 )
 from tests.description._kit import validate_description
 from tests.description.test_accept_compose import _PROVIDERS as _WORKED_PROVIDERS
@@ -1165,11 +1169,11 @@ def test_figures_folded_over_series_slices_equal_one_pass_over_the_frame(
     assert sum(part.num_rows for part in _series_slices(frame, rows=3)) == frame.num_rows
 
 
-def test_a_publish_record_counts_the_frames_distinct_periods(
+def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The record's rows and periods come from the whole frame, while its figures are folded
-    over slices."""
+    """The record's figures are folded over slices with no Parquet file, and equal a fold
+    of the whole frame's statistics table; its rows and periods come from the whole frame."""
     monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
     frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=_mixed_rows())
     assert len(list(_series_slices(frame, rows=3))) > 1
@@ -1180,17 +1184,21 @@ def test_a_publish_record_counts_the_frames_distinct_periods(
         schema_version=1,
         facts=FrameLineage(input_content_versions=[OCV]),
     )
+    whole = fold_series_figures(
+        [compute_series_statistics_table(frame)], continuing=continued_series_of_entries([])
+    )
 
     record = publish_record(version, steps=None, frame=frame, computed_at=_COMPUTED_AT)
 
-    assert (record.series.rows, record.series.periods) == (43, 6)
+    assert record.series == series_facts(whole, rows=43, periods=6)
 
 
 def test_series_slices_cut_between_groups_and_keep_a_long_group_whole(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A frame whose groups are out of canonical order is one slice, and the fallback logs one
-    warning carrying the row count."""
+    """Slices are cut at group starts only, a group longer than a slice stays whole, and a
+    frame whose groups are out of canonical order is one slice with one warning carrying the
+    event name and the row count."""
     rows = [_figures_row(0, 0, period) for period in range(5)] + [
         _figures_row(0, provider, 0) for provider in range(1, 5)
     ]
@@ -1204,7 +1212,9 @@ def test_series_slices_cut_between_groups_and_keep_a_long_group_whole(
     assert not caplog.records
     with caplog.at_level("WARNING", logger=description_record.logger.name):
         assert [part.num_rows for part in _series_slices(unordered, rows=3)] == [9]
-    assert [record.args for record in caplog.records] == [(9,)]
+    assert [getattr(record, JSON_FIELDS_ATTR) for record in caplog.records] == [
+        {"event": FIGURES_UNORDERED_EVENT, "rows": 9}
+    ]
 
 
 def test_a_publish_record_names_each_retrieved_input_by_its_step() -> None:
