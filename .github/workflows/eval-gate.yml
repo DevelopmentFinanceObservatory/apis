@@ -6,7 +6,8 @@ name: Eval gate
 # anything the eval reads. The run job is a matrix of EVAL_SHARDS shards on
 # parallel runners. Each shard builds an environment in each tree, stages the
 # deployed graph release and origin catalogue build
-# (scripts/stage_eval_data.py, read as the eval reader service account),
+# (scripts/stage_eval_data.py, read as the eval reader service account;
+# it stages the release and catalogue root each tree's own format reads),
 # migrates one Postgres database per tree with that tree's dataset_store
 # migrations, serves both trees with the
 # eval profile and the Datasets surface on two ports, and runs
@@ -347,7 +348,7 @@ jobs:
             --release-uri "$DEPLOYED_RELEASE_URI" \
             --catalogue-uri "$DEPLOYED_CATALOGUE_URI")" || rc=$?
           if [ "$rc" -eq 3 ]; then
-            echo "::error::A format root one of the trees reads has no deployed build; see the log above."
+            echo "::error::A format root or release format one of the trees reads has no deployed build; see the log above."
             echo 3 > "$out/code"
             exit 0
           elif [ "$rc" -ne 0 ]; then

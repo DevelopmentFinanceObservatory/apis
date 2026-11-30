@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import scripts.stage_eval_data as m
-from graph_release.format import open_release
+from graph_release.format import FORMAT, open_release, pointer_path
 from origin_catalogue.schema import FORMAT_ROOT as CATALOGUE_ROOT
 from tests.graph_release.support import build_fixture_index_release
 
@@ -63,6 +63,7 @@ def test_stages_the_current_build_of_every_root_the_checkouts_read(catalogue, re
         catalogue_uri=catalogue,
         dest=dest,
         root_of=lambda _checkout: "format-1",
+        format_of=lambda _checkout: FORMAT,
     )
 
     assert env == {
@@ -80,22 +81,63 @@ def test_stages_the_current_build_of_every_root_the_checkouts_read(catalogue, re
     }
 
 
+def test_stages_the_release_pointer_of_every_format_the_checkouts_read(
+    catalogue, release, tmp_path
+):
+    release_uri, release_id = release
+    older = FORMAT - 2
+    # The deployed root keeps an older format's pointer beside the current one.
+    bucket = Path(release_uri.removeprefix("file://"))
+    older_pointer = bucket / pointer_path(format_version=older)
+    older_pointer.parent.mkdir(parents=True)
+    older_pointer.write_bytes((bucket / pointer_path()).read_bytes())
+    dest = tmp_path / "staged"
+    formats = {"head": FORMAT, "base": older}
+
+    m.stage(
+        [Path("head"), Path("base")],
+        release_uri=release_uri,
+        catalogue_uri=catalogue,
+        dest=dest,
+        root_of=lambda _checkout: "format-1",
+        format_of=lambda checkout: formats[checkout.name],
+    )
+
+    staged = _files(dest / "graph-release")
+    assert {pointer_path(), pointer_path(format_version=older)} <= staged.keys()
+    assert json.loads(staged[pointer_path(format_version=older)])["release_id"] == release_id
+    # A part both pointers name is copied once.
+    assert len([name for name in staged if name.startswith("parts/")]) == len(
+        [name for name in _files(bucket) if name.startswith("parts/")]
+    )
+
+
 @pytest.mark.parametrize(
-    ("catalogue_root", "release_published", "message"),
+    ("catalogue_root", "release_format", "release_published", "message"),
     [
-        ("format-9", True, "no current.json"),
-        ("format-empty", True, "which is empty"),
-        ("format-1", False, "no release pointer"),
+        ("format-9", FORMAT, True, "no current.json"),
+        ("format-empty", FORMAT, True, "which is empty"),
+        ("format-1", FORMAT, False, "no release pointer"),
+        ("format-1", FORMAT - 2, True, "no release pointer"),
     ],
 )
 def test_a_root_or_release_without_a_build_exits_3(
-    catalogue, release, tmp_path, monkeypatch, capsys, catalogue_root, release_published, message
+    catalogue,
+    release,
+    tmp_path,
+    monkeypatch,
+    capsys,
+    catalogue_root,
+    release_format,
+    release_published,
+    message,
 ):
     release_uri = release[0] if release_published else (tmp_path / "no-release").as_uri()
     bucket = Path(catalogue.removeprefix("file://"))
     (bucket / "format-empty").mkdir()
     (bucket / "format-empty" / "current.json").write_text('{"build_id": "gone"}')
     monkeypatch.setattr(m, "checkout_catalogue_root", lambda _checkout: catalogue_root)
+    monkeypatch.setattr(m, "checkout_release_format", lambda _checkout: release_format)
 
     code = m.main(
         [
@@ -116,3 +158,7 @@ def test_a_root_or_release_without_a_build_exits_3(
 
 def test_checkout_catalogue_root_reads_the_checkout_environment():
     assert m.checkout_catalogue_root(REPO) == CATALOGUE_ROOT
+
+
+def test_checkout_release_format_reads_the_checkout_environment():
+    assert m.checkout_release_format(REPO) == FORMAT

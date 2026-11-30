@@ -2,17 +2,18 @@
 """Download the deployed graph release and origin catalogue build for the paired eval.
 
 Each ``--checkout`` names a dfo-apis tree with a synced environment. The script asks every
-checkout, through its own environment, for ``origin_catalogue.schema.FORMAT_ROOT``, so a base
-and a head on different artifact formats each get the root they read. For every distinct
-root it reads the deployed ``current.json``, copies the one build that pointer names, and
-writes the pointer beside it. It copies the graph release the deployed pointer names, in this
-tree's release format, with its manifest and parts. Both apps and the runner then read the
-same bytes from ``--dest``.
+checkout, through its own environment, for ``origin_catalogue.schema.FORMAT_ROOT`` and
+``graph_release.format.FORMAT``, so a base and a head on different artifact formats each get
+the root and release format they read. For every distinct root it reads the deployed
+``current.json``, copies the one build that pointer names, and writes the pointer beside it.
+For every distinct release format it copies the release ``format-<FORMAT>/current.json``
+names, with its manifest and parts, and writes that pointer beside them; a part two formats
+name is copied once. Both apps and the runner then read the same bytes from ``--dest``.
 
 It prints ``GRAPH_RELEASE_URI=file://...`` and ``ORIGIN_CATALOGUE_URI=file://...``, ready to
 append to ``$GITHUB_ENV``. The sources default to those two variables, so a shell that already
-points at the deployed buckets stages them with no flags. It exits 3 when a root or the
-release has no pointer, or a pointer names a build with no objects.
+points at the deployed buckets stages them with no flags. It exits 3 when a root or a release
+format has no pointer, or a pointer names a build with no objects.
 
 Usage:
     uv run python scripts/stage_eval_data.py --checkout . --checkout ../base --dest staged
@@ -39,7 +40,7 @@ from graph_release.context import URI_ENV_VAR as RELEASE_ENV
 from graph_release.format import (
     MANIFESTS_DIR,
     PARTS_DIR,
-    Manifest,
+    PartRef,
     manifest_uri,
     part_uri,
     pointer_path,
@@ -50,6 +51,7 @@ from graph_release.format import (
 CATALOGUE_ENV = "ORIGIN_CATALOGUE_URI"
 
 _ROOT_PROGRAM = "from origin_catalogue.schema import FORMAT_ROOT\nprint(FORMAT_ROOT)\n"
+_FORMAT_PROGRAM = "from graph_release.format import FORMAT\nprint(FORMAT)\n"
 
 
 class MissingRootError(Exception):
@@ -70,6 +72,23 @@ def checkout_catalogue_root(checkout: Path) -> str:
         capture_output=True,
         text=True,
     ).stdout.strip()
+
+
+def checkout_release_format(checkout: Path) -> int:
+    """Ask ``checkout``'s own environment which graph release format its code reads.
+
+    Raises:
+        subprocess.CalledProcessError: the checkout's environment cannot import the format.
+    """
+    return int(
+        subprocess.run(
+            ["uv", "run", "--no-sync", "python", "-c", _FORMAT_PROGRAM],
+            cwd=checkout,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    )
 
 
 def stage_root(source_uri: str, root: str, dest: Path) -> str:
@@ -100,25 +119,34 @@ def stage_root(source_uri: str, root: str, dest: Path) -> str:
     return build_id
 
 
-def stage_release(source_uri: str, dest: Path) -> str:
-    """Copy the graph release ``<source_uri>``'s pointer names, its manifest and every part
-    the manifest lists into ``dest``, and the pointer beside them.
+def stage_release(source_uri: str, dest: Path, *, format_version: int) -> str:
+    """Copy the release ``format-<format_version>/current.json`` names under ``source_uri``,
+    its manifest and every part the manifest lists into ``dest``, and the pointer beside
+    them. A manifest or part already in ``dest`` is left as copied.
+
+    The manifest is read as JSON, not through ``Manifest.from_json``, which refuses a format
+    other than this tree's.
 
     Returns the staged release id.
 
     Raises:
-        MissingRootError: no release is published under ``source_uri``.
+        MissingRootError: no release of that format is published under ``source_uri``.
     """
-    pointer = read_pointer(source_uri)
+    pointer = read_pointer(source_uri, format_version=format_version)
     if pointer is None:
-        raise MissingRootError(f"no release pointer at {pointer_uri(source_uri)}")
+        raise MissingRootError(
+            f"no release pointer at {pointer_uri(source_uri, format_version=format_version)}"
+        )
     manifest = read_uri_bytes(manifest_uri(source_uri, pointer.release_id))
     (dest / PARTS_DIR).mkdir(parents=True, exist_ok=True)
-    for ref in Manifest.from_json(manifest).parts:
-        download_uri_to_path(part_uri(source_uri, ref), dest / PARTS_DIR / ref.file_name)
+    for entry in json.loads(manifest)["parts"]:
+        ref = PartRef.from_json(entry)
+        target = dest / PARTS_DIR / ref.file_name
+        if not target.exists():
+            download_uri_to_path(part_uri(source_uri, ref), target)
     (dest / MANIFESTS_DIR).mkdir(parents=True, exist_ok=True)
     (dest / MANIFESTS_DIR / f"{pointer.release_id}.json").write_bytes(manifest)
-    pointer_file = dest / pointer_path()
+    pointer_file = dest / pointer_path(format_version=format_version)
     pointer_file.parent.mkdir(parents=True, exist_ok=True)
     pointer_file.write_bytes(pointer.to_json())
     return pointer.release_id
@@ -131,20 +159,22 @@ def stage(
     catalogue_uri: str,
     dest: Path,
     root_of: Callable[[Path], str],
+    format_of: Callable[[Path], int],
 ) -> dict[str, str]:
-    """Stage the graph release and every catalogue root the checkouts read, and return the
-    environment that reads them.
+    """Stage the graph release of every format and every catalogue root the checkouts read,
+    and return the environment that reads them.
 
-    The release stages under ``dest/graph-release`` and the catalogue under
-    ``dest/origin-catalogue``. A root two checkouts share is copied once.
+    The releases stage under ``dest/graph-release`` and the catalogue under
+    ``dest/origin-catalogue``. A format or root two checkouts share is copied once.
 
     Raises:
         MissingRootError: see ``stage_root`` and ``stage_release``.
     """
     roots = sorted({root_of(checkout) for checkout in checkouts})
     release_dir = dest / "graph-release"
-    release_id = stage_release(release_uri, release_dir)
-    print(f"staged {release_uri} release {release_id}", file=sys.stderr)
+    for format_version in sorted({format_of(checkout) for checkout in checkouts}):
+        release_id = stage_release(release_uri, release_dir, format_version=format_version)
+        print(f"staged {release_uri} format {format_version} release {release_id}", file=sys.stderr)
     env = {RELEASE_ENV: release_dir.resolve().as_uri()}
 
     catalogue_dir = dest / "origin-catalogue"
@@ -181,6 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             catalogue_uri=args.catalogue_uri,
             dest=args.dest,
             root_of=checkout_catalogue_root,
+            format_of=checkout_release_format,
         )
     except MissingRootError as exc:
         print(f"stage_eval_data: {exc}", file=sys.stderr)
