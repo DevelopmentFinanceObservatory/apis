@@ -321,12 +321,15 @@ def with_rival_families(
 
     rivals: list[DetectedSV] = []
     for five_tuple, score in best.items():
-        covered = present[five_tuple]
+        # The rival test reads the role sets recall returned, so a family joining here gives
+        # no later family a seat; `covered` keeps one family per role set.
+        recalled_roles = frozenset(present[five_tuple])
+        covered = set(recalled_roles)
         for family in index.families_by_five_tuple[five_tuple]:
             if id(family) in held:
                 continue
             roles = _family_roles(family)
-            rival = roles not in covered and any(roles < whole for whole in covered)
+            rival = roles not in covered and any(roles < whole for whole in recalled_roles)
             in_scope = (
                 scope_datasets is not None
                 and five_tuple not in recalled_in_scope

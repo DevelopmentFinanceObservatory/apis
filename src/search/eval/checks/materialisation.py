@@ -36,16 +36,18 @@ inside its own years, with an open role read within the population the component
 to (``_counted_reads``).
 
 A role-bearing answer confirmed against another coverage stamp than the one the check reads
-is unverifiable (``coverage_stamp_mismatch``): its count holds or fails in a coverage build
-the check cannot read, so the gate never reads it as a pass. A part the check cannot count
-is n/a, with the reason in the detail: a role-bearing answer mixing ``observationAbout``
-with a flow role; a
-converted answer whose conversion left rows out of its count; a non-role answer with a
-partial preview whose planned places are not on the wire; a non-role answer naming no place
-at all; a non-role answer at whose places the graph holds no records, as at a region
-node; and a composite answer whose components the code index cannot derive. A failed graph,
-coverage or members read (``base.READ_ERRORS``), a missing client, or no bound release to
-read a facet's dataset from, is an infrastructure result. Any other error propagates.
+(``coverage_stamp_mismatch``) holds or fails in a coverage build the check cannot read: on
+the base side it is unverifiable, so the gate never reads the base as a pass, and on the
+head side it is n/a, so a head minted on another build never reads as a regression. A part
+the check cannot count is n/a, with the reason in the detail: a role-bearing answer mixing
+``observationAbout`` with a flow role; a converted answer whose conversion left rows out of
+its count; a non-role answer with a partial preview whose planned places are not on the
+wire; a non-role answer naming no place at all; a non-role answer at whose places the
+graph holds no records, as at a region node; a requested window whose ``include`` holds a
+kind no read holds back (``unknown_window_include``); and a composite answer whose
+components the code index cannot derive. A failed graph, coverage or members read
+(``base.READ_ERRORS``), a missing client, or no bound release to read a facet's dataset
+from, is an infrastructure result. Any other error propagates.
 
 The check reads the graph once per definite part, so it registers ``modal_only``: the driver
 runs it on the modal sample alone.
@@ -55,7 +57,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, cast, get_args
 
 from code_index.composites import (
     DECLARED_COMPOSITES,
@@ -104,7 +106,7 @@ from search.eval.checks.base import (
     unverifiable,
 )
 from search.eval.checks.specs import SpecView
-from search.models import TimeWindow, in_window
+from search.models import HeldKind, TimeWindow, in_window
 from series_coverage.coverage_types import BoundRoles
 from series_coverage.coverage_types import Role as CoverageRole
 from series_coverage.shared import CoverageSnapshot
@@ -483,6 +485,23 @@ def _served_places(
     return list(dict.fromkeys(planned))
 
 
+class _UnknownInclude(ValueError):
+    """A requested window's `include` holding a value other than a list of held-back kinds."""
+
+
+_HELD_KINDS: frozenset[str] = frozenset(get_args(HeldKind.__value__))
+
+
+def _held_kinds(include: object) -> list[HeldKind] | None:
+    """A requested window document's `include` as held-back kinds; anything else raises
+    `_UnknownInclude` naming the value."""
+    if include is None:
+        return None
+    if not isinstance(include, list) or not all(kind in _HELD_KINDS for kind in include):
+        raise _UnknownInclude(f"requested window include {include!r}")
+    return cast(list[HeldKind], include)
+
+
 def _coverage_window(spec: SpecView, ctx: ScoreContext) -> TimeWindow | None:
     """The coverage window's years with the opt-in of the requested window, which coverage
     states on the identity alone (`search.engine.retrieval.coverage.stated_window`), so a
@@ -491,7 +510,7 @@ def _coverage_window(spec: SpecView, ctx: ScoreContext) -> TimeWindow | None:
     end = spec.read("resolved.coverage.window.end_year", ctx)
     if start is None and end is None:
         return None
-    include = spec.read("definition.identity.requested_window.include", ctx)
+    include = _held_kinds(spec.read("definition.identity.requested_window.include", ctx))
     return TimeWindow(start_year=start, end_year=end, include=include)
 
 
@@ -567,8 +586,9 @@ def _counted_reads(
 
 
 def _clipped(window: TimeWindow | None, requested: object) -> TimeWindow | None:
-    """`window` clipped to a component's `requested` window document; a window that is not a
-    range clips nothing."""
+    """`window` clipped to a component's `requested` window document, under the coverage
+    window's opt-in or, with no coverage window, the requested window's; a window that is not
+    a range clips nothing."""
     if not isinstance(requested, Mapping) or requested.get("kind") != "range":
         return window
     bounds = [(requested.get("start_year"), requested.get("end_year"))]
@@ -576,9 +596,8 @@ def _clipped(window: TimeWindow | None, requested: object) -> TimeWindow | None:
         bounds.append((window.start_year, window.end_year))
     start = max((s for s, _ in bounds if isinstance(s, int)), default=None)
     end = min((e for _, e in bounds if isinstance(e, int)), default=None)
-    return TimeWindow(
-        start_year=start, end_year=end, include=None if window is None else window.include
-    )
+    include = _held_kinds(requested.get("include")) if window is None else window.include
+    return TimeWindow(start_year=start, end_year=end, include=include)
 
 
 def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
@@ -600,14 +619,16 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
         return infra_error("an exact count reads the served StatVars; no members door")
     stat_vars = list(dict.fromkeys(served))
     latest = spec.read("definition.identity.requested_window.kind", ctx) == "latest"
-    window = _coverage_window(spec, ctx)
     expected_count = spec.read("resolved.coverage.observation_count", ctx)
     entities_at = f"{resolved}.entities[]"
     entities = [
         (read_path(e, "ref", ctx, at=entities_at), read_path(e, "role", ctx, at=entities_at))
         for e in spec.read("resolved.entities", ctx) or []
     ]
-    reads = _counted_reads(spec, stat_vars, stated, window, ctx)
+    try:
+        reads = _counted_reads(spec, stat_vars, stated, _coverage_window(spec, ctx), ctx)
+    except _UnknownInclude as exc:
+        return _unchecked("unknown_window_include", str(exc))
     if isinstance(reads, Result):
         return reads
     try:
@@ -626,9 +647,10 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
             return infra_error(f"coverage snapshot: {type(exc).__name__}: {exc}")
         stamp = spec.read("resolved.coverage_stamp", ctx)
         if stamp is not None and stamp != snapshot.stamp:
-            return unverifiable(
-                f"coverage_stamp_mismatch: answer stamp {stamp!r}, eval stamp {snapshot.stamp!r}"
-            )
+            detail = f"answer stamp {stamp!r}, eval stamp {snapshot.stamp!r}"
+            if ctx.side == "base":
+                return unverifiable(f"coverage_stamp_mismatch: {detail}")
+            return _unchecked("coverage_stamp_mismatch", detail)
         if not all(role in _COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
             return _unchecked("mixed_entity_roles", "observationAbout beside a flow role")
         bound: dict[CoverageRole, frozenset[str]] = {}

@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import copy
 import functools
+from typing import Literal
 
 import pytest
 
 from code_index.shared import get_index
 from dc_graph import Facet
 from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
+from search.eval.checks.materialisation import _clipped
 from search.eval.gate import Observation, Outcome, judge
+from search.models import TimeWindow
 from series_coverage.loader import CoverageArtifactError
 from series_coverage.schema import ABSENT_ENTITY
 from tests.conftest import base_response, minimal_spec
@@ -55,11 +58,14 @@ def _members_of(resp: dict):
     return members
 
 
-def check(resp: dict, *, graph=None, coverage=None, case=DEFINITE) -> Result:
+def check(
+    resp: dict, *, graph=None, coverage=None, case=DEFINITE, side: Literal["head", "base"] = "head"
+) -> Result:
     ctx = ScoreContext(
         schema=WireSchema.from_document({"response": response_schema()}),
         graph=graph if graph is not None else StubGraphClient(),
         coverage=Coverage(coverage) if coverage is not None else None,
+        side=side,
         members=_members_of(resp),
     )
     return CHECKS["materialisation"](case, resp, ctx)
@@ -957,29 +963,47 @@ def test_materialisation_role_bearing_counts_the_estimates_continuing_a_tuple(
     assert f"observed={observed}," in ev.detail
 
 
-def test_materialisation_role_bearing_answer_from_another_coverage_stamp_is_unverifiable():
+@pytest.mark.parametrize(("side", "verdict"), [("base", U), ("head", NA)])
+def test_materialisation_role_bearing_answer_from_another_coverage_stamp(
+    side: Literal["head", "base"], verdict: Verdict
+):
     resp = _role_response(42, (_KEN_DEBTOR, _CHN_CREDITOR))
-    ev = check(resp, coverage=functools.partial(_ids_coverage, "newer-stamp"))
-    assert (ev.verdict, reason_of(ev)) == (U, "coverage_stamp_mismatch")
+    ev = check(resp, coverage=functools.partial(_ids_coverage, "newer-stamp"), side=side)
+    assert (ev.verdict, reason_of(ev)) == (verdict, "coverage_stamp_mismatch")
 
 
 @pytest.mark.parametrize(
-    ("base_stamp", "outcome"),
+    ("head_count", "head_stamp", "base_stamp", "outcome"),
     [
-        pytest.param("older-stamp", Outcome.UNVERIFIABLE_AT_BASE, id="base-on-another-stamp"),
-        pytest.param(_COVERAGE_STAMP, Outcome.REGRESSION, id="base-on-the-read-stamp"),
+        pytest.param(
+            30,
+            _COVERAGE_STAMP,
+            "older-stamp",
+            Outcome.UNVERIFIABLE_AT_BASE,
+            id="base-on-another-stamp",
+        ),
+        pytest.param(
+            30, _COVERAGE_STAMP, _COVERAGE_STAMP, Outcome.REGRESSION, id="base-on-the-read-stamp"
+        ),
+        pytest.param(42, "newer-stamp", _COVERAGE_STAMP, Outcome.PASS, id="head-on-another-stamp"),
     ],
 )
 def test_gate_reads_a_base_count_on_another_coverage_stamp_as_unverifiable(
-    base_stamp: str, outcome: Outcome
+    head_count: int, head_stamp: str, base_stamp: str, outcome: Outcome
 ):
     """A head miscounting China's claims on Kenya regresses from a base whose count the
     check confirmed, and is unverifiable at base when the base answered from a coverage
-    build the check cannot read."""
+    build the check cannot read. A head minted on another coverage build is n/a, so it
+    never reads as a regression."""
     entities = (_KEN_DEBTOR, _CHN_CREDITOR)
-    head = check(_role_response(30, entities), coverage=_ids_coverage)
-    base = check(_role_response(42, entities, stamp=base_stamp), coverage=_ids_coverage)
-    assert head.verdict == FAIL, head.detail
+    head = check(
+        _role_response(head_count, entities, stamp=head_stamp),
+        coverage=_ids_coverage,
+        side="head",
+    )
+    base = check(
+        _role_response(42, entities, stamp=base_stamp), coverage=_ids_coverage, side="base"
+    )
 
     def observed(result: Result) -> Observation:
         return Observation(verdict=result.verdict, parts=result.parts)
@@ -1144,6 +1168,42 @@ def test_materialisation_composite_counts_an_open_role_within_its_population(
     ev = check(_bilateral_response(count), coverage=coverage)
     assert ev.verdict == verdict, ev.detail
     assert "observed=3," in ev.detail
+
+
+@pytest.mark.parametrize(
+    ("window", "include"),
+    [
+        pytest.param(None, ["projected"], id="no-coverage-window-takes-the-requested-opt-in"),
+        pytest.param(
+            TimeWindow(start_year=2015, end_year=2026),
+            None,
+            id="a-coverage-window-keeps-its-own-opt-in",
+        ),
+    ],
+)
+def test_composite_component_window_keeps_the_requested_opt_in(
+    window: TimeWindow | None, include: list[str] | None
+):
+    """A component's window clipped from its range carries the request's opt-in to projected
+    years, from the coverage window when there is one and from the requested window when
+    there is none."""
+    requested = {"kind": "range", "start_year": 2019, "end_year": 2021, "include": ["projected"]}
+    clipped = _clipped(window, requested)
+    assert clipped is not None
+    assert (clipped.start_year, clipped.end_year, clipped.include) == (2019, 2021, include)
+
+
+@pytest.mark.parametrize("include", [["forecast"], "projected"])
+def test_materialisation_unknown_requested_include_is_na(include: object):
+    """A requested window opting in to a kind no read holds back is n/a naming the value."""
+    resp = _exact_response(
+        10,
+        window={"start_year": 2010, "end_year": 2019},
+        requested={"kind": "range", "start_year": 2010, "end_year": 2019, "include": include},
+    )
+    ev = _score(resp, {_ETH: [_facet("f-wdi", range(2010, 2020))]})
+    assert (ev.verdict, reason_of(ev)) == (NA, "unknown_window_include")
+    assert repr(include) in ev.detail
 
 
 def _failing_coverage():

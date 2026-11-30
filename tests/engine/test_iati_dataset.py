@@ -19,6 +19,7 @@ a release whose IATI rows declare the extender (`_extender_release`).
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import functools
 import gzip
@@ -1346,6 +1347,74 @@ def test_iati_rows_gain_the_crs_family_at_their_own_score(beside: tuple[str, ...
     assert all(_IATI not in datasets for datasets in families)
 
 
+_DAC1 = "provenance/OECDDAC1"
+
+
+@functools.cache
+def _donor_totals_index() -> CodeIndex:
+    """`_extender_index` with DAC1's flow amounts on IATI's five-tuple held by donor alone and
+    net of repayments: a family on fewer roles than the CRS that holds none of IATI's gross
+    disbursements, so it joins a pool holding IATI only as a rival of the CRS row IATI
+    brings in."""
+    with gzip.open(_INDEX_FIXTURE) as handle:
+        document = json.load(handle)
+    flows = ("FinancialFlow", "amount", "measuredValue", "Nominal", None)
+    for row in document["statvars"]:
+        roles = row["observation_properties"]
+        if _IATI in row["datasets"]:
+            row["observation_properties"] = [
+                _EXTENDER.donor if role == _PROVIDER.donor else role for role in roles
+            ]
+        five_tuple = tuple(
+            row[key]
+            for key in (
+                "population_type",
+                "measured_property",
+                "stat_type",
+                "measurement_qualifier",
+                "measurement_denominator",
+            )
+        )
+        if row["datasets"] == [_DAC1] and five_tuple == flows:
+            row["observation_properties"] = [role for role in roles if role == _PROVIDER.donor]
+            if "nettingBasis" in row["constraint_properties"]:
+                row["constraint_properties"]["nettingBasis"] = "Net"
+    document["stamp"]["content_hash"] = content_hash(
+        {key: value for key, value in document.items() if key != "stamp"}
+    )
+    return parse_index(document, source=_INDEX_FIXTURE)
+
+
+def _reordered(index: CodeIndex, order: Callable[[list], list]) -> CodeIndex:
+    """`index` with the families of each five-tuple in `order`."""
+    reordered = copy.copy(index)
+    reordered.families_by_five_tuple = {
+        five_tuple: tuple(order(list(families)))
+        for five_tuple, families in index.families_by_five_tuple.items()
+    }
+    return reordered
+
+
+@pytest.mark.parametrize("dac1_first", [False, True], ids=["dac1-last", "dac1-first"])
+def test_the_rows_iati_brings_in_do_not_turn_on_family_order(dac1_first: bool):
+    """A family on fewer roles is a rival only of the role sets recall returned, so the CRS
+    row IATI brings in gives DAC1's donor totals no seat beside IATI's disbursements,
+    whether the CRS family comes before DAC1's in the index or after it."""
+    index = _reordered(
+        _donor_totals_index(),
+        lambda families: sorted(families, key=lambda f: (f.datasets == (_DAC1,)) != dac1_first),
+    )
+    hit = DetectedSV(
+        dcid=_IATI_DISBURSEMENTS, score=0.8, type_of="StatisticalVariable", sentence=None
+    )
+
+    pool = with_rival_families([hit], catalogue=current_catalogue(), index=index)
+
+    datasets = {index.family_by_dcid[h.dcid].datasets for h in pool}
+    assert (_CRS,) in datasets
+    assert (_DAC1,) not in datasets
+
+
 @pytest.mark.parametrize(
     "date",
     [ExtractedDate(kind="point", start="2025"), ExtractedDate(kind="latest")],
@@ -1392,10 +1461,18 @@ def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
         assert part.no_data.reason == "no_observations"
 
 
+# DAC1's commitments by donor, a family of another five-tuple than IATI's flows.
+_DAC1_COMMITMENTS = "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal"
+
+
 @pytest.mark.parametrize(
     ("beside", "reason"),
-    [((), "variable_not_resolved"), ((_DAC1_GROSS_ODA,), "role_incompatible")],
-    ids=["alone", "beside-dac1"],
+    [
+        ((), "variable_not_resolved"),
+        ((_DAC1_GROSS_ODA,), "role_incompatible"),
+        ((_DAC1_COMMITMENTS,), "variable_not_resolved"),
+    ],
+    ids=["alone", "beside-dac1", "beside-another-five-tuple"],
 )
 def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
     monkeypatch: pytest.MonkeyPatch, beside: tuple[str, ...], reason: str
@@ -1403,8 +1480,20 @@ def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
     """The opt-in rule reads the index's default families, not the menu: with the graph
     holding no row of a default table IATI's rows bring in, so no default shape joins the
     menu, IATI still leaves a part naming no source in place of answering 2025 from IATI.
-    The part refuses on the readings it refused, DAC1's donor totals refused for a
-    recipient question, and finds no reading when it refused none."""
+    The part refuses on the readings of the families answering in IATI's place, DAC1's
+    donor totals refused for a recipient question, and finds no reading when it refused
+    none of those: DAC1's commitments are another five-tuple's. The refusal reads the
+    question's codes in no vocabulary of the IATI shape that left."""
+    frame_codes: list[set[str]] = []
+    refuse = phase_rank_bind._refuse_without_a_menu
+
+    async def recording(state: ResolveState, refused, pinned_part_read):
+        frame_codes.append(
+            {m.code_dcid for matches in pinned_part_read.matches.values() for m in matches}
+        )
+        return await refuse(state, refused, pinned_part_read)
+
+    monkeypatch.setattr(phase_rank_bind, "_refuse_without_a_menu", recording)
     patch_coverage(
         monkeypatch,
         [(_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _UGA, [*_YEARS, 2025])],
@@ -1425,6 +1514,7 @@ def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
     (part,) = response.parts
     assert isinstance(part, NoDataPart), part
     assert part.no_data.reason == reason
+    assert all(not codes for codes in frame_codes), frame_codes
 
 
 def test_oda_to_kenya_recalling_iati_beside_dac1_answers_the_crs(monkeypatch: pytest.MonkeyPatch):

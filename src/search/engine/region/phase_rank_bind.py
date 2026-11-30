@@ -1032,15 +1032,29 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     # An axis the query asks every member of is a preference among those shapes: a shape
     # the index carries that declares no role on it leaves once a role-bearing shape that
     # does survives (`without_open_axis_gaps`).
-    eligible_shapes = _without_unasked_opt_in(state, without_open_axis_gaps(state, admitted))
+    gapless = without_open_axis_gaps(state, admitted)
+    eligible_shapes = _without_unasked_opt_in(state, gapless)
     if not eligible_shapes:
         # Every admitted reading was an opt-in shape the part did not ask for, or nothing
-        # was admitted or refused, so no candidate cleared the score floor. A part that
-        # refused some reading refuses on it, as DAC1's donor totals refuse a recipient
-        # question beside an unasked IATI shape.
-        if state.interpretations.refusal_reason() is not None:
+        # was admitted or refused, so no candidate cleared the score floor. The part refuses
+        # on the readings that would answer in place of the opt-in shapes, as DAC1's donor
+        # totals refuse a recipient question beside an unasked IATI shape, and finds no
+        # reading when none of those was refused (`_standing_in_for`).
+        standing_in = _standing_in_for(judged, gapless)
+        if any(i.reason is not None for i in standing_in):
+            state.interpretations = InterpretationSet(interpretations=tuple(standing_in))
             return await _refuse_without_a_menu(
-                state, _refused_on_pinned(judged, excluding), pinned_part_read
+                state,
+                _refused_on_pinned(standing_in, excluding),
+                _match_query_qualifiers(
+                    sources,
+                    qualifiers=state.qualifiers,
+                    vocabularies=(
+                        shape_vocabulary(i.shape)
+                        for i in standing_in
+                        if i.admissible or i.pinned_failure is not None
+                    ),
+                ),
             )
         await _record_shape_step(state)
         return state.no_data("variable_not_resolved", llm_usage=state.var_usage)
@@ -1411,6 +1425,29 @@ def _without_unasked_opt_in(state: ResolveState, shapes: Sequence[ShapeDraft]) -
         )
 
     return [shape for shape in shapes if not unasked(shape)]
+
+
+def _standing_in_for(
+    judged: Sequence[Interpretation], dropped: Sequence[ShapeDraft]
+) -> list[Interpretation]:
+    """The interpretations of `judged` that read a family answering in place of the opt-in
+    shapes `dropped` (`_without_unasked_opt_in`): the index families of each one's
+    five-tuple that a table which is not opt-in publishes and that hold its measure values
+    (`clients.graph.default_families_of`). A refusal recorded on a reading of another
+    family says nothing about the question those shapes would have answered."""
+    index = get_index()
+    standing_in = {
+        (family.five_tuple, family.properties)
+        for shape in dropped
+        if (opt_in := shape_family(shape, index)) is not None
+        for family in default_families_of(opt_in, index=index)
+    }
+    return [
+        i
+        for i in judged
+        if (family := shape_family(i.shape, index)) is not None
+        and (family.five_tuple, family.properties) in standing_in
+    ]
 
 
 def _names_an_amount(phrase: str) -> bool:
