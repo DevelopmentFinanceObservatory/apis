@@ -134,10 +134,10 @@ _DATASET_STORE = {
     "0053_reference_gate_reader.sql": (
         "cad7432cfe4bab7864b4cf0d5dce7a100dd6548e632c1f221d51e00188a3e0aa"
     ),
-    "0053_version_artifact_move_facts.sql": (
+    "0054_version_artifact_move_facts.sql": (
         "1340c0bfcc556c8035734db5d1c0973547cb4351b9ab2c0a3f3a7158240d4fec"
     ),
-    "0054_analysis_answer_facts_basis.sql": (
+    "0055_analysis_answer_facts_basis.sql": (
         "e225777e7ce8f757e1bdc42ae72829b6992ae952ac9ab6a05d9fdc0e5e913197"
     ),
 }
