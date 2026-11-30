@@ -204,6 +204,8 @@ _OMITTED_WHEN_NONE = {
         "move_facts",
     },
     ("manifest", "Retention"): {"held_until"},
+    # Stated only when false, for facts no check over the frame's rows read.
+    ("manifest", "MoveFactsModel"): {"checked"},
     ("options_envelope", "OptionsEnvelope"): {"output_options"},
     ("operation_resource", "OperationEnvelope"): {"poll", "retry_after_ms", "progress"},
     ("operation_resource", "OperationResource"): {"manifest", "error"},
