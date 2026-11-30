@@ -129,7 +129,7 @@ _DATASET_STORE = {
         "1ed11e731b38dcb53ea578b2140b2024d70a2040a8d06ced4170b3dea0decdaf"
     ),
     "0052_version_root_reads.sql": (
-        "c967b0dc2504d521bbd1e006814a2bbd80528e0a4831f0e7e90387fc6baf8282"
+        "45f6416542979f51db776e9cf78cd0ea063892df0da94b2c1e8718e3c7a3829a"
     ),
 }
 

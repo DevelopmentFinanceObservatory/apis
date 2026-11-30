@@ -127,7 +127,6 @@ from datasets_api.analysis import (
     STAT_VAR_WORD,
     STORED,
     AnalysisPending,
-    AnalysisTooLarge,
     DatasetRoot,
     HeadsUnsettled,
     Latest,
@@ -180,12 +179,13 @@ from datasets_api.render import (
 )
 from datasets_api.render_ahead import mark_recorded_read, mark_root_read, read_recently
 from datasets_api.store_errors import (
+    DatasetsStoreUnavailable,
     read_stored_frame,
     stored_frame_distinct,
     stored_frame_row_count,
 )
 from datasets_api.timings import phase
-from datasets_api.version_store import rendering_key_under
+from datasets_api.version_store import current_rendering_keys
 from datasets_api.versions import (
     RENDER_FORMAT,
     HeadVersion,
@@ -528,19 +528,22 @@ def _holds_earlier_format(
     locations: Sequence[StoredArtifactLocation], *, enrichment_digest: str | None
 ) -> bool:
     """Whether a frame-layout file among `locations` is linked under a key the serving build
-    computes for its rendering under neither no enrichment digest nor `enrichment_digest`, as
-    a file an earlier render format (`versions.RENDER_FORMAT`) wrote is. A version holding one
-    was rendered in that format."""
-    for location in locations:
-        if not holds_frame_cells(location.rendering):
-            continue
-        current = {
-            rendering_key_under(location.rendering, digest, render_format=RENDER_FORMAT)
-            for digest in (None, enrichment_digest)
-        }
-        if location.rendering_key not in current:
-            return True
-    return False
+    does not compute for its rendering (`version_store.current_rendering_keys`), as a file an
+    earlier render format (`versions.RENDER_FORMAT`) wrote is. A version holding one was
+    rendered in that format."""
+    return any(
+        holds_frame_cells(location.rendering)
+        and location.rendering_key
+        not in current_rendering_keys(location.rendering, enrichment_digest)
+        for location in locations
+    )
+
+
+def _resolved_stat_vars(trace: Mapping[str, Any]) -> list[str]:
+    """Every StatVar `trace` resolved, as bare dcids."""
+    return [
+        str(entry["ref"]).removeprefix(_DCID) for entry in trace.get("resolved_stat_vars") or ()
+    ]
 
 
 def _data_artifact(manifest: Manifest) -> ArtifactEntryModel | None:
@@ -686,12 +689,8 @@ class LiveRootSource:
     `render` false reads a dataset root's rendering where its file is stored, and renders one
     whose file has aged out in memory from the version's stored frame (`current.render_unstored`),
     storing nothing, so a verification (`analysis.verify_analysis`) writes nothing and still
-    reads a version whose stored frame is held. `max_root_rows` is then the most rows the roots
-    this source has located hold together: a rendering that would take them past it is refused
-    `AnalysisTooLarge` (`analysis_root_rows`) before it is rendered, counted at its version's
-    stored frame's rows, which bound the rendering's. A root that resolves and then fails
-    `locate` counts nothing, since nothing of it is read. A source that defers renders leaves
-    that bound to its caller (`analysis._staged_roots`).
+    reads a version whose stored frame is held. The root-row bound is the caller's
+    (`analysis._staged_roots`).
 
     `defer_renders` resolves every root from records alone, reading no frame: a rendering the
     version links or a version a minting records serves, and an unminted rendering whose file
@@ -724,7 +723,6 @@ class LiveRootSource:
         deps: DefinitionDeps,
         recipes: RecipeReader,
         render: bool = True,
-        max_root_rows: int | None = None,
         defer_renders: bool = False,
         reserved: bool = False,
         settled: Mapping[str, str] | None = None,
@@ -733,12 +731,10 @@ class LiveRootSource:
         self._reserved = reserved
         self._recipes = recipes
         self._render = render
-        self._max_root_rows = max_root_rows
         self._defer_renders = defer_renders
         # Set while a root resolves with renders deferred, so nothing reads a frame
         # (`_contributing`).
         self._deferring = False
-        self._located_rows = 0
         # The stored head each dataset's first root under `latest: "stored"` resolved to, by
         # its served id, or the refusal or pending answer it met, so every root of a dataset
         # reads one version and its check is submitted once.
@@ -760,18 +756,6 @@ class LiveRootSource:
     def code_index(self) -> CodeIndex:
         """The request's code index, which breakdown filter values resolve through."""
         return self._deps.code_index
-
-    def _refuse_rendering_past_bound(self, rows: int) -> None:
-        """Refuse a rendering in memory of a stored frame of `rows` rows that would take the
-        roots located past `max_root_rows`.
-
-        Raises:
-            AnalysisTooLarge: `analysis_root_rows`.
-        """
-        cap = self._max_root_rows
-        held = self._located_rows + rows
-        if cap is not None and held > cap:
-            raise AnalysisTooLarge(ceiling_kind="analysis_root_rows", count=held, cap=cap)
 
     def resolve(
         self,
@@ -1054,14 +1038,22 @@ class LiveRootSource:
         if lister is None or not self._render:
             return
         options_key, rendered_under = self._refusal_key(options)
-        lister.record_sum_refused(
-            spec_id,
-            content_version,
-            options_key=options_key,
-            rendered_under=rendered_under,
-            refused=refused,
-            recorded_at=self._deps.now(),
-        )
+        try:
+            lister.record_sum_refused(
+                spec_id,
+                content_version,
+                options_key=options_key,
+                rendered_under=rendered_under,
+                refused=refused,
+                recorded_at=self._deps.now(),
+            )
+        except DatasetsStoreUnavailable:
+            logger.warning(
+                "Datasets: recording the refusal of a read of %r at %r failed; the read goes on",
+                spec_id,
+                content_version,
+                exc_info=True,
+            )
 
     def _cut_base(self, spec_id: str, content_version: str) -> str | None:
         """The base version of `content_version` when a party-totals cut minted it (its record
@@ -1118,8 +1110,11 @@ class LiveRootSource:
         lister = self._deps.version_lister
         recorded = None if lister is None else lister.read_frame_stat_vars(spec_id, content_version)
         if recorded is None and self._deferring:
-            self._stat_vars_frame(spec_id, content_version)
-            raise RenderNeeded(spec_id=spec_id, content_version=content_version, rows=rows)
+            if self._stat_vars_frame(spec_id, content_version) is not None:
+                raise RenderNeeded(spec_id=spec_id, content_version=content_version, rows=rows)
+            # No stored frame to read, so the analysis thread records nothing: the trace's
+            # StatVars are all there is, as `_stored_stat_vars` answers.
+            recorded = _resolved_stat_vars(trace)
         if recorded is None:
             recorded = self._stored_stat_vars(spec_id, content_version, trace)
         self._stat_vars[key] = recorded
@@ -1163,9 +1158,7 @@ class LiveRootSource:
             MintBackpressure, MintBackgroundDeclined: The reservation could not be taken
                 (`admission.bounded_materialise_slot`).
         """
-        resolved = [
-            str(entry["ref"]).removeprefix(_DCID) for entry in trace.get("resolved_stat_vars") or ()
-        ]
+        resolved = _resolved_stat_vars(trace)
         location = self._stat_vars_frame(spec_id, content_version)
         if location is None:
             return resolved
@@ -1190,9 +1183,17 @@ class LiveRootSource:
         stat_vars = sorted({str(cell).removeprefix(_DCID) for cell in cells if cell is not None})
         lister = deps.version_lister
         if lister is not None and self._render:
-            lister.record_frame_stat_vars(
-                spec_id, content_version, stat_vars=stat_vars, recorded_at=deps.now()
-            )
+            try:
+                lister.record_frame_stat_vars(
+                    spec_id, content_version, stat_vars=stat_vars, recorded_at=deps.now()
+                )
+            except DatasetsStoreUnavailable:
+                logger.warning(
+                    "Datasets: recording the StatVars of %r at %r failed; the read goes on",
+                    spec_id,
+                    content_version,
+                    exc_info=True,
+                )
         return stat_vars
 
     def _newest(
@@ -1324,8 +1325,6 @@ class LiveRootSource:
                     revoked_under=revoked_under,
                 )
             if rendered is None and not self._render:
-                if not self._defer_renders:
-                    self._refuse_rendering_past_bound(stored.coverage.rows)
                 unstored = render_unstored(
                     subject_id=spec_id,
                     content_version=content_version,
@@ -1742,9 +1741,7 @@ class LiveRootSource:
             RootExpired: The version has no servable stored frame.
             OverCeilingError: `bytes`, for a frame1 document past the bound.
         """
-        located = self._located(root)
-        self._located_rows += located.rows or 0
-        return located
+        return self._located(root)
 
     def _rendered(self, root: ResolvedRoot, deferred: _Deferred) -> ResolvedRoot:
         """`root`, resolved from records (`_deferred`), with its rendering made now and read

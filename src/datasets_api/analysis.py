@@ -3065,13 +3065,14 @@ type _Staged = tuple[PlannedRoot, LocatedRoot | RenderNeeded]
 resolves it reading a frame (`_staged_roots`)."""
 
 
-def _needed_key(needed: RenderNeeded, planned: PlannedRoot, at: int) -> tuple[object, ...]:
+def _needed_key(needed: RenderNeeded, planned: PlannedRoot) -> tuple[object, ...]:
     """What makes two roots a frame read or render resolves one root of the run: the request
     root they were planned from and the rendering of the version they render, which makes one
     record (`_merge_key`). A root whose rendering is known only once its frame is read
-    (`RenderNeeded.options` `None`) is its own, by its place `at` among the planned roots."""
+    (`RenderNeeded.options` `None`) is keyed by the request root and the version alone, and
+    the rows counted for it are the most either root could hold (`_staged_roots`)."""
     if needed.options is None:
-        return ("planned", at)
+        return (_root_key(planned.root), needed.spec_id, needed.content_version)
     return (
         _root_key(planned.root),
         needed.spec_id,
@@ -3106,12 +3107,13 @@ def _staged_roots(
     """
     staged: list[_Staged] = []
     rows: dict[tuple[object, ...], int] = {}
-    for at, root in enumerate(roots):
+    for root in roots:
         try:
             located = source.locate(_resolve(root, source=source, latest=False, trace_id=trace_id))
         except RenderNeeded as needed:
             staged.append((root, needed))
-            rows.setdefault(_needed_key(needed, root, at), needed.rows)
+            key = _needed_key(needed, root)
+            rows[key] = max(rows.get(key, 0), needed.rows)
             continue
         except (FrameUnavailable, SnapshotRevoked) as refused:
             unavailable.add(refused)

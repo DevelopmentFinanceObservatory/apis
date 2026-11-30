@@ -24,8 +24,8 @@
 -- 0001_bootstrap.sql's ALTER DEFAULT PRIVILEGES covers these tables for the runtime role, and
 -- 0012_worker_role.sql makes the worker role a member of it, so this migration needs no GRANT
 -- statements of its own. Each foreign key takes SHARE ROW EXCLUSIVE on `version_record` for the
--- moment its empty table is created; `lock_timeout` fails it after five seconds rather than
--- queueing every later write behind it. The previous image never reads or writes the tables.
+-- moment its empty table is created; `lock_timeout` fails it after five seconds, so later writes
+-- do not queue behind it. The previous image never reads or writes the tables.
 -- Re-running this migration changes nothing.
 
 SET LOCAL lock_timeout = '5s';

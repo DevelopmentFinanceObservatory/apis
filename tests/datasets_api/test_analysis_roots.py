@@ -52,8 +52,13 @@ from datasets_api.manifest_models import CoverageModel
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
-from datasets_api.version_store import LiveVersionLister
-from datasets_api.versions import RENDER_FORMAT
+from datasets_api.store_errors import DatasetsStoreUnavailable
+from datasets_api.version_store import (
+    LiveVersionLister,
+    current_rendering_keys,
+    rendering_key_under,
+)
+from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT
 from dfo_analysis_engine.frame_ref import FrameRef
 
 from ._deps_doubles import Unwired, closable_ledgers, settings_with
@@ -458,7 +463,6 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
         deps=deps,  # ty: ignore[invalid-argument-type]
         recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
         render=False,
-        max_root_rows=2_000_000,
     )
     expired = roots.resolve(
         DatasetRoot(spec_id=_SPEC, content_version=expired_cv, rendering=RootRendering(columns=())),
@@ -1417,3 +1421,123 @@ def test_a_stored_head_revoked_under_one_posted_id_refuses_that_id_alone(
     resolved = roots.resolve(SpecRoot(spec_id=_SPEC), latest="stored", trace_id=None)
 
     assert resolved.version() == {"spec_id": _SPEC, "content_version": _CV}
+
+
+def _frame_file(key: str, rendering: dict[str, object]) -> Any:
+    return SimpleNamespace(rendering=rendering, rendering_key=key)
+
+
+_PARTY_FRAME = {"bundle": "x", "layout": "frame"}
+_DIGEST = "d" * 64
+
+
+def test_a_frame_file_linked_under_a_current_key_is_not_an_earlier_format() -> None:
+    """A current key is any `current_rendering_keys` gives: the digest's and `NO_PARTY_ROLE`'s
+    (a frame with no party role). A key of an earlier render format is neither."""
+    rendering = {**_PARTY_FRAME, "columns": ["party_kind"]}
+    keys = current_rendering_keys(rendering, _DIGEST)
+    assert len(keys) == 2
+    earlier = rendering_key_under(rendering, _DIGEST, render_format="axis_label")
+
+    held = [
+        analysis_roots._holds_earlier_format(
+            [_frame_file(key, rendering)], enrichment_digest=_DIGEST
+        )
+        for key in (*keys, earlier)
+    ]
+
+    assert held == [False, False, True]
+    assert NO_PARTY_ROLE != _DIGEST
+
+
+def _refusing_source(**deps: Any) -> LiveRootSource:
+    class Lister:
+        def record_sum_refused(self, *_: object, **__: object) -> None:
+            raise DatasetsStoreUnavailable("insert failed")
+
+        def record_frame_stat_vars(self, *_: object, **__: object) -> None:
+            raise DatasetsStoreUnavailable("insert failed")
+
+        def read_frame_stat_vars(self, *_: object) -> None:
+            return None
+
+    full = SimpleNamespace(
+        version_lister=Lister(),
+        now=lambda: datetime.now(UTC),
+        code_index=SimpleNamespace(stamp=SimpleNamespace(content_hash="h")),
+        **deps,
+    )
+    return LiveRootSource(
+        deps=full,  # ty: ignore[invalid-argument-type]
+        recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
+        reserved=True,
+    )
+
+
+def test_a_failed_record_of_a_refusal_does_not_fail_the_read() -> None:
+    """A refused sum's record is a cache: a store that fails its insert leaves the read going."""
+    source = _refusing_source()
+
+    source._record_refusal(_SPEC, _CV, {"by": ["x"]}, {"axis": "a", "precondition": "p"})
+
+
+def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The StatVars read from the frame are recorded as a cache: a store that fails its insert
+    leaves the root with the StatVars it counted."""
+    source = _refusing_source(
+        settings=SimpleNamespace(groupby_fold_max_rows=10), artifact_store=None
+    )
+    monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: object())
+    monkeypatch.setattr(analysis_roots, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
+
+    assert source._stored_stat_vars(_SPEC, _CV, {}) == ["A", "B"]
+
+
+def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_repeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With renders deferred, a version whose trace counts no observations and which has no
+    servable frame names the StatVars its trace resolved, on each keying, since nothing
+    records any."""
+    trace = {"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]}
+    source = _refusing_source()
+    source._deferring = True
+    monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: None)
+
+    again = [source._contributing(_SPEC, _CV, trace, rows=3) for _ in range(2)]
+
+    assert again == [["A", "B"], ["A", "B"]]
+
+
+def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_rows_once() -> None:
+    """A version whose rendering is known only once its frame is read (`options` `None`),
+    reached under two word sets by one request root, holds its rows once, the most either
+    could hold, in the root-row bound."""
+
+    class Needing:
+        code_index = None
+
+        def resolve(self, root: Any, **_: object) -> Any:
+            return root
+
+        def locate(self, root: Any) -> Any:
+            rows = 10 if root.content_version == _CV else 20
+            raise analysis.RenderNeeded(spec_id=root.spec_id, content_version=_CV, rows=rows)
+
+    root = DatasetRoot(spec_id=_SPEC, content_version=_CV)
+    planned = [
+        PlannedRoot(root=root, path_words=frozenset({"recipient"})),
+        PlannedRoot(root=root, path_words=frozenset({"year"})),
+    ]
+
+    staged = analysis._staged_roots(
+        planned,
+        source=Needing(),  # ty: ignore[invalid-argument-type]
+        trace_id=None,
+        unavailable=analysis._Unavailable(),
+        cap=10,
+    )
+
+    assert len(staged) == 2
