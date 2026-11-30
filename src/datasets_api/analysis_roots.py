@@ -999,7 +999,7 @@ class LiveRootSource:
             return resolved
         deps = self._deps
         fold_max_rows = deps.settings.groupby_fold_max_rows
-        refuse_frame1_past_decode_bound(location, fold_max_rows=fold_max_rows)
+        refuse_frame1_past_decode_bound(location, max_bytes=deps.settings.frame1_decode_max_bytes)
         if self._reserved:
             hold_verification_reservation()
         slot = (
@@ -1709,7 +1709,7 @@ class LiveRootSource:
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
         """`root`, with the version's servable stored frame located when `read` reads it, and a
-        frame1 document past `render.frame1_decode_max_bytes` refused on its recorded size. A
+        frame1 document past `frame1_decode_max_bytes` refused on its recorded size. A
         root read from its frame-layout file returns as it is.
 
         Raises:
@@ -1765,7 +1765,7 @@ class LiveRootSource:
                 reason="its stored frame has expired",
             )
         refuse_frame1_past_decode_bound(
-            location, fold_max_rows=self._deps.settings.groupby_fold_max_rows
+            location, max_bytes=self._deps.settings.frame1_decode_max_bytes
         )
         return LocatedRoot.of(replace(root, source=_LocatedFrame(location)))
 

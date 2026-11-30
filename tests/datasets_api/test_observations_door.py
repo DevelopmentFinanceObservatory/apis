@@ -25,6 +25,7 @@ from dataset_store.snapshot import (
     StoredVersion,
 )
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.doors.observations import build_observations_door, observations_body
 from datasets_api.doors.pin import pin_artifact
 from datasets_api.ledger import ByteLedger, CallerClass
@@ -467,15 +468,19 @@ def test_a_version_without_a_frame1_refuses_observations_unavailable():
 
 
 def test_a_frame1_document_past_the_decode_bound_refuses_before_it_is_read(frame_storage):
-    """A stored frame recorded at 250 MB is past the 216,600,000 bytes a read that decodes a
-    frame1 document alone may take, so the document refuses `over_ceiling` (`bytes`) unread, as
+    """A stored frame recorded one byte past `frame1_decode_max_bytes` is past the bound of a
+    read that decodes a frame1 document, so the document refuses `over_ceiling` (`bytes`)
+    without its object requested, as
     Presentation's frame store refuses it (`tests/presentation_store/test_frame_store.py`). Its
     record decides that, so it refuses with the materialise permit held, where a wait for the
     permit would refuse a retryable 503. A canonical frame is bounded by the rows its version
     records instead, so it serves."""
     world = _standard_world()
     csv, frame = world.reader.locations[(_SPEC, _CV)]
-    world.reader.locations[(_SPEC, _CV)] = [csv, replace(frame, size_bytes=250_000_000)]
+    world.reader.locations[(_SPEC, _CV)] = [
+        csv,
+        replace(frame, size_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES + 1),
+    ]
 
     if frame_storage == "frame1":
         assert _hold_all(world.permits)

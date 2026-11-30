@@ -166,8 +166,16 @@ def _live_deps_factory(
     The factory holds no code index, so a run reads the one its bindings give
     (`build_worker_app`), party kinds included.
     It holds the process's `RebuildFlights`, so every run shares one.
+
+    Its runs fold up to `worker_groupby_fold_max_rows`, the ceiling of a process that holds
+    one frame at a time (`ByteLedger.single`), the worker's and a maintenance run's, in place
+    of the serving surface's `groupby_fold_max_rows`, which the settings keep within a ledger
+    class cap. The copy skips that check, which bounds a shared ledger alone.
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
+    _settings = _settings.model_copy(
+        update={"groupby_fold_max_rows": _settings.worker_groupby_fold_max_rows}
+    )
     return partial(
         DefinitionDeps,
         registry=LiveSpecRegistry(store=store),
@@ -416,8 +424,8 @@ def build_worker_app(
                         inventory=LiveArtifactInventory(store=store),
                     )
                     coverage = get_coverage_service()
-                    # One run holds a frame at a time, whatever its size.
-                    materialise_ledger = ByteLedger.single(_settings.materialise_build_charge_bytes)
+                    # One run holds a frame at a time, sized to the largest charge a run prices.
+                    materialise_ledger = ByteLedger.single(_settings.single_holder_bytes)
                     check_pool_covers_holders(
                         holders=materialise_ledger.most_holders,
                         pool_size=_settings.store_pool_size,

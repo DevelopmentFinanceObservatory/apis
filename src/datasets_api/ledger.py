@@ -12,20 +12,20 @@ its cap:
 - `CallerClass.background`, a background mint, holds at most its own cap, never waits, and is
   refused while any caller is queued.
 
-Waiters are granted in arrival order within their class. A waiting ask can move to the Studio
-class in its place (`ByteLedger.reserve`'s `lift`), as a shared rebuild a Studio caller joins
-does (`admission.RebuildFlights.turn`). An outside waiter that cannot have its bytes blocks
-only the outside asks behind it, so a Studio ask passes it. A Studio waiter blocks
-every ask behind it, since any later grant would take from the bytes it waits on. An ask above
-its class cap is exclusive. It waits for an empty ledger and holds all of it. While it waits it
-blocks every outside ask behind it, so outside asks arriving later cannot starve it. Studio asks
-still pass an exclusive outside waiter, as they pass any outside waiter, so a steady run of
-Studio asks can keep it waiting until its wait ends. A release swap is an exclusive hold charged
-to Studio (`ByteLedger.exclusive`), so it blocks every ask behind it. A background ask above its
-cap is granted only on an idle ledger. The settings keep every configured charge within each
-class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by
-its class's cap (`doors.publish.publish_decoded_cap`), so in the service only a swap is
-exclusive.
+Waiters are granted in arrival order within their class. A waiting ask can move to the Studio class
+in its place (`ByteLedger.reserve`'s `lift`), as a shared rebuild a Studio caller joins does
+(`admission.RebuildFlights.turn`). An outside waiter that cannot have its bytes blocks only the
+outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since
+any later grant would take from the bytes it waits on. An ask above its class's cap raises
+`AskAboveCap`: no holder may hold more than its class may, so a caller prices its work within the
+cap or refuses it before it asks. The settings keep every configured charge within each class cap
+(`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
+(`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame within the
+outside class's cap (`config.fold_rows_fitting`), and a frame1 document's decode within the flat
+charge (`config.frame1_decode_fitting`), and a render from a stored frame whose charge passes
+its caller's class cap refuses before it asks (`current.located_frame_charge`). A release swap is the one exclusive hold
+(`ByteLedger.exclusive`): it is charged to Studio, waits for an empty ledger, holds all of it, and
+blocks every ask behind it.
 
 An ask holds the bytes it names, a small publish's few kilobytes included. Beside the bytes the
 ledger counts its holders and admits at most `ByteLedger.most_holders` at once, whatever each
@@ -111,6 +111,12 @@ def admitting_as(caller: CallerClass) -> Iterator[None]:
         yield
     finally:
         _bound_class.reset(token)
+
+
+class AskAboveCap(ValueError):
+    """An ask of more bytes than its class may hold, which no grant could serve without
+    breaking the class's cap. A caller that asks one has priced its work past what the ledger
+    admits, a fault in the caller."""
 
 
 class NestedReservation(RuntimeError):
@@ -229,7 +235,7 @@ class ByteLedger:
         return charge
 
     def cap(self, caller: CallerClass) -> int:
-        """The bytes `caller`'s class may hold. An ask above it is exclusive."""
+        """The bytes `caller`'s class may hold. An ask above it raises `AskAboveCap`."""
         return self._caps[caller]
 
     def held_by_class(self) -> dict[CallerClass, int]:
@@ -311,7 +317,12 @@ class ByteLedger:
     def _waiter(self, ask: int, caller: CallerClass) -> _Waiter:
         if _held.get() is not None:
             raise NestedReservation("this context already holds a ledger reservation")
-        return _Waiter(ask=ask, caller=caller, exclusive=ask > self._caps[caller])
+        if ask > self._caps[caller]:
+            raise AskAboveCap(
+                f"an ask of {ask} bytes is above the {caller} class's cap of "
+                f"{self._caps[caller]} bytes"
+            )
+        return _Waiter(ask=ask, caller=caller, exclusive=False)
 
     def _reservation(self, waiter: _Waiter) -> Reservation:
         return Reservation(
@@ -320,7 +331,12 @@ class ByteLedger:
 
     def try_reserve(self, ask: int, *, caller: CallerClass) -> Reservation | None:
         """Reserve `ask` bytes without waiting, only while no ask is queued, and return the
-        reservation or `None`. An exclusive ask is granted only on an idle ledger."""
+        reservation or `None`.
+
+        Raises:
+            AskAboveCap: `ask` is above `caller`'s class's cap.
+            NestedReservation: The context already holds a reservation.
+        """
         waiter = self._waiter(ask, caller)
         with self._cond:
             if self._queue or not self._fits(waiter):
@@ -347,6 +363,10 @@ class ByteLedger:
         wait with nothing reserved. `lift` is asked every `poll_seconds` of the wait, after
         `keep_waiting`, and a true answer moves the waiting ask to the Studio class in its place
         in the queue (`_lift`), so the reservation is charged to Studio once granted.
+
+        Raises:
+            AskAboveCap: `ask` is above `caller`'s class's cap.
+            NestedReservation: The context already holds a reservation.
         """
         if caller is CallerClass.background:
             return self.try_reserve(ask, caller=caller)
@@ -385,12 +405,12 @@ class ByteLedger:
 
     def _lift(self, waiter: _Waiter) -> None:
         """Move `waiter`, still waiting, to the Studio class in its place in the queue, and
-        grant what that frees."""
+        grant what that frees. Its ask is within its class's cap, so within Studio's, the whole
+        budget."""
         with self._cond:
             if waiter.granted:
                 return
             waiter.caller = CallerClass.studio
-            waiter.exclusive = waiter.ask > self._caps[CallerClass.studio]
             self._grant()
 
     def _settle(self, waiter: _Waiter) -> bool:
@@ -464,6 +484,7 @@ def _darwin_rss_bytes() -> int:
 
 
 __all__ = [
+    "AskAboveCap",
     "ByteLedger",
     "CallerClass",
     "Charge",

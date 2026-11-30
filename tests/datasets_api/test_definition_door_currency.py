@@ -23,11 +23,18 @@ from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, StoredA
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api.render import CANONICAL_FRAME_RENDERING
+from datasets_api.config import DEFAULT_FLAT_CHARGE_BYTES
+from datasets_api.ledger import ByteLedger
+from datasets_api.render import (
+    CANONICAL_FRAME_RENDERING,
+    servable_frame_location,
+    stored_render_charge,
+)
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import SubjectHead
 from dc_graph import GraphReadError
+from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.graph import Facet
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.trace import RecordedFamily
@@ -926,10 +933,12 @@ def test_snapshot_route_is_unaffected_by_currency():
 
 
 @pytest.mark.parametrize("stored_frame", ["frame1", "canonical"])
-def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(stored_frame: str):
+def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(
+    stored_frame: str, monkeypatch: pytest.MonkeyPatch
+):
     """A head hit renders a missing Parquet variant from the stored frame, a canonical frame or
-    a frame1 document alone, and records it. The next identical GET reuses it without another
-    artifact write."""
+    a frame1 document alone, under one reservation priced from that frame's recorded rows and
+    size, and records it. The next identical GET reuses it without another artifact write."""
     facets = {(_STAT_VAR, _RECIPIENT): [_FACET]}
     graph = _mutable_graph(facets)
     body_ref = {"text": _CSV_HEADER + _row(stat_var_ref=_STAT_VAR_REF, obs_value="1000")}
@@ -956,11 +965,36 @@ def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(stored_fra
         )
     sdmx_calls_after_mint = sdmx_calls.n
     puts_after_mint = artifact_store.put_calls
+    asks: list[int] = []
+    reserve = ByteLedger.reserve
+
+    def logged(ledger, ask, **kwargs):
+        asks.append(ask)
+        return reserve(ledger, ask, **kwargs)
+
+    monkeypatch.setattr(ByteLedger, "reserve", logged)
 
     first = client.get(f"/api/datasets/{spec_id}?format=parquet&bundle=false")
 
     assert first.status_code == 200, first.text
     first_body = first.json()
+    located = servable_frame_location(
+        LiveSnapshotReader(store=version_store).read_artifact_locations(
+            spec_id, first_body["content_version"]
+        ),
+        now=datetime.now(UTC),
+    )
+    assert located is not None
+    assert (located.media_type == FRAME1_MEDIA_TYPE) is (stored_frame == "frame1")
+    charge = stored_render_charge(
+        located,
+        rows=first_body["coverage"]["rows"],
+        folds=False,
+        fold_max_rows=0,
+        flat_charge=0,
+    )
+    # A frame1 document's decode is priced at the flat charge, past its few rows' charge.
+    assert asks == [DEFAULT_FLAT_CHARGE_BYTES if stored_frame == "frame1" else charge]
     assert first_body["trace"]["served_from"] == "head"
     assert len(first_body["artifacts"]) == 2
     requested = next(

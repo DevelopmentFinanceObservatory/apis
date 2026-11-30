@@ -107,14 +107,14 @@ from datasets_api.admission import (
 )
 from datasets_api.capabilities import build_capabilities
 from datasets_api.codes_materialise import ExcludedByRegistry
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import DatasetsBuildSettings, stored_render_rows_fitting
 from datasets_api.default_enrichment import resolve_enrichment
 from datasets_api.doors.snapshot import (
     read_snapshot_currency,
     read_snapshot_manifest,
     read_stored_version,
 )
-from datasets_api.ledger import ByteLedger, Charge
+from datasets_api.ledger import ByteLedger, CallerClass, caller_class
 from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
@@ -161,6 +161,7 @@ from datasets_api.render import (
     resolved_rendering_keys,
     servable_frame_location,
     stored_frame_sha256,
+    stored_render_charge,
 )
 from datasets_api.serve import (
     DEFINITION_ROUTE_LIVE,
@@ -209,7 +210,11 @@ from materialise.dependencies import (
     refreshed_dependencies,
     run_imported_data,
 )
-from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
+from materialise.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
+    OverCeilingError,
+)
 from materialise.facets import VariableBreadthReader, bound_variable_breadth
 from materialise.formats import (
     Frame,
@@ -602,30 +607,73 @@ def render_folds(options: MintOptions, plan: StoredRenderPlan) -> bool:
     composite of the `provenance` cells of the frame's first chunk, and the record does not
     bound either: nothing holds a frame's `stat_var` cells to the trace's
     `resolved_stat_vars`. So a groupby that will collapse nothing still pays the fold's share of
-    the decode bound."""
+    its charge."""
     return options.groupby is not None and plan.frame_mode is not FrameMode.SUMMED
 
 
 def refuse_located_frame_past_decode_bound(
-    location: StoredArtifactLocation,
-    *,
-    options: MintOptions,
-    plan: StoredRenderPlan,
-    deps: DefinitionDeps,
+    location: StoredArtifactLocation, *, deps: DefinitionDeps
 ) -> None:
-    """Refuse a render of `options` from the frame1 document at `location` past
-    `render.frame1_decode_max_bytes`, by whether the render folds it (`render_folds`). Its
-    recorded size and `plan` decide it, so a caller makes it before it takes a ledger
-    reservation, as `plan_stored_render` makes the refusals it decides.
+    """Refuse a render from the frame1 document at `location` past
+    `DatasetsBuildSettings.frame1_decode_max_bytes`. Its recorded size decides it, so a caller
+    makes it before it takes a ledger reservation or requests the object, as
+    `plan_stored_render` makes the refusals it decides.
 
     Raises:
         OverCeilingError: `bytes`, for a frame1 document past the bound.
     """
-    refuse_frame1_past_decode_bound(
+    refuse_frame1_past_decode_bound(location, max_bytes=deps.settings.frame1_decode_max_bytes)
+
+
+def located_frame_charge(
+    location: StoredArtifactLocation,
+    *,
+    options: MintOptions,
+    plan: StoredRenderPlan,
+    rows: int,
+    deps: DefinitionDeps,
+) -> int:
+    """The ledger bytes a render of `options` from the stored frame at `location`, of `rows`
+    recorded rows, reserves (`render.stored_render_charge`), by whether the render folds it
+    (`render_folds`), its fold priced up to `groupby_fold_max_rows` rows and a frame1
+    document's at least the flat charge. Every render from a stored frame prices itself here
+    before it reserves.
+
+    A charge past the cap of the caller's class refuses before any reservation, so no render
+    asks the ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
+    outside class's cap here, and one whose charge fits that cap but not its own declines at
+    the reservation (`admission.bounded_materialise_slot`), since a foreground caller could
+    run it.
+
+    Raises:
+        OverCeilingError: `rows`, with the most rows such a render fits as its cap.
+    """
+    folds = render_folds(options, plan)
+    fold_max_rows = deps.settings.groupby_fold_max_rows
+    charge = stored_render_charge(
         location,
-        fold_max_rows=deps.settings.groupby_fold_max_rows,
-        folds=render_folds(options, plan),
+        rows=rows,
+        folds=folds,
+        fold_max_rows=fold_max_rows,
+        flat_charge=deps.settings.materialise_flat_charge_bytes,
     )
+    ledger = deps.materialise_ledger
+    if ledger is None:
+        return charge
+    caller = caller_class()
+    cap = ledger.cap(CallerClass.outside if caller is CallerClass.background else caller)
+    if charge > cap:
+        most = stored_render_rows_fitting(cap, folds=folds, fold_max_rows=fold_max_rows)
+        raise OverCeilingError(
+            f"the stored frame holds {rows} rows, more than the {most} a render "
+            f"{'that groups them ' if folds else ''}can hold on this instance. Narrow the "
+            "identity (another slot binding, a shorter window) to bring the frame under the "
+            "ceiling.",
+            ceiling_kind="rows",
+            count=rows,
+            cap=most,
+        )
+    return charge
 
 
 def read_located_frame(
@@ -1104,12 +1152,14 @@ def _render_stored_rendering(
     decided = planned(lambda: locations)
     if decided.frame_mode is None:
         return None
-    refuse_located_frame_past_decode_bound(location, options=options, plan=decided, deps=deps)
+    refuse_located_frame_past_decode_bound(location, deps=deps)
     # The frame loads whole, so the load and the render share the ledger that bounds a
-    # mint's materialisation.
+    # mint's materialisation, priced by the frame's recorded rows.
     with bounded_materialise_slot(
         deps.materialise_ledger,
-        charge=Charge.flat,
+        charge=located_frame_charge(
+            location, options=options, plan=decided, rows=manifest.coverage.rows, deps=deps
+        ),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
@@ -1234,7 +1284,10 @@ def render_unstored(
     )
     if plan.frame_mode is None:
         return None
-    refuse_located_frame_past_decode_bound(location, options=options, plan=plan, deps=deps)
+    refuse_located_frame_past_decode_bound(location, deps=deps)
+    charge = located_frame_charge(
+        location, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
+    )
 
     def read() -> bytes | None:
         try:
@@ -1252,7 +1305,7 @@ def render_unstored(
         if reserved
         else bounded_materialise_slot(
             deps.materialise_ledger,
-            charge=Charge.flat,
+            charge=charge,
             wait_seconds=deps.settings.materialise_wait_seconds,
             deadline=deps.deadline,
         )

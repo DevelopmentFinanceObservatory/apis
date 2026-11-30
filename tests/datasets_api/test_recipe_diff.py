@@ -30,6 +30,7 @@ from datasets_api.analysis import (
     run_analysis,
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.doors.publish import publish_built_frame
 from datasets_api.maintenance import main, run_diff_recipes
 from datasets_api.mint_models import MintOptions
@@ -52,7 +53,7 @@ from ._analysis_doubles import (
     source,
     step,
 )
-from ._frame_doubles import link_frame1_only
+from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 
 _PER_PERSON = step(
@@ -167,10 +168,11 @@ def test_a_stored_frame_past_retention_is_unreadable(capsys: pytest.CaptureFixtu
 
 
 def test_a_root_past_the_decode_bound_is_over_ceiling_and_compared_with_nothing(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A root stored as a frame1 document recorded at 250 MB refuses as it is located, before
-    any root is read, so the replay compares nothing and differs from nothing."""
+    """A root stored as a frame1 document recorded one byte past `frame1_decode_max_bytes`
+    refuses as it is located, before its document is requested, so the replay compares nothing
+    and differs from nothing."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -181,8 +183,9 @@ def test_a_root_past_the_decode_bound_is_over_ceiling_and_compared_with_nothing(
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (250_000_000, digest),
+            (FRAME1_PAST_DECODE_CAP, digest),
         )
+    requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 
     differs, lines = _diff(stores)
 
@@ -191,6 +194,7 @@ def test_a_root_past_the_decode_bound_is_over_ceiling_and_compared_with_nothing(
     assert (line["outcome"], line["computed"]) == ("over_ceiling", None)
     assert line["detail"].startswith("bytes: ")
     assert _counts(capsys)["severity"] == "INFO"
+    assert requested == []
 
 
 @pytest.mark.parametrize(
@@ -482,7 +486,7 @@ def test_a_root_whose_format_s_file_is_not_held_is_unreadable(
         artifact_store=stores.artifact_store,
         recipes=stores.recipe_store,
         now=lambda: stores.now,
-        fold_max_rows=1_000_000,
+        frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
     )
     tree = DerivedRoot(spec_id=stored.spec_id, content_version=stored.content_version)
     with pytest.raises(unreadable):
@@ -534,7 +538,7 @@ def test_a_digest_named_root_whose_file_is_gone_is_unreadable(
         artifact_store=stores.artifact_store,
         recipes=stores.recipe_store,
         now=lambda: stores.now,
-        fold_max_rows=1_000_000,
+        frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
     )
     tree = DerivedRoot(spec_id=stored.spec_id, content_version=stored.content_version)
     with pytest.raises(RootExpired):

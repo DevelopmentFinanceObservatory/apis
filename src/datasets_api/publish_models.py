@@ -176,6 +176,11 @@ RowCellValue = Annotated[
 ]
 
 
+PublishRow = Annotated[dict[str, RowCellValue], Field(max_length=MAX_ROW_WIDTH)]
+"""One member of `PublishFrameRequest.rows`, which `publish_body` also validates a slice of
+rows at a time."""
+
+
 def _bound_keys(keys: Iterable[object], *, kind: str) -> None:
     """Refuses a string key over `MAX_CELL_CHARS`, echoing its first `MAX_ECHO_CHARS` characters."""
     for key in keys:
@@ -214,6 +219,41 @@ def _bound_unit_values(unit: object) -> None:
             raise ValueError(
                 f"unit text {text[:MAX_ECHO_CHARS]!r} is {length} characters in NFC form, over {bound}"
             )
+
+
+def check_row_keys(value: object) -> None:
+    """Bounds the keys of each row, of its `unit` mapping, and of either side of a composed
+    unit, on the raw body, and permits a mapping only under `unit`, raising `ValueError` at the
+    first row that breaks a rule. A cell that fails its type is reported at a JSON Pointer that
+    names every key above it, and dict-key type constraints would do the same, so the only
+    mappings a cell parser sees are ones whose keys are bounded. Other shapes, a `value` that
+    is no list included, are left to the model."""
+    if not isinstance(value, list):
+        return
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        _bound_keys(row, kind="row")
+        for key, cell in row.items():
+            if not isinstance(cell, dict):
+                continue
+            if key != "unit":
+                raise ValueError(
+                    f"row key {str(key)[:MAX_ECHO_CHARS]!r} carries a mapping value; only 'unit' may"
+                )
+            _bound_keys(cell, kind="unit")
+            for side in cell.values():
+                if isinstance(side, dict):
+                    _bound_keys(side, kind="unit")
+
+
+def check_row_units(rows: Iterable[Mapping[str, object]]) -> None:
+    """Bounds the NFC form of each validated row's unit strings and a converted unit's
+    `base_year` (`_bound_unit_values`), raising `ValueError` at the first row that breaks a
+    bound."""
+    for row in rows:
+        if "unit" in row:
+            _bound_unit_values(row["unit"])
 
 
 def _named_steps(step: Step) -> list[tuple[tuple[str, ...], str]]:
@@ -546,7 +586,7 @@ class PublishFrameRequest(BaseModel):
             "see this module's own docstring"
         ),
     )
-    rows: list[Annotated[dict[str, RowCellValue], Field(max_length=MAX_ROW_WIDTH)]] = Field(
+    rows: list[PublishRow] = Field(
         max_length=MAX_ROWS,
         description=(
             "`dfo_frame_grammar.Frame.build`'s own `rows` argument; empty is a valid frame "
@@ -678,39 +718,16 @@ class PublishFrameRequest(BaseModel):
     @field_validator("rows", mode="before")
     @classmethod
     def _bound_row_and_unit_keys(cls, value: object) -> object:
-        """Bounds the keys of each row, of its `unit` mapping, and of either side of a composed
-        unit, on the raw body, and permits a mapping only under `unit`. A cell that fails its
-        type is reported at a JSON Pointer that names every key above it, and dict-key type
-        constraints would do the same, so the only mappings a cell parser sees are ones whose
-        keys are bounded. Other shapes are left to the model."""
-        if not isinstance(value, list):
-            return value
-        for row in value:
-            if not isinstance(row, dict):
-                continue
-            _bound_keys(row, kind="row")
-            for key, cell in row.items():
-                if not isinstance(cell, dict):
-                    continue
-                if key != "unit":
-                    raise ValueError(
-                        f"row key {str(key)[:MAX_ECHO_CHARS]!r} carries a mapping value; only 'unit' may"
-                    )
-                _bound_keys(cell, kind="unit")
-                for side in cell.values():
-                    if isinstance(side, dict):
-                        _bound_keys(side, kind="unit")
+        """Bounds the keys of each row on the raw body (`check_row_keys`)."""
+        check_row_keys(value)
         return value
 
     @field_validator("rows", mode="after")
     @classmethod
     def _bound_units(cls, value: list[dict[str, RowCellValue]]) -> list[dict[str, RowCellValue]]:
-        """Bounds the NFC form of a unit's strings and a converted unit's `base_year`.
-        Pydantic has already checked cell shapes and row widths. This validator walks the
-        bounded rows in place."""
-        for row in value:
-            if "unit" in row:
-                _bound_unit_values(row["unit"])
+        """Bounds the NFC form of a unit's strings and a converted unit's `base_year`
+        (`check_row_units`)."""
+        check_row_units(value)
         return value
 
 

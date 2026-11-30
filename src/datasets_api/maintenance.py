@@ -31,16 +31,20 @@ lands on the UTC day that spent the unit.
 reads the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is
 the API's own.
 
-`backfill-frame1` runs once per environment. For every version linking a pinned frame1 document
-and no pinned canonical frame, it reads the document's frame (`store_errors.read_stored_frame`),
-stores it as the canonical frame, checks the stored frame reads back as the same frame, copies
-it to the pinned tier
-and, in one transaction, links it under `render.CANONICAL_FRAME_RENDERING` and copies every
+`backfill-frame1 [--dry-run]` runs once per environment, before the serving frame1 decode cap
+(`DATASETS_FRAME1_DECODE_MAX_BYTES`) takes effect there. For every version whose servable stored
+frame is a frame1 document, pinned or working within retention, it reads the document's frame
+(`store_errors.read_stored_frame`), stores it as the canonical frame, checks the stored frame
+reads back as the same frame, copies it to the pinned tier when the document is pinned, and, in
+one transaction, links it under `render.CANONICAL_FRAME_RENDERING` and copies every
 `artifact_reference` row the frame1 held under the version to it, so the sweep counts the
-canonical frame referenced exactly as the frame1 was. A second run finds nothing to convert. It
-writes one `datasets_frame1_backfill_failed` line per version it cannot convert and one
+canonical frame referenced exactly as the frame1 was. Each version commits on its own, so a run
+cut short resumes where it stopped, and a second run finds nothing to convert. It writes one
+`datasets_frame1_backfill_failed` line per version it cannot convert and one
 `datasets_frame1_backfilled` line with the converted and failed counts, exits 1 when any version
-failed, and reads the settings `sweep` reads.
+failed, and reads the settings `sweep` reads. `--dry-run` converts nothing and writes one
+`datasets_frame1_backfill_planned` line with the count of those versions and the total, median,
+90th-percentile and largest size of their frame1 documents.
 
 `settle` runs on every deploy, after the services move to the new image. Between the migration
 job and the service move the previous image can still write a pin reference holding the raw
@@ -413,7 +417,7 @@ from datasets_api.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,
     DatasetsSettings,
-    FoldCeilingSettings,
+    Frame1DecodeSettings,
     check_pool_covers_holders,
 )
 from datasets_api.current import DefinitionDeps
@@ -458,6 +462,7 @@ from datasets_api.render import (
     groupby_collapse_sha256,
     is_statistics_rendering,
     render_and_store_canonical_frame,
+    servable_frame_location,
     stored_frame_location,
 )
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
@@ -782,16 +787,14 @@ def _rewrite_warnings() -> int:
     return 0
 
 
-def _pinned_frame1_versions(store: DatasetStore) -> list[tuple[str, str, str]]:
-    """`(subject_id, content_version, frame1 digest)` of every version linking a pinned frame1
-    document and no pinned canonical frame."""
+def _frame1_only_versions(store: DatasetStore) -> list[tuple[str, str]]:
+    """`(subject_id, content_version)` of every version linking a frame1 document and no
+    canonical frame with a pinned location, in order. The caller reads each one's locations
+    to keep those whose servable stored frame is the frame1 document."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
-            "SELECT va.subject_id AS subject_id, va.content_version AS content_version, "
-            "va.artifact_digest AS artifact_digest "
+            "SELECT DISTINCT va.subject_id AS subject_id, va.content_version AS content_version "
             "FROM datasets.version_artifact va "
-            "JOIN datasets.artifact_location al "
-            "ON al.artifact_digest = va.artifact_digest AND al.tier = 'pinned' "
             "WHERE va.media_type = %s AND NOT EXISTS ("
             "SELECT 1 FROM datasets.version_artifact frame "
             "JOIN datasets.artifact_location pinned "
@@ -802,10 +805,41 @@ def _pinned_frame1_versions(store: DatasetStore) -> list[tuple[str, str, str]]:
             "ORDER BY va.subject_id, va.content_version",
             (FRAME1_MEDIA_TYPE, rendering_key(CANONICAL_FRAME_RENDERING)),
         )
-    return [
-        (str(row["subject_id"]), str(row["content_version"]), str(row["artifact_digest"]))
-        for row in rows
-    ]
+    return [(str(row["subject_id"]), str(row["content_version"])) for row in rows]
+
+
+def _frame1_only_locations(
+    store: DatasetStore, *, now: datetime
+) -> Iterator[tuple[str, str, StoredArtifactLocation]]:
+    """`(subject_id, content_version, location)` of every version whose servable stored frame
+    (`render.servable_frame_location`) is a frame1 document: its pinned copy, else its working
+    copy within retention. A version a canonical frame already serves, or with no servable
+    stored frame, is left out, so a rerun after a conversion selects nothing for it."""
+    reader = LiveSnapshotReader(store=store)
+    for subject_id, content_version in _frame1_only_versions(store):
+        location = servable_frame_location(
+            reader.read_artifact_locations(subject_id, content_version), now=now
+        )
+        if location is not None and location.media_type == FRAME1_MEDIA_TYPE:
+            yield subject_id, content_version, location
+
+
+def _nearest_rank(sizes: Sequence[int], percent: int) -> int:
+    """The nearest-rank `percent` percentile of the sorted, non-empty `sizes`."""
+    return sizes[-(-len(sizes) * percent // 100) - 1]
+
+
+def _emit_frame1_sizes(sizes: list[int]) -> None:
+    """Emit the count and size distribution of the frame1 documents a run would convert."""
+    sizes.sort()
+    emit(
+        "datasets_frame1_backfill_planned",
+        versions=len(sizes),
+        total_bytes=sum(sizes),
+        p50_bytes=_nearest_rank(sizes, 50) if sizes else None,
+        p90_bytes=_nearest_rank(sizes, 90) if sizes else None,
+        max_bytes=sizes[-1] if sizes else None,
+    )
 
 
 def _stored_canonical_frame(
@@ -835,17 +869,36 @@ def _stored_canonical_frame(
     return record
 
 
-def run_backfill_frame1(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
-    """Link a pinned canonical frame, holding the frame1's references, under every version
-    holding only a pinned frame1 document, emit the counts, and return the number of versions
-    it could not convert. A version that fails, its document unreadable included, emits
-    `datasets_frame1_backfill_failed` naming it, and the run goes on to the next."""
+def run_backfill_frame1(
+    *,
+    store: DatasetStore,
+    artifact_store: ArtifactStore,
+    dry_run: bool = False,
+    now: Clock = utc_now,
+) -> int:
+    """Link a canonical frame, holding the frame1's references, under every version whose
+    servable stored frame is a frame1 document (`_frame1_only_locations`), emit the counts, and
+    return the number of versions it could not convert. The canonical frame is stored in the
+    working tier and copied to the pinned tier when the frame1 document is pinned. A version
+    that fails, its document unreadable included, emits `datasets_frame1_backfill_failed`
+    naming it, and the run goes on to the next. Each version commits on its own, so a run cut
+    short resumes from the versions still unconverted.
+
+    With `dry_run` it converts nothing and emits `datasets_frame1_backfill_planned`: the count
+    of those versions and the total, median, 90th-percentile and largest recorded size of
+    their frame1 documents."""
+    if dry_run:
+        _emit_frame1_sizes(
+            [location.size_bytes for _, _, location in _frame1_only_locations(store, now=now())]
+        )
+        return 0
     writer = LiveVersionRecordWriter(store=store)
     converted = failed = 0
-    for subject_id, content_version, digest in _pinned_frame1_versions(store):
+    for subject_id, content_version, location in _frame1_only_locations(store, now=now()):
+        digest = location.artifact_digest
         try:
             frame = read_stored_frame(
-                artifact_store.get(artifact_digest=digest, tier=Tier.pinned),
+                artifact_store.get(artifact_digest=digest, tier=Tier(location.tier)),
                 media_type=FRAME1_MEDIA_TYPE,
                 digest=digest,
             )
@@ -855,7 +908,10 @@ def run_backfill_frame1(*, store: DatasetStore, artifact_store: ArtifactStore) -
                 content_version=content_version,
                 artifact_store=artifact_store,
             )
-            artifact_store.copy(record.artifact_digest, from_tier=Tier.working, to_tier=Tier.pinned)
+            if location.tier == Tier.pinned:
+                artifact_store.copy(
+                    record.artifact_digest, from_tier=Tier.working, to_tier=Tier.pinned
+                )
             writer.record_replacement_artifact(
                 subject_id=subject_id,
                 content_version=content_version,
@@ -887,8 +943,8 @@ def run_backfill_frame1(*, store: DatasetStore, artifact_store: ArtifactStore) -
     return failed
 
 
-def _backfill_frame1() -> int:
-    return _run_over_artifacts("backfill-frame1", run_backfill_frame1)
+def _backfill_frame1(dry_run: bool) -> int:
+    return _run_over_artifacts("backfill-frame1", partial(run_backfill_frame1, dry_run=dry_run))
 
 
 # The datasets maintenance Job's timeout is 3600 seconds. A backfill starts no version after
@@ -2080,14 +2136,14 @@ def stored_recipe_pairs(store: DatasetStore) -> list[tuple[str, str]]:
 
 
 def _replay_source(
-    store: DatasetStore, *, artifact_store: ArtifactStore, now: Clock, fold_max_rows: int
+    store: DatasetStore, *, artifact_store: ArtifactStore, now: Clock, frame1_max_bytes: int
 ) -> StoredRootSource:
     return StoredRootSource(
         snapshot_reader=LiveSnapshotReader(store=store),
         artifact_store=artifact_store,
         recipes=LiveRecipeStore(store=store),
         now=now,
-        fold_max_rows=fold_max_rows,
+        frame1_max_bytes=frame1_max_bytes,
     )
 
 
@@ -2097,7 +2153,7 @@ def run_diff_recipes(
     """Replay every stored recipe, write each one that is not equal to `report` and emit the
     counts. Return how many differ."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
-    fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
+    frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
     recipes = LiveRecipeStore(store=store)
     for spec_id, content_version in stored_recipe_pairs(store):
         record = recipes.read_recipe(spec_id=spec_id, content_version=content_version)
@@ -2108,7 +2164,7 @@ def run_diff_recipes(
             content_version=content_version,
             recipe=record.body,
             source=_replay_source(
-                store, artifact_store=artifact_store, now=now, fold_max_rows=fold_max_rows
+                store, artifact_store=artifact_store, now=now, frame1_max_bytes=frame1_max_bytes
             ),
         )
         counts[replay.family][replay.outcome] += 1
@@ -2146,7 +2202,7 @@ def run_record_recipe_golden(
     """Write up to `limit` readable recipes with their frames under `out`, one case each,
     labelled `origin`."""
     outcomes = dict.fromkeys(CaseOutcome, 0)
-    fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
+    frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
     for spec_id, content_version in stored_recipe_pairs(store):
         if outcomes[CaseOutcome.WRITTEN] >= limit:
             break
@@ -2155,7 +2211,7 @@ def run_record_recipe_golden(
                 spec_id=spec_id,
                 content_version=content_version,
                 source=_replay_source(
-                    store, artifact_store=artifact_store, now=now, fold_max_rows=fold_max_rows
+                    store, artifact_store=artifact_store, now=now, frame1_max_bytes=frame1_max_bytes
                 ),
                 out=out / f"{spec_id}-{content_version}",
                 origin=origin,
@@ -2654,7 +2710,7 @@ def _render_ahead() -> int:
                 timeout=build.sdmx_timeout_seconds,
             )
             stack.callback(sdmx.close)
-            ledger = ByteLedger.single(build.materialise_build_charge_bytes)
+            ledger = ByteLedger.single(build.single_holder_bytes)
             check_pool_covers_holders(holders=ledger.most_holders, pool_size=build.store_pool_size)
             deps = _live_deps_factory(
                 store=store,
@@ -2728,9 +2784,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",
     ).set_defaults(run=_age_operations)
-    tasks.add_parser(
-        "backfill-frame1", help="link a pinned canonical frame for every pinned frame1 document"
-    ).set_defaults(run=_backfill_frame1)
+    frame1 = tasks.add_parser(
+        "backfill-frame1",
+        help="link a canonical frame for every version a frame1 document alone serves",
+    )
+    frame1.add_argument("--dry-run", action="store_true")
+    frame1.set_defaults(run=_backfill_frame1)
     tasks.add_parser(
         "settle", help="label raw pin principals and count version rows holding no facts"
     ).set_defaults(run=_settle)
