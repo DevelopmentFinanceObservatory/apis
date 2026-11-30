@@ -9,29 +9,34 @@ its cap:
 - `CallerClass.outside`, every other foreground request, and `CallerClass.background` together
   hold at most the budget less the Studio reserve, so a Studio request finds one build's bytes
   free whenever no exclusive holder runs;
-- `CallerClass.background`, a background mint or a verification, holds at most its own cap,
-  never waits, and is refused while any caller is queued.
+- `CallerClass.background`, a background mint, holds at most its own cap, never waits, and is
+  refused while any caller is queued.
 
-Waiters are granted in arrival order within their class. An outside waiter that cannot have its
-bytes blocks only the outside asks behind it, so a Studio ask passes it. A Studio waiter blocks
+Waiters are granted in arrival order within their class. A waiting ask can move to the Studio
+class in its place (`ByteLedger.reserve`'s `lift`), as a shared rebuild a Studio caller joins
+does (`admission.RebuildFlights.turn`). An outside waiter that cannot have its bytes blocks
+only the outside asks behind it, so a Studio ask passes it. A Studio waiter blocks
 every ask behind it, since any later grant would take from the bytes it waits on. An ask above
 its class cap is exclusive. It waits for an empty ledger and holds all of it. While it waits it
 blocks every outside ask behind it, so outside asks arriving later cannot starve it. Studio asks
 still pass an exclusive outside waiter, as they pass any outside waiter, so a steady run of
 Studio asks can keep it waiting until its wait ends. A release swap is an exclusive hold charged
-to Studio (`ByteLedger.exclusive`), so it blocks every ask behind it. A background ask above its cap is granted only on an idle ledger. The settings keep
-every configured charge within each class cap (`config.DatasetsBuildSettings`), and the publish
-door bounds every publish's ask by the outside cap (`doors.publish.publish_decoded_cap`), so in
-the service only a swap is exclusive. Every ask holds at least the smaller configured charge
-(`ByteLedger.smallest_ask`), however few bytes it names, so the ledger admits at most
-`ByteLedger.most_holders` holders at once and the store pool check
-(`config.check_pool_covers_holders`) covers every one of them.
+to Studio (`ByteLedger.exclusive`), so it blocks every ask behind it. A background ask above its
+cap is granted only on an idle ledger. The settings keep every configured charge within each
+class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by
+its class's cap (`doors.publish.publish_decoded_cap`), so in the service only a swap is
+exclusive.
+
+An ask holds the bytes it names, a small publish's few kilobytes included. Beside the bytes the
+ledger counts its holders and admits at most `ByteLedger.most_holders` at once, the budget over
+the smaller configured charge, whatever each asks, so the store pool check
+(`config.check_pool_covers_holders`) covers every holder.
 
 `caller_class` names the class of the request in context. Work that is admitted as a class of
 its own binds it (`admitting_as`). The work executor binds the class of each job it seats
-(`door_executor.DoorExecutor.run_seated`, which `run` calls), and a background mint and a
-verification bind the background class. With none bound, a request is `studio` when its
-delivery identity's caller is a vouched `conversation:` caller
+(`door_executor.DoorExecutor.run_seated`, which `run` calls), a background mint binds the
+background class, and a verification the outside class. With none bound, a request is
+`studio` when its delivery identity's caller is a vouched `conversation:` caller
 (`dfo_platform.caller.CONVERSATION_KEY_PREFIX`), and `outside` otherwise. A vouched `ip:` or
 `user:` caller that names the Studio surface in `x-dfo-surface` is `outside`.
 
@@ -150,9 +155,11 @@ class Reservation:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        if self._token is not None:
-            _held.reset(self._token)
-        self.release()
+        try:
+            if self._token is not None:
+                _held.reset(self._token)
+        finally:
+            self.release()
 
 
 class ByteLedger:
@@ -184,6 +191,7 @@ class ByteLedger:
         }
         self._cond = threading.Condition()
         self._held = dict.fromkeys(CallerClass, 0)
+        self._holders = 0
         self._exclusive_held = False
         self._queue: deque[_Waiter] = deque()
 
@@ -200,15 +208,10 @@ class ByteLedger:
         )
 
     @property
-    def smallest_ask(self) -> int:
-        """The fewest bytes any reservation holds, the smaller configured charge. A smaller ask
-        reserves this much, so `most_holders` bounds every holder the ledger admits."""
-        return min(self.build_charge, self.flat_charge)
-
-    @property
     def most_holders(self) -> int:
-        """The most holders the ledger admits at once, of any ask (`smallest_ask`)."""
-        return self.budget // self.smallest_ask
+        """The most holders the ledger admits at once, whatever each asks: the budget over the
+        smaller configured charge, as many as could hold a charge each."""
+        return self.budget // min(self.build_charge, self.flat_charge)
 
     def bytes_for(self, charge: Charge | int) -> int:
         """The bytes `charge` reserves: a `Charge`'s configured bytes, or a count of bytes."""
@@ -234,11 +237,11 @@ class ByteLedger:
 
     def _fits(self, waiter: _Waiter) -> bool:
         """Whether `waiter` can be granted now. Called holding `_cond`."""
-        if self._exclusive_held:
+        if self._exclusive_held or self._holders >= self.most_holders:
             return False
         held = sum(self._held.values())
         if waiter.exclusive:
-            return held == 0
+            return self._holders == 0
         if self.budget - held < waiter.ask:
             return False
         if waiter.caller is CallerClass.studio:
@@ -252,6 +255,7 @@ class ByteLedger:
 
     def _take(self, waiter: _Waiter) -> None:
         waiter.granted = True
+        self._holders += 1
         if waiter.exclusive:
             self._exclusive_held = True
             self._held[waiter.caller] += self.budget
@@ -287,13 +291,13 @@ class ByteLedger:
                 if exclusive:
                     self._exclusive_held = False
                 self._held[caller] -= returned
+                self._holders -= 1
             finally:
                 self._grant()
 
     def _waiter(self, ask: int, caller: CallerClass) -> _Waiter:
         if _held.get() is not None:
             raise NestedReservation("this context already holds a ledger reservation")
-        ask = max(ask, self.smallest_ask)
         return _Waiter(ask=ask, caller=caller, exclusive=ask > self._caps[caller])
 
     def _reservation(self, waiter: _Waiter) -> Reservation:
@@ -318,6 +322,7 @@ class ByteLedger:
         caller: CallerClass,
         timeout: float | None,
         keep_waiting: Callable[[], bool] | None = None,
+        lift: Callable[[], bool] | None = None,
         poll_seconds: float = 0.1,
     ) -> Reservation | None:
         """Reserve `ask` bytes for `caller`, waiting in arrival order up to `timeout` seconds
@@ -326,13 +331,16 @@ class ByteLedger:
 
         `keep_waiting` is asked before the wait and every `poll_seconds` of it, outside the
         ledger's lock, since it may read a store or take another lock. A false answer ends the
-        wait with nothing reserved.
+        wait with nothing reserved. `lift` is asked every `poll_seconds` of the wait, after
+        `keep_waiting`, and a true answer moves the waiting ask to the Studio class in its place
+        in the queue (`_lift`), so the reservation is charged to Studio once granted.
         """
         if caller is CallerClass.background:
             return self.try_reserve(ask, caller=caller)
         waiter = self._waiter(ask, caller)
         if keep_waiting is not None and not keep_waiting():
             return None
+        polled = keep_waiting is not None or lift is not None
         ends = None if timeout is None else time.monotonic() + timeout
         with self._cond:
             self._queue.append(waiter)
@@ -343,7 +351,7 @@ class ByteLedger:
                     remaining = None if ends is None else ends - time.monotonic()
                     if waiter.granted or (remaining is not None and remaining <= 0):
                         break
-                    if keep_waiting is not None:
+                    if polled:
                         remaining = (
                             poll_seconds if remaining is None else min(remaining, poll_seconds)
                         )
@@ -353,12 +361,24 @@ class ByteLedger:
                 if keep_waiting is not None and not keep_waiting():
                     self._withdraw(waiter)
                     return None
+                if lift is not None and waiter.caller is not CallerClass.studio and lift():
+                    self._lift(waiter)
         except BaseException:
             # A raising `keep_waiting` or an interrupted wait leaves no ask queued and no
             # bytes granted to nobody.
             self._withdraw(waiter)
             raise
         return self._reservation(waiter) if self._settle(waiter) else None
+
+    def _lift(self, waiter: _Waiter) -> None:
+        """Move `waiter`, still waiting, to the Studio class in its place in the queue, and
+        grant what that frees."""
+        with self._cond:
+            if waiter.granted:
+                return
+            waiter.caller = CallerClass.studio
+            waiter.exclusive = waiter.ask > self._caps[CallerClass.studio]
+            self._grant()
 
     def _settle(self, waiter: _Waiter) -> bool:
         """Whether `waiter` ends its wait granted. One that was not leaves the queue, and the

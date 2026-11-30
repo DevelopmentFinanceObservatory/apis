@@ -17,7 +17,7 @@ import pytest
 
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.deps import build_ledger
+from datasets_api.deps import DepsCell, build_ledger
 from datasets_api.door_executor import ClassSeats
 from datasets_api.doors.publish import _PUBLISH_BYTES_PER_BODY_BYTE, publish_decoded_cap
 from datasets_api.ledger import (
@@ -291,6 +291,21 @@ def test_a_reservation_given_back_twice_raises() -> None:
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
+def test_a_reservation_whose_context_reset_raises_still_gives_its_bytes_back() -> None:
+    """A reservation exited in another context than the one that entered it fails to reset
+    the held marker. The error propagates and the bytes still go back."""
+    ledger = ByteLedger.single(_UNIT)
+    reservation = ledger.try_reserve(_UNIT, caller=_OUTSIDE)
+    assert reservation is not None
+    contextvars.copy_context().run(reservation.__enter__)
+
+    with pytest.raises(ValueError, match="different Context"):
+        contextvars.copy_context().run(reservation.__exit__, None, None, None)
+
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+    assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
+
+
 def test_a_release_of_more_than_was_granted_changes_nothing_and_stalls_no_waiter() -> None:
     """A give-back past what a class holds raises and leaves every balance as it was, so a
     later honest release still frees its bytes and the waiter behind them is granted."""
@@ -329,7 +344,8 @@ def test_no_door_asks_an_exclusive_hold_on_default_settings() -> None:
         for caller in CallerClass
     }
     asks |= {
-        ("largest publish", caller): publish_decoded_cap(ledger) * _PUBLISH_BYTES_PER_BODY_BYTE
+        ("largest publish", caller): publish_decoded_cap(ledger, caller=caller)
+        * _PUBLISH_BYTES_PER_BODY_BYTE
         for caller in (_STUDIO, _OUTSIDE)
     }
     assert {key: ask for key, ask in asks.items() if ask > ledger.cap(key[1])} == {}
@@ -372,18 +388,26 @@ def test_only_a_vouched_conversation_caller_is_charged_as_studio(
         reset_delivery_identity(token)
 
 
-def test_a_small_ask_holds_the_smallest_charge_so_most_holders_bounds_every_holder() -> None:
-    """An ask of a few bytes, a small publish's, holds the smaller configured charge, so no
-    more than `most_holders` reservations are held at once, the count the store pool is sized
-    for."""
+def test_a_small_ask_holds_its_own_bytes_and_most_holders_bounds_every_holder() -> None:
+    """An ask of one byte, a small publish's, holds one byte, and the ledger admits no more
+    than `most_holders` reservations at once however few bytes each holds, the count the store
+    pool is sized for. A holder of no bytes still keeps an exclusive ask waiting."""
     ledger = build_ledger(DatasetsBuildSettings.from_env())
     held = [ledger.try_reserve(1, caller=_STUDIO) for _ in range(ledger.most_holders)]
     assert all(reservation is not None for reservation in held)
-    assert ledger.held_by_class()[_STUDIO] == ledger.most_holders * ledger.smallest_ask
+    assert ledger.held_by_class()[_STUDIO] == ledger.most_holders
     assert ledger.try_reserve(1, caller=_STUDIO) is None
     for reservation in held:
         assert reservation is not None
         reservation.release()
+
+    empty = ledger.try_reserve(0, caller=_OUTSIDE)
+    assert empty is not None
+    assert ledger.try_reserve(ledger.budget, caller=_OUTSIDE) is None
+    empty.release()
+    whole = ledger.try_reserve(ledger.budget, caller=_OUTSIDE)
+    assert whole is not None and whole.exclusive
+    whole.release()
 
 
 def test_keep_waiting_is_asked_outside_the_ledger_lock() -> None:
@@ -607,6 +631,78 @@ def test_a_studio_mint_builds_at_once_beside_six_outside_mints_on_default_settin
     assert sorted(statuses.values()) == [200] * 5 + [503] * 2, statuses
     assert statuses[_STAT_VARS[_MINTS]] == 200
     assert builds.classes().count(_OUTSIDE) == 4
+
+
+def test_a_studio_mint_joining_a_queued_outside_rebuild_moves_it_to_the_studio_reserve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On default settings six outside mints arrive one after another: two build, two wait for
+    ledger bytes and two are refused 503. A Studio mint of the scope the first waiting mint
+    rebuilds joins that rebuild, which then reserves from the Studio class: it builds while the
+    two outside builds still hold theirs, and the Studio mint answers once it ends."""
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _PRINCIPAL)
+    settings = DatasetsBuildSettings.from_env()
+    builds = _HeldBuilds()
+    store = FakeDatasetStore()
+    cell = DepsCell()
+    client = make_client(
+        registry=LiveSpecRegistry(store=store),
+        spec_reader=LiveSpecReader(store=store),
+        graph=_graph(),
+        sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(builds)),
+        artifact_store=FakeArtifactStore(),
+        snapshot_reader=FakeSnapshotReader(),
+        reference_writer=FakeArtifactReferenceWriter(),
+        operation_store=NullOperationStore(),
+        coverage=_coverage(),
+        settings=settings,
+        deps_cell=cell,
+    )
+    ledger = cell.get().materialise_ledger
+    statuses: dict[str, int] = {}
+    threads: list[threading.Thread] = []
+
+    def mint(key: str, stat_var: str, headers: dict[str, str] | None) -> None:
+        def post() -> None:
+            response = client.post(
+                "/api/datasets", json=_scope(statvar=f"dcid:{stat_var}"), headers=headers
+            )
+            statuses[key] = response.status_code
+
+        thread = threading.Thread(target=contextvars.copy_context().run, args=(post,))
+        thread.start()
+        threads.append(thread)
+
+    try:
+        for position, stat_var in enumerate(_STAT_VARS[:2]):
+            mint(stat_var, stat_var, None)
+            assert _within(lambda n=position + 1: len(builds.classes()) == n, seconds=10)
+        for position, stat_var in enumerate(_STAT_VARS[2:4]):
+            mint(stat_var, stat_var, None)
+            assert _within(lambda n=position + 1: ledger.queued() == n, seconds=10)
+        for stat_var in _STAT_VARS[4:_MINTS]:
+            mint(stat_var, stat_var, None)
+        assert _within(lambda: sorted(statuses.values()) == [503, 503], seconds=10), statuses
+
+        mint("studio", _STAT_VARS[2], _STUDIO_HEADERS)
+        # Well inside the ten seconds the held builds wait before they fail.
+        assert _within(lambda: len(builds.classes()) == 3, seconds=3), ledger.held_by_class()
+        assert ledger.held_by_class() == {
+            _STUDIO: settings.materialise_build_charge_bytes,
+            _OUTSIDE: 2 * settings.materialise_build_charge_bytes,
+            _BACKGROUND: 0,
+        }
+    finally:
+        builds.release.set()
+        for thread in threads:
+            thread.join(timeout=20)
+        client.__exit__(None, None, None)
+
+    assert statuses == {
+        **dict.fromkeys(_STAT_VARS[:4], 200),
+        **dict.fromkeys(_STAT_VARS[4:_MINTS], 503),
+        "studio": 200,
+    }
 
 
 def _within(condition, *, seconds: float = 5.0) -> bool:

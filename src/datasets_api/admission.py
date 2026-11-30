@@ -27,7 +27,9 @@ refused with `MintBackgroundDeclined`.
 A reservation covers a frame for as long as its work runs. An error's traceback can keep the
 frame until the door has answered the error, after the bytes are given back.
 
-`RebuildFlights` lets concurrent callers share one rebuild of a subject. `sync_estimate`
+`RebuildFlights` lets concurrent callers share one rebuild of a subject. A Studio caller
+that waits on a rebuild an outside caller leads moves the leader's reservation to the Studio
+class, so the Studio reserve builds it. `sync_estimate`
 models dispatch from one coverage snapshot: it groups by request-batch key and window years,
 then applies the same lane and StatVar chunk rules as materialisation.
 
@@ -57,6 +59,8 @@ import threading
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 from code_index.types import CompositeDeclaration, PartyRow
 from datasets_api.background_admission import admission_headroom
@@ -149,6 +153,12 @@ def bounded_materialise_slot(
     `MintBackgroundDeclined` where a foreground caller would wait or raise `MintBackpressure`, a
     replaced release included.
 
+    An outside caller leading a shared rebuild (`RebuildFlights.turn`) that a Studio caller has
+    joined reserves as Studio, and one still waiting when a Studio caller joins moves to the
+    Studio class in its place in the queue within one `STALE_CHECK_SECONDS` slice
+    (`ByteLedger.reserve`'s `lift`), so the Studio caller's wait on the rebuild is a wait on
+    the Studio reserve.
+
     The reservation covers a frame for as long as the work inside the slot runs. The function
     that enters the slot binds no frame in its own locals, so a slot that ends without an error
     gives its bytes back with the frame freed. An error's traceback can keep the frame until the
@@ -159,6 +169,13 @@ def bounded_materialise_slot(
         return
     served = bound_release_served()
     caller = caller_class()
+    flight = _leading.get()
+    lift: Callable[[], bool] | None = None
+    if flight is not None and caller is CallerClass.outside:
+        if flight.lifted:
+            caller = CallerClass.studio
+        else:
+            lift = flight.is_lifted
     ask = ledger.bytes_for(charge)
     background = caller is CallerClass.background
     _wait_seconds = float(wait_seconds)
@@ -175,6 +192,7 @@ def bounded_materialise_slot(
                 caller=caller,
                 timeout=_wait_seconds,
                 keep_waiting=served,
+                lift=lift,
                 poll_seconds=STALE_CHECK_SECONDS,
             )
     count("permit_wait_ms", round((time.perf_counter() - started) * 1000))
@@ -210,6 +228,22 @@ def _label_rss(name: str) -> None:
     label(name, str(resident))
 
 
+@dataclass(eq=False)
+class _Flight:
+    """One running rebuild of a subject: `finished` is set when it ends, and `lifted` once a
+    Studio caller waits on it, after which its ledger reservation is charged to Studio."""
+
+    finished: threading.Event = field(default_factory=threading.Event)
+    lifted: bool = False
+
+    def is_lifted(self) -> bool:
+        return self.lifted
+
+
+# The rebuild the request in context leads, bound for the body of its `RebuildFlights.turn`.
+_leading: ContextVar[_Flight | None] = ContextVar("datasets_leading_rebuild", default=None)
+
+
 class RebuildFlights:
     """Lets the callers that need one rebuild of a subject share it, within this process.
 
@@ -222,15 +256,15 @@ class RebuildFlights:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._running: dict[str, threading.Event] = {}
+        self._running: dict[str, _Flight] = {}
 
-    def _claim(self, subject_id: str, finished: threading.Event) -> threading.Event | None:
-        """Register `finished` as the running rebuild of `subject_id` and return `None`, or
-        return the event of the rebuild already running."""
+    def _claim(self, subject_id: str, flight: _Flight) -> _Flight | None:
+        """Register `flight` as the running rebuild of `subject_id` and return `None`, or
+        return the rebuild already running."""
         with self._lock:
             running = self._running.get(subject_id)
             if running is None:
-                self._running[subject_id] = finished
+                self._running[subject_id] = flight
             return running
 
     @contextmanager
@@ -264,29 +298,41 @@ class RebuildFlights:
         A background mint (`admission_headroom` above zero) waits for no rebuild: one arriving
         while a rebuild of the subject runs raises `MintBackgroundDeclined` at once, since that
         rebuild already warms the subject.
+
+        A Studio caller (`ledger.caller_class`) that waits lifts the rebuild it waits on, so an
+        outside caller leading it reserves its ledger bytes as Studio (`bounded_materialise_slot`)
+        and the Studio caller never waits on the outside class's cap. The leader binds its rebuild
+        to its context for the body of its turn.
         """
         served = bound_release_served()
-        finished = threading.Event()
-        running = self._claim(subject_id, finished)
+        flight = _Flight()
+        running = self._claim(subject_id, flight)
         waited = running is not None
         if running is not None and admission_headroom():
             raise MintBackgroundDeclined()
         if running is not None:
+            if caller_class() is CallerClass.studio:
+                running.lifted = True
             ends = time.monotonic() + (
                 float(wait_seconds) if deadline is None else max(0.0, deadline - time.monotonic())
             )
             with phase("rebuild_wait"):
-                ended = _sliced_wait(running.wait, ends=ends, keep_waiting=served)
+                ended = _sliced_wait(running.finished.wait, ends=ends, keep_waiting=served)
             if not ended:
                 raise MintBackpressure()
-            running = self._claim(subject_id, finished)
+            running = self._claim(subject_id, flight)
+        token = _leading.set(flight) if running is None else None
         try:
             yield waited
         finally:
-            if running is None:
-                with self._lock:
-                    del self._running[subject_id]
-                finished.set()
+            try:
+                if running is None:
+                    with self._lock:
+                        del self._running[subject_id]
+                    flight.finished.set()
+            finally:
+                if token is not None:
+                    _leading.reset(token)
 
 
 def _bare_dcid(stat_var: str) -> str:

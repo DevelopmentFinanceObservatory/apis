@@ -29,7 +29,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
-from datasets_api.ledger import CallerClass
+from datasets_api.ledger import CallerClass, Reservation
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -304,12 +304,13 @@ def test_a_verification_leaves_an_analysis_thread_free_for_runs(
     assert [answer.status_code for answer in answers] == [200, 200]
 
 
-def test_a_verification_past_the_background_cap_refuses_and_a_run_takes_the_bytes(
+def test_a_verification_takes_outside_bytes_beside_background_work_and_none_while_an_ask_waits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A ledger of two builds has one held by background work, which fills the background cap.
-    A verification, which reserves as the background class, refuses 503 without taking the
-    other build, and a run takes it."""
+    """A ledger of two outside builds has one held by background work, which fills the
+    background cap. A verification reserves within the outside cap, so it answers beside the
+    background work. With the other outside build held and an outside ask waiting for bytes,
+    a verification refuses 503 at once and takes nothing ahead of the waiting ask."""
     stores = Stores()
     roots = source(stores)
     shared = (DepsCell(), RunningAnalyses())
@@ -321,18 +322,47 @@ def test_a_verification_past_the_background_cap_refuses_and_a_run_takes_the_byte
         materialise_builds=2,
         verify_principal=_PROBE_PRINCIPAL,
     ) as client:
-        permits = shared[0].get().materialise_ledger
-        background = permits.try_reserve(permits.build_charge, caller=CallerClass.background)
+        stored = _stored_pair(client)
+        verify = {"tree": stored, "verify": True}
+        ledger = shared[0].get().materialise_ledger
+        background = ledger.try_reserve(ledger.build_charge, caller=CallerClass.background)
         assert background is not None
+        outside = None
         try:
-            refused = client.post(_PATH, json={"tree": _TREE, "verify": True}, headers=_PROBE)
-            ran = client.post(_PATH, json={"tree": _TREE})
+            beside_background = client.post(_PATH, json=verify, headers=_PROBE)
+            outside = ledger.try_reserve(ledger.build_charge, caller=CallerClass.outside)
+            assert outside is not None
+            granted: list[Reservation | None] = []
+            waiting = threading.Thread(
+                target=lambda: granted.append(
+                    ledger.reserve(ledger.build_charge, caller=CallerClass.outside, timeout=2)
+                )
+            )
+            waiting.start()
+            deadline = time.monotonic() + 5
+            while ledger.queued() == 0 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert ledger.queued() == 1
+            behind_a_waiter = client.post(_PATH, json=verify, headers=_PROBE)
+            held_then = ledger.held_by_class()
         finally:
             background.release()
+            if outside is not None:
+                outside.release()
+        waiting.join(5)
+        for reservation in granted:
+            if reservation is not None:
+                reservation.release()
 
-    assert refused.status_code == 503, refused.text
-    assert refused.json()["code"] == "service_unavailable"
-    assert ran.status_code == 200, ran.text
+    assert beside_background.status_code == 200, beside_background.text
+    assert beside_background.json()["outcome"] == "same"
+    assert behind_a_waiter.status_code == 503, behind_a_waiter.text
+    assert behind_a_waiter.json()["code"] == "service_unavailable"
+    assert held_then == {
+        CallerClass.studio: 0,
+        CallerClass.outside: ledger.build_charge,
+        CallerClass.background: ledger.build_charge,
+    }
 
 
 class _ReadBlockingSource(FakeRootSource):

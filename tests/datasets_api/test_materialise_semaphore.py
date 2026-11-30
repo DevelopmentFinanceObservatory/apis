@@ -1135,7 +1135,7 @@ class _SwapBeforePermit(_CountedLedger):
 
     before_acquire: Callable[[], None] | None = None
 
-    def reserve(self, ask, *, caller, timeout, keep_waiting=None, poll_seconds=0.1):
+    def reserve(self, ask, *, caller, timeout, keep_waiting=None, lift=None, poll_seconds=0.1):
         before, self.before_acquire = self.before_acquire, None
         if before is not None:
             before()
@@ -1144,6 +1144,7 @@ class _SwapBeforePermit(_CountedLedger):
             caller=caller,
             timeout=timeout,
             keep_waiting=keep_waiting,
+            lift=lift,
             poll_seconds=poll_seconds,
         )
 

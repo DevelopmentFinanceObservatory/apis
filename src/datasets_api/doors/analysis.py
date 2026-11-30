@@ -40,14 +40,15 @@ frame. A verification reads no stored answer and writes nothing: no frame, recip
 version record or rendering, and it pins nothing. It admits the caller holding the `verify`
 grant (`datasets_api.principals`, `VERIFY_PRINCIPAL`) alone and refuses any other
 `verify_not_permitted` (403). It takes an analysis thread only while another stays free for
-runs and anchors, waiting for one as a run waits, and reserves ledger bytes as the background
-class (`ledger.CallerClass.background`), at once and within the background cap, else refuses
-retryable `service_unavailable` (503), so verifications never hold the last analysis thread or
-the bytes Studio keeps; settings that grant `verify` need two analysis threads
-(`DatasetsBuildSettings`). It takes no thread of the analysis
-key executor. It logs no `datasets.delivery` line, since it serves no frame. A `verify` request
-that also sets `latest`, `true` or `"stored"`, or names a Spec root, refuses `request_invalid`
-(400), since neither names a version, and so does one that sets `include`.
+runs and anchors, waiting for one as a run waits, and reserves the flat charge as the outside
+class (`ledger.CallerClass.outside`) without waiting, else refuses retryable
+`service_unavailable` (503), so verifications never hold the last analysis thread or the bytes
+Studio keeps, and never take bytes ahead of a caller waiting for them. They share no cap with
+background mints, which hold the background cap for a whole SDMX fetch. Settings that grant
+`verify` need two analysis threads (`DatasetsBuildSettings`). It takes no thread of the
+analysis key executor. It logs no `datasets.delivery` line, since it serves no frame. A
+`verify` request that also sets `latest`, `true` or `"stored"`, or names a Spec root, refuses
+`request_invalid` (400), since neither names a version, and so does one that sets `include`.
 
 Both routes spend no allowance. The caller is resolved once per request
 (`dfo_platform.caller.resolve_caller`), for the call's log line and for its share of the door, and
@@ -170,7 +171,7 @@ from datasets_api.doors.definition import (
     definition_deps,
 )
 from datasets_api.doors.derived import DerivedManifest, derived_manifest_model
-from datasets_api.doors.mint_errors import MintBackgroundDeclined
+from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.headers import NO_STORE_HEADERS
 from datasets_api.ledger import CallerClass, Charge, admitting_as
@@ -527,15 +528,16 @@ _VERIFY_HEADROOM = 1
 def _verify_job(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> dict[str, Any]:
-    """Verify `body` as the ledger's background class (`ledger.admitting_as`), so each of its
-    reservations is taken only without waiting and within the background cap.
+    """Verify `body` as the ledger's outside class (`ledger.admitting_as`), reserving the flat
+    charge without waiting, so it is taken within the outside cap and only when no ask waits
+    ahead of it.
 
     Raises:
         AnalysisBackpressure: A reservation could not be taken at once.
     """
     bounds = analysis_bounds(current)
     try:
-        with admitting_as(CallerClass.background):
+        with admitting_as(CallerClass.outside):
             verification = verify_analysis(
                 body,
                 source=LiveRootSource(
@@ -546,10 +548,10 @@ def _verify_job(
                 ),
                 stores=analysis_stores(current),
                 bounds=bounds,
-                permit=analysis_permit(current, deps),
+                permit=functools.partial(analysis_permit(current, deps), wait_seconds=0),
                 trace_id=trace_id,
             )
-    except MintBackgroundDeclined:
+    except MintBackpressure:
         raise AnalysisBackpressure() from None
     return AnalysisVerified.model_validate(verification.body()).model_dump(mode="json")
 
