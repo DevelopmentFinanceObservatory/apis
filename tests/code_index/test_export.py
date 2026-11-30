@@ -3313,7 +3313,7 @@ def test_the_fixture_configuration_lists_each_system_under_the_datasets_that_alw
         "crsTypeOfFinance": {"CRSTypeOfFinanceNotReported"},
         "crsCooperationModality": {"CRSCooperationModalityNotReported"},
         "crsTypeOfFlow": {"CRSTypeOfFlowNotReported"},
-        "iatiTransactionType": {"IATITransactionTypeSpending"},
+        "iatiTransactionType": {"IATITransactionTypeDisbursements"},
     }
 
 

@@ -283,15 +283,15 @@ def _beside_default_unnamed(
     named_codes: frozenset[str],
     texts: Sequence[str | None],
 ) -> tuple[str, ...]:
-    """The reply's one value beside the declared `default`, neither at, under nor above it,
+    """The reply's one value beside the declared `default`, neither at nor above it,
     that the question does not name, on a system whose bound code names the measure
     (`CodeSystemDeclaration.bound_code_names_measure`), where one of `texts` states a
     `when_named` word of the default (`word_stated`); empty otherwise.
 
     On such a system the bound code is the measure, so the measure word decides it.
-    "disbursements" on IATI's shape names transaction type 3, and a reply binding
-    expenditure (type 4) for "IATI disbursements" answers another question. The value is
-    the question's when it is one of `named_codes` or lies under one of them. A ``set``
+    "disbursements" on IATI's shape names the disbursements parent of types 3, 4, 7 and 8,
+    and a reply binding expenditure (type 4) for "IATI disbursements" answers another
+    question. The value is the question's when it is one of `named_codes` or lies under one of them. A ``set``
     reply is the binder's reading of a union ("disbursements and commitments"), so its
     legs stay. On a system whose codes qualify the measure the reply's value stays, since
     "aid" is a noun private flows take too ("private aid") and so decides no CRS flow over
@@ -307,11 +307,10 @@ def _beside_default_unnamed(
     stated = [text for text in texts if text is not None]
     if not any(word_stated(word, stated) for word in default.when_named):
         return ()
-    under_default = index.descendants(default.code)
     return tuple(
         value
         for value in binding.value_dcids
-        if value not in under_default
+        if value != default.code
         and default.code not in index.descendants(value)
         and not any(value in index.descendants(code) for code in named_codes)
     )
@@ -510,18 +509,16 @@ def _joined_default(
 ) -> DeclaredDefault | None:
     """The first of `defaults` whose `when_named` word one of `texts` joins by a union
     connective to a match's text in `matched` (`_named_beside_match`), where `binding` holds
-    values, none of them the default's code, under it or above it, and the slot's taxonomy
-    reads the code (`apply_declared_defaults`). "disbursements and expenditure" adds type 3
-    to the type 4 "expenditure" binds. "OOF aid" adds no ODA: no connective joins the
-    words."""
+    values, none of them the default's code or above it, and the slot's taxonomy reads the
+    code (`apply_declared_defaults`). "disbursements and expenditure" adds the disbursements
+    parent to the type 4 "expenditure" binds, and the widening of the set reads each
+    StatVar once (`options.population`). "OOF aid" adds no ODA: no connective joins the words."""
     system = binding.property_dcid
     if system is None or binding.kind not in ("value", "set") or not binding.value_dcids:
         return None
     for default in defaults:
         if any(
-            value == default.code
-            or value in index.descendants(default.code)
-            or default.code in index.descendants(value)
+            value == default.code or default.code in index.descendants(value)
             for value in binding.value_dcids
         ):
             continue

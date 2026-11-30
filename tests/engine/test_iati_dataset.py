@@ -3,7 +3,7 @@
 The fixture index declares `dataset/InternationalAidTransparencyInitiative` with the ten
 publisher provenances the dev graph holds, its StatVars on the CRS five-tuples with
 `iatiTransactionType` beside the CRS codes, the transaction types as the graph holds them, and
-the spending parent of types 3 and 4 that DFO declares (`declarations.IATI_SPENDING`).
+the disbursements parent of types 3, 4, 7 and 8 that DFO declares (`declarations.IATI_DISBURSEMENTS_ALL`).
 IATI is opt-in, so a question answers from it when it names IATI or names a transaction type no
 other table offers. A question naming neither answers from the CRS, and when the CRS finds no
 data for years after its last year, from IATI where IATI answers on the same measure
@@ -120,7 +120,7 @@ _UGA = "country/UGA"
 _GBR = "country/GBR"
 _DISBURSEMENT = "IATITransactionType3"
 _EXPENDITURE = "IATITransactionType4"
-_SPENDING = "IATITransactionTypeSpending"
+_DISBURSEMENTS_ALL = "IATITransactionTypeDisbursements"
 _TRANSACTION_TYPE = "iatiTransactionType"
 _SHARED = "CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB01_CRSPurposeCode12240"
 # One basic nutrition disbursement member of each table, and IATI's expenditure member of it.
@@ -273,8 +273,8 @@ def test_a_question_naming_iati_answers_from_the_dataset_across_its_publishers(
 ):
     """A part naming IATI answers from the dataset, whichever publisher holds the series: the
     answer cites the dataset and binds it as its source. "disbursements" names the gross
-    disbursement measure and, on IATI's shape, binds transaction type 3 through the system's
-    declared default, which states no note."""
+    disbursement measure and, on IATI's shape, binds the disbursements parent of types 3, 4, 7
+    and 8 through the system's declared default, which states no note."""
     _name_dataset(monkeypatch, _IATI)
     llm = _ScriptedLLM("disbursements", entities=(_TO_KENYA,))
 
@@ -288,14 +288,17 @@ def test_a_question_naming_iati_answers_from_the_dataset_across_its_publishers(
     assert isinstance(part, DefinitePart), part
     assert _sources(part.spec) == [_IATI]
     assert _bound(part.spec)["source"] == _IATI
-    assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENT
+    assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENTS_ALL
     assert part.spec.resolved.measure_label == "disbursements"
     assert "slot_defaulted" not in {warning.code for warning in part.warnings}
 
 
-def test_disbursements_bind_type_3_over_the_binders_expenditure(monkeypatch: pytest.MonkeyPatch):
-    """ "disbursements" names transaction type 3, so a bind reply choosing expenditure (type
-    4), which the question does not name, gives way to type 3 and the answer says so."""
+def test_disbursements_bind_the_parent_over_the_binders_expenditure(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "disbursements" names the disbursements parent, so a bind reply choosing expenditure
+    (type 4), which the question does not name, gives way to the parent and the answer says
+    so."""
     _name_dataset(monkeypatch, _IATI)
     llm = _ScriptedLLM("disbursements", entities=(_TO_KENYA,), drafted=_binds(_EXPENDITURE))
 
@@ -307,10 +310,10 @@ def test_disbursements_bind_type_3_over_the_binders_expenditure(monkeypatch: pyt
 
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
-    assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENT
+    assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENTS_ALL
     index = get_index()
     assert [w.message for w in part.warnings if w.code == "slot_defaulted"] == [
-        f"The answer covers {index.code_by_dcid(_DISBURSEMENT).label}, the transaction type"
+        f"The answer covers {index.code_by_dcid(_DISBURSEMENTS_ALL).label}, the transaction type"
         f" the question's words name, in place of {index.code_by_dcid(_EXPENDITURE).label}."
     ]
 
@@ -377,12 +380,12 @@ def test_a_parsed_part_naming_iati_answers_when_recall_returns_only_the_crs_fami
     assert _sources(answered.spec) == [_IATI]
 
 
-def test_a_part_naming_iati_and_no_transaction_type_counts_spending(
+def test_a_part_naming_iati_and_no_transaction_type_counts_disbursements(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A part naming no transaction type binds spending, the parent of disbursements and
-    expenditure, through the system's open-slot default, names its measure spending, and
-    states the note naming both types."""
+    """A part naming no transaction type binds the disbursements parent of types 3, 4, 7 and
+    8 through the system's open-slot default, names its measure disbursements, and states the
+    note naming the types."""
     _name_dataset(monkeypatch, _IATI)
     llm = _ScriptedLLM("funding", entities=(_TO_KENYA,))
 
@@ -394,8 +397,8 @@ def test_a_part_naming_iati_and_no_transaction_type_counts_spending(
 
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
-    assert _bound(part.spec)[_TRANSACTION_TYPE] == _SPENDING
-    assert part.spec.resolved.measure_label == "spending"
+    assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENTS_ALL
+    assert part.spec.resolved.measure_label == "disbursements"
     note = get_index().declarations[_TRANSACTION_TYPE].defaults[-1].note
     assert [w.message for w in part.warnings if w.code == "slot_defaulted"] == [note]
 
@@ -403,12 +406,11 @@ def test_a_part_naming_iati_and_no_transaction_type_counts_spending(
 _BY_UNFPA = ExtractedEntity(text="UNFPA", span="UNFPA", role="source", cue="by")
 
 
-def test_unfpas_spending_answers_and_its_disbursements_find_no_data(
+def test_unfpas_spending_and_disbursements_answer_from_its_expenditure(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """UNFPA publishes expenditure alone. "spending" reads the spending parent on IATI's
-    shape, so UNFPA's spending answers from its expenditure, while "disbursements" binds type
-    3, which UNFPA does not publish, and finds no data."""
+    """UNFPA publishes expenditure alone. "spending" and "disbursements" both read the
+    disbursements parent on IATI's shape, so each answers from UNFPA's expenditure."""
     _name_dataset(monkeypatch, _IATI)
     spending, disbursements = (
         _resolve(
@@ -421,10 +423,10 @@ def test_unfpas_spending_answers_and_its_disbursements_find_no_data(
 
     (part,) = spending.parts
     assert isinstance(part, DefinitePart), part
-    assert _bound(part.spec)[_TRANSACTION_TYPE] == _SPENDING
+    assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENTS_ALL
     (part,) = disbursements.parts
-    assert isinstance(part, NoDataPart), part
-    assert part.no_data.reason == "no_observations"
+    assert isinstance(part, DefinitePart), part
+    assert _bound(part.spec)[_TRANSACTION_TYPE] == _DISBURSEMENTS_ALL
 
 
 @pytest.mark.parametrize(
@@ -1245,11 +1247,12 @@ def test_iatis_expenditure_answers_under_its_transaction_type(monkeypatch: pytes
     assert "disbursements" not in words
 
 
-def test_disbursements_and_expenditure_bind_both_transaction_types(
+def test_disbursements_and_expenditure_bind_the_parent_beside_type_4(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """ "expenditure" reads type 4 on IATI's shape, and "disbursements", joined to it by
-    "and", binds type 3 beside it through the system's declared default."""
+    "and", binds the disbursements parent beside it through the system's declared default. The
+    parent sums type 4, and the set's widening reads each StatVar once."""
     _name_dataset(monkeypatch, _IATI)
     variable = "disbursements and expenditure"
     llm = _ScriptedLLM(variable, entities=(_BY_UNFPA,), drafted=_binds(_EXPENDITURE))
@@ -1269,7 +1272,7 @@ def test_disbursements_and_expenditure_bind_both_transaction_types(
     ]
     assert slot.binding.kind == "set"
     assert {value.ref.ref for value in slot.binding.values if value.ref is not None} == {
-        _DISBURSEMENT,
+        _DISBURSEMENTS_ALL,
         _EXPENDITURE,
     }
     assert "slot_defaulted" not in {warning.code for warning in part.warnings}
@@ -1627,14 +1630,14 @@ def _beside_the_crs(
 @pytest.mark.parametrize(
     ("variable", "drafted", "transaction_type"),
     [
-        pytest.param("disbursements", (), _DISBURSEMENT, id="disbursements"),
+        pytest.param("disbursements", (), _DISBURSEMENTS_ALL, id="disbursements"),
         pytest.param(
             "disbursements",
             _binds(_EXPENDITURE),
-            _DISBURSEMENT,
+            _DISBURSEMENTS_ALL,
             id="disbursements-with-expenditure-drafted",
         ),
-        pytest.param("funding", (), _SPENDING, id="funding-with-iati-named-in-scope"),
+        pytest.param("funding", (), _DISBURSEMENTS_ALL, id="funding-with-iati-named-in-scope"),
     ],
 )
 def test_iati_answering_beside_the_crs_binds_what_electing_iati_binds(
@@ -1647,9 +1650,9 @@ def test_iati_answering_beside_the_crs_binds_what_electing_iati_binds(
     so IATI, another reading of the CRS five-tuple, stands in. Its bindings are the ones the
     same reply electing IATI settles, with the four CRS slots open
     (`assert_stand_in_replays`). "disbursements" fires the transaction type's `when_named`
-    default, type 3, also over a drafted expenditure beside it, which the measure word
+    default, the disbursements parent, also over a drafted expenditure beside it, which the measure word
     replaces (`bind_repair._beside_default_unnamed`). "funding" names no transaction type,
-    so the `when_open` default binds spending, and the scope naming IATI names the
+    so the `when_open` default binds the same parent, and the scope naming IATI names the
     property (`phase_place_materialise._named_properties`)."""
     _scoped_to_the_crs_and_iati(monkeypatch)
 
@@ -1717,7 +1720,7 @@ def test_a_flow_the_reply_drafts_on_an_aid_question_reaches_the_stand_in(
     assert _sources(spec) == [_IATI]
     assert (bound["crsTypeOfFlow"], bound[_TRANSACTION_TYPE]) == (
         _OTHER_OFFICIAL_FLOW,
-        _DISBURSEMENT,
+        _DISBURSEMENTS_ALL,
     )
 
 
@@ -1838,8 +1841,8 @@ def test_the_same_sum_under_a_table_reading_absence_as_unknown_refuses():
     assert refused.value.precondition == "missing_members"
 
 
-def test_a_spending_parent_widens_to_the_transaction_types_it_sums():
-    """A part binding the spending parent reads its children's StatVars, and `groupby` sums
+def test_the_disbursements_parent_widens_to_the_transaction_types_it_sums():
+    """A part binding the disbursements parent reads its children's StatVars, and `groupby` sums
     them as it sums CRS purpose codes under their parents."""
     index = get_index()
     parents = [
@@ -1849,4 +1852,4 @@ def test_a_spending_parent_widens_to_the_transaction_types_it_sums():
         and {_DISBURSEMENT, _EXPENDITURE} <= set(index.expansion(row.dcid))
     ]
 
-    assert parents == [_SPENDING]
+    assert parents == [_DISBURSEMENTS_ALL]

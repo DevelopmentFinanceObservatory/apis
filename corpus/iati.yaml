@@ -1,13 +1,13 @@
 - id: iati-disbursements-kenya-2024
   query: IATI disbursements to Kenya in 2024
   activation: pending_data:iati
-  why: Naming IATI elects the IATI dataset across its publishers; "disbursements" names the gross disbursement measure and binds IATI's transaction type 3.
+  why: Naming IATI elects the IATI dataset across its publishers; "disbursements" binds the IATI disbursements parent of transaction types 3, 4, 7 and 8, the sum comparable to the CRS.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
   expect:
     definite:
       measure:
         family: iati.disbursement_gross
-        bound: {iatiTransactionType: IATITransactionType3}
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
       provenance: {bound: true}
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2024, end: 2024}
@@ -31,13 +31,13 @@
 - id: iati-unfpa-spending-2024
   query: IATI spending by UNFPA in 2024
   activation: pending_data:iati
-  why: The word spending reads the IATI spending parent of types 3 and 4, so UNFPA, which publishes expenditure alone, answers from its expenditure.
+  why: The word spending reads the IATI disbursements parent of types 3, 4, 7 and 8, so UNFPA, which publishes expenditure alone, answers from its expenditure.
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
   expect:
     definite:
       measure:
         family: iati.disbursement_gross
-        bound: {iatiTransactionType: IATITransactionTypeSpending}
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
       provenance: {bound: true}
       entities: [{dcid: UnitedNationsPopulationFund, role: origin}]
       window: {kind: range, start: 2024, end: 2024}
@@ -46,10 +46,17 @@
 - id: iati-unfpa-disbursements-2024
   query: IATI disbursements by UNFPA in 2024
   activation: pending_data:iati
-  why: The word disbursements binds IATI transaction type 3, which UNFPA does not publish, so the part finds no data.
+  why: The word disbursements reads the IATI disbursements parent of types 3, 4, 7 and 8, the sum comparable to the CRS, so UNFPA, which publishes expenditure alone, answers from its expenditure.
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named}
   expect:
-    no_data: {reason: no_observations}
+    definite:
+      measure:
+        family: iati.disbursement_gross
+        bound: {iatiTransactionType: IATITransactionTypeDisbursements}
+      provenance: {bound: true}
+      entities: [{dcid: UnitedNationsPopulationFund, role: origin}]
+      window: {kind: range, start: 2024, end: 2024}
+      operations: []
 
 - id: iati-crs-control-sanitation-uk-kenya-2023
   query: basic sanitation disbursements from the UK to Kenya in 2023
