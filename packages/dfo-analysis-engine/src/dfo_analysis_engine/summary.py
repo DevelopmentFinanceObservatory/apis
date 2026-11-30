@@ -42,6 +42,7 @@ from dfo_client_contract.analysis_summary import (
 from dfo_frame_grammar import Frame, array_kernel
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 
+from dfo_analysis_engine.engine.columnar import positions
 from dfo_analysis_engine.engine.common import FACT_WHEN_SET, NOT_A_FACT
 from dfo_analysis_engine.engine.join import MatchedKeys
 from dfo_analysis_engine.engine.rank import Ranking
@@ -186,11 +187,16 @@ def _largest_matched_keys(matched: MatchedKeys, bound: FieldBound) -> dict[str, 
             array_kernel("abs", matched.left_values),
             array_kernel("abs", matched.right_values),
         )
-        # A stable sort, so the earlier of two equal sizes comes first.
+        # The top `LIST_CAP` by size, the position breaking ties so the earlier of two
+        # equal sizes is kept: `select_k_unstable` holds only `LIST_CAP` candidates and
+        # orders ties by no key it is not given.
         order = array_kernel(
-            "sort_indices", pa.table({"size": larger}), sort_keys=[("size", "descending")]
+            "select_k_unstable",
+            pa.table({"size": larger, "position": positions(count)}),
+            k=LIST_CAP,
+            sort_keys=[("size", "descending"), ("position", "ascending")],
         )
-        kept = sorted(cast("list[int]", order.slice(0, LIST_CAP).to_pylist()))
+        kept = sorted(cast("list[int]", order.to_pylist()))
     assert bound.count is not None
     return {bound.name: [facts_json(row) for row in matched.rows(kept)], bound.count: count}
 

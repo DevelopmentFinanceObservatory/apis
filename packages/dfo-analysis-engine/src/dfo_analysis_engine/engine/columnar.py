@@ -181,6 +181,14 @@ def in_periods(table: pa.Table, periods: Iterable[str]) -> pa.Array:
     )
 
 
+def positions(count: int) -> pa.Array:
+    """`0` to `count - 1`, as an `int64` array."""
+    ones = pa.repeat(pa.scalar(1, type=pa.int64()), count)
+    return array_kernel(
+        "subtract", array_kernel("cumulative_sum", ones), pa.scalar(1, type=pa.int64())
+    )
+
+
 def repeated(value: str | None, count: int) -> pa.Array:
     """`value` as a string column of `count` rows."""
     return pa.repeat(pa.scalar(value, type=pa.string()), count)

@@ -106,6 +106,7 @@ from dfo_analysis_engine.engine.columnar import (
     group_members,
     group_rows,
     in_periods,
+    positions,
     repeated,
     unit_column,
 )
@@ -330,10 +331,10 @@ class RankResult:
     @property
     def ordinal(self) -> bool:
         """Whether the output frame's `value` is the rank position."""
-        return _writes_positions(per_period=self.per_period, limit=self.limit)
+        return _writespositions(per_period=self.per_period, limit=self.limit)
 
 
-def _writes_positions(*, per_period: bool, limit: int | None) -> bool:
+def _writespositions(*, per_period: bool, limit: int | None) -> bool:
     """Whether a rank's output `value` is the rank position: per period
     with no `limit`. Every other rank writes the measured value."""
     return per_period and limit is None
@@ -441,14 +442,6 @@ def _window_mask(table: pa.Table, *, start_year: int, end_year: int) -> pa.Array
     )
 
 
-def _positions(count: int) -> pa.Array:
-    """`0` to `count - 1`, as an `int64` array."""
-    ones = pa.repeat(pa.scalar(1, type=pa.int64()), count)
-    return array_kernel(
-        "subtract", array_kernel("cumulative_sum", ones), pa.scalar(1, type=pa.int64())
-    )
-
-
 def _changed(column: pa.Array) -> pa.Array:
     """Whether each entry of `column` differs from the one before it, the first entry
     true."""
@@ -461,7 +454,7 @@ def _changed(column: pa.Array) -> pa.Array:
 def _latest_start(starts: pa.Array) -> pa.Array:
     """For each entry, the position of the latest entry at or before it that `starts`
     marks."""
-    marked = array_kernel("if_else", starts, _positions(len(starts)), pa.scalar(0, type=pa.int64()))
+    marked = array_kernel("if_else", starts, positions(len(starts)), pa.scalar(0, type=pa.int64()))
     return array_kernel("cumulative_max", marked)
 
 
@@ -644,7 +637,7 @@ def _rank_per_period(
     entity_of_row = array_kernel(
         "run_end_decode",
         pa.RunEndEncodedArray.from_arrays(
-            pa.array(offsets[1:], type=pa.int64()), _positions(len(entity_keys))
+            pa.array(offsets[1:], type=pa.int64()), positions(len(entity_keys))
         ),
     )
     rows = pa.table(
@@ -695,27 +688,37 @@ def _rank_per_period(
         reduced = array_kernel(
             "or", reduced, array_kernel("invert", array_kernel("is_finite", first_values))
         )
-    reduced_cells = _positions(len(starts)).filter(reduced)
+    reduced_cells = positions(len(starts)).filter(reduced)
     if len(reduced_cells):
         available = available_entity_columns(frame)
-        values = cast("list[float]", values_sorted.to_pylist())
+        # Only the rows of the cells reduced here become Python floats, in cell order, so
+        # one duplicate cell converts its own rows and not the whole column.
+        reduced_rows = array_kernel(
+            "run_end_decode",
+            pa.RunEndEncodedArray.from_arrays(cast("pa.Int64Array", ends), reduced),
+        )
+        values = cast("list[float]", values_sorted.filter(reduced_rows).to_pylist())
 
         def column(of: pa.Array) -> list[int]:
             return cast("list[int]", of.take(reduced_cells).to_pylist())
 
-        replacements = [
-            _reduced_cell_value(
-                members=(values[start:end], [code] * (end - start)),
-                entity_key_map=dict(zip(key_names, entity_keys[entity], strict=True)),
-                rank_by=rank_by,
-                available=available,
-                aggregation=aggregation,
+        replacements: list[float] = []
+        at = 0
+        for start, end, entity, code in zip(
+            column(starts), column(ends), column(cell_entities), column(cell_codes), strict=True
+        ):
+            count = end - start
+            replacements.append(
+                _reduced_cell_value(
+                    members=(values[at : at + count], [code] * count),
+                    entity_key_map=dict(zip(key_names, entity_keys[entity], strict=True)),
+                    rank_by=rank_by,
+                    available=available,
+                    aggregation=aggregation,
+                )
+                + 0.0
             )
-            + 0.0
-            for start, end, entity, code in zip(
-                column(starts), column(ends), column(cell_entities), column(cell_codes), strict=True
-            )
-        ]
+            at += count
         cell_values = array_kernel(
             "replace_with_mask", cell_values, reduced, pa.array(replacements, type=pa.float64())
         )
@@ -1020,7 +1023,7 @@ def reduce_rank(
         # frame: one ranking, its cells the entities, coded as one period.
         count = len(entity_keys)
         ranking = _ranking(
-            cell_entities=_positions(count),
+            cell_entities=positions(count),
             cell_codes=pa.repeat(pa.scalar(0, type=pa.int64()), count),
             cell_values=array_kernel(
                 "add", pa.array(entity_values, type=pa.float64()), pa.scalar(0.0)
@@ -1069,7 +1072,7 @@ def reduce_rank(
     # meaning, which is why the ordinal marker (`calls.DerivedMarker.ordinal`) travels with the frame rather than with
     # `EntityRank`. The frame's own `unit` follows the identical split: a
     # rank position has no unit.
-    ordinal = _writes_positions(per_period=per_period, limit=limit)
+    ordinal = _writespositions(per_period=per_period, limit=limit)
     count = len(kept)
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
         STAT_VAR_COLUMN: repeated(stat_var, count),

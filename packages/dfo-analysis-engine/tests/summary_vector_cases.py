@@ -5,8 +5,9 @@ builds the `$expand` objects a vector's full summary holds in place of long valu
 The recorded cases (`bounded_summary_cases`) are named with dashes for underscores; the
 rest hold ties at the cut, period axes past `PERIOD_CAP`, the reviewer's 20 keys by
 10,957 days, a rank leaving out 1,000 party totals, keys long enough to pass
-`SUMMARY_MAX_BYTES`, and two-sided calls whose cells pair one StatVar with itself in
-every cell, in none, or in some (`same_stat_var_cell_count`).
+`SUMMARY_MAX_BYTES`, two-sided calls whose cells pair one StatVar with itself in
+every cell, in none, or in some (`same_stat_var_cell_count`), and a join whose matched keys
+tie at the cut.
 """
 
 from __future__ import annotations
@@ -295,6 +296,31 @@ def _sum_of_two_donors() -> tuple[dict[str, Frame], dict[str, Any]]:
     }
 
 
+def _join_ties() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """A join of 30 matched keys, R02 to R31, the left side holding R00 and R01 alone and the
+    right R32 and R33: an even key's larger side is 10 in magnitude, an odd key's 7, so the
+    cut keeps the 15 tens and the 5 earliest sevens."""
+    sides = {
+        0: (-10.0, 3.0),
+        1: (7.0, -1.0),
+        2: (2.0, 10.0),
+        3: (-3.0, -7.0),
+    }
+    left, right = [], []
+    for index in range(34):
+        if index < 2:
+            left.append(_row(_reporter(index), "2021", 1.0))
+        elif index >= 32:
+            right.append(_row(_reporter(index), "2021", 1.0, stat_var=GNI))
+        else:
+            left_value, right_value = sides[(index - 2) % 4]
+            left.append(_row(_reporter(index), "2021", left_value))
+            right.append(_row(_reporter(index), "2021", right_value, stat_var=GNI))
+    return {"frame_ref": _frame(left), "right_frame_ref": _frame(right)}, {
+        "join_keys": ["reporter"]
+    }
+
+
 VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     **{name.replace("_", "-"): case for name, case in {**CASES, **PAIRED_CASES}.items()},
     "aggregate-ties": ("aggregate", _aggregate_ties),
@@ -320,6 +346,7 @@ VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     "paired-sum-of-some-stat-vars": ("sum_of", _paired_sum_of_some_stat_vars),
     "compare-stat-var-changes": ("compare", _compare_stat_var_changes),
     "sum-of-two-donors": ("sum_of", _sum_of_two_donors),
+    "join-ties": ("join", _join_ties),
 }
 
 
