@@ -72,6 +72,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
@@ -152,6 +153,7 @@ from datasets_api.render import (
     refuse_past_fold_ceiling,
     resolved_rendering_keys,
     servable_frame_location,
+    states_move_facts,
 )
 from datasets_api.render_ahead import mark_recorded_read, mark_root_read, read_recently
 from datasets_api.root_options import BASE_OPTIONS, mint_options
@@ -173,6 +175,7 @@ from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise.reshape import RollupNotSummableError
+from origin_catalogue import Catalogue, CatalogueNotBound, bound_catalogue, current_catalogue
 from series_coverage.shared import CoverageSnapshot
 from spec_registry.reader import StoredDefinition
 
@@ -1252,20 +1255,60 @@ class LiveRootSource:
             manifest=manifest,
             base=root.content_version if content_version != root.content_version else None,
             stamp=stamp,
-            move_facts=self._linked_facts(spec_id, content_version, rendering_keys),
+            move_facts=self._linked_facts(spec_id, content_version, rendering_keys, options),
         )
         return replace(
             resolved,
             source=_Deferred(root=root, options=dict(options), revoked_under=tuple(revoked_under)),
         )
 
+    def _offer_refills(
+        self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
+    ) -> None:
+        """Hand the refill queue of `artifacts`, files of `{spec_id, content_version}` one of
+        which `refill_due` names, to `deps.task_creates`, so its links read, operation row and
+        task create run beside the request on the surface's pool, which no door joins. A
+        create Cloud Run freezes once the response leaves, or one the full pool refuses,
+        leaves the link as it was, and the next read of the root queues it again. The queue
+        runs under the request's origin catalogue, whose build id its row records."""
+        deps = self._deps
+        code_index = deps.code_index
+        try:
+            catalogue: Catalogue | None = current_catalogue()
+        except CatalogueNotBound:
+            catalogue = None
+
+        def queue() -> None:
+            with bound_catalogue(catalogue) if catalogue is not None else nullcontext():
+                queue_served_refills(
+                    deps,
+                    subject_id=spec_id,
+                    content_version=content_version,
+                    artifacts=artifacts,
+                    stamp=facts_stamp(code_index),
+                    enrichment_digest=code_index.enrichment_digest,
+                )
+
+        if deps.task_creates.offer(queue) is None:
+            logger.info(
+                "Datasets move facts refill of %r %r not queued: the task create pool is "
+                "full; a later read queues it",
+                spec_id,
+                content_version,
+            )
+
     def _linked_facts(
-        self, spec_id: str, content_version: str, rendering_keys: Sequence[str]
+        self,
+        spec_id: str,
+        content_version: str,
+        rendering_keys: Sequence[str],
+        options: Mapping[str, Any],
     ) -> MoveFactsModel | None:
         """The move facts the link of `rendering_keys` of `{spec_id, content_version}` stores
         under the serving index (`manifest_models.linked_move_facts`), whether or not its file
-        is still stored, else `None`."""
-        if not rendering_keys:
+        is still stored, else `None`. A rendering of `options` that states no move facts
+        (`render.states_move_facts`) reads no link."""
+        if not rendering_keys or not states_move_facts(MintOptions.model_validate(options)):
             return None
         location = next(
             (
@@ -1543,17 +1586,10 @@ class LiveRootSource:
         move facts, or facts read under another stamp or none, queues their refill
         (`operations.move_facts_refill.queue_served_refills`), so a refill whose first queue
         failed, and a link written before the serving index's facts format, are queued by the
-        next read of the root; a verification (`render` false) queues nothing."""
+        next read of the root; a verification (`render` false) queues nothing. The queue runs
+        off the request (`_offer_refills`)."""
         if self._render and any(refill_due(entry) for entry in manifest.artifacts):
-            code_index = self._deps.code_index
-            queue_served_refills(
-                self._deps,
-                subject_id=spec_id,
-                content_version=content_version,
-                artifacts=manifest.artifacts,
-                stamp=facts_stamp(code_index),
-                enrichment_digest=code_index.enrichment_digest,
-            )
+            self._offer_refills(spec_id, content_version, manifest.artifacts)
         artifact = _data_artifact(manifest) if options.get("columns") else None
         root = _root(
             spec_id=spec_id,

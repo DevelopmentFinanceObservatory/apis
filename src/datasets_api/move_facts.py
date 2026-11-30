@@ -278,8 +278,11 @@ class MoveFactsTap:
     makes of the file's frame (`render.check_summed_read`), and is `None` when a root reads
     the file as it is, as it does a file a `groupby` already sums. `reading_budget_s` bounds the
     time its `add` calls take together (`reading_s`): once they have taken it, the tap reads no
-    more and its facts are deferred. `None` leaves the bound to a caller that checks its own
-    deadline between row groups."""
+    more and its facts are deferred. `reading_deadline`, a `clock` time, bounds them too: a
+    group handed once it has passed is not read and the facts are deferred. A render passes
+    its own deadline less `render._MOVE_FACTS_MARGIN_S`, so facts no read needs never hold the
+    write past it. `None` for both leaves the bound to a caller that checks its own deadline
+    between row groups."""
 
     def __init__(
         self,
@@ -297,6 +300,7 @@ class MoveFactsTap:
         clock: Callable[[], float],
         summed_stat_var_refs: Sequence[str] | None = None,
         reading_budget_s: float | None = None,
+        reading_deadline: float | None = None,
     ) -> None:
         self._code_index = code_index
         self._identity = identity
@@ -325,6 +329,7 @@ class MoveFactsTap:
         self._schema: pa.Schema | None = None
         self._rows = 0
         self._reading_budget_s = reading_budget_s
+        self._reading_deadline = reading_deadline
         self.reading_s = 0.0
         self.deferred = False
 
@@ -332,7 +337,8 @@ class MoveFactsTap:
         """Add the cells of `group`, one row group of the file. A group whose cells cannot be
         read is logged with `MOVE_FACTS_FAILED_MARKER` and ends the tap's reading, so the
         file is written and states no facts. A group handed once the reads have taken
-        `reading_budget_s` ends it too, and defers the facts."""
+        `reading_budget_s`, or once `reading_deadline` has passed, ends it too, and defers the
+        facts."""
         self._rows += group.num_rows
         if STAT_VAR_COLUMN not in group.column_names:
             # A sum that is no grammar frame (`groupby.yields_grammar_frame`), which no root
@@ -340,10 +346,12 @@ class MoveFactsTap:
             self._read_by_roots = False
         if not self._read_by_roots or self.deferred:
             return
-        if self._reading_budget_s is not None and self.reading_s >= self._reading_budget_s:
+        started = self._clock()
+        if (self._reading_budget_s is not None and self.reading_s >= self._reading_budget_s) or (
+            self._reading_deadline is not None and started >= self._reading_deadline
+        ):
             self._deferred()
             return
-        started = self._clock()
         try:
             self._add_cells(group)
         except Exception:
@@ -351,6 +359,12 @@ class MoveFactsTap:
             self._read_by_roots = False
         finally:
             self.reading_s += self._clock() - started
+
+    @property
+    def states_facts(self) -> bool:
+        """Whether the file can state facts: a root reads it and no read of its cells failed.
+        A file that cannot state them states none for good, whatever time a later render has."""
+        return self._read_by_roots
 
     def _capped(self) -> bool:
         """Whether every read the facts may describe holds more than `MOVE_FACTS_MAX_CELLS`

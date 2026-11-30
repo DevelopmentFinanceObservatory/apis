@@ -146,8 +146,8 @@ class Evaluation:
     `steps` holds every derived node's call, in `recipe.derived_nodes` order,
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
-    `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in slot order, and each
-    root node as `{"root": i}`."""
+    `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
+    order, `frame_ref` first, and each root node as `{"root": i}`."""
 
     ref: FrameRef
     frame: Frame
@@ -434,6 +434,7 @@ class _Walk:
         rule = call.carry_rule
         carried = {
             "rule": {"additive": rule.additive, "dimensionless": rule.dimensionless},
-            "inputs": list(carries.values()),
+            # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
+            "inputs": [carries.pop("frame_ref"), *carries.values()],
         }
         return call, tree, carried
