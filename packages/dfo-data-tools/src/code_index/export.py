@@ -19,6 +19,7 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol
 
 from code_index.composites import DECLARED_COMPOSITES, provenance_datasets
@@ -80,12 +81,14 @@ from code_index.types import (
     ShapeSlotDefault,
     StatedWord,
     StatTypeWordDeclaration,
+    UnitPin,
     WholeTotalSet,
     covered_class,
     declared_composite_tables,
     invalid_when_named_entry,
     label_for_pairs,
     party_kind,
+    unit_pin_to_json,
 )
 from dfo_platform.roles import RoleAxis
 
@@ -1542,7 +1545,78 @@ def listed_dcids(
     return tuple(sorted(dcid for dcid, datasets_of in found.items() if datasets_of))
 
 
-def export_source_codes(reader: ExportReader, dcids: Sequence[str]) -> list[dict]:
+SOURCE_CODE_UNIT_DRIFT = "source_code_unit_drift"
+"""`ExportRefused.code` for a declared series-code unit the graph contradicts: a code its
+provenance's `sourceIndicatorCode` arcs do not hold, or a unit dcid none of the code's StatVars
+has a facet in."""
+SOURCE_CODE_UNIT_PINS_INCOMPLETE = "source_code_unit_pins_incomplete"
+"""`ExportRefused.code` for a StatVar one of whose codes under a provenance is pinned to a unit
+while another is unpinned or pinned to the same unit."""
+
+
+def _check_source_code_units(
+    members: Mapping[tuple[str, str], set[str]],
+    pins: Mapping[tuple[str, str], UnitPin],
+    units: Mapping[str, Mapping[str, Collection[str | None]]],
+) -> None:
+    """Raises `ExportRefused` where `pins` and the graph disagree.
+
+    With code `SOURCE_CODE_UNIT_DRIFT`: a pinned `(provenance, code)` that no StatVar of
+    `members` holds, and a unit-dcid pin none of whose code's StatVars has a facet of that unit
+    under the provenance (`units`, by variable and provenance). With code
+    `SOURCE_CODE_UNIT_PINS_INCOMPLETE`: a StatVar with one pinned code under a provenance and
+    another that is unpinned or pinned to the same unit. A StatVar none of whose codes is pinned
+    passes, as IDS's `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD` do."""
+    unheld = sorted(key for key in pins if key not in members)
+    if unheld:
+        raise ExportRefused(
+            f"SOURCE_CODE_UNITS pins codes the provenance's {_SOURCE_CODE} arcs do not hold: "
+            f"{_capped(unheld)} (provenance, code)",
+            code=SOURCE_CODE_UNIT_DRIFT,
+            rows=unheld,
+        )
+    unmeasured = sorted(
+        (provenance, code, pin)
+        for (provenance, code), pin in pins.items()
+        if isinstance(pin, str)
+        and not any(
+            pin in units.get(dcid, {}).get(provenance, ()) for dcid in members[provenance, code]
+        )
+    )
+    if unmeasured:
+        raise ExportRefused(
+            "SOURCE_CODE_UNITS pins a unit no StatVar of the code has a facet in under the "
+            f"provenance: {_capped(unmeasured)} (provenance, code, unit)",
+            code=SOURCE_CODE_UNIT_DRIFT,
+            rows=unmeasured,
+        )
+    codes_of: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for (provenance, code), dcids in members.items():
+        for dcid in dcids:
+            codes_of[provenance, dcid].append(code)
+    unclear: list[tuple[str, ...]] = []
+    for (provenance, dcid), codes in sorted(codes_of.items()):
+        held = [pins.get((provenance, code)) for code in codes]
+        if all(pin is None for pin in held):
+            continue
+        if None in held or len(set(held)) < len(held):
+            unclear.append((provenance, dcid, *sorted(codes)))
+    if unclear:
+        raise ExportRefused(
+            "SOURCE_CODE_UNITS pins some codes of a StatVar and leaves another unpinned or "
+            f"pins two to one unit: {_capped(unclear)} (provenance, StatVar, codes)",
+            code=SOURCE_CODE_UNIT_PINS_INCOMPLETE,
+            rows=unclear,
+        )
+
+
+def export_source_codes(
+    reader: ExportReader,
+    dcids: Sequence[str],
+    *,
+    pins: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
+    units: Mapping[str, Mapping[str, Collection[str | None]]] = MappingProxyType({}),
+) -> list[dict]:
     """Build the `source_codes` rows from the `sourceIndicatorCode` arcs of `dcids`: one row
     per arc provenance and upper-cased code, naming its StatVars, sorted.
 
@@ -1552,7 +1626,12 @@ def export_source_codes(reader: ExportReader, dcids: Sequence[str]) -> list[dict
     no provenance or no text, raise `ExportRefused`. Every listed dataset (World Bank IDS and the
     IMF World Economic Outlook) gives each StatVar it has series of a series code, and a StatVar
     may carry several (WEO's GDP in national currency and in US dollars). A listed dataset
-    without codes must lift this rule before it is listed."""
+    without codes must lift this rule before it is listed.
+
+    A row whose `(provenance, code)` is in `pins` carries it as `unit`: the unit dcid, or
+    `{"national_currency": {"role": R}}` as identity v1 writes the binding. `_check_source_code_units`
+    refuses a pin the graph contradicts, reading the facet units of each variable by provenance
+    from `units`."""
     arcs = reader.node_arcs_batch(list(dcids))
     members: dict[tuple[str, str], set[str]] = defaultdict(set)
     uncoded: list[str] = []
@@ -1576,8 +1655,18 @@ def export_source_codes(reader: ExportReader, dcids: Sequence[str]) -> list[dict
             f"{len(uncoded)} listed StatVar(s) carry no {_SOURCE_CODE}: {named!r}{more} -- "
             "search could not answer their series code"
         )
+    _check_source_code_units(members, pins, units)
     return [
-        {"provenance": provenance, "code": code, "dcids": sorted(found)}
+        {
+            "provenance": provenance,
+            "code": code,
+            "dcids": sorted(found),
+            **(
+                {"unit": unit_pin_to_json(pin)}
+                if (pin := pins.get((provenance, code))) is not None
+                else {}
+            ),
+        }
         for (provenance, code), found in sorted(members.items())
     ]
 
@@ -2236,12 +2325,15 @@ def export_graph_blocks(
     variable_aliases: Mapping[str, str] = VARIABLE_ALIASES,
     stat_type_words: Sequence[StatTypeWordDeclaration] = STAT_TYPE_WORDS,
     whole_total_sets: Sequence[WholeTotalSet] = WHOLE_TOTAL_SETS,
+    source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
+    units: Mapping[str, Mapping[str, Collection[str | None]]] = MappingProxyType({}),
 ) -> dict:
     """Build every document block the graph and the authored config determine, sorted.
 
     `listed` names the StatVars of the datasets no code system enumerates (`listed_dcids`),
     read into `listed_statvars` and checked by `_verify_listed_five_tuples`, their series
-    codes into `source_codes` (`export_source_codes`), and the parents of their constraint
+    codes into `source_codes` (`export_source_codes`, with `source_code_units` and the facet
+    `units` of each variable by provenance), and the parents of their constraint
     values into `value_parents` (`export_value_parents`). Each of `broad_readings` is checked
     against the rows of both blocks (`_verify_broad_readings`).
 
@@ -2278,7 +2370,11 @@ def export_graph_blocks(
     listed_statvars = export_statvars(reader, sorted(listed)) if listed else []
     _verify_listed_five_tuples(reader, statvars, listed_statvars)
     _verify_broad_readings([*statvars, *listed_statvars], broad_readings)
-    source_codes = export_source_codes(reader, sorted(listed)) if listed else []
+    source_codes = (
+        export_source_codes(reader, sorted(listed), pins=source_code_units, units=units)
+        if listed
+        else []
+    )
     value_parents = export_value_parents(reader, listed_statvars)
     _verify_constraint_axis_values_preferred(statvars, measure_axes)
     _verify_measure_partition_labels(statvars, measure_axes, measure_partition_labels)
@@ -2322,10 +2418,15 @@ def export_graph_blocks(
 class CoverageJoin:
     """What the export takes from the release's series: each variable's sorted provenances,
     from every series of it whatever roles it declares, and, from the coverage rows, the donors
-    and recipients of the declared and listed datasets."""
+    and recipients of the declared and listed datasets. `units` gives the units of each
+    variable's facets under each provenance, which `export_source_codes` checks unit pins
+    against."""
 
     provenances: Mapping[str, Sequence[str]]
     parties: Mapping[str, PartyPublication]
+    units: Mapping[str, Mapping[str, Collection[str | None]]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
 
 def export_index(
@@ -2353,6 +2454,7 @@ def export_index(
     whole_totals: Mapping[str, WholePopulationTotal] = WHOLE_POPULATION_TOTALS,
     whole_total_sets: Sequence[WholeTotalSet] = WHOLE_TOTAL_SETS,
     listed_datasets: Collection[str] = (),
+    source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
 ) -> dict:
     """Build the index document: the graph blocks (`export_graph_blocks`), with the StatVars
     `coverage` assigns to `listed_datasets` as listed rows (`listed_dcids`), each row's
@@ -2385,6 +2487,8 @@ def export_index(
         variable_aliases=variable_aliases,
         stat_type_words=stat_type_words,
         whole_total_sets=whole_total_sets,
+        source_code_units=source_code_units,
+        units=coverage.units,
     )
     for block in ("statvars", "listed_statvars"):
         for row in blocks[block]:

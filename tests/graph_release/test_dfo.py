@@ -23,8 +23,9 @@ from code_index import declarations as code_index_declarations
 from code_index import scope_conventions
 from code_index.composites import provenance_datasets
 from code_index.declarations import CRS_INCLUSIVE, WholePopulationTotal, WholeWindow
-from code_index.export import WHOLE_MARKER_IN_COMPOSITE
+from code_index.export import SOURCE_CODE_UNIT_DRIFT, WHOLE_MARKER_IN_COMPOSITE
 from code_index.loader import content_hash, parse_index
+from code_index.types import NationalCurrency
 from dc_graph import GraphClient, parse_arcs
 from graph_release import declarations as release_declarations
 from graph_release.coverage import role_map
@@ -35,6 +36,7 @@ from graph_release.dfo import (
     ReleaseGraphReader,
     _parties,
     _variable_provenances,
+    _variable_units,
     base_party_ids,
     build_dfo_parts,
     dfo_inputs,
@@ -269,6 +271,57 @@ def test_dfo_parts_list_a_listed_datasets_statvar_that_declares_no_role() -> Non
         (_OUTPUT_GAP, (_WEO,))
     ]
     assert index.source_code_members("NGAP_NPGDP") == {_WEO: (_OUTPUT_GAP,)}
+
+
+def _build_with_pins(pins: dict) -> object:
+    declarations = dataclasses.replace(
+        SLICE_DECLARATIONS, listed_datasets=(_WEO,), source_code_units=pins
+    )
+    return build_dfo_parts(dfo_inputs(slice_platform_parts(), declarations), SLICE_BASE_PARTIES)
+
+
+def test_dfo_parts_write_a_declared_code_unit_the_release_facets_hold() -> None:
+    """The output gap's WEO facet has unit `Percent`: a pin of that unit, and the national
+    currency pin (which the graph check leaves to the mint), build and load."""
+    built = _build_with_pins({(_WEO, "NGAP_NPGDP"): "Percent"})
+    index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
+    assert index.source_code_unit(_WEO, "NGAP_NPGDP") == "Percent"
+
+    built = _build_with_pins({(_WEO, "NGAP_NPGDP"): NationalCurrency(role="observationAbout")})
+    index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
+    assert index.source_code_unit(_WEO, "NGAP_NPGDP") == NationalCurrency(role="observationAbout")
+
+
+@pytest.mark.parametrize(
+    "pins",
+    [
+        {(_WEO, "NGAP_NPGDP"): "CurrencyUSD"},
+        {(_WEO, "NGAP_NPGDP"): "Percent", (_WEO, "NGDP"): "CurrencyUSD"},
+    ],
+    ids=["unit-no-facet-holds", "code-not-held"],
+)
+def test_dfo_parts_refuse_a_declared_code_unit_the_release_contradicts(pins: dict) -> None:
+    with pytest.raises(PlatformRefusal) as refused:
+        _build_with_pins(pins)
+
+    assert refused.value.code == "code_index_export_refused"
+    assert refused.value.detail_code == SOURCE_CODE_UNIT_DRIFT
+
+
+def test_variable_units_group_each_variable_s_facet_units_by_provenance() -> None:
+    series = pa.table({"variable_measured": ["A", "A", "B"], "facet_id": ["f1", "f2", "f3"]})
+    facets = pa.table(
+        {
+            "facet_id": ["f1", "f2", "f3"],
+            "provenance": ["d/X", "d/X", "d/Y"],
+            "unit": ["CurrencyUSD", None, "Percent"],
+        }
+    )
+
+    assert _variable_units(series, facets) == {
+        "A": {"d/X": frozenset({"CurrencyUSD", None})},
+        "B": {"d/Y": frozenset({"Percent"})},
+    }
 
 
 def test_variable_provenances_read_series_chunks_with_their_own_dictionaries() -> None:

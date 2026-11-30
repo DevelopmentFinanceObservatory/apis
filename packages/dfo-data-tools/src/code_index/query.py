@@ -40,6 +40,7 @@ from code_index.types import (
     SourceCodeRow,
     StatTypeWordDeclaration,
     StatVarRow,
+    UnitPin,
     WholeTotalSet,
     declared_composite_reads,
     party_kind,
@@ -427,6 +428,7 @@ class CodeIndex:
         "_partly_stated_by_five_tuple",
         "_source_codes_by_dcid",
         "_statvars_by_dcid",
+        "_units_by_source_code",
         "_whole_sets_by_phrase",
         "_words_by_code",
         "broad_readings",
@@ -715,6 +717,11 @@ class CodeIndex:
             code: MappingProxyType(dict(sorted(members.items())))
             for code, members in members_by_source_code.items()
         }
+        self._units_by_source_code = {
+            (row.provenance, row.code): row.unit
+            for row in self.source_codes
+            if row.unit is not None
+        }
         self._source_codes_by_dcid = {
             dcid: tuple(sorted(pairs)) for dcid, pairs in source_codes_by_dcid.items()
         }
@@ -911,6 +918,12 @@ class CodeIndex:
         """The `(provenance, code)` pairs naming the StatVar `dcid`, sorted. Empty for a
         StatVar no code names."""
         return self._source_codes_by_dcid.get(dcid, ())
+
+    def source_code_unit(self, provenance: str, code: str) -> UnitPin | None:
+        """The unit the series code `code` names under `provenance` (`SourceCodeRow.unit`): a
+        unit dcid or a `NationalCurrency`. `code` compares upper-cased. `None` for a code that
+        pins no unit and for one `provenance` does not hold."""
+        return self._units_by_source_code.get((provenance, code.upper()))
 
     def shared_codes(self, provenance: str, code: str) -> tuple[str, ...]:
         """The other codes `provenance` gives a StatVar the code `code` names there, sorted.

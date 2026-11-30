@@ -76,6 +76,7 @@ from code_index.types import (
     ImpliedValue,
     MeasureAxis,
     MeasurePartitionLabel,
+    NationalCurrency,
     PartlyStatedValue,
     PartyClass,
     PartyRow,
@@ -2922,6 +2923,61 @@ def test_export_source_codes_keys_a_recorded_ids_read_on_its_arc_provenance():
             "dcids": sorted(recorded),
         }
     ]
+
+
+_WEO = "provenance/IMFWorldEconomicOutlook"
+_NATIONAL = NationalCurrency(role="observationAbout")
+
+
+def _weo_graph() -> _FakeGraph:
+    """A WEO GDP StatVar with two codes and an IDS pair with two unpinned codes."""
+    ids = "provenance/WorldBankInternationalDebtStatistics"
+    return _FakeGraph(
+        forward_arcs={},
+        wire_arcs={
+            "Weo_Gdp": _code_arcs((_WEO, "NGDP"), (_WEO, "NGDPD")),
+            "Weo_GdpPc": _code_arcs((_WEO, "NGDPPC")),
+            "Ids_Net": _code_arcs((ids, "DT.NFL.IMFC.CD"), (ids, "DT.NFL.MIDA.CD")),
+        },
+    )
+
+
+_WEO_UNITS = {"Weo_Gdp": {_WEO: {"CurrencyUSD", "CurrencyKES"}}, "Weo_GdpPc": {_WEO: {"Percent"}}}
+_WEO_PINS = {(_WEO, "NGDP"): _NATIONAL, (_WEO, "NGDPD"): "CurrencyUSD"}
+
+
+def test_export_source_codes_writes_each_pin_and_passes_an_unpinned_pair():
+    rows = export_source_codes(
+        _weo_graph(), ["Weo_Gdp", "Ids_Net"], pins=_WEO_PINS, units=_WEO_UNITS
+    )
+
+    assert {row["code"]: row.get("unit") for row in rows} == {
+        "NGDP": {"national_currency": {"role": "observationAbout"}},
+        "NGDPD": "CurrencyUSD",
+        "DT.NFL.IMFC.CD": None,
+        "DT.NFL.MIDA.CD": None,
+    }
+    assert not any("unit" in row for row in rows if row["provenance"] != _WEO)
+
+
+@pytest.mark.parametrize(
+    ("pins", "code"),
+    [
+        ({**_WEO_PINS, (_WEO, "NOT_HELD"): "CurrencyUSD"}, "source_code_unit_drift"),
+        ({**_WEO_PINS, (_WEO, "NGDPD"): "CurrencyEUR"}, "source_code_unit_drift"),
+        ({(_WEO, "NGDPD"): "CurrencyUSD"}, "source_code_unit_pins_incomplete"),
+        (
+            {(_WEO, "NGDP"): "CurrencyUSD", (_WEO, "NGDPD"): "CurrencyUSD"},
+            "source_code_unit_pins_incomplete",
+        ),
+    ],
+    ids=["code-not-held", "unit-without-facet", "sibling-unpinned", "pins-equal"],
+)
+def test_export_source_codes_refuses_a_pin_the_graph_contradicts(pins, code):
+    with pytest.raises(ExportRefused) as refused:
+        export_source_codes(_weo_graph(), ["Weo_Gdp"], pins=pins, units=_WEO_UNITS)
+
+    assert refused.value.code == code
 
 
 def test_export_index_writes_the_parent_of_each_listed_constraint_value_that_has_one():

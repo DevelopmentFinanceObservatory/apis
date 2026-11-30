@@ -24,6 +24,7 @@ from code_index.types import (
     MeasureAxis,
     MeasureClassDeclaration,
     MeasurePartitionLabel,
+    NationalCurrency,
     NotedWord,
     PartlyStatedValue,
     PartyClass,
@@ -32,6 +33,7 @@ from code_index.types import (
     ShapeSlotDefault,
     StatedWord,
     StatTypeWordDeclaration,
+    UnitPin,
     WholeTotalSet,
     YearPeriod,
 )
@@ -122,6 +124,19 @@ DAC_MULTILATERALS = "DACMultilaterals"
 # every StatVar a series of theirs measures into `listed_statvars` (`listed_dcids`), each with
 # its series codes (`export_source_codes`).
 LISTED_DATASETS: tuple[str, ...] = (_IDS, _WEO)
+
+# The unit a publisher's series code names, where the code pins one. The graph holds a StatVar's
+# codes as an unordered set and its units on facets, so it cannot say which code names which
+# unit; `export_source_codes` checks each row against the graph. The WEO rows copy the `unit`
+# column of dfo-pipelines `dbt/seeds/imf/weo/weo_indicator_mapping.csv`: `NGDPD` and `NGDPDPC`
+# name `CurrencyUSD`, and `NGDP` and `NGDPPC` leave it empty, which the pipeline fills with each
+# country's national currency (identity v1's national-currency binding on the place observed).
+SOURCE_CODE_UNITS: Mapping[tuple[str, str], UnitPin] = {
+    (_WEO, "NGDP"): NationalCurrency(role="observationAbout"),
+    (_WEO, "NGDPD"): "CurrencyUSD",
+    (_WEO, "NGDPPC"): NationalCurrency(role="observationAbout"),
+    (_WEO, "NGDPDPC"): "CurrencyUSD",
+}
 
 # Exported declarations set CRS behaviour.
 # `crsTypeOfFlow` is flat, with nine root codes.
