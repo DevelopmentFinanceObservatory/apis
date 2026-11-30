@@ -66,9 +66,10 @@ pin or live-refresh secrets opens this route.
 
 `publish_frame` rejects more than 250,000 rows with `over_ceiling` (422), before
 `Frame.build`. The byte cap binds first for any frame whose rows average more than about
-310 bytes of JSON (`publish_decoded_cap` over 250,000 at the defaults), so for those frames the
-cap is the door's bound. Coverage cannot estimate derived-frame size because analysis-mcp
-computes the rows. Frame grammar rejects empty strings and lone surrogates.
+310 bytes of JSON from an outside caller, or 465 from a Studio conversation
+(`publish_decoded_cap` over 250,000 at the defaults), so for those frames the cap is the door's
+bound. Coverage cannot estimate derived-frame size because analysis-mcp computes the rows.
+Frame grammar rejects empty strings and lone surrogates.
 A frame in which a unit ref spells the key text of a converted or composed unit
 (`materialise.unit_cells.shared_unit_key`) is refused `request_invalid` at `/rows`
 and not stored, since Presentation refuses to open one.
@@ -88,9 +89,9 @@ permanent and eligible for pinned-tier retention.
 middleware before the door reads the body. The first refuses any
 `Content-Encoding` other than `identity` (or none) and `gzip`. The second
 refuses missing or unparseable lengths, before parsing chunked bodies, and
-lengths past `publish_decoded_cap`, which bounds a publish for every caller
-class. The cap is the outside class's ledger cap over `_PUBLISH_BYTES_PER_BODY_BYTE`
-(73.8 MiB at the defaults), or `MAX_PUBLISH_BODY_BYTES` when that is smaller.
+lengths past `publish_decoded_cap`, the request's caller class's ledger cap over
+`_PUBLISH_BYTES_PER_BODY_BYTE` (110.8 MiB for a Studio conversation and 73.8 MiB for any
+other caller at the defaults), or `MAX_PUBLISH_BODY_BYTES` when that is smaller.
 A length past the cap refuses `over_ceiling` (422, `ceiling_kind`
 `publish_body_decoded_bytes`), an identity or a gzip body alike, since a gzip
 body longer than the cap decodes to more than it. The legitimate client holds
@@ -108,15 +109,15 @@ in memory with nothing reserved. The door reads the body from the request's stre
 into its own buffer, refuses a stream that runs past its `Content-Length` with
 `request_invalid` (400), and answers a body still arriving `_PUBLISH_READ_SECONDS`
 (30) after the seat was taken with retryable `service_unavailable` (503). A client
-disconnect during the read returns the 400 FastAPI gives one.
+disconnect during the read returns the 400 FastAPI gives one. Every outcome from the seat on,
+each of these refusals included, logs the door's `datasets.timings` line.
 
 The rest is one job on the seat's thread (`_publish_job`). It measures a gzip body
 by inflating it in steps of at most `_INFLATE_STEP_BYTES`, keeping nothing, and
 refuses `over_ceiling` once the decoded size passes `publish_decoded_cap`, so a gzip
 bomb inflates one step past the cap at most. It then reserves
 `_PUBLISH_BYTES_PER_BODY_BYTE` times the measured size on the byte ledger for the
-request's caller class (`admission.bounded_materialise_slot`), and the ledger holds at
-least its smaller configured charge for it (`ledger.ByteLedger.smallest_ask`), waiting up to
+request's caller class (`admission.bounded_materialise_slot`), and no more, waiting up to
 `DATASETS_MATERIALISE_WAIT_SECONDS` and refusing `service_unavailable` (503) after
 it, and inside the reservation inflates the body again keeping at most the measured
 size, decodes its JSON, validates it and builds the frame. The ledger sees only measured bytes, the
@@ -250,7 +251,7 @@ PUBLISH_MAX_ROWS = 250_000
 # bytes a row is about 2.3 times the measured row. The 1,000,000 bytes cover metadata and JSON
 # punctuation, and are the recipe's own allowance (`MAX_RECIPE_BYTES`). Step records add
 # `MAX_STEPS_BYTES` (65,536) of their own. At 250,000 rows the bound is 129,065,536 bytes, about
-# 123 MiB. The ledger's outside cap bounds a publish more tightly at the defaults
+# 123 MiB. Each class's ledger cap bounds a publish more tightly at the defaults
 # (`publish_decoded_cap`). Cloud Run caps an HTTP/1 request at 32 MiB on the wire, so there only
 # a gzip body can reach either bound.
 _ADMISSION_ROW_BYTES = 512
@@ -266,9 +267,12 @@ _INFLATE_STEP_BYTES = 1 << 20
 # steps is at most this long.
 _INFLATE_FEED_BYTES = 1 << 16
 
-# Resident bytes a publish adds per decoded body byte at its peak: the body, its JSON, its rows
-# and its frame. Publishing the 250,000-row benchmark body above (54,470,651 bytes of JSON) adds
-# about 645 MiB of RSS, about 12 times its size, and this rounds up.
+# Resident bytes a publish adds per decoded body byte at its peak: the body, its JSON, its rows,
+# its frame and its description record. Each of 250,000 rows in series of 50 periods, published
+# through this door in a fresh process on Linux with the image's allocator settings, peaks at
+# 9.3 times its decoded size at 572 bytes a row (143,036,308 bytes), 11.5 times at 152 bytes and
+# 13.0 times at 91 bytes, and this rounds up. The description record holds facts per series, so
+# a frame whose rows each start a series costs more: 22.6, 32.7 and 44.4 times at those sizes.
 _PUBLISH_BYTES_PER_BODY_BYTE = 13
 
 # Longest a publish body may take to arrive once the door holds a work seat for it, so a slow
@@ -846,17 +850,17 @@ def _admit_publish_content_encoding(request: Request) -> ProblemSpec | None:
     )
 
 
-def publish_decoded_cap(ledger: ByteLedger) -> int:
-    """The most decoded bytes one publish may send, whatever its caller class. It is
-    `MAX_PUBLISH_BODY_BYTES`, or the outside class's ledger cap over
-    `_PUBLISH_BYTES_PER_BODY_BYTE` when that is smaller (73.8 MiB at the defaults).
+def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
+    """The most decoded bytes one publish of `caller`'s class may send: `caller`'s ledger cap
+    over `_PUBLISH_BYTES_PER_BODY_BYTE`, or `MAX_PUBLISH_BODY_BYTES` when that is smaller. At
+    the defaults a Studio conversation may send 116,149,956 bytes (110.8 MiB), the whole budget
+    over 13, and any other caller 77,433,304 (73.8 MiB), the outside cap over 13.
 
     The `Content-Length` check, the measuring inflation and the reservation all read it, so a
-    publish's ask stays within every foreground class's cap and no publish is exclusive.
+    publish's ask stays within its class's cap and no publish is exclusive. A Studio publish at
+    its cap waits for an empty ledger, as any Studio ask of the whole budget does.
     """
-    return min(
-        MAX_PUBLISH_BODY_BYTES, ledger.cap(CallerClass.outside) // _PUBLISH_BYTES_PER_BODY_BYTE
-    )
+    return min(MAX_PUBLISH_BODY_BYTES, ledger.cap(caller) // _PUBLISH_BYTES_PER_BODY_BYTE)
 
 
 def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeilingError:
@@ -887,8 +891,10 @@ def _admit_publish_body_size(
     refuses `over_ceiling`, an identity or a gzip body alike. An identity body's length is its
     decoded size, and a gzip body longer than the cap decodes to more than it. It classifies
     the exceptions it builds itself, since a raise in middleware would pass through
-    `ServerErrorMiddleware`. A request before the surface's lifespan has no ledger to bound it
-    and goes on to the route, which refuses it as every door does.
+    `ServerErrorMiddleware`. The cap is the request's caller class's (`ledger.caller_class`,
+    which reads the delivery identity the platform bound before any admission check). A request
+    before the surface's lifespan has no ledger to bound it and goes on to the route, which
+    refuses it as every door does.
     """
 
     def admit(request: Request) -> ProblemSpec | None:
@@ -907,7 +913,7 @@ def _admit_publish_body_size(
             )
         content_length = int(content_length_header)
         try:
-            cap = publish_decoded_cap(deps.get().materialise_ledger)
+            cap = publish_decoded_cap(deps.get().materialise_ledger, caller=caller_class())
         except RuntimeError:
             return None
         if content_length <= cap:
@@ -1089,6 +1095,7 @@ class _PublishDoorState:
 def _publish_job(
     sent: list[bytearray],
     *,
+    caller: CallerClass,
     gzip: bool,
     content_type: str | None,
     reader: _BodyReader,
@@ -1100,10 +1107,12 @@ def _publish_job(
     thread.
 
     A gzip body is first inflated keeping nothing, to its true size or the `over_ceiling`
-    refusal at `publish_decoded_cap`. The job then reserves `_PUBLISH_BYTES_PER_BODY_BYTE` times
-    that size for the request's caller class (`admission.bounded_materialise_slot`), waiting up
-    to `DATASETS_MATERIALISE_WAIT_SECONDS` and refusing `PublishBackpressure` after it, and
-    holds the bytes until the work inside them ends (`_publish_reserved`).
+    refusal at `caller`'s `publish_decoded_cap`. The job then reserves
+    `_PUBLISH_BYTES_PER_BODY_BYTE` times that size for the request's caller class
+    (`admission.bounded_materialise_slot`), and no more, so a small publish fits beside holders
+    that leave no build charge free. It waits up to `DATASETS_MATERIALISE_WAIT_SECONDS`, refuses
+    `PublishBackpressure` after it, and holds the bytes until the work inside them ends
+    (`_publish_reserved`).
 
     Nothing the work allocates outlives the reservation. `sent` holds the body as sent and the
     work takes it out. A body that fails decoding or validation leaves as
@@ -1111,7 +1120,7 @@ def _publish_job(
     leaves with the locals of its traceback's frames cleared. So no body, rows or frame wait on
     the event loop for the refusal to render after the bytes are given back.
     """
-    cap = publish_decoded_cap(deps.materialise_ledger)
+    cap = publish_decoded_cap(deps.materialise_ledger, caller=caller)
     try:
         measured = _inflate_gzip(sent[0], limit=cap, keep=False)[0] if gzip else len(sent[0])
     except BaseException as exc:
@@ -1208,7 +1217,9 @@ async def _serve_publish(
     request: Request, *, state: _PublishDoorState, reader: _BodyReader
 ) -> Response:
     """Admit and serve one publish in the module docstring's order: principal, seat and body
-    read on the event loop, then one job on the seat's thread (`_publish_job`).
+    read on the event loop, then one job on the seat's thread (`_publish_job`). Every outcome
+    past the principal, a refused seat or body read included, logs the door's
+    `datasets.timings` line (`timings.door_call`).
 
     The seat is the work executor's for the request's caller class, taken without waiting.
     Until the job is submitted the request releases it. From then the executor future does,
@@ -1218,24 +1229,26 @@ async def _serve_publish(
     state.require_publish(request)
     deps = state.deps.get()
     executor = deps.work_executor
-    seat = executor.take_seat(caller_class())
-    if seat is None:
-        raise PublishBackpressure()
-    submitted = False
-    try:
-        content_length = int(request.headers["content-length"])
-        sent = [await _read_sent(request, content_length=content_length)]
-        job = functools.partial(
-            _publish_job,
-            sent,
-            gzip=_publish_content_encoding(request) == "gzip",
-            content_type=request.headers.get("content-type"),
-            reader=reader,
-            deps=deps,
-            state=state,
-            trace_id=get_trace_id(),
-        )
-        with door_call("publish", logger=logger) as call:
+    caller = caller_class()
+    with door_call("publish", logger=logger) as call:
+        seat = executor.take_seat(caller)
+        if seat is None:
+            raise PublishBackpressure()
+        submitted = False
+        try:
+            content_length = int(request.headers["content-length"])
+            sent = [await _read_sent(request, content_length=content_length)]
+            job = functools.partial(
+                _publish_job,
+                sent,
+                caller=caller,
+                gzip=_publish_content_encoding(request) == "gzip",
+                content_type=request.headers.get("content-type"),
+                reader=reader,
+                deps=deps,
+                state=state,
+                trace_id=get_trace_id(),
+            )
             # `run_seated` owns the seat from here, whether or not the job is submitted.
             submitted = True
             result = await executor.run_seated(
@@ -1243,14 +1256,14 @@ async def _serve_publish(
                 functools.partial(run_with_timings, job, call.timings),
                 refuse=PublishBackpressure,
             )
-    except BaseException as exc:
-        # A read that fails leaves the body in its frames. The seat goes back before the
-        # refusal renders, so the body must not outlive it.
-        _clear_frames(exc)
-        raise
-    finally:
-        if not submitted:
-            seat.release()
+        except BaseException as exc:
+            # A read that fails leaves the body in its frames. The seat goes back before the
+            # refusal renders, so the body must not outlive it.
+            _clear_frames(exc)
+            raise
+        finally:
+            if not submitted:
+                seat.release()
     response = PublishFrameResponse(
         published=PublishedFrameCoordinates(
             spec_id=result.spec_id,

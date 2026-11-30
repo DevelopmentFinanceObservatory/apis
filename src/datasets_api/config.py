@@ -144,12 +144,13 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # charge covers both. A build that keeps 250,000 of the 5,000,000 rows the raw-fetch guard
     # admits can peak at about 625 MiB. Callers other than Studio hold at most the budget less
     # `materialise_studio_reserve_bytes`, so a Studio build always finds its bytes, and
-    # background mints and verifications at most `materialise_background_cap_bytes`, never
-    # waiting. An ask above its class's cap runs alone on an empty ledger. Beside the ledger, each
-    # work thread can hold one publish body it has read and not yet reserved for, at most
-    # `doors.publish.publish_decoded_cap` (73.8 MiB at the defaults), so six threads hold up to
-    # 443 MiB outside it. The 1,600 MiB idle, the 1,440 MiB budget and those 443 MiB come to
-    # 3,483 MiB, which leaves 613 MiB for three builds that overshoot their charge, up to 432 MiB.
+    # background mints at most `materialise_background_cap_bytes`, never waiting. An ask above
+    # its class's cap runs alone on an empty ledger. Beside the ledger, each work thread can hold
+    # one publish body as sent, read and not yet reserved for: at most its class's
+    # `doors.publish.publish_decoded_cap` (110.8 MiB for Studio at the defaults), and on Cloud Run
+    # at most the 32 MiB an HTTP/1 request carries, so six threads hold up to 192 MiB outside it
+    # there. The 1,600 MiB idle, the 1,440 MiB budget and those 192 MiB come to 3,232 MiB, which
+    # leaves 864 MiB for three builds that overshoot their charge, up to 432 MiB.
     materialise_budget_bytes: int = Field(default=1_440 * _MIB, ge=1)
     materialise_build_charge_bytes: int = Field(default=480 * _MIB, ge=1)
     materialise_flat_charge_bytes: int = Field(default=480 * _MIB, ge=1)
@@ -172,8 +173,8 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # Analysis executor threads (`datasets_api.doors.analysis`): recipe trees the runner
     # computes. A same-sized semaphore refuses retryable 503 when full. A run reads its root
     # frames, computes and stores under one ledger reservation of the flat charge. A
-    # verification leaves one thread free and reserves as the background class, so settings
-    # that set `verify_principal` refuse to load with fewer than 2 threads.
+    # verification leaves one thread free and reserves as the outside class without waiting, so
+    # settings that set `verify_principal` refuse to load with fewer than 2 threads.
     analysis_max_concurrency: int = Field(default=2, ge=1)
 
     # Analysis keying threads (`datasets_api.doors.analysis`): a run's roots resolved, its key

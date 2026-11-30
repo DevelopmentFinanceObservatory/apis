@@ -21,6 +21,7 @@ from datasets_api.doors.publish import (
     classify_publish_exception,
     publish_decoded_cap,
 )
+from datasets_api.ledger import CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import NullVersionRecordWriter
@@ -38,7 +39,9 @@ _PRINCIPAL = "publisher-principal"
 _AUTH_HEADERS = {"x-dfo-principal": _PRINCIPAL}
 
 # The cap every client here gets, since its ledger is built from the default settings.
-_CAP = publish_decoded_cap(build_ledger(DatasetsBuildSettings.from_env()))
+_CAP = publish_decoded_cap(
+    build_ledger(DatasetsBuildSettings.from_env()), caller=CallerClass.outside
+)
 # Any Content-Length strictly above the cap trips the check. +1 is the tightest such value, so
 # it is the strongest test of the boundary itself.
 _OVER_LIMIT_CONTENT_LENGTH = _CAP + 1

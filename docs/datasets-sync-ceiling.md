@@ -278,15 +278,17 @@ frame, so the ceiling bounds that build. Mints store the canonical frame at ever
 
 The door accepts a request body with `Content-Encoding: gzip`, `identity`, or none, and refuses any
 other encoding with `request_invalid` (400) before reading the body. Every body must declare its
-`Content-Length`. One cap bounds a publish for every caller class
-(`datasets_api.doors.publish.publish_decoded_cap`). It is the outside class's ledger cap over 13,
-73.8 MiB decoded at the defaults, or `MAX_PUBLISH_BODY_BYTES` (129,065,536 bytes: 512 bytes a row at
-the row ceiling plus the recipe and steps allowances) when that is smaller. The door adds about 12 times the body size in RSS, and reserves 13
-times it, so no publish asks more than the outside cap. A `Content-Length` past the cap refuses
+`Content-Length`. A publish may decode to its caller class's ledger cap over 13
+(`datasets_api.doors.publish.publish_decoded_cap`): 110.8 MiB for a Studio conversation and
+73.8 MiB for any other caller at the defaults, or `MAX_PUBLISH_BODY_BYTES` (129,065,536 bytes: 512
+bytes a row at the row ceiling plus the recipe and steps allowances) when that is smaller. Rows in
+series of 50 periods add 9.3 to 13.0 times the body size in RSS on Linux, and the door reserves 13
+times it, so no publish asks more than its class's cap. A `Content-Length` past the cap refuses
 `over_ceiling` (422, `ceiling_kind` `publish_body_decoded_bytes`) before the body is read, an identity
 or a gzip body alike, and so does a gzip body that decodes past it, with `count` the bytes decoded
 when the door stopped. The cap is the door's ceiling. At 250,000 rows it allows about 310 bytes
-of JSON a row, so a frame within the row ceiling whose rows are longer refuses on its bytes. The
+of JSON a row from an outside caller and 465 from Studio, so a frame within the row ceiling whose
+rows are longer refuses on its bytes. The
 250,000-row benchmark body is 218 bytes a row, 54 MB as JSON and 4.7 MB gzipped at level 1, inside
 the cap.
 
@@ -298,7 +300,7 @@ read. The seat is one of the work executor's for the request's caller class
 `service_unavailable` (503). A body still arriving 30 seconds after the seat was taken answers the
 same retryable 503, so a slow sender holds a seat no longer than that. On the thread the job inflates
 a gzip body in 1 MiB steps keeping nothing, which gives its true size, reserves 13 times that size on
-the byte ledger (at least the smaller of the build and flat charges, as every reservation holds),
+the byte ledger and no more, so a small publish fits beside builds that leave no build charge free,
 waiting up to `DATASETS_MATERIALISE_WAIT_SECONDS`, and then inflates it again, decodes the JSON,
 validates it and builds the frame inside the reservation. A gzip bomb costs one step
 past the cap. Corrupt, truncated, or multi-member gzip data refuses with `request_invalid`. A request

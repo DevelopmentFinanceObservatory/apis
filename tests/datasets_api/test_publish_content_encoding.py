@@ -417,7 +417,7 @@ def test_gzip_body_with_content_length_over_the_bound_refuses_in_middleware(
     inflations: list[object],
 ) -> None:
     client, deps = _client_and_deps()
-    cap = publish_decoded_cap(deps.materialise_ledger)
+    cap = publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside)
 
     response = client.post(
         _PUBLISH_ROUTE,
@@ -734,13 +734,66 @@ def test_a_gzip_publish_keeps_inflated_bytes_only_inside_its_reservation(
 
     assert response.status_code == 200, response.text
     seat = {CallerClass.studio: 0, CallerClass.outside: 1, CallerClass.background: 0}
-    # A small body's ask holds the ledger's smallest charge (`ByteLedger.smallest_ask`).
-    held = max(len(decoded) * _PER_BYTE, deps.materialise_ledger.smallest_ask)
-    cap = publish_decoded_cap(deps.materialise_ledger)
+    held = len(decoded) * _PER_BYTE
+    cap = publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside)
     assert seen == [
         (False, cap, dict.fromkeys(CallerClass, 0), seat),
         (True, len(decoded), {**dict.fromkeys(CallerClass, 0), CallerClass.outside: held}, seat),
     ]
+
+
+_LEDGER_400 = {
+    "materialise_budget_bytes": 1_240 * _MIB,
+    "materialise_build_charge_bytes": 400 * _MIB,
+    "materialise_flat_charge_bytes": 400 * _MIB,
+    "materialise_studio_reserve_bytes": 400 * _MIB,
+}
+
+
+@pytest.mark.parametrize(
+    ("settings_update", "held_asks"),
+    [
+        # Default settings: an outside build and a 30 MB publish hold 870 of the 960 MiB the
+        # outside class may hold, so no build or flat charge fits beside them.
+        ({}, (Charge.build, 30_000_000 * _PER_BYTE)),
+        # Builds of 400 MiB: two hold 800 of the 840 MiB outside cap, and a third cannot fit.
+        (_LEDGER_400, (Charge.build, Charge.build)),
+    ],
+    ids=["build-and-publish-on-defaults", "two-builds-fill-the-outside-cap"],
+)
+def test_a_small_publish_is_admitted_at_once_while_builds_hold_the_outside_cap(
+    settings_update: dict[str, int],
+    held_asks: tuple[Charge | int, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A publish of about 20 KB asks 13 times its decoded size and no more, so it is granted
+    within a wait of a tenth of a second while the outside class holds all but a few MiB of
+    its cap, with no build charge free beside the holders."""
+    log = _ReserveLog(monkeypatch)
+    monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
+    client, deps = _client_and_deps(materialise_wait_seconds=0.1, **settings_update)
+    ledger = deps.materialise_ledger
+    held = [
+        ledger.try_reserve(ledger.bytes_for(ask), caller=CallerClass.outside) for ask in held_asks
+    ]
+    decoded = _rows_body(180)
+    assert 15_000 < len(decoded) < 25_000
+    try:
+        assert all(reservation is not None for reservation in held)
+        free = ledger.cap(CallerClass.outside) - ledger.held_by_class()[CallerClass.outside]
+        assert free < ledger.flat_charge
+        assert ledger.try_reserve(ledger.build_charge, caller=CallerClass.outside) is None
+
+        response = client.post(
+            _PUBLISH_ROUTE, content=gzip.compress(decoded), headers={**_GZIP, **_AUTH_HEADERS}
+        )
+    finally:
+        for reservation in held:
+            if reservation is not None:
+                reservation.release()
+
+    assert response.status_code == 200, response.text
+    assert log.asks[-1] == (len(decoded) * _PER_BYTE, CallerClass.outside)
 
 
 # What presentation-mcp sends for a Studio conversation's publish: the caller principal that
@@ -768,14 +821,15 @@ _STUDIO_CALLER = {
     ],
     ids=["outside", "vouched-studio", "vouched-address-naming-studio"],
 )
-def test_a_publish_past_the_cap_refuses_over_ceiling_at_one_cap_for_every_class(
+def test_a_publish_past_its_class_cap_refuses_over_ceiling_before_it_asks(
     caller_headers: dict[str, str], caller: CallerClass, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """On a ledger whose outside cap is 2 MiB, a publish decoding to more than 2 MiB / 13
-    refuses `over_ceiling` before it asks for bytes, a vouched Studio conversation's included,
-    whose own class cap is the whole budget. The cap is the outside class's for every caller, so
-    no publish waits for an empty ledger or holds all of it while reads queue behind it. A
-    publish under the cap from the same caller charges that caller's class."""
+    """On a ledger of 3 MiB whose outside cap is 2 MiB, a publish may decode to its class's cap
+    over 13: 3 MiB / 13 for a vouched Studio conversation, 2 MiB / 13 for any other caller. A
+    body between the two is admitted for Studio and refused `over_ceiling` for the others, as an
+    identity body before its stream is read. A gzip body past the Studio cap refuses at each
+    class's own cap once its inflation counts past it. No refusal asks for bytes, and an
+    admitted publish charges its caller's class."""
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
     log = _ReserveLog(monkeypatch)
     monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
@@ -786,24 +840,30 @@ def test_a_publish_past_the_cap_refuses_over_ceiling_at_one_cap_for_every_class(
         materialise_studio_reserve_bytes=_MIB,
         materialise_background_cap_bytes=_MIB,
     )
-    headers = {**_GZIP, **_AUTH_HEADERS, **caller_headers}
-    body = _rows_body(3_000)
-    assert len(body) * _PER_BYTE > 2 * _MIB
-    small = _body_bytes()
+    cap = publish_decoded_cap(deps.materialise_ledger, caller=caller)
+    assert cap == (3 if caller is CallerClass.studio else 2) * _MIB // _PER_BYTE
+    headers = {**_AUTH_HEADERS, **caller_headers}
+    between = _rows_body(2_000)
+    assert 2 * _MIB < len(between) * _PER_BYTE <= 3 * _MIB
+    over = _rows_body(3_000)
+    assert len(over) * _PER_BYTE > 3 * _MIB
 
-    response = client.post(_PUBLISH_ROUTE, content=gzip.compress(body), headers=headers)
-    fits = client.post(_PUBLISH_ROUTE, content=gzip.compress(small), headers=headers)
+    middle = client.post(_PUBLISH_ROUTE, content=between, headers={**_JSON, **headers})
+    past = client.post(_PUBLISH_ROUTE, content=gzip.compress(over), headers={**_GZIP, **headers})
 
-    assert response.status_code == 422, response.text
-    problem = response.json()
-    assert (problem["code"], problem["ceiling_kind"], problem["cap"]) == (
+    problem = past.json()
+    assert (past.status_code, problem["code"], problem["ceiling_kind"], problem["cap"]) == (
+        422,
         "over_ceiling",
         "publish_body_decoded_bytes",
-        2 * _MIB // _PER_BYTE,
+        cap,
     )
-    assert problem["cap"] == publish_decoded_cap(deps.materialise_ledger)
-    assert fits.status_code == 200, fits.text
-    assert log.asks == [(len(small) * _PER_BYTE, caller)]
+    if caller is CallerClass.studio:
+        assert middle.status_code == 200, middle.text
+        assert log.asks == [(len(between) * _PER_BYTE, caller)]
+    else:
+        assert (middle.status_code, middle.json()["cap"]) == (422, cap), middle.text
+        assert log.asks == []
 
 
 @pytest.mark.parametrize("ends", ["wait-expires", "release-replaced"])
@@ -1002,7 +1062,7 @@ def test_an_identity_publish_over_the_cap_refuses_with_its_stream_never_read() -
     """A 100 MiB identity body, under the row ceiling's byte bound and over the ledger's cap,
     refuses `over_ceiling` on its `Content-Length` before the door reads a byte of it."""
     client, deps = _client_and_deps()
-    cap = publish_decoded_cap(deps.materialise_ledger)
+    cap = publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside)
     content_length = 100 * _MIB
     assert cap < content_length < publish.MAX_PUBLISH_BODY_BYTES
     reads = 0
@@ -1027,10 +1087,11 @@ def test_an_identity_publish_over_the_cap_refuses_with_its_stream_never_read() -
 
 
 def test_a_publish_body_still_arriving_at_the_read_deadline_refuses_retryable(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A sender that stops partway through its body is answered retryable
-    `service_unavailable` at the read deadline, and its seat comes free."""
+    `service_unavailable` at the read deadline, its seat comes free, and the refusal logs the
+    publish door's `datasets.timings` line."""
     monkeypatch.setattr(publish, "_PUBLISH_READ_SECONDS", 0.05)
     client, deps = _client_and_deps()
     body = _body_bytes()
@@ -1042,13 +1103,16 @@ def test_a_publish_body_still_arriving_at_the_read_deadline_refuses_retryable(
         await asyncio.Event().wait()  # the sender never sends the rest
         raise AssertionError("unreachable")
 
-    status, problem = asyncio.run(
-        _asgi_post(client.app, receive, content_length=len(body), encoding="identity")
-    )
+    with caplog.at_level(logging.INFO, logger=publish.logger.name):
+        status, problem = asyncio.run(
+            _asgi_post(client.app, receive, content_length=len(body), encoding="identity")
+        )
 
     assert status == 503
     assert (problem["code"], problem["retryable"]) == ("service_unavailable", True)
     assert _seats_held(deps) == dict.fromkeys(CallerClass, 0)
+    [line] = [r.message for r in caplog.records if r.message.startswith("datasets.timings")]
+    assert " door=publish " in line and " outcome=PublishBodyReadTimedOut " in line, line
 
 
 def test_a_publish_stream_past_its_content_length_refuses_request_invalid() -> None:
@@ -1112,9 +1176,7 @@ def test_a_cancelled_publish_keeps_its_bytes_until_its_job_returns(
         return ledger.held_by_class()
 
     held_after_cancel = asyncio.run(scenario())
-    assert held_after_cancel[CallerClass.outside] == max(
-        len(decoded) * _PER_BYTE, ledger.smallest_ask
-    )
+    assert held_after_cancel[CallerClass.outside] == len(decoded) * _PER_BYTE
     assert _seats_held(deps)[CallerClass.outside] == 1
 
     finish.set()
@@ -1199,8 +1261,10 @@ def test_the_event_loop_answers_other_requests_while_a_cap_sized_publish_parses(
     monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
     client, deps = _client_and_deps()
     body = _rows_body(650_000)
-    assert 0.9 * publish_decoded_cap(deps.materialise_ledger) < len(body)
-    assert len(body) <= publish_decoded_cap(deps.materialise_ledger)
+    assert 0.9 * publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside) < len(
+        body
+    )
+    assert len(body) <= publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside)
     sent = gzip.compress(body, compresslevel=1)
     del body
 

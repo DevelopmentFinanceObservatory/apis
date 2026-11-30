@@ -143,7 +143,7 @@ class ClosableLedger(ByteLedger):
     closed = False
 
     @override
-    def reserve(self, ask, *, caller, timeout, keep_waiting=None, poll_seconds=0.1):
+    def reserve(self, ask, *, caller, timeout, keep_waiting=None, lift=None, poll_seconds=0.1):
         if self.closed:
             return None
         return super().reserve(
@@ -151,6 +151,7 @@ class ClosableLedger(ByteLedger):
             caller=caller,
             timeout=timeout,
             keep_waiting=keep_waiting,
+            lift=lift,
             poll_seconds=poll_seconds,
         )
 
