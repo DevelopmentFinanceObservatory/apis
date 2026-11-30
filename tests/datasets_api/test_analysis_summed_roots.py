@@ -710,6 +710,53 @@ def test_a_repeat_after_a_first_read_counted_or_refused_a_sum_keys_from_records(
         assert again.json()["fix"] == first.json()["fix"]
 
 
+def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run's keying stops at a root whose StatVars only its frame names (`StatVarsNeeded`)
+    and bounds nothing by its rows, so it reads no recorded version for the fewest rows
+    (`_fewest_rows`)."""
+    monkeypatch.setattr(
+        ResolvedStatVar,
+        "as_trace_entry",
+        lambda self: {"ref": self.ref, "roles": list(self.roles)},
+    )
+    client, _, root = _rig()
+    keying = threading.local()
+    key_job = analysis_door._key_job
+
+    def keyed(**kwargs: Any) -> Any:
+        keying.on = True
+        try:
+            return key_job(**kwargs)
+        finally:
+            keying.on = False
+
+    monkeypatch.setattr(analysis_door, "_key_job", keyed)
+    needed: list[bool] = []
+
+    class Needed(analysis.StatVarsNeeded):
+        def __init__(self, **kwargs: Any) -> None:
+            needed.append(getattr(keying, "on", False))
+            super().__init__(**kwargs)
+
+    monkeypatch.setattr(analysis_roots, "StatVarsNeeded", Needed)
+    fewest: list[bool] = []
+    fewest_rows = analysis_roots.LiveRootSource._fewest_rows
+
+    def counted(self: Any, resolution: Any) -> int:
+        fewest.append(getattr(keying, "on", False))
+        return fewest_rows(self, resolution)
+
+    monkeypatch.setattr(analysis_roots.LiveRootSource, "_fewest_rows", counted)
+
+    response = _post(client, _aggregate(root, group_by=["recipient"]))
+
+    assert response.status_code == 200, response.text
+    assert True in needed
+    assert True not in fewest
+
+
 def test_a_refused_sum_recorded_under_an_earlier_fold_is_folded_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -923,6 +970,46 @@ def test_a_head_whose_stored_frame_aged_out_renews_it_and_builds_nothing(
         root["spec_id"], root["content_version"]
     )
     assert render_module.servable_frame_location(locations, now=datetime.now(UTC)) is not None
+
+
+def test_an_aged_head_whose_year_coverage_was_never_counted_rebuilds_without_renewing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A head of one year whose year coverage was never counted rebuilds at settle, so its
+    aged-out stored frame is not renewed first."""
+    client, store, root = _rig()
+    spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
+    assert _post(client, _filter(spec_root)).status_code == 200
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest IN ("
+            "SELECT artifact_digest FROM datasets.version_artifact "
+            "WHERE content_version = %s AND rendering = %s::jsonb)",
+            ("2000-01-01T00:00:00+00:00", root["content_version"], json.dumps({"format": "frame"})),
+        )
+    monkeypatch.setattr(current, "year_coverage_counted", lambda _coverage: False)
+    renewed: list[str] = []
+    renew = current.renew_location
+
+    def renewing(**kwargs: Any) -> Any:
+        renewed.append(kwargs["content_version"])
+        return renew(**kwargs)
+
+    monkeypatch.setattr(current, "renew_location", renewing)
+    materialised: list[str] = []
+    serve = definition_door.serve_spec
+
+    def serving(**kwargs: Any) -> Any:
+        kwargs["on_materialised"] = materialised.append
+        return serve(**kwargs)
+
+    monkeypatch.setattr(definition_door, "serve_spec", serving)
+
+    response = _post(client, _aggregate(spec_root, group_by=["recipient", "stat_var"]))
+
+    assert response.status_code == 200, response.text
+    assert materialised
+    assert renewed == []
 
 
 @pytest.mark.parametrize(

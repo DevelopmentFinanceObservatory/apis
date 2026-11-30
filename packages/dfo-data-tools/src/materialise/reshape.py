@@ -483,7 +483,8 @@ and its fold here, and the checks `datasets_api.groupby` and `datasets_api.rende
 them. A record of a refused sum keys on it (`datasets.version_sum_refusal.fold_version`), so
 raising it when those rules change folds again every sum refused under the earlier rules.
 `tests/datasets_api/test_analysis_roots.py` pins it to a fingerprint of every function in those
-modules that raises `RollupNotSummableError` and of the functions it calls."""
+modules that raises `RollupNotSummableError` and of every repository function it calls, in
+any module."""
 
 
 def groupby_sum(

@@ -6,15 +6,19 @@ from __future__ import annotations
 
 import ast
 import copy
+import functools
 import gc
 import hashlib
 import importlib
+import importlib.machinery
+import importlib.util
 import inspect
 import io
 import json
 import weakref
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -1592,7 +1596,7 @@ def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
         )
 
 
-# The modules whose functions decide when a groupby sum refuses `rollup_not_summable`.
+# The modules whose functions raise `rollup_not_summable` when a groupby sum refuses.
 _FOLD_MODULES = (
     "materialise.reshape",
     "materialise.groupby_columnar",
@@ -1602,15 +1606,21 @@ _FOLD_MODULES = (
 
 # The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
 _FOLD_FINGERPRINTS = {
-    1: "a74a744a58b7b897051e91eedfe92bde72b76467f1440c0bf5811aff1cd0f41f",
+    1: "0daad791107c57f47e1a33e1680ab89bfe83cf7fa76a127e82a8bff0b3a279ef",
 }
+
+# The checkout's root, whose source files outside `.venv` hold the repository's own modules.
+_REPOSITORY = Path(__file__).resolve().parents[2]
+
+# A top-level function or class of a module.
+_Definition = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 
 
 def _without_docstrings(node: ast.AST) -> ast.AST:
     """`node` with the docstring of each function and class in it removed."""
     node = copy.deepcopy(node)
     for held in ast.walk(node):
-        if not isinstance(held, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        if not isinstance(held, _Definition):
             continue
         first = held.body[0]
         if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
@@ -1618,38 +1628,156 @@ def _without_docstrings(node: ast.AST) -> ast.AST:
     return node
 
 
-def _fold_fingerprint() -> str:
-    """The SHA-256 of the code, docstrings and comments aside, of every top-level function and
-    class of `_FOLD_MODULES` that raises `RollupNotSummableError`, and every function and
-    class of its module it calls, directly or through another."""
-    digest = hashlib.sha256()
+def _module_spec(name: str) -> importlib.machinery.ModuleSpec | None:
+    """The spec of module `name`, or `None` when no module has that name."""
+    try:
+        return importlib.util.find_spec(name)
+    except (ImportError, ValueError):
+        return None
+
+
+def _own_module(name: str) -> bool:
+    """Whether `name` is a module whose source file is in the repository."""
+    spec = _module_spec(name)
+    if spec is None or spec.origin is None or not spec.origin.endswith(".py"):
+        return False
+    origin = Path(spec.origin).resolve()
+    return origin.is_relative_to(_REPOSITORY) and not origin.is_relative_to(_REPOSITORY / ".venv")
+
+
+@functools.cache
+def _module_names(name: str) -> tuple[dict[str, _Definition], dict[str, tuple[str, str | None]]]:
+    """The top-level functions and classes module `name` defines, and each name it imports as
+    the module and attribute it imports (`None` for a module bound by `import`)."""
+    module = importlib.import_module(name)
+    tree = ast.parse(inspect.getsource(module))
+    defined = {node.name: node for node in tree.body if isinstance(node, _Definition)}
+    imported: dict[str, tuple[str, str | None]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            base = importlib.util.resolve_name(
+                "." * node.level + (node.module or ""), module.__package__ or ""
+            )
+            for alias in node.names:
+                imported[alias.asname or alias.name] = (base, alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                imported[bound] = (alias.name if alias.asname else bound, None)
+    return defined, imported
+
+
+def _definition(module: str, name: str) -> tuple[str, str] | None:
+    """The repository module and top-level function or class that `name` in `module` names,
+    following re-exports, or `None` for anything outside the repository."""
+    seen: set[tuple[str, str]] = set()
+    while _own_module(module) and (module, name) not in seen:
+        seen.add((module, name))
+        defined, imported = _module_names(module)
+        if name in defined:
+            return module, name
+        if name not in imported:
+            return None
+        module, attribute = imported[name]
+        if attribute is None or _module_spec(f"{module}.{attribute}") is not None:
+            return None
+        name = attribute
+    return None
+
+
+def _named_module(module: str, node: ast.expr) -> str | None:
+    """The module that the dotted expression `node` in `module` names, or `None`."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    _, imported = _module_names(module)
+    if node.id not in imported:
+        return None
+    base, attribute = imported[node.id]
+    dotted = ".".join([base if attribute is None else f"{base}.{attribute}", *reversed(parts)])
+    return dotted if _module_spec(dotted) is not None else None
+
+
+def _called(module: str, node: ast.AST) -> set[tuple[str, str]]:
+    """The repository functions and classes that `node` of `module` calls by name, through a
+    module (`groupby.declared_axes_present(...)`) or on a class (`Spec.parse(...)`)."""
+    called: set[tuple[str, str]] = set()
+    for held in ast.walk(node):
+        if not isinstance(held, ast.Call):
+            continue
+        target = held.func
+        if isinstance(target, ast.Name):
+            found = _definition(module, target.id)
+        elif isinstance(target, ast.Attribute):
+            named = _named_module(module, target.value)
+            if named is not None:
+                found = _definition(named, target.attr)
+            elif isinstance(target.value, ast.Name):
+                found = _definition(module, target.value.id)
+            else:
+                found = None
+        else:
+            found = None
+        if found is not None:
+            called.add(found)
+    return called
+
+
+def _fold_definitions() -> dict[tuple[str, str], _Definition]:
+    """Every top-level function and class of `_FOLD_MODULES` that raises
+    `RollupNotSummableError`, and every function and class of the repository it calls, directly
+    or through another, keyed by module and name."""
+    pending: list[tuple[str, str]] = []
     for name in _FOLD_MODULES:
-        tree = ast.parse(inspect.getsource(importlib.import_module(name)))
-        defined = {
-            node.name: node
-            for node in tree.body
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-        }
-        called = {
-            key: {
-                held.func.id
-                for held in ast.walk(node)
-                if isinstance(held, ast.Call) and isinstance(held.func, ast.Name)
-            }
+        defined, _ = _module_names(name)
+        raising = [
+            key
             for key, node in defined.items()
-        }
-        pending = [key for key, calls in called.items() if "RollupNotSummableError" in calls]
-        assert pending, f"{name} raises no RollupNotSummableError"
-        kept: set[str] = set()
-        while pending:
-            key = pending.pop()
-            if key not in kept:
-                kept.add(key)
-                pending.extend(called[key] & defined.keys())
-        for key in sorted(kept):
-            digest.update(f"{name}.{key}\n".encode())
-            digest.update(ast.unparse(_without_docstrings(defined[key])).encode())
+            if any(
+                isinstance(held, ast.Call)
+                and isinstance(held.func, ast.Name)
+                and held.func.id == "RollupNotSummableError"
+                for held in ast.walk(node)
+            )
+        ]
+        assert raising, f"{name} raises no RollupNotSummableError"
+        pending.extend((name, key) for key in raising)
+    kept: dict[tuple[str, str], _Definition] = {}
+    while pending:
+        module, name = pending.pop()
+        if (module, name) in kept:
+            continue
+        kept[module, name] = node = _module_names(module)[0][name]
+        pending.extend(_called(module, node))
+    return kept
+
+
+def _fold_fingerprint() -> str:
+    """The SHA-256 of the code, docstrings and comments aside, of `_fold_definitions`."""
+    digest = hashlib.sha256()
+    for (module, name), node in sorted(_fold_definitions().items()):
+        digest.update(f"{module}.{name}\n".encode())
+        digest.update(ast.unparse(_without_docstrings(node)).encode())
     return digest.hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("module", "name"),
+    [
+        ("datasets_api.groupby", "declared_axes_present"),
+        ("datasets_api.groupby", "contributing_dcids"),
+        ("code_index.types", "summable_axes"),
+        ("code_index.members", "absent_member_reads_zero"),
+        ("datasets_api.decode", "build_decode_plan"),
+    ],
+)
+def test_the_sum_fold_fingerprint_covers_helpers_in_other_modules(module: str, name: str) -> None:
+    """A helper another module imports into a refusing function decides the refusal as much as
+    the function does, so the fingerprint covers it."""
+    assert (module, name) in _fold_definitions()
 
 
 def test_the_sum_fold_version_moves_with_the_code_that_refuses_a_sum() -> None:

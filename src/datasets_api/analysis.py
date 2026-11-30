@@ -740,11 +740,12 @@ class StatVarsNeeded(RenderNeeded):
     """A root whose options are known only once the `stat_var` column of its version's stored
     frame is read: a version whose trace counts no observations, whose StatVars no read
     recorded, read summed or under path words. `options` are the root's options before any
-    implied sum. `rows` are the fewest the root can be read with as far as records say: those
-    of a recorded sum of its version when one is recorded, else those its version
-    records. `read` reads the column, under the caller's reservation, and resolves the
-    root again with renders still deferred, so it returns the root or raises the
-    `RenderNeeded` that renders it (`_located_again`)."""
+    implied sum. `rows` are, from a verification's source, the fewest the root can be read
+    with as far as records say: those of a recorded sum of its version when one is recorded,
+    else those its version records. From any other source, which bounds nothing by them, they
+    are those its version records. `read` reads the column, under the caller's reservation,
+    and resolves the root again with renders still deferred, so it returns the root or raises
+    the `RenderNeeded` that renders it (`_located_again`)."""
 
 
 ROOT_UNAVAILABLE = (FrameUnavailable, SnapshotRevoked)

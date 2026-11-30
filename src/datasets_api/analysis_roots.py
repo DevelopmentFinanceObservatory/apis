@@ -1182,7 +1182,8 @@ class LiveRootSource:
                 raise StatVarsNeeded(
                     spec_id=spec_id,
                     content_version=content_version,
-                    rows=self._fewest_rows(resolution),
+                    # Only a verification bounds by the rows (`analysis._bounded`).
+                    rows=stored.coverage.rows if self._render else self._fewest_rows(resolution),
                     options=resolution.options,
                 )
             self._stat_vars[(spec_id, content_version)] = self._stored_stat_vars(

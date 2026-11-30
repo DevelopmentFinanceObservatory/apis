@@ -1904,8 +1904,10 @@ def settled_version(
     when a newest analysis root can read it from its stored frame: the frame servable now, or
     aged out of the working tier with its object still present, which renews in place
     (`operations.renewal.renew_location`, under one ledger reservation) so the root reads it
-    servable. `None` when no linked frame survives, for which a serve rebuilds the head
-    (`doors.definition.settle_head`). It renders nothing.
+    servable. An aged frame of a head whose year coverage was never counted
+    (`_year_coverage_uncounted`) stays aged, since the serve rebuilds that head. `None` when no
+    linked frame survives, for which a serve rebuilds the head (`doors.definition.settle_head`).
+    It renders nothing.
 
     Raises:
         SnapshotRevoked: The version is taken down under `subject_id`.
@@ -1921,6 +1923,9 @@ def settled_version(
     aged = stored_frame_location([link for link in locations if link not in servable])
     if aged is None:
         return None
+    if _year_coverage_uncounted(manifest):
+        # The serve rebuilds this head to count its year coverage, so its frame stays aged.
+        return manifest
     renew_location(
         subject_id=subject_id,
         content_version=content_version,
