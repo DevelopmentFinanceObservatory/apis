@@ -1389,7 +1389,7 @@ def _group_starts(frame: Frame) -> np.ndarray | None:
 
 def _period_count(table: pa.Table) -> int:
     """How many distinct `time_period` cells `table` holds, a null counting as one."""
-    return pc.count_distinct(table.column("time_period"), mode="all").as_py()
+    return pc.count_distinct(table.column(TIME_PERIOD_COLUMN), mode="all").as_py()
 
 
 def unit_from_cell(cell: str | Mapping[str, object] | None) -> Unit:
