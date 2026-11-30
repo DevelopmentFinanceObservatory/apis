@@ -46,8 +46,9 @@ sum. When the sum refuses
 `datasets_analysis_root_sum_refused` line when it locates the root. A root whose groupby summed
 StatVars names them (`ResolvedRoot.stat_vars_summed`). The first read that folds a refused sum
 records it on the version's records (`VersionLister.record_sum_refused`), keyed by the root's
-mint options, the code index and render format it was folded under and the version of the fold
-(`materialise.reshape.SUM_FOLD_VERSION`), and the first read that
+mint options, the code index and render format it was folded under, the version of the fold
+(`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification the fold
+reads (`materialise.method_status.method_status_classes_digest`), and the first read that
 counts the StatVars of a version whose trace counts no observations from its stored frame
 records them (`VersionLister.record_frame_stat_vars`). Every later read, in every mode, takes
 those StatVars from the records, reading no frame, and reads a recorded refusal before any
@@ -59,13 +60,15 @@ dataset in a request whatever its rendering, and is then read as a pinned root n
 version is (`_at_version`), so the two key alike. A head confirmed inside the recheck window
 whose stored frame is servable and whose year coverage is counted names that version from its
 records (`current.fresh_head_version`). Any other head is settled (`settle_heads`): judged as
-the definition door judges it and rebuilt when stale, inline within the sync budget, while a
-rebuild past it answers `AnalysisPending` naming its operation and one that failed and will not
+the definition door judges it and rebuilt when stale, inline within the sync budget for the
+first `analysis_settle_inline_rebuilds` rebuilds of a request, while any other rebuild answers
+`AnalysisPending` naming its operation and one that failed and will not
 be retried refuses as the refresh door refuses it (`RefreshRebuildFailed`). A source given
 `settled` versions settles no head: a dataset neither names nor its records serve raises
 `HeadsUnsettled`, so the door settles every such head in one job and keys the request again.
 Any other source settles a head on its own thread. `newest_spec_version` names the dataset
-version a Spec root reads.
+version a Spec root reads. A newest root whose version links a servable stored frame whose
+bytes are gone refuses `HeadFrameUnreadable` naming it, for a door that settles the head again.
 
 Under `latest: "stored"` a Spec or dataset root reads the version its dataset's stored head
 names, judged by the rules of the head GET from records alone (`current.stored_head_version`), and
@@ -135,6 +138,7 @@ from datasets_api.analysis import (
     STORED,
     AnalysisPending,
     DatasetRoot,
+    HeadFrameUnreadable,
     HeadsUnsettled,
     Latest,
     LocatedRoot,
@@ -209,6 +213,7 @@ from dfo_analysis_engine.place_type import (
     enrichment_role,
 )
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from materialise.method_status import method_status_classes_digest
 from materialise.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 from spec_registry.reader import StoredDefinition
 
@@ -554,6 +559,7 @@ class _RefusalKey:
     options_sha256: str
     rendered_under: str
     fold_version: int
+    method_status: str
 
 
 @dataclass(frozen=True)
@@ -1328,11 +1334,14 @@ class LiveRootSource:
         minting of them recorded since is read in its place (`_recorded_rendering`).
 
         Raises:
+            HeadFrameUnreadable: The version is the newest of its dataset this source read, and
+                its servable stored frame's bytes are missing or corrupt.
             RootExpired: The version's stored frame cannot make the rendering.
             RollupNotSummableError: The door refuses the sum.
         """
         spec_id, content_version = named.spec_id, named.content_version
         mint = MintOptions.model_validate(options)
+        unreadable: list[StoredArtifactLocation] = []
         recorded = (
             self._recorded_rendering(
                 spec_id, content_version, mint, base=lambda: stored, revoked_under=revoked_under
@@ -1351,8 +1360,16 @@ class LiveRootSource:
                 coverage_snapshot=self._deps.coverage.snapshot(),
                 render=True,
                 revoked_under=revoked_under,
+                on_unreadable=unreadable.append,
             )
             self._mark_read(spec_id, content_version, rendered)
+        if rendered is None and unreadable:
+            self._refuse_unreadable_head(
+                spec_id,
+                content_version,
+                unreadable[0],
+                reason="its stored frame is gone, so its rendering cannot be made",
+            )
         if rendered is None or _data_artifact(rendered) is None:
             raise RootExpired(
                 spec_id=spec_id,
@@ -1373,12 +1390,16 @@ class LiveRootSource:
     def _refusal_key(self, options: Mapping[str, Any]) -> _RefusalKey:
         """What a refused sum of `options` is recorded under: the SHA-256 of the options'
         RFC 8785 JSON, the serving code index and render format
-        (`versions.rendering_stamp`), which the summable axes follow, and the version of the
-        sum's fold (`SUM_FOLD_VERSION`), which its preconditions follow."""
+        (`versions.rendering_stamp`), which the summable axes follow, the version of the
+        sum's fold (`SUM_FOLD_VERSION`), which its preconditions follow, and the digest of the
+        measurement-method classification the fold reads
+        (`method_status.method_status_classes_digest`), which decides which methods a total
+        may mix."""
         return _RefusalKey(
             options_sha256=hashlib.sha256(rfc8785.dumps(dict(options))).hexdigest(),
             rendered_under=rendering_stamp(self._deps.code_index.stamp.content_hash),
             fold_version=SUM_FOLD_VERSION,
+            method_status=method_status_classes_digest(),
         )
 
     def _recorded_refusal(
@@ -1401,6 +1422,7 @@ class LiveRootSource:
             options_sha256=refusal.options_sha256,
             rendered_under=refusal.rendered_under,
             fold_version=refusal.fold_version,
+            method_status=refusal.method_status,
         )
         if refused is not None:
             self._sum_refused[key] = refused
@@ -1429,6 +1451,7 @@ class LiveRootSource:
                 options_sha256=refusal.options_sha256,
                 rendered_under=refusal.rendered_under,
                 fold_version=refusal.fold_version,
+                method_status=refusal.method_status,
                 refused=refused,
                 recorded_at=self._deps.now(),
             )
@@ -2067,10 +2090,35 @@ class LiveRootSource:
         )
         return LocatedRoot.of(replace(root, source=_LocatedFrame(location)))
 
+    def _refuse_unreadable_head(
+        self,
+        spec_id: str,
+        content_version: str,
+        location: StoredArtifactLocation,
+        *,
+        reason: str,
+    ) -> None:
+        """Refuse `HeadFrameUnreadable` naming `location` when `content_version` is the version
+        this source read for `spec_id`'s newest roots, whose head a settle can rebuild. Any
+        other version returns, for the caller's own refusal.
+
+        Raises:
+            HeadFrameUnreadable: As above.
+        """
+        if self._versions.get(spec_id) != content_version:
+            return
+        raise HeadFrameUnreadable(
+            spec_id=spec_id,
+            content_version=content_version,
+            artifact_digest=location.artifact_digest,
+            reason=reason,
+        )
+
     def read(self, root: LocatedRoot) -> Frame:
         """The frame of `root` as `locate` returned it.
 
         Raises:
+            HeadFrameUnreadable: As `_refuse_unreadable_head`, for a stored frame that is gone.
             RootExpired: Its file or stored frame is gone.
             TypeError: `root` is not located.
         """
@@ -2098,6 +2146,9 @@ class LiveRootSource:
         try:
             data = store.get(artifact_digest=location.artifact_digest, tier=Tier(location.tier))
         except ArtifactNotFoundError:
+            self._refuse_unreadable_head(
+                spec_id, content_version, location, reason="its stored frame is gone"
+            )
             raise RootExpired(
                 spec_id=spec_id, content_version=content_version, reason="its stored frame is gone"
             ) from None
@@ -2130,16 +2181,32 @@ def newest_spec_version(
     return root.dataset
 
 
-def _settled(served: StoredDefinition, *, deps: DefinitionDeps, trace_id: str | None) -> str:
+def _settled(
+    served: StoredDefinition,
+    *,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    unusable: str | None = None,
+    inline: bool = True,
+    on_materialised: Callable[[str], None] | None = None,
+) -> str:
     """The dataset version a newest root of `served` reads once its head is settled
-    (`doors.definition.settle_head`).
+    (`doors.definition.settle_head`, given `unusable`, `inline` and `on_materialised`).
 
     Raises:
-        AnalysisPending: The rebuild runs past the inline budget, naming its operation.
+        AnalysisPending: The rebuild runs past the inline budget, or is not run inline,
+            naming its operation.
         RefreshRebuildFailed: The rebuild failed and will not be retried.
     """
     try:
-        return settle_head(stored=served, deps=deps, trace_id=trace_id)
+        return settle_head(
+            stored=served,
+            deps=deps,
+            trace_id=trace_id,
+            unusable=unusable,
+            inline=inline,
+            on_materialised=on_materialised,
+        )
     except OperationSubmitted as submitted:
         operation = submitted.operation
         if operation.state == "failed":
@@ -2152,27 +2219,46 @@ def _settled(served: StoredDefinition, *, deps: DefinitionDeps, trace_id: str | 
 
 
 def settle_heads(
-    heads: Mapping[str, str], *, deps: DefinitionDeps, trace_id: str | None
+    heads: Mapping[str, str],
+    *,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    unusable: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """The dataset version each newest dataset `heads` names reads, each head settled in turn
     (`_settled`), for a request keyed by a source given `settled` (`HeadsUnsettled`). `heads`
     maps each served id to an id a root posted it under. The posted id is resolved again here,
     and each version is filed under the served id that resolution names, the definition it
     settled, so a registry change since keying files no version under a definition it was
-    not read from. Every head is settled before a pending one answers, so one pending answer
-    names every rebuild the request waits on.
+    not read from. `unusable` maps a served id to the digest of a stored frame of its head's
+    version a read found missing or corrupt, so that head rebuilds (`HeadFrameUnreadable`).
+
+    The heads rebuild inline until `analysis_settle_inline_rebuilds` of them have, and every
+    later head that needs a rebuild submits it as an operation, so one request's settle does
+    a bounded share of inline work. Every head is settled before a pending one answers, so
+    one pending answer names every rebuild the request waits on.
 
     Raises:
-        AnalysisPending: A rebuild runs past the inline budget, every such rebuild named.
+        AnalysisPending: A rebuild runs past the inline budget or past the inline rebuilds,
+            every such rebuild named.
         RefreshRebuildFailed: A rebuild failed and will not be retried.
         As `served_spec` and `settle_head`.
     """
     settled: dict[str, str] = {}
     pending: list[AnalysisPending] = []
+    rebuilt: list[str] = []
     for posted in heads.values():
         served = served_spec(spec_id=posted, deps=deps, trace_id=trace_id)
         try:
-            settled[served.spec_id] = _settled(served, deps=deps, trace_id=trace_id)
+            settled[served.spec_id] = _settled(
+                served,
+                deps=deps,
+                trace_id=trace_id,
+                unusable=(unusable or {}).get(served.spec_id),
+                # The setting is at least 1, so a request's first rebuild is inline.
+                inline=not rebuilt or len(rebuilt) < deps.settings.analysis_settle_inline_rebuilds,
+                on_materialised=rebuilt.append,
+            )
         except AnalysisPending as waiting:
             pending.append(waiting)
     if pending:

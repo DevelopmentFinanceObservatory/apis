@@ -604,6 +604,20 @@ class RootExpired(FrameUnavailable):
     code = "artifact_expired"
 
 
+class HeadFrameUnreadable(RootExpired):
+    """A newest root's version, the one its dataset's head named, links a servable stored frame
+    whose bytes are missing or corrupt, so the root can neither read nor render it. Only a
+    rebuild of the head stores the bytes again, so the door settles that head once more with
+    `artifact_digest` named unusable (`analysis_roots.settle_heads`) and runs the request again.
+    A caller that settles no head again refuses it as `RootExpired`."""
+
+    def __init__(
+        self, *, spec_id: str, content_version: str, artifact_digest: str, reason: str
+    ) -> None:
+        self.artifact_digest = artifact_digest
+        super().__init__(spec_id=spec_id, content_version=content_version, reason=reason)
+
+
 class RootRecipeMissing(FrameUnavailable):
     """A derived root holds no stored recipe to compute it from. Maps to `recipe_not_found`."""
 
@@ -3570,6 +3584,20 @@ class AnchorRequest(BaseModel):
     )
 
 
+def parsed_populations(request: AnchorRequest) -> Populations:
+    """The populations `request`'s rolling step counts over, parsed. A door parses them before
+    it resolves any root (`run_anchor` parses them again), so a request they refuse reads no
+    head and settles none.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, for populations that do not parse.
+    """
+    try:
+        return _POPULATIONS.validate_python(canonical_populations(request.populations))
+    except (ValidationError, ValueError, KeyError, TypeError) as exc:
+        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail=f"populations: {exc}")) from exc
+
+
 def run_anchor(
     request: AnchorRequest,
     *,
@@ -3587,10 +3615,7 @@ def run_anchor(
         AnalysisPending: A root is still building.
         AnalysisTooLarge: The roots hold more than `bounds.max_root_rows` rows.
     """
-    try:
-        populations = _POPULATIONS.validate_python(canonical_populations(request.populations))
-    except (ValidationError, ValueError, KeyError, TypeError) as exc:
-        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail=f"populations: {exc}")) from exc
+    parsed = parsed_populations(request)
     resolved = resolve_roots(
         [PlannedRoot(root=root) for root in request.roots],
         source=source,
@@ -3601,7 +3626,7 @@ def run_anchor(
     with permit():
         frames = _read_roots(located, source=source, cap=bounds.max_root_rows)
         anchor = latest_period(
-            populations,
+            parsed,
             [
                 (root.frame.spec_id, admit(frame, content_version=root.frame.content_version))
                 for root, frame in zip(resolved, frames, strict=True)
@@ -3627,6 +3652,7 @@ __all__ = [
     "DatasetRoot",
     "DerivedRoot",
     "FrameUnavailable",
+    "HeadFrameUnreadable",
     "HeadsUnsettled",
     "Latest",
     "LocatedRoot",
@@ -3653,6 +3679,7 @@ __all__ = [
     "described_steps",
     "left_out_of",
     "merged_roots",
+    "parsed_populations",
     "plan_roots",
     "prepare_analysis",
     "recorded_dataset_root",

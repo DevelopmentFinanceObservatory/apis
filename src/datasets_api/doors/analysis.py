@@ -82,9 +82,15 @@ takes no ledger reservation, so every refusal the records decide, and the pendin
 dataset root under `latest: true`) reads the version its dataset's head records serve. When a
 head's records cannot serve it, keying names every such dataset across the request's roots,
 and one job on the work executor settles them all (`analysis_roots.settle_heads`): each head
-judged as the definition door judges it and rebuilt inline within the sync budget, one 202
-naming every rebuild past it. The request is then keyed once more over the versions settled.
-The caller holds one of its keying share across keying and settling. A run whose roots need a
+judged as the definition door judges it and rebuilt inline within the sync budget, until
+`DATASETS_ANALYSIS_SETTLE_INLINE_REBUILDS` heads have, one 202 naming every rebuild past the
+budget or past that count. At most `DATASETS_ANALYSIS_SETTLE_MAX_CONCURRENCY` settle jobs run
+at once on an instance; a request finding every place held waits up to `_SETTLE_WAIT_SECONDS`
+for one, then refuses a retryable 503. The request is then keyed once more over the versions
+settled. The caller holds one of its keying share across keying and settling. A run or anchor
+that finds the stored frame of a newest root's version linked and servable but its bytes gone
+(`analysis.HeadFrameUnreadable`) settles that head again with the frame named, which rebuilds
+it, and runs once more; a second such refusal answers `artifact_expired`. A run whose roots need a
 frame read or a render to be keyed is keyed on its analysis thread, its newest roots reading
 the versions keying read, so no analysis thread reads a head. That thread records on the
 version's records the StatVars it counts from a stored frame for a trace that counts none, and
@@ -135,6 +141,7 @@ version once for each set of revoking ids.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
 import threading
@@ -165,6 +172,7 @@ from datasets_api.analysis import (
     AnalysisTooLarge,
     AnchorRequest,
     FrameUnavailable,
+    HeadFrameUnreadable,
     HeadsUnsettled,
     PlannedRoot,
     PreparedAnalysis,
@@ -176,6 +184,7 @@ from datasets_api.analysis import (
     RootSource,
     SeveralMembers,
     SpecRoot,
+    parsed_populations,
     prepare_analysis,
     resolve_roots,
     run_anchor,
@@ -869,6 +878,23 @@ def _anchor_job(
 
 _REFUSED = (AnalysisRefused, SeveralMembers, FrameUnavailable, AnalysisTooLarge)
 
+
+async def _once_more_if_unreadable(
+    run: Callable[[Mapping[str, str] | None], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """`run(None)`, or, when it finds a newest root's stored frame unreadable
+    (`HeadFrameUnreadable`), `run` again with that frame named unusable for its head, so the
+    settle stage rebuilds the head. A second such refusal stands.
+
+    Raises:
+        HeadFrameUnreadable: The second run finds a stored frame unreadable.
+    """
+    try:
+        return await run(None)
+    except HeadFrameUnreadable as unreadable:
+        return await run({unreadable.spec_id: unreadable.artifact_digest})
+
+
 # The longest a request waits for a thread of the analysis key executor, as the shares door waits
 # for its own. Warm keys take well under a second, so a burst of stored answers queues within it.
 _KEY_WAIT_SECONDS = 5.0
@@ -880,6 +906,11 @@ _KEY_QUEUE_PER_THREAD = 4
 # compute in turn within the bound.
 _RUN_WAIT_SECONDS = 5.0
 _RUN_QUEUE_PER_THREAD = 4
+# The longest a request waits for a settle place (`analysis_settle_max_concurrency`), as long
+# as it waits for a keying thread, and how often it looks for one, as an executor's admission
+# polls (`door_executor.DoorExecutor.run`).
+_SETTLE_WAIT_SECONDS = 5.0
+_SETTLE_POLL_SECONDS = 0.02
 
 
 class _CallerShares:
@@ -967,6 +998,9 @@ class _AnalysisRoutes:
         # event loop alone.
         self._keying = 0
         self._running = 0
+        # The requests holding one of the places settle jobs take on the work executor
+        # (`analysis_settle_max_concurrency`). Read and written on the event loop alone.
+        self._settling = 0
         # The same requests counted by caller, each caller to its share of the stage.
         self._keying_shares = _CallerShares("keying")
         self._running_shares = _CallerShares("computing")
@@ -1144,19 +1178,22 @@ class _AnalysisRoutes:
         caller: str,
         body: AnalysisRequest | AnchorRequest,
         trace_id: str | None,
+        unusable: Mapping[str, str] | None = None,
     ) -> K:
         """Key `body` with `job` on the analysis key executor, settle the newest heads it
-        names in one job on the work executor (`analysis_roots.settle_heads`), and key it once
-        more over the versions settled. The caller holds one of its keying share across the
-        three stages.
+        names in one job on the work executor (`_settle`), and key it once more over the
+        versions settled. `unusable` maps a served id to a stored frame of its head's version a
+        run found unreadable (`HeadFrameUnreadable`), and those heads are settled too, the
+        frame named, whatever keying named. The caller holds one of its keying share across
+        the three stages.
 
         Raises:
             CallerOverShare: `caller` already holds its keying share.
-            AnalysisBackpressure: An executor stays full, as the module docstring says.
+            AnalysisBackpressure: An executor stays full, or the settle places do, as the
+                module docstring says.
             AnalysisPending: A rebuild runs past the inline budget, every one named.
             HeadsUnsettled: The second key still names heads to settle.
         """
-        assert deps.deadline is not None
         share = _share(
             current.settings.analysis_key_max_per_caller,
             pool_size=current.analysis_key_executor.pool_size,
@@ -1173,9 +1210,53 @@ class _AnalysisRoutes:
         )
         with self._keying_shares.hold(caller, share=share, timings=timings):
             keyed = await key(settled={})
-            if not keyed.unsettled:
+            heads = {**keyed.unsettled, **{spec_id: spec_id for spec_id in unusable or {}}}
+            if not heads:
                 return keyed
-            settled = await _run_retrieval(
+            settled = await self._settle(
+                current=current,
+                deps=deps,
+                timings=timings,
+                heads=heads,
+                trace_id=trace_id,
+                unusable=unusable or {},
+            )
+            keyed = await key(settled={**keyed.versions, **settled})
+            if keyed.unsettled:
+                raise HeadsUnsettled(keyed.unsettled)
+            return keyed
+
+    async def _settle(
+        self,
+        *,
+        current: Deps,
+        deps: DefinitionDeps,
+        timings: PhaseTimings,
+        heads: Mapping[str, str],
+        trace_id: str | None,
+        unusable: Mapping[str, str],
+    ) -> dict[str, str]:
+        """Settle `heads` in one job on the work executor (`analysis_roots.settle_heads`),
+        holding one of the `analysis_settle_max_concurrency` settle places from before the job
+        waits for a thread until it ends. A request finding every place held polls for one, on
+        the event loop, for at most `_SETTLE_WAIT_SECONDS` and the request's deadline.
+
+        Raises:
+            AnalysisBackpressure: No settle place, or no work-executor thread, came free.
+            As `settle_heads`.
+        """
+        assert deps.deadline is not None
+        limit = current.settings.analysis_settle_max_concurrency
+        waited_by = time.monotonic() + min(
+            _SETTLE_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())
+        )
+        while self._settling >= limit:
+            if time.monotonic() >= waited_by:
+                raise AnalysisBackpressure()
+            await asyncio.sleep(_SETTLE_POLL_SECONDS)
+        self._settling += 1
+        try:
+            return await _run_retrieval(
                 current.work_executor,
                 settle_heads,
                 deps=deps,
@@ -1184,45 +1265,51 @@ class _AnalysisRoutes:
                 wait_seconds=min(_KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
                 keep_waiting=bound_release_served(),
                 timed_hop=True,
-                heads=keyed.unsettled,
+                heads=heads,
                 trace_id=trace_id,
+                unusable=unusable,
             )
-            keyed = await key(settled={**keyed.versions, **settled})
-            if keyed.unsettled:
-                raise HeadsUnsettled(keyed.unsettled)
-            return keyed
+        finally:
+            self._settling -= 1
 
     def _keyed_run(self, body: AnalysisRequest) -> _Answering:
         """Key `body` and read its stored answer on the analysis key executor, settling the
         newest heads keying names on the work executor in between, then compute any other run
-        on the analysis executor. The caller holds one of its keying share across keying and
-        settling, and one of its computing share while it waits for or holds an analysis
-        thread."""
+        on the analysis executor. A run that finds a newest root's stored frame unreadable
+        (`HeadFrameUnreadable`) settles that head again, the frame named, and runs once more;
+        meeting it again, it refuses `artifact_expired`. The caller holds one of its keying
+        share across keying and settling, and one of its computing share while it waits for or
+        holds an analysis thread."""
 
         async def answering(
             current: Deps, deps: DefinitionDeps, timings: PhaseTimings, caller: str
         ) -> dict[str, Any]:
             trace_id = get_trace_id()
-            keyed = await self._settled(
-                _key_job,
-                current=current,
-                deps=deps,
-                timings=timings,
-                caller=caller,
-                body=body,
-                trace_id=trace_id,
-            )
-            if keyed.answer is not None:
-                return keyed.answer
-            return await self._on_analysis_thread(
-                self._analysis_job,
-                current=current,
-                deps=deps,
-                timings=timings,
-                caller=caller,
-                keyed=keyed,
-                trace_id=trace_id,
-            )
+
+            async def run(unusable: Mapping[str, str] | None) -> dict[str, Any]:
+                keyed = await self._settled(
+                    _key_job,
+                    current=current,
+                    deps=deps,
+                    timings=timings,
+                    caller=caller,
+                    body=body,
+                    trace_id=trace_id,
+                    unusable=unusable,
+                )
+                if keyed.answer is not None:
+                    return keyed.answer
+                return await self._on_analysis_thread(
+                    self._analysis_job,
+                    current=current,
+                    deps=deps,
+                    timings=timings,
+                    caller=caller,
+                    keyed=keyed,
+                    trace_id=trace_id,
+                )
+
+            return await _once_more_if_unreadable(run)
 
         return answering
 
@@ -1242,37 +1329,46 @@ class _AnalysisRoutes:
         )
 
     def _anchored(self, body: AnchorRequest) -> _Answering:
-        """Answer the anchor `body` on a thread of the analysis executor (`_anchor_job`). An
-        anchor with a newest root first settles its heads as a run does (`_settled`), so its
-        analysis thread reads the versions keying read and settles no head."""
+        """Answer the anchor `body` on a thread of the analysis executor (`_anchor_job`). Its
+        populations are parsed first (`analysis.parsed_populations`), so populations that do not parse
+        refuse before any root is resolved or head settled. An anchor with a newest root then
+        settles its heads as a run does (`_settled`), so its analysis thread reads the versions
+        keying read and settles no head, and settles a head whose frame it finds unreadable
+        once more as a run does (`_keyed_run`)."""
 
         async def answering(
             current: Deps, deps: DefinitionDeps, timings: PhaseTimings, caller: str
         ) -> dict[str, Any]:
             trace_id = get_trace_id()
-            versions: Mapping[str, str] = {}
-            if _reads_newest(body):
-                keyed = await self._settled(
-                    _anchor_key_job,
+            parsed_populations(body)
+
+            async def run(unusable: Mapping[str, str] | None) -> dict[str, Any]:
+                versions: Mapping[str, str] = {}
+                if _reads_newest(body):
+                    keyed = await self._settled(
+                        _anchor_key_job,
+                        current=current,
+                        deps=deps,
+                        timings=timings,
+                        caller=caller,
+                        body=body,
+                        trace_id=trace_id,
+                        unusable=unusable,
+                    )
+                    versions = keyed.versions
+                return await self._on_analysis_thread(
+                    _anchor_job,
                     current=current,
                     deps=deps,
                     timings=timings,
                     caller=caller,
+                    reserve=True,
                     body=body,
                     trace_id=trace_id,
+                    versions=versions,
                 )
-                versions = keyed.versions
-            return await self._on_analysis_thread(
-                _anchor_job,
-                current=current,
-                deps=deps,
-                timings=timings,
-                caller=caller,
-                reserve=True,
-                body=body,
-                trace_id=trace_id,
-                versions=versions,
-            )
+
+            return await _once_more_if_unreadable(run)
 
         return answering
 

@@ -421,33 +421,51 @@ def serve_spec(
     )
 
 
-def settle_head(*, stored: StoredDefinition, deps: DefinitionDeps, trace_id: str | None) -> str:
+def settle_head(
+    *,
+    stored: StoredDefinition,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    unusable: str | None = None,
+    inline: bool = True,
+    on_materialised: Callable[[str], None] | None = None,
+) -> str:
     """The dataset version a newest analysis root of the served definition `stored` reads, its
     head judged as a GET judges it (`serve_spec`): a head the judgement keeps answers when its
     version's stored frame is servable or, aged out with its object present, renews
     (`current.settled_version`), and any other head rebuilds, inline under the sync budget and
-    as an operation past it. The serve names the bare frame file (`render.FRAME_FILE_OPTIONS`),
-    since a serve naming no rendering refuses an estimate over the inline ceiling where this
-    one submits an operation, and a rebuild makes the raw version and that file alone; a
-    root's own rendering of the version is made when the root is read. Returns the raw version a rebuild of this call materialised, else
-    the version of the head it kept. Revocations under the served id refuse here, and those
-    under an id a root posted refuse when that root reads the version.
+    as an operation past it. A head whose version links `unusable`, a stored frame a read found
+    missing or corrupt, rebuilds. Without `inline` every rebuild is submitted as an operation
+    (`DefinitionDeps.inline_rebuilds`). The serve names the bare frame file
+    (`render.FRAME_FILE_OPTIONS`), since a serve naming no rendering refuses an estimate over
+    the inline ceiling where this one submits an operation, and a rebuild makes the raw version
+    and that file alone; a root's own rendering of the version is made when the root is read.
+    Returns the raw version a rebuild of this call materialised, which `on_materialised` is
+    told of, else the version of the head it kept. Revocations under the served id refuse
+    here, and those under an id a root posted refuse when that root reads the version.
 
     Raises:
         OperationSubmitted: The rebuild is queued, or failed for good.
         As `serve_spec`.
     """
     materialised: list[str] = []
+
+    def rebuilt(content_version: str) -> None:
+        materialised.append(content_version)
+        if on_materialised is not None:
+            on_materialised(content_version)
+
+    serving = deps if inline else dataclasses.replace(deps, inline_rebuilds=False)
     manifest = serve_spec(
         stored=stored,
         options=FRAME_FILE_OPTIONS,
         trigger="get",
-        deps=deps,
+        deps=serving,
         trace_id=trace_id,
         load_head=lambda content_version, _snapshot: settled_version(
-            stored.spec_id, content_version, deps=deps
+            stored.spec_id, content_version, deps=serving, unusable=unusable
         ),
-        on_materialised=materialised.append,
+        on_materialised=rebuilt,
     )
     return materialised[-1] if materialised else manifest.content_version
 

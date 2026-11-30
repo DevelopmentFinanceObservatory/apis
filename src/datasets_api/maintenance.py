@@ -27,8 +27,10 @@ lands on the UTC day that spent the unit.
 (`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
 `running`. It then deletes `done` and `failed` rows last updated more than
 `WORKING_TIER_RETENTION` ago, the window the capabilities document publishes as
-`operation_retention_days`, and writes one `datasets_operations_aged` line with both counts. It
-reads the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is
+`operation_retention_days`, then the refused sums analysis roots recorded
+(`datasets.version_sum_refusal`) more than that window ago, which a later read folds again
+(`version_store.delete_aged_sum_refusals`), and writes one `datasets_operations_aged` line with
+the three counts. It reads the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is
 the API's own.
 
 `backfill-frame1` runs once per environment. For every version linking a pinned frame1 document
@@ -471,6 +473,7 @@ from datasets_api.store_errors import (
 from datasets_api.version_descriptions import mint_title
 from datasets_api.version_store import (
     LiveVersionRecordWriter,
+    delete_aged_sum_refusals,
     lock_version_links,
     rendering_key,
 )
@@ -625,14 +628,16 @@ class OperationAgeingSettings(BaseSettings):
 
 
 def run_age_operations(*, store: DatasetStore, deadline: timedelta, now: Clock = utc_now) -> None:
-    """Fail abandoned operations, delete terminal ones past the published retention, and emit
-    both counts."""
+    """Fail abandoned operations, delete terminal ones and recorded sum refusals past the
+    published retention, and emit the three counts."""
     failed = fail_abandoned_operations(store=store, deadline=deadline, now=now)
     deleted = delete_terminal_operations(store=store, older_than=WORKING_TIER_RETENTION, now=now)
+    refusals = delete_aged_sum_refusals(store=store, older_than=WORKING_TIER_RETENTION, now=now)
     emit(
         "datasets_operations_aged",
         failed_abandoned_operations=failed,
         deleted_operations=deleted,
+        deleted_sum_refusals=refusals,
     )
 
 

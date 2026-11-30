@@ -82,17 +82,6 @@ CREATE TABLE datasets.version_stat_vars (
     recorded_at TEXT NOT NULL,
     PRIMARY KEY (subject_id, content_version)
 );
-CREATE TABLE datasets.version_sum_refusal (
-    subject_id TEXT NOT NULL,
-    content_version TEXT NOT NULL,
-    options_sha256 TEXT NOT NULL,
-    rendered_under TEXT NOT NULL,
-    fold_version INTEGER NOT NULL,
-    axis TEXT NOT NULL,
-    precondition TEXT NOT NULL,
-    recorded_at TEXT NOT NULL,
-    PRIMARY KEY (subject_id, content_version, options_sha256, rendered_under, fold_version)
-);
 CREATE TABLE datasets.version_revocation (
     subject_id TEXT NOT NULL,
     content_version TEXT NOT NULL,

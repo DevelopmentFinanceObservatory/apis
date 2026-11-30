@@ -290,7 +290,8 @@ def test_a_missing_or_unknown_task_is_refused():
 def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_retention(capsys):
     """No poll or delivery touches these rows. The abandoned ones are failed at this run's time,
     so the same run's delete leaves them for the retention window. A running row stays unless
-    its lease ended and its claim was the final delivery."""
+    its lease ended and its claim was the final delivery. A refused sum recorded past the
+    window is deleted too, and one recorded within it stays."""
     now = datetime(2026, 3, 1, tzinfo=UTC)
     published = timedelta(days=WORKING_TIER_RETENTION.days)
     deadline = timedelta(seconds=600)
@@ -326,11 +327,24 @@ def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_rete
                         final_delivery,
                     ),
                 )
+            for options_sha256, age in (
+                ("old", published + timedelta(seconds=1)),
+                ("new", published),
+            ):
+                tx.execute(
+                    "INSERT INTO datasets.version_sum_refusal (subject_id, content_version, "
+                    "options_sha256, rendered_under, fold_version, method_status, axis, "
+                    "precondition, recorded_at) VALUES ('spec_a', 'cv_a', %s, 'stamp', 1, "
+                    "'sha256:m', 'recipient', 'facet_homogeneity', %s)",
+                    (options_sha256, now - age),
+                )
         store = LiveOperationStore(store=fake, now=lambda: now)
 
         maintenance.run_age_operations(store=fake, deadline=deadline, now=lambda: now)
 
         stored = {id: store.get(id) for id, *_ in rows}
+        with fake.transaction() as tx:
+            refusals = tx.fetch_all("SELECT options_sha256 FROM datasets.version_sum_refusal")
     finally:
         fake.close()
 
@@ -351,6 +365,8 @@ def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_rete
     assert [(line["failed_abandoned_operations"], line["deleted_operations"]) for line in aged] == [
         (2, 1)
     ]
+    assert [line["deleted_sum_refusals"] for line in aged] == [1]
+    assert [row["options_sha256"] for row in refusals] == ["new"]
 
 
 _TASKS = ["sweep", "age-operations", "backfill-frame1", "settle"]

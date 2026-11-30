@@ -79,7 +79,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from artifact_store.errors import ArtifactRecordConflictError
@@ -1153,9 +1153,11 @@ class LiveVersionLister:
         options_sha256: str,
         rendered_under: str,
         fold_version: int,
+        method_status: str,
     ) -> dict[str, str] | None:
         """The version's `datasets.version_sum_refusal` row for `options_sha256` under
-        `rendered_under` and `fold_version`, as `{axis, precondition}`, else `None`."""
+        `rendered_under`, `fold_version` and `method_status`, as `{axis, precondition}`, else
+        `None`."""
         row = self._root_read_statement(
             "reading a refused sum",
             subject_id,
@@ -1163,8 +1165,15 @@ class LiveVersionLister:
             lambda tx: tx.fetch_one(
                 "SELECT axis, precondition FROM datasets.version_sum_refusal "
                 "WHERE subject_id = %s AND content_version = %s AND options_sha256 = %s "
-                "AND rendered_under = %s AND fold_version = %s",
-                (subject_id, content_version, options_sha256, rendered_under, fold_version),
+                "AND rendered_under = %s AND fold_version = %s AND method_status = %s",
+                (
+                    subject_id,
+                    content_version,
+                    options_sha256,
+                    rendered_under,
+                    fold_version,
+                    method_status,
+                ),
             ),
         )
         if row is None:
@@ -1179,11 +1188,12 @@ class LiveVersionLister:
         options_sha256: str,
         rendered_under: str,
         fold_version: int,
+        method_status: str,
         refused: Mapping[str, str],
         recorded_at: datetime,
     ) -> None:
         """Insert the version's `datasets.version_sum_refusal` row for `options_sha256` under
-        `rendered_under` and `fold_version`, leaving one already there."""
+        `rendered_under`, `fold_version` and `method_status`, leaving one already there."""
         self._root_read_statement(
             "recording a refused sum",
             subject_id,
@@ -1191,15 +1201,17 @@ class LiveVersionLister:
             lambda tx: tx.execute(
                 "INSERT INTO datasets.version_sum_refusal "
                 "(subject_id, content_version, options_sha256, rendered_under, fold_version, "
-                "axis, precondition, recorded_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                "method_status, axis, precondition, recorded_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (subject_id, content_version, options_sha256, rendered_under, "
-                "fold_version) DO NOTHING",
+                "fold_version, method_status) DO NOTHING",
                 (
                     subject_id,
                     content_version,
                     options_sha256,
                     rendered_under,
                     fold_version,
+                    method_status,
                     refused["axis"],
                     refused["precondition"],
                     recorded_at,
@@ -1596,3 +1608,43 @@ def _stored_heads_in(
         }
         reads[spec_id] = StoredHeadRead(head=head, withdrawn=not revoked.isdisjoint(withdrawing))
     return reads
+
+
+def delete_aged_sum_refusals(
+    *,
+    store: DatasetStore,
+    older_than: timedelta,
+    now: Callable[[], datetime] = utc_now,
+    batch_size: int = 1_000,
+) -> int:
+    """Delete the `datasets.version_sum_refusal` rows recorded more than `older_than` ago, so
+    the table holds the refusals of that window alone. A read after its row is gone folds the
+    sum once more and records it again (`LiveVersionLister.record_sum_refused`). Each batch of
+    at most `batch_size` rows commits in its own transaction, and the run stops at the first
+    short batch. Returns the number of rows deleted.
+
+    Raises:
+        DatasetsStoreUnavailable: A batch failed; the batches before it stay deleted.
+    """
+    cutoff = now() - older_than
+    sql = (
+        "DELETE FROM datasets.version_sum_refusal WHERE (subject_id, content_version, "
+        "options_sha256, rendered_under, fold_version, method_status) IN (SELECT subject_id, "
+        "content_version, options_sha256, rendered_under, fold_version, method_status FROM "
+        "datasets.version_sum_refusal WHERE recorded_at < %s LIMIT %s) RETURNING subject_id"
+    )
+    deleted = 0
+    while True:
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with store.transaction() as tx:
+                batch = len(tx.fetch_all(sql, (cutoff, batch_size)))
+        except Exception as exc:
+            failure = f"deleting aged sum refusals failed: {safe_diagnostics(exc)}"
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        deleted += batch
+        if batch < batch_size:
+            return deleted
