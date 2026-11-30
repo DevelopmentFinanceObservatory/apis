@@ -104,10 +104,9 @@ class SkillSummary(ResponseModel):
     frontmatter: dict[str, FrontMatterValue] = Field(
         description="the whole parsed front matter, every scalar a string"
     )
-    frontmatter_text: str | None = Field(
+    frontmatter_text: str = Field(
         description="`SKILL.md`'s front matter block verbatim, from the opening `---` line "
-        "through the closing `---` line and the newline after it. Null when the block "
-        "exceeds 64 KiB"
+        "through the closing `---` line and the newline after it"
     )
     content_version: str = Field(
         description="`sha256:` digest over the manifest's paths and digests, in order"

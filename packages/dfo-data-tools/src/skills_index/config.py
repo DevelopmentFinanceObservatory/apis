@@ -88,10 +88,6 @@ SKILLS_ROSTER_MAX_RESULTS = 10_000
 # 256 KiB limit.
 SKILL_BODY_MAX_BYTES = 256 * 1024
 
-# The list door serves each skill's front matter block verbatim. A block past this
-# many UTF-8 bytes is served as null, and the build logs the skill once.
-SKILL_FRONTMATTER_TEXT_MAX_BYTES = 64 * 1024
-
 # Total retained skill content per build, separate from the per-skill limit.
 # It counts decoded Markdown bytes.
 # Two index generations and a datasets CSV may coexist in the 1 GiB container.

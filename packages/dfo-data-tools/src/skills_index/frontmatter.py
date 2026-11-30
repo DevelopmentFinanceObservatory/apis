@@ -23,7 +23,11 @@ from pydantic import TypeAdapter
 
 from skills_index.types import FrontMatterValue
 
-_FRONT_MATTER_BLOCK = re.compile(r"\A---[ \t]*\r?\n(.*?)^---[ \t]*\r?$", re.DOTALL | re.MULTILINE)
+# The closing line's newline belongs to the match, so `end()` is the offset the
+# block's verbatim text stops at.
+_FRONT_MATTER_BLOCK = re.compile(
+    r"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
+)
 
 
 # Agent Skills front matter is a flat mapping with an occasional list or
@@ -46,13 +50,13 @@ class FrontMatterInvalid(ValueError):
 @dataclass(frozen=True, slots=True)
 class ParsedFrontMatter:
     """The whole parsed `mapping`, with its string `name` and `description`, and
-    `text`, the block verbatim from the opening `---` line through the closing
-    `---` line and the newline after it."""
+    `end`, the offset in the parsed text just past the closing `---` line and the
+    newline after it. `text[:end]` is the block verbatim."""
 
     name: str
     description: str
     mapping: dict[str, FrontMatterValue]
-    text: str
+    end: int
 
 
 def _refuse_unbounded_events(source: str) -> None:
@@ -111,9 +115,4 @@ def read_front_matter(text: str, *, skill_id: str) -> ParsedFrontMatter:
         raise FrontMatterInvalid(
             f"front matter does not serialise as the Skills API wire model: {exc}"
         ) from exc
-    end = block.end()
-    if text.startswith("\r\n", end):
-        end += 2
-    elif text.startswith("\n", end):
-        end += 1
-    return ParsedFrontMatter(name=name, description=description, mapping=parsed, text=text[:end])
+    return ParsedFrontMatter(name=name, description=description, mapping=parsed, end=block.end())
