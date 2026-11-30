@@ -371,9 +371,11 @@ class _VersionRecordFakeTransaction:
         if sql.strip().upper().startswith("SELECT PG_ADVISORY_XACT_LOCK"):
             # The store lock serialises transactions, so SQLite needs no advisory-lock function.
             return
-        if sql.strip().upper().startswith("SAVEPOINT") and not self._conn.in_transaction:
+        statement = sql.strip().upper()
+        if statement.startswith(("SAVEPOINT", "CREATE")) and not self._conn.in_transaction:
             # A Postgres transaction is open from its first statement. A SQLite savepoint with
-            # none open starts one, which its RELEASE would commit, so open it first.
+            # none open starts one, which its RELEASE would commit, and sqlite3 commits DDL run
+            # outside one, so open it first and let a rollback drop what it created.
             self._conn.execute("BEGIN")
         _run(self._conn, sql, params)
 

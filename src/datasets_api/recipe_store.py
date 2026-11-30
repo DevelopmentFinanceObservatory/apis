@@ -68,6 +68,7 @@ from datasets_api.root_options import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
+from dfo_analysis_engine.evaluate import op_specs_parse
 from dfo_analysis_engine.recipe import (
     RECIPE_SCHEMA_VERSION,
     derived_nodes,
@@ -414,7 +415,10 @@ version moves neither.
 The faults `form_faults` finds are fixed for this form number: every row stored at it passes
 the test, so a build may add a `FormFault` here only for a body no row stored at this form can
 hold, as `FROZEN_MARKED`, which only a version 1 row carries, and any other change to the test
-names a new form, 3."""
+names a new form, 3. The engine's op-spec parse (`FormFault.TREE`) is the one test a stored row
+at this form may fail: the recipe door stored version 2 bodies before the test parsed their
+op-specs, so a row may hold an op-spec every run refuses `op_spec_invalid`. Its verdict is
+`Frozen(body_unreadable)` (`replay_verdict`), so no run expands it."""
 
 LEGACY_KIND_COLUMN = "kind"
 """The column token for every party role's kind that recipes recorded before the mint door read
@@ -452,8 +456,9 @@ to `frame_ref`, which is then a second slice of the same frame."""
 class FormFault(StrEnum):
     """How a recipe falls short of the canonical form (`form_faults`)."""
 
-    # Its anchor roots or root order differ from `canonical_recipe`'s, or the engine cannot
-    # place them.
+    # Its anchor roots or root order differ from `canonical_recipe`'s, the engine cannot place
+    # them, or a derived node states an op-spec the engine does not parse
+    # (`dfo_analysis_engine.evaluate.op_specs_parse`).
     TREE = "tree_not_canonical"
     # A root's options differ from `root_options.stated_options`, are no object, or state
     # `columns` or `groupby.by` that are no list of names (`root_options.options_malformed`).
@@ -482,13 +487,14 @@ def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
     total: a body that is no recipe, such as a tree naming a root index past its `roots`,
     holds a fault, and the test raises nothing a body can cause (`UNREADABLE_BODY`).
 
-    Every row stored at `RECIPE_FORM` passes it: the analysis route writes only such bodies,
+    Every row stored at `RECIPE_FORM` passes it but one holding an op-spec the engine does not
+    parse (`RECIPE_FORM`): the analysis route writes only such bodies,
     `write_recipe` refuses any other stating that form, and `maintenance normalise-recipes`
     writes it only on a body that passes. So the analysis runner reads every root of such a
     row, and none states a scope."""
     found: set[FormFault] = set()
     try:
-        if canonical_recipe(body) != body:
+        if canonical_recipe(body) != body or not op_specs_parse(body["tree"]):
             found.add(FormFault.TREE)
     except UNREADABLE_BODY:
         found.add(FormFault.TREE)
@@ -584,13 +590,21 @@ def form_refusal(record: RecipeRecord) -> RecipeFormRefused | None:
     )
 
 
+# A write inserts again only after another transaction released the replay key that kept
+# its previous insert out, so a third attempt needs a third release between two statements.
+_INSERT_ATTEMPTS = 3
+
+
 def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetime) -> RecipeWritten:
     """Insert `record`, or compare it with the row that kept the insert out.
 
     `ON CONFLICT DO NOTHING` covers both the pair's primary key and the unique replay key, and
-    waits for a concurrent inserter to commit. Each read after it runs as its own statement, so
-    under READ COMMITTED it sees the row that won. Version rows are never deleted, so the
-    existence check cannot go stale before the insert.
+    waits for a concurrent inserter to commit. The lookup after it runs as its own statement,
+    so under READ COMMITTED it sees the row that won, reading the pair's row and the live
+    holder of the key in one snapshot. Recipe rows are never deleted, but `normalise-recipes`,
+    `restore-recipes` and `supersede_replay` can retire a row or rewrite its key between the
+    insert and the lookup. A lookup that finds neither row inserts again. Version rows are
+    never deleted, so the existence check cannot go stale before the insert.
     """
     pair = (record.spec_id, record.content_version)
     version = tx.fetch_one(
@@ -600,38 +614,49 @@ def _write_recipe(tx: Transaction, record: RecipeRecord, *, recorded_at: datetim
     )
     if version is None:
         raise RecipeFrameNotStored(spec_id=record.spec_id, content_version=record.content_version)
-    inserted = tx.fetch_one(
-        "INSERT INTO datasets.frame_recipe "
-        "(subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT DO NOTHING RETURNING subject_id",
-        (*pair, record.normal_form_hash, record.replay_key, dict(record.body), recorded_at),
+    for _ in range(_INSERT_ATTEMPTS):
+        inserted = tx.fetch_one(
+            "INSERT INTO datasets.frame_recipe "
+            "(subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING RETURNING subject_id",
+            (*pair, record.normal_form_hash, record.replay_key, dict(record.body), recorded_at),
+        )
+        if inserted is not None:
+            return RecipeWritten(
+                created=True,
+                normal_form_hash=record.normal_form_hash,
+                replay_key=record.replay_key,
+            )
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
+            "FROM datasets.frame_recipe "
+            "WHERE (subject_id = %s AND content_version = %s) "
+            "OR (replay_key = %s AND superseded_at IS NULL)",
+            (*pair, record.replay_key),
+        )
+        stored = next(
+            (row for row in rows if (row["subject_id"], row["content_version"]) == pair), None
+        )
+        if stored is not None:
+            return _held_recipe(record, stored)
+        if rows:
+            raise ReplayKeyHeld(
+                replay_key=record.replay_key,
+                spec_id=record.spec_id,
+                content_version=record.content_version,
+                holder_spec_id=cast(str, rows[0]["subject_id"]),
+                holder_content_version=cast(str, rows[0]["content_version"]),
+            )
+    raise RuntimeError(
+        f"replay_key {record.replay_key!r} was released {_INSERT_ATTEMPTS} times between "
+        "a recipe insert and its lookup"
     )
-    if inserted is not None:
-        return RecipeWritten(
-            created=True, normal_form_hash=record.normal_form_hash, replay_key=record.replay_key
-        )
-    stored = tx.fetch_one(
-        "SELECT normal_form_hash, replay_key, recipe FROM datasets.frame_recipe "
-        "WHERE subject_id = %s AND content_version = %s",
-        pair,
-    )
-    if stored is None:
-        holder = tx.fetch_one(
-            "SELECT subject_id, content_version FROM datasets.frame_recipe "
-            "WHERE replay_key = %s AND superseded_at IS NULL",
-            (record.replay_key,),
-        )
-        if holder is None:
-            # Recipe rows are never deleted, so the conflicting row cannot have gone.
-            raise AssertionError("a recipe insert conflicted with no stored recipe row")
-        raise ReplayKeyHeld(
-            replay_key=record.replay_key,
-            spec_id=record.spec_id,
-            content_version=record.content_version,
-            holder_spec_id=cast(str, holder["subject_id"]),
-            holder_content_version=cast(str, holder["content_version"]),
-        )
+
+
+def _held_recipe(record: RecipeRecord, stored: Mapping[str, object]) -> RecipeWritten:
+    """The outcome of writing `record` over the pair's `stored` row: the stored hashes when
+    both name one recipe, else `RecipeDiverges`."""
     held = RecipeWritten(
         created=False,
         normal_form_hash=cast(str, stored["normal_form_hash"]),
