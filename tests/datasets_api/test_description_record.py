@@ -1165,8 +1165,14 @@ def test_figures_folded_over_series_slices_equal_one_pass_over_the_frame(
     assert sum(part.num_rows for part in _series_slices(frame, rows=3)) == frame.num_rows
 
 
-def test_a_publish_record_counts_the_frames_distinct_periods() -> None:
+def test_a_publish_record_counts_the_frames_distinct_periods(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The record's rows and periods come from the whole frame, while its figures are folded
+    over slices."""
+    monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
     frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=_mixed_rows())
+    assert len(list(_series_slices(frame, rows=3))) > 1
     version = VersionRecord(
         subject_id=OPS_ID,
         subject_kind="ops",
@@ -1180,8 +1186,11 @@ def test_a_publish_record_counts_the_frames_distinct_periods() -> None:
     assert (record.series.rows, record.series.periods) == (43, 6)
 
 
-def test_series_slices_cut_between_groups_and_keep_a_long_group_whole() -> None:
-    """A frame whose groups are out of canonical order is one slice."""
+def test_series_slices_cut_between_groups_and_keep_a_long_group_whole(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A frame whose groups are out of canonical order is one slice, and the fallback logs one
+    warning carrying the row count."""
     rows = [_figures_row(0, 0, period) for period in range(5)] + [
         _figures_row(0, provider, 0) for provider in range(1, 5)
     ]
@@ -1192,7 +1201,10 @@ def test_series_slices_cut_between_groups_and_keep_a_long_group_whole() -> None:
     sizes = [part.num_rows for part in _series_slices(frame, rows=3)]
 
     assert sizes == [5, 3, 1]
-    assert [part.num_rows for part in _series_slices(unordered, rows=3)] == [9]
+    assert not caplog.records
+    with caplog.at_level("WARNING", logger=description_record.logger.name):
+        assert [part.num_rows for part in _series_slices(unordered, rows=3)] == [9]
+    assert [record.args for record in caplog.records] == [(9,)]
 
 
 def test_a_publish_record_names_each_retrieved_input_by_its_step() -> None:

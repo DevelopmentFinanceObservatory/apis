@@ -32,6 +32,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import importlib.resources
+import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import cache
 from typing import Literal, NamedTuple, cast
@@ -97,6 +98,8 @@ from materialise.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
 )
+
+logger = logging.getLogger(__name__)
 
 WarningDestination = Literal["gap", "diagnostics", "step", "caveat", "warning", "retired"]
 """Where a warning code's fact goes: a description gap, the manifest's diagnostics, a step, a
@@ -1292,8 +1295,8 @@ the record build's peak above idle and median time were:
 
 | Slice rows | One row per series (250,000) | Two or three rows per series (100,000) |
 |---|---|---|
-| 20,000 | 352-397 MiB, 3.76 s | 138-172 MiB, 1.80 s |
-| 5,000 | 201-219 MiB, 3.88 s | 117-136 MiB, 1.81 s |
+| 20,000 | 349-388 MiB, 4.67 s | 138-172 MiB, 1.80 s |
+| 5,000 | 184-209 MiB, 4.34 s | 117-136 MiB, 1.81 s |
 | 2,000 | 134-146 MiB, 3.78 s | 89-103 MiB, 2.05 s |
 """
 
@@ -1303,8 +1306,8 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
     tables, a series and the estimates continuing it counting once under the continuations its
     `lineage` stores (`FrameLineage.continuations`), as Presentation groups them.
 
-    The statistics are computed over `_series_slices` of the frame, so the working memory of
-    one pass holds a slice's rows, not the frame's; the figures equal one pass over the whole
+    The statistics are computed over `_series_slices` of the frame, so one pass holds at
+    most one slice's rows in working memory; the figures equal one pass over the whole
     frame."""
     sink = SeriesStatisticsSink(continuing=continued_series_of_entries(lineage.continuations))
     for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS):
@@ -1331,6 +1334,31 @@ def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
     if count <= rows:
         yield frame
         return
+    starts = _group_starts(frame)
+    if starts is None:
+        logger.warning(
+            "description record: frame groups are out of canonical order, "
+            "computing figures in one pass rows=%d",
+            count,
+        )
+        yield frame
+        return
+    cut = 0
+    while cut < count:
+        end = int(starts[np.searchsorted(starts, cut + rows, side="right") - 1])
+        if end <= cut:
+            end = int(starts[np.searchsorted(starts, cut, side="right")])
+        yield Frame(columns=frame.columns, table=table.slice(cut, end - cut))
+        cut = end
+
+
+def _group_starts(frame: Frame) -> np.ndarray | None:
+    """The row positions where each `(stat_var, role cells)` group of `frame` starts, then
+    its row count, or `None` when the groups are not in canonical order (a group's key is less
+    than the one before it, or a group reappears). The whole-frame comparison arrays are
+    freed on return, before the first slice is cut."""
+    table = frame.table
+    count = table.num_rows
     group_columns = frame.columns[: frame.columns.index("time_period")]
     keys = collation_sort_keys(table, group_columns)
     # Each row against the one before it: `later` where its group key is greater, `same`
@@ -1345,16 +1373,8 @@ def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
         later = cast("pa.BooleanArray", pc.or_(greater, pc.and_(equal, later)))
         same = pc.and_(equal, same)
     if later.true_count + same.true_count < count - 1:
-        yield frame
-        return
-    starts = np.concatenate(([0], pc.add(pc.indices_nonzero(later), 1).to_numpy(), [count]))
-    cut = 0
-    while cut < count:
-        end = int(starts[np.searchsorted(starts, cut + rows, side="right") - 1])
-        if end <= cut:
-            end = int(starts[np.searchsorted(starts, cut, side="right")])
-        yield Frame(columns=frame.columns, table=table.slice(cut, end - cut))
-        cut = end
+        return None
+    return np.concatenate(([0], pc.add(pc.indices_nonzero(later), 1).to_numpy(), [count]))
 
 
 def _period_count(table: pa.Table) -> int:
