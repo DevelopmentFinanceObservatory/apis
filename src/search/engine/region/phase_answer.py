@@ -19,7 +19,11 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
 from materialise import GraphReader
-from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
+from materialise.errors import (
+    DefaultFacetUndefinedError,
+    FacetBindingUnsupportedError,
+    FacetNotAvailableError,
+)
 from origin_catalogue import current_catalogue
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.errors import EngineInfraError
@@ -103,6 +107,8 @@ from search.engine.region.phase_place_materialise import (
 from search.engine.region.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
     _unsupported,
+    code_unit_admission,
+    national_currency_refusal,
     unit_conversion_refusal,
     withdraw_typed_unit,
 )
@@ -202,11 +208,12 @@ def _answer_facet_probe(
     state: ResolveState, mat_result: Materialised, probe_role_entities: dict[str, list[str]]
 ) -> FacetProbe:
     """What this answer's facet options are judged over. Its one possible pin is the bound
-    unit request the spec's identity carries, admitted per StatVar by the elected units."""
-    bindings = (
+    unit request the spec's identity carries, admitted per StatVar by the elected units, or
+    the unit its series code pins."""
+    bindings: dict[str, IdentityFacetBinding] | None = (
         {"unit": IdentityFacetValueRequest(request=cast(IdentityUnitRequest, state.unit_request))}
         if state.bound_unit_outcome is not None
-        else None
+        else ({"unit": state.code_unit} if state.code_unit is not None else None)
     )
     return facet_probe(
         mat_result.sv_dcids,
@@ -413,8 +420,13 @@ def _answer_unit_filter(
     state: ResolveState, mat_result: Materialised
 ) -> dict[str, FacetAxisFilter] | None:
     """The literal unit filter, else the answer's twin cluster currency
-    (`cluster_currency_filter`) when the request binds no unit."""
-    if state.unit_facet_filter is not None or state.unit_request is not None:
+    (`cluster_currency_filter`) when the request binds no unit and its series code pins
+    none."""
+    if (
+        state.unit_facet_filter is not None
+        or state.unit_request is not None
+        or state.code_unit is not None
+    ):
         return state.unit_facet_filter
     return cluster_currency_filter(mat_result)
 
@@ -529,18 +541,27 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     # Coverage, the headline and the preview's read plan take the same filter once, before
     # any election (`filter_answer`): per-StatVar unit elections for a unit request, else the
     # literal unit filter, else the twin cluster's currency.
+    # A series code pinning each place's own currency holds each place to it
+    # (`phase_shared.code_unit_admission`), and refuses when no place holds a facet in it.
     if state.unit_request is not None:
         _admission = FacetAdmission(
             elected_units=elected_unit_refs(state.unit_elected_selections or {})
         )
     else:
-        _admission = FacetAdmission(axes=_answer_unit_filter(state, mat_result))
-    _filtered = filter_answer(
-        mat_result,
-        _admission,
-        date_request=state.date_request,
-        coverage_index=state.coverage.index,
-    )
+        _admission = FacetAdmission(
+            axes=_answer_unit_filter(state, mat_result),
+            national_currency=code_unit_admission(state),
+        )
+    try:
+        _filtered = filter_answer(
+            mat_result,
+            _admission,
+            date_request=state.date_request,
+            coverage_index=state.coverage.index,
+        )
+    except (FacetNotAvailableError, FacetBindingUnsupportedError) as exc:
+        _drop_related_read(state)
+        return national_currency_refusal(state, exc)
     state.date_request = _filtered.date_request
     mat_result, _filtered = _over_answer_years(state, mat_result, _filtered, _admission)
     _install_filtered_answer(state, mat_result, _filtered)
@@ -1140,8 +1161,11 @@ async def _probe_counted_slot_options(
 def _answer_facet_bindings(
     state: ResolveState, mat_result: Materialised
 ) -> dict[str, IdentityFacetBinding] | None:
-    """The facets the answer's identity binds: its bound unit request, else its twin
-    cluster's currency (`_cluster_currency_bindings`); None when it binds none."""
+    """The facets the answer's identity binds: its bound unit request, else the unit its
+    series code pins (`ResolveState.code_unit`), else its twin cluster's currency
+    (`_cluster_currency_bindings`); None when it binds none."""
+    if state.code_unit is not None:
+        return {"unit": state.code_unit}
     if state.bound_unit_outcome is not None:
         # A bound outcome guarantees a unit request. The type checker cannot carry that
         # attribute invariant through this access.

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from code_index.labels import PRICE_BASIS_AXIS
 from code_index.shared import get_index, get_measure_index
 from dfo_platform import Cause
+from materialise.errors import FacetBindingUnsupportedError, FacetNotAvailableError
 from materialise.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
@@ -22,6 +23,7 @@ from search.engine.departures import measure_not_applied, price_basis_not_applie
 from search.engine.qualifier_match import match_qualifiers
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, ROLE_SCOPE_DEFAULTED
 from search.engine.region.convertibility import served_units
+from search.engine.region.facets import NationalCurrencyAdmission, national_currency_admission
 from search.engine.region.grounding import (
     _build_entity,
     _ground_answer,
@@ -70,6 +72,7 @@ from search.engine.spec_build import (
     build_unsupported_definition,
     pair_slot_drafts,
 )
+from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.models import (
     CoverageBare,
     GraphRef,
@@ -181,6 +184,43 @@ def _unsupported(
             if candidate is None
             else (candidate.shape, tuple(candidate.bindings), candidate.uncovered)
         ),
+    )
+
+
+def code_unit_admission(state: ResolveState) -> NationalCurrencyAdmission | None:
+    """The national-currency admission of a part whose series code pins each place's own
+    currency (`ResolveState.code_unit`, `facets.national_currency_admission`), read from the
+    loaded conversion catalogue's national currencies; None for any other part."""
+    if state.code_unit is None:
+        return None
+    catalogue = current_conversion_catalogue()
+    return national_currency_admission(
+        {"unit": state.code_unit},
+        catalogue.national_currencies if catalogue is not None else None,
+    )
+
+
+def national_currency_refusal(
+    state: ResolveState,
+    exc: FacetNotAvailableError | FacetBindingUnsupportedError,
+    *,
+    candidate: _Candidate | None = None,
+) -> RegionResult:
+    """The answer of a part whose national-currency unit filtering refused
+    (`facets.in_national_currency`): `facet_not_available` when no place holds a facet in
+    its own currency, `facet_binding_unsupported` for an answer the binding cannot serve
+    place by place. A place left out beside others with data answers, and its Spec names it
+    unserved (`ResolvedSpec.unserved_entities`), which departs `entity_unavailable`."""
+    if isinstance(exc, FacetNotAvailableError):
+        return state.no_data("facet_not_available", llm_usage=state.var_usage, candidate=candidate)
+    return _unsupported(
+        state,
+        "facet_binding_unsupported",
+        pointer="/identity/facets/unit",
+        detail=exc.detail or str(exc),
+        llm_usage=state.var_usage,
+        facets={"unit": state.code_unit} if state.code_unit is not None else None,
+        candidate=candidate,
     )
 
 

@@ -930,7 +930,7 @@ class CodeIndex:
         Such a StatVar answers either code, so it cannot stand for `code` alone. IDS gives
         one net-flow StatVar both `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD`. `code` compares
         upper-cased. Empty for a code no StatVar shares, and for one `provenance` does not
-        hold."""
+        hold. Whether a code still stands alone in its own unit is `code_stands_alone`."""
         code = code.upper()
         return tuple(
             sorted(
@@ -941,6 +941,28 @@ class CodeIndex:
                     if held_by == provenance and other != code
                 }
             )
+        )
+
+    def code_stands_alone(self, provenance: str, code: str, unit: UnitPin | None) -> bool:
+        """Whether an answer served in `unit` is the series `provenance` files under `code`
+        and no other, so a search naming the code accepts it.
+
+        A code that shares no StatVar with another code of `provenance` stands alone in any
+        unit. A code that shares one stands alone only when it pins a unit, every code
+        sharing its StatVars pins a different one, and `unit` is the code's pin: WEO's
+        `NGDPD` stands alone in US dollars and `NGDP` in national currency, though both name
+        one GDP StatVar. IDS's `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD` pin none, so neither
+        ever stands alone. `unit` is the unit the answer serves unconverted (a unit dcid or a
+        `NationalCurrency`), `None` for any other unit binding or none."""
+        shared = self.shared_codes(provenance, code)
+        if not shared:
+            return True
+        pin = self.source_code_unit(provenance, code)
+        if pin is None or unit != pin:
+            return False
+        return all(
+            (other := self.source_code_unit(provenance, sibling)) is not None and other != pin
+            for sibling in shared
         )
 
     # --- Value parents ---

@@ -14,7 +14,12 @@ from typing import NamedTuple, cast
 
 from code_index.shared import get_index, get_measure_index
 from dfo_platform.executor import submit_with_context
-from materialise.errors import DatasetDisagreementError, MaterialisationError
+from materialise.errors import (
+    DatasetDisagreementError,
+    FacetBindingUnsupportedError,
+    FacetNotAvailableError,
+    MaterialisationError,
+)
 from materialise.facets import FacetSelection
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
@@ -73,6 +78,7 @@ from search.engine.region.option_coverage import (
     role_axis_facts_for_materialised,
     role_served_filter,
 )
+from search.engine.region.phase_shared import code_unit_admission
 from search.engine.region.place_roles import request_named_groups
 from search.engine.region.reading import decide_read_scope, named_entity_data, roles_read
 from search.engine.region.requirements import answer_terms
@@ -164,6 +170,9 @@ class _CandidatePrep:
     scope_types: dict[str, str]
     # Each candidate's unit filter as a twin cluster member (`_twin_unit_filters`), else None.
     twin_unit_filters: list[Mapping[str, FacetAxisFilter] | None]
+    # The elected candidate where no place it reads holds a facet in the national currency
+    # its series code pins, so the part fails closed; None otherwise.
+    failed: _Candidate | None = None
 
 
 def _twin_unit_filters(
@@ -173,7 +182,11 @@ def _twin_unit_filters(
     (`facets.cluster_currency_filter`), whatever else is on the menu, so a twin answering
     for an elected shape with no data serves the cluster's currency. Every candidate takes
     None when the request binds a unit, which then decides the facets."""
-    if state.unit_request is not None or state.unit_facet_filter is not None:
+    if (
+        state.unit_request is not None
+        or state.unit_facet_filter is not None
+        or state.code_unit is not None
+    ):
         return [None] * len(candidates)
     return [cluster_currency_filter(cand.mat) for cand in candidates]
 
@@ -268,22 +281,45 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     # The candidate's per-StatVar unit elections for a request-form unit, else the literal
     # unit filter, else its twin's currency.
     _cand_twin_unit_filters = _twin_unit_filters(state, candidates)
+    # A series code pinning each place's own currency holds each candidate's places to it
+    # (`phase_shared.code_unit_admission`). A candidate with no place holding a facet in its
+    # own currency is dropped, and the part fails closed when it is the elected one.
+    _national = code_unit_admission(state)
     _cand_filtered: list[FilteredAnswer] = []
-    for cand, elected, twin_filter in zip(
-        candidates, _cand_elected_units, _cand_twin_unit_filters, strict=True
+    _unserved: set[int] = set()
+    _failed: _Candidate | None = None
+    for cand_index, (cand, elected, twin_filter) in enumerate(
+        zip(candidates, _cand_elected_units, _cand_twin_unit_filters, strict=True)
     ):
         if state.unit_request is not None:
             _admission = FacetAdmission(elected_units=elected)
         else:
-            _admission = FacetAdmission(axes=twin_filter or state.unit_facet_filter)
-        _cand_filtered.append(
-            filter_answer(
-                cand.mat,
-                _admission,
-                date_request=cand.date_request,
-                coverage_index=state.coverage.index,
+            _admission = FacetAdmission(
+                axes=twin_filter or state.unit_facet_filter, national_currency=_national
             )
-        )
+        try:
+            _cand_filtered.append(
+                filter_answer(
+                    cand.mat,
+                    _admission,
+                    date_request=cand.date_request,
+                    coverage_index=state.coverage.index,
+                )
+            )
+        except (FacetNotAvailableError, FacetBindingUnsupportedError):
+            if _is_elected(state, cand_index):
+                _failed = cand
+            _unserved.add(cand_index)
+    if _unserved:
+        _kept_at = [i for i in range(len(candidates)) if i not in _unserved]
+        candidates = [candidates[i] for i in _kept_at]
+        _cand_obs_entities = [_cand_obs_entities[i] for i in _kept_at]
+        _cand_elected_raw = [_cand_elected_raw[i] for i in _kept_at]
+        _cand_unit_refusals = [_cand_unit_refusals[i] for i in _kept_at]
+        _cand_elected_units = [_cand_elected_units[i] for i in _kept_at]
+        _cand_twin_unit_filters = [_cand_twin_unit_filters[i] for i in _kept_at]
+        if _cand_facets_in_elected_units is not None:
+            _cand_facets_in_elected_units = [_cand_facets_in_elected_units[i] for i in _kept_at]
 
     candidates, _cand_filtered = _settled_trailing(state, candidates, _cand_filtered)
 
@@ -330,6 +366,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
         scope_labels=_cand_scope_labels,
         scope_types=_cand_scope_types,
         twin_unit_filters=_cand_twin_unit_filters,
+        failed=_failed,
     )
 
 
@@ -836,9 +873,13 @@ def _candidate_identity(
         {"unit": IdentityFacetValueRequest(request=cast(IdentityUnitRequest, state.unit_request))}
         if state.bound_unit_outcome is not None
         else (
-            {"unit": cluster_currency_binding(groundwork.confirmed_facets)}
-            if prep.twin_unit_filters[cand_index] is not None
-            else None
+            {"unit": state.code_unit}
+            if state.code_unit is not None
+            else (
+                {"unit": cluster_currency_binding(groundwork.confirmed_facets)}
+                if prep.twin_unit_filters[cand_index] is not None
+                else None
+            )
         )
     )
     identity = answer_identity(
@@ -1210,6 +1251,8 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
     prep = _prepare_candidate_context(state, candidates)
     candidates = prep.candidates
     answer_t0 = now_ms()
+    if prep.failed is not None:
+        return _GroundedCandidates(entries={}, answer_t0=answer_t0, failed=prep.failed)
     measure_family_cache: dict[MeasureFamilyCacheKey, tuple[MeasurePartition, ...]] = {}
     # These forced qualifier, measure, and default bindings belong only to candidates that
     # reuse the elected ``state.bindings`` list.

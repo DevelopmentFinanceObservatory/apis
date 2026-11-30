@@ -19,8 +19,10 @@ from typing import Final, Literal, cast
 import dc_graph
 from code_index.members import FamilyQuery
 from code_index.shared import get_index
+from code_index.types import NationalCurrency, UnitPin
 from dfo_platform.executor import submit_with_context
 from dfo_platform.trace import get_trace_id
+from materialise.facets import nominal_currency
 from materialise.roles import RoleAxis, axis_for_role
 from search.engine.bind import SlotBindingDraft, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient, force_full_facets
@@ -138,7 +140,11 @@ from search.engine.region.place_roles import (
 from search.engine.region.reading import ElectedReads, ElectionFacts, ReadBinding, ReadingDecision
 from search.engine.region.refs import provenance_labels
 from search.engine.region.requirements import record_reading, settle_answer, stray_values
-from search.engine.region.result import FacetAxisFilter, RegionResult
+from search.engine.region.result import (
+    FacetAxisFilter,
+    RegionResult,
+    source_code_refusal_result,
+)
 from search.engine.region.state import (
     AlternateUnevaluatedReason,
     QueryReads,
@@ -189,13 +195,15 @@ from search.engine.shape import (
     ShapeDraft,
     is_role_bearing,
 )
+from search.engine.source_code import pin_binding, unit_refusal
 from search.engine.unit.base_year import declared_base_year
-from search.engine.unit.bind import UnitDefaultPolicy, bind_unit_text
+from search.engine.unit.bind import BoundUnitRequest, UnitDefaultPolicy, bind_unit_text
 from search.engine.unit.refs import satisfies as _unit_satisfies
 from search.heading.departure_fact import UndirectedReading
 from search.models import (
     CandidateBasis,
     FacetBasis,
+    IdentityCurrencyRole,
     IdentityUnitRequest,
     NearestRealSpec,
     NoDataDenominator,
@@ -1592,7 +1600,13 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
 
     Resubmit calls have no unit text. Expressible unit requests continue with narrowed
     facets. Parse errors and unsupported units terminate here.
+
+    A part whose series code pins a unit (`SeriesCodeMembers.unit`) binds the unit facet to
+    the pin (`_bind_code_unit`). Unit text that names the pin's own currency at current
+    prices adds nothing, and any other unit text refuses `source_code_not_held` with cause
+    `unit`, since the code names its series in one unit and never converts.
     """
+    pin = state.source_code.unit if state.source_code is not None else None
     # Unit parse failures return ``unit_not_resolved`` or ``unit_request_unsupported``. The
     # binder emits only ISO codes and role shapes, every one expressible, and a bound unit
     # narrows later reads. Completion reads the conversion tables' base year only
@@ -1627,29 +1641,43 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
                 detail=unit_outcome.message,
                 llm_usage=state.var_usage,
             )
-        _unit_request = state.unit_request = IdentityUnitRequest(
-            currency=unit_outcome.currency,
-            prices=unit_outcome.prices,
-            base_year=unit_outcome.base_year,
-        )
-        _bound_unit_outcome = state.bound_unit_outcome = unit_outcome
-        # Use the literal predicate for display facets and coverage. Observation fetches use
-        # the request-aware election so converted native facets remain eligible.
-        _unit_facet_filter = state.unit_facet_filter = {
-            "unit": FacetAxisFilter(
-                predicate=lambda f: (
-                    f.unit is not None
-                    and _unit_satisfies(state.graph, _unit_request, f.unit, deadline=state.deadline)
+        if state.source_code is not None and pin is not None:
+            if not _states_pin(unit_outcome, pin):
+                return source_code_refusal_result(
+                    state.variable,
+                    unit_refusal(state.source_code, index=get_index()),
+                    timing_by_step=state.timing,
+                    warnings=tuple(state.warnings),
+                    llm_usage=state.var_usage,
                 )
+        else:
+            _unit_request = state.unit_request = IdentityUnitRequest(
+                currency=unit_outcome.currency,
+                prices=unit_outcome.prices,
+                base_year=unit_outcome.base_year,
             )
-        }
+            state.bound_unit_outcome = unit_outcome
+            # Use the literal predicate for display facets and coverage. Observation fetches
+            # use the request-aware election so converted native facets remain eligible.
+            state.unit_facet_filter = {
+                "unit": FacetAxisFilter(
+                    predicate=lambda f: (
+                        f.unit is not None
+                        and _unit_satisfies(
+                            state.graph, _unit_request, f.unit, deadline=state.deadline
+                        )
+                    )
+                )
+            }
+    if pin is not None:
+        _bind_code_unit(state, pin)
 
     # Read the optional outcome from state after the unit-text branch.
     _bound_unit_outcome = state.bound_unit_outcome
 
     # Share bound axes and request basis across candidate and single-shape observation fetches.
     _bound_facet_axes: dict[str, FacetBasis] = (
-        {"unit": "bound"} if _bound_unit_outcome is not None else {}
+        {"unit": "bound"} if _bound_unit_outcome is not None or state.code_unit is not None else {}
     )
     state.bound_facet_axes = _bound_facet_axes
     _unit_request_basis = state.unit_request_basis = (
@@ -1657,6 +1685,30 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     )
 
     return None
+
+
+def _states_pin(outcome: BoundUnitRequest, pin: UnitPin) -> bool:
+    """Whether the bound unit text `outcome` asks for what the code pin `pin` names: its
+    currency at current prices. A national-currency pin is stated by the role-shaped
+    currency of its role ("in local currency"), a unit dcid by its ISO code
+    (`nominal_currency`: "in US dollars" states `CurrencyUSD`)."""
+    if outcome.prices != "current":
+        return False
+    if isinstance(pin, NationalCurrency):
+        return isinstance(outcome.currency, IdentityCurrencyRole) and (
+            outcome.currency.role == pin.role
+        )
+    return isinstance(outcome.currency, str) and outcome.currency == nominal_currency(pin)
+
+
+def _bind_code_unit(state: ResolveState, pin: UnitPin) -> None:
+    """Bind the part's unit facet to its series code's pin, served unconverted
+    (`source_code.pin_binding`). A unit dcid filters the answer's facets to that unit, as a
+    literal unit ref does; a national currency holds each place to its own currency when
+    the answer is filtered (`facets.national_currency_admission`)."""
+    state.code_unit = pin_binding(pin)
+    if isinstance(pin, str):
+        state.unit_facet_filter = {"unit": FacetAxisFilter(predicate=lambda f: f.unit == pin)}
 
 
 type _MaterialiseOutcome = Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft

@@ -534,6 +534,7 @@ def source_codes(
         [(_variable_codes(_drawn_variable(one), index, composed), one.source) for one in series],
         index,
         computed=record.computed is not None,
+        unit=_served_unit([one.unit for one in series]),
     )
 
 
@@ -547,33 +548,65 @@ def version_source_codes(record: DescriptionRecord, vocabulary: Vocabulary) -> l
     codes = frozenset(vocabulary.index.source_codes_of(variables.variable))
     counts = source_counts(record.series)
     sources = (list(counts) if counts is not None else []) or [None]
-    return served_codes([(codes, source) for source in sources], vocabulary.index, computed=False)
+    return served_codes(
+        [(codes, source) for source in sources],
+        vocabulary.index,
+        computed=False,
+        unit=_served_unit([count.unit for count in record.series.by_source_unit or ()]),
+    )
 
 
-def served_codes(held: Sequence[_Coded], index: CodeIndex, *, computed: bool) -> list[Wire] | None:
+def served_codes(
+    held: Sequence[_Coded], index: CodeIndex, *, computed: bool, unit: str | None = None
+) -> list[Wire] | None:
     """The `(provenance, code)` pairs `held` names, each once, sorted by provenance and then
     code, as Search serves `stat_vars.source_codes`. `None` when there are none, or more
     than `SOURCE_CODES_MAX`, so a list that is served is complete.
 
     A code is `exact`, as Search's is when its Spec is the series the provenance files
     under it (`search.engine.source_code.stands_for_code`), when every series of `held` is
-    read from its provenance and named by it, and the provenance gives none of the code's
-    variables another code. A computed version's series were made from the variables the
-    codes name, so none of their codes is exact."""
+    read from its provenance and named by it, and the code stands alone in `unit`, the one
+    unit every series is served in unconverted (`_served_unit`), `None` otherwise
+    (`CodeIndex.code_stands_alone`). A code no other code of its provenance shares a
+    variable with stands alone in any unit; WEO's `NGDPD` stands alone only in US dollars.
+    A code pinned to each place's national currency is never exact here, since a record
+    does not say which currency is each place's own. A computed version's series were made
+    from the variables the codes name, so none of their codes is exact."""
     pairs = sorted({pair for codes, _ in held for pair in codes})
     if not pairs or len(pairs) > SOURCE_CODES_MAX:
         return None
     return [
         {"provenance": provenance, "code": code}
-        | ({"exact": True} if not computed and _names_all(provenance, code, held, index) else {})
+        | (
+            {"exact": True}
+            if not computed and _names_all(provenance, code, held, index, unit)
+            else {}
+        )
         for provenance, code in pairs
     ]
 
 
-def _names_all(provenance: str, code: str, held: Sequence[_Coded], index: CodeIndex) -> bool:
-    return not index.shared_codes(provenance, code) and all(
+def _names_all(
+    provenance: str, code: str, held: Sequence[_Coded], index: CodeIndex, unit: str | None
+) -> bool:
+    return index.code_stands_alone(provenance, code, unit) and all(
         source == provenance and (provenance, code) in codes for codes, source in held
     )
+
+
+def _served_unit(units: Sequence[Unit]) -> str | None:
+    """The one unit dcid `units` all name, each a native unit served unconverted; `None`
+    when they name none, several, a converted unit or a composed one."""
+    refs = {
+        unit.ref
+        if isinstance(unit, SimpleUnit) and unit.ref is not MISSING and unit.currency is MISSING
+        else None
+        for unit in units
+    }
+    if len(refs) != 1:
+        return None
+    (ref,) = refs
+    return ref
 
 
 def _variable_codes(

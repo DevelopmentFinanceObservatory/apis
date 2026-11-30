@@ -108,7 +108,7 @@ from search.engine.region.withheld import elected_series, with_withheld_warning
 from search.engine.retrieval.bound_values import RoleClassWalks, elects_within, held_family_memo
 from search.engine.role_text import DoorRole
 from search.engine.shape import Pool, ShapeDraft
-from search.engine.source_code import SeriesCodeMembers
+from search.engine.source_code import SeriesCodeMembers, stands_alone
 from search.engine.source_scope import SourceScope
 from search.models import Entry, EntryPath, Operation, PartScope, RoleAxis, Warning
 from search.scope.basis import identity_basis_record
@@ -539,13 +539,18 @@ def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResu
     """`result`, or the refusal of a part whose series code named its StatVars
     (`ResolveState.source_code`) and one of whose Specs mints an identity whose Datasets
     mint serves StatVars outside them, or ones the code index does not resolve in memory
-    (`bound_values.elects_within`). The orchestrator fetches the Spec by its spec_id, so
-    such an answer would serve another series than the code's."""
+    (`bound_values.elects_within`), or whose unit binding is not the one the code stands
+    alone in (`source_code.stands_alone`). The orchestrator fetches the Spec by its
+    spec_id, so such an answer would serve another series than the code's."""
     code = state.source_code
     if code is None:
         return result
+    index = get_index()
     for spec in result.specs:
-        if not elects_within(spec.definition.identity, code.dcids):
+        identity = spec.definition.identity
+        if not elects_within(identity, code.dcids) or not stands_alone(
+            code.provenance, code.code, (identity.facets or {}).get("unit"), index
+        ):
             logger.info(
                 "source code %s: spec %s serves StatVars outside the code's",
                 code.code,

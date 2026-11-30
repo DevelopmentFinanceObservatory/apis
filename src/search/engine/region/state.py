@@ -133,6 +133,7 @@ from search.models import (
     FacetBasis,
     GraphRef,
     Headline,
+    IdentityFacetBinding,
     IdentityUnitRequest,
     NearestRealSpec,
     NoDataDenominator,
@@ -1004,6 +1005,10 @@ class ResolveState:
     unit_facet_filter: dict[str, FacetAxisFilter] | None = None
     # Parsed unit identity, used only when `bound_unit_outcome` is set.
     unit_request: IdentityUnitRequest | None = None
+    # The unit binding the part's series code pins (`source_code.pin_binding`), which the
+    # answer's identity carries and its facets are filtered to, served unconverted
+    # (`phase_place_materialise._bind_code_unit`); None when the code pins none.
+    code_unit: IdentityFacetBinding | None = None
     bound_facet_axes: dict[str, FacetBasis] = field(default_factory=dict)
     unit_request_basis: dict[str, RequestBasis] | None = None
     # Per-StatVar unit election from `phase_answer._ground_elected_answer`; later scope and

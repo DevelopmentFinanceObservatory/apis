@@ -32,6 +32,7 @@ from code_index.types import (
     MeasureIndex,
     MeasurePartitionLabel,
     MeasureValueRow,
+    NationalCurrency,
     SourceCodeRow,
     StatVarRow,
 )
@@ -1623,8 +1624,61 @@ def _ids_selection(variables: Sequence[str]) -> SelectionFacts:
     )
 
 
-def _code(code: str, *, exact: bool = False) -> dict[str, Any]:
-    return {"provenance": _IDS, "code": code} | ({"exact": True} if exact else {})
+def _code(code: str, *, exact: bool = False, provenance: str = _IDS) -> dict[str, Any]:
+    return {"provenance": provenance, "code": code} | ({"exact": True} if exact else {})
+
+
+_WEO = "provenance/IMFWorldEconomicOutlook"
+_WEO_GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+
+
+def _weo_words() -> Vocabulary:
+    """`_ids_words` with WEO's GDP variable, which WEO files under NGDPD in US dollars and
+    NGDP in each place's national currency."""
+    words = _ids_words()
+    index = words.index
+    return replace(
+        words,
+        index=CodeIndex(
+            stamp=index.stamp,
+            declarations=index.declarations.values(),
+            codes=index.codes,
+            statvars=(),
+            listed_statvars=[
+                *index.listed_statvars,
+                StatVarRow(
+                    dcid=_WEO_GDP,
+                    population_type="EconomicActivity",
+                    measured_property="amount",
+                    stat_type="measuredValue",
+                    measurement_qualifier="Nominal",
+                    measurement_denominator=None,
+                    observation_properties=(),
+                    constraint_properties={},
+                    provenances=(_WEO,),
+                ),
+            ],
+            source_codes=[
+                *index.source_codes,
+                SourceCodeRow(
+                    provenance=_WEO,
+                    code="NGDP",
+                    dcids=(_WEO_GDP,),
+                    unit=NationalCurrency(role="observationAbout"),
+                ),
+                SourceCodeRow(provenance=_WEO, code="NGDPD", dcids=(_WEO_GDP,), unit="CurrencyUSD"),
+            ],
+        ),
+    )
+
+
+def _weo_version(unit: SimpleUnit) -> dict[str, Any]:
+    """The description of a dataset version of WEO GDP whose series are served in `unit`."""
+    record = _dataset_record(
+        variables=_variables([], fixed=[], variable=_WEO_GDP),
+        series=_series(by_source_unit=[SourceUnitCount(source=_WEO, unit=unit, series=2)]),
+    )
+    return _describe_version(record, _weo_words())
 
 
 def _per_person_record() -> DescriptionRecord:
@@ -1674,6 +1728,21 @@ _FIFTY = [f"dc/ids/sv{n:02d}" for n in range(50)]
             [_code("DT.DIS.BLAT.CB.CD", exact=True)],
             [],
             id="one-variable-dataset-version-is-its-code",
+        ),
+        pytest.param(
+            lambda: _weo_version(_USD),
+            [
+                _code("NGDP", provenance=_WEO),
+                _code("NGDPD", exact=True, provenance=_WEO),
+            ],
+            [],
+            id="a-version-in-us-dollars-is-the-code-pinning-them",
+        ),
+        pytest.param(
+            lambda: _weo_version(SimpleUnit(currency="EUR", prices="current")),
+            [_code("NGDP", provenance=_WEO), _code("NGDPD", provenance=_WEO)],
+            [],
+            id="a-version-converted-to-euros-is-neither-pinned-code",
         ),
         pytest.param(
             lambda: _describe_card(

@@ -11,7 +11,7 @@ import asyncio
 import sys
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import cast
 
 import pytest
@@ -20,7 +20,7 @@ from code_index import shared as code_index_shared
 from code_index.query import CodeIndex, row_five_tuple
 from code_index.ratio_twins import ratio_twins
 from code_index.shared import get_index
-from code_index.types import IndexStamp, SourceCodeRow, StatVarRow
+from code_index.types import IndexStamp, NationalCurrency, SourceCodeRow, StatVarRow
 from datasets_api.adapter import resolve_definition_members
 from origin_catalogue import DFO, ProvenanceRow, SourceRef
 from origin_catalogue.families import FamilyKey
@@ -2207,3 +2207,234 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
         assert answer.status == "definite", answer
         assert _minted_members(answer.spec) == {elected}
         assert "denominator_unverified" not in {warning.code for warning in answer.warnings}
+
+
+# WEO files its GDP StatVar under two codes: NGDPD in US dollars and NGDP in each place's
+# national currency (`code_index.declarations.SOURCE_CODE_UNITS`). WEO publishes GDP in US
+# dollars everywhere and in national currency where it has one; the graph names Panama's
+# currency the balboa, which WEO does not publish, and no currency names World.
+_WEO = "provenance/IMFWorldEconomicOutlook"
+_WEO_GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+_WEO_PLACES = {
+    "Kenya": "country/KEN",
+    "United States": "country/USA",
+    "France": "country/FRA",
+    "Panama": "country/PAN",
+    "World": "Earth",
+}
+_WEO_UNITS = {
+    "country/KEN": ("CurrencyUSD", "CurrencyKES"),
+    "country/USA": ("CurrencyUSD",),
+    "country/FRA": ("CurrencyUSD", "CurrencyEUR"),
+    "country/PAN": ("CurrencyUSD",),
+    "Earth": ("CurrencyUSD",),
+}
+_NATIONAL_CURRENCIES = {
+    "country/KEN": "KES",
+    "country/USA": "USD",
+    "country/FRA": "EUR",
+    "country/PAN": "PAB",
+}
+_WEO_CODES = [
+    SourceCodeRow(
+        provenance=_WEO,
+        code="NGDP",
+        dcids=(_WEO_GDP,),
+        unit=NationalCurrency(role="observationAbout"),
+    ),
+    SourceCodeRow(provenance=_WEO, code="NGDPD", dcids=(_WEO_GDP,), unit="CurrencyUSD"),
+]
+
+
+def _weo_index() -> CodeIndex:
+    """An index listing WEO's GDP StatVar under WEO, which files it under `_WEO_CODES`, as
+    the release lists WEO."""
+    return CodeIndex(
+        stamp=_STAMP,
+        declarations=(),
+        codes=(),
+        statvars=(),
+        listed_statvars=[
+            StatVarRow(
+                dcid=_WEO_GDP,
+                population_type="EconomicActivity",
+                measured_property="amount",
+                stat_type="measuredValue",
+                measurement_qualifier="Nominal",
+                measurement_denominator=None,
+                observation_properties=(),
+                constraint_properties={"activitySource": "GrossDomesticProduction"},
+                provenances=(_WEO,),
+            )
+        ],
+        source_codes=_WEO_CODES,
+    )
+
+
+def _weo_graph() -> FakeGraph:
+    """WEO's GDP StatVar, carrying both codes, with a facet per unit `_WEO_UNITS` names at
+    each place."""
+    arcs = {
+        "name": {"nodes": [{"value": "Gross domestic product"}]},
+        "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
+        "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
+        "measuredProperty": {"nodes": [{"dcid": "amount"}]},
+        "statType": {"nodes": [{"dcid": "measuredValue"}]},
+        "measurementQualifier": {"nodes": [{"dcid": "Nominal"}]},
+        "constraintProperties": {"nodes": [{"dcid": "activitySource"}]},
+        "activitySource": {"nodes": [{"dcid": "GrossDomesticProduction"}]},
+        "sourceIndicatorCode": {"nodes": [{"value": "NGDP"}, {"value": "NGDPD"}]},
+    }
+    return FakeGraph(
+        nodes={
+            _WEO_GDP: {"label": "Gross domestic product", "arcs": arcs},
+            **{dcid: {"label": name, "type": "Country"} for name, dcid in _WEO_PLACES.items()},
+        },
+        obs={
+            f"{_WEO_GDP}|{place}": [
+                {
+                    "earliestDate": "2020",
+                    "latestDate": "2022",
+                    "obsCount": 3,
+                    "dates": ["2020", "2021", "2022"],
+                    "values": [1.0, 2.0, 3.0],
+                    "provenanceId": _WEO,
+                    "unit": unit,
+                    "facetId": f"weo-{unit}",
+                }
+                for unit in units
+            ]
+            for place, units in _WEO_UNITS.items()
+        },
+        resolve=_WEO_PLACES,
+    )
+
+
+def _weo_answer(
+    code: str, places: Sequence[str], monkeypatch: pytest.MonkeyPatch, unit_text: str | None = None
+):
+    """The answer to GDP under `code` at `places`, stating `unit_text`, through the parsed
+    door, with each place's national currency loaded."""
+    from search.engine.unit.conversion_catalogue import (
+        ConversionCatalogue,
+        bound_conversion_catalogue,
+    )
+
+    _serving_index(monkeypatch, _weo_index())
+    graph = _weo_graph()
+    catalogue = ConversionCatalogue(
+        recipes=MappingProxyType({}),
+        tables=MappingProxyType({}),
+        national_currencies=MappingProxyType(_NATIONAL_CURRENCIES),
+        default_base_year=2024,
+    )
+    part = ParsedPart(
+        variable_text="GDP",
+        entities=[ParsedEntity(text=place) for place in places],
+        source_code=code,
+        unit_text=unit_text,
+    )
+    with bound_conversion_catalogue(catalogue):
+        response = asyncio.run(
+            resolve_async(
+                ResolveRequest(input=ParsedInput(parts=[part])),
+                graph=graph,
+                resolver=make_resolver(graph),
+                llm=_BindLLM(),
+                sdmx=FakeSdmxClient(observations={}),
+                materialise_graph=member_walk_reader(graph),
+            )
+        )
+    (answer,) = response.parts
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("code", "places", "unit_text", "binding", "served", "gaps"),
+    [
+        (
+            "NGDPD",
+            ["Kenya"],
+            None,
+            {"state": "value", "ref": "CurrencyUSD"},
+            "CurrencyUSD",
+            [],
+        ),
+        (
+            "NGDPD",
+            ["Kenya"],
+            "US dollars",
+            {"state": "value", "ref": "CurrencyUSD"},
+            "CurrencyUSD",
+            [],
+        ),
+        (
+            "NGDP",
+            ["Kenya"],
+            None,
+            {"state": "value", "national_currency": {"role": "observationAbout"}},
+            "CurrencyKES",
+            [],
+        ),
+        (
+            "NGDP",
+            ["United States"],
+            None,
+            {"state": "value", "national_currency": {"role": "observationAbout"}},
+            "CurrencyUSD",
+            [],
+        ),
+        (
+            "NGDP",
+            ["Kenya", "World"],
+            None,
+            {"state": "value", "national_currency": {"role": "observationAbout"}},
+            "CurrencyKES",
+            ["World"],
+        ),
+    ],
+    ids=["ngdpd", "ngdpd-in-us-dollars", "ngdp", "ngdp-usa", "ngdp-with-a-gap"],
+)
+def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
+    code, places, unit_text, binding, served, gaps, monkeypatch
+):
+    """WEO's GDP StatVar carries NGDP and NGDPD, so neither shares its variable in the unit
+    it pins: the part binds the unit facet to the pin, serves each place in it unconverted,
+    and its Spec marks the code exact. A place with no facet in its own currency is left
+    out, and the answer departs `entity_unavailable` naming it."""
+    answer = _weo_answer(code, places, monkeypatch, unit_text)
+
+    assert answer.status == "definite", answer
+    spec = answer.spec
+    identity = spec.model_dump(mode="json", exclude_none=True)["definition"]["identity"]
+    assert identity["facets"] == {"unit": binding}
+    assert spec.resolved.facets["unit"].ref == served
+    assert {(c.code, c.exact) for c in spec.resolved.stat_vars.source_codes} == {
+        ("NGDP", code == "NGDP"),
+        ("NGDPD", code == "NGDPD"),
+    }
+    assert [d.asked for d in answer.departures if d.code == "entity_unavailable"] == gaps
+
+
+@pytest.mark.parametrize(
+    ("code", "places", "unit_text", "reason", "unit_words"),
+    [
+        ("NGDP", ["World"], None, "facet_not_available", None),
+        ("NGDPD", ["France"], "euros", "source_code_not_held", "in US dollars"),
+        ("NGDP", ["Kenya"], "US dollars", "source_code_not_held", "in each place's own currency"),
+    ],
+    ids=["ngdp-world-alone", "ngdpd-in-euros", "ngdp-in-us-dollars"],
+)
+def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
+    code, places, unit_text, reason, unit_words, monkeypatch
+):
+    """A stated unit naming another currency than the code's pin refuses, naming the
+    code's unit, and never converts. A code whose places hold no facet in its pinned unit
+    refuses as no data in that unit."""
+    answer = _weo_answer(code, places, monkeypatch, unit_text)
+
+    assert answer.status == "no_data", answer
+    assert answer.no_data.reason == reason
+    if unit_words is not None:
+        assert answer.no_data.source_terms == [code]
+        assert f'"{code}" of "{_WEO}" names its values {unit_words}' in answer.no_data.message
