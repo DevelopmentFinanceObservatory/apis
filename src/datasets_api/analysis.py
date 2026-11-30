@@ -3047,7 +3047,9 @@ def compute_analysis(
 # beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
 # Format 7 states the summary's move facts in their version 2 shape, the calls the engine
 # checked in place of each role's rank code (`dfo_analysis_engine.engine.move_facts`).
-ANSWER_FORMAT = "analysis_answer/7"
+# Format 8 states the unchecked facts of a result past the facts' cell cap or budget
+# (`MoveFacts.checked`), where format 7 stated none.
+ANSWER_FORMAT = "analysis_answer/8"
 
 
 def _keyed_tree(node: object) -> object:

@@ -41,7 +41,7 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.place_type import UNTYPED, enrichment_role
 
-__all__ = ["frame_from_frame_layout", "frame_from_frame_layout_table"]
+__all__ = ["frame_from_frame_layout", "frame_from_frame_layout_table", "frame_layout_units"]
 
 _RESERVED_COLUMNS = frozenset(
     {"stat_var", "time_period", "value", "unit", "measurementMethod", "provenance", "status"}
@@ -91,6 +91,14 @@ def _with_untyped_enrichment(table: pa.Table) -> pa.Table:
     return table
 
 
+def frame_layout_units(column: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
+    """A frame-layout file's `unit` column as the frame holds it: a text column decoded to the
+    tagged unit struct, any other as it is."""
+    if not pa.types.is_string(column.type):
+        return column
+    return map_units(column, _unit_struct, result_type=_UNIT_TYPE)
+
+
 def _unit_struct(text: object) -> object:
     """A text `unit` cell as the frame's tagged unit struct value."""
     if text is None:
@@ -119,9 +127,7 @@ def frame_from_frame_layout_table(table: pa.Table) -> Frame:
             table = table.set_column(index, schema_field.name, pa.nulls(len(column), pa.string()))
     if UNIT_COLUMN in table.schema.names:
         index = table.schema.get_field_index(UNIT_COLUMN)
-        if pa.types.is_string(table.schema.field(index).type):
-            decoded = map_units(table.column(index), _unit_struct, result_type=_UNIT_TYPE)
-            table = table.set_column(index, UNIT_COLUMN, decoded)
+        table = table.set_column(index, UNIT_COLUMN, frame_layout_units(table.column(index)))
     if STATUS_COLUMN in table.schema.names:
         table = table.drop_columns(STATUS_COLUMN)
     role_keys = [name for name in table.schema.names if name not in _RESERVED_COLUMNS]

@@ -566,14 +566,17 @@ def test_a_call_asked_for_no_move_facts_states_none() -> None:
     assert "move_facts" not in call.summary
 
 
-@pytest.mark.parametrize("bound", ["within", "cells", "budget"])
-def test_a_result_past_its_cell_cap_or_budget_states_no_move_facts(
+@pytest.mark.parametrize("bound", ["cells", "budget"])
+def test_a_result_past_its_cell_cap_or_budget_states_its_unchecked_move_facts(
     monkeypatch: pytest.MonkeyPatch, bound: str
 ) -> None:
-    """A result of six rows states its facts under the cap and the budget, its growth among
-    them. Past a cap of five cells, or with each clock reading 1.5 s after the last so the
-    second check starts past the 2 s budget, the call answers with none, and no growth runs
-    for its facts."""
+    """A result of six rows states its checked facts under the cap and the budget, its growth
+    among them, with no `checked` member. Past a cap of five cells, or with each clock reading
+    1.5 s after the last so the second check starts past the 2 s budget, it states the facts
+    its columns give: those same facts, with `checked` false, no calls and no sum's code, and
+    no growth runs for them."""
+    arguments = {"verb": "aggregate", "group_by": [_PLACE, "time_period"], "aggregation": "sum"}
+    within = _called(arguments, _places(_COUNTRIES)).summary["move_facts"]
     call_growth = calls._growth
     growths: list[object] = []
 
@@ -584,18 +587,23 @@ def test_a_result_past_its_cell_cap_or_budget_states_no_move_facts(
     monkeypatch.setattr(calls, "_growth", counted)
     if bound == "cells":
         monkeypatch.setattr(calls, "RESULT_FACTS_MAX_CELLS", 5)
-    if bound == "budget":
+    else:
         readings = itertools.count(0.0, 1.5)
         monkeypatch.setattr(calls, "monotonic", lambda: next(readings))
 
-    call = _called(
-        {"verb": "aggregate", "group_by": [_PLACE, "time_period"], "aggregation": "sum"},
-        _places(_COUNTRIES),
-    )
+    call = _called(arguments, _places(_COUNTRIES))
 
     assert call.frame.num_rows == 6
-    assert ("move_facts" in call.summary) is (bound == "within")
-    assert len(growths) == (1 if bound == "within" else 0)
+    assert "checked" not in within
+    assert [entry["verb"] for entry in within["calls"]] == ["rank", "growth"]
+    assert call.summary["move_facts"] == {
+        **within,
+        "sum_all": None,
+        "roles": [{**role, "sum_over": None} for role in within["roles"]],
+        "calls": [],
+        "checked": False,
+    }
+    assert growths == []
 
 
 def _sparse_sectors(value: float) -> Frame:
