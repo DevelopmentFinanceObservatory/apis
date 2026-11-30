@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import copy
 import functools
+from typing import Literal
 
 import pytest
 
 from code_index.shared import get_index
 from dc_graph import Facet
 from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
+from search.eval.checks.materialisation import _clipped
+from search.eval.gate import Observation, Outcome, judge
+from search.models import TimeWindow
 from series_coverage.loader import CoverageArtifactError
 from series_coverage.schema import ABSENT_ENTITY
 from tests.conftest import base_response, minimal_spec
@@ -54,11 +58,14 @@ def _members_of(resp: dict):
     return members
 
 
-def check(resp: dict, *, graph=None, coverage=None, case=DEFINITE) -> Result:
+def check(
+    resp: dict, *, graph=None, coverage=None, case=DEFINITE, side: Literal["head", "base"] = "head"
+) -> Result:
     ctx = ScoreContext(
         schema=WireSchema.from_document({"response": response_schema()}),
         graph=graph if graph is not None else StubGraphClient(),
         coverage=Coverage(coverage) if coverage is not None else None,
+        side=side,
         members=_members_of(resp),
     )
     return CHECKS["materialisation"](case, resp, ctx)
@@ -746,6 +753,8 @@ def test_materialisation_converted_answer_leaving_rows_out_is_unchecked():
 _IDS = "dc/base/WorldBankInternationalDebtStatistics"
 _IDS_SV = "Amount_FinancialPosition_AmountOutstanding_ByCreditor_Nominal"
 _IDS_FACET = "ids-facet"
+# The IDS provenance whose `Estimated` rows are projections (`materialise/data/method_status.json`).
+_IDS_PROJECTING = "provenance/WorldBankInternationalDebtStatistics"
 _COVERAGE_STAMP = "coverage-stamp"
 
 
@@ -906,37 +915,106 @@ def test_materialisation_role_bearing_latest_counts_the_series_holding_the_elect
 
 
 @pytest.mark.parametrize(
-    ("window", "observed"),
+    ("window", "observed", "provenance", "include"),
     [
-        pytest.param((2015, 2026), 12, id="estimates-continue-past-the-tuples-end"),
-        pytest.param((2015, 2022), 8, id="tuple-reaches-the-window-end"),
+        pytest.param((2015, 2026), 12, _IDS, None, id="estimates-continue-past-the-tuples-end"),
+        pytest.param((2015, 2022), 8, _IDS, None, id="tuple-reaches-the-window-end"),
+        pytest.param(
+            (2015, 2026),
+            12,
+            _IDS_PROJECTING,
+            ["projected"],
+            id="projections-continue-an-opted-in-window",
+        ),
+        pytest.param(
+            (2015, 2026), 8, _IDS_PROJECTING, None, id="projections-held-back-without-opt-in"
+        ),
     ],
 )
 def test_materialisation_role_bearing_counts_the_estimates_continuing_a_tuple(
-    window: tuple[int, int], observed: int
+    window: tuple[int, int], observed: int, provenance: str, include: list[str] | None
 ):
     """China's reported claims on Kenya run to 2022 and IDS's `Estimated` facet to 2030, so
-    2015 to 2026 serves eight reported years and the four estimated years after them."""
+    2015 to 2026 serves eight reported years and the four estimated years after them. Where
+    the provenance declares `Estimated` a projection (`materialise.member_folds.is_projection`),
+    the estimated years count only under a requested window that opts in to projected years,
+    an opt-in coverage states on the identity alone."""
     rows = (
         (_IDS_SV, _IDS_FACET, "country/CHN", "country/KEN", range(2010, 2023)),
         (_IDS_SV, "ids-estimated", "country/CHN", "country/KEN", range(2020, 2031)),
     )
     start, end = window
     resp = _role_response(
-        observed, (_KEN_DEBTOR, _CHN_CREDITOR), window={"start_year": start, "end_year": end}
+        observed,
+        (_KEN_DEBTOR, _CHN_CREDITOR),
+        window={"start_year": start, "end_year": end},
+        requested={"kind": "range", "start_year": start, "end_year": end}
+        | ({"include": include} if include else {}),
     )
+    resp["parts"][0]["spec"]["resolved"]["facets"]["provenance"]["ref"] = provenance
     coverage = functools.partial(
-        _ids_coverage, rows=rows, methods={_IDS_FACET: None, "ids-estimated": "Estimated"}
+        _ids_coverage,
+        rows=rows,
+        methods={_IDS_FACET: None, "ids-estimated": "Estimated"},
+        provenance=provenance,
     )
     ev = check(resp, coverage=coverage)
     assert ev.verdict == PASS, ev.detail
     assert f"observed={observed}," in ev.detail
 
 
-def test_materialisation_role_bearing_answer_from_another_coverage_stamp_is_unchecked():
+@pytest.mark.parametrize(("side", "verdict"), [("base", U), ("head", NA)])
+def test_materialisation_role_bearing_answer_from_another_coverage_stamp(
+    side: Literal["head", "base"], verdict: Verdict
+):
     resp = _role_response(42, (_KEN_DEBTOR, _CHN_CREDITOR))
-    ev = check(resp, coverage=functools.partial(_ids_coverage, "newer-stamp"))
-    assert (ev.verdict, reason_of(ev)) == (NA, "coverage_stamp_mismatch")
+    ev = check(resp, coverage=functools.partial(_ids_coverage, "newer-stamp"), side=side)
+    assert (ev.verdict, reason_of(ev)) == (verdict, "coverage_stamp_mismatch")
+
+
+@pytest.mark.parametrize(
+    ("head_count", "head_stamp", "base_stamp", "outcome"),
+    [
+        pytest.param(
+            30,
+            _COVERAGE_STAMP,
+            "older-stamp",
+            Outcome.UNVERIFIABLE_AT_BASE,
+            id="base-on-another-stamp",
+        ),
+        pytest.param(
+            30, _COVERAGE_STAMP, _COVERAGE_STAMP, Outcome.REGRESSION, id="base-on-the-read-stamp"
+        ),
+        pytest.param(42, "newer-stamp", _COVERAGE_STAMP, Outcome.PASS, id="head-on-another-stamp"),
+    ],
+)
+def test_gate_reads_a_base_count_on_another_coverage_stamp_as_unverifiable(
+    head_count: int, head_stamp: str, base_stamp: str, outcome: Outcome
+):
+    """A head miscounting China's claims on Kenya regresses from a base whose count the
+    check confirmed, and is unverifiable at base when the base answered from a coverage
+    build the check cannot read. A head minted on another coverage build is n/a, so it
+    never reads as a regression."""
+    entities = (_KEN_DEBTOR, _CHN_CREDITOR)
+    head = check(
+        _role_response(head_count, entities, stamp=head_stamp),
+        coverage=_ids_coverage,
+        side="head",
+    )
+    base = check(
+        _role_response(42, entities, stamp=base_stamp), coverage=_ids_coverage, side="base"
+    )
+
+    def observed(result: Result) -> Observation:
+        return Observation(verdict=result.verdict, parts=result.parts)
+
+    judged = judge(
+        check="materialisation",
+        head=[observed(head)],
+        base=[observed(base)],
+        confirm=(observed(head), observed(base)),
+    )
+    assert judged.outcome == outcome
 
 
 _DAC1 = "provenance/OECDDAC1"
@@ -1090,6 +1168,42 @@ def test_materialisation_composite_counts_an_open_role_within_its_population(
     ev = check(_bilateral_response(count), coverage=coverage)
     assert ev.verdict == verdict, ev.detail
     assert "observed=3," in ev.detail
+
+
+@pytest.mark.parametrize(
+    ("window", "include"),
+    [
+        pytest.param(None, ["projected"], id="no-coverage-window-takes-the-requested-opt-in"),
+        pytest.param(
+            TimeWindow(start_year=2015, end_year=2026),
+            None,
+            id="a-coverage-window-keeps-its-own-opt-in",
+        ),
+    ],
+)
+def test_composite_component_window_keeps_the_requested_opt_in(
+    window: TimeWindow | None, include: list[str] | None
+):
+    """A component's window clipped from its range carries the request's opt-in to projected
+    years, from the coverage window when there is one and from the requested window when
+    there is none."""
+    requested = {"kind": "range", "start_year": 2019, "end_year": 2021, "include": ["projected"]}
+    clipped = _clipped(window, requested)
+    assert clipped is not None
+    assert (clipped.start_year, clipped.end_year, clipped.include) == (2019, 2021, include)
+
+
+@pytest.mark.parametrize("include", [["forecast"], "projected"])
+def test_materialisation_unknown_requested_include_is_na(include: object):
+    """A requested window opting in to a kind no read holds back is n/a naming the value."""
+    resp = _exact_response(
+        10,
+        window={"start_year": 2010, "end_year": 2019},
+        requested={"kind": "range", "start_year": 2010, "end_year": 2019, "include": include},
+    )
+    ev = _score(resp, {_ETH: [_facet("f-wdi", range(2010, 2020))]})
+    assert (ev.verdict, reason_of(ev)) == (NA, "unknown_window_include")
+    assert repr(include) in ev.detail
 
 
 def _failing_coverage():

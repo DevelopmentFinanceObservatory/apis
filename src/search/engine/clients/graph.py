@@ -267,14 +267,19 @@ def with_rival_families(
     one of them (`phase_rank_bind._HousePolicyStep`): DAC1's ODA amounts at the tail of the
     cut for "greenhouse gas emissions" put no grant equivalents before the binder.
 
-    A five-tuple among the hits whose recalled families only opt-in datasets publish
-    (`opt_in_family`) gains a row of each family there that a dataset which is not opt-in
-    publishes and that holds a recalled family's measure values (`default_families_of`), as
-    the CRS family holds IATI's gross disbursements. A part naming no source answers an
+    A recalled family only opt-in datasets publish (`opt_in_family`) brings in a row of
+    each family of its five-tuple that a dataset which is not opt-in publishes and that
+    holds its measure values (`default_families_of`), as the CRS family holds IATI's gross
+    disbursements, whatever else recall returned there. A part naming no source answers an
     opt-in table only when it names a breakdown no such family offers
-    (`phase_rank_bind._without_unasked_opt_in`), so recall that returns IATI's rows alone
-    puts the CRS's beside them. Under a source scope only the families a provenance in the
-    scope publishes join, so a part naming IATI gains none.
+    (`phase_rank_bind._without_unasked_opt_in`), and that rule reads the same families, so
+    every family it compares an opt-in shape against is in the pool. "ODA to Kenya" that
+    recalls IATI's rows beside DAC1's donor totals gains the CRS, DAC2a and DAC2b families,
+    one of which answers once IATI leaves and DAC1 is refused for want of a recipient. Such
+    a row stands in for the opt-in families that brought it in, so it takes their best
+    score and no higher, whatever another recalled family of the five-tuple scored. Under a
+    source scope only the families a provenance in the scope publishes join, so a part
+    naming IATI gains none.
 
     `Catalogue.scope` holds publisher provenances and a family lists the datasets that
     publish it, so the scope compares as the datasets its provenances belong to
@@ -286,6 +291,7 @@ def with_rival_families(
     # `scope` holds publisher provenance ids, and a family lists the datasets that publish it.
     scope_datasets = None if scope is None else frozenset(map(index.dataset_of, scope))
     best: dict[FiveTuple, float] = {}
+    family_best: dict[int, float] = {}
     present: dict[FiveTuple, set[frozenset[str]]] = {}
     held: set[int] = set()
     recalled_in_scope: set[FiveTuple] = set()
@@ -299,36 +305,37 @@ def with_rival_families(
         held.add(id(family))
         present.setdefault(family.five_tuple, set()).add(_family_roles(family))
         best[family.five_tuple] = max(best.get(family.five_tuple, hit.score), hit.score)
+        family_best[id(family)] = max(family_best.get(id(family), hit.score), hit.score)
         if scope_datasets is not None and not scope_datasets.isdisjoint(family.datasets):
             recalled_in_scope.add(family.five_tuple)
 
-    by_five_tuple: dict[FiveTuple, list[IndexFamily]] = {}
+    # Each default family of a recalled opt-in family, with the best score of the opt-in
+    # families it stands in for.
+    defaults: dict[int, float] = {}
     for family in recalled:
-        by_five_tuple.setdefault(family.five_tuple, []).append(family)
-    defaults = {
-        five_tuple: {
-            id(default)
-            for family in families
-            for default in default_families_of(family, index=index)
-        }
-        for five_tuple, families in by_five_tuple.items()
-        if all(opt_in_family(family, index=index) for family in families)
-    }
+        if not opt_in_family(family, index=index):
+            continue
+        score = family_best[id(family)]
+        for default in default_families_of(family, index=index):
+            defaults[id(default)] = max(defaults.get(id(default), score), score)
 
     rivals: list[DetectedSV] = []
     for five_tuple, score in best.items():
-        covered = present[five_tuple]
+        # The rival test reads the role sets recall returned, so a family joining here gives
+        # no later family a seat; `covered` keeps one family per role set.
+        recalled_roles = frozenset(present[five_tuple])
+        covered = set(recalled_roles)
         for family in index.families_by_five_tuple[five_tuple]:
             if id(family) in held:
                 continue
             roles = _family_roles(family)
-            rival = roles not in covered and any(roles < whole for whole in covered)
+            rival = roles not in covered and any(roles < whole for whole in recalled_roles)
             in_scope = (
                 scope_datasets is not None
                 and five_tuple not in recalled_in_scope
                 and not scope_datasets.isdisjoint(family.datasets)
             )
-            default = id(family) in defaults.get(five_tuple, ()) and (
+            default = id(family) in defaults and (
                 scope_datasets is None or not scope_datasets.isdisjoint(family.datasets)
             )
             if not (rival or in_scope or default):
@@ -340,7 +347,7 @@ def with_rival_families(
                 rivals.append(
                     DetectedSV(
                         dcid=row.dcid,
-                        score=score,
+                        score=score if rival or in_scope else defaults[id(family)],
                         type_of="StatisticalVariable",
                         sentence=None,
                         rival=True,

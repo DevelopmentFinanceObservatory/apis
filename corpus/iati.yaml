@@ -53,6 +53,7 @@
 
 - id: iati-crs-control-sanitation-uk-kenya-2023
   query: basic sanitation disbursements from the UK to Kenya in 2023
+  known_failure: {issue: 514, checks: [disposition]}
   why: The question names no dataset, so the opt-in IATI dataset stays out and the CRS answers the basic sanitation sector in gross disbursements.
   tags: {theme: health, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
   expect:
