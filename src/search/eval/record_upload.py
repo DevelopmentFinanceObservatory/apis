@@ -33,6 +33,20 @@ _ABSENT: Final = 0
 # The order a run's files go up in: the manifest last, so a reader never sees a manifest
 # without its results.
 _UPLOAD_ORDER: Final = (RESULTS_FILE, MANIFEST_FILE)
+# What an object the bucket already holds means, by file. The results go first and the
+# runner's copy is gone once the job ends, so the file that collided decides the case.
+_COLLISION_MEANING: Final = {
+    RESULTS_FILE: (
+        "The manifest was not written, so readers, which find runs by their manifest, "
+        "do not see this run. Dispatch the nightly again from dev, which records it under "
+        "a new id."
+    ),
+    MANIFEST_FILE: (
+        "This upload created results.jsonl, so no other run held this id, and the "
+        "manifest is this run's, written by a retried create whose first response was "
+        "lost. The run is complete and readers see it; nothing needs doing."
+    ),
+}
 
 logger = logging.getLogger(__name__)
 
@@ -81,16 +95,7 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
             except PreconditionFailed as exc:
                 raise ObjectExistsError(
                     f"{object_name} already exists, so run {run_dir.name!r} is not uploaded "
-                    f"past it; created so far: {created}. Either the run id was reused, or "
-                    "an earlier attempt created the object and its response was lost, which "
-                    "the writer cannot tell apart since it may not read the object. The "
-                    "runner's copy of the record is gone once the job ends. If the bucket "
-                    "holds this run's manifest.json, someone who may read the bucket "
-                    "compares its run_id, revision and started_at with this run's summary: "
-                    "when they match, an earlier attempt finished the upload. Otherwise "
-                    "readers skip the run, since they find runs by their manifest, so "
-                    "dispatch the nightly again from dev to record a complete run under a "
-                    "new id. The writer cannot finish it."
+                    f"past it; created so far: {created}. {_COLLISION_MEANING[name]}"
                 ) from exc
             created.append(object_name)
             logger.info("created %s", object_name)

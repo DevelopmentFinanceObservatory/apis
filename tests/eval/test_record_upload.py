@@ -80,14 +80,30 @@ def test_an_object_the_bucket_holds_stops_the_run_before_its_manifest(tmp_path):
 
     with pytest.raises(
         ObjectExistsError,
-        match=r"results\.jsonl already exists.*runner's copy of the record is gone.*"
-        r"dispatch the nightly again from dev",
+        match=r"results\.jsonl already exists.*created so far: \[\]\. The manifest was not "
+        r"written.*Dispatch the nightly again from dev",
     ) as raised:
         upload_runs(bucket=bucket, root=tmp_path)
     assert "artifact" not in str(raised.value)
-
     assert bucket.uploads == []
     assert "apis-search/nightly-1/manifest.json" not in bucket.objects
+
+
+def test_a_manifest_the_bucket_holds_after_this_upload_created_the_results_is_this_runs(
+    tmp_path,
+):
+    """A lost response on the manifest's create leaves a complete run, and the error says so."""
+    write_record(tmp_path, "nightly-1")
+    bucket = FakeBucket({"apis-search/nightly-1/manifest.json": "this run, retried"})
+
+    with pytest.raises(
+        ObjectExistsError,
+        match=r"manifest\.json already exists.*created so far: "
+        r"\['apis-search/nightly-1/results\.jsonl'\]\. This upload created results\.jsonl.*"
+        r"The run is complete and readers see it; nothing needs doing",
+    ):
+        upload_runs(bucket=bucket, root=tmp_path)
+    assert bucket.uploads == ["apis-search/nightly-1/results.jsonl"]
 
 
 def test_a_root_without_records_raises(tmp_path):
