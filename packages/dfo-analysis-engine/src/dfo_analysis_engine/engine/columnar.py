@@ -114,8 +114,9 @@ def _grouped(table: pa.Table, keys: Sequence[str]) -> tuple[UnitCodes, pa.Array,
     # `unit_codes` numbers values by first occurrence, and `sort_indices` is
     # stable, so sorting by code yields groups in first-row order with each
     # group's rows ascending.
-    indices = array_kernel("sort_indices", codes.codes)
-    run_ends = array_kernel("run_end_encode", array_kernel("take", codes.codes, indices))
+    order = array_kernel("sort_indices", codes.codes)
+    indices = array_kernel("cast", order, pa.int64())
+    run_ends = array_kernel("run_end_encode", array_kernel("take", codes.codes, order))
     assert isinstance(run_ends, pa.RunEndEncodedArray)
     return codes, indices, array_kernel("cast", run_ends.run_ends, pa.int64())
 
@@ -311,6 +312,11 @@ def coded(values: Sequence[str], codes: pa.Array) -> pa.Array:
 # with the release and without: 100,000 rows 97 and 132 MiB, 300,000 rows
 # 216 and 324 MiB, 1,000,000 rows 725 and 983 MiB. At 10,000 and 30,000 rows
 # the difference, 13 MiB, lies within the spread between runs of one arm.
+# `release_unused` can be expensive, so its cost to a concurrent thread was
+# measured on macOS: a 300,000-row keyed `share_of` in one thread beside a
+# 1,000,000-row `run_aggregate` looping in another, three runs each, gave that
+# thread a median latency of 905 ms with the release and 903 ms without (runs
+# 853 to 929 ms against 888 to 946 ms), so the release stays on.
 RELEASE_MIN_ROWS = 100_000
 
 

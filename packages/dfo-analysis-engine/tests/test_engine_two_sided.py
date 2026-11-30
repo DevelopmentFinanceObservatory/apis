@@ -13,7 +13,6 @@ from __future__ import annotations
 import heapq
 import math
 import random
-import signal
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -323,28 +322,36 @@ def test_column_pairing_matches_the_per_key_walk(
         assert getattr(pairing, name) == expected[name], name
 
 
-def test_split_keys_takes_linear_time_against_a_tuple_of_keys() -> None:
+class _CountingKeys(tuple[tuple[str, ...], ...]):
+    """A tuple of keys that counts membership tests and passes over it."""
+
+    contains = 0
+    passes = 0
+
+    def __contains__(self, key: object) -> bool:
+        type(self).contains += 1
+        return super().__contains__(key)
+
+    def __iter__(self):
+        type(self).passes += 1
+        return super().__iter__()
+
+
+def test_split_keys_reads_a_tuple_of_keys_once() -> None:
     """100,000 keys a side, half shared, the denominator's held as the tuple
-    `Cells.keys` is. Read into a set, the split takes about 0.05 s; a scan of
-    the tuple for each numerator key makes some 9e9 comparisons and runs
-    for minutes. The 1 s alarm leaves twentyfold headroom for a loaded
-    runner and stops a scan in its first second."""
+    `Cells.keys` is. A test of each numerator key against the tuple scans it,
+    some 9e9 comparisons; one pass into a set takes about 0.05 s. The tuple
+    counts its membership tests and passes, so the check holds on a slow
+    runner."""
     numerator = [(f"dcid:D{index % 1000}", f"dcid:R{index}") for index in range(100_000)]
-    denominator = tuple(
+    denominator = _CountingKeys(
         (f"dcid:D{index % 1000}", f"dcid:R{index}") for index in range(149_999, 49_999, -1)
     )
+    _CountingKeys.contains = _CountingKeys.passes = 0
 
-    def overran(signum: int, frame: object) -> None:
-        raise TimeoutError
+    paired, unmatched = split_keys(numerator, denominator, pooled=False)
 
-    previous = signal.signal(signal.SIGALRM, overran)
-    signal.setitimer(signal.ITIMER_REAL, 1.0)
-    try:
-        paired, unmatched = split_keys(numerator, denominator, pooled=False)
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
-
+    assert (_CountingKeys.contains, _CountingKeys.passes) == (0, 1)
     assert paired == numerator[50_000:]
     assert unmatched == numerator[:50_000]
 
@@ -732,7 +739,14 @@ def _new_two_sided(
         ]
         zero_keys = list(divided.keys_with_zero_denominator)
         result = divided
+    columns = (*numerator_by, TIME_PERIOD_COLUMN, VALUE_COLUMN)
+    positions = [result.frame.columns.index(column) for column in columns]
+    frame_rows = sorted(
+        (*row[:-1], row[-1].hex())
+        for row in ([record[position] for position in positions] for record in result.frame.rows)
+    )
     return {
+        "frame_rows": frame_rows,
         "results": results,
         "zero_cells": zero_cells,
         "keys_with_zero_denominator": zero_keys,
@@ -748,8 +762,7 @@ def _new_two_sided(
 
 
 def _outcome(run: Callable[[], dict[str, object]]) -> dict[str, object]:
-    """`run`'s result, or the refusal it raised as its class and fields; a
-    non-finite cell's refusal is the same whichever verb's class carries it."""
+    """`run`'s result, or the refusal it raised as its class name and fields."""
     try:
         return run()
     except (
@@ -761,8 +774,6 @@ def _outcome(run: Callable[[], dict[str, object]]) -> dict[str, object]:
         QuotientOfNoKeyMatchedError,
         QuotientOfZeroDenominatorError,
     ) as exc:
-        if isinstance(exc, NonFiniteCellError | ShareOfNonFiniteResultError):
-            return {"refused": "non_finite", "period": exc.time_period, "reason": exc.reason}
         return {"refused": type(exc).__name__, **vars(exc)}
 
 
@@ -794,4 +805,11 @@ def test_two_sided_verbs_match_the_per_cell_walk(seed: int, verb: str) -> None:
     )
     actual = _outcome(lambda: _new_two_sided(verb, numerator_frame, denominator_frame, **arguments))
 
+    # The frame's rows are the results, each keyed by its `(column, value)` pairs.
+    frame_rows = actual.pop("frame_rows", None)
+    if frame_rows is not None:
+        assert frame_rows == sorted(
+            (*(value for _, value in cast("KeyPairs", record[4])), record[0], record[3])
+            for record in cast("list[tuple[object, ...]]", expected["results"])
+        )
     assert actual == expected
