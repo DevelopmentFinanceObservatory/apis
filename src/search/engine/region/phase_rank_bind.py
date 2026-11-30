@@ -82,7 +82,7 @@ from search.engine.function_words import (
     RATIO_WORDS,
 )
 from search.engine.interpretation import Interpretation, InterpretationSet
-from search.engine.measure_verdict import FIVE_TUPLE_KEYS, measure_verdicts
+from search.engine.measure_verdict import measure_verdicts
 from search.engine.qualifier_match import (
     BREAKDOWN_FILLER_NOUNS,
     CONNECTIVES,
@@ -765,13 +765,16 @@ def _read_offer(
     # naming a party, the shapes binding it are the pool first, or the reading is withdrawn
     # (`with_party_reading`). Then a role-bearing shape publishing on an axis the query
     # does not ask for leaves for one reading as much without it (`without_unasked_axes`).
-    phrases_read = _phrases_reader(state, query_qualifiers)
+    codes_read = _codes_reader(state, query_qualifiers)
+    noted_read = _noted_reader(state)
+    phrases_read = _phrases_reader(codes_read, noted_read)
     eligible_shapes = with_party_reading(state, eligible_shapes, phrases_read)
     eligible_shapes = elect_five_tuple_family(
         eligible_shapes,
-        phrases_read,
+        codes_read,
         series_at_places=series_at_places(state),
         stated_words=_stated_words_reader(state),
+        noted_words=noted_read,
     )
     eligible_shapes = without_unasked_axes(state, eligible_shapes, phrases_read)
     measure_axes = get_measure_index().axes
@@ -2318,43 +2321,57 @@ def _sidecar_ties(qualifiers: Sequence[CodedQualifier]) -> list[QualifierTie]:
     return ties
 
 
-def _phrases_reader(
+def _codes_reader(
     state: ResolveState, query: _QueryQualifiers
 ) -> Callable[[ShapeDraft], frozenset[str]]:
-    """The query phrases each shape's family reads (`query_phrases_read`), in the shape's
-    own vocabulary's matches and ties in `query`, each shape read once.
-
-    A family reading a phrase of its own codes on a constraint property also reads each
-    word its datasets note that the part states (`dataset_noted_words`), so a noted word
-    only qualifies a reading. "Climate ODA from Germany to Kenya" reads {"climate", "oda"}
-    on ONE Data Climate Finance and {"oda"} on the CRS, so the family election keeps the
-    climate table; "ODA to Kenya" reads nothing of the climate table's own codes, so its
-    noted "ODA" reads nothing there either. Every rival family of a five-tuple holds its
-    five-tuple values (`FIVE_TUPLE_KEYS`) alike, so a phrase read on one qualifies none of
-    them: "aid attributed to donors via multilaterals" reads "attributed to donors" on the
-    measured property alone, and the climate table's noted "aid" reads nothing beside
-    DAC2a's imputed multilateral line."""
-    index = get_index()
+    """The query phrases each shape's family reads in its own codes (`query_phrases_read`),
+    in the shape's own vocabulary's matches and ties in `query`, each shape read once."""
     read: dict[int, frozenset[str]] = {}
 
-    def phrases_read(shape: ShapeDraft) -> frozenset[str]:
+    def codes_read(shape: ShapeDraft) -> frozenset[str]:
         if id(shape) not in read:
-            held = state.held_codes_of(shape)
-            matches = for_shape(query.matches, shape)
-            ties = for_shape(query.ties, shape)
-            own = query_phrases_read(held, matches, ties)
-            coded = own and query_phrases_read(
-                lambda match: match.code_system not in FIVE_TUPLE_KEYS and held(match),
-                matches,
-                ties,
+            read[id(shape)] = query_phrases_read(
+                state.held_codes_of(shape),
+                for_shape(query.matches, shape),
+                for_shape(query.ties, shape),
             )
-            noted = (
-                frozenset(noted.word for noted in dataset_noted_words(shape, index, state))
-                if coded
-                else frozenset()
-            )
-            read[id(shape)] = own | noted
         return read[id(shape)]
+
+    return codes_read
+
+
+def _noted_reader(state: ResolveState) -> Callable[[ShapeDraft], frozenset[str]]:
+    """The words of the part each shape's datasets note (`dataset_noted_words`), each shape
+    read once."""
+    index = get_index()
+    noted: dict[int, frozenset[str]] = {}
+
+    def noted_read(shape: ShapeDraft) -> frozenset[str]:
+        if id(shape) not in noted:
+            noted[id(shape)] = frozenset(
+                word.word for word in dataset_noted_words(shape, index, state)
+            )
+        return noted[id(shape)]
+
+    return noted_read
+
+
+def _phrases_reader(
+    codes_read: Callable[[ShapeDraft], frozenset[str]],
+    noted_read: Callable[[ShapeDraft], frozenset[str]],
+) -> Callable[[ShapeDraft], frozenset[str]]:
+    """The phrases each shape reads in its own codes (`codes_read`) and, where it reads any,
+    the words its datasets note (`noted_read`), so a noted word only qualifies a reading.
+    The party reading (`with_party_reading`) and the unasked-axes rule
+    (`place_roles.without_unasked_axes`) compare shapes of different five-tuples by these.
+    "Climate ODA from Germany" reads {"climate", "oda"} on ONE Data Climate Finance and
+    "ODA from Germany" reads nothing of the climate table's own codes, so its noted "ODA"
+    reads nothing there either. The family election weighs noted words beside each rival
+    instead (`bound_values.elect_five_tuple_family`)."""
+
+    def phrases_read(shape: ShapeDraft) -> frozenset[str]:
+        codes = codes_read(shape)
+        return codes | noted_read(shape) if codes else codes
 
     return phrases_read
 
@@ -2904,9 +2921,11 @@ def dataset_noted_words(
     Climate Finance.
 
     The coverage rule reads each such word (`_conversational_words`) and the answer states
-    each one's note (`phase_election.settle_shape`). The family election reads one
-    only on a family that reads a phrase of its own codes (`_phrases_reader`), and recall
-    reads none, so "aid to Kenya" draws no climate finance table into its pool."""
+    each one's note (`phase_election.settle_shape`). The family election reads one beside
+    a rival only on a family that reads a phrase of its own codes the rival does not read
+    (`bound_values.elect_five_tuple_family`), so "aid attributed to donors" keeps DAC2a's
+    imputed line beside the climate table, which reads only the measure DAC2a reads too.
+    Recall reads none, so "aid to Kenya" draws no climate finance table into its pool."""
     datasets = declared_datasets(shape, index)
     if not datasets:
         return ()

@@ -44,6 +44,7 @@ from tests.engine.test_recall_reading_families import (
     _flow,
     _graph,
     _index,
+    _obligation,
 )
 from tests.engine.test_rival_held_qualifiers import _Reply
 from tests.fixtures import make_resolver
@@ -230,8 +231,9 @@ def test_a_table_noting_no_word_answers_as_before(query, variable, recalled, ent
 
 
 _DAC2A = "provenance/OECDDAC2A"
-# ONE's climate finance table and DAC2a's imputed multilateral line on one `attributedAmount`
-# five-tuple, as the packaged index holds them.
+# ONE's climate finance table beside a rival family of its five-tuple: DAC2a's imputed
+# multilateral line on `attributedAmount`, as the packaged index holds them, and the CRS on
+# `amount` where both tables hold a purpose.
 _IMPUTED_AID_TYPE = CodeRow(
     dcid="DAC2aAidType106",
     code_system="dac2aAidType",
@@ -240,27 +242,64 @@ _IMPUTED_AID_TYPE = CodeRow(
     synonyms=(),
     parent=None,
 )
-_CLIMATE_ATTRIBUTED = dataclasses.replace(
-    _flow("TESTFIXTURE/Noted/ClimateAttributed", {"climatePolicyObjective": _TOTAL}, _CLIMATE),
-    measured_property="attributedAmount",
-)
-_DAC2A_IMPUTED = dataclasses.replace(
-    _flow("TESTFIXTURE/Noted/Dac2aImputed", {"dac2aAidType": _IMPUTED_AID_TYPE.dcid}, _DAC2A),
-    measured_property="attributedAmount",
+_BASIC_HEALTH = CodeRow(
+    dcid="CRSPurposeCode122",
+    code_system="crsPurpose",
+    code="122",
+    label="basic health",
+    synonyms=(),
+    parent=None,
 )
 
 
-def test_a_noted_word_beside_the_measure_alone_keeps_every_family():
-    """The question "aid attributed to donors" reads "attributed to donors" on the measured
-    property of the five-tuple, which DAC2a's imputed line and the climate table hold
-    alike. That read names none of the climate table's own codes, so its noted "aid" reads
-    nothing, and the family election keeps DAC2a's line on the bind menu beside it
-    (`phase_rank_bind._phrases_reader`)."""
-    query = "aid attributed to donors"
-    rows = (*_ROWS, _CLIMATE_ATTRIBUTED, _DAC2A_IMPUTED)
-    recalled = ((_CLIMATE_ATTRIBUTED.dcid, 0.8), (_DAC2A_IMPUTED.dcid, 0.8))
+def _attributed(row):
+    return dataclasses.replace(row, measured_property="attributedAmount")
+
+
+_CLIMATE_OBJECTIVE = {"climatePolicyObjective": _TOTAL}
+_IMPUTED = {"dac2aAidType": _IMPUTED_AID_TYPE.dcid}
+_HEALTH = {"crsPurpose": _BASIC_HEALTH.dcid}
+
+
+@pytest.mark.parametrize(
+    ("query", "climate", "rival"),
+    [
+        pytest.param(
+            "aid attributed to donors",
+            _attributed(_flow("TESTFIXTURE/Noted/ClimateAttributed", _CLIMATE_OBJECTIVE, _CLIMATE)),
+            _attributed(_flow("TESTFIXTURE/Noted/Dac2aImputed", _IMPUTED, _DAC2A)),
+            id="shared-measure",
+        ),
+        pytest.param(
+            "aid commitments attributed to donors",
+            _attributed(
+                _obligation(
+                    "TESTFIXTURE/Noted/ClimateAttributedCommitments", _CLIMATE_OBJECTIVE, _CLIMATE
+                )
+            ),
+            _attributed(_obligation("TESTFIXTURE/Noted/Dac2aImputedCommitments", _IMPUTED, _DAC2A)),
+            id="shared-constraint-measure-word",
+        ),
+        pytest.param(
+            "aid for basic health",
+            _flow(
+                "TESTFIXTURE/Noted/ClimateBasicHealth", {**_CLIMATE_OBJECTIVE, **_HEALTH}, _CLIMATE
+            ),
+            _flow("TESTFIXTURE/Noted/CrsBasicHealth", _HEALTH, _CRS),
+            id="shared-purpose",
+        ),
+    ],
+)
+def test_a_noted_word_beside_phrases_a_rival_reads_keeps_every_family(query, climate, rival):
+    """The climate table reads every phrase of its own codes that its rival reads, and no
+    other: the measure "attributed to donors", the measure words "commitments" and
+    "attributed to donors", or the purpose "basic health". Its noted "aid" then reads
+    nothing beside that rival, so the family election keeps both on the bind menu
+    (`bound_values.elect_five_tuple_family`)."""
+    rows = (*_ROWS, climate, rival)
+    recalled = ((climate.dcid, 0.8), (rival.dcid, 0.8))
     index = _index(
-        (*_CODES, _IMPUTED_AID_TYPE),
+        (*_CODES, _IMPUTED_AID_TYPE, _BASIC_HEALTH),
         datasets=(
             *_DATASETS,
             dataclasses.replace(_dataset(_CRS, 3), id=_DAC2A, label="OECD DAC2a"),
@@ -293,4 +332,4 @@ def test_a_noted_word_beside_the_measure_alone_keeps_every_family():
         )
 
     on_menu = {dcid for shape in binder.menus[0] for dcid in shape}
-    assert {_CLIMATE_ATTRIBUTED.dcid, _DAC2A_IMPUTED.dcid} <= on_menu
+    assert {climate.dcid, rival.dcid} <= on_menu
