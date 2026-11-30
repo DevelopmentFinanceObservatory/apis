@@ -8,13 +8,19 @@ running the verb.
 The sums, all under `aggregation="sum"`, are `aggregate` with `group_by=["time_period"]` for
 the frame and with `group_by=[R, "time_period"]` for each entity role R. The windowed calls
 (`StatedCall`) end at the frame's last complete period (`PeriodFacts.complete_through`).
+
+Facts with `checked` false come from reading the frame's columns alone, one column at a time
+(`calls.unchecked_move_facts`): a frame past the facts' cell cap or time budget states them, and
+the checks that read its rows, each sum's code and the calls, do not run.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import Field
 
 from dfo_analysis_engine.refusal import RefusalCode
 
@@ -91,6 +97,11 @@ class MoveFacts:
     growth states the first `change` the verb computes at least one entity for, trying
     `relative` first only when `dimensionless` is False, or the first tried, with its code,
     when neither computes.
+
+    `checked` is False when the engine ran no check over the frame's rows, for a frame past
+    the facts' cell cap or time budget: `calls` is empty, and `sum_all` and each role's
+    `sum_over` are None without a check. Every other fact reads the frame's columns and is
+    stated as when `checked` is True. The wire leaves `checked` out when it is True.
     """
 
     version: int = MOVE_FACTS_VERSION
@@ -107,6 +118,7 @@ class MoveFacts:
     sum_all: RefusalCode | None
     roles: tuple[RoleMoveFacts, ...]
     calls: tuple[StatedCall, ...]
+    checked: Annotated[bool, Field(exclude_if=lambda checked: checked)] = True
 
 
 def period_facts(periods: Collection[str], partial: Collection[str] | None) -> PeriodFacts:
