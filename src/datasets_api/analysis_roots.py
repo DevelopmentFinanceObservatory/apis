@@ -61,7 +61,7 @@ version is (`_at_version`), so the two key alike. A head confirmed inside the re
 whose stored frame is servable and whose year coverage is counted names that version from its
 records (`current.fresh_head_version`). Any other head is settled (`settle_heads`): judged as
 the definition door judges it and rebuilt when stale, inline within the sync budget for the
-first `analysis_settle_inline_rebuilds` rebuilds of a request, while any other rebuild answers
+first `analysis_settle_inline_rebuilds` heads of a request, while any other rebuild answers
 `AnalysisPending` naming its operation and one that failed and will not
 be retried refuses as the refresh door refuses it (`RefreshRebuildFailed`). A source given
 `settled` versions settles no head: a dataset neither names nor its records serve raises
@@ -2188,10 +2188,9 @@ def _settled(
     trace_id: str | None,
     unusable: str | None = None,
     inline: bool = True,
-    on_materialised: Callable[[str], None] | None = None,
 ) -> str:
     """The dataset version a newest root of `served` reads once its head is settled
-    (`doors.definition.settle_head`, given `unusable`, `inline` and `on_materialised`).
+    (`doors.definition.settle_head`, given `unusable` and `inline`).
 
     Raises:
         AnalysisPending: The rebuild runs past the inline budget, or is not run inline,
@@ -2205,7 +2204,6 @@ def _settled(
             trace_id=trace_id,
             unusable=unusable,
             inline=inline,
-            on_materialised=on_materialised,
         )
     except OperationSubmitted as submitted:
         operation = submitted.operation
@@ -2233,10 +2231,11 @@ def settle_heads(
     not read from. `unusable` maps a served id to the digest of a stored frame of its head's
     version a read found missing or corrupt, so that head rebuilds (`HeadFrameUnreadable`).
 
-    The heads rebuild inline until `analysis_settle_inline_rebuilds` of them have, and every
-    later head that needs a rebuild submits it as an operation, so one request's settle does
-    a bounded share of inline work. Every head is settled before a pending one answers, so
-    one pending answer names every rebuild the request waits on.
+    The first `analysis_settle_inline_rebuilds` heads may rebuild inline, and every other head
+    that needs a rebuild submits it as an operation, so one request's settle does a bounded
+    share of inline work. The other heads settle first, so their operations run while the
+    inline rebuilds do; at 0 every rebuild is submitted. Every head is settled before a
+    pending one answers, so one pending answer names every rebuild the request waits on.
 
     Raises:
         AnalysisPending: A rebuild runs past the inline budget or past the inline rebuilds,
@@ -2246,18 +2245,17 @@ def settle_heads(
     """
     settled: dict[str, str] = {}
     pending: list[AnalysisPending] = []
-    rebuilt: list[str] = []
-    for posted in heads.values():
-        served = served_spec(spec_id=posted, deps=deps, trace_id=trace_id)
+    posted = list(heads.values())
+    inline = deps.settings.analysis_settle_inline_rebuilds
+    for index in [*range(inline, len(posted)), *range(min(inline, len(posted)))]:
+        served = served_spec(spec_id=posted[index], deps=deps, trace_id=trace_id)
         try:
             settled[served.spec_id] = _settled(
                 served,
                 deps=deps,
                 trace_id=trace_id,
                 unusable=(unusable or {}).get(served.spec_id),
-                # The setting is at least 1, so a request's first rebuild is inline.
-                inline=not rebuilt or len(rebuilt) < deps.settings.analysis_settle_inline_rebuilds,
-                on_materialised=rebuilt.append,
+                inline=index < inline,
             )
         except AnalysisPending as waiting:
             pending.append(waiting)

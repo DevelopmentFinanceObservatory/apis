@@ -676,6 +676,7 @@ async def _run_retrieval[T](
     headroom: int | Callable[[], int] = 0,
     keep_waiting: Callable[[], bool] | None = None,
     timed_hop: bool = False,
+    on_done: Callable[[], None] | None = None,
     **kwargs: object,
 ) -> T:
     """Run `fn(deps=deps, **kwargs)` on `executor` under `deps.deadline`, bound as the request
@@ -683,6 +684,8 @@ async def _run_retrieval[T](
     `wait_seconds` is `DoorExecutor.run`'s wait for a permit, `headroom` the permits that
     must stay free after it takes one, and `keep_waiting` what ends the wait early. With
     `timed_hop`, `timings` also records the hop's `queue` and `handoff` (`DoorExecutor.run`).
+    `on_done` is called once, when the job ends or at once when it is never submitted
+    (`DoorExecutor.run`).
     The wait ends with the unwind margin after the deadline, however many hops the request
     made before, and answers timeout (504). The worker finishes after a client timeout."""
     deadline = deps.deadline
@@ -696,6 +699,7 @@ async def _run_retrieval[T](
                 wait_seconds=wait_seconds,
                 headroom=headroom,
                 keep_waiting=keep_waiting,
+                on_done=on_done,
             ),
             timeout=max(0.0, deadline - time.monotonic())
             + _unwind_seconds(deps.settings.definition_timeout_seconds),

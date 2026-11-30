@@ -159,11 +159,50 @@ def test_run_releases_the_permit_when_the_job_fails() -> None:
 def test_run_refuses_after_shutdown_and_releases_the_permit() -> None:
     door_executor = build_door_executor(1, "exemplar")
     door_executor.executor.shutdown()
+    done: list[str] = []
 
     with pytest.raises(_Refused):
-        asyncio.run(door_executor.run(lambda: "unreached", refuse=_Refused))
+        asyncio.run(
+            door_executor.run(
+                lambda: "unreached", refuse=_Refused, on_done=lambda: done.append("done")
+            )
+        )
 
     assert _free_permits(door_executor, 1) == 1
+    assert done == ["done"]
+
+
+def test_run_calls_on_done_when_the_job_ends_after_its_caller_stopped_waiting() -> None:
+    """A caller that stops waiting leaves `on_done` to the job's end, and a caller refused a
+    permit has it called at once."""
+    door_executor = build_door_executor(1, "exemplar")
+    started, release = threading.Event(), threading.Event()
+    done: list[str] = []
+
+    def blocked() -> str:
+        started.set()
+        release.wait(5)
+        return "done"
+
+    async def call() -> None:
+        waiting = asyncio.ensure_future(
+            door_executor.run(blocked, refuse=_Refused, on_done=lambda: done.append("job"))
+        )
+        await asyncio.to_thread(started.wait, 5)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        with pytest.raises(_Refused):
+            await door_executor.run(
+                lambda: "unreached", refuse=_Refused, on_done=lambda: done.append("refused")
+            )
+
+    asyncio.run(call())
+    assert done == ["refused"]
+    release.set()
+    assert _free_permits(door_executor, 1) == 1
+    assert done == ["refused", "job"]
+    door_executor.executor.shutdown()
 
 
 def test_run_logs_a_broken_executor_and_reraises(monkeypatch, caplog) -> None:

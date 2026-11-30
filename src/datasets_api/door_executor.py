@@ -127,6 +127,7 @@ class DoorExecutor:
         wait_seconds: float = 0.0,
         headroom: int | Callable[[], int] = 0,
         keep_waiting: Callable[[], bool] | None = None,
+        on_done: Callable[[], None] | None = None,
     ) -> T:
         """Run `job` on the executor under the caller's context behind bounded admission.
 
@@ -156,6 +157,11 @@ class DoorExecutor:
         `timings`, when given, records `queue` from this call to the job's start, the wait for
         a permit included, and `handoff` from the job's finish to this coroutine resuming on
         the event loop.
+
+        `on_done`, when given, is called once: when the job ends, from the executor future's
+        done callback, or at once when the job is never submitted. A caller that stops
+        waiting, as on its deadline, leaves it to the job's end, so a hold the caller took for
+        the job lasts as long as the job runs.
         """
         entered = time.perf_counter()
         caller = caller_class()
@@ -163,11 +169,20 @@ class DoorExecutor:
             wait_seconds = 0.0
         admitted_by = time.monotonic() + wait_seconds
         leave = (lambda: headroom) if isinstance(headroom, int) else headroom
-        while (seat := self.take_seat(caller, headroom=leave())) is None:
-            if time.monotonic() >= admitted_by or (keep_waiting is not None and not keep_waiting()):
-                raise refuse()
-            await asyncio.sleep(_ADMISSION_POLL_SECONDS)
-        return await self.run_seated(seat, job, refuse=refuse, timings=timings, entered=entered)
+        try:
+            while (seat := self.take_seat(caller, headroom=leave())) is None:
+                if time.monotonic() >= admitted_by or (
+                    keep_waiting is not None and not keep_waiting()
+                ):
+                    raise refuse()
+                await asyncio.sleep(_ADMISSION_POLL_SECONDS)
+        except BaseException:
+            if on_done is not None:
+                on_done()
+            raise
+        return await self.run_seated(
+            seat, job, refuse=refuse, timings=timings, entered=entered, on_done=on_done
+        )
 
     async def run_seated[T](
         self,
@@ -178,22 +193,32 @@ class DoorExecutor:
         refuse: Callable[[], Exception],
         timings: PhaseTimings | None = None,
         entered: float | None = None,
+        on_done: Callable[[], None] | None = None,
     ) -> T:
         """Run `job` on the executor under `seat`, which the caller took (`take_seat`) and which
         this call owns from its start. It is released when the job ends, or at once when the
-        job is never submitted. The job runs as the seat's caller class. `refuse`, `timings`
-        and the release on `BrokenExecutor` are as `run` describes. `entered` is where the
-        `queue` phase starts, the call itself by default.
+        job is never submitted, and `on_done` is called then too. The job runs as the seat's
+        caller class. `refuse`, `timings`, `on_done` and the release on `BrokenExecutor` are as
+        `run` describes. `entered` is where the `queue` phase starts, the call itself by
+        default.
         """
+
+        def release() -> None:
+            try:
+                seat.release()
+            finally:
+                if on_done is not None:
+                    on_done()
+
         try:
             entered = time.perf_counter() if entered is None else entered
             timed = _TimedJob(job, timings, entered=entered) if timings is not None else None
             # The executor runs the job under a copy of this context, taken at submit.
             with admitting_as(seat.caller):
                 future = self.executor.submit(timed if timed is not None else job)
-            future.add_done_callback(lambda _future: seat.release())
+            future.add_done_callback(lambda _future: release())
         except BrokenExecutor:
-            seat.release()
+            release()
             logger.error(
                 "%s executor pool is permanently broken; every future submitted to it will "
                 "fail the same way",
@@ -202,10 +227,10 @@ class DoorExecutor:
             )
             raise
         except RuntimeError:
-            seat.release()
+            release()
             raise refuse() from None
         except BaseException:
-            seat.release()
+            release()
             raise
         try:
             return await asyncio.wrap_future(future)

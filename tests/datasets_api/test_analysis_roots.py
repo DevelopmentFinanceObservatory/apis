@@ -365,12 +365,57 @@ def test_settling_files_each_version_under_the_definition_its_posted_id_serves_n
 
     settled = analysis_roots.settle_heads(
         {_SPEC: _SPEC},
-        deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
+        # `settle_heads` reads the inline rebuilds setting before it settles any head.
+        deps=SimpleNamespace(  # ty: ignore[invalid-argument-type]
+            settings=DatasetsBuildSettings.from_env()
+        ),
         trace_id=None,
     )
 
     assert settles == [moved]
     assert settled == {moved: _CV}
+
+
+@pytest.mark.parametrize(
+    ("inline_rebuilds", "expected"),
+    [
+        pytest.param(
+            1,
+            [("spec_b", False), ("spec_c", False), ("spec_a", True)],
+            id="others-submitted-before-the-inline-rebuild",
+        ),
+        pytest.param(
+            0, [("spec_a", False), ("spec_b", False), ("spec_c", False)], id="none-inline"
+        ),
+    ],
+)
+def test_settling_submits_every_other_head_before_the_inline_rebuilds(
+    monkeypatch: pytest.MonkeyPatch, inline_rebuilds: int, expected: list[tuple[str, bool]]
+) -> None:
+    """The first `analysis_settle_inline_rebuilds` heads a request names may rebuild inline,
+    and every other head settles first with its rebuild submitted as an operation, so those
+    operations run while the inline rebuild does. At 0 no head rebuilds inline."""
+    _served(monkeypatch)
+    settles: list[tuple[str, bool]] = []
+
+    def settle(*, stored: Any, inline: bool, **_: object) -> str:
+        settles.append((stored.spec_id, inline))
+        return _CV
+
+    monkeypatch.setattr(analysis_roots, "settle_head", settle)
+    settings = settings_with(
+        DatasetsBuildSettings.from_env(),
+        update={"analysis_settle_inline_rebuilds": inline_rebuilds},
+    )
+
+    settled = analysis_roots.settle_heads(
+        {spec_id: spec_id for spec_id in ("spec_a", "spec_b", "spec_c")},
+        deps=SimpleNamespace(settings=settings),  # ty: ignore[invalid-argument-type]
+        trace_id=None,
+    )
+
+    assert settles == expected
+    assert settled == dict.fromkeys(("spec_a", "spec_b", "spec_c"), _CV)
 
 
 @pytest.mark.parametrize(

@@ -1686,6 +1686,56 @@ def test_a_settle_past_the_settling_limit_waits_and_refuses_503(
     assert held[0].status_code == 200, held[0].text
 
 
+def test_a_settle_whose_request_timed_out_holds_its_place_until_its_job_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With one settle job allowed, a request whose settle job outlives the request's deadline
+    answers 504 while the job runs on, and the job keeps the settle place until it ends: a
+    second request meanwhile refuses retryable 503 and never reaches the work executor. Once
+    the job ends, the place is free again."""
+    monkeypatch.setattr(analysis_door, "_SETTLE_WAIT_SECONDS", 0.2)
+    client, _, root = _rig(
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(),
+            update={"analysis_settle_max_concurrency": 1, "analysis_timeout_seconds": 0.5},
+        )
+    )
+    spec_id, sidecar = _spec_id_and_sidecar(window=_ALL_WITH_PARTIAL)
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
+    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
+    release = threading.Event()
+    settle_heads = analysis_door.settle_heads
+    settled: list[list[str]] = []
+
+    def settling(*, heads: Any, **kwargs: Any) -> dict[str, str]:
+        settled.append(list(heads))
+        if root["spec_id"] in heads:
+            assert release.wait(10)
+        return settle_heads(heads=heads, **kwargs)
+
+    monkeypatch.setattr(analysis_door, "settle_heads", settling)
+    other = _filter({"spec_id": spec_id, "rendering": root["rendering"]})
+    try:
+        timed_out = _post(
+            client, _filter({"spec_id": root["spec_id"], "rendering": root["rendering"]})
+        )
+        refused = _post(client, other)
+    finally:
+        release.set()
+    # The job's completion gives the place back, on the worker thread, once its settle ends.
+    after = _post(client, other)
+    for _ in range(50):
+        if after.status_code != 503:
+            break
+        after = _post(client, other)
+
+    assert timed_out.status_code == 504, timed_out.text
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["code"] == "service_unavailable"
+    assert settled[:2] == [[root["spec_id"]], [spec_id]]
+    assert after.status_code == 200, after.text
+
+
 def test_a_repeated_spec_root_request_reads_the_version_a_moved_head_serves(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

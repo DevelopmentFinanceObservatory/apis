@@ -82,11 +82,12 @@ takes no ledger reservation, so every refusal the records decide, and the pendin
 dataset root under `latest: true`) reads the version its dataset's head records serve. When a
 head's records cannot serve it, keying names every such dataset across the request's roots,
 and one job on the work executor settles them all (`analysis_roots.settle_heads`): each head
-judged as the definition door judges it and rebuilt inline within the sync budget, until
-`DATASETS_ANALYSIS_SETTLE_INLINE_REBUILDS` heads have, one 202 naming every rebuild past the
-budget or past that count. At most `DATASETS_ANALYSIS_SETTLE_MAX_CONCURRENCY` settle jobs run
-at once on an instance; a request finding every place held waits up to `_SETTLE_WAIT_SECONDS`
-for one, then refuses a retryable 503. The request is then keyed once more over the versions
+judged as the definition door judges it, the first `DATASETS_ANALYSIS_SETTLE_INLINE_REBUILDS`
+rebuilt inline within the sync budget once every other head's rebuild is submitted as an
+operation, one 202 naming every rebuild past the budget or past that count. At most
+`DATASETS_ANALYSIS_SETTLE_MAX_CONCURRENCY` settle jobs run at once on an instance; a request
+finding every place held waits up to `_SETTLE_WAIT_SECONDS` for one, then refuses a retryable
+503. The request is then keyed once more over the versions
 settled. The caller holds one of its keying share across keying and settling. A run or anchor
 that finds the stored frame of a newest root's version linked and servable but its bytes gone
 (`analysis.HeadFrameUnreadable`) settles that head again with the frame named, which rebuilds
@@ -913,6 +914,29 @@ _SETTLE_WAIT_SECONDS = 5.0
 _SETTLE_POLL_SECONDS = 0.02
 
 
+class _SettlePlaces:
+    """The settle places held on an instance. A request takes one on the event loop, and the
+    executor future's done callback gives it back, on the worker thread or the event loop."""
+
+    def __init__(self) -> None:
+        self._held = 0
+        self._lock = threading.Lock()
+
+    def take(self, limit: int) -> bool:
+        """Take a place while fewer than `limit` are held, and return whether it did."""
+        with self._lock:
+            if self._held >= limit:
+                return False
+            self._held += 1
+            return True
+
+    def give(self) -> None:
+        with self._lock:
+            if self._held <= 0:
+                raise ValueError("no settle place is held")
+            self._held -= 1
+
+
 class _CallerShares:
     """The requests each caller has in one stage of the door, waiting for or holding a thread.
     Read and written on the event loop alone, as the stage's own count is. A caller holding
@@ -998,9 +1022,8 @@ class _AnalysisRoutes:
         # event loop alone.
         self._keying = 0
         self._running = 0
-        # The requests holding one of the places settle jobs take on the work executor
-        # (`analysis_settle_max_concurrency`). Read and written on the event loop alone.
-        self._settling = 0
+        # The places settle jobs hold on the work executor (`analysis_settle_max_concurrency`).
+        self._settling = _SettlePlaces()
         # The same requests counted by caller, each caller to its share of the stage.
         self._keying_shares = _CallerShares("keying")
         self._running_shares = _CallerShares("computing")
@@ -1097,6 +1120,7 @@ class _AnalysisRoutes:
                     headroom=headroom if reserve else reservations.headroom,
                     keep_waiting=bound_release_served(),
                     timed_hop=True,
+                    on_done=None,
                     current=current,
                     **kwargs,
                 )
@@ -1238,7 +1262,9 @@ class _AnalysisRoutes:
     ) -> dict[str, str]:
         """Settle `heads` in one job on the work executor (`analysis_roots.settle_heads`),
         holding one of the `analysis_settle_max_concurrency` settle places from before the job
-        waits for a thread until it ends. A request finding every place held polls for one, on
+        waits for a thread until it ends. The executor future's completion gives the place
+        back, so a job still running after its request timed out keeps it, and a job never
+        submitted gives it back at once. A request finding every place held polls for one, on
         the event loop, for at most `_SETTLE_WAIT_SECONDS` and the request's deadline.
 
         Raises:
@@ -1250,27 +1276,24 @@ class _AnalysisRoutes:
         waited_by = time.monotonic() + min(
             _SETTLE_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())
         )
-        while self._settling >= limit:
+        while not self._settling.take(limit):
             if time.monotonic() >= waited_by:
                 raise AnalysisBackpressure()
             await asyncio.sleep(_SETTLE_POLL_SECONDS)
-        self._settling += 1
-        try:
-            return await _run_retrieval(
-                current.work_executor,
-                settle_heads,
-                deps=deps,
-                timings=timings,
-                refuse=AnalysisBackpressure,
-                wait_seconds=min(_KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
-                keep_waiting=bound_release_served(),
-                timed_hop=True,
-                heads=heads,
-                trace_id=trace_id,
-                unusable=unusable,
-            )
-        finally:
-            self._settling -= 1
+        return await _run_retrieval(
+            current.work_executor,
+            settle_heads,
+            deps=deps,
+            timings=timings,
+            refuse=AnalysisBackpressure,
+            wait_seconds=min(_KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
+            keep_waiting=bound_release_served(),
+            timed_hop=True,
+            on_done=self._settling.give,
+            heads=heads,
+            trace_id=trace_id,
+            unusable=unusable,
+        )
 
     def _keyed_run(self, body: AnalysisRequest) -> _Answering:
         """Key `body` and read its stored answer on the analysis key executor, settling the
