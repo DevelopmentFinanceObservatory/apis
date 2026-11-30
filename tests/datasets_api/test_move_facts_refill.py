@@ -548,3 +548,106 @@ def test_a_refill_stores_nothing_over_a_link_written_while_it_read(
 
     assert outcome is RefillOutcome.NOTHING
     assert _summed_links(store) == [(digest, later)]
+
+
+def _stale(envelope: dict[str, Any], kind: str) -> dict[str, Any] | None:
+    """`envelope`, a link's read under the serving index, as a link written earlier stores
+    it: read under the facts' previous format or another code index, or not read at all."""
+    stamp = envelope["stamp"]
+    if kind == "previous_format":
+        index_hash, _format = stamp.rsplit(".", 1)
+        return {**envelope, "stamp": f"{index_hash}.3"}
+    if kind == "other_index":
+        return {**envelope, "stamp": "earlier-index-hash+" + stamp.split("+", 1)[1]}
+    return None
+
+
+def _stale_rig(monkeypatch: pytest.MonkeyPatch, kind: str) -> tuple[Any, ...]:
+    """A summed root's client whose first analysis read the facts of the root's file, with
+    its link then made stale (`_stale`): the client, the version store, the tree, the deps
+    the analysis ran with, its operation store and task client, the file's digest and the
+    read its link stored."""
+    stores: list[LiveOperationStore] = []
+
+    def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
+        stores.append(LiveOperationStore(store=store, backlog_max=20))
+        return stores[-1]
+
+    tasks = FakeTaskClient()
+    client, store, root = _rig(operation_store=operation_store, task_client=tasks)
+    tree = _aggregate(root, group_by=["recipient"])
+    captured = _captured_deps(monkeypatch)
+    assert _post(client, tree).status_code == 200
+    deps = dataclasses.replace(captured[-1], deadline=None)
+    ((digest, current_read),) = _summed_links(store)
+    assert current_read["facts"] is not None
+    _store_link_facts(store, digest, _stale(current_read, kind))
+    return client, store, tree, deps, stores[0], tasks, digest, current_read
+
+
+def _store_link_facts(
+    store: FakeVersionRecordDatasetStore, digest: str, move_facts: dict[str, Any] | None
+) -> None:
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_artifact SET move_facts = %s WHERE artifact_digest = %s",
+            (move_facts, digest),
+        )
+
+
+@pytest.mark.parametrize("kind", ["previous_format", "other_index", "unread"])
+def test_a_served_link_whose_facts_are_stale_queues_one_refill_and_gains_them(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A link that stores facts read under the facts' previous format or another code index,
+    or none, and no deferred read, states none on serve and queues one refill, which stores
+    the facts under the serving index with no render. A serve while the row is live, and a
+    serve after the refill, queue nothing more."""
+    client, store, tree, deps, operations, tasks, digest, current_read = _stale_rig(
+        monkeypatch, kind
+    )
+    assert _refill_identities(operations, tasks) == []
+    renders = _counting_renders(monkeypatch)
+
+    served = _post(client, tree)
+    again = _post(client, tree)
+
+    assert served.status_code == again.status_code == 200, served.text
+    assert renders == []
+    # Facts read under another stamp state none, so the answer carries none of its measure.
+    assert served.json()["summary"]["move_facts"]["dimensionless"] is None
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == digest
+    assert identity["stamp"] == current_read["stamp"]
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+    assert _summed_links(store) == [(digest, current_read)]
+    assert _post(client, tree).status_code == 200
+    assert len(_refill_identities(operations, tasks)) == 1
+
+
+def test_a_stale_link_refill_leaves_a_read_written_under_another_index_since(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Between the serve that queued a stale link's refill and the refill, a render under
+    another code index stores its read with the link. The refill, whose row names the stamp
+    the link stored when served, leaves that read in place."""
+    client, store, tree, deps, operations, tasks, digest, _read = _stale_rig(
+        monkeypatch, "previous_format"
+    )
+    assert _post(client, tree).status_code == 200
+    identity, target = _refill_target(operations, tasks)
+    later = {"artifact_digest": digest, "stamp": "stamp-later", "facts": None}
+    _store_link_facts(store, digest, later)
+
+    outcome = refill_move_facts(
+        subject_id=identity["subject_id"],
+        content_version=identity["content_version"],
+        target=target,
+        deps=deps,
+        final=False,
+    )
+
+    assert outcome is RefillOutcome.NOTHING
+    assert _summed_links(store) == [(digest, later)]

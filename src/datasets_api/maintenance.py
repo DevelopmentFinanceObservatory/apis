@@ -554,6 +554,20 @@ create objects there, the bucket's 30-day age rule removes the list, and the rec
 sweep lists only `sha256:` names, so the list is never counted as an orphan. It reads the
 runtime database settings of both stores.
 
+`reference-gate` is the check a deploy that turns on strict recipe reads waits on, run as the
+one fixed command of its own job, whose identity can read both databases and the artifact
+buckets and write none of them (`deploy/README.md` names the job and its grants). It takes no
+argument. It reads its exceptions from `REFERENCE_GATE_ACCEPTS`, which the job's definition
+sets: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries separated by whitespace, each read as
+`list-frame-references` reads an `--accept`. It runs that listing to stdout with them, then
+reads every stored recipe row not at schema version 2 and judges it (`replay_verdict`): a
+`Settleable` row is one no sweep has settled, a v1 writer's row since the last sweep or one
+the sweep left, and each such row an exception does not name as `recipe_unmigrated` gets one
+`datasets_reference_gate_unswept` line naming its pair. One `datasets_reference_gate` line
+counts `unswept`, `unswept_accepted` and `unswept_refused` and states `references_passed`. It
+exits 0 when the listing passes and no unswept row is refused, 1 otherwise, and 2 on any
+failure as the listing does, a malformed exception among them.
+
 `take-down-share SHARE_ID` runs by hand to take a share down for its owner, as for the ids the
 website's `share_cleanup` table holds. It takes the share down as the owner's delete with its
 write token does (`ShareStore.delete_share`) and needs no token. It writes one
@@ -591,6 +605,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -5033,6 +5048,22 @@ def accepted_references(values: Sequence[str]) -> dict[FramePair, FrameReference
     return accepted
 
 
+REFERENCE_GATE_ACCEPTS = "REFERENCE_GATE_ACCEPTS"
+"""The environment variable `reference-gate` reads its exceptions from, which the job's own
+definition sets: entries of the `--accept` form of `list-frame-references`,
+`SPEC_ID@CONTENT_VERSION=DISPOSITION`, separated by whitespace."""
+
+
+def reference_gate_accepts(value: str) -> dict[FramePair, FrameReferenceDisposition]:
+    """The exceptions `REFERENCE_GATE_ACCEPTS` holds as `value`, each read as an `--accept` of
+    `list-frame-references` (`accepted_references`). An empty or blank value accepts nothing.
+
+    Raises:
+        ValueError: An entry is malformed, or two name one pair.
+    """
+    return accepted_references(value.split())
+
+
 def run_list_frame_references(
     *,
     datasets: DatasetStore,
@@ -5149,6 +5180,78 @@ def run_list_frame_references(
     return 1 if refused else 0
 
 
+def unswept_recipes(datasets: DatasetStore) -> list[FramePair]:
+    """Every stored recipe row `normalise-recipes` may still bring to `RECIPE_FORM`, a row whose
+    verdict is `replay_verdict.Settleable`, oldest first. These are the rows the analysis route
+    of a release that refuses unmigrated recipes answers `recipe_not_migrated`, and so are a v1
+    writer's rows since the last sweep, whether or not a card draws them now: a derived root
+    nested in another recipe is read only through that recipe."""
+    form = json.dumps(RECIPE_FORM)
+    with datasets.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, recipe FROM datasets.frame_recipe "
+            "WHERE (recipe -> 'schema_version' = %s::jsonb) IS NOT TRUE "
+            "ORDER BY recorded_at, subject_id, content_version",
+            (form,),
+        )
+    return [
+        (str(row["subject_id"]), str(row["content_version"]))
+        for row in rows
+        if isinstance(replay_verdict(row["recipe"]), Settleable)
+    ]
+
+
+def run_reference_gate(
+    *,
+    datasets: DatasetStore,
+    presentation: DatasetStore,
+    accept: Mapping[FramePair, FrameReferenceDisposition],
+    object_held: ObjectHeld,
+    out: TextIO,
+    now: Clock = utc_now,
+) -> int:
+    """The check a deploy that turns on strict recipe reads waits on: return 0 when
+    `run_list_frame_references` with `accept` passes and every unswept recipe row
+    (`unswept_recipes`) is one `accept` names as `recipe_unmigrated`, else 1.
+
+    The listing writes its lines to `out` and its summary line to stderr. Each unswept row
+    `accept` does not name gets one `datasets_reference_gate_unswept` line on stderr, then one
+    `datasets_reference_gate` line counts the rows (`unswept`), those accepted
+    (`unswept_accepted`) and those refused (`unswept_refused`), and states whether the listing
+    passed (`references_passed`). An unswept row is a v1 writer's row that no sweep has
+    reached, so a pass means no such writer wrote after the last sweep it saw."""
+    listed = run_list_frame_references(
+        datasets=datasets,
+        presentation=presentation,
+        accept=accept,
+        object_held=object_held,
+        out=out,
+        now=now,
+    )
+    unswept = unswept_recipes(datasets)
+    unmigrated = FrameReferenceDisposition.RECIPE_UNMIGRATED
+    refused = [pair for pair in unswept if accept.get(pair) is not unmigrated]
+    for spec_id, content_version in refused:
+        emit(
+            "datasets_reference_gate_unswept",
+            sys.stderr,
+            severity="ERROR",
+            spec_id=spec_id,
+            content_version=content_version,
+        )
+    failed = bool(listed or refused)
+    emit(
+        "datasets_reference_gate",
+        sys.stderr,
+        severity="ERROR" if failed else "INFO",
+        references_passed=listed == 0,
+        unswept=len(unswept),
+        unswept_accepted=len(unswept) - len(refused),
+        unswept_refused=len(refused),
+    )
+    return 1 if failed else 0
+
+
 @dataclass(frozen=True)
 class GcsObject:
     """A `gs://bucket/object` URI, split."""
@@ -5199,11 +5302,43 @@ def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
     no `gs://` object or an existing file, a missing setting, a store, object read or upload
     failure, or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr holding
     the exception class and traceback."""
+    return _listed(
+        task="list-frame-references",
+        accepted=lambda: accepted_references(accept),
+        out=out,
+        run=run_list_frame_references,
+    )
+
+
+def _reference_gate() -> int:
+    """Run `run_reference_gate` over both databases the job's settings name, with the exceptions
+    `REFERENCE_GATE_ACCEPTS` holds (`reference_gate_accepts`), the listing going to stdout once
+    every reference is read. It takes no argument, so an execution can run nothing else, and it
+    writes to no store and no bucket. Any failure, a malformed exception among them, exits 2 as
+    `list-frame-references` does."""
+    return _listed(
+        task="reference-gate",
+        accepted=lambda: reference_gate_accepts(os.environ.get(REFERENCE_GATE_ACCEPTS, "")),
+        out=None,
+        run=run_reference_gate,
+    )
+
+
+def _listed(
+    *,
+    task: str,
+    accepted: Callable[[], Mapping[FramePair, FrameReferenceDisposition]],
+    out: str | None,
+    run: Callable[..., int],
+) -> int:
+    """The body `_list_frame_references` and `_reference_gate` share: `run` over both
+    databases, with the exceptions `accepted` reads, into a scratch file copied to `out` once
+    the run returns."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store import provider as presentation_provider
 
     try:
-        accepted = accepted_references(accept)
+        exceptions = accepted()
         target = None if out is None else _references_out(out)
         with ExitStack() as stack:
             scratch = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "references"
@@ -5213,10 +5348,10 @@ def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
                 presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
                 stores.callback(presentation_provider.close_shared_pool)
                 with scratch.open("x", encoding="utf-8") as lines:
-                    code = run_list_frame_references(
+                    code = run(
                         datasets=datasets,
                         presentation=presentation,
-                        accept=accepted,
+                        accept=exceptions,
                         object_held=_artifact_objects(),
                         out=lines,
                     )
@@ -5234,7 +5369,7 @@ def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
             "datasets_maintenance_failed",
             sys.stderr,
             severity="ERROR",
-            task="list-frame-references",
+            task=task,
             error=str(exc),
             error_type=type(exc).__name__,
             traceback=traceback.format_exc(),
@@ -5521,6 +5656,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="write the lines to this new local file or new gs://bucket/object in place of stdout",
     )
     references.set_defaults(run=_list_frame_references)
+    # No argument: the job runs this task alone and reads its exceptions from its own
+    # definition, so an execution without overrides can run nothing else.
+    tasks.add_parser(
+        "reference-gate",
+        help=(
+            "list-frame-references with the exceptions REFERENCE_GATE_ACCEPTS holds, then "
+            "refuse any recipe row no sweep has settled; reads both databases, writes nothing"
+        ),
+    ).set_defaults(run=_reference_gate)
     take_down = tasks.add_parser(
         "take-down-share", help="take a share down as its owner's delete does, with no token"
     )

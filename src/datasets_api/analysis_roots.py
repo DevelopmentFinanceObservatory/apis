@@ -140,7 +140,7 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import facts_stamp
-from datasets_api.operations.move_facts_refill import queue_served_refills
+from datasets_api.operations.move_facts_refill import queue_served_refills, refill_due
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
 from datasets_api.recipe_store import RecipeReader
@@ -1540,16 +1540,19 @@ class LiveRootSource:
         version names `base`, the dataset version it was made from, else its record's base.
         `stamp` names a file `manifest` does not list (`_root`), whose link stores
         `move_facts`. A file `manifest` lists from a link that stores a deferred read of its
-        move facts queues their refill (`operations.move_facts_refill.queue_served_refills`),
-        so a refill whose first queue failed is queued by the next read of the root; a
-        verification (`render` false) queues nothing."""
-        if self._render and any(entry.move_facts_deferred for entry in manifest.artifacts):
+        move facts, or facts read under another stamp or none, queues their refill
+        (`operations.move_facts_refill.queue_served_refills`), so a refill whose first queue
+        failed, and a link written before the serving index's facts format, are queued by the
+        next read of the root; a verification (`render` false) queues nothing."""
+        if self._render and any(refill_due(entry) for entry in manifest.artifacts):
+            code_index = self._deps.code_index
             queue_served_refills(
                 self._deps,
                 subject_id=spec_id,
                 content_version=content_version,
                 artifacts=manifest.artifacts,
-                stamp=facts_stamp(self._deps.code_index),
+                stamp=facts_stamp(code_index),
+                enrichment_digest=code_index.enrichment_digest,
             )
         artifact = _data_artifact(manifest) if options.get("columns") else None
         root = _root(
