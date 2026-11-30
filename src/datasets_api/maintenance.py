@@ -675,6 +675,7 @@ from dataset_store.snapshot import (
     SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
+    VersionFactsMissing,
     VersionState,
     read_servable_version,
     select_servable_locations,
@@ -2569,8 +2570,8 @@ class RootCause(StrEnum):
     """Why a root whose rewrite needs its version's roles keeps its options
     (`RecipeSkip.ROOT_UNRESOLVED`)."""
 
-    # Its version is not held as a mint's or stores coverage that does not validate, so it
-    # cannot say the roles its rewritten columns follow.
+    # Its version is not held as a mint's, holds no facts, or stores coverage that does not
+    # validate, so it cannot say the roles its rewritten columns follow.
     ROLES_UNREAD = "roles_unread"
     # Its options state a member the analysis route's request does not write, or a rendering
     # `root_options.RootRendering` refuses (`root_options.canonical_options`).
@@ -2589,7 +2590,8 @@ class AnchorCause(StrEnum):
 class BasisCause(StrEnum):
     """Why a pin's roots give it no one deflation basis (`RecipeSkip.BASIS_UNDETERMINED`)."""
 
-    # A root's version, or the base version of a derived one, is not held as a mint's.
+    # A root's version, or the base version of a derived one, is not held as a mint's or its
+    # row holds no facts.
     ROOT_UNREAD = "root_unread"
     # A root asks constant prices and stores no per-series conversion record.
     NO_SERIES_RECORD = "no_series_record"
@@ -2785,7 +2787,8 @@ def _with_canonical_roots(
 class _Anchoring:
     """What the anchor rewrite makes of a stored recipe: `recipe`, the recipe itself when it
     changes nothing; `cause`, why the engine gives no anchor roots; `filled`, whether a rolling tree
-    naming none gets them; `hoisted`, whether anchor roots below the top are removed; and
+    naming none gets them; `hoisted`, whether a node below the top names anchor roots the
+    rewrite moves to the top; and
     `periods_moved`, whether the roots its latest period is taken over change from those the
     engine read before it placed anchor roots on the top node alone."""
 
@@ -2825,7 +2828,8 @@ def _with_anchor_roots(recipe: Mapping[str, Any]) -> _Anchoring:
     return _Anchoring(
         recipe=canonical,
         filled=not named and _ANCHOR_ROOTS in canonical["tree"],
-        hoisted=any(node is not tree for node in named),
+        # An empty `anchor_roots` below the top is removed, but names no root to hoist.
+        hoisted=any(node is not tree and node[_ANCHOR_ROOTS] for node in named),
         periods_moved=bool(named) and {_root_key(roots[index]) for index in before} != after,
     )
 
@@ -2967,10 +2971,13 @@ def _raw_single(snapshots: LiveSnapshotReader, spec_id: str, content_version: st
     `base_content_version`), holds fewer than two contributing StatVars, as
     `analysis_roots.LiveRootSource` reads them from its trace (`recorded_contributors`), and
     could hold another: its definition does not pin one StatVar (`_pins_one_stat_var`). A
-    version not held as a mint's counts as one, and so does one whose trace counts no
-    observations, since only its stored frame, which this task does not read, then names its
-    contributors."""
-    version = snapshots.read_version(spec_id, content_version)
+    version not held as a mint's counts as one, as does one whose row holds no facts
+    (`VersionFactsMissing`), and so does one whose trace counts no observations, since only its
+    stored frame, which this task does not read, then names its contributors."""
+    try:
+        version = snapshots.read_version(spec_id, content_version)
+    except VersionFactsMissing:
+        return True
     if version is None:
         return True
     if version.base_content_version is not None:
@@ -3022,8 +3029,12 @@ def _root_roles(
 ) -> tuple[str, ...] | None:
     """The role columns of the frame of the root version `spec_id`, `content_version`, from the
     coverage its version stores (`default_enrichment.coverage_roles`), or `None` when the
-    version is not held as a mint's or its coverage does not validate."""
-    version = snapshots.read_version(spec_id, content_version)
+    version is not held as a mint's, its row holds no facts (`VersionFactsMissing`), or its
+    coverage does not validate."""
+    try:
+        version = snapshots.read_version(spec_id, content_version)
+    except VersionFactsMissing:
+        return None
     if version is None or not isinstance(version.facts, ManifestFacts):
         return None
     try:
@@ -3713,8 +3724,9 @@ def _accepts_refused(accepts: Sequence[str], plans: Sequence[_Plan]) -> list[dic
     """Each `--accept` the run refuses before its transaction, with its `FlagRefusal`: one
     naming a pair more than once, and a pair that holds no recipe at schema version 1. One whose
     row the run writes is refused once the write set is settled (`_AcceptsRefused`), since a
-    row the run plans to write may still be left, as `replay_key_held`."""
-    held = {plan.pair for plan in plans}
+    row the run plans to write may still be left, as `replay_key_held`, and a pair whose stored
+    recipe is no JSON object, which holds no body to mark."""
+    held = {plan.pair: plan for plan in plans}
     repeated = _repeated([(pair, None) for pair in accepts])
     refused: list[dict[str, str]] = []
     for pair in accepts:
@@ -3722,6 +3734,8 @@ def _accepts_refused(accepts: Sequence[str], plans: Sequence[_Plan]) -> list[dic
             reason = FlagRefusal.PAIR_REPEATED
         elif pair not in held:
             reason = FlagRefusal.PAIR_NOT_HELD
+        elif not isinstance(held[pair].stored, Mapping):
+            reason = FlagRefusal.RECIPE_UNREADABLE
         else:
             continue
         refused.append({"pair": pair, "reason": reason.value})
@@ -3758,8 +3772,12 @@ class _Skip:
     @property
     def accepted(self) -> str | None:
         """The owner's mark the row holds as the run leaves it, written by this run or an
-        earlier one, else `None`. A mark that is no string leaves the body unreadable."""
-        mark = self.body.get(FROZEN_MARK)
+        earlier one, else `None`. A mark that is no string leaves the body unreadable, and a
+        body that is no JSON object holds no mark."""
+        body = self.body
+        if not isinstance(body, Mapping):
+            return None
+        mark = body.get(FROZEN_MARK)
         return mark if isinstance(mark, str) else None
 
     @property
@@ -4809,11 +4827,15 @@ def _root_bases(
     (`stored_series_conversions`), as the conversion labels each converted cell
     (`materialise.recipes.deflation_basis`). A derived version reads its base's. Empty for a
     version whose definition asks no constant prices. The `BasisCause` when the version is not
-    held, stores no series record, names a recipe this build lacks, or holds a series whose
-    declared roles give no single deflator role."""
-    version = snapshots.read_version(spec_id, content_version)
-    if version is not None and version.base_content_version is not None:
-        version = snapshots.read_version(spec_id, version.base_content_version)
+    held or its row, or its base's, holds no facts (`VersionFactsMissing`), stores no series
+    record, names a recipe this build lacks, or holds a series whose declared roles give no
+    single deflator role."""
+    try:
+        version = snapshots.read_version(spec_id, content_version)
+        if version is not None and version.base_content_version is not None:
+            version = snapshots.read_version(spec_id, version.base_content_version)
+    except VersionFactsMissing:
+        return BasisCause.ROOT_UNREAD
     if version is None or not isinstance(version.facts, ManifestFacts):
         return BasisCause.ROOT_UNREAD
     request = stored_unit_request(version.facts.definition)
@@ -4969,8 +4991,9 @@ class FrameReferenceDisposition(StrEnum):
     (`replay_verdict.Settleable`)."""
     ARTIFACT_EXPIRED = "artifact_expired"
     """A pair whose stored frame the card load refuses now (`frame_store.drawable_frame`), such
-    as one past working retention, and that a refresh restores: a dataset refresh renders or
-    builds it again, and a derived replay computes it again."""
+    as one past working retention, or a derived pair apis holds no version of whose recipe the
+    runner replays, and that a refresh restores: a dataset refresh renders or builds it again,
+    and a derived replay computes it again."""
     SERVED = "served"
     """Every other pair: a dataset pair whose stored frame loads, or a derived pair whose
     stored frame loads and whose recipe the runner replays (`replay_verdict.Replayable`)."""
@@ -5019,8 +5042,10 @@ def frame_disposition(
 
     The version is read as every read of a pair reads it (`read_servable_version`), under the ids
     whose revocation withdraws it (`_revoking_ids`), so a revoked version or base version cannot be
-    drawn. A derived pair apis holds no version of is `recipe_missing`, since a publish from the
-    bucket restores the version with its recipe. Its stored frame is judged by the card load's own
+    drawn. A derived pair apis holds no version of is judged by its recipe row alone, as a pair
+    whose frame the load refuses, so it is `recipe_missing` when apis holds no recipe for it
+    either, since a publish from the bucket restores the version with its recipe. A stored frame
+    is judged by the card load's own
     rule (`presentation_store.frame_store.drawable_frame`), for a dataset and a derived pair alike.
     A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its
     stored recipe is judged by the runner's own rule (`replay_verdict`), which reads any body and
@@ -5038,6 +5063,7 @@ def frame_disposition(
     revoked_under = _revoking_ids(datasets, spec_id)
     if revoked_under is None:
         return FrameReferenceDisposition.ARTIFACT_MISSING
+    derived = spec_id.startswith(_DERIVED_SPEC_PREFIX)
     try:
         stored = read_servable_version(
             LiveSnapshotReader(store=datasets),
@@ -5047,20 +5073,19 @@ def frame_disposition(
             revoked_under=revoked_under,
         )
     except SnapshotNotFound:
-        return (
-            FrameReferenceDisposition.RECIPE_MISSING
-            if spec_id.startswith(_DERIVED_SPEC_PREFIX)
-            else FrameReferenceDisposition.ARTIFACT_MISSING
-        )
+        if not derived:
+            return FrameReferenceDisposition.ARTIFACT_MISSING
+        loads = False
     except SnapshotRevoked:
         return FrameReferenceDisposition.ARTIFACT_MISSING
-    try:
-        location = drawable_frame(stored, now=now)
-    except FrameUnavailable:
-        loads = False
     else:
-        loads = object_held(location.bucket, location.object_name)
-    if not spec_id.startswith(_DERIVED_SPEC_PREFIX):
+        try:
+            location = drawable_frame(stored, now=now)
+        except FrameUnavailable:
+            loads = False
+        else:
+            loads = object_held(location.bucket, location.object_name)
+    if not derived:
         return (
             FrameReferenceDisposition.SERVED
             if loads
@@ -5155,10 +5180,12 @@ def run_list_frame_references(
 
     The references are each card's latest revision drawing a frame
     (`presentation_store.store.frame_heads`), then each slot naming a frame in the latest
-    revision of each live share not taken down (`presentation_store.shares.live_share_frames`),
-    every page of both read in one Presentation snapshot
-    (`presentation_store.store.read_snapshot`), so the list is the references of one instant
-    and a write landing during the read changes none of it. Each line is written as its
+    revision of each live share not taken down (`presentation_store.shares.live_share_frames`):
+    the frame the slot's newest-data check serves now, else the frame its revision records, then
+    the recorded frame when the check serves another, since the slot falls back to it when a
+    check fails, so such a slot takes two lines, the served frame first. Every page of both is
+    read in one Presentation snapshot (`presentation_store.store.read_snapshot`), so the list is
+    the references of one instant and a write landing during the read changes none of it. Each line is written as its
     reference is read, so the run holds one page and the judged pairs, never the list; a
     caller that writes the list elsewhere passes a scratch file and copies it once the run
     returns. A card line holds exactly `kind` (`card`), `id`, `revision`, `spec_id`,
@@ -5214,17 +5241,24 @@ def run_list_frame_references(
                 pair=(head.spec_id, head.content_version),
             )
         for slot in live_share_frames(tx, page_size=page_size):
-            write(
-                {
-                    "kind": "share",
-                    "id": slot.share_id,
-                    "revision": slot.revision,
-                    "slot": slot.slot,
-                    "spec_id": slot.spec_id,
-                    "content_version": slot.content_version,
-                },
-                pair=(slot.spec_id, slot.content_version),
+            recorded = (slot.spec_id, slot.content_version)
+            served = (
+                recorded
+                if slot.checked is None
+                else (slot.checked.spec_id, slot.checked.content_version)
             )
+            for spec_id, content_version in dict.fromkeys((served, recorded)):
+                write(
+                    {
+                        "kind": "share",
+                        "id": slot.share_id,
+                        "revision": slot.revision,
+                        "slot": slot.slot,
+                        "spec_id": spec_id,
+                        "content_version": content_version,
+                    },
+                    pair=(spec_id, content_version),
+                )
     references = counts["card"] + counts["share"]
     out.write(
         json.dumps(
@@ -5256,7 +5290,7 @@ def run_list_frame_references(
     return 1 if refused else 0
 
 
-def unswept_recipes(datasets: DatasetStore) -> list[FramePair]:
+def unswept_recipes(datasets: DatasetStore, *, page_size: int = 500) -> list[FramePair]:
     """Every stored recipe row `normalise-recipes` may still bring to `RECIPE_FORM`, a row whose
     verdict is `replay_verdict.Settleable`, oldest first. These are the rows the analysis route
     answers `recipe_not_migrated` once `analysis_refuse_unmigrated_recipes` is on, and so are
@@ -5265,20 +5299,34 @@ def unswept_recipes(datasets: DatasetStore) -> list[FramePair]:
     writes one for a body its rewrite cannot bring to `RECIPE_FORM` (`recipe_store.RecipeStore.
     write_recipe`, logged as `datasets_recipe_stored_unnormalised`), so such a row is also one
     the sweep left, one `restore-recipes` put back, or one an apis release older than that store
-    wrote."""
+    wrote. The rows are read `page_size` to a transaction, so the run holds one page of
+    bodies, never the table."""
     form = json.dumps(RECIPE_FORM)
-    with datasets.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT subject_id, content_version, recipe FROM datasets.frame_recipe "
-            "WHERE (recipe -> 'schema_version' = %s::jsonb) IS NOT TRUE "
-            "ORDER BY recorded_at, subject_id, content_version",
-            (form,),
+    unswept: list[FramePair] = []
+    after: tuple[object, str, str] | None = None
+    while True:
+        with datasets.transaction() as tx:
+            rows = tx.fetch_all(
+                "SELECT recorded_at, subject_id, content_version, recipe "
+                "FROM datasets.frame_recipe "
+                "WHERE (recipe -> 'schema_version' = %s::jsonb) IS NOT TRUE "
+                + (
+                    ""
+                    if after is None
+                    else "AND (recorded_at, subject_id, content_version) > (%s, %s, %s) "
+                )
+                + "ORDER BY recorded_at, subject_id, content_version LIMIT %s",
+                (form, *(after or ()), page_size),
+            )
+        unswept.extend(
+            (str(row["subject_id"]), str(row["content_version"]))
+            for row in rows
+            if isinstance(replay_verdict(row["recipe"]), Settleable)
         )
-    return [
-        (str(row["subject_id"]), str(row["content_version"]))
-        for row in rows
-        if isinstance(replay_verdict(row["recipe"]), Settleable)
-    ]
+        if len(rows) < page_size:
+            return unswept
+        last = rows[-1]
+        after = (last["recorded_at"], str(last["subject_id"]), str(last["content_version"]))
 
 
 def run_reference_gate(
@@ -5376,9 +5424,10 @@ def _artifact_objects() -> ObjectHeld:
 def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
     """Run `run_list_frame_references` over both runtime databases into a scratch file, then
     copy the file to stdout, to a new local file `out` names, or to the new `gs://` object it
-    names (`_upload_references`). Every target is written once the run has read every
-    reference, so a failed read writes nothing, and the copy streams, so memory does not grow
-    with the list. Any failure, a malformed `--accept` (`accepted_references`), an `out` naming
+    names (`_upload_references`). A local `out` naming an existing file fails before the run
+    reads anything. Every target is written once the run has read every reference, so a failed
+    read writes nothing, a failed copy deletes the local file it began, and the copy streams, so
+    memory does not grow with the list. Any failure, a malformed `--accept` (`accepted_references`), an `out` naming
     no `gs://` object or an existing file, a missing setting, a store, object read or upload
     failure, or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr holding
     the exception class and traceback."""
@@ -5420,6 +5469,8 @@ def _listed(
     try:
         exceptions = accepted()
         target = None if out is None else _references_out(out)
+        if isinstance(target, Path) and target.exists():
+            raise FileExistsError(f"{target} exists; name a new file")
         with ExitStack() as stack:
             scratch = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "references"
             with ExitStack() as stores:
@@ -5440,8 +5491,14 @@ def _listed(
                     shutil.copyfileobj(lines, sys.stdout)
                 sys.stdout.flush()
             elif isinstance(target, Path):
-                with scratch.open("rb") as lines, target.open("xb") as file:
-                    shutil.copyfileobj(lines, file)
+                with scratch.open("rb") as lines:
+                    file = target.open("xb")
+                    try:
+                        with file:
+                            shutil.copyfileobj(lines, file)
+                    except BaseException:
+                        target.unlink()
+                        raise
             else:
                 _upload_references(target, scratch)
     except Exception as exc:
