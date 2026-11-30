@@ -265,8 +265,8 @@ their version already holds the frame or file (`recipe_replay.StoredRootSource`)
 and nothing is published, pinned or recorded. It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 read_options_roots, stored, computed, detail}`, and one `datasets_recipes_diffed` line holding
-the count of each outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`,
-`frame_unreadable`, as `recipe_replay` defines them) per family (`compare`, `sum_of`, `other`)
+the count of each outcome (`equal`, `rendering_unproven`, `differs`, `roots_unreadable`,
+`over_ceiling`, `frame_unreadable`, as `recipe_replay` defines them) per family (`compare`, `sum_of`, `other`)
 and in total, and in `read_options_recipes` per outcome the recipes holding a root whose
 `options` `normalise-recipes` rewrote, which the replay reads by the `read_options` the sweep
 recorded, the file its stored frame was computed from. It exits 1 when any recipe differs, with

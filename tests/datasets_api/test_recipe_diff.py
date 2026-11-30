@@ -32,7 +32,7 @@ from datasets_api.analysis import (
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.doors.publish import publish_built_frame, write_frame_recipe
-from datasets_api.maintenance import main, run_diff_recipes
+from datasets_api.maintenance import main, run_diff_recipes, stored_recipe_pairs
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import Recipe
 from datasets_api.recipe_golden import CASE_FILE, cases
@@ -139,6 +139,35 @@ def test_recipes_on_their_own_roots_are_equal(capsys: pytest.CaptureFixture[str]
     assert counts["equal"] == 2
     assert counts["families"]["compare"]["equal"] == 1
     assert counts["families"]["other"]["equal"] == 1
+
+
+def test_a_match_over_a_root_marked_rendering_shared_is_unproven(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A recipe whose replay matches its stored frame, but which marks a root
+    `rendering_shared`, is not signed off as `equal`: that root's recorded options may be
+    another request's, so it is listed as `rendering_unproven`, naming the root, with the
+    comparison kept, and the run does not count it as differing."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _analysed(stores, _SUMMED)
+    ((spec_id, content_version),) = stored_recipe_pairs(stores.store)
+    record = stores.recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
+    assert record is not None
+    marked = [{**root, "rendering_shared": True} for root in record.body["roots"]]
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            ({**record.body, "roots": marked}, spec_id, content_version),
+        )
+
+    differs, (line,) = _diff(stores)
+
+    assert (differs, line["outcome"]) == (0, "rendering_unproven")
+    assert line["computed"] == line["stored"]
+    assert f"{AID}@{AID_V1}" in line["detail"]
+    assert _counts(capsys)["rendering_unproven"] == 1
 
 
 def test_a_root_whose_stored_frame_changed_differs(capsys: pytest.CaptureFixture[str]) -> None:
