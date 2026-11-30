@@ -142,16 +142,22 @@ class StoredRootSource:
         return None
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
-        """The stored recipe of `{spec_id, content_version}`, its roots kept with their records
-        for `resolve`, or `None`."""
+        """The stored recipe of `{spec_id, content_version}`, or `None`. A recipe whose roots a
+        run storing nothing reads (`replay_verdict.recorded_roots`) comes back with each root's
+        `options` as it was read (`_as_read`), so the runner names each root by the file it
+        read, two roots rewritten to one request among them, and `resolve` finds its record."""
         record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
         if record is None:
             return None
         body = cast("Mapping[str, Any]", record.body)
-        roots = recorded_roots(body)
+        if not isinstance(recorded_roots(body), tuple):
+            # The runner refuses it by its verdict.
+            return body
+        read = {**body, "roots": [_as_read(root) for root in body["roots"]]}
+        roots = recorded_roots(read)
         if isinstance(roots, tuple):
             self._records.extend(zip(roots, body["roots"], strict=True))
-        return body
+        return read
 
     def resolve(
         self,
