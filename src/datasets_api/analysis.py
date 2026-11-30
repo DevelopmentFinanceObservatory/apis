@@ -133,7 +133,9 @@ move facts decide no number and key nothing: the stored body's `summary.move_fac
 again under the facts the request's roots carry (`restated_summary`), so a root whose file
 gains its facts answers the stored body with them. When those facts move the result's
 `complete_through`, where the summary's stated calls end, the stored body is a miss and the
-run computes and stores the answer again. The summary served, fresh or stored, passes
+run computes and stores the answer again. A summary stored as its minimal envelope states no
+move facts, so its basis keeps them (`answer_basis`), and the stored body is a miss whenever
+the roots' facts move them. The summary served, fresh or stored, passes
 through `wire_summary` last, after the codes its unmatched values hold are named and its move
 facts are stated again, so the contract's byte ceiling is measured on the JSON served. The body's
 shape facts (`rows`, `role_keys`, `stat_var_count`, `exclusions`, `time`, `execution_identity`)
@@ -3007,11 +3009,20 @@ def restated_summary(
     `resolved`, the request's roots, carry now, through `basis` (`facts_basis`)
     (`dfo_analysis_engine.calls.restated_facts`): the answer's numbers read no fact, so a root
     whose facts a refill stored answers the stored body with the facts a recompute states. A
-    summary with no facts, or no basis, stands. None when the roots' facts move the result's
-    `complete_through`, so only a recompute states its calls."""
-    facts = summary.get("move_facts")
-    if basis is None or not isinstance(facts, Mapping):
+    summary with no basis stands. None when the roots' facts move the result's
+    `complete_through`, so only a recompute states its calls.
+
+    A minimal envelope states no move facts, and the summary it was cut from is not stored, so
+    it is checked against the facts its basis keeps under `facts` (`answer_basis`): it stands
+    while they read the same under the roots' facts now, and is None when they move, since a
+    recompute states them and may fit a larger envelope. A minimal envelope whose basis keeps
+    no facts cannot be checked, and is None too."""
+    if basis is None:
         return dict(summary)
+    minimal = envelope_kind(summary) == "minimal"
+    facts = basis.get("facts") if minimal else summary.get("move_facts")
+    if not isinstance(facts, Mapping):
+        return None if minimal else dict(summary)
     roots = {
         index: resolved[position].carried or CarriedFacts()
         for index, position in enumerate(basis["roots"])
@@ -3020,7 +3031,23 @@ def restated_summary(
     restated = restated_facts(facts, carried=carried, periods=basis["periods"])
     if restated is None:
         return None
+    if minimal:
+        return dict(summary) if restated == dict(facts) else None
     return {**summary, "move_facts": restated}
+
+
+def answer_basis(
+    served: Mapping[str, Any], evaluation: Evaluation, basis: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """The facts basis stored beside a body whose summary is served as `served`: `basis`
+    (`facts_basis`), with the move facts of `evaluation`'s summary under `facts` when
+    `served` is its minimal envelope, which drops them, so a later read checks the envelope
+    against them (`restated_summary`)."""
+    if basis is None:
+        return None
+    if envelope_kind(served) != "minimal":
+        return dict(basis)
+    return {**basis, "facts": evaluation.summary["move_facts"]}
 
 
 SUMMED_READ: Mapping[str, Any] = {"by": ["time_period"], "op": "sum"}
@@ -3320,13 +3347,14 @@ def run_prepared(
         recipe=stored.recipe,
     )
     with phase("write_answer"):
+        body = result.body()
         stores.recipe_store.write_answer(
             AnswerRecord(
                 request_key=prepared.key,
                 spec_id=evaluation.ref.spec_id,
                 content_version=evaluation.ref.content_version,
-                body=result.body(),
-                facts_basis=computed.facts_basis,
+                body=body,
+                facts_basis=answer_basis(body["summary"], evaluation, computed.facts_basis),
             )
         )
     return result
