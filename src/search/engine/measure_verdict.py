@@ -67,7 +67,7 @@ type Pairs = frozenset[tuple[str, str]]
 
 # The five-tuple keys of a declared measure's `axis_values`; its other pairs are
 # constraint values.
-_FIVE_TUPLE_KEYS = frozenset(
+FIVE_TUPLE_KEYS = frozenset(
     {
         "populationType",
         "measuredProperty",
@@ -246,7 +246,7 @@ def measure_verdicts(names: Sequence[NamedMeasure], evidence: ReadingEvidence) -
 def _statvar(pairs: Pairs) -> ReadingEvidence:
     """The evidence of one StatVar whose pairs are `pairs`: its one member declares every
     constraint value it holds."""
-    five_tuple = frozenset(pair for pair in pairs if pair[0] in _FIVE_TUPLE_KEYS)
+    five_tuple = frozenset(pair for pair in pairs if pair[0] in FIVE_TUPLE_KEYS)
     values: dict[str, set[str]] = {}
     for prop, value in pairs - five_tuple:
         values.setdefault(prop, set()).add(value)
@@ -349,7 +349,7 @@ def _holds(
     if not (stated.five_tuple or stated.properties):
         return False
     for axis, value in axis_values:
-        if axis in _FIVE_TUPLE_KEYS:
+        if axis in FIVE_TUPLE_KEYS:
             if (axis, value) not in stated.five_tuple:
                 return False
             continue
@@ -381,7 +381,7 @@ def _contradicts(
         and found.every_member
         and not any(_related(held, value, index) for held in found.stated)
         for prop, value in dict(axis_values).items()
-        if prop not in _FIVE_TUPLE_KEYS
+        if prop not in FIVE_TUPLE_KEYS
     )
 
 

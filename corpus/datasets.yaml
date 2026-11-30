@@ -210,12 +210,12 @@
 
 - id: dataset-aid-attributed-to-donors-via-multilaterals
   query: aid attributed to donors via multilaterals
-  why: DAC2a's imputed multilateral line and ONE's imputed table both attribute multilateral outflows to donors; with no sector named, either answers.
+  why: DAC2a's imputed multilateral line attributes multilateral outflows to donors, read over all official donors; ONE's opt-in imputed table answers when a sector is named.
   tags: {theme: aid, entity: none, door: raw_text, dataset: described}
   expect:
     definite:
-      measure: {family: [dac2a.imputed_multilateral, mls.imputed]}
-      entities: []
+      measure: {family: dac2a.imputed_multilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}]
       operations: []
 
 - id: dataset-oda-kenya-by-sector

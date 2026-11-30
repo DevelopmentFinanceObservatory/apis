@@ -82,7 +82,7 @@ from search.engine.function_words import (
     RATIO_WORDS,
 )
 from search.engine.interpretation import Interpretation, InterpretationSet
-from search.engine.measure_verdict import measure_verdicts
+from search.engine.measure_verdict import FIVE_TUPLE_KEYS, measure_verdicts
 from search.engine.qualifier_match import (
     BREAKDOWN_FILLER_NOUNS,
     CONNECTIVES,
@@ -2324,25 +2324,33 @@ def _phrases_reader(
     """The query phrases each shape's family reads (`query_phrases_read`), in the shape's
     own vocabulary's matches and ties in `query`, each shape read once.
 
-    A family reading a phrase of its own codes also reads each word its datasets note that
-    the part states (`dataset_noted_words`), so a noted word only qualifies a reading.
-    "Climate ODA from Germany to Kenya" reads {"climate", "oda"} on ONE Data
-    Climate Finance and {"oda"} on the CRS, so the family election keeps the climate
-    table; "ODA to Kenya" reads nothing of the climate table's own codes, so its noted
-    "ODA" reads nothing there either."""
+    A family reading a phrase of its own codes on a constraint property also reads each
+    word its datasets note that the part states (`dataset_noted_words`), so a noted word
+    only qualifies a reading. "Climate ODA from Germany to Kenya" reads {"climate", "oda"}
+    on ONE Data Climate Finance and {"oda"} on the CRS, so the family election keeps the
+    climate table; "ODA to Kenya" reads nothing of the climate table's own codes, so its
+    noted "ODA" reads nothing there either. Every rival family of a five-tuple holds its
+    five-tuple values (`FIVE_TUPLE_KEYS`) alike, so a phrase read on one qualifies none of
+    them: "aid attributed to donors via multilaterals" reads "attributed to donors" on the
+    measured property alone, and the climate table's noted "aid" reads nothing beside
+    DAC2a's imputed multilateral line."""
     index = get_index()
     read: dict[int, frozenset[str]] = {}
 
     def phrases_read(shape: ShapeDraft) -> frozenset[str]:
         if id(shape) not in read:
-            own = query_phrases_read(
-                state.held_codes_of(shape),
-                for_shape(query.matches, shape),
-                for_shape(query.ties, shape),
+            held = state.held_codes_of(shape)
+            matches = for_shape(query.matches, shape)
+            ties = for_shape(query.ties, shape)
+            own = query_phrases_read(held, matches, ties)
+            coded = own and query_phrases_read(
+                lambda match: match.code_system not in FIVE_TUPLE_KEYS and held(match),
+                matches,
+                ties,
             )
             noted = (
                 frozenset(noted.word for noted in dataset_noted_words(shape, index, state))
-                if own
+                if coded
                 else frozenset()
             )
             read[id(shape)] = own | noted

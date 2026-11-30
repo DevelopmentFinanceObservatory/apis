@@ -23,7 +23,7 @@ from search.engine.binders import GeminiBinder
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
-from tests.engine._binders import elected_reply
+from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
@@ -38,6 +38,7 @@ from tests.engine.test_recall_reading_families import (
     _DAC1_COMMITMENTS,
     _ROWS,
     _SYSTEMS,
+    _TOTAL,
     _coverage,
     _dataset,
     _flow,
@@ -226,3 +227,70 @@ def test_a_table_noting_no_word_answers_as_before(query, variable, recalled, ent
     assert _notes(result) == []
     if status == "no_data":
         assert [qualifier.text for qualifier in result.unbound_qualifiers] == ["aid"]
+
+
+_DAC2A = "provenance/OECDDAC2A"
+# ONE's climate finance table and DAC2a's imputed multilateral line on one `attributedAmount`
+# five-tuple, as the packaged index holds them.
+_IMPUTED_AID_TYPE = CodeRow(
+    dcid="DAC2aAidType106",
+    code_system="dac2aAidType",
+    code="106",
+    label="imputed multilateral ODA",
+    synonyms=(),
+    parent=None,
+)
+_CLIMATE_ATTRIBUTED = dataclasses.replace(
+    _flow("TESTFIXTURE/Noted/ClimateAttributed", {"climatePolicyObjective": _TOTAL}, _CLIMATE),
+    measured_property="attributedAmount",
+)
+_DAC2A_IMPUTED = dataclasses.replace(
+    _flow("TESTFIXTURE/Noted/Dac2aImputed", {"dac2aAidType": _IMPUTED_AID_TYPE.dcid}, _DAC2A),
+    measured_property="attributedAmount",
+)
+
+
+def test_a_noted_word_beside_the_measure_alone_keeps_every_family():
+    """The question "aid attributed to donors" reads "attributed to donors" on the measured
+    property of the five-tuple, which DAC2a's imputed line and the climate table hold
+    alike. That read names none of the climate table's own codes, so its noted "aid" reads
+    nothing, and the family election keeps DAC2a's line on the bind menu beside it
+    (`phase_rank_bind._phrases_reader`)."""
+    query = "aid attributed to donors"
+    rows = (*_ROWS, _CLIMATE_ATTRIBUTED, _DAC2A_IMPUTED)
+    recalled = ((_CLIMATE_ATTRIBUTED.dcid, 0.8), (_DAC2A_IMPUTED.dcid, 0.8))
+    index = _index(
+        (*_CODES, _IMPUTED_AID_TYPE),
+        datasets=(
+            *_DATASETS,
+            dataclasses.replace(_dataset(_CRS, 3), id=_DAC2A, label="OECD DAC2a"),
+        ),
+        rows=rows,
+        systems={**_SYSTEMS, "dac2aAidType": (False, "aid type")},
+    )
+    binder = MenuRecordingBinder()
+    graph = _graph(query, recalled, rows=rows)
+    with serving_index(index):
+        coverage = _coverage(rows)
+        asyncio.run(
+            resolve_variable(
+                query,
+                entities=[],
+                date_request=None,
+                detect_query=query,
+                role_query=query,
+                entity_roles=door_roles_for_test_query(query, []),
+                pac=True,
+                graph=graph,
+                resolver=make_resolver(graph),
+                llm=_Reply(0),
+                binder=binder,
+                sdmx=FakeSdmxClient(observations={}),
+                base_timing={},
+                coverage=coverage.snapshot(),
+                source_scope=None,
+            )
+        )
+
+    on_menu = {dcid for shape in binder.menus[0] for dcid in shape}
+    assert {_CLIMATE_ATTRIBUTED.dcid, _DAC2A_IMPUTED.dcid} <= on_menu
