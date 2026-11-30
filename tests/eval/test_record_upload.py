@@ -80,8 +80,9 @@ def test_an_object_the_bucket_holds_stops_the_run_before_its_manifest(tmp_path):
 
     with pytest.raises(
         ObjectExistsError,
-        match=r"results\.jsonl already exists.*created so far: \[\]\. The manifest was not "
-        r"written.*Dispatch the nightly again from dev",
+        match=r"results\.jsonl already exists.*created so far: \[\]\. This upload did not "
+        r"write the manifest\. Unless an earlier upload of this same record completed the "
+        r"run.*dispatch the nightly again from dev, which records it under a new id\.$",
     ) as raised:
         upload_runs(bucket=bucket, root=tmp_path)
     assert "artifact" not in str(raised.value)
@@ -100,10 +101,25 @@ def test_a_manifest_the_bucket_holds_after_this_upload_created_the_results_is_th
         ObjectExistsError,
         match=r"manifest\.json already exists.*created so far: "
         r"\['apis-search/nightly-1/results\.jsonl'\]\. This upload created results\.jsonl.*"
-        r"The run is complete and readers see it; nothing needs doing",
+        r"This run is complete and readers see it\.$",
     ):
         upload_runs(bucket=bucket, root=tmp_path)
     assert bucket.uploads == ["apis-search/nightly-1/results.jsonl"]
+
+
+def test_a_collision_names_the_runs_after_it_that_were_not_attempted(tmp_path):
+    """A root of several runs stops at the first collision; the error lists the rest."""
+    for run_id in ("nightly-1", "nightly-2", "nightly-3"):
+        write_record(tmp_path, run_id)
+    bucket = FakeBucket({"apis-search/nightly-1/results.jsonl": "uploaded earlier"})
+
+    with pytest.raises(
+        ObjectExistsError,
+        match=r"Unless an earlier upload.*The runs after it were not attempted: "
+        r"\['nightly-2', 'nightly-3'\]\.$",
+    ):
+        upload_runs(bucket=bucket, root=tmp_path)
+    assert bucket.uploads == []
 
 
 def test_a_root_without_records_raises(tmp_path):

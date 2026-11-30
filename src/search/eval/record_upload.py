@@ -33,18 +33,18 @@ _ABSENT: Final = 0
 # The order a run's files go up in: the manifest last, so a reader never sees a manifest
 # without its results.
 _UPLOAD_ORDER: Final = (RESULTS_FILE, MANIFEST_FILE)
-# What an object the bucket already holds means, by file. The results go first and the
-# runner's copy is gone once the job ends, so the file that collided decides the case.
+# What an object the bucket already holds means, by file. The results go first, so the
+# file that collided decides the case.
 _COLLISION_MEANING: Final = {
     RESULTS_FILE: (
-        "The manifest was not written, so readers, which find runs by their manifest, "
-        "do not see this run. Dispatch the nightly again from dev, which records it under "
-        "a new id."
+        "This upload did not write the manifest. Unless an earlier upload of this same "
+        "record completed the run, readers, which find runs by their manifest, do not see "
+        "it; then dispatch the nightly again from dev, which records it under a new id."
     ),
     MANIFEST_FILE: (
         "This upload created results.jsonl, so no other run held this id, and the "
         "manifest is this run's, written by a retried create whose first response was "
-        "lost. The run is complete and readers see it; nothing needs doing."
+        "lost. This run is complete and readers see it."
     ),
 }
 
@@ -85,7 +85,8 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
             run's later files, its manifest among them, are not uploaded.
     """
     created = []
-    for run_dir in iter_runs(root=root, suite=SUITE):
+    runs = list(iter_runs(root=root, suite=SUITE))
+    for index, run_dir in enumerate(runs):
         for name in _UPLOAD_ORDER:
             object_name = f"{SUITE}/{run_dir.name}/{name}"
             try:
@@ -93,9 +94,11 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
                     str(run_dir / name), if_generation_match=_ABSENT
                 )
             except PreconditionFailed as exc:
+                skipped = [later.name for later in runs[index + 1 :]]
                 raise ObjectExistsError(
                     f"{object_name} already exists, so run {run_dir.name!r} is not uploaded "
                     f"past it; created so far: {created}. {_COLLISION_MEANING[name]}"
+                    + (f" The runs after it were not attempted: {skipped}." if skipped else "")
                 ) from exc
             created.append(object_name)
             logger.info("created %s", object_name)
