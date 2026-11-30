@@ -177,19 +177,45 @@ def holds_series(
 
 
 def reporters_at(
-    state: ResolveState, shape: ShapeDraft, sets: Mapping[EntityRoleKey, Sequence[PlaceSet]]
+    state: ResolveState,
+    shape: ShapeDraft,
+    sets: Mapping[EntityRoleKey, Sequence[PlaceSet]],
+    *,
+    provenances: Collection[str],
 ) -> frozenset[str]:
-    """The member provenances, the reporting organisations, that file a series of
-    role-bearing `shape`'s family at `sets`, the place sets bound on each role, read from the
-    request's coverage snapshot over every year (`CoverageIndex.filers`). A facet naming no
-    provenance adds none. Empty when no flow role binds a place."""
+    """The provenances of `provenances`, a dataset's reporting organisations, that file a
+    series of role-bearing `shape`'s family at `sets`, the place sets bound on each role,
+    serving a year within the part's requested window (`requested_window`), read from the
+    request's coverage snapshot (`CoverageIndex.series_years`, keeping the facets each
+    provenance names in `CoverageIndex.facet_metadata`). Empty when no flow role binds a
+    place or the coverage index holds none of the family."""
+    coverage = state.coverage.index
     variables, bound = _family_at(state, shape, sets, ())
-    query = _held_query(state.coverage.index, variables, bound)
+    query = _held_query(coverage, variables, bound)
     if query is None:
         return frozenset()
     covered, by_role = query
-    filers = state.coverage.index.filers(variables=covered, bound=by_role)
-    return frozenset(filer for filer in filers if filer is not None)
+    window = requested_window(state.date_request)
+    metadata = coverage.facet_metadata
+
+    def files(provenance: str) -> bool:
+        def admits(_variable: str, facet: str) -> bool:
+            named = metadata.get(facet)
+            return named is not None and named.provenance_id == provenance
+
+        return (
+            coverage.series_years(
+                variables=covered,
+                bound=by_role,
+                admits=admits,
+                first_year=None if window is None else window.start_year,
+                last_year=None if window is None else window.end_year,
+                include=frozenset() if window is None else window.opt_in,
+            )
+            is not None
+        )
+
+    return frozenset(provenance for provenance in provenances if files(provenance))
 
 
 def elected_measure_values(

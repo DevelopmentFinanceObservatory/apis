@@ -310,21 +310,30 @@ def _origins(spec) -> set[str]:
 
 @pytest.mark.parametrize(
     ("second_filer", "grouped"),
-    [pytest.param(False, True, id="one-publisher"), pytest.param(True, False, id="two-publishers")],
+    [
+        pytest.param(None, True, id="one-publisher"),
+        pytest.param(("sida", _IATI_YEARS), False, id="two-publishers"),
+        pytest.param(("sida", [2022]), True, id="a-second-publisher-outside-the-window"),
+        pytest.param(("dac2a", _IATI_YEARS), True, id="a-second-filer-outside-the-dataset"),
+    ],
 )
 def test_uk_aid_named_on_iati_answers_from_the_fcdos_rows(
-    monkeypatch: pytest.MonkeyPatch, second_filer: bool, grouped: bool
+    monkeypatch: pytest.MonkeyPatch, second_filer: tuple[str, list[int]] | None, grouped: bool
 ):
     """IATI files the UK's aid under the FCDO, which the graph places under the UK, so "the
-    UK" on the extender reads the FCDO's rows and the answer binds the FCDO. Filed by one
-    publisher, the role is named as the UK's group; filed by two, whose accounts can overlap,
-    it names no group, so each party stands on its own row."""
+    UK" on the extender reads the FCDO's rows and the answer binds the FCDO. Filed by one IATI
+    publisher in the asked year, the role is named as the UK's group; filed by two, whose
+    accounts can overlap, it names no group, so each party stands on its own row. A second
+    filer counts only in the asked years and only as a publisher of IATI."""
     _name_dataset(monkeypatch, _IATI)
-    if second_filer:
-        _patch_coverage(
-            monkeypatch, iati=[(_IATI_DISBURSEMENTS, "sida", _FCDO_PARTY, _KEN, _IATI_YEARS)]
-        )
-    llm = _ScriptedLLM("disbursements", entities=(_FROM_THE_UK, _TO_KENYA))
+    if second_filer is not None:
+        facet, years = second_filer
+        _patch_coverage(monkeypatch, iati=[(_IATI_DISBURSEMENTS, facet, _FCDO_PARTY, _KEN, years)])
+    llm = _DatedLLM(
+        "disbursements",
+        date=ExtractedDate(kind="point", start="2024"),
+        entities=(_FROM_THE_UK, _TO_KENYA),
+    )
 
     response = _resolve(
         "IATI disbursements from the UK to Kenya in 2024",
@@ -343,7 +352,7 @@ def test_uk_aid_named_on_iati_answers_from_the_fcdos_rows(
 
 
 def test_uk_aid_on_the_crs_binds_the_uk_alone():
-    """The CRS lists no agency, so "the UK" there reads the UK's own rows, as before."""
+    """The CRS lists no agency, so "the UK" there reads the UK's own rows alone."""
     llm = _ScriptedLLM("disbursements", entities=(_FROM_THE_UK, _TO_KENYA))
 
     response = _resolve(

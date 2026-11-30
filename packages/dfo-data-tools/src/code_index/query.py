@@ -930,21 +930,27 @@ class CodeIndex:
     ) -> tuple[str, ...]:
         """The parties a binding of `dcid` on `axis` reads where `datasets` answer: `dcid`
         and its descendants (`party_descendants`) that one of `datasets` publishes on `axis`
-        (`PartyRow.publishes`), sorted. `(dcid,)` where `datasets` publish none of its
-        descendants there, whether or not they publish `dcid`, so a binding with nothing
-        below it reads as before: on the CRS, which lists no agency, `country/GBR` reads
-        itself, and on IATI, where the Foreign, Commonwealth and Development Office files
-        under it, the office. Each party names one row, so the closure's rows are disjoint.
-        Search's place settling (`place_roles.assign_named_places`) and the mint's identity
-        (`datasets_api.adapter`) both read a bound party through it."""
+        as a `party` (`PartyRow.publishes`, `PartyRow.kind_over`), sorted. `dcid` is among
+        them only where `datasets` publish it there. On IATI, where the Foreign, Commonwealth
+        and Development Office files under `country/GBR`, the UK reads the office.
+
+        `(dcid,)` where `datasets` publish no such descendant there, as on the CRS, which
+        lists no agency, and where `dcid` is a total or a residual there: a total already
+        holds its members (the World Bank Group beside IDA in DAC2a), and a descendant total
+        or residual would count its own members again. Each party names one row, so the
+        closure's rows are disjoint. Search's place settling
+        (`place_roles.assign_named_places`) reads a bound party through it."""
+        row = self.parties.get(dcid)
+        if row is not None and row.kind_over(axis, datasets) in ("total", "residual"):
+            return (dcid,)
         below = [
             party
             for party in self.party_descendants(dcid)[1:]
             if self.parties[party].publishes(axis, datasets)
+            and self.parties[party].kind_over(axis, datasets) == "party"
         ]
         if not below:
             return (dcid,)
-        row = self.parties.get(dcid)
         own = (dcid,) if row is not None and row.publishes(axis, datasets) else ()
         return tuple(sorted((*own, *below)))
 

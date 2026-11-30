@@ -49,6 +49,7 @@ from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from search.models import ChoiceOrigin, Entry, Operation, RoleAxis, TimeWindow
 from search.scope.state import ScopeState
+from series_coverage.schema import FacetMetadata
 from tests.code_index.conftest import FIXTURE_PATH
 from tests.fixtures import FakeGraph
 
@@ -1301,14 +1302,23 @@ def _closure_state(
     donor: PlaceSet, filers: Sequence[str], operations: Sequence[Operation] = ()
 ) -> ResolveState:
     """A part naming `donor` as the provider and Kenya as the recipient, whose coverage has
-    `filers` file every series."""
+    each of `filers`, a provenance, file every series in every year."""
     state = _state(
         [donor, _KENYA],
         axes={donor.name: "origin", _KENYA.name: "destination"},
         operations=operations,
     )
-    index = SimpleNamespace(covers=lambda _variable: True, filers=lambda **_: frozenset(filers))
+    metadata = {provenance: FacetMetadata(provenance_id=provenance) for provenance in filers}
+
+    def series_years(*, variables, admits, **_):
+        held = any(admits(variable, facet) for variable in variables for facet in metadata)
+        return object() if held else None
+
+    index = SimpleNamespace(
+        covers=lambda _variable: True, facet_metadata=metadata, series_years=series_years
+    )
     cast(Any, state).coverage = SimpleNamespace(index=index)
+    cast(Any, state).date_request = None
     return state
 
 
@@ -1391,7 +1401,7 @@ def test_a_party_on_the_origin_axis_reads_its_descendants_the_dataset_publishes(
 
 
 def test_a_party_on_the_crs_reads_itself_alone(closure_index) -> None:
-    """The CRS publishes no party under the UK, so the UK reads its own node, as before."""
+    """The CRS publishes no party under the UK, so the UK reads its own node alone."""
     assignment = bind_place_roles(_closure_state(_UK, _PUBLISHER_MEMBERS[:2]), _closure_shape(_CRS))
 
     assert isinstance(assignment, PlaceAssignment)

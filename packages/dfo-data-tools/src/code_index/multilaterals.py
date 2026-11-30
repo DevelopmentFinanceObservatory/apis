@@ -57,7 +57,7 @@ def party_facts(
         kind == "party"
         and party_class == "official"
         and ORGANIZATION_TYPE in row.types
-        and not _under_a_country(row, parties)
+        and not under_a_country(row, parties)
     )
     return PartyFacts(kind, party_class, multilateral)
 
@@ -73,7 +73,7 @@ def is_multilateral(
     )
 
 
-def _under_a_country(row: PartyRow, parties: Mapping[str, PartyRow]) -> bool:
+def under_a_country(row: PartyRow, parties: Mapping[str, PartyRow]) -> bool:
     """Whether a party of `parties` above `row` through `PartyRow.parent` is typed `Country`."""
     if row.parent is None:
         return False

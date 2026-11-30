@@ -1437,8 +1437,8 @@ def _with_party_closures(
     descendants the datasets `shape` answers from publish there
     (`CodeIndex.party_closure`, `PlaceSet.party_closure`): "UK aid" on IATI binds the
     Foreign, Commonwealth and Development Office's rows. A set whose closure is its node
-    alone, as every party's is on the CRS, which lists no agency, is unchanged, as is a set
-    that expands or fills the destination axis too."""
+    alone, as every party's is on the CRS, which lists no agency, binds its node, and a set
+    that expands or fills the destination axis too takes no closure."""
     origin = sets.get("origin", ())
     if not origin:
         return dict(sets)
@@ -1462,9 +1462,9 @@ def _closures_reported_apart(
     state: ResolveState, shape: ShapeDraft, sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]]
 ) -> frozenset[str]:
     """The place keys of the party closures in `sets` (`PlaceSet.party_closure`) whose
-    parties two or more reporting organisations file at the part's places
-    (`coverage_series.reporters_at`), in a dataset `shape` answers from that declares
-    `members_report_overlapping_accounts`. Their accounts can count one flow twice, so the
+    parties two or more reporting organisations of one dataset `shape` answers from that
+    declares `members_report_overlapping_accounts` file at the part's places within its
+    requested window (`coverage_series.reporters_at`). Their accounts can count one flow twice, so the
     answer lists each party apart; one reporting organisation's parties read as one sum. An
     aggregate the part states over the origin axis or the places sums them whatever files
     them, and the sum states the reporting organisations it folds."""
@@ -1475,15 +1475,18 @@ def _closures_reported_apart(
     ):
         return frozenset()
     index = get_index()
-    if not any(
-        reports_overlapping_accounts(index, dataset)
+    overlapping = [
+        index.provenances_of(dataset)
         for dataset in shape_part_datasets(shape, index)
-    ):
-        return frozenset()
+        if reports_overlapping_accounts(index, dataset)
+    ]
     return frozenset(
         place_key(closure)
         for closure in closures
-        if len(reporters_at(state, shape, {**sets, "origin": (closure,)})) > 1
+        if any(
+            len(reporters_at(state, shape, {**sets, "origin": (closure,)}, provenances=members)) > 1
+            for members in overlapping
+        )
     )
 
 

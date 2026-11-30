@@ -419,8 +419,8 @@ def _parse_party(row: Mapping) -> PartyRow:
     parsed by `_parse_whole_marker` and checked by `_check_whole_markers`, the dataset kinds by
     `_check_dataset_kinds`, and the class by `_check_party_class`. `published` and `types` are
     required and may be empty, and `types` must be a list of strings. `residuals`,
-    `sums_members`, `label`, `whole`, `dataset_kinds` and `parent` are optional, and a row
-    without `sums_members` reads it as true.
+    `sums_members`, `label`, `whole`, `dataset_kinds` and `parent` are optional, a row
+    without `sums_members` reads it as true, and `parent` must be a non-empty string.
     `party_class` is required on a `party` and a residual and may be absent on a total."""
     if legacy := sorted(_LEGACY_PARTY_KEYS & row.keys()):
         raise IndexFormatError(
@@ -438,6 +438,11 @@ def _parse_party(row: Mapping) -> PartyRow:
     if not isinstance(types, list) or not all(isinstance(type_, str) for type_ in types):
         raise IndexFormatError(
             f"party {row.get('dcid')!r} carries `types` {types!r}, which is not a list of strings"
+        )
+    parent = row.get("parent")
+    if parent is not None and (not isinstance(parent, str) or not parent):
+        raise IndexFormatError(
+            f"party {row.get('dcid')!r} carries `parent` {parent!r}, which is not a dcid"
         )
     party = PartyRow(
         dcid=row["dcid"],
@@ -458,7 +463,7 @@ def _parse_party(row: Mapping) -> PartyRow:
             sorted((entry["dataset"], entry["kind"]) for entry in row.get("dataset_kinds", ()))
         ),
         types=tuple(sorted(types)),
-        parent=row.get("parent"),
+        parent=parent,
     )
     if party.kind not in PARTY_KINDS:
         raise IndexFormatError(

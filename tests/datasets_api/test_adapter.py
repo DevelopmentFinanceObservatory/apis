@@ -809,20 +809,10 @@ def _parented_index():
     return parse_index(payload)
 
 
-@pytest.mark.parametrize(
-    ("elected", "origin"),
-    [
-        (True, ["ForeignCommonwealthAndDevelopmentOffice", "country/GBR"]),
-        (False, ["country/GBR"]),
-    ],
-    ids=["elected-dataset", "graph-shape"],
-)
-def test_to_materialisation_request_reads_an_origin_party_with_its_descendants(
-    elected: bool, origin: list[str]
-):
-    """A party bound on the origin axis reads every party under it that the elected dataset
-    publishes there (`CodeIndex.party_closure`); a recipient, and a shape read from the graph,
-    which elects no dataset, read as bound."""
+def test_to_materialisation_request_reads_an_origin_party_exactly_as_the_identity_binds_it():
+    """The mint reads the parties an identity binds and no others: Search binds a country's
+    agencies itself (`CodeIndex.party_closure`), so a minted identity binding `country/GBR`
+    on a dataset that publishes the FCDO under it reads `country/GBR` alone."""
     crs = "provenance/OECDCreditorReportingSystem"
     shape = StatVarShape(
         stat_var="dcid:MalariaGrantDisbursements",
@@ -830,9 +820,7 @@ def test_to_materialisation_request_reads_an_origin_party_with_its_descendants(
         slots=(),
         measured_property="amount",
         population_type="DevelopmentFinance",
-        dataset=ElectedDataset(provenance=crs, provenances=(crs,), recorded_provenances=(crs,))
-        if elected
-        else None,
+        dataset=ElectedDataset(provenance=crs, provenances=(crs,), recorded_provenances=(crs,)),
     )
     identity = {
         "identity_version": "spec1",
@@ -845,6 +833,6 @@ def test_to_materialisation_request_reads_an_origin_party_with_its_descendants(
     request = to_materialisation_request(identity, shape=shape, code_index=_parented_index())
 
     assert request.role_bindings == {
-        "financingProvider": origin,
+        "financingProvider": ["country/GBR"],
         "financingRecipient": ["country/KEN"],
     }

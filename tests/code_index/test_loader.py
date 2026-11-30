@@ -321,6 +321,8 @@ def _scoped_party(**fields: object) -> dict[str, object]:
             "where it takes the kind 'party'",
         ),
         ([], [_scoped_party(parent="Unknown")], UnknownPartyParent, "no party row holds"),
+        ([], [_scoped_party(parent="")], IndexFormatError, "not a dcid"),
+        ([], [_scoped_party(parent=["country/GBR"])], IndexFormatError, "not a dcid"),
         (
             [],
             [_scoped_party(parent="IMFConcessionalTrustFunds")],
@@ -359,6 +361,8 @@ def _scoped_party(**fields: object) -> dict[str, object]:
         "dataset-kind-on-a-group",
         "whole-where-not-a-total",
         "parent-unknown",
+        "parent-empty",
+        "parent-a-list",
         "parent-self",
         "parent-cycle",
     ],

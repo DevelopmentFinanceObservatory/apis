@@ -401,8 +401,7 @@ def to_materialisation_request(
     component's identity in place of `identity`, and the request names the component. A role
     the component binds to a population (`ComponentIdentity.populations`) is sent as
     `dc_sdmx.Among` its members, so readers of rows read the members and readers of the names
-    a caller asked for read the role as open. Any other role on the origin axis reads each
-    bound party with its descendants (`_party_closures`).
+    a caller asked for read the role as open.
     """
     component = shape.component
     populations = component.populations if component is not None else {}
@@ -421,7 +420,7 @@ def to_materialisation_request(
         role_bindings[declared_role] = (
             Among(members=tuple(refs), side=population.side)
             if population is not None
-            else _party_closures(refs, declared_role=declared_role, shape=shape, index=code_index)
+            else list(refs)
         )
     facets = cast("Mapping[str, Mapping[str, object]]", identity.get("facets", {}))
     facet_bindings: dict[str, FacetBinding] = {}
@@ -481,27 +480,6 @@ def to_materialisation_request(
         family=admitted_family(identity, shape),
         stub_candidates=shape.stub_candidates,
         component=component.role if component is not None else None,
-    )
-
-
-def _party_closures(
-    refs: Sequence[str], *, declared_role: str, shape: StatVarShape, index: CodeIndex
-) -> list[str]:
-    """The parties a role bound to `refs` reads on `shape`: on the origin axis, each ref and
-    the descendants its elected dataset publishes there (`CodeIndex.party_closure`), so
-    `country/GBR` reads the Foreign, Commonwealth and Development Office's IATI rows; `refs`
-    unchanged on any other role, and on a shape read from the graph, which elects no
-    dataset. A ref whose closure is itself reads as before, so a CRS read of
-    `country/GBR` binds it alone."""
-    if axis_for_role(declared_role) != "origin" or shape.dataset is None:
-        return list(refs)
-    datasets = (shape.dataset.provenance,)
-    return list(
-        dict.fromkeys(
-            party
-            for ref in refs
-            for party in index.party_closure(ref, axis="origin", datasets=datasets)
-        )
     )
 
 

@@ -477,36 +477,55 @@ def _party_parents(
     dataset publishes ("FCDO" to a ministry to `country/GBR`) still reaches the country, and
     a chain ending outside `published` gives no parent.
 
-    Raises `ExportRefused` with code `PARTY_PARENT_NOT_ONE` where a node on a chain carries
-    two parents, and `PARTY_PARENT_CYCLE` where a chain returns to a node it holds, since
-    `CodeIndex.party_ancestors` walks one finite chain."""
-    parent_of: dict[str, str] = {}
-    several: list[tuple[str, ...]] = []
+    Raises `ExportRefused` with code `PARTY_PARENT_NOT_ONE` where a node's parents lead a
+    published party to two nearest published ancestors, and `PARTY_PARENT_CYCLE` where a
+    chain returns to a node it holds through a published party, since
+    `CodeIndex.party_ancestors` walks one finite chain. Two parents, or a cycle, that change
+    no party's nearest published ancestor are left alone."""
+    parents_of: dict[str, tuple[str, ...]] = {}
     read: set[str] = set()
     frontier = sorted(published)
     node_arcs = arcs
     while frontier:
         read.update(frontier)
         for dcid in frontier:
-            parents = (node_arcs.get(dcid) or {}).get(_PARENT_ENTITY, ())
-            if len(parents) > 1:
-                several.append((dcid, *sorted(parents)))
-            elif parents:
-                parent_of[dcid] = parents[0]
-        frontier = sorted({parent_of[d] for d in frontier if d in parent_of} - read)
+            parents_of[dcid] = tuple(sorted((node_arcs.get(dcid) or {}).get(_PARENT_ENTITY, ())))
+        frontier = sorted({p for d in frontier for p in parents_of[d]} - read)
         if frontier:
             node_arcs = _fetch_arcs_many(reader, frontier, properties=(_PARENT_ENTITY,))
+    several: dict[str, tuple[str, ...]] = {}
+    cycles: dict[frozenset[str], tuple[str, ...]] = {}
+
+    def above(path: list[str]) -> frozenset[str]:
+        """The nearest published ancestors the walk up from `path[-1]` reaches."""
+        node = path[-1]
+        found: set[str] = set()
+        for parent in parents_of.get(node, ()):
+            if parent in path:
+                cycle = (*path[path.index(parent) :], parent)
+                if published.intersection(cycle):
+                    cycles.setdefault(frozenset(cycle), cycle)
+            elif parent in published:
+                found.add(parent)
+            else:
+                found |= above([*path, parent])
+        if len(found) > 1 and len(parents_of.get(node, ())) > 1:
+            several.setdefault(node, (node, *parents_of[node]))
+        return frozenset(found)
+
+    nearest_of = {dcid: above([dcid]) for dcid in sorted(published)}
     if several:
+        rows = sorted(several.values())
         raise ExportRefused(
-            f"parentEntity gives these nodes more than one parent: {_capped(several)} "
+            f"parentEntity gives these nodes more than one parent: {_capped(rows)} "
             "(node, parents) -- an entity has one closest controlling parent",
             code=PARTY_PARENT_NOT_ONE,
-            rows=several,
+            rows=rows,
         )
-    cycles: dict[frozenset[str], tuple[str, ...]] = {}
-    for dcid in sorted(parent_of):
+    nearest = {dcid: next(iter(found)) for dcid, found in nearest_of.items() if found}
+    for dcid in sorted(nearest):
         chain = [dcid]
-        while (node := parent_of.get(chain[-1])) is not None:
+        while (node := nearest.get(chain[-1])) is not None:
             if node in chain:
                 cycle = (*chain[chain.index(node) :], node)
                 cycles.setdefault(frozenset(cycle), cycle)
@@ -519,13 +538,6 @@ def _party_parents(
             code=PARTY_PARENT_CYCLE,
             rows=rows,
         )
-    nearest: dict[str, str] = {}
-    for dcid in published:
-        node = parent_of.get(dcid)
-        while node is not None and node not in published:
-            node = parent_of.get(node)
-        if node is not None:
-            nearest[dcid] = node
     return nearest
 
 

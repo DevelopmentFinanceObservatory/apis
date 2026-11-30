@@ -72,16 +72,19 @@ from code_index.export import (
     unkinded_reads,
 )
 from code_index.loader import IndexFormatError, parse_index, parse_measure_axes
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import (
     BroadReading,
     DatasetDeclaration,
     DeclaredDefault,
     ImpliedValue,
+    IndexStamp,
     MeasureAxis,
     MeasurePartitionLabel,
     PartlyStatedValue,
     PartyClass,
+    PartyKind,
     PartyRow,
     ShapeSlotDefault,
     WholeMarker,
@@ -3788,6 +3791,33 @@ def test_export_refuses_a_parent_chain_with_two_parents_or_a_cycle(parents, code
     assert refused.value.rows == rows
 
 
+def test_export_leaves_two_parents_and_a_cycle_that_change_no_parent_alone():
+    """Two parents and a cycle above every published party give each party the parent it
+    has without them, none, so the export writes the parties and refuses nothing."""
+    types = {
+        "Sida": ("Organization",),
+        "Orphan": ("Organization",),
+        "Ministry": ("Organization",),
+        "Cabinet": ("Organization",),
+        "Treasury": ("Organization",),
+        "Crown": ("Organization",),
+    }
+    document = _export_parties(
+        types,
+        parties=frozenset({"Sida", "Orphan"}),
+        parents={
+            "Sida": ("Ministry",),
+            "Ministry": ("Cabinet", "Treasury"),
+            "Orphan": ("Crown",),
+            "Crown": ("Cabinet",),
+            "Cabinet": ("Crown",),
+        },
+        axis="origin",
+    )
+
+    assert [row.get("parent") for row in document["parties"]] == [None, None]
+
+
 def test_an_export_whose_total_counts_residuals_and_claims_no_sum_does_not_load():
     document = _export_parties(
         {
@@ -4724,3 +4754,48 @@ def test_the_fixture_index_carries_each_reviewed_whole_total():
     assert {dcid for dcid, row in index.parties.items() if row.whole} == set(_REVIEWED_WHOLE_TOTALS)
     assert index.parties["DACAllRecipients"].marker(_DAC2B) is None
     assert tuple(index.whole_total_sets) == _REVIEWED_WHOLE_TOTAL_SETS
+
+
+def _closure_row(dcid: str, kind: PartyKind, parent: str | None = None) -> PartyRow:
+    return PartyRow(
+        dcid=dcid,
+        kind=kind,
+        party_class={"party": "official", "residual": "residual", "total": None}[kind],
+        published=((_TEST_PROVENANCE, "origin"),),
+        parent=parent,
+    )
+
+
+def test_a_party_closure_reads_no_total_and_no_total_or_residual_below_it():
+    """A total holds its members, so binding it reads it alone, and a total or residual
+    below a bound party would count members it already reads, so the closure leaves it out."""
+    index = CodeIndex(
+        stamp=IndexStamp(
+            graph_endpoint="https://fake.example",
+            exported_at="2026-09-15T00:00:00Z",
+            code_counts={},
+            statvar_shape_counts={},
+            content_hash="",
+        ),
+        declarations=(),
+        codes=(),
+        statvars=(),
+        parties=(
+            _closure_row("WorldBankGroup", "total"),
+            _closure_row("IDA", "party", parent="WorldBankGroup"),
+            _closure_row("IBRD", "party", parent="WorldBankGroup"),
+            _closure_row("country/GBR", "party"),
+            _closure_row("FCDO", "party", parent="country/GBR"),
+            _closure_row("UKAgenciesTotal", "total", parent="country/GBR"),
+            _closure_row("UKUnallocated", "residual", parent="country/GBR"),
+        ),
+    )
+    published = (_TEST_PROVENANCE,)
+
+    assert index.party_closure("WorldBankGroup", axis="origin", datasets=published) == (
+        "WorldBankGroup",
+    )
+    assert index.party_closure("country/GBR", axis="origin", datasets=published) == (
+        "FCDO",
+        "country/GBR",
+    )
