@@ -919,6 +919,69 @@ def test_backfill_converts_an_aged_working_frame1_whose_object_survives(capsys):
     assert canonical == {"cv_aged": [("working", True)], "cv_gone": []}
 
 
+@pytest.mark.parametrize(
+    ("max_rows", "hashed"),
+    [pytest.param(None, True, id="within"), pytest.param(1, False, id="past")],
+)
+def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_hash(
+    max_rows, hashed, capsys
+):
+    """A version whose frame1 document an earlier run converted, recording no frame hash, is
+    counted `hashless` by the dry run and the verify, and the run records its canonical frame's
+    hash, after which the verify passes. A canonical frame past the decode's row bound is
+    refused before it is decoded, and the version stays hashless."""
+    store = FakeVersionRecordDatasetStore()
+    try:
+        artifact_store = LiveArtifactStore(
+            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
+            inventory=LiveArtifactInventory(store=store),
+            client=FakeGCSClient(),
+        )
+        _record_frame1_version(
+            store, artifact_store, content_version="cv_earlier", value=1.0, pinned=True
+        )
+        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        with store.transaction() as tx:
+            tx.execute("UPDATE datasets.version_record SET frame_sha256 = NULL")
+        capsys.readouterr()
+
+        def verify() -> int:
+            return maintenance.run_backfill_frame1(
+                store=store, artifact_store=artifact_store, verify=True
+            )
+
+        before = verify()
+        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store, dry_run=True)
+        failed = maintenance.run_backfill_frame1(
+            store=store, artifact_store=artifact_store, max_rows=max_rows
+        )
+        after = verify()
+        recorded = (
+            LiveSnapshotReader(store=store).read_version("spec_backfill", "cv_earlier").frame_sha256
+        )
+    finally:
+        store.close()
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (planned,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_planned"]
+    (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
+    assert (planned["versions"], planned["hashless"]) == (0, 1)
+    assert [
+        line["content_version"]
+        for line in lines
+        if line["event"] == "datasets_frame1_backfill_hashless"
+    ] == ["cv_earlier"] * (1 if hashed else 2)
+    if hashed:
+        assert (before, failed, after) == (1, 0, 0)
+        assert (run["converted"], run["hashed"]) == (0, 1)
+        assert recorded == frame_sha256(_frame(1.0))
+    else:
+        assert (before, failed, after) == (1, 1, 1)
+        (refused,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_failed"]
+        assert (refused["step"], refused["error"].split(":")[0]) == ("hash", "OverCeilingError")
+        assert recorded is None
+
+
 @pytest.mark.usefixtures("job_env")
 def test_backfill_verify_fails_while_a_frame1_copy_outlives_its_canonical_copies(
     monkeypatch, capsys
@@ -988,12 +1051,12 @@ def test_backfill_verify_fails_while_a_frame1_copy_outlives_its_canonical_copies
         ("cv_working", "working"),
     ]
     assert [
-        {key: line[key] for key in ("versions", "pinned", "working", "aged")}
+        {key: line[key] for key in ("versions", "pinned", "working", "aged", "hashless")}
         for line in lines
         if line["event"] == "datasets_frame1_backfill_verified"
     ] == [
-        {"versions": 4, "pinned": 1, "working": 2, "aged": 1},
-        {"versions": 0, "pinned": 0, "working": 0, "aged": 0},
+        {"versions": 4, "pinned": 1, "working": 2, "aged": 1, "hashless": 0},
+        {"versions": 0, "pinned": 0, "working": 0, "aged": 0, "hashless": 0},
     ]
 
 
