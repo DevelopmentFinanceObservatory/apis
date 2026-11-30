@@ -67,7 +67,7 @@ from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
+from ._deps_doubles import fake_deps_cell, settings_with
 from ._operation_store import FakeOperationDatasetStore
 from ._snapshot_doubles import (
     FakeSnapshotReader,
@@ -721,8 +721,9 @@ def test_each_poll_of_a_done_operation_logs_a_line_under_its_own_caller_and_admi
     location = _stored_rendering(artifact_store, _PARQUET_BUNDLE, data=b"a,b\n1,2\n")
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
-        settings=_SITE_SETTINGS.model_copy(
-            update={"caller": CallerSettings(caller_principal=SecretStr("website-secret"))}
+        settings=settings_with(
+            _SITE_SETTINGS,
+            update={"caller": CallerSettings(caller_principal=SecretStr("website-secret"))},
         ),
         spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
         snapshot_reader=FakeSnapshotReader(

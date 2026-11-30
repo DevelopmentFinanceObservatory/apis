@@ -69,7 +69,6 @@ from datasets_api.doors.pin import PinBackpressure, PinBudgetExhausted
 from datasets_api.doors.publish import (
     PublishBackpressure,
     PublishBodyEncodingInvalid,
-    PublishBodyTooLarge,
     PublishBytesDiverge,
     PublishContentLengthRequired,
     PublishFrameInvalid,
@@ -367,7 +366,10 @@ CASES: tuple[tuple[str, BaseException], ...] = (
     ("pin", PinBudgetExhausted(limit=0, now=datetime(2026, 1, 1, tzinfo=UTC))),
     ("pin", DatasetsStoreUnavailable("exemplar")),
     ("publish", PublishFrameInvalid(category="schema_violation", message="exemplar")),
-    ("publish", PublishBodyTooLarge(content_length=1, limit=1)),
+    (
+        "publish",
+        OverCeilingError("exemplar", ceiling_kind="publish_body_decoded_bytes", count=2, cap=1),
+    ),
     ("publish", PublishBodyEncodingInvalid("exemplar")),
     ("publish", PublishContentLengthRequired(content_length_header=None)),
     ("publish", PublishBytesDiverge(spec_id="ops_exemplar", content_version="ocv_exemplar")),

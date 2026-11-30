@@ -44,8 +44,13 @@ from tests.engine._fake_coverage import FakeCoverageService, build_coverage_inde
 
 from . import test_serve_party_totals as party_totals
 from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import closable_permits, fake_deps_cell
-from ._frame_doubles import canonical_frame_digest, link_frame1_only
+from ._deps_doubles import closable_ledgers, fake_deps_cell, settings_with
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    canonical_frame_digest,
+    link_frame1_only,
+    spy_on_requests,
+)
 from ._graph_doubles import FakeMintGraphReader
 from ._snapshot_doubles import (
     _NOW,
@@ -323,11 +328,11 @@ def test_an_xlsx_over_the_sheet_limit_refuses_excel_limit():
     assert resp.json()["detail"] == _writer_row_detail(EXCEL_MAX_ROWS + 1)
 
 
-def test_a_full_materialise_semaphore_refuses_a_render_retryable_503(monkeypatch):
-    permits = closable_permits(monkeypatch)
+def test_a_full_materialise_ledger_refuses_a_render_retryable_503(monkeypatch):
+    permits = closable_ledgers(monkeypatch)
     client, _, _ = _rig(
-        settings=DatasetsBuildSettings.from_env().model_copy(
-            update={"materialise_wait_seconds": 0.1}
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"materialise_wait_seconds": 0.1}
         )
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -344,14 +349,15 @@ def test_a_full_materialise_semaphore_refuses_a_render_retryable_503(monkeypatch
 
 @pytest.mark.parametrize("aged", [False, True], ids=["servable-frame", "aged-frame"])
 def test_a_frame1_render_past_the_decode_bound_refuses_with_every_permit_held(monkeypatch, aged):
-    """A frame1 document recorded at 250 MB is past the 216,600,000 bytes a render that decodes
-    it alone takes. Its record decides that, so a selector render refuses `over_ceiling`
-    (`bytes`) with every materialise permit held, from a servable frame and from an aged one
-    before it renews, where waiting for a permit would refuse a retryable 503."""
-    permits = closable_permits(monkeypatch)
+    """A frame1 document recorded one byte past `frame1_decode_max_bytes` is past the bound of
+    a render that decodes it. Its record decides that, so a selector render refuses
+    `over_ceiling` (`bytes`) with every materialise permit held, from a servable frame and from
+    an aged one before it renews, where waiting for a permit would refuse a retryable 503, and
+    never requests the document."""
+    permits = closable_ledgers(monkeypatch)
     client, version_store, artifact_store = _rig(
-        settings=DatasetsBuildSettings.from_env().model_copy(
-            update={"materialise_wait_seconds": 0.1}
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"materialise_wait_seconds": 0.1}
         )
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -362,13 +368,14 @@ def test_a_frame1_render_past_the_decode_bound_refuses_with_every_permit_held(mo
     with version_store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (250_000_000, digest),
+            (FRAME1_PAST_DECODE_CAP, digest),
         )
         if aged:
             tx.execute(
                 "UPDATE datasets.artifact_location SET stored_at = %s",
                 (datetime.now(UTC) - timedelta(days=31),),
             )
+    requested = spy_on_requests(monkeypatch, artifact_store, digest=digest)
     for held in permits:
         held.closed = True
 
@@ -377,6 +384,7 @@ def test_a_frame1_render_past_the_decode_bound_refuses_with_every_permit_held(mo
     assert resp.status_code == 422, resp.text
     assert (resp.json()["code"], resp.json()["ceiling_kind"]) == ("over_ceiling", "bytes")
     assert artifact_store.renewals == []
+    assert requested == []
 
 
 @pytest.mark.parametrize(
@@ -470,8 +478,8 @@ def test_a_full_read_executor_refuses_a_selector_retryable_503():
     blocking = BlockingFakeSpecReader(spec_ids=["spec_a"])
     door = build_files_door(
         deps=fake_deps_cell(
-            settings=DatasetsBuildSettings.from_env().model_copy(
-                update={"read_max_concurrency": 1}
+            settings=settings_with(
+                DatasetsBuildSettings.from_env(), update={"read_max_concurrency": 1}
             ),
             spec_reader=blocking,
             snapshot_reader=reader,

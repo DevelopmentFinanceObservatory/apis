@@ -86,8 +86,8 @@ answers `pending` for it, and the worker's run serves through `serve_current`, w
 the head, so a later refresh answers from that head. An operation that failed and will not be
 retried refuses non-retryable `internal_error` (500).
 
-The door reads the surface's `Deps`, so it shares the definition door's clients, materialise
-semaphore, and `RebuildFlights`. Refreshes run on the work executor beside mints and rebuilds, so
+The door reads the surface's `Deps`, so it shares the definition door's clients, byte
+ledger, and `RebuildFlights`. Refreshes run on the work executor beside mints and rebuilds, so
 they take no thread from the read executor's head hits. A call arriving when every work thread is
 busy refuses retryable `service_unavailable` (503). Only `LIVE_REFRESH_PRINCIPAL` may call it
 (`datasets_api.live_refresh`). The route class checks the caller before FastAPI reads the body.

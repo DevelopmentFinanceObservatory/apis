@@ -37,8 +37,8 @@ path. The completed row records the `trace.confirmed_at` the run served, the ins
 confirmed the subject head, which the poll stamps on the done manifest.
 
 Once the row completes, a run that materialised a raw version renders from it, under the
-worker's one materialise permit and the run's work deadline, the groupby sums and party-totals
-cuts analysis roots read within `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, at most
+worker's one-build ledger reservation and the run's work deadline, the groupby sums and
+party-totals cuts analysis roots read within `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, at most
 `DATASETS_RENDER_AHEAD_PER_HEAD` of them (`render_ahead.render_ahead`), so the first reader of
 the new version reads them stored. The caller polling the row is not held by them, and a render
 that fails changes nothing the row answers. A render-ahead operation, which a rebuild on a request
@@ -189,7 +189,7 @@ def run_operation(
     """Runs a caller-claimed operation in `running` state.
 
     `deadline` is the run's absolute monotonic work deadline. It replaces `deps.deadline`, which
-    bounds SDMX and member reads and the materialise permit wait, and becomes the serve
+    bounds SDMX and member reads and the ledger reservation wait, and becomes the serve
     dependencies' `work_deadline`, checked before every write.
 
     Completes or fails the row, or releases it and raises `OperationTransientFailure` for a
@@ -442,7 +442,7 @@ def _run_renewal(
 ) -> None:
     """Run a renewal operation a read queued (`operations.renewal`): renew the location it
     names (`renewal.renew_location`), then complete the row naming the version that links it,
-    with no family. A store or write failure, or a full materialise slot (`MintBackpressure`,
+    with no family. A store or write failure, or a full ledger reservation (`MintBackpressure`,
     `MintBackgroundDeclined` included), before the operation's last attempt releases the row
     and raises `OperationTransientFailure`, so Cloud Tasks delivers it again; on the last
     attempt, and for any other failure, it fails the row retryable, which a later read within
