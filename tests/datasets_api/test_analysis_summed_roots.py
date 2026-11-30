@@ -1638,6 +1638,55 @@ def test_a_request_over_three_stale_datasets_rebuilds_one_inline_and_queues_the_
     assert len(materialised) == 1
 
 
+@pytest.mark.parametrize("cold", [1, 0], ids=["kept-then-cold", "cold-then-kept"])
+def test_a_request_over_a_kept_head_and_a_cold_one_rebuilds_the_cold_one_inline(
+    monkeypatch: pytest.MonkeyPatch, cold: int
+) -> None:
+    """Two Spec roots of two datasets whose heads are past their recheck window, one head kept
+    on its matching fingerprint and the other past its age: the settle stage judges both
+    first, so the one inline rebuild (`analysis_settle_inline_rebuilds`) goes to the cold
+    head wherever the request names it, and the request answers 200."""
+    client, _, root = _rig(
+        operation_store=lambda store: LiveOperationStore(store=store), task_client=FakeTaskClient()
+    )
+    spec_id, sidecar = _spec_id_and_sidecar(window=_ALL_WITH_PARTIAL)
+    _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
+    spec_ids = [root["spec_id"], spec_id]
+    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
+    max_age = current._max_age
+    monkeypatch.setattr(
+        current,
+        "_max_age",
+        lambda head, *, deps: (
+            timedelta(0) if head.subject_id == spec_ids[cold] else max_age(head, deps=deps)
+        ),
+    )
+    materialised: list[str] = []
+    serve = definition_door.serve_spec
+
+    def serving(**kwargs: Any) -> Any:
+        recorded = kwargs["on_materialised"]
+
+        def on_materialised(version: str) -> None:
+            materialised.append(kwargs["stored"].spec_id)
+            recorded(version)
+
+        return serve(**{**kwargs, "on_materialised": on_materialised})
+
+    monkeypatch.setattr(definition_door, "serve_spec", serving)
+    first, second = ({"spec_id": one, "rendering": root["rendering"]} for one in spec_ids)
+    tree = {
+        "verb": "share_of",
+        "arguments": {"on": ["recipient"]},
+        "inputs": {"data": _filter(first), "other": _filter(second)},
+    }
+
+    response = _post(client, tree)
+
+    assert response.status_code == 200, response.text
+    assert materialised == [spec_ids[cold]]
+
+
 def test_a_settle_past_the_settling_limit_waits_and_refuses_503(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

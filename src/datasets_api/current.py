@@ -1961,6 +1961,50 @@ def settled_version(
     return manifest
 
 
+def judge_settled_head(
+    stored: StoredDefinition,
+    *,
+    requests: Callable[[], Sequence[MaterialisationRequest]],
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    unusable: str | None = None,
+) -> Manifest | HeadRead:
+    """The head of the served definition `stored` judged as `serve_current` judges it for a
+    newest analysis root, with no rebuild: the manifest of the version a kept head serves,
+    its frame renewed when aged (`settled_version`, given `unusable`), or the head read with a
+    verdict naming why it rebuilds. `serve_current` given that `HeadRead` rebuilds at once,
+    reading and judging the head no more. `requests` resolves the definition's members once,
+    for the fingerprint comparison here and the rebuild after.
+
+    Raises:
+        SnapshotRevoked: The head's version is taken down under the served id.
+        As `settled_version` and the fingerprint comparison.
+    """
+    snapshot = deps.coverage.snapshot()
+    with phase("head_read"):
+        head = deps.head_store.read_head(stored.spec_id)
+    verdict = _judge_head(
+        head, stored=stored, requests=requests, now=deps.now(), deps=deps, coverage=snapshot.index
+    )
+    served = _serve_judged_head(
+        verdict,
+        subject_id=stored.spec_id,
+        deps=deps,
+        coverage_snapshot=snapshot,
+        options=None,
+        trace_id=trace_id,
+        load_head=lambda content_version, _snapshot: settled_version(
+            stored.spec_id, content_version, deps=deps, unusable=unusable
+        ),
+        revoked_under=(),
+    )
+    if isinstance(served, str):
+        return HeadRead(
+            stored=stored, head=head, verdict=_Freshness(head=None, rebuild_reason=served)
+        )
+    return _labelled(served, trigger="get")
+
+
 def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str | None:
     """The version the head of the served definition `stored` serves by its records alone,
     as `serve_current` serves a head inside its recheck window: a head confirmed inside
@@ -2385,6 +2429,7 @@ __all__ = [
     "UnstoredRendering",
     "fresh_head_version",
     "head_rendering",
+    "judge_settled_head",
     "load_stored",
     "plan_stored_render",
     "plan_unstored",

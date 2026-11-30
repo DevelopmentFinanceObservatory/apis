@@ -61,9 +61,9 @@ version is (`_at_version`), so the two key alike. A head confirmed inside the re
 whose stored frame is servable and whose year coverage is counted names that version from its
 records (`current.fresh_head_version`). Any other head is settled (`settle_heads`): judged as
 the definition door judges it and rebuilt when stale, inline within the sync budget for the
-first `analysis_settle_inline_rebuilds` heads of a request, while any other rebuild answers
-`AnalysisPending` naming its operation and one that failed and will not
-be retried refuses as the refresh door refuses it (`RefreshRebuildFailed`). A source given
+first `analysis_settle_inline_rebuilds` stale heads of a request, while any other rebuild
+answers `AnalysisPending` naming its operation and one that failed and will not be retried
+refuses as the refresh door refuses it (`RefreshRebuildFailed`). A source given
 `settled` versions settles no head: a dataset neither names nor its records serve raises
 `HeadsUnsettled`, so the door settles every such head in one job and keys the request again.
 Any other source settles a head on its own thread. `newest_spec_version` names the dataset
@@ -170,7 +170,7 @@ from datasets_api.default_enrichment import (
 )
 from datasets_api.derived import root_rendering
 from datasets_api.description_record import summed_refs
-from datasets_api.doors.definition import served_spec, settle_head
+from datasets_api.doors.definition import JudgedHead, judge_head, served_spec, settle_head
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.groupby import adds_stat_vars, selected_contributors
@@ -2188,9 +2188,10 @@ def _settled(
     trace_id: str | None,
     unusable: str | None = None,
     inline: bool = True,
+    judged: JudgedHead | None = None,
 ) -> str:
     """The dataset version a newest root of `served` reads once its head is settled
-    (`doors.definition.settle_head`, given `unusable` and `inline`).
+    (`doors.definition.settle_head`, given `unusable`, `inline` and `judged`).
 
     Raises:
         AnalysisPending: The rebuild runs past the inline budget, or is not run inline,
@@ -2204,6 +2205,7 @@ def _settled(
             trace_id=trace_id,
             unusable=unusable,
             inline=inline,
+            judged=judged,
         )
     except OperationSubmitted as submitted:
         operation = submitted.operation
@@ -2231,10 +2233,11 @@ def settle_heads(
     not read from. `unusable` maps a served id to the digest of a stored frame of its head's
     version a read found missing or corrupt, so that head rebuilds (`HeadFrameUnreadable`).
 
-    The first `analysis_settle_inline_rebuilds` heads may rebuild inline, and every other head
-    that needs a rebuild submits it as an operation, so one request's settle does a bounded
-    share of inline work. The other heads settle first, so their operations run while the
-    inline rebuilds do; at 0 every rebuild is submitted. Every head is settled before a
+    Every head is judged first, a kept head's frame renewed when aged and nothing rebuilt
+    (`doors.definition.judge_head`). The first `analysis_settle_inline_rebuilds` heads that
+    need a rebuild then rebuild inline, and every other one submits its rebuild as an
+    operation before they start, so one request's settle does a bounded share of inline work
+    while its operations run; at 0 every rebuild is submitted. Every head is settled before a
     pending one answers, so one pending answer names every rebuild the request waits on.
 
     Raises:
@@ -2245,17 +2248,31 @@ def settle_heads(
     """
     settled: dict[str, str] = {}
     pending: list[AnalysisPending] = []
-    posted = list(heads.values())
-    inline = deps.settings.analysis_settle_inline_rebuilds
-    for index in [*range(inline, len(posted)), *range(min(inline, len(posted)))]:
-        served = served_spec(spec_id=posted[index], deps=deps, trace_id=trace_id)
+    served = [
+        served_spec(spec_id=posted, deps=deps, trace_id=trace_id) for posted in heads.values()
+    ]
+    judged = [
+        judge_head(
+            stored=stored,
+            deps=deps,
+            trace_id=trace_id,
+            unusable=(unusable or {}).get(stored.spec_id),
+        )
+        for stored in served
+    ]
+    kept = [index for index, head in enumerate(judged) if head.version is not None]
+    cold = [index for index, head in enumerate(judged) if head.version is None]
+    inline = cold[: deps.settings.analysis_settle_inline_rebuilds]
+    for index in [*kept, *cold[len(inline) :], *inline]:
+        stored = served[index]
         try:
-            settled[served.spec_id] = _settled(
-                served,
+            settled[stored.spec_id] = _settled(
+                stored,
                 deps=deps,
                 trace_id=trace_id,
-                unusable=(unusable or {}).get(served.spec_id),
-                inline=index < inline,
+                unusable=(unusable or {}).get(stored.spec_id),
+                inline=index in inline,
+                judged=judged[index],
             )
         except AnalysisPending as waiting:
             pending.append(waiting)

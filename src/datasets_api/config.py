@@ -203,8 +203,8 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # mints, definition GETs and publishes keep the other 2 however many requests settle.
     analysis_settle_max_concurrency: int = Field(default=2, ge=1)
 
-    # Heads one settle job may rebuild inline, the first the request names. Every other stale
-    # head of the request is submitted as an operation before the inline rebuilds start, and
+    # Stale heads one settle job rebuilds inline, the first the request names once every head
+    # is judged. Every other stale head is submitted as an operation before they start, and
     # the request answers 202 naming them. At 1 a request settling several stale heads does
     # the inline work of one definition GET of a stale head, so the settle jobs at the default
     # concurrency hold at most 2 inline rebuilds. At 0 every rebuild is submitted.

@@ -97,6 +97,7 @@ from datasets_api.current import (
     StoredHeadAnswer,
     StoredTraceMissingResolvedStatVars,
     Trigger,
+    judge_settled_head,
     serve_current,
     serve_fresh_head,
     serve_stored_head,
@@ -421,6 +422,42 @@ def serve_spec(
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class JudgedHead:
+    """A head of a newest analysis root judged with no rebuild (`judge_head`): `version` the
+    version a kept head serves, else `None` with `head_read` naming why it rebuilds.
+    `requests` resolves the served definition's members at most once across the judgement
+    and the rebuild."""
+
+    version: str | None
+    head_read: HeadRead | None
+    requests: Callable[[], Sequence[MaterialisationRequest]]
+
+
+def judge_head(
+    *, stored: StoredDefinition, deps: DefinitionDeps, trace_id: str | None, unusable: str | None
+) -> JudgedHead:
+    """The head of the served definition `stored` judged as `settle_head` judges it, a kept
+    head's frame renewed when aged, and nothing rebuilt (`current.judge_settled_head`), so
+    a caller settling several heads knows which rebuild before any does.
+
+    Raises:
+        As `current.judge_settled_head`.
+    """
+
+    @functools.cache
+    def requests() -> Sequence[MaterialisationRequest]:
+        with phase("resolve"):
+            return _rehydrate_stored(stored, deps=deps)
+
+    judged = judge_settled_head(
+        stored, requests=requests, deps=deps, trace_id=trace_id, unusable=unusable
+    )
+    if isinstance(judged, HeadRead):
+        return JudgedHead(version=None, head_read=judged, requests=requests)
+    return JudgedHead(version=judged.content_version, head_read=None, requests=requests)
+
+
 def settle_head(
     *,
     stored: StoredDefinition,
@@ -429,6 +466,7 @@ def settle_head(
     unusable: str | None = None,
     inline: bool = True,
     on_materialised: Callable[[str], None] | None = None,
+    judged: JudgedHead | None = None,
 ) -> str:
     """The dataset version a newest analysis root of the served definition `stored` reads, its
     head judged as a GET judges it (`serve_spec`): a head the judgement keeps answers when its
@@ -443,11 +481,15 @@ def settle_head(
     Returns the raw version a rebuild of this call materialised, which `on_materialised` is
     told of, else the version of the head it kept. Revocations under the served id refuse
     here, and those under an id a root posted refuse when that root reads the version.
+    `judged`, the head `judge_head` judged, is settled from that judgement: a kept head
+    answers its version, and any other rebuilds with no second read or judgement of it.
 
     Raises:
         OperationSubmitted: The rebuild is queued, or failed for good.
         As `serve_spec`.
     """
+    if judged is not None and judged.version is not None:
+        return judged.version
     materialised: list[str] = []
 
     def rebuilt(content_version: str) -> None:
@@ -465,6 +507,8 @@ def settle_head(
         load_head=lambda content_version, _snapshot: settled_version(
             stored.spec_id, content_version, deps=serving, unusable=unusable
         ),
+        head_read=judged.head_read if judged is not None else None,
+        requests=judged.requests() if judged is not None else None,
         on_materialised=rebuilt,
     )
     return materialised[-1] if materialised else manifest.content_version

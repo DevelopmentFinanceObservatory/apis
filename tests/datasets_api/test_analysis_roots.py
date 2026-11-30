@@ -56,6 +56,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import StoredHeadVersion
 from datasets_api.default_enrichment import coverage_roles, enrichment_columns
 from datasets_api.doors import analysis as analysis_door
+from datasets_api.doors.definition import JudgedHead
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.manifest_models import CoverageModel
 from datasets_api.mint_models import GroupbyOptions
@@ -362,6 +363,7 @@ def test_settling_files_each_version_under_the_definition_its_posted_id_serves_n
         return _CV
 
     monkeypatch.setattr(analysis_roots, "settle_head", settle)
+    monkeypatch.setattr(analysis_roots, "judge_head", _judged_cold)
 
     settled = analysis_roots.settle_heads(
         {_SPEC: _SPEC},
@@ -376,32 +378,57 @@ def test_settling_files_each_version_under_the_definition_its_posted_id_serves_n
     assert settled == {moved: _CV}
 
 
+def _judged_cold(**_: object) -> JudgedHead:
+    """`judge_head` for a head that rebuilds."""
+    return JudgedHead(version=None, head_read=None, requests=list)
+
+
 @pytest.mark.parametrize(
-    ("inline_rebuilds", "expected"),
+    ("inline_rebuilds", "kept", "expected"),
     [
         pytest.param(
             1,
+            set(),
             [("spec_b", False), ("spec_c", False), ("spec_a", True)],
             id="others-submitted-before-the-inline-rebuild",
         ),
         pytest.param(
-            0, [("spec_a", False), ("spec_b", False), ("spec_c", False)], id="none-inline"
+            1,
+            {"spec_a"},
+            [("spec_a", False), ("spec_c", False), ("spec_b", True)],
+            id="the-first-cold-head-rebuilds-inline",
+        ),
+        pytest.param(
+            0,
+            set(),
+            [("spec_a", False), ("spec_b", False), ("spec_c", False)],
+            id="none-inline",
         ),
     ],
 )
-def test_settling_submits_every_other_head_before_the_inline_rebuilds(
-    monkeypatch: pytest.MonkeyPatch, inline_rebuilds: int, expected: list[tuple[str, bool]]
+def test_settling_judges_every_head_then_submits_the_others_before_the_inline_rebuilds(
+    monkeypatch: pytest.MonkeyPatch,
+    inline_rebuilds: int,
+    kept: set[str],
+    expected: list[tuple[str, bool]],
 ) -> None:
-    """The first `analysis_settle_inline_rebuilds` heads a request names may rebuild inline,
-    and every other head settles first with its rebuild submitted as an operation, so those
-    operations run while the inline rebuild does. At 0 no head rebuilds inline."""
+    """Every head is judged before any settles. The first `analysis_settle_inline_rebuilds`
+    heads that need a rebuild may rebuild inline, and every other head settles first, its
+    rebuild submitted as an operation, so those operations run while the inline rebuild does.
+    A kept head takes no inline rebuild. At 0 no head rebuilds inline."""
     _served(monkeypatch)
-    settles: list[tuple[str, bool]] = []
+    events: list[tuple[str, str] | tuple[str, str, bool]] = []
 
-    def settle(*, stored: Any, inline: bool, **_: object) -> str:
-        settles.append((stored.spec_id, inline))
+    def judge(*, stored: Any, **_: object) -> JudgedHead:
+        events.append(("judge", stored.spec_id))
+        version = _CV if stored.spec_id in kept else None
+        return JudgedHead(version=version, head_read=None, requests=list)
+
+    def settle(*, stored: Any, inline: bool, judged: JudgedHead, **_: object) -> str:
+        events.append(("settle", stored.spec_id, inline))
         return _CV
 
+    monkeypatch.setattr(analysis_roots, "judge_head", judge)
     monkeypatch.setattr(analysis_roots, "settle_head", settle)
     settings = settings_with(
         DatasetsBuildSettings.from_env(),
@@ -414,7 +441,10 @@ def test_settling_submits_every_other_head_before_the_inline_rebuilds(
         trace_id=None,
     )
 
-    assert settles == expected
+    assert events == [
+        *(("judge", spec_id) for spec_id in ("spec_a", "spec_b", "spec_c")),
+        *(("settle", spec_id, inline) for spec_id, inline in expected),
+    ]
     assert settled == dict.fromkeys(("spec_a", "spec_b", "spec_c"), _CV)
 
 

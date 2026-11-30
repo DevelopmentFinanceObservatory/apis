@@ -82,18 +82,19 @@ takes no ledger reservation, so every refusal the records decide, and the pendin
 dataset root under `latest: true`) reads the version its dataset's head records serve. When a
 head's records cannot serve it, keying names every such dataset across the request's roots,
 and one job on the work executor settles them all (`analysis_roots.settle_heads`): each head
-judged as the definition door judges it, the first `DATASETS_ANALYSIS_SETTLE_INLINE_REBUILDS`
-rebuilt inline within the sync budget once every other head's rebuild is submitted as an
-operation, one 202 naming every rebuild past the budget or past that count. At most
-`DATASETS_ANALYSIS_SETTLE_MAX_CONCURRENCY` settle jobs run at once on an instance; a request
-finding every place held waits up to `_SETTLE_WAIT_SECONDS` for one, then refuses a retryable
-503. The request is then keyed once more over the versions
-settled. The caller holds one of its keying share across keying and settling. A run or anchor
-that finds the stored frame of a newest root's version linked and servable but its bytes gone
-(`analysis.HeadFrameUnreadable`) settles that head again with the frame named, which rebuilds
-it, and runs once more; a second such refusal answers `artifact_expired`. A run whose roots need a
-frame read or a render to be keyed is keyed on its analysis thread, its newest roots reading
-the versions keying read, so no analysis thread reads a head. That thread records on the
+judged as the definition door judges it, and the first
+`DATASETS_ANALYSIS_SETTLE_INLINE_REBUILDS` stale heads rebuilt inline within the sync budget
+once every other stale head's rebuild is submitted as an operation, one 202 naming every
+rebuild past the budget or past that count. At most `DATASETS_ANALYSIS_SETTLE_MAX_CONCURRENCY`
+settle jobs run at once on an instance; a request finding every place held waits up to
+`_SETTLE_WAIT_SECONDS` for one, then refuses a retryable 503. The request is then keyed once
+more over the versions settled. The caller holds one of its keying share across keying and
+settling. A run or anchor that finds the stored frame of a newest root's version linked and
+servable but its bytes gone (`analysis.HeadFrameUnreadable`) settles that head again with the
+frame named, which rebuilds it, and runs once more; a second such refusal answers
+`artifact_expired`. A run whose roots need a frame read or a render to be keyed is keyed on
+its analysis thread, its newest roots reading the versions keying read, so no analysis thread
+reads a head. That thread records on the
 version's records the StatVars it counts from a stored frame for a trace that counts none, and
 a sum the datasets door refuses, so keying reads both from records from then on. An anchor with a newest root is
 resolved and settled the same way (`_anchor_key_job`) before it takes an analysis thread. A
