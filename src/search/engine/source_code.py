@@ -53,9 +53,10 @@ _TOKEN = re.compile("[^\\s()\\[\\]{}<>\"'\u2018\u2019\u201c\u201d,;:!?]+")
 _CODE_MARKS = re.compile(r"[._\d]")
 # A dotted series code as the World Bank writes one, held (DT.TDS.DEGG.CD) or not
 # (NY.GDP.MKTP.KD): a two-letter topic, then two or more segments of two to five capitals or
-# digits. Every code the index holds has this shape, and no query of the eval corpus or the
-# sentence panel holds a token of it that is not a code; OECD agency ids (OECD.DCD.FSD), web
-# hosts (www.oecd.org) and numbered targets (3.3.1) fall outside it.
+# digits. It catches dotted codes the index does not hold; a held code, dotted or not (WEO's
+# NGDPD), is found by lookup. No query of the eval corpus or the sentence panel holds a token
+# of this shape that is not a code; OECD agency ids (OECD.DCD.FSD), web hosts (www.oecd.org)
+# and numbered targets (3.3.1) fall outside it.
 _SERIES_CODE = re.compile(r"[A-Z]{2}(?:\.[A-Z0-9]{2,5}){2,}")
 
 

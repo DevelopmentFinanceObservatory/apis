@@ -278,7 +278,9 @@ def _variable_provenances(
 
     Every series counts, whatever roles its variable declares: a variable whose
     `observationProperties` name no donor or recipient (one observed `observationAbout` a
-    place alone) has no coverage row and is still published by its facets' datasets.
+    place alone) has no coverage row and is still published by its facets' datasets. Raises
+    `PlatformRefusal` with code `unknown_facet` for a series naming a facet
+    `facet_provenances` lacks.
     """
     pairs = (
         series.select(["variable_measured", "facet_id"])
@@ -286,6 +288,11 @@ def _variable_provenances(
         .group_by(["variable_measured", "facet_id"], use_threads=False)
         .aggregate([])
     )
+    facet_ids = set(cast("list[str]", _strings(pairs["facet_id"]).to_pylist()))
+    if unknown := sorted(facet_ids - facet_provenances.keys()):
+        raise PlatformRefusal(
+            "unknown_facet", f"series name facets the facet read lacks: {unknown[:5]}"
+        )
     found: dict[str, set[str]] = {}
     for variable, facet_id in zip(
         cast("list[str]", _strings(pairs["variable_measured"]).to_pylist()),

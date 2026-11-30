@@ -523,7 +523,7 @@ class CodeIndex:
         self.statvars = tuple(statvars)
         self.listed_statvars = tuple(listed_statvars)
         """The StatVars of the datasets no code system enumerates, World Bank IDS among
-        them, listed from the coverage build with the provenances it gives them. They are
+        them, listed from the release's series with the provenances they give them. They are
         member rows alone: no family, dataset election, measure axis or shape reads them,
         and `code_index.members.listed_group` elects members over them in place of the
         graph walk."""

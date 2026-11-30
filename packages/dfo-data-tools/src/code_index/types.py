@@ -55,9 +55,9 @@ class StatVarRow:
     CRS StatVars carry no `unit` arc, so this row has no unit field.
 
     `provenances` holds the provenance of every dataset that publishes
-    observations of this StatVar, sorted. The export joins it from a series
-    coverage build. A StatVar with no coverage row carries `()` and belongs to
-    no dataset.
+    observations of this StatVar, sorted. The export joins it from every series
+    of the release, whatever roles the StatVar declares. A StatVar no series
+    measures carries `()` and belongs to no dataset.
     """
 
     dcid: str
