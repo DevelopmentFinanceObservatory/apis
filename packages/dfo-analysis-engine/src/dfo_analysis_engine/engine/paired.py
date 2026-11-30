@@ -74,6 +74,7 @@ from dfo_analysis_engine.engine.compare import (
     slice_pair,
 )
 from dfo_analysis_engine.engine.two_sided import (
+    Cells,
     Key,
     KeyPairs,
     KeyPeriods,
@@ -356,16 +357,19 @@ def _run_paired(
         raise ComparisonPeriodsDisjointError(
             left_periods=left_slice.periods(), right_periods=right_slice.periods()
         )
-    paired, left_unmatched = split_keys(sorted(left.by_key), right, pooled=False)
-    _, right_unmatched = split_keys(sorted(right.by_key), left, pooled=False)
+    paired, left_unmatched = split_keys(sorted(left.by_key), right.by_key, pooled=False)
+    _, right_unmatched = split_keys(sorted(right.by_key), left.by_key, pooled=False)
     if not paired:
         raise PairedNoKeyMatchedError(
-            left_keys=key_sample(left, left_by),
-            right_keys=key_sample(right, right_by),
+            left_keys=key_sample(left.by_key, left_by),
+            right_keys=key_sample(right.by_key, right_by),
             left_key_count=len(left.by_key),
             right_key_count=len(right.by_key),
         )
-    pairing = pair_periods(left, right, numerator_by=data_columns, paired_keys=paired, pooled=False)
+    left_cells, right_cells = Cells.from_mapping(left.by_key), Cells.from_mapping(right.by_key)
+    pairing = pair_periods(
+        left_cells, right_cells, numerator_by=data_columns, paired_keys=paired, pooled=False
+    )
     if not pairing.matched_periods:
         raise ComparisonPeriodsDisjointError(
             left_periods=pairing.numerator_periods, right_periods=pairing.denominator_periods
@@ -373,26 +377,25 @@ def _run_paired(
 
     cells: list[PairedCell] = []
     kept: list[tuple[Key, str]] = []
-    for key, periods in pairing.shared.items():
+    for key, period in left_cells.pairs(pairing.matched):
         key_pairs = tuple(zip(data_columns, key, strict=True))
-        for period in periods:
-            left_value, right_value = left.by_key[key][period], right.by_key[key][period]
-            value = left_value + right_value if verb == "sum_of" else right_value - left_value
-            if not math.isfinite(value):
-                raise CompareNonFiniteResultError(
-                    time_period=period, quantity="sum" if verb == "sum_of" else "delta"
-                )
-            kept.append((key, period))
-            cells.append(
-                PairedCell(
-                    key=key_pairs,
-                    time_period=period,
-                    left_value=left_value,
-                    right_value=right_value,
-                    # Signed zero normalised, as every verb's output is.
-                    value=value + 0.0,
-                )
+        left_value, right_value = left.by_key[key][period], right.by_key[key][period]
+        value = left_value + right_value if verb == "sum_of" else right_value - left_value
+        if not math.isfinite(value):
+            raise CompareNonFiniteResultError(
+                time_period=period, quantity="sum" if verb == "sum_of" else "delta"
             )
+        kept.append((key, period))
+        cells.append(
+            PairedCell(
+                key=key_pairs,
+                time_period=period,
+                left_value=left_value,
+                right_value=right_value,
+                # Signed zero normalised, as every verb's output is.
+                value=value + 0.0,
+            )
+        )
 
     exclusions = combine_exclusions(left_slice.exclusions, right_slice.exclusions)
     for side, members, unmatched in (
@@ -407,8 +410,8 @@ def _run_paired(
             cells=((key, period) for key in unmatched for period in members.by_key[key]),
         )
     for side, members, outside in (
-        ("left", left, pairing.numerator_unmatched),
-        ("right", right, pairing.denominator_unmatched),
+        ("left", left, left_cells.pairs(pairing.numerator_unmatched)),
+        ("right", right, right_cells.pairs(pairing.denominator_unmatched)),
     ):
         exclusions = _record(
             exclusions, members, reason="period_unmatched", side=side, cells=outside

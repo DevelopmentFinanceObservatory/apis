@@ -74,11 +74,11 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.engine.columnar import (
+    constant,
     count_distinct,
     distinct,
     frame_from_columns,
     group_rows,
-    repeated,
 )
 from dfo_analysis_engine.place_type import (
     PARTY_KINDS,
@@ -1227,8 +1227,9 @@ def table_before_unitless_exclusion(frame: Frame, *, pinned_unit: UnitCell | Non
 
 
 def facet_columns(facet_selections: Sequence[FacetSelection], *, count: int) -> dict[str, pa.Array]:
-    """Each selected facet's ref on `count` output rows, by axis."""
-    return {selection.axis: repeated(selection.ref, count) for selection in facet_selections}
+    """Each selected facet's ref on `count` output rows, by axis, as `constant`
+    columns."""
+    return {selection.axis: constant(selection.ref, count) for selection in facet_selections}
 
 
 def agreed_facets(

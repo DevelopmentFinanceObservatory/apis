@@ -692,7 +692,7 @@ def _aggregated() -> list[list[float]]:
 
 def _summed_side() -> list[list[float]]:
     side = sum_side(_three_donors(), side="numerator", entity={}, by=(), pinned_unit=None)
-    return [list(side.by_key[()].values())]
+    return [list(side.cells.series()[()].values())]
 
 
 def _pooled_private_value() -> list[list[float]]:

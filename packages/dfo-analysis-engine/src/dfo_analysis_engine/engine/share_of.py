@@ -80,13 +80,13 @@ together.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from typing import cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame, unit_cell_array
+from dfo_frame_grammar import Frame, array_kernel, scalar_kernel, unit_cell_array
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -95,7 +95,7 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from dfo_analysis_engine.engine.columnar import repeated
+from dfo_analysis_engine.engine.columnar import coded, constant, release_freed_memory
 from dfo_analysis_engine.engine.common import (
     Exclusions,
     FacetSelection,
@@ -466,28 +466,23 @@ def run_share_of(
         numerator_by=numerator_by,
         denominator_columns=denominator_columns,
     )
-    numerator_grouped, denominator_grouped = numerator.by_key, denominator.by_key
-    numerator_unit, denominator_unit = numerator.unit, denominator.unit
-    numerator_facets = numerator.facet_selections
-    denominator_facets = denominator.facet_selections
-
     # An un-keyed call (`by=()`) has exactly one implicit key, `()`,
     # whatever it summed to -- including empty. `two_sided.sum_side`
     # only ever records a key some row actually produced, so an entity
     # binding matching zero rows leaves the `()` key entirely absent rather
-    # than present with an empty series. Reinstating it here keeps the
-    # per-key loop below running its grain-mismatch check exactly once for
-    # the un-keyed case.
-    if not numerator_by and () not in numerator_grouped:
-        numerator_grouped[()] = {}
-    if not denominator_columns and () not in denominator_grouped:
-        denominator_grouped[()] = {}
+    # than present with no period. Reinstating it here has the pairing
+    # below run its grain-mismatch check exactly once for the un-keyed case.
+    numerator_cells = numerator.cells if numerator_by else numerator.cells.with_key(())
+    denominator_cells = denominator.cells if denominator_columns else denominator.cells.with_key(())
+    numerator_unit, denominator_unit = numerator.unit, denominator.unit
+    numerator_facets = numerator.facet_selections
+    denominator_facets = denominator.facet_selections
 
     # A keyed numerator whose own entity binding matched zero rows at all
     # has no key to report a per-key mismatch against -- refuse the same
     # "matched nothing" fault the un-keyed case already refuses, rather
-    # than an empty per-key loop silently returning a vacuous success.
-    if numerator_by and not numerator_grouped:
+    # than a pairing of no key silently returning a vacuous success.
+    if numerator_by and not numerator_cells.keys:
         raise ShareOfGrainMismatchError(numerator_periods=(), denominator_periods=())
 
     # Both checks only run when both sides actually have rows -- an empty
@@ -497,8 +492,8 @@ def run_share_of(
     # whatever the other, populated side resolved to. The real problem an
     # empty side has is that it has no periods at all, which the
     # `ShareOfGrainMismatchError` check below already names.
-    numerator_has_rows = any(numerator_grouped.values())
-    denominator_has_rows = any(denominator_grouped.values())
+    numerator_has_rows = len(numerator_cells) > 0
+    denominator_has_rows = len(denominator_cells) > 0
     cross_side_facet_warnings: tuple[str, ...] = ()
     if numerator_has_rows and denominator_has_rows:
         if numerator_unit is None or denominator_unit is None:
@@ -567,16 +562,22 @@ def run_share_of(
     # recorded. In pooled mode (`denominator_columns` empty) every numerator
     # key shares the single `()` group.
     pooled = not denominator_columns
-    paired_keys, unmatched_keys = split_keys(sorted(numerator_grouped), denominator, pooled=pooled)
+    paired_keys, unmatched_keys = split_keys(
+        sorted(numerator_cells.keys), denominator_cells.keys, pooled=pooled
+    )
     if not paired_keys:
         raise ShareOfKeyUnmatchedError(
-            numerator_keys=key_sample(numerator, numerator_by),
-            denominator_keys=key_sample(denominator, denominator_columns),
-            numerator_key_count=len(numerator_grouped),
-            denominator_key_count=len(denominator_grouped),
+            numerator_keys=key_sample(numerator_cells.keys, numerator_by),
+            denominator_keys=key_sample(denominator_cells.keys, denominator_columns),
+            numerator_key_count=len(numerator_cells.keys),
+            denominator_key_count=len(denominator_cells.keys),
         )
     pairing = pair_periods(
-        numerator, denominator, numerator_by=numerator_by, paired_keys=paired_keys, pooled=pooled
+        numerator_cells,
+        denominator_cells,
+        numerator_by=numerator_by,
+        paired_keys=paired_keys,
+        pooled=pooled,
     )
     # A key sharing no period is left out and named
     # (`pairing.keys_without_shared_period`); with no key sharing one,
@@ -589,57 +590,90 @@ def run_share_of(
             denominator_periods=pairing.denominator_periods,
             key=unshared[0] if len(unshared) == 1 else (),
         )
+    percents = _percents(
+        numerator_cells.value.take(pairing.matched),
+        denominator_cells.value.take(pairing.matched_denominator),
+        periods=numerator_cells.period.take(pairing.matched),
+        names=numerator_cells.periods,
+    )
+    # Everything read off the two sides' cells is taken before the output
+    # frame is built, so the sides are freed before its sort.
+    coverage = result_coverage(
+        numerator_cells,
+        denominator,
+        cells=pairing.matched,
+        groups=pairing.matched_denominator,
+        keyed=bool(numerator_by),
+    )
+    exclusions = record_unmatched_periods(
+        record_unmatched_keys(
+            combine_exclusions(numerator.exclusions, denominator.exclusions),
+            numerator=numerator,
+            numerator_by=numerator_by,
+            keys=unmatched_keys,
+        ),
+        pairing,
+        numerator=numerator,
+        denominator=denominator,
+        numerator_by=numerator_by,
+        denominator_columns=denominator_columns,
+    )
+    numerator_pooled = numerator.pooled_over(pairing.matched)
+    denominator_pooled = denominator.pooled_over(pairing.matched_denominator)
+    numerator_values = numerator_cells.value.take(pairing.matched)
+    denominator_values = denominator_cells.value.take(pairing.matched_denominator)
+    keys, key_codes = numerator_cells.keys, numerator_cells.key.take(pairing.matched)
+    periods, period_codes = numerator_cells.periods, numerator_cells.period.take(pairing.matched)
+    numerator_stat_var, denominator_stat_var = numerator.stat_var, denominator.stat_var
+    warnings = (*numerator.warnings, *denominator.warnings)
+    numerator_periods, denominator_periods = pairing.numerator_periods, pairing.denominator_periods
+    matched_periods = pairing.matched_periods
+    numerator_coverage_fraction = pairing.numerator_coverage_fraction
+    denominator_coverage_fraction = pairing.denominator_coverage_fraction
+    keys_without_shared_period = pairing.keys_without_shared_period
+    numerator_only_periods = pairing.numerator_only_periods
+    denominator_only_periods = pairing.denominator_only_periods
+    del numerator, denominator, numerator_cells, denominator_cells, pairing
 
-    period_shares: list[PeriodShare] = []
-    for key, shared in pairing.shared.items():
-        numerator_by_period = numerator_grouped[key]
-        denominator_by_period = denominator_grouped[() if pooled else key]
-        key_pairs = tuple(zip(numerator_by, key, strict=True))
-        for period in shared:
-            numerator_value = numerator_by_period[period]
-            denominator_value = denominator_by_period[period]
-            with _share_of_refusals():
-                share = divide_cell(
-                    numerator_value=numerator_value,
-                    denominator_value=denominator_value,
-                    time_period=period,
-                )
-            percent = share * 100.0
-            if not math.isfinite(percent):
-                raise ShareOfNonFiniteResultError(time_period=period, reason="overflow")
-            period_shares.append(
-                PeriodShare(
-                    time_period=period,
-                    numerator_value=numerator_value,
-                    denominator_value=denominator_value,
-                    percent=percent,
-                    key=key_pairs,
-                )
-            )
-
-    shared_cells = [(key, period) for key, shared in pairing.shared.items() for period in shared]
+    count = len(percents)
     output_frame = frame_keeping_role_types(
         {
-            STAT_VAR_COLUMN: repeated(stat_var, len(period_shares)),
-            TIME_PERIOD_COLUMN: pa.array(
-                [ps.time_period for ps in period_shares], type=pa.string()
-            ),
-            VALUE_COLUMN: pa.array([ps.percent for ps in period_shares], type=pa.float64()),
-            UNIT_COLUMN: unit_cell_array(PERCENT_UNIT, len(period_shares)),
+            STAT_VAR_COLUMN: constant(stat_var, count),
+            TIME_PERIOD_COLUMN: coded(periods, period_codes),
+            VALUE_COLUMN: percents,
+            UNIT_COLUMN: unit_cell_array(PERCENT_UNIT, count),
             **{
-                column: pa.array([ps.key[index][1] for ps in period_shares], type=pa.string())
+                column: pa.array([key[index] for key in keys], type=pa.string()).take(key_codes)
                 for index, column in enumerate(numerator_by)
             },
         },
         role_keys=numerator_by,
         source=numerator_frame,
     )
-
+    release_freed_memory()
+    key_pairs = [tuple(zip(numerator_by, key, strict=True)) for key in keys]
+    period_shares = tuple(
+        PeriodShare(
+            time_period=periods[period],
+            numerator_value=numerator_value,
+            denominator_value=denominator_value,
+            percent=percent,
+            key=key_pairs[key],
+        )
+        for key, period, numerator_value, denominator_value, percent in zip(
+            cast("list[int]", key_codes.to_pylist()),
+            cast("list[int]", period_codes.to_pylist()),
+            cast("list[float]", numerator_values.to_pylist()),
+            cast("list[float]", denominator_values.to_pylist()),
+            cast("list[float]", percents.to_pylist()),
+            strict=True,
+        )
+    )
     return ShareOfResult(
         frame=output_frame,
         stat_var=stat_var,
-        numerator_stat_var=numerator.stat_var,
-        denominator_stat_var=denominator.stat_var,
+        numerator_stat_var=numerator_stat_var,
+        denominator_stat_var=denominator_stat_var,
         numerator_resolved_unit=numerator_unit,
         denominator_resolved_unit=denominator_unit,
         numerator_facet_selections=numerator_facets,
@@ -647,44 +681,56 @@ def run_share_of(
         warnings=tuple(
             dict.fromkeys(
                 (
-                    *numerator.warnings,
-                    *denominator.warnings,
+                    *warnings,
                     *cross_side_facet_warnings,
                     *_exceeding_whole_warnings(period_shares),
                 )
             )
         ),
-        numerator_periods=pairing.numerator_periods,
-        denominator_periods=pairing.denominator_periods,
-        matched_periods=pairing.matched_periods,
-        numerator_coverage_fraction=pairing.numerator_coverage_fraction,
-        denominator_coverage_fraction=pairing.denominator_coverage_fraction,
-        period_shares=tuple(period_shares),
+        numerator_periods=numerator_periods,
+        denominator_periods=denominator_periods,
+        matched_periods=matched_periods,
+        numerator_coverage_fraction=numerator_coverage_fraction,
+        denominator_coverage_fraction=denominator_coverage_fraction,
+        period_shares=period_shares,
         unmatched_keys=tuple(tuple(zip(numerator_by, key, strict=True)) for key in unmatched_keys),
-        keys_without_shared_period=pairing.keys_without_shared_period,
-        numerator_only_periods=pairing.numerator_only_periods,
-        denominator_only_periods=pairing.denominator_only_periods,
-        coverage=result_coverage(
-            shared_cells,
-            keyed=bool(numerator_by),
-            denominator=denominator,
-            pooled=pooled,
-        ),
-        exclusions=record_unmatched_periods(
-            record_unmatched_keys(
-                combine_exclusions(numerator.exclusions, denominator.exclusions),
-                numerator=numerator,
-                numerator_by=numerator_by,
-                keys=unmatched_keys,
-            ),
-            pairing,
-            numerator=numerator,
-            denominator=denominator,
-            numerator_by=numerator_by,
-            denominator_columns=denominator_columns,
-        ),
-        numerator_pooled=numerator.pooled_over(shared_cells),
-        denominator_pooled=denominator.pooled_over(
-            (() if pooled else key, period) for key, period in shared_cells
-        ),
+        keys_without_shared_period=keys_without_shared_period,
+        numerator_only_periods=numerator_only_periods,
+        denominator_only_periods=denominator_only_periods,
+        coverage=coverage,
+        exclusions=exclusions,
+        numerator_pooled=numerator_pooled,
+        denominator_pooled=denominator_pooled,
     )
+
+
+def _percents(
+    numerator_values: pa.Array,
+    denominator_values: pa.Array,
+    *,
+    periods: pa.Array,
+    names: Sequence[str],
+) -> pa.Array:
+    """Each matched cell's share in per cent, `float64`: its numerator over
+    its denominator (`two_sided.divide_cell`) times 100. Refuses
+    (`ShareOfNonFiniteResultError`) at the first cell, in order, whose
+    denominator is zero or whose ratio or share overflows, with that cell's
+    `periods` code into `names`."""
+    quotients = array_kernel("divide", numerator_values, denominator_values)
+    percents = array_kernel("multiply", array_kernel("add", quotients, 0.0), 100.0)
+    failing = array_kernel(
+        "or",
+        array_kernel("equal", denominator_values, 0.0),
+        array_kernel("invert", array_kernel("is_finite", percents)),
+    )
+    first = cast("int", scalar_kernel("index", failing, value=True).as_py())
+    if first >= 0:
+        period = names[cast("int", periods[first].as_py())]
+        with _share_of_refusals():
+            divide_cell(
+                numerator_value=cast("float", numerator_values[first].as_py()),
+                denominator_value=cast("float", denominator_values[first].as_py()),
+                time_period=period,
+            )
+        raise ShareOfNonFiniteResultError(time_period=period, reason="overflow")
+    return percents
