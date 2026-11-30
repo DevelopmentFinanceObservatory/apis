@@ -35,7 +35,6 @@ from search.engine.region import (
     resubmit,
     scope_decision,
 )
-from search.engine.region.candidates import _Candidate
 from search.engine.region.place_context import empty_place_context
 from search.engine.region.reading import ElectionFacts, ReadingDecision, elect_reading
 from search.engine.region.scope_decision import (
@@ -869,46 +868,8 @@ def test_a_reversed_window_elects_no_reading(
         assert elect() is None
 
 
-def test_a_stand_in_is_adopted_with_its_own_read_and_election(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A zero-observation stand-in answers through its own read, which elected its provider
-    reading at its place as the elected shape's read does (`candidates._materialise_alt_shapes`),
-    so it is adopted with that read and that election and is read no second time."""
-    choice = ProviderChoice(
-        states_scope=True,
-        bilateral=_BILATERAL,
-        withheld=None,
-        selection=ScopeState(),
-        provider=None,
-    )
-    elected = ReadingDecision(choice=choice, table=None)
-
-    def reread(*_args: Any, **_kwargs: Any) -> Any:
-        raise AssertionError("a stand-in is read once")
-
-    monkeypatch.setattr(phase_place_materialise, "run_materialise", reread)
-    place = empty_place_context()
-    stand_in = _Candidate(
-        shape=cast(Any, None),
-        bindings=[_AID_TYPE_206, _DISBURSEMENT],
-        mat=cast(Any, "its own read"),
-        place=place,
-        walked=None,
-        date_request=None,
-        reading=elected,
-    )
-
-    adopted = phase_place_materialise._adopted_read(stand_in)
-
-    assert (adopted.outcome, adopted.reading, adopted.place) == ("its own read", elected, place)
-
-
 _AID_TYPE_206 = SlotBindingDraft(
     axis="what", property_dcid="dac2aAidType", kind="value", value_dcids=["DAC2aAidType206"]
-)
-_DISBURSEMENT = SlotBindingDraft(
-    axis="how", property_dcid="financialFlowType", kind="value", value_dcids=["Disbursement"]
 )
 
 

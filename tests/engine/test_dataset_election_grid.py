@@ -102,7 +102,6 @@ from search.engine.region.phase_election import (
     _install,
     _install_repaired,
     _phase_settle,
-    _recording_shape_records,
     _settle_repair,
     judge_coverage,
     settle_shape,
@@ -1733,8 +1732,7 @@ def _repair(
             menu_choices=state.menu_choices,
             engine_authored_properties=state.measure_elected_properties,
         )
-        with _recording_shape_records(state):
-            assert _install_repaired(state, repair) is None
+        assert _install_repaired(state, repair) is None
     (bindings,) = disposed
     assert bindings == state.bindings
     return bindings

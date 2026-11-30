@@ -11,10 +11,11 @@ import functools
 import itertools
 import logging
 import threading
+import time
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Final, Literal, cast
+from typing import Any, Final, Literal, cast
 
 import dc_graph
 from code_index.members import FamilyQuery
@@ -28,7 +29,7 @@ from search.engine.bind import (
     left_to_the_engine,
     sole_option_properties,
 )
-from search.engine.clients.graph import EngineGraphClient, force_full_facets
+from search.engine.clients.graph import EngineGraphClient, Facet, force_full_facets
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
 from search.engine.degraded_reads import (
@@ -40,6 +41,8 @@ from search.engine.degraded_reads import (
 from search.engine.departures import direction_inferred
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.errors import (
+    RATE_TABLE_REFUSALS,
+    DefaultScopeIndexSourcedError,
     FamilyNotResolvableError,
     GraphInfraError,
     RoleSignatureError,
@@ -104,16 +107,16 @@ from search.engine.region.phase_election import (
     NAMED_PROVENANCE,
     BindingProvenance,
     SettledShape,
+    _phase_settle,
     _settle_served_dataset,
     binding_provenance,
-    install_stand_in,
     narrowed_to_breakdown,
     sampled_claims,
     settle_shape,
     without_sampled_claims,
 )
 from search.engine.region.phase_intake import not_admitted_entity
-from search.engine.region.phase_rank_bind import _query_records, _stray_requirements
+from search.engine.region.phase_rank_bind import _query_records, elect_reply
 from search.engine.region.phase_shared import (
     _elected_flagged_match,
     _role_incompatible_no_data,
@@ -159,7 +162,6 @@ from search.engine.region.state import (
     for_shape,
     presence_covering,
     taker_stat_vars,
-    with_requirement,
 )
 from search.engine.region.status_rule import (
     Alternative,
@@ -784,7 +786,8 @@ def _plan_status(state: ResolveState) -> StatusPlan:
         MenuReading(
             index=i,
             shape=shape,
-            has_data=has_data_where_asked(
+            has_data=i not in state.read_empty
+            and has_data_where_asked(
                 state, shape, series=series, assignment=state.alternate_place_roles[i]
             ),
             nominated=i in nominated,
@@ -916,25 +919,41 @@ def _start_countries_listing(state: ResolveState, plan: _AdmissionPlan) -> None:
     step in series. A listing no read takes, because the walk made the shape role-bearing
     and no alternate needs it, is cancelled when the pass ends
     (`pipeline._cancel_queued_reads`): still queued, it never runs, and running, it
-    finishes with its outcome discarded."""
+    finishes with its outcome discarded.
+
+    A listing the pass or a fork of it already started (`state.countries_listings`) is
+    taken in place of a new one, so a stand-in's replayed election lists Earth no
+    second time."""
+    started = state.countries_listings
     if not is_role_bearing(state.shape_draft):
-        listing = asyncio.ensure_future(
-            asyncio.to_thread(earth_countries, graph=state.graph, deadline=state.deadline)
-        )
+        if started.on_loop is None:
+            started.on_loop = _watched(
+                asyncio.ensure_future(
+                    asyncio.to_thread(earth_countries, graph=state.graph, deadline=state.deadline)
+                )
+            )
     elif any(
         takes_default_scope(state.capped_shapes[i], state.alternate_place_roles[i])
         for i in plan.alt_indices
     ):
-        state.alternates_listing = _submit_alternates_read(
-            earth_countries, graph=state.graph, deadline=state.deadline
-        )
-        if state.alternates_listing is None:
-            return
-        listing = asyncio.wrap_future(state.alternates_listing)
+        if started.on_alternates_pool is None:
+            started.on_alternates_pool = _submit_alternates_read(
+                earth_countries, graph=state.graph, deadline=state.deadline
+            )
+            if started.on_alternates_pool is None:
+                return
+            started.on_loop = _watched(asyncio.wrap_future(started.on_alternates_pool))
+        state.alternates_listing = started.on_alternates_pool
     else:
         return
+    state.countries_listing = started.on_loop
+
+
+def _watched[T](listing: asyncio.Future[T]) -> asyncio.Future[T]:
+    """`listing`, with its error or cancellation retrieved when it ends, so a listing no
+    read takes logs nothing when it is collected."""
     listing.add_done_callback(lambda task: task.cancelled() or task.exception())
-    state.countries_listing = listing
+    return listing
 
 
 type _Taker = tuple[ShapeDraft, Sequence[SlotBindingDraft], PlaceAssignment]
@@ -2322,14 +2341,13 @@ async def _reelect_zero_observation_sibling(
     elects a shape of the elected shape's role class (`status_rule.shares_role_class`)
     stands in: one with data answers, and several are offered as candidates without the
     elected shape, kept as `state.sibling_candidates`, which candidate admission takes in
-    place of materialising them (`admit_alternates`). An answering stand-in is installed in
-    place of the elected shape: the records its settling gives replace the elected shape's
-    (`phase_election.install_stand_in`), as a question electing it would state them, its
-    walked shape, bindings and place context are installed (`_install_shape`), it replaces
-    the elected result, and it warns `elected_shape_no_data` after its place warnings.
-    Each stand-in's read elects its provider reading first, as the elected shape's read
-    does, and an answering stand-in is adopted with that read and its election
-    (`_adopted_read`).
+    place of materialising them (`admit_alternates`). An answering stand-in is elected
+    afresh in place of the elected shape (`_replayed_election`): a fork of the part at
+    election entry elects it from the same reply and runs the election's phases and read,
+    and the part adopts the fork (`ResolveState.adopt`), so it states what a question
+    electing the stand-in states, and warns `elected_shape_no_data` after its place
+    warnings. A fork that refuses, raises a refusal, reads no data or has no time left is
+    logged as an error, and the elected shape's no-data result stands.
     Its `elected` starts as the stand-in's draft label and becomes the shape label of the
     Spec built for the stand-in, on the definite path and among candidates alike
     (`ResolveState.state_reelected_reading`). A part refused before any such Spec is built
@@ -2368,6 +2386,7 @@ async def _reelect_zero_observation_sibling(
             # A sibling that cannot bind its places is not probed or offered.
             continue
         by_scope.setdefault(scope, []).append((i, walked.alternate, place))
+    facet_reads = _FacetReads(state.graph)
     _scope_results: list[_AlternatesRead] = await asyncio.gather(
         *[
             asyncio.to_thread(
@@ -2376,7 +2395,7 @@ async def _reelect_zero_observation_sibling(
                 places=[place for _, _, place in members],
                 presence=state.default_presence,
                 named_place_dcids=state.standard_place_dcids,
-                graph=state.graph,
+                graph=cast(EngineGraphClient, facet_reads),
                 sdmx=state.sdmx,
                 date_request=state.date_request,
                 deadline=state.deadline,
@@ -2428,59 +2447,151 @@ async def _reelect_zero_observation_sibling(
     if not _with_data:
         return mat_result
     if _winner is not None:
-        _no_data_label = state.shape_draft.label
+        no_data_label = state.shape_draft.label
         index = _index_by_group[_shape_group_key(_winner.shape)]
-        adopted = _adopted_read(_winner)
-        if (settled := state.alternate_settles.get(index)) is not None:
-            await _install_stand_in_strays(state, state.capped_shapes[index])
-            install_stand_in(state, settled, index=index)
-        _install_shape(state, _winner.shape, _winner.bindings, adopted.place, index=index)
-        state.walked = _winner.walked
-        state.mat_result = adopted.outcome
-        state.reading = adopted.reading
+        replayed = await _replayed_election(state, index, facet_reads=facet_reads.served())
+        if isinstance(replayed, str):
+            # The probe read data that the stand-in's own election does not: the two
+            # disagree about one shape, so the elected shape's no-data result stands.
+            logger.error(
+                "part %d: the stand-in at menu index %d read data on its probe, but its "
+                "election %s; the elected shape's no-data result stands",
+                state.variable_index,
+                index,
+                replayed,
+            )
+            return mat_result
+        state.adopt(replayed)
         state.reelection_warning = _elected_sibling_warning(
-            no_data=[_no_data_label], elected=[_winner.shape.label]
+            no_data=[no_data_label], elected=[state.shape_draft.label]
         )
         state.warnings.append(state.reelection_warning)
-        return adopted.outcome
+        assert state.mat_result is not None  # `_replayed_election` returns a fork that read
+        return state.mat_result
     state.sibling_candidates = dict(sorted(_with_data.items()))
     return mat_result
 
 
-async def _install_stand_in_strays(state: ResolveState, shape: ShapeDraft) -> None:
-    """Make the reply's stray drafts those a reply electing the stand-in `shape` leaves:
-    each value it drafted on a property `shape` has no slot for (`bind.split_stray_bindings`),
-    with its requirement in the ledger (`phase_rank_bind._stray_requirements`), in place of
-    the elected shape's. A value the elected shape could not bind that `shape` declares is
-    the stand-in's own draft (`_alternate_drafts`), so "disbursements" with expenditure
-    drafted beside the CRS departs nothing on the IATI stand-in, as on the IATI election."""
-    declared = {slot.property_dcid for slot in shape.slot_keys if slot.property_dcid}
-    drafted = {draft.property_dcid for draft in state.reply_drafts}
-    stray = tuple(
-        draft
-        for draft in (
-            *state.reply_drafts,
-            *(d for d in state.stray_drafts if d.property_dcid not in drafted),
-        )
-        if draft.kind in ("value", "set")
-        and draft.property_dcid is not None
-        and draft.property_dcid not in declared
-    )
-    elected = state.stray_requirements
-    state.requirements = tuple(r for r in state.requirements if r not in elected)
-    state.stray_drafts = stray
-    state.stray_requirements = await _stray_requirements(state, stray) if stray else ()
-    for requirement in state.stray_requirements:
-        state.requirements = with_requirement(state.requirements, requirement)
+# The refusals a replayed election of a stand-in can raise that leave the elected shape's
+# no-data result standing (`_replayed_election`): a refusal of the whole request, a place
+# set the stand-in cannot read, a relaxed part refused, and a read past the deadline.
+_REPLAY_REFUSALS: Final = (
+    DefaultScopeIndexSourcedError,
+    *RATE_TABLE_REFUSALS,
+    PlaceSetTooLargeError,
+    PlaceSetNotAdmittedError,
+    _RelaxedPartRefused,
+    TimeoutError,
+    dc_graph.GraphDeadlineExceededError,
+)
 
 
-def _adopted_read(winner: _Candidate) -> _ElectedRead:
-    """The read a stand-in answering in place of the elected shape is adopted with: its own
-    read (`_materialise_alt_shapes`), which elected its provider reading at each place it
-    tried, as the elected shape's read does (`_elected_read`), so a stand-in that settled on
-    a composite was read within its population and is labelled by the reading that read
-    it."""
-    return _ElectedRead(place=winner.place, outcome=winner.mat, reading=winner.reading)
+class _FacetReads:
+    """The part's graph, keeping the facets each `observation_facets_batch` read returns for
+    each StatVar, place and date need, and passing every other call through. A view that
+    `serves` answers a read of pairs all held from what it holds, with no request, as the
+    live client's observation cache does (`dc_graph.GraphClient.observation_facets_batch`),
+    and reads any other through the graph.
+
+    A stand-in's probe reads through a view that keeps without serving: its first read is
+    the facet prewarm, which warms the live cache for the read that follows. Its replayed
+    election reads through the serving view (`served`), so its materialise read of the
+    stand-in's members at the places the probe read them makes no request."""
+
+    def __init__(
+        self,
+        graph: EngineGraphClient,
+        *,
+        held: dict[tuple[bool, str, str], list[Facet]] | None = None,
+        lock: threading.Lock | None = None,
+        serves: bool = False,
+    ) -> None:
+        self._graph = graph
+        self._held = {} if held is None else held
+        self._lock = threading.Lock() if lock is None else lock
+        self._serves = serves
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._graph, name)
+
+    def served(self) -> _FacetReads:
+        """A view of the same graph and held facets that serves held reads."""
+        return _FacetReads(self._graph, held=self._held, lock=self._lock, serves=True)
+
+    def observation_facets_batch(
+        self, stat_vars: list[str], entities: list[str], *args: Any, **kwargs: Any
+    ) -> dict[str, dict[str, list[Facet]]]:
+        """`EngineGraphClient.observation_facets_batch`, served from the held facets when this
+        view serves and holds every pair, else read through the graph, with the arguments
+        given, and kept."""
+        needs_dates = bool(args[0] if args else kwargs.get("needs_dates", False))
+        pairs = [(needs_dates, sv, entity) for sv in stat_vars for entity in entities]
+        with self._lock:
+            if self._serves and pairs and all(pair in self._held for pair in pairs):
+                served: dict[str, dict[str, list[Facet]]] = {sv: {} for sv in stat_vars}
+                for pair in pairs:
+                    served[pair[1]][pair[2]] = self._held[pair]
+                return served
+        read = self._graph.observation_facets_batch(stat_vars, entities, *args, **kwargs)
+        with self._lock:
+            for pair in pairs:
+                self._held[pair] = read.get(pair[1], {}).get(pair[2], [])
+        return read
+
+
+async def _replayed_election(
+    state: ResolveState, index: int, *, facet_reads: _FacetReads | None = None
+) -> ResolveState | str:
+    """The part electing the stand-in at capped-shape `index` in place of the elected
+    shape, as a question electing it would: a fork of the part as it stood at election
+    entry (`ResolveState.pre_election`) whose kept reply elects `index` (`elect_reply`),
+    run through settlement, place binding, facet requests and the materialise read. The
+    fork tries no stand-in of its own, since `_phase_materialise` is not run on it, and
+    emits no progress events. Returns the fork when its read has data, else why it does
+    not answer: a phase refused, a refusal raised, the election settled on another index,
+    the read has no data, or the deadline leaves no time to try.
+
+    `elect_reply` grounds the reply's drafts on the stand-in as the binder wrote them, with
+    no house policy's move: the same grounding `bind.ground_bind_output` gives a reply
+    electing it, which is what the replay harness takes as a fresh election of it.
+
+    `facet_reads` is the graph the fork reads through: the stand-in's probe's, so a read
+    the probe made is served from what it returned (`_FacetReads`). The part keeps its own
+    graph when it adopts the fork, since `graph` is shared on fork."""
+    snapshot = state.pre_election
+    assert snapshot is not None  # `_phase_settle` takes it before any read
+    if state.deadline is not None and time.monotonic() >= state.deadline:
+        return "has no time left before the deadline"
+    fork = snapshot.fork()
+    fork.emit = None
+    fork.read_empty = frozenset({state.elected_index})
+    if facet_reads is not None:
+        fork.graph = cast(EngineGraphClient, facet_reads)
+    try:
+        await elect_reply(fork, index)
+        for phase in (_phase_settle, _phase_place_bindings, _phase_facet_requests):
+            if (refused := await phase(fork)) is not None:
+                return f"refuses {refused.status} at {phase.__name__}"
+            if fork.elected_index != index:
+                return f"settles on menu index {fork.elected_index}"
+        outcome = await _run_materialise_task(fork)
+    except _REPLAY_REFUSALS as exc:
+        _cancel_fork_reads(fork, state)
+        return f"raises {type(exc).__name__}"
+    if not isinstance(outcome, Materialised) or not outcome.has_data:
+        _cancel_fork_reads(fork, state)
+        return "reads no data"
+    return fork
+
+
+def _cancel_fork_reads(fork: ResolveState, state: ResolveState) -> None:
+    """Cancel the member walks that `fork` started and the part `state` does not hold, as
+    the pass does for its own when it ends (`pipeline._cancel_queued_reads`). The fork's
+    listing of Earth's countries is the pass's own (`state.countries_listings`), so it
+    stays for the pass to take or cancel."""
+    for key, walk in fork.alternate_walks.items():
+        if state.alternate_walks.get(key) is not walk:
+            walk.cancel()
 
 
 def _carry_readings(readings: Mapping[int, DegradedReads], *, compared: Iterable[int]) -> None:

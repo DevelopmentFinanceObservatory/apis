@@ -150,7 +150,6 @@ from search.models import (
     ResolvedFacet,
     ResolvedQualifier,
     RoleAxis,
-    ScopeAxis,
     Shape,
     Slot,
     SlotOptions,
@@ -788,20 +787,6 @@ def unjudged_requirement(
     )
 
 
-@dataclass(frozen=True)
-class ShapeRecords:
-    """What installing the elected shape's bindings wrote to the part beside them
-    (`phase_election._install`): the warnings, requirements and inferred departures its
-    vetting and binding repair recorded, and the scope axes it settled. A stand-in answering
-    in place of the elected shape takes them back before its own are installed
-    (`phase_election.install_stand_in`)."""
-
-    warnings: tuple[Warning, ...] = ()
-    requirements: tuple[Requirement, ...] = ()
-    inferred_facts: tuple[DepartureFact, ...] = ()
-    scope_axes: tuple[ScopeAxis, ...] = ()
-
-
 def with_requirement(
     requirements: tuple[Requirement, ...], requirement: Requirement
 ) -> tuple[Requirement, ...]:
@@ -858,6 +843,20 @@ class UnLeg:
     ends: float
 
 
+@dataclass(slots=True)
+class CountriesListings:
+    """The listings of Earth's countries a pass started
+    (`phase_place_materialise._start_countries_listing`), held where every fork of the pass
+    finds them (`_SHARED_ON_FORK`), so a stand-in's replayed election takes the listing the
+    elected shape's election started and Earth is listed once a pass. `on_loop` is the
+    listing a default-scope presence read awaits; `on_alternates_pool` is the one a
+    role-bearing elected shape's alternates' presence read waits for, which `on_loop`
+    wraps when it started that way."""
+
+    on_loop: asyncio.Future[ConsultedPresence] | None = None
+    on_alternates_pool: Future[ConsultedPresence] | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class SlotDefaultDisclosure:
     """What one declared default that fired states (`phase_election.settle_shape`): its
@@ -882,6 +881,7 @@ _SHARED_ON_FORK = frozenset(
         "admission",
         "binder",
         "binding_elsewhere",
+        "countries_listings",
         "coverage",
         "emit",
         "graph",
@@ -904,6 +904,11 @@ _SHARED_ON_FORK = frozenset(
 # that built them, as each alternate judge reads its state's settlings
 # (`phase_place_materialise._guard_judge`). The fork builds its own on first use.
 _EMPTIED_ON_FORK = frozenset({"alternate_judges"})
+
+# The fields of `ResolveState` a part keeps when it adopts a fork's reading
+# (`ResolveState.adopt`): the pass's step timings, since the fork's phases ran inside the
+# pass's own.
+_KEPT_ON_ADOPT = frozenset({"timing"})
 
 # Values a fork holds by reference wherever they sit, as no reader mutates them: scalars,
 # strings, enum members, classes, functions, frozensets, default-scope presence reads, which
@@ -1561,13 +1566,17 @@ class ResolveState:
     # The departures a definite answer states that no warning discloses: the direction it
     # reads a place named without one on (`RegionResult.inferred_facts`).
     inferred_facts: list[DepartureFact] = field(default_factory=list)
-    # What installing the elected shape's bindings wrote beside them (`ShapeRecords`).
-    shape_records: ShapeRecords = field(default_factory=ShapeRecords)
     # The part as it stood when election began (`fork`), taken at the entry of
     # `phase_election._phase_settle` before any of the elected reading is installed: the
     # input a settling of any menu shape reads, which no install reaches. `None` before
     # settlement. Nothing writes to it.
     pre_election: ResolveState | None = field(default=None, repr=False)
+    # The capped-shape indices this request has read at their places and found holding no
+    # observations: the elected shape a stand-in replaces, on the fork that elects the
+    # stand-in (`phase_place_materialise._replayed_election`). The status rule takes each
+    # as a confirmed absence (`phase_place_materialise._plan_status`), so the fork neither
+    # judges nor reads it again.
+    read_empty: frozenset[int] = frozenset()
     # The capped-shape indices of the readings status rule 1 tries in the elected shape's
     # place when it has no observations at its places: its equivalent readings, then its
     # measurement-qualifier siblings (`phase_place_materialise._stand_in_indices`).
@@ -1586,6 +1595,9 @@ class ResolveState:
     # default-scope presence read takes it; `None` when none was started or once it is taken.
     # One untaken when the pass ends is cancelled (`pipeline._cancel_queued_reads`).
     countries_listing: asyncio.Future[ConsultedPresence] | None = None
+    # Every listing of Earth's countries this pass and its forks started, so each is
+    # started once a pass (`CountriesListings`).
+    countries_listings: CountriesListings = field(default_factory=CountriesListings)
     # The same listing when it runs on the alternates' pool for a role-bearing elected
     # shape's alternates (`phase_place_materialise._start_countries_listing`); their
     # presence read, on that pool, waits for it. `None` otherwise. It never queues, since
@@ -1803,6 +1815,32 @@ class ResolveState:
             elif item.name not in _SHARED_ON_FORK:
                 setattr(clone, item.name, _forked(getattr(self, item.name), memo, item.name))
         return clone
+
+    def adopt(self, fork: ResolveState) -> None:
+        """Take `fork`'s reading of the part in place of this one's, as if the pass had run
+        the fork's phases itself.
+
+        The rule mirrors `fork`'s, over `dataclasses.fields`: a field in `_SHARED_ON_FORK`
+        is the one object both hold and stays, save the pre-election snapshot, which the
+        fork took when its own election began and is taken. A field in `_EMPTIED_ON_FORK`
+        starts empty again, since the fork's entries close over the fork. A field in
+        `_KEPT_ON_ADOPT` stays. The member walks of both are kept, so the pass cancels every
+        one still queued when it ends (`pipeline._cancel_queued_reads`), and this part's
+        untaken listing of Earth's countries is cancelled when the fork holds none, since
+        no read of the adopted reading takes it. Every other field is the fork's. A listing
+        the fork holds is the pass's one listing (`countries_listings`), whichever of the
+        two started it."""
+        if self.countries_listing is not None and fork.countries_listing is None:
+            self.countries_listing.cancel()
+        walks = {**self.alternate_walks, **fork.alternate_walks}
+        for item in fields(self):
+            if item.name in _EMPTIED_ON_FORK:
+                setattr(self, item.name, item.default_factory())  # ty: ignore[call-non-callable]
+            elif item.name == "pre_election" or (
+                item.name not in _SHARED_ON_FORK and item.name not in _KEPT_ON_ADOPT
+            ):
+                setattr(self, item.name, getattr(fork, item.name))
+        self.alternate_walks = walks
 
     def words_of(self, name: str) -> str:
         """The request's own words for the entity `name` (`entity_words`), else `name`: what

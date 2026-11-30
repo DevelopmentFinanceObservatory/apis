@@ -16,6 +16,7 @@ import pytest
 
 from materialise import place_scope
 from origin_catalogue import BASE, DFO, UN_SYSTEM
+from origin_catalogue.un_mirror import UnArc, UnVariable
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
 from search.engine.clients.graph_client import LiveGraphClient
@@ -39,7 +40,8 @@ from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
 from search.models import TimeWindow
 from statvar_members import member_digest
-from tests.engine._binders import elected_reply
+from tests.engine._alternate_replay import assert_stand_in_replays
+from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
@@ -592,6 +594,121 @@ def test_one_breakdown_left_with_data_answers_by_it_with_a_departure(bind_catalo
         answer.spec_id
     ]
     assert [departure.code for departure in result.departure_facts.values()] == ["closest_match"]
+
+
+# The WHO series read two ways: by sex alone, and estimated, by sex and by the highest
+# wealth quintile, with no total either way. Each member maps to its name, its one slot,
+# that slot's value and whether it is estimated.
+_ESTIMATED = "fixtureEstimated"
+_READ_TWO_WAYS = {
+    "undata/who/MORT_U5_RATE.SEX--F": ("Under-five mortality rate [Sex=Female]", _SEX, "F", False),
+    "undata/who/MORT_U5_RATE.SEX--M": ("Under-five mortality rate [Sex=Male]", _SEX, "M", False),
+    "undata/who/MORT_U5_EST.WEALTH_QUANTILE--Q5": (
+        "Estimated under-five mortality rate [Wealth quantile=Highest quintile]",
+        _WEALTH,
+        "Q5",
+        True,
+    ),
+    "undata/who/MORT_U5_EST.SEX--F": (
+        "Estimated under-five mortality rate [Sex=Female]",
+        _SEX,
+        "F",
+        True,
+    ),
+    "undata/who/MORT_U5_EST.SEX--M": (
+        "Estimated under-five mortality rate [Sex=Male]",
+        _SEX,
+        "M",
+        True,
+    ),
+}
+
+
+def test_a_stand_in_with_no_total_states_the_breakdown_it_answers_by(
+    bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "under-five mortality" in Kenya elects the by-sex reading, which has no data there,
+    and its estimated sibling stands in. The sibling's family has no total and two
+    breakdowns, and only its by-sex members hold data, so it answers by sex and states
+    `family_total_absent`, as the same question electing it does
+    (`assert_stand_in_replays`)."""
+    bind_catalogue(
+        restrictive_catalogue(
+            provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
+            un_mirror=un_mirror(
+                {
+                    sv: _estimated(
+                        un_variable(
+                            _SERIES,
+                            name=name,
+                            constraints={prop: (prop, f"undata/{prop}-{value}", value)},
+                        ),
+                        estimated=estimated,
+                    )
+                    for sv, (name, prop, value, estimated) in _READ_TWO_WAYS.items()
+                }
+            ),
+        )
+    )
+    query = "under-five mortality"
+    with_data = ("undata/who/MORT_U5_EST.SEX--F", "undata/who/MORT_U5_EST.SEX--M")
+
+    def resolve():
+        nodes = {}
+        for sv, (name, prop, value, estimated) in _READ_TWO_WAYS.items():
+            nodes[sv] = _member_node(name, {prop: f"undata/{prop}-{value}"})
+            if estimated:
+                nodes[sv]["arcs"]["measurementQualifier"] = {"nodes": [{"dcid": _ESTIMATED}]}
+        graph = FakeGraph(
+            nodes={
+                "country/KEN": {"label": "Kenya", "type": "Country"},
+                _SERIES: {"label": "Under-five mortality rate"},
+                _SEX: {"label": "Sex"},
+                **nodes,
+            },
+            obs={
+                f"{sv}|country/KEN": [{"earliestDate": "2010", "latestDate": "2014", "obsCount": 5}]
+                for sv in with_data
+            },
+            detect={
+                query: {
+                    "svs": list(nodes),
+                    "cosine_scores": [0.9 - 0.01 * i for i in range(len(nodes))],
+                }
+            },
+            resolve={"Kenya": "country/KEN"},
+        )
+        return asyncio.run(
+            resolve_variable(
+                query,
+                entities=["Kenya"],
+                date_request=None,
+                detect_query=query,
+                role_query=query,
+                pac=True,
+                graph=graph,
+                resolver=make_resolver(graph),
+                sdmx=FakeSdmxClient(observations={}, availability={}),
+                llm=_BindNothingLLM(),
+                binder=ReplyBinder(),
+                base_timing={},
+                coverage=empty_coverage_snapshot(),
+                options=EngineOptions(deadline=None),
+            )
+        )
+
+    answer = assert_stand_in_replays(monkeypatch, resolve)
+
+    assert {sv.ref.ref for sv in answer.resolved.members} == set(with_data)
+    assert [slot.property for slot in answer.definition.identity.slots] == [_SEX]
+
+
+def _estimated(variable: UnVariable, *, estimated: bool) -> UnVariable:
+    """`variable`, measured as an estimate when `estimated`."""
+    if not estimated:
+        return variable
+    qualifier = UnArc(property="measurementQualifier", dcid=_ESTIMATED, name="Estimated")
+    return dataclasses.replace(variable, arcs=(*variable.arcs, qualifier))
 
 
 _BY_SEX = {

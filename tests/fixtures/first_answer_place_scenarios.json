@@ -7503,6 +7503,15 @@
      {
       "deadline": null,
       "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
        "Count_MortalityEventScenario"
       ]
      }
@@ -9557,6 +9566,15 @@
      {
       "deadline": null,
       "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
        "Count_MortalityEventScenario"
       ]
      }
@@ -10135,6 +10153,15 @@
     ]
    ],
    "requests": [
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
     [
      "FakeGraph.default_facet_policies",
      {
@@ -12982,6 +13009,24 @@
     ]
    ],
    "requests": [
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
     [
      "FakeGraph.default_facet_policies",
      {
@@ -22072,6 +22117,15 @@
      {
       "deadline": null,
       "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
        "Count_MortalityEventScenario"
       ]
      }
@@ -22081,6 +22135,10 @@
      {
       "query": "mortality count"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -22184,6 +22242,10 @@
        "Count_MortalityEventEstimatedScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -22331,6 +22393,10 @@
        "Count_MortalityEventScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",
@@ -22651,6 +22717,15 @@
      {
       "deadline": null,
       "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
        "Count_MortalityEventScenario"
       ]
      }
@@ -22660,6 +22735,10 @@
      {
       "query": "mortality count"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -22757,6 +22836,10 @@
        "Count_MortalityEventEstimatedScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -22904,6 +22987,10 @@
        "Count_MortalityEventScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",
@@ -23218,6 +23305,15 @@
      {
       "deadline": null,
       "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
        "Count_MortalityEventScenario"
       ]
      }
@@ -23227,6 +23323,10 @@
      {
       "query": "mortality count"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -23330,6 +23430,10 @@
        "Count_MortalityEventEstimatedScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -23477,6 +23581,10 @@
        "Count_MortalityEventScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",
@@ -24785,6 +24893,15 @@
      {
       "deadline": null,
       "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
        "Count_MortalityEventScenario"
       ]
      }
@@ -24803,6 +24920,10 @@
      {
       "query": "mortality count"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -24958,6 +25079,10 @@
        "Count_UnrelatedTopicScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -25176,6 +25301,14 @@
        "Count_UnrelatedTopicScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",
@@ -25731,6 +25864,15 @@
      {
       "deadline": null,
       "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
        "Count_MortalityEventScenario"
       ]
      }
@@ -25740,6 +25882,10 @@
      {
       "query": "mortality count"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -25845,6 +25991,10 @@
        "Count_MortalityEventEstimatedScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -26063,6 +26213,14 @@
        "Count_UnrelatedTopicScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",
@@ -26397,6 +26555,15 @@
      {
       "deadline": null,
       "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
        "Count_MortalityEventScenario"
       ]
      }
@@ -26415,6 +26582,10 @@
      {
       "query": "mortality count"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -26573,6 +26744,10 @@
        "Count_UnrelatedTopicScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -26791,6 +26966,14 @@
        "Count_UnrelatedTopicScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",
@@ -30083,6 +30266,15 @@
      {
       "deadline": null,
       "stat_vars": [
+       "Count_MortalityEventEstimatedScenario"
+      ]
+     }
+    ],
+    [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
        "Count_MortalityEventProjectedScenario"
       ]
      }
@@ -30101,6 +30293,10 @@
      {
       "query": "mortality count"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -30199,6 +30395,10 @@
        "Count_MortalityEventEstimatedScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -30417,6 +30617,14 @@
        "Count_MortalityEventScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",
@@ -31179,10 +31387,23 @@
      }
     ],
     [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
+       "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
+      ]
+     }
+    ],
+    [
      "FakeGraph.detect_svs",
      {
       "query": "gross national income"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -31302,6 +31523,10 @@
        "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -31513,6 +31738,10 @@
        "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",
@@ -32201,10 +32430,23 @@
      }
     ],
     [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
+       "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
+      ]
+     }
+    ],
+    [
      "FakeGraph.detect_svs",
      {
       "query": "gross national income"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -32324,6 +32566,10 @@
        "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -32535,6 +32781,10 @@
        "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",
@@ -33216,10 +33466,23 @@
      }
     ],
     [
+     "FakeGraph.default_facet_policies",
+     {
+      "deadline": null,
+      "stat_vars": [
+       "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
+      ]
+     }
+    ],
+    [
      "FakeGraph.detect_svs",
      {
       "query": "gross national income"
      }
+    ],
+    [
+     "FakeGraph.generation_stamp",
+     {}
     ],
     [
      "FakeGraph.generation_stamp",
@@ -33329,6 +33592,10 @@
        "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
       ]
      }
+    ],
+    [
+     "FakeGraph.source_key",
+     {}
     ],
     [
      "FakeGraph.source_key",
@@ -33540,6 +33807,10 @@
        "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
       ]
      }
+    ],
+    [
+     "FakeSdmxClient.source_key",
+     {}
     ],
     [
      "FakeSdmxClient.source_key",

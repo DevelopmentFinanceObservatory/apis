@@ -38,7 +38,6 @@ from search.engine.region.phase_answer import _assemble_carve_outs
 from search.engine.region.phase_election import (
     _install,
     _install_repaired,
-    _recording_shape_records,
     _settle_repair,
     judge_coverage,
     settle_shape,
@@ -203,8 +202,7 @@ def _run(state: ResolveState) -> list[ResolvedQualifier]:
                 menu_choices=state.menu_choices,
                 engine_authored_properties=state.measure_elected_properties,
             )
-            with _recording_shape_records(state):
-                refused = _install_repaired(state, repair)
+            refused = _install_repaired(state, repair)
         assert refused is None, "expected the settled bindings to install"
         await judge_coverage(state)
 

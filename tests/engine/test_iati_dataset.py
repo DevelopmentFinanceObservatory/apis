@@ -24,6 +24,7 @@ import pytest
 from code_index.members import absent_member_reads_zero
 from code_index.shared import get_index
 from code_index.types import PartyWord, summable_axes
+from entity_resolution.shared import shared_membership_policy
 from materialise.reshape import (
     ExpectedPopulation,
     RollupNotSummableError,
@@ -1538,6 +1539,56 @@ def test_a_flow_the_reply_drafts_on_an_aid_question_reaches_the_stand_in(
         _OTHER_OFFICIAL_FLOW,
         _DISBURSEMENT,
     )
+
+
+_AFRICA_MEMBERS = shared_membership_policy().members("africa").members
+_AFRICA_RESIDUALS = get_index().totals_by_group["africa"].residuals
+_TO_AFRICA = ExtractedEntity(text="Africa", span="Africa", role="recipient", cue="to")
+
+
+def test_a_stand_in_for_a_recipient_region_states_the_region_choice(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "disbursements to Africa", the CRS elected with no series at any African recipient
+    and the FCDO publishing IATI disbursements to each: IATI stands in and states the region
+    record a question electing IATI settles (`assert_stand_in_replays`), which the elected
+    shape's own install wrote before the stand-in took its place."""
+    _scoped_to_the_crs_and_iati(monkeypatch)
+    _patch_coverage(
+        monkeypatch,
+        crs=(),
+        iati=[
+            (_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, recipient, _IATI_YEARS)
+            for recipient in (*_AFRICA_MEMBERS, *_AFRICA_RESIDUALS)
+            if recipient != _KEN
+        ],
+    )
+    variable = "disbursements"
+
+    def resolve() -> ResolveResponse:
+        graph = _graph(variable, _CRS_DISBURSEMENTS, _IATI_EXPENDITURE, _IATI_DISBURSEMENTS)
+        graph._nodes["africa"] = {"label": "Africa", "type": "Continent"}
+        for member in _AFRICA_MEMBERS:
+            graph._nodes.setdefault(member, {"label": member, "type": "Country"})
+        for residual in _AFRICA_RESIDUALS:
+            graph._nodes[residual] = {
+                "label": get_index().parties[residual].label,
+                "type": "Organization",
+            }
+        graph._resolve["Africa"] = "africa"
+        return offline_resolve(
+            make_request(f"{variable} to Africa"),
+            graph=graph,
+            llm=_ScriptedLLM(variable, entities=(_TO_AFRICA,), also_plausible=[1]),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            binder=ReplyBinder(),
+        )
+
+    spec = assert_stand_in_replays(monkeypatch, resolve)
+
+    assert _sources(spec) == [_IATI]
+    scope = spec.resolved.scope_choices
+    assert scope is not None and [c.axis for c in scope.choices] == ["region"]
 
 
 # ---------------------------------------------------------------------------
