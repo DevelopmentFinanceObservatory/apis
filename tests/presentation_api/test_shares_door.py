@@ -174,6 +174,7 @@ class _Door:
         body = resp.json()
         names = {component_id: name for name, component_id in self.cards.items()}
         return {
+            "kind": body["kind"],
             "latest": body["mode"] == "live",
             "slots": [
                 {
@@ -246,12 +247,21 @@ _PUBLICATION = rule("publication")
 _VECTOR_ERROR_STATUS = {"request_invalid": 400, "not_found": 404, "share_not_replaceable": 409}
 
 
+def _shown_as(door: _Door, share_id: str, expected: dict) -> dict[str, object]:
+    """The share read back, with `kind` only when the vector's outcome states one."""
+    shown = door.shown(share_id)
+    if "kind" not in expected:
+        shown.pop("kind")
+    return shown
+
+
 @pytest.mark.parametrize(
     "vector", _PUBLICATION["vectors"], ids=[v["name"] for v in _PUBLICATION["vectors"]]
 )
 def test_publication_vector(door: _Door, vector: dict):
-    # A share step's `kind` sets the share's kind. One naming none is a canvas share when it
-    # gives several cards and a card share otherwise.
+    # A share made with several cards is a canvas share, whatever kind a tokenless import names,
+    # and one made with one card takes the step's kind, a card share when it names none. An
+    # outcome without `kind`, from a spec-kit before outcomes named it, is compared without it.
     named = {card for step in vector["steps"] for card in step.get("cards", ())}
     for card in sorted(named - door.cards.keys()):
         door.cards[card] = door._create_card(card)
@@ -261,7 +271,7 @@ def test_publication_vector(door: _Door, vector: dict):
     for step, outcome in zip(vector["steps"], vector["outcomes"], strict=True):
         name = step["share"]
         if step["op"] == "share":
-            kind = step.get("kind") or ("canvas" if len(step["cards"]) > 1 else "card")
+            kind = "canvas" if len(step["cards"]) > 1 else (step.get("kind") or "card")
         if step["op"] == "share" and step.get("tokenless"):
             # A guest's share, as the website import stores it: no write token at all.
             share_id = mint_share_id()
@@ -280,7 +290,7 @@ def test_publication_vector(door: _Door, vector: dict):
             )
             assert imported.status_code == 201, imported.json()
             shares[name] = (share_id, None)
-            assert door.shown(share_id) == outcome["share"]
+            assert _shown_as(door, share_id, outcome["share"]) == outcome["share"]
             assert door.read(share_id).json()["kind"] == kind
             continue
         if step["op"] == "share":
@@ -289,7 +299,7 @@ def test_publication_vector(door: _Door, vector: dict):
                 assert resp.status_code == 201, resp.json()
                 assert resp.json()["latest"] is step["latest"]
                 shares[name] = (resp.json()["id"], resp.json()["write_token"])
-                assert door.shown(shares[name][0]) == outcome["share"]
+                assert _shown_as(door, shares[name][0], outcome["share"]) == outcome["share"]
                 assert door.read(shares[name][0]).json()["kind"] == kind
                 continue
         else:
@@ -316,7 +326,7 @@ def test_publication_vector(door: _Door, vector: dict):
             assert door.read(share_id).status_code == 404
         else:
             assert resp.status_code == 200, resp.json()
-            assert door.shown(share_id) == outcome["share"]
+            assert _shown_as(door, share_id, outcome["share"]) == outcome["share"]
 
 
 def test_a_create_returns_the_page_embed_and_slot_data_urls_and_a_write_token(door: _Door):
