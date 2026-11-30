@@ -364,7 +364,7 @@ class MoveFactsTap:
         cells = group.drop_columns([name for name in group.column_names if name in UNCELLED])
         if self._schema is None:
             self._schema = cells.schema
-            self._sample = cells.slice(0, 1)
+            self._sample = cells.take([0])
         self._stat_vars.update(distinct(cells, STAT_VAR_COLUMN))
         self._columns.add(cells)
         if self._capped():
