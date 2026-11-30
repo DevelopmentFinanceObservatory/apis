@@ -297,7 +297,7 @@ def _resolved_entities(
         axis = role_key_axis(role)
         row = parties.get(e.ref.ref) if axis is not None else None
         facts = (
-            multilaterals.party_facts(row, axis=axis, datasets=datasets)
+            multilaterals.party_facts(row, axis=axis, parties=parties, datasets=datasets)
             if row is not None and axis is not None
             else None
         )

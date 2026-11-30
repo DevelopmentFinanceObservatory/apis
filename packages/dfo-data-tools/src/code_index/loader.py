@@ -141,8 +141,8 @@ def parse_index(
     pattern that does not compile, a variable alias or a `no_vocabulary_terms` entry that is not
     a non-empty lowercase string, or a slot plain name that is not a non-empty string raises
     `IndexFormatError`. A value that two `value_parents` rows name raises `DuplicateDcid`, and a
-    parent chain that cycles
-    `CyclicParent`. A `source_codes` row the StatVar rows contradict raises `IndexFormatError`
+    parent chain that cycles, a `value_parents` one or a party's `parent` one, raises
+    `CyclicParent`. A party `parent` no party row holds raises `UnknownPartyParent`. A `source_codes` row the StatVar rows contradict raises `IndexFormatError`
     (`_check_source_codes`), as does a `partly_stated_values` row they contradict
     (`_check_partly_stated_values`), and an `implied_values` row the code or StatVar rows
     contradict (`_check_implied_values`). A kind outside `PartyKind`, a type declared twice, a
@@ -419,8 +419,8 @@ def _parse_party(row: Mapping) -> PartyRow:
     parsed by `_parse_whole_marker` and checked by `_check_whole_markers`, the dataset kinds by
     `_check_dataset_kinds`, and the class by `_check_party_class`. `published` and `types` are
     required and may be empty, and `types` must be a list of strings. `residuals`,
-    `sums_members`, `label`, `whole` and `dataset_kinds` are optional, and a row without
-    `sums_members` reads it as true.
+    `sums_members`, `label`, `whole`, `dataset_kinds` and `parent` are optional, and a row
+    without `sums_members` reads it as true.
     `party_class` is required on a `party` and a residual and may be absent on a total."""
     if legacy := sorted(_LEGACY_PARTY_KEYS & row.keys()):
         raise IndexFormatError(
@@ -458,6 +458,7 @@ def _parse_party(row: Mapping) -> PartyRow:
             sorted((entry["dataset"], entry["kind"]) for entry in row.get("dataset_kinds", ()))
         ),
         types=tuple(sorted(types)),
+        parent=row.get("parent"),
     )
     if party.kind not in PARTY_KINDS:
         raise IndexFormatError(

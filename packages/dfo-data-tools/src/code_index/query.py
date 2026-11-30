@@ -43,6 +43,7 @@ from code_index.types import (
     StatVarRow,
     WholeTotalSet,
     declared_composite_reads,
+    party_ancestors,
     party_kind,
 )
 from dfo_platform.roles import RoleAxis
@@ -62,6 +63,12 @@ class CyclicParent(ValueError):
     `descendants`'s breadth-first walk and `value_ancestors` follow these
     relations, so a cycle here would otherwise grow their result without
     bound."""
+
+
+class UnknownPartyParent(ValueError):
+    """A party row's `parent` names no party row of the index. The export writes only a parent
+    the index holds (`PartyRow.parent`), so the chain `CodeIndex.party_ancestors` walks and the
+    types a reader checks on it stay inside `parties`."""
 
 
 class CrossSystemParent(ValueError):
@@ -438,6 +445,7 @@ class CodeIndex:
         "_implied_by_measure",
         "_members_by_source_code",
         "_partly_stated_by_five_tuple",
+        "_party_children",
         "_provenances_by_dataset",
         "_source_codes_by_dcid",
         "_statvars_by_dcid",
@@ -585,6 +593,21 @@ class CodeIndex:
                 if party.totals in self.totals_by_group:
                     raise DuplicateDcid(f"two totals hold the group {party.totals!r}")
                 self.totals_by_group[party.totals] = party
+        party_children: dict[str, list[str]] = defaultdict(list)
+        for party in self.parties.values():
+            if party.parent is None:
+                continue
+            if party.parent not in self.parties:
+                raise UnknownPartyParent(
+                    f"party {party.dcid!r} has parent {party.parent!r}, which no party row holds"
+                )
+            party_children[party.parent].append(party.dcid)
+        _check_acyclic_parents(
+            {dcid: party.parent for dcid, party in self.parties.items()}, relation="party parent"
+        )
+        self._party_children: dict[str, tuple[str, ...]] = {
+            parent: tuple(sorted(children)) for parent, children in party_children.items()
+        }
         side_classes: dict[tuple[RoleAxis, str], set[PartyClass]] = defaultdict(set)
         population_totals_by_axis: dict[RoleAxis, list[str]] = defaultdict(list)
         for party in self.parties.values():
@@ -881,6 +904,23 @@ class CodeIndex:
         if party is None:
             return party_kind(types, self.party_types)
         return party.kind_over(ANY_AXIS)
+
+    def party_ancestors(self, dcid: str) -> tuple[str, ...]:
+        """The parties above `dcid` through `PartyRow.parent`, nearest first
+        (`code_index.types.party_ancestors`). Empty for a party with no parent and for an
+        unknown dcid."""
+        return party_ancestors(dcid, parties=self.parties)
+
+    def party_descendants(self, dcid: str) -> tuple[str, ...]:
+        """`dcid` and the parties below it through `PartyRow.parent`, breadth-first and sorted
+        within each level: `country/GBR` and the Foreign, Commonwealth and Development Office.
+        `(dcid,)` for a party with no children and for an unknown dcid."""
+        result = [dcid]
+        frontier = [dcid]
+        while frontier:
+            frontier = [child for node in frontier for child in self._party_children.get(node, ())]
+            result.extend(frontier)
+        return tuple(result)
 
     def whole_set(self, phrase: str) -> WholeTotalSet | None:
         """The whole total set a `phrase` names, compared under `fold_text`, or `None`."""

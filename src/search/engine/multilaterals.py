@@ -26,7 +26,9 @@ def holds_multilaterals(
     dcids: Iterable[str], *, parties: Mapping[str, PartyRow], datasets: Collection[str] = ()
 ) -> bool:
     """Whether any of the `parties` rows `dcids` names is a multilateral (`is_multilateral`)."""
-    return any(is_multilateral(parties.get(dcid), datasets=datasets) for dcid in dcids)
+    return any(
+        is_multilateral(parties.get(dcid), parties=parties, datasets=datasets) for dcid in dcids
+    )
 
 
 def side_holds_multilaterals(
@@ -44,5 +46,6 @@ def _multilateral_sides(index: CodeIndex) -> frozenset[tuple[RoleAxis, str]]:
         (axis, dataset)
         for row in index.parties.values()
         for dataset, axis in row.published
-        if party_facts(row, axis=axis, datasets=(dataset,)).multilateral is True
+        if party_facts(row, axis=axis, parties=index.parties, datasets=(dataset,)).multilateral
+        is True
     )

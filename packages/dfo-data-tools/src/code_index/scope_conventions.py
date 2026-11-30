@@ -751,7 +751,7 @@ def destination_side(
         return "bilateral" if DAC_BILATERAL_RESIDUAL_TYPE in row.types else None
     if row.dcid in DAC_BILATERAL_ORGANISATIONS:
         return "bilateral"
-    if party_facts(row, axis="destination", datasets=datasets).multilateral:
+    if party_facts(row, axis="destination", parties=index.parties, datasets=datasets).multilateral:
         return "multilateral"
     return "bilateral" if COUNTRY_TYPE in row.types else None
 

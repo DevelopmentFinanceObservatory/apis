@@ -11,7 +11,13 @@ import pytest
 
 from code_index import CodeIndex, IndexFormatError
 from code_index.loader import parse_measure_axes
-from code_index.query import CrossSystemParent, CyclicParent, DuplicateDcid, InvalidDeclaredDefault
+from code_index.query import (
+    CrossSystemParent,
+    CyclicParent,
+    DuplicateDcid,
+    InvalidDeclaredDefault,
+    UnknownPartyParent,
+)
 from code_index.types import ANY_DATASET
 from tests.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
 
@@ -314,6 +320,22 @@ def _scoped_party(**fields: object) -> dict[str, object]:
             IndexFormatError,
             "where it takes the kind 'party'",
         ),
+        ([], [_scoped_party(parent="Unknown")], UnknownPartyParent, "no party row holds"),
+        (
+            [],
+            [_scoped_party(parent="IMFConcessionalTrustFunds")],
+            CyclicParent,
+            "party parent relation forms a cycle",
+        ),
+        (
+            [],
+            [
+                _scoped_party(dcid="A", parent="B"),
+                _scoped_party(dcid="B", parent="A"),
+            ],
+            CyclicParent,
+            "party parent relation forms a cycle",
+        ),
     ],
     ids=[
         "type-kind",
@@ -336,6 +358,9 @@ def _scoped_party(**fields: object) -> dict[str, object]:
         "dataset-kind-everywhere",
         "dataset-kind-on-a-group",
         "whole-where-not-a-total",
+        "parent-unknown",
+        "parent-self",
+        "parent-cycle",
     ],
 )
 def test_refuses_a_malformed_party_declaration(tmp_path, party_types, parties, error, message):

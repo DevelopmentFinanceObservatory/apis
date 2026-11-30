@@ -22,6 +22,7 @@ from code_index.query import (
     DuplicateDcid,
     IndexFamily,
     InvalidDeclaredDefault,
+    UnknownPartyParent,
     dedupe_first_seen,
     fold_text,
 )
@@ -70,6 +71,7 @@ __all__ = [
     "SourceCodeRow",
     "SourceNotInFamily",
     "StatVarRow",
+    "UnknownPartyParent",
     "absent_readings",
     "antichain_minimal_rows",
     "dedupe_first_seen",
