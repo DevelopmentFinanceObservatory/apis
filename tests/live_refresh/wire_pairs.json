@@ -1414,6 +1414,7 @@
                 "sources.0.label",
                 "sources.0.publisher",
                 "sources.0.licence",
+                "lead",
                 "freshness.estimated_values",
                 "freshness.provisional_values",
                 "caveats",

@@ -908,7 +908,7 @@ def test_a_side_names_the_entities_its_words_do_not_state(
 
 
 _NAME_BY_COMPOSER_VERSION = {
-    "6": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
+    "7": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
 }
 """The name each composer version gives a quotient whose step narrows its sides apart."""
 
@@ -918,8 +918,9 @@ def test_a_wording_change_ships_with_its_composer_version() -> None:
     `COMPOSER_VERSION` but not with the composer's code. Wording the composer changes must
     raise the version and record its wording here, else a conditional read keeps the old
     words. Version 4 names each side a step narrows with its entities, version 5 adds the
-    publishers' series codes, and version 6 leaves out of a side's brackets the entities its
-    own words state."""
+    publishers' series codes, version 6 leaves out of a side's brackets the entities its own
+    words state, and version 7 leads a card drawn from a computed version with the name of
+    what its values are and puts a unit's label in the plural after any number but one."""
     steps = _narrowed("quotient", _GBR, _FRA)
 
     name = name_computed(steps, _vocabulary(_COMPARED))

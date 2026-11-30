@@ -43,7 +43,7 @@ from description.steps import (
     VariableSide,
     VersionRef,
 )
-from description.steps_text import describe_steps, name_computed
+from description.steps_text import describe_steps, name_computed, name_computed_values
 from description.stored import clipped
 from description.vocabulary import Vocabulary
 from dfo_platform.roles import axis_for_role
@@ -151,8 +151,11 @@ def describe_card(
     """The description of a card revision drawn from `record`'s version.
 
     Its `lead` states the latest reported figure of the series it draws on the frame it is
-    composed for (`description.lead_text.lead_sentence`). It is `null` when the card has none
-    or no measure a label names, and `null` with a gap at `lead` when the rules cannot word
+    composed for (`description.lead_text.lead_sentence`), naming it by the measure, or for a
+    card drawn from a computed version by the name of what its values are
+    (`description.steps_text.name_computed_values`). It is `null` when the card has no
+    figure, or is drawn from a dataset version and has no measure a label names, and `null`
+    with a gap at `lead` when a computed card's values have no name or the rules cannot word
     the figure it holds.
 
     A card drawn from a computed version credits the sources of the inputs the series it
@@ -207,11 +210,10 @@ def describe_card(
         "describes": {"kind": "card_revision", "component_id": component_id, "revision": revision},
         "title": title,
         "lead": lead_sentence(
-            measure=measure["label"]
-            if measure is not None and "about.measure.label" not in words.gaps
-            else None,
+            measure=_lead_subject(record, selection, measure, words),
             selection=selection,
             words=words,
+            computed=record.computed is not None,
         ),
         "about": about,
         "sources": drawn_sources.entries,
@@ -349,6 +351,32 @@ def _card_measure(record: DescriptionRecord, words: Words) -> Wire:
         "measure": blocks.measure(variables, words, named=named),
         "fixed": blocks.fixed_values(variables, words, named=blocks.named_by_measure(named)),
     }
+
+
+def _lead_subject(
+    record: DescriptionRecord, selection: SelectionFacts, measure: Wire | None, words: Words
+) -> str | None:
+    """What a card's lead names its figure by: a dataset card's measure label where a label
+    names it, a computed card's name of what its values are, judged with the unit and the
+    variable every series it draws holds, each `None` when they hold several."""
+    if record.computed is not None:
+        if not record.steps:
+            return None
+        units = [series.unit for series in selection.series]
+        shared = len({_unit_identity(unit) for unit in units}) == 1
+        variables = {
+            next((one.value for one in series.coordinates if one.column == STAT_VAR_COLUMN), None)
+            for series in selection.series
+        }
+        return name_computed_values(
+            record.steps,
+            words.vocabulary,
+            frame_unit=units[0] if shared else None,
+            frame_variable=next(iter(variables)) if len(variables) == 1 else None,
+        )
+    if measure is None or "about.measure.label" in words.gaps:
+        return None
+    return measure["label"]
 
 
 def _computed_blocks(record: DescriptionRecord, words: Words) -> tuple[Wire, Wire]:

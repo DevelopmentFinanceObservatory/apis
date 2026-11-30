@@ -20,8 +20,8 @@ dependencies = [
 # See the root pyproject.toml's dfo-spec-kit source comment for the
 # pin-consistency invariant these two revs must satisfy: every spec-kit source in the
 # workspace moves together as one rev.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "433bd1e0a645b848221640705bc5f90b9f41d674", subdirectory = "python/spec-kit" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "433bd1e0a645b848221640705bc5f90b9f41d674", subdirectory = "python/frame-grammar" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "945a90d843cdde43823d383d7ee2e85eb38b2949", subdirectory = "python/spec-kit" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "945a90d843cdde43823d383d7ee2e85eb38b2949", subdirectory = "python/frame-grammar" }
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]

@@ -14,7 +14,9 @@ rules the kit's descriptions README states for `lead`:
   several variables, or of a variable no label names, take the measure's label.
 - The forms need no agreement with the subject's number. One series reporting P reads
   "<Subject> for <series> stood at <value> in <P>.", or "<Subject> stood at <value> in <P>."
-  when no coordinate names the series apart from the subject. Several read "In <P>, <A> had
+  when no coordinate names the series apart from the subject. On a card drawn from a
+  computed version, a series named only by entities in a providing role reads by that
+  role's preposition: "<Subject> from <series> stood at ...". Several read "In <P>, <A> had
   the highest <subject>, at <value>, and <Z> the lowest, at <value>." Both end "; <k> of <n>
   series report <P>" ("reports" for one) when fewer than all <n> drawn series report P.
   When every value is equal, "In <P>, <subject> stood at <value> for each of the <k> series
@@ -26,10 +28,21 @@ rules the kit's descriptions README states for `lead`:
   each, and all of them when none differ. Series reporting P that share a name add, in brackets, the labels of the facets
   that tell them apart: their source, then any other facet such as the measurement method.
 
-The lead is `None` without a gap when the card has no measure or no drawn series reports a
-value. It is `None` with a gap at `lead` when the frame holds a figure the rules cannot
-word: the series reporting P hold different units, a series the sentence names has a
-coordinate or facet no label names, the two named series still share a name, a value it
+A card drawn from a computed version has no measure. Its subject is the name of what its
+values are, worded from the steps its title is named from
+(`description.steps_text.name_computed_values`): the input's name through steps that keep
+the kind of its values, such as a ranking of stored values in any unit or a sum across
+donors in money or a count, and the derived name of a quotient, share or absolute change in
+money or a count ("gross ODA disbursements per gross national income"). Steps whose values
+no name states give it none: a mean, maximum or minimum, a sum or absolute change in a unit
+that does not add (a percentage, a rate, years) or of derived values, rank positions, a
+relative change, a comparison and a join.
+
+The lead is `None` without a gap when no drawn series reports a value, or when a card drawn
+from a dataset version has no measure. It is `None` with a gap at `lead` when a card drawn
+from a computed version has no subject, or the frame holds a figure the rules cannot word:
+the series reporting P hold different units, a series the sentence names has a coordinate
+or facet no label names, the two named series still share a name, a value it
 states has no words (`value_words`), or the sentence passes `LEAD_MAX_LENGTH`.
 
 `value_words` writes a value with its unit. From a million it is scaled to million, billion
@@ -56,10 +69,17 @@ from pydantic.experimental.missing_sentinel import MISSING
 from description.blocks import Words
 from description.facts import DrawnSeries, ReportedValue, SelectionFacts
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
-from description.steps_text import mid_sentence, price_basis_words, unit_label
+from description.steps_text import (
+    counts,
+    mid_sentence,
+    plural_label,
+    price_basis_words,
+    unit_label,
+)
 from description.vocabulary import Vocabulary
 from dfo_platform.columns import PROVENANCE_COLUMN
-from unit_words.currency_nouns import CURRENCY_NOUNS
+from dfo_platform.roles import role_key_axis
+from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from unit_words.unit_class import classify_unit, rate_phrase
 
 LEAD_MAX_LENGTH: Final = 300
@@ -94,29 +114,41 @@ type _Names = Callable[[DrawnSeries], str | None]
 coordinate or facet no label names would name it."""
 
 
-def lead_sentence(*, measure: str | None, selection: SelectionFacts, words: Words) -> str | None:
+def lead_sentence(
+    *, measure: str | None, selection: SelectionFacts, words: Words, computed: bool = False
+) -> str | None:
     """The lead of a card drawing `selection`, by the rules the module docstring states.
 
     Args:
         measure: the label of the card's measure (`about.measure.label`), `None` for a card
-            with none.
+            with none. For a card drawn from a computed version, the name of what its values
+            are (`description.steps_text.name_computed_values`), `None` when no name says.
         selection: what the card draws.
         words: the description's words, which label each series and collect the gap a lead
             the rules cannot word leaves.
+        computed: whether the card draws from a computed version. Its subject is then
+            `measure` whatever variable its series hold, since a computed step can write
+            values of another kind under its input's variable, and a `None` measure leaves
+            the lead a gap.
 
     Returns:
         One sentence, or `None`.
     """
     reported = [series for series in selection.series if series.latest is not None]
-    if measure is None or not reported:
+    if not reported:
+        return None
+    if measure is None:
+        if computed:
+            words.gap(LEAD_GAP)
         return None
     period = max((_latest(series).period for series in reported), key=_period_rank)
     sentence = _worded(
-        subject=_subject(selection, words) or measure,
+        subject=measure if computed else _subject(selection, words) or measure,
         period=period,
         at_period=[series for series in reported if _latest(series).period == period],
         selection=selection,
         words=words,
+        computed=computed,
     )
     if sentence is None or len(sentence) > LEAD_MAX_LENGTH:
         words.gap(LEAD_GAP)
@@ -131,6 +163,7 @@ def _worded(
     at_period: Sequence[DrawnSeries],
     selection: SelectionFacts,
     words: Words,
+    computed: bool,
 ) -> str | None:
     """The sentence, or `None` when the rules cannot word it."""
     if any(series.unit != at_period[0].unit for series in at_period):
@@ -159,7 +192,8 @@ def _worded(
         value = _value_of(at_period[0], vocabulary)
         if name is None or value is None:
             return None
-        named = f" for {name}" if name else ""
+        before = _before_name(at_period[0], selection, words, computed=computed)
+        named = f" {before} {name}" if name else ""
         return f"{_capitalised(subject)}{named} stood at {value} in {when}{count}."
     ranked = sorted(at_period, key=lambda series: names(series) or "")
     highest = max(ranked, key=lambda series: _latest(series).value)
@@ -242,6 +276,37 @@ def _names(at_period: Sequence[DrawnSeries], selection: SelectionFacts, words: W
     return name
 
 
+def _naming_columns(
+    series: DrawnSeries, selection: SelectionFacts, varying: frozenset[str]
+) -> list[str]:
+    """The entity columns whose values name `series` when its variable does not, as `_names`
+    picks them: those whose values differ between the drawn series, else every entity column
+    it holds a value in."""
+    held = [
+        column for column in selection.entity_columns if _coordinate(series, column) is not None
+    ]
+    return [column for column in held if column in varying] or held
+
+
+def _before_name(
+    series: DrawnSeries, selection: SelectionFacts, words: Words, *, computed: bool
+) -> str:
+    """The word before the one named series in a lead. A computed card's subject is worded
+    from its inputs and can already name the recipient ("malaria grant disbursements to
+    Kenya"), so an entity in a providing role (`role_key_axis`, by its column) reads by its
+    role's preposition ("from International Development Association"), which "for" would
+    state as a beneficiary. Every other name reads "for"."""
+    if not computed:
+        return "for"
+    varying = _varying_columns(selection.series) if len(selection.series) > 1 else frozenset()
+    if STAT_VAR_COLUMN in varying:
+        return "for"
+    columns = _naming_columns(series, selection, varying)
+    if not columns or any(role_key_axis(column) != "origin" for column in columns):
+        return "for"
+    return words.vocabulary.roles(words.family).noun("origin").preposition
+
+
 def _mid_label(ref: str, words: Words) -> str | None:
     """`ref`'s label as it reads mid-sentence, else `None`."""
     label = words.name(ref)
@@ -305,9 +370,9 @@ def value_words(value: float, unit: Unit, vocabulary: Vocabulary) -> str | None:
     ahead of it or its noun after it, a percentage as "4.2%", a rate's base after it, any other
     unit's label after it, and a price basis the unit states in brackets at the end. A
     composed unit reads "<numerator value> per <denominator> (<basis>)", the denominator
-    "person" when the code index lists its variable as a count of people (`_counts_people`)
-    and its label otherwise. A unit no word names leaves the number alone. `None` for a value
-    that has no words (`_number`)."""
+    "person" when the code index lists its variable as a count of people (`_counts_people`),
+    a currency's singular noun ("per US dollar"), and its label otherwise. A unit no word
+    names leaves the number alone. `None` for a value that has no words (`_number`)."""
     if _number(value) is None:
         return None
     if isinstance(unit, ComposedUnit):
@@ -326,13 +391,22 @@ def _with_basis(words: str, unit: SimpleUnit) -> str:
     return f"{words} ({basis})" if basis is not None else words
 
 
+def _currency(unit: SimpleUnit) -> str | None:
+    """The currency code a unit names, or its ref's unit class names (`classify_unit`)."""
+    ref = _held(unit.ref)
+    classed = (
+        classify_unit(unit=ref, denominator=None, currency_units={}) if ref is not None else None
+    )
+    return _held(unit.currency) or (classed.currency if classed is not None else None)
+
+
 def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
     """The number with its unit's symbol, noun or label, without the price basis."""
     ref = _held(unit.ref)
     classed = (
         classify_unit(unit=ref, denominator=None, currency_units={}) if ref is not None else None
     )
-    currency = _held(unit.currency) or (classed.currency if classed is not None else None)
+    currency = _currency(unit)
     if currency is not None:
         if (symbol := CURRENCY_SYMBOLS.get(currency)) is not None:
             number = _words(abs(value))
@@ -345,7 +419,11 @@ def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
     if ref is not None and isinstance(rate := parse_unit(ref), Rate):
         return f"{_words(value)} {rate_phrase(rate)}"
     label = unit_label(unit, vocabulary)
-    return f"{_words(value)} {mid_sentence(label)}" if label is not None else _words(value)
+    number = _words(value)
+    if label is None:
+        return number
+    word = mid_sentence(label)
+    return f"{number} {word if number in ('1', '-1') else plural_label(word)}"
 
 
 def _registry_basis(unit: SimpleUnit) -> str | None:
@@ -424,9 +502,15 @@ def _digits(value: float) -> str:
 
 def _denominator_words(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str | None:
     """A composed unit's denominator after "per": "person" for a variable the code index
-    lists as a count of people, else the side's label mid-sentence, else `None`."""
-    if isinstance(side, VariableSide) and _counts_people(side.stat_var, vocabulary):
-        return "person"
+    lists as a count of people, a currency's singular noun (`CURRENCY_SINGULAR_NOUNS`), else
+    the side's label mid-sentence, else `None`."""
+    if isinstance(side, VariableSide):
+        if _counts_people(side.stat_var, vocabulary):
+            return "person"
+    elif (currency := _currency(side)) is not None and (
+        noun := CURRENCY_SINGULAR_NOUNS.get(currency)
+    ) is not None:
+        return noun
     label = unit_label(side, vocabulary)
     return mid_sentence(label) if label is not None else None
 
@@ -437,11 +521,9 @@ def _counts_people(stat_var: str, vocabulary: Vocabulary) -> bool:
     constraint, as `Count_Person` is."""
     row = vocabulary.index.statvar_by_dcid(stat_var)
     return (
-        row is not None
+        counts(stat_var, vocabulary)
+        and row is not None
         and row.population_type == "Person"
-        and row.measured_property == "count"
-        and row.stat_type in (None, "measuredValue")
-        and row.measurement_denominator is None
         and not row.constraint_properties
     )
 

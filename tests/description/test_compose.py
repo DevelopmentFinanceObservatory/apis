@@ -52,7 +52,9 @@ from tests.description.test_accept_compose import (
     _INDEX,
     _MEASURES,
     _ODA,
+    _PER_USD_CELL,
     _SECTOR,
+    _USD,
     _WORKED_DIMENSIONS,
     _checked,
     _computed_record,
@@ -1300,14 +1302,266 @@ def test_a_figure_the_rules_cannot_word_leaves_the_lead_a_gap(
     assert "lead" in card["gaps"]
 
 
-def test_a_card_with_no_measure_has_no_lead() -> None:
-    """A card drawn from a computed version carries no measure, so nothing names its figure."""
+def _after_oda(*steps: Step) -> DescriptionRecord:
+    """A computed version's record: gross ODA disbursements retrieved as `s1`, gross national
+    income as `s2`, then `steps`."""
+    return _computed_record(
+        steps=[_retrieve("s1", _ODA), _retrieve("s2", _GNI), *steps],
+        caveats=[],
+        inputs=[_ODA, _GNI],
+    )
+
+
+def _over(op: str, step_input: str = "s1", **params: Any) -> Step:
+    """Step `s4` applying `op` with `params` to the output of `step_input`."""
+    return Step(id="s4", op=op, input=step_input, params=params)
+
+
+_TOP_PER_YEAR = Step(
+    id="s3",
+    op="rank",
+    input="s1",
+    params={"aggregation": "sum", "limit": 1, "order": "descending", "per_period": True},
+)
+_POSITIONS = _TOP_PER_YEAR.model_copy(update={"params": {"per_period": True}})
+_TOP_ONE = Step(id="s3", op="rank", input="s1", params={"limit": 1, "order": "descending"})
+_SHARE = Step(id="s3", op="share", inputs={"numerator": "s1", "denominator": "s2"})
+_ODA_OF = "Gross ODA disbursements for Nigeria stood at US$1 million (current prices) in 2020."
+_PERCENT = SimpleUnit(ref="Percent")
+
+
+@pytest.mark.parametrize(
+    ("record", "value", "unit", "lead"),
+    [
+        pytest.param(_after_oda(_TOP_PER_YEAR), 1e6, _USD, _ODA_OF, id="a-top-one-per-year"),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"})),
+            1e6,
+            _USD,
+            _ODA_OF,
+            id="a-sum",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="sum", inputs={"left": "s1", "right": "s2"})),
+            1e6,
+            _USD,
+            "Gross ODA disbursements plus gross national income for Nigeria stood at US$1"
+            " million (current prices) in 2020.",
+            id="a-sum-of-two-retrievals",
+        ),
+        pytest.param(
+            _after_oda(
+                Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"}, unit=_USD),
+                _over("filter", "s3"),
+            ),
+            1e6,
+            _USD,
+            _ODA_OF,
+            id="a-sum-whose-step-states-a-unit-that-adds",
+        ),
+        pytest.param(
+            _after_oda(
+                Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"}),
+                _over("rank", "s3", limit=5, order="descending"),
+            ),
+            1e6,
+            _USD,
+            _ODA_OF,
+            id="a-ranking-of-a-sum-takes-the-frames-unit",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"})),
+            25.0,
+            _PERCENT,
+            None,
+            id="a-sum-of-percentages-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "sum"})),
+            63.8,
+            SimpleUnit(ref="Year", label="Year"),
+            None,
+            id="a-sum-of-years-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": ["sum"]})),
+            1e6,
+            _USD,
+            None,
+            id="an-aggregation-that-is-no-string-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(
+                _TOP_PER_YEAR.model_copy(
+                    update={"params": {"aggregation": ["sum"], "limit": 1, "per_period": True}}
+                )
+            ),
+            1e6,
+            _USD,
+            None,
+            id="a-rank-whose-aggregation-is-no-string-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(_TOP_ONE),
+            80.0,
+            _PERCENT,
+            "Gross ODA disbursements for Nigeria stood at 80% in 2020.",
+            id="a-rank-of-stored-percentages-keeps-its-name",
+        ),
+        pytest.param(
+            _after_oda(
+                _TOP_ONE.model_copy(
+                    update={"params": {"aggregation": "sum", "limit": 1, "order": "descending"}}
+                )
+            ),
+            80.0,
+            _PERCENT,
+            None,
+            id="a-rank-of-summed-percentages-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={})),
+            1e6,
+            _USD,
+            None,
+            id="an-aggregate-with-no-aggregation-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="aggregate", input="s1", params={"aggregation": "mean"})),
+            1e6,
+            _USD,
+            None,
+            id="a-mean-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(
+                Step(
+                    id="s3",
+                    op="rank",
+                    input="s1",
+                    params={"aggregation": "mean", "per_period": False},
+                )
+            ),
+            1e6,
+            _USD,
+            None,
+            id="a-rank-of-means-has-no-name",
+        ),
+        pytest.param(
+            _quotient_record(),
+            0.042,
+            _PER_USD_CELL,
+            "Gross ODA disbursements per gross national income for Nigeria stood at US$0.042"
+            " per US dollar in 2020.",
+            id="a-quotient-states-its-own-name",
+        ),
+        pytest.param(
+            _after_oda(_SHARE),
+            4.2,
+            _PERCENT,
+            "Gross ODA disbursements as a share of gross national income for Nigeria stood at"
+            " 4.2% in 2020.",
+            id="a-share-states-its-own-name",
+        ),
+        pytest.param(
+            _after_oda(_SHARE, _over("aggregate", "s3", aggregation="sum")),
+            4.2,
+            _PERCENT,
+            None,
+            id="a-sum-of-shares-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(_SHARE, _over("rank", "s3", limit=5, order="descending")),
+            4.2,
+            _PERCENT,
+            "Gross ODA disbursements as a share of gross national income for Nigeria stood at"
+            " 4.2% in 2020.",
+            id="a-ranking-of-shares-names-the-share",
+        ),
+        pytest.param(
+            _after_oda(_over("growth", change="absolute", start="2015", end="2020")),
+            1e6,
+            _USD,
+            "Change in gross ODA disbursements for Nigeria stood at US$1 million (current"
+            " prices) in 2020.",
+            id="an-absolute-change-states-its-own-name",
+        ),
+        pytest.param(
+            _after_oda(_over("growth", change="absolute", start="2015", end="2020")),
+            5.0,
+            _PERCENT,
+            None,
+            id="an-absolute-change-of-a-percentage-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(_over("growth", start="2015", end="2020")),
+            0.042,
+            _USD,
+            None,
+            id="a-relative-change-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(_SHARE, _over("growth", "s3", change="absolute", start="2015", end="2020")),
+            1.5,
+            _PERCENT,
+            None,
+            id="an-absolute-change-of-a-share-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(
+                Step(
+                    id="s3",
+                    op="compare",
+                    inputs={"left": "s1", "right": "s2"},
+                    sides={side: {"recipient": f"dcid:{_NGA}"} for side in ("left", "right")},
+                )
+            ),
+            1e6,
+            _USD,
+            None,
+            id="a-comparison-has-no-name",
+        ),
+        pytest.param(_after_oda(_POSITIONS), 3, None, None, id="rank-positions-have-no-name"),
+        pytest.param(
+            _after_oda(_POSITIONS, _over("filter", "s3")),
+            3,
+            None,
+            None,
+            id="a-filter-of-rank-positions-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(
+                _POSITIONS,
+                Step(id="s4", op="share", inputs={"numerator": "s3", "denominator": "s3"}),
+            ),
+            50.0,
+            _PERCENT,
+            None,
+            id="a-share-of-rank-positions-has-no-name",
+        ),
+        pytest.param(
+            _after_oda(Step(id="s3", op="join", inputs={"left": "s1", "right": "s2"})),
+            1e6,
+            _USD,
+            None,
+            id="a-join-has-no-name",
+        ),
+    ],
+)
+def test_a_computed_card_leads_with_what_its_values_are(
+    record: DescriptionRecord, value: float, unit: Unit, lead: str | None
+) -> None:
+    """A card drawn from a computed version has no measure, so its lead names its figure by
+    what its values are, worded from the steps as its title is. Values no name states leave
+    the lead a gap; the label of the variable the series hold does not name them."""
+    series = _reporting(_NGA, "2020", value).model_copy(update={"unit": unit})
     card = _describe_card(
-        _quotient_record(), _selection(_reporting(_NGA, "2020", 1e6), entity_columns=["recipient"])
+        record, _selection(series, entity_columns=["recipient"]), _words_labelling(_LEAD_WORDS)
     )
 
     assert "measure" not in card["about"]
-    assert card["lead"] is None
+    assert card["lead"] == lead
+    assert ("lead" in card["gaps"]) is (lead is None)
 
 
 _PER_PERSON = ComposedUnit(
@@ -1352,6 +1606,34 @@ _PER_PERSON = ComposedUnit(
             "12,340 kilowatt hours",
             id="labelled-unit",
         ),
+        pytest.param(63.8, SimpleUnit(ref="Year", label="Year"), "63.8 years", id="unit-plural"),
+        pytest.param(1, SimpleUnit(ref="Year", label="Year"), "1 year", id="unit-singular"),
+        pytest.param(
+            1_234_567, SimpleUnit(ref="Year", label="Year"), "1.23 million years", id="unit-large"
+        ),
+        pytest.param(
+            1.04, SimpleUnit(ref="Year", label="Year"), "1.04 years", id="unit-only-one-is-singular"
+        ),
+        pytest.param(
+            7, SimpleUnit(ref="Person", label="people"), "7 people", id="unit-plural-noun"
+        ),
+        pytest.param(7, SimpleUnit(ref="Day", label="DAY"), "7 DAYS", id="unit-upper-case"),
+        pytest.param(
+            7, SimpleUnit(ref="Index", label="Index"), "7 index", id="unit-no-countable-noun"
+        ),
+        pytest.param(7, SimpleUnit(ref="Kilogram", label="kg"), "7 kg", id="unit-symbol-stays"),
+        pytest.param(
+            7,
+            SimpleUnit(ref="TonneCO2Eq", label="tonnes CO2 equivalent"),
+            "7 tonnes CO2 equivalent",
+            id="unit-outside-the-table-stays",
+        ),
+        pytest.param(
+            7,
+            SimpleUnit(ref="TonneOilEq", label="Tonnes of oil equivalent"),
+            "7 tonnes of oil equivalent",
+            id="unit-phrase-stays",
+        ),
         pytest.param(
             2_100,
             _PER_PERSON,
@@ -1379,6 +1661,63 @@ def test_a_value_reads_in_words(value: float, unit: Unit, words: str | None) -> 
     from description.lead_text import value_words
 
     assert value_words(value, unit, _words()) == words
+
+
+@pytest.mark.parametrize(
+    ("variable", "measured", "denominator", "unit", "lead"),
+    [
+        pytest.param(
+            "Count_Person",
+            "count",
+            None,
+            None,
+            "Population for Nigeria stood at 127 million in 2020.",
+            id="a-count-with-no-unit-names-its-variable",
+        ),
+        pytest.param(
+            "Amount_GrossNationalIncome_PerCapita",
+            "grossNationalIncome",
+            "Count_Person",
+            _USD,
+            None,
+            id="a-ratio-in-money-has-no-name",
+        ),
+    ],
+)
+def test_a_sum_is_named_by_what_the_code_index_lists_its_variable_as(
+    variable: str, measured: str, denominator: str | None, unit: Unit, lead: str | None
+) -> None:
+    """A sum of a variable the code index lists as a count, which the engine records with no
+    unit, keeps the name of what it sums. A sum of a ratio stored in money, as GNI per capita
+    is, states no per-capita figure, so it has no name."""
+    from code_index.types import StatVarRow
+
+    record = _computed_record(
+        steps=[
+            _retrieve("s1", _POP),
+            Step(id="s2", op="aggregate", input="s1", params={"aggregation": "sum"}, unit=unit),
+        ],
+        caveats=[],
+        inputs=[_POP],
+    )
+    row = StatVarRow(
+        dcid=variable,
+        population_type="Person",
+        measured_property=measured,
+        stat_type="measuredValue",
+        measurement_qualifier=None,
+        measurement_denominator=denominator,
+        observation_properties=(),
+        constraint_properties={},
+    )
+    index = CodeIndex(stamp=_INDEX.stamp, declarations=[], codes=[], statvars=[row])
+    words = replace(_words_labelling(_LEAD_WORDS), index=index)
+    series = _reporting(_NGA, "2020", 126_800_000, variable=variable).model_copy(
+        update={"unit": unit}
+    )
+    card = _describe_card(record, _selection(series, entity_columns=["recipient"]), words)
+
+    assert card["lead"] == lead
 
 
 def test_a_value_per_person_reads_per_person() -> None:

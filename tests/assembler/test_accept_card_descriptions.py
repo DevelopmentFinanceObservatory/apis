@@ -196,9 +196,11 @@ def _vocabulary(
     crs: str = _CRS_NAME,
     ghana: str = "Ghana",
     measure: str | None = None,
+    malaria_title: str | None = None,
 ) -> Vocabulary:
     """Today's words, as the vocabulary source gives them. `measure` labels the malaria
-    variable the frame holds, which the measure is named by."""
+    variable the frame holds, which the measure is named by, and `malaria_title` the malaria
+    version, which a version computed from it names its input by."""
     return build_vocabulary(
         index=get_index(),
         measure_index=get_measure_index(),
@@ -209,7 +211,12 @@ def _vocabulary(
             "country/GHA": ghana,
             "country/KEN": "Kenya",
         }
-        | ({"MalariaGrantDisbursements": measure} if measure is not None else {}),
+        | ({"MalariaGrantDisbursements": measure} if measure is not None else {})
+        | (
+            {malaria_ethiopia_frame_ref().spec_id: malaria_title}
+            if malaria_title is not None
+            else {}
+        ),
         sources={
             _CRS: SourceDocumentFacts(
                 publisher=None, last_downloaded=_DOWNLOADED, next_release=_NEXT_RELEASE
@@ -1158,11 +1165,13 @@ def _top_donor_card(
     donors: Sequence[str] | str | None = None,
     member: str = "table",
     window: Mapping[str, object],
+    vocabulary: Vocabulary | None = None,
 ) -> WriteReply:
     """A `member` card, by default a table, naming `donors`, one donor or a list, by default
     every donor of `top_donors`, over `window`, from a frame holding each year's top donor to
     Kenya in `years`, by default every year, computed by `steps` after its retrieve, or with
-    no description record when `steps` is `None`."""
+    no description record when `steps` is `None`, in the words of `vocabulary`, by default
+    `_vocabulary()`."""
     frame = _described(
         build_resolved_frame(
             frame_ref=_TOP_DONOR_FRAME,
@@ -1197,7 +1206,7 @@ def _top_donor_card(
             },
             window=window,
         ),
-        vocabulary=_vocabulary(),
+        vocabulary=vocabulary or _vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1354,6 +1363,62 @@ def test_a_table_over_a_per_period_top_one_lists_the_donors_each_year_kept(
         window={"start": "2018", "end": "2022"},
     )
     assert _table_cells(created.resolved_payload) == cells
+
+
+_MALARIA_TO_KENYA = "Malaria grant disbursements to Kenya"
+_TOP_DONOR_LEAD = (
+    "Malaria grant disbursements to Kenya from International Development Association stood at"
+    " US$939 million in 2022; 1 of 2 series reports 2022."
+)
+
+
+@pytest.mark.parametrize(
+    ("steps", "lead"),
+    [
+        pytest.param([_TOP_ONE], _TOP_DONOR_LEAD, id="a-top-donor-each-year"),
+        pytest.param(
+            [{"id": "s2", "op": "aggregate", "input": "s1", "params": {"aggregation": "sum"}}],
+            _TOP_DONOR_LEAD,
+            id="a-sum",
+        ),
+        pytest.param(
+            [
+                {
+                    **_TOP_ONE,
+                    "params": {k: v for k, v in _TOP_ONE["params"].items() if k != "limit"},
+                }
+            ],
+            None,
+            id="rank-positions-have-no-name",
+        ),
+        pytest.param(
+            [_TOP_ONE, _two_sided("join", left="s1", right="s2")], None, id="a-join-has-no-name"
+        ),
+        pytest.param([], _TOP_DONOR_LEAD, id="retrieve-only"),
+    ],
+)
+def test_a_computed_card_leads_with_what_its_values_are(
+    frame_store, revision_store, release_registry, steps, lead
+):
+    """A card drawn from a computed version names its figure by what its values are, as its
+    title names them: its input's name through a ranking or a sum, and the donor it draws by
+    its role's preposition. Values no name states, such as each donor's rank position under
+    its input's variable, leave the lead a gap; the variable's label does not name them."""
+    created = _top_donor_card(
+        frame_store,
+        revision_store,
+        release_registry,
+        steps=steps,
+        member="line_chart",
+        window={"start": "2018", "end": "2022"},
+        vocabulary=_vocabulary(
+            measure="Malaria grant disbursements", malaria_title=_MALARIA_TO_KENYA
+        ),
+    )
+    description = _description(created.resolved_payload)
+
+    assert description["lead"] == lead
+    assert ("lead" in description["gaps"]) is (lead is None)
 
 
 def test_a_table_over_a_per_period_top_one_describes_only_the_donors_it_lists(
