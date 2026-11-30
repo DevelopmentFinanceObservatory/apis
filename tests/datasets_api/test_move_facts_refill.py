@@ -235,6 +235,36 @@ def test_a_deferred_attempt_hands_the_row_back_and_the_last_delivery_settles(
     assert done is not None and done.state == "done"
 
 
+def test_a_refill_taken_by_a_worker_of_another_index_runs_again_once_queued(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """During a deploy a worker may serve another code index than the render that queued the
+    refill, so its facts stamp is not the row's. The worker reads nothing and fails the row
+    retryable, leaving the deferred read on the link, so the next serve of the file queues the
+    refill again and a worker of the row's index stores the facts."""
+    client, store, tree, _first, deps, operations, tasks = _deferred_rig(monkeypatch)
+    claimed = _claim(operations, tasks, final=False)
+
+    with monkeypatch.context() as skew:
+        skew.setattr(move_facts_refill, "facts_stamp", lambda _index: "another-index-stamp")
+        run_operation(operation=claimed, deps=deps, operation_store=operations)
+
+    failed = operations.get(claimed.id)
+    assert failed is not None and (failed.state, failed.retryable) == ("failed", True)
+    (envelope,) = _stored_envelopes(store)
+    assert envelope.get("deferred") == {"attempts": 0, "graph": False}
+    assert _post(client, tree).status_code == 200
+    operation_id, submission = _refills(operations, tasks)[-1]
+    assert (operation_id, submission) == (claimed.id, claimed.submission_count + 1)
+    again = operations.claim(
+        operation_id, submission_count=submission, lease_seconds=60, final_delivery=False
+    )
+    assert again is not None
+    run_operation(operation=again, deps=deps, operation_store=operations)
+    (envelope,) = _stored_envelopes(store)
+    assert envelope["facts"] is not None
+
+
 def test_a_refill_whose_frame_left_every_tier_settles_a_stamped_null(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -247,6 +277,39 @@ def test_a_refill_whose_frame_left_every_tier_settles_a_stamped_null(
 
     (envelope,) = _stored_envelopes(store)
     assert ("facts" in envelope, envelope.get("facts")) == (True, None)
+
+
+def test_a_refill_whose_own_frame_left_every_tier_reads_the_base_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The summed root's file links to the version its groupby derives, whose own frame and
+    its base version's frame both serve it (`recorded_rendering.serving_frames`). With its own
+    frame gone from every tier, the refill reads the base frame, as a render of the version
+    would, and stores the facts a render with time to read them states."""
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    identity, _target = _refill_target(operations, tasks)
+    subject_id, content_version = identity["subject_id"], identity["content_version"]
+    version = deps.snapshot_reader.read_version(subject_id, content_version)
+    assert version is not None and version.base_content_version is not None
+    own_frames = [
+        location
+        for location in deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
+        if render.is_canonical_frame_rendering(location.rendering)
+    ]
+    assert own_frames
+    for location in own_frames:
+        del deps.artifact_store._objects[(location.artifact_digest, location.tier)]
+
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+
+    (refilled,) = _stored_envelopes(store)
+    fresh_client, fresh_store, fresh_root = _rig()
+    assert _post(fresh_client, _aggregate(fresh_root, group_by=["recipient"])).status_code == 200
+    (rendered,) = _stored_envelopes(fresh_store)
+    assert refilled["facts"] is not None
+    assert refilled["facts"] == rendered["facts"]
 
 
 def _mint_links(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:

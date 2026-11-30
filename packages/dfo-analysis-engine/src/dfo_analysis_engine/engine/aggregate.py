@@ -201,20 +201,21 @@ def _untyped(table: pa.Table, column: str) -> pa.Table:
     )
 
 
-def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str]) -> None:
+def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str], *, table: pa.Table) -> None:
     """Raise `UntypedCodeGroupError` for the first of `keys`, the columns a verb keys `frame`
     on, each mapped to the parameter naming it, that is an ISO code column of a role `frame`
-    holds and whose `untyped` cells name more than one place of that role. Keyed with the role
-    column too, the places stay apart, so such keys pass. A key `frame` lacks is the verb's own
-    check to refuse. Every keyed verb runs this on each input it keys
-    (`calls.refuse_untyped_keys`): `aggregate`'s `group_by`, `rank`'s `rank_by` and
-    `partition_by`, `join`'s keys, the paired `compare` and `sum_of`'s `on`, and `share_of`
-    and `quotient_of`'s `numerator_by` and `denominator_by`."""
+    holds and whose `untyped` cells in `table` name more than one place of that role. `table`
+    is the rows of `frame` the verb keeps once it has narrowed them, so places whose rows it
+    leaves out merge nothing. Keyed with the role column too, the places stay apart, so such
+    keys pass. A key `table` lacks is the verb's own check to refuse. Every keyed verb runs
+    this on each input it keys: `aggregate`'s `group_by` and `rank`'s `rank_by` and
+    `partition_by` (`calls.refuse_untyped_keys`), and the keys of every two-input verb on each
+    input, the numerator's alone for a pooled denominator."""
     for column, parameter in keys.items():
         role = _iso_role(frame, column)
-        if role is None or role in keys or column not in frame.columns:
+        if role is None or role in keys or column not in table.column_names:
             continue
-        places = distinct(_untyped(frame.table, column), role)
+        places = distinct(_untyped(table, column), role)
         if len(places) > 1:
             raise UntypedCodeGroupError(column, parameter=parameter, role=role, places=places)
 
@@ -273,7 +274,8 @@ def refuse_untyped_code_matches(
     check to refuse. Each side's tuples are deduplicated and kept by a semi-join on the other
     side's, so the check holds at most one row per distinct tuple, however many rows match.
     `join`, the paired `compare` and `sum_of`, and `share_of` and `quotient_of` over a keyed
-    denominator run this before they match."""
+    denominator run this before they match, once each input's own kept rows pass
+    `refuse_untyped_code_groups`."""
     left_columns = [*(column for (column, _), _ in pairs), TIME_PERIOD_COLUMN]
     right_columns = [*(column for _, (column, _) in pairs), TIME_PERIOD_COLUMN]
     if not set(left_columns) <= set(left_table.column_names) or not set(right_columns) <= set(
