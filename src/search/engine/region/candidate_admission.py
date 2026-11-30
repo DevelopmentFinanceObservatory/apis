@@ -20,6 +20,7 @@ from search.engine.region.phase_place_materialise import (
     _read_alternates_presence,
     _unsettled_places,
     _walked_alternates,
+    ready_alternate_plans,
 )
 from search.engine.region.state import AlternateUnevaluatedReason, ResolveState
 from search.engine.retrieval.retrieve import Materialised
@@ -185,6 +186,7 @@ async def admit_alternates(state: ResolveState) -> _AlternatesAdmission:
     state.elected_has_data = (
         isinstance(state.mat_result, Materialised) and state.mat_result.has_data
     )
+    await ready_alternate_plans(state)
     state.status_plan = _plan_status(state)
     plan = _plan_admission(state)
     alt_indices = plan.alt_indices

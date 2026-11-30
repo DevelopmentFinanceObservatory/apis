@@ -26,6 +26,7 @@ from materialise.roles import RoleAxis, axis_for_role
 from search.engine.bind import (
     SlotBindingDraft,
     grounded_drafts,
+    identity_population,
     left_to_the_engine,
     sole_option_properties,
 )
@@ -111,6 +112,7 @@ from search.engine.region.phase_election import (
     _settle_served_dataset,
     binding_provenance,
     narrowed_to_breakdown,
+    require_narrowed_out,
     sampled_claims,
     settle_shape,
     without_sampled_claims,
@@ -176,6 +178,7 @@ from search.engine.region.unrealisable import unbind_unrealisable
 from search.engine.region.value_labels import held_value_labels, named_values
 from search.engine.retrieval.bound_values import (
     RoleKeys,
+    WalkedMembers,
     applies_value,
     bound_values_from_bindings,
     canonical_pin_bindings,
@@ -324,7 +327,9 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     (`phase_election.without_sampled_claims`), so the family it settles holds the members
     the claim would exclude, and the claim is confirmed or refuted on that family
     (`_judge_sampled_claims`). A family no walk settles leaves the claim standing on the
-    sample, under `membership_unverified`.
+    sample, under `membership_unverified`. A set the reply drafted on a recall sample,
+    which grounding leaves as written (`bind.identity_population`), is narrowed on the
+    family the walk settles the same way (`_narrow_to_walked`).
     """
     _note_named_places(state)
 
@@ -373,7 +378,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     # The alternates and siblings start their walks now, beside the elected shape's own, under
     # the plan the recalled election gives. A walk that changes the elected shape makes the
     # plan again, and a walk the new plan needs and this one did not starts then.
-    planned, plan = state.shape_draft, _plan_alternates(state)
+    planned, plan = state.shape_draft, await _plan_alternates(state)
     if not names_a_place(state):
         _start_countries_listing(state, plan)
     if state.role_class_walks is not None and not resolution.authority.settled:
@@ -425,6 +430,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
         state.shape_draft = resolution.value
         role_query = query_of(state.shape_draft)
     state.walked = resolution.walked
+    _narrow_to_walked(state, role_keys)
     if refuted := _judge_sampled_claims(state, role_keys):
         if (refused := await _unbind_refuted_claims(state, refuted, role_keys)) is not None:
             return refused
@@ -438,7 +444,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     if bound == "role_not_resolved":
         return await _role_not_resolved_no_data(state)
     if relaxed or state.shape_draft is not planned:
-        plan = _plan_alternates(state)
+        plan = await _plan_alternates(state)
     (unsettled,) = await _place_contexts(
         state,
         [(state.shape_draft, state.bindings, bound)],
@@ -721,8 +727,9 @@ def _breakdown_bindings(
     return [*kept, *opened]
 
 
-def _plan_alternates(state: ResolveState) -> _AdmissionPlan:
-    """Bind every alternate's places (`_bind_alternates`), apply the admission guards and
+async def _plan_alternates(state: ResolveState) -> _AdmissionPlan:
+    """Bind every alternate's places (`_bind_alternates`), make each one's plan
+    (`ready_alternate_plans`), apply the admission guards and
     the status rule to them (`_plan_status`), choose the readings rule 1 tries when the
     elected shape has no data (`_stand_in_indices`), apply the candidate budget
     (`_plan_admission`), and start the walk of each alternate and stand-in the plan names
@@ -747,6 +754,7 @@ def _plan_alternates(state: ResolveState) -> _AdmissionPlan:
         state.alternate_place_roles.update(
             dict.fromkeys(state.breakdown_rivals, state.elected_place_roles)
         )
+    await ready_alternate_plans(state)
     state.status_plan = _plan_status(state)
     state.reelection_siblings = _stand_in_indices(state)
     plan = _plan_admission(state)
@@ -1479,19 +1487,60 @@ def alternate_plan(state: ResolveState, index: int) -> AlternatePlan:
     refuses (`SettledShape.refusal`), a drafted value the question names that its shape does
     not hold (`_named_unheld`), or places that refuse to bind drop the alternate. The plan
     carries the settling's records, so the alternate's Spec states the slots its measure
-    election forced and its defaults bound as the same shape elected states them."""
+    election forced and its defaults bound as the same shape elected states them.
+
+    Every reader is synchronous and reads the plan `ready_alternate_plans` made beside the
+    elected shape in play, so no reader makes a plan or the read one can need."""
     _settles_beside(state)
     plan = state.alternate_plans.get(index)
-    if plan is None:
-        plan = state.alternate_plans[index] = _alternate_plan(state, index)
+    assert plan is not None, f"no plan made for alternate {index} (`ready_alternate_plans`)"
     return plan
 
 
+async def ready_alternate_plans(state: ResolveState) -> None:
+    """Make the plan of every alternate a reader can ask for (`alternate_plan`) beside the
+    elected shape in play: each capped shape whose roles the query's places bind
+    (`state.alternate_place_roles`) other than the elected shape and its breakdowns, whose
+    readings the guard derives from no plan (`_derived_reading`). A plan already made is
+    kept. A plan whose breakdown election reads coverage (`_plan_reads`) is made off the
+    event loop, as the elected shape's is (`_settle_breakdown`), the reads side by side."""
+    _settles_beside(state)
+    reading: list[int] = []
+    for index in sorted(state.alternate_place_roles):
+        if (
+            index == state.elected_index
+            or index in state.breakdown_rivals
+            or index in state.alternate_plans
+        ):
+            continue
+        if _plan_reads(state, index):
+            reading.append(index)
+        else:
+            state.alternate_plans[index] = _alternate_plan(state, index)
+    plans = await asyncio.gather(
+        *(asyncio.to_thread(_alternate_plan, state, index) for index in reading)
+    )
+    state.alternate_plans.update(zip(reading, plans, strict=True))
+
+
+def _plan_reads(state: ResolveState, index: int) -> bool:
+    """Whether the plan of the alternate at `index` reads coverage: its settling offers a
+    `Candidates` breakdown whose election reads members recall missed
+    (`_breakdown_unread`)."""
+    settled = _alternate_settled(state, index)
+    repair = settled.repair
+    if settled.refusal is not None or repair is None or repair.settled is None:
+        return False
+    decision = repair.settled.breakdown
+    return isinstance(decision, Candidates) and bool(
+        _breakdown_unread(repair.settled.shape, decision)
+    )
+
+
 def _alternate_plan(state: ResolveState, index: int) -> AlternatePlan:
-    """`alternate_plan`, made. Where `max_candidates` cuts the signatures of a breakdown
-    the settling offers, `elect_breakdown` reads coverage here, on the caller's thread: the
-    guard reads the plan inside the status rule's synchronous judgement, and the read is
-    one batched facet read under the part's deadline."""
+    """`alternate_plan`, made from the alternate's settling (`_alternate_settled`), which
+    `ready_alternate_plans` has kept. Where `max_candidates` cuts the signatures of a
+    breakdown the settling offers, `elect_breakdown` reads coverage, so this blocks then."""
     settled = _alternate_settled(state, index)
     if (refusal := settled.refusal) is not None:
         return Drop(f"its settled bindings refuse ({refusal})")
@@ -1575,10 +1624,13 @@ def _held_drafts(
     on `shape` (`bind.grounded_drafts`) with the values no taxonomy value of `shape` holds
     left out, beside those values: the values grounding narrowed out of a set
     (`SlotBindingDraft.narrowed_out`), or every value of a draft no taxonomy value applies
-    to (`bound_values.applies_value`), which leaves its slot to the engine."""
+    to (`bound_values.applies_value`), which leaves its slot to the engine. Both hold only
+    where the taxonomy is the whole family's (`bind.identity_population`). On a recall
+    sample a value the sample lacks is not known to be unheld, so every draft stays as
+    written and the alternate's walk decides."""
     declared = {slot.property_dcid for slot in shape.slot_keys if slot.property_dcid}
     drafted = {draft.property_dcid for draft in state.reply_drafts}
-    taxonomy = shape.slot_taxonomy or {}
+    taxonomy = (shape.slot_taxonomy or {}) if identity_population(shape)[1] else {}
     held: list[tuple[SlotBindingDraft, tuple[str, ...]]] = []
     for draft in grounded_drafts(
         [
@@ -1732,7 +1784,34 @@ async def _walk(
         if started is None:
             started = state.alternate_walks[key] = _submit_walk(state, plan)
         alternate = await asyncio.wrap_future(started)
-    return None if alternate is None else (alternate, plan.roles)
+    if alternate is None:
+        return None
+    return _alternate_on_walked(state, index, alternate, plan), plan.roles
+
+
+def _alternate_on_walked(
+    state: ResolveState, index: int, alternate: _Alternate, plan: _WalkPlan
+) -> _Alternate:
+    """`alternate`, the alternate at `index` as its walk returned it, with its bindings
+    narrowed on the family the walk settled (`_narrowed_on_walked`) where its menu shape's
+    taxonomy is a recall sample (`bind.identity_population`), which grounding left a set
+    on as written (`_held_drafts`). The removed values ride on its bindings
+    (`SlotBindingDraft.narrowed_out`), as a question electing the shape narrows them
+    (`_narrow_to_walked`). A walk that settled nothing, a breakdown and a registry twin
+    keep theirs."""
+    recalled = state.capped_shapes[index]
+    if (
+        alternate.walked is None
+        or index in state.breakdown_rivals
+        or identity_population(recalled)[1]
+    ):
+        return alternate
+    bindings, walked, narrowed = _narrowed_on_walked(
+        recalled, alternate.shape, alternate.bindings, alternate.walked, plan.roles.role_keys
+    )
+    if not narrowed:
+        return alternate
+    return dataclasses.replace(alternate, bindings=bindings, walked=walked)
 
 
 async def _walked_alternates(
@@ -1752,6 +1831,7 @@ async def _walked_alternates(
     from role-bearing to subject-only or the reverse (`place_roles.bound_after_election`); a
     shape whose new binding refuses is dropped.
     """
+    await ready_alternate_plans(state)
     shapes = _offered_shapes(state, shapes)
     elected = await asyncio.gather(
         *[_walk(state, i, shape, elected_has_data=elected_has_data) for i, shape in shapes.items()]
@@ -2115,6 +2195,73 @@ async def _unbind(
     in "female aged X" reads no bound code once Sex=Female is unbound."""
     unbind_unrealisable(state, unrealisable)
     return await _resettle_unbound_part(state, role_keys)
+
+
+def _narrow_to_walked(state: ResolveState, role_keys: RoleKeys) -> None:
+    """Narrow the elected shape's bindings on the family the walk settled
+    (`_narrowed_on_walked`), and record each value removed as a requirement that does not
+    refuse (`phase_election.require_narrowed_out`). With no family settled
+    (`ResolveState.walked` is None), or on a whole family, which grounding narrowed
+    (`bind.identity_population`), the bindings stay."""
+    recalled = state.capped_shapes[state.elected_index]
+    if state.walked is None or identity_population(recalled)[1]:
+        return
+    bindings, walked, narrowed = _narrowed_on_walked(
+        recalled, state.shape_draft, state.bindings, state.walked, role_keys
+    )
+    state.bindings, state.walked = bindings, walked
+    for prop, values in narrowed.items():
+        require_narrowed_out(state, prop, values, recalled)
+
+
+def _narrowed_on_walked(
+    recalled: ShapeDraft,
+    walked_shape: ShapeDraft,
+    bindings: Sequence[SlotBindingDraft],
+    walked: WalkedMembers,
+    role_keys: RoleKeys,
+) -> tuple[list[SlotBindingDraft], WalkedMembers, dict[str, tuple[str, ...]]]:
+    """`bindings` with each set of two or more values on a slot of `recalled`'s taxonomy
+    narrowed to the values a member of the family the walk settled holds
+    (`walked_shape.sv_arc_facts`, `bound_values.applies_value`), where one is and not all
+    are, the walk keyed to the query binding those (`WalkedMembers.binding`), and the
+    values removed by property. This is grounding's narrowing (`bind._narrowed_to_held`),
+    which on a recall sample (`bind.identity_population`) leaves a set as written, since a
+    member the sample lacks may hold the value. The walk read the set as bound, so every
+    member it settled holds a value left. The removed values ride on the binding
+    (`SlotBindingDraft.narrowed_out`)."""
+    taxonomy = recalled.slot_taxonomy or {}
+    constraints = [read_constraints(arcs) for arcs in (walked_shape.sv_arc_facts or {}).values()]
+    narrowed: dict[str, tuple[str, ...]] = {}
+    kept: list[SlotBindingDraft] = []
+    for binding in bindings:
+        prop = binding.property_dcid
+        if (
+            binding.kind in ("value", "set")
+            and len(binding.value_dcids) > 1
+            and prop is not None
+            and taxonomy.get(f"{binding.axis}:{prop}")
+        ):
+            held_values = {c[prop] for c in constraints if prop in c}
+            held = [v for v in binding.value_dcids if any(applies_value(v, h) for h in held_values)]
+            if held and len(held) < len(binding.value_dcids):
+                narrowed[prop] = tuple(v for v in binding.value_dcids if v not in held)
+                binding = binding.model_copy(
+                    update={
+                        "kind": "set" if len(held) > 1 else "value",
+                        "value_dcids": held,
+                        "narrowed_out": narrowed[prop],
+                    }
+                )
+        kept.append(binding)
+    if not narrowed:
+        return list(bindings), walked, narrowed
+    bound_query = shape_query(
+        walked_shape, without_sampled_claims(kept), role_keys.bound, open_role_keys=role_keys.open
+    )
+    for prop in narrowed:
+        walked = walked.binding(prop, bound_query.slots[prop])
+    return kept, walked, narrowed
 
 
 def _judge_sampled_claims(state: ResolveState, role_keys: RoleKeys) -> frozenset[str]:
@@ -2713,6 +2860,8 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
             "no_matching_slice" if _slice_mint_pending else None,
             fallback="denominator_not_available",
         )
+        if _elected == "denominator_not_available":
+            await ready_alternate_plans(state)
         if _elected == "denominator_not_available" and any(
             serves_leg_quantity(state, state.capped_shapes[i])
             for i in _plan_admission(state).alt_indices

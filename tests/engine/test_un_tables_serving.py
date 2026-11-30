@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import wait
 from types import SimpleNamespace
 from typing import cast
@@ -624,14 +624,13 @@ _READ_TWO_WAYS = {
 }
 
 
-def test_a_stand_in_with_no_total_states_the_breakdown_it_answers_by(
-    bind_catalogue, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """ "under-five mortality" in Kenya elects the by-sex reading, which has no data there,
-    and its estimated sibling stands in. The sibling's family has no total and two
-    breakdowns, and only its by-sex members hold data, so it answers by sex and states
-    `family_total_absent`, as the same question electing it does
-    (`assert_stand_in_replays`)."""
+_WITH_DATA_TWO_WAYS = ("undata/who/MORT_U5_EST.SEX--F", "undata/who/MORT_U5_EST.SEX--M")
+
+
+def _read_two_ways(bind_catalogue, *, recalled: Sequence[str] = tuple(_READ_TWO_WAYS)):
+    """Bind tables holding the WHO series read two ways (`_READ_TWO_WAYS`), with data at
+    Kenya for the estimated by-sex members, and return a run of "under-five mortality" in
+    Kenya whose recall returns `recalled`."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
@@ -651,7 +650,6 @@ def test_a_stand_in_with_no_total_states_the_breakdown_it_answers_by(
         )
     )
     query = "under-five mortality"
-    with_data = ("undata/who/MORT_U5_EST.SEX--F", "undata/who/MORT_U5_EST.SEX--M")
 
     def resolve():
         nodes = {}
@@ -668,12 +666,12 @@ def test_a_stand_in_with_no_total_states_the_breakdown_it_answers_by(
             },
             obs={
                 f"{sv}|country/KEN": [{"earliestDate": "2010", "latestDate": "2014", "obsCount": 5}]
-                for sv in with_data
+                for sv in _WITH_DATA_TWO_WAYS
             },
             detect={
                 query: {
-                    "svs": list(nodes),
-                    "cosine_scores": [0.9 - 0.01 * i for i in range(len(nodes))],
+                    "svs": list(recalled),
+                    "cosine_scores": [0.9 - 0.01 * i for i in range(len(recalled))],
                 }
             },
             resolve={"Kenya": "country/KEN"},
@@ -697,10 +695,55 @@ def test_a_stand_in_with_no_total_states_the_breakdown_it_answers_by(
             )
         )
 
-    answer = assert_stand_in_replays(monkeypatch, resolve)
+    return resolve
 
-    assert {sv.ref.ref for sv in answer.resolved.members} == set(with_data)
+
+def test_a_stand_in_with_no_total_states_the_breakdown_it_answers_by(
+    bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "under-five mortality" in Kenya elects the by-sex reading, which has no data there,
+    and its estimated sibling stands in. The sibling's family has no total and two
+    breakdowns, and only its by-sex members hold data, so it answers by sex and states
+    `family_total_absent`, as the same question electing it does
+    (`assert_stand_in_replays`)."""
+    answer = assert_stand_in_replays(monkeypatch, _read_two_ways(bind_catalogue))
+
+    assert {sv.ref.ref for sv in answer.resolved.members} == set(_WITH_DATA_TWO_WAYS)
     assert [slot.property for slot in answer.definition.identity.slots] == [_SEX]
+
+
+def test_an_alternate_plans_breakdown_read_runs_off_the_event_loop(
+    bind_catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With `max_candidates` at 1 the estimated sibling's two breakdowns are cut to one,
+    and recall missed its wealth-quintile member, so the sibling's plan reads that member's
+    coverage (`_breakdown_unread`). The read runs off the event loop, made before the
+    status rule's synchronous judgement reads the plan (`ready_alternate_plans`)."""
+    monkeypatch.setattr(settings(), "max_candidates", 1)
+    reads: list[tuple[list[str], bool]] = []
+
+    def read_coverage(stat_vars, **kwargs):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            on_loop = False
+        else:
+            on_loop = True
+        reads.append((list(stat_vars), on_loop))
+        return availability.read_coverage(stat_vars, **kwargs)
+
+    monkeypatch.setattr(phase_place_materialise, "read_coverage", read_coverage)
+
+    _read_two_ways(
+        bind_catalogue,
+        recalled=[sv for sv in _READ_TWO_WAYS if not sv.endswith("WEALTH_QUANTILE--Q5")],
+    )()
+
+    assert reads
+    assert {sv for stat_vars, _ in reads for sv in stat_vars} == {
+        "undata/who/MORT_U5_EST.WEALTH_QUANTILE--Q5"
+    }
+    assert not any(on_loop for _, on_loop in reads)
 
 
 def _estimated(variable: UnVariable, *, estimated: bool) -> UnVariable:

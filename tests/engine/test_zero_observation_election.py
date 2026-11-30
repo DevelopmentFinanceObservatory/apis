@@ -32,7 +32,7 @@ from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import offline_resolve
+from tests.engine._harness import offline_resolve, walk_options
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.engine.test_dataset_resubmit import _identity_entry_from_spec
 from tests.fixtures import FakeGraph, make_resolver
@@ -1517,10 +1517,14 @@ def _resolve_stray_gender(
     drafted: list[str],
     query: str = _LITERACY_QUERY,
     operations: tuple[Operation, ...] = (),
+    *,
+    walk: bool = False,
 ):
     """Resolve `query` in Bangladesh over `elected` and `others`, all with
     data, with `drafted` drafted on `gender` on the elected shape and the others
-    nominated."""
+    nominated. With `walk`, the mint's walk settles each family over a graph holding no
+    literacy StatVar beyond these (`walk_options`), so a family holds the members named
+    here and no more."""
     nodes = {
         **_LITERACY_NODES,
         _LITERACY_UNSEXED_SV: _literacy_node("Literacy rate", None),
@@ -1553,6 +1557,12 @@ def _resolve_stray_gender(
         ),
     }
     svs = [elected, *others]
+    if walk:
+        nodes = {
+            dcid: node
+            for dcid, node in nodes.items()
+            if dcid in svs or not dcid.endswith("ZeroObsGuard")
+        }
     graph = FakeGraph(
         nodes=nodes,
         detect={query: {"svs": svs, "cosine_scores": [0.90, 0.85, 0.84]}},
@@ -1576,7 +1586,7 @@ def _resolve_stray_gender(
                 observations={}, availability={}, scope_availability=graph.scope_availability
             ),
             coverage=empty_coverage_snapshot(),
-            options=EngineOptions(),
+            options=walk_options(graph) if walk else EngineOptions(),
         )
     )
 
@@ -1670,7 +1680,7 @@ def test_a_stray_value_binds_every_candidate_the_elected_reading_included(
     male nominees are the candidates, without the unsexed elected reading, and with no
     reading holding a value of the set the part refuses naming the set."""
     query = _LITERACY_QUERY if drafted == ["Female"] else "male and female literacy rate"
-    result = _resolve_stray_gender(elected, others, drafted, query)
+    result = _resolve_stray_gender(elected, others, drafted, query, walk=True)
 
     answers = result.flagged_match or () if result.status == "no_data" else result.specs
     assert (
@@ -1746,6 +1756,7 @@ def test_a_lone_reading_of_a_drafted_set_discloses_the_value_it_leaves_out():
         [_PROJECTED_FEMALE_LITERACY_SV, _LITERACY_NO_GENDER_SV],
         ["Female", "Male"],
         "male and female literacy rate",
+        walk=True,
     )
 
     assert result.status == "definite"
@@ -1768,6 +1779,7 @@ def test_a_drafted_set_the_elected_reading_holds_part_of_binds_that_part_and_dep
         [_LITERACY_NO_GENDER_SV, _ESTIMATED_LITERACY_UNSEXED_SV],
         ["Female", "Male"],
         "male and female literacy rate",
+        walk=True,
     )
 
     (elected,) = [
@@ -1877,6 +1889,7 @@ def _resolve_by_sex(
     *,
     query: str = "male and female literacy rate",
     with_data: list[str] | None = None,
+    walk: bool = False,
 ):
     """Resolve `query` in Bangladesh over the unsexed literacy rate, elected, and the
     by-sex literacy members `others`, with `drafted` drafted on `gender` and the next two
@@ -1909,7 +1922,7 @@ def _resolve_by_sex(
                 observations={}, availability={}, scope_availability=graph.scope_availability
             ),
             coverage=empty_coverage_snapshot(),
-            options=EngineOptions(),
+            options=walk_options(graph) if walk else EngineOptions(),
         )
     )
 
@@ -1952,7 +1965,7 @@ def test_a_drafted_set_reaches_readings_whose_families_hold_each_value(others, m
     Female and a Male member
     serves both sexes, a family's total, which holds no sex, is pinned out and never read,
     and a family holding only Female serves it and departs "Male" once."""
-    result = _resolve_by_sex(others, ["Female", "Male"])
+    result = _resolve_by_sex(others, ["Female", "Male"], walk=True)
 
     assert result.status == "candidates"
     assert _members_by_answer(result) == sorted(members)

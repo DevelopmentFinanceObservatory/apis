@@ -10,18 +10,25 @@ from typing import cast
 
 import pytest
 
+from origin_catalogue import BASE, Catalogue
+from origin_catalogue.families import FamilyKey
 from search.engine.bind import SlotBindingDraft
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_place_materialise
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.phase_election import SettledShape
-from search.engine.region.state import ResolveState
+from search.engine.region.state import CodeRule, ResolveState
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.engine import test_aid_dataset_bind_e2e as aid
 from tests.engine import test_candidate_provenance as provenance
 from tests.engine import test_zero_observation_election as zero_observation
-from tests.engine._alternate_replay import Answer, assert_alternates_replay, bound_slots
+from tests.engine._alternate_replay import (
+    Answer,
+    _observed,
+    assert_alternates_replay,
+    bound_slots,
+)
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._quantity import NO_QUANTITY
 
@@ -30,6 +37,8 @@ from tests.engine.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixt
     _coverage,
     _read_recorded_exclusions,
 )
+from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
+from tests.origin_catalogue.support import build_arc_tables
 
 
 def _aid_to_kenya(
@@ -177,7 +186,8 @@ _UNDER_FIVE = "undata/AGE-Y0T4"
 
 
 def _age_shape() -> ShapeDraft:
-    """A menu shape whose age slot holds the 5 to 9 band alone."""
+    """A menu shape whose age slot holds the 5 to 9 band alone, over a family the catalogue
+    holds whole (`ShapeDraft.held_family`), so the band is all the family holds."""
     return ShapeDraft(
         shape_id="age_5_to_9",
         label="age 5 to 9",
@@ -188,6 +198,7 @@ def _age_shape() -> ShapeDraft:
         meas_denom_dcid=None,
         slot_keys=(_AGE_SLOT,),
         slot_taxonomy={"how:undataAge": ["undata/AGE-Y5T9"]},
+        held_family=FamilyKey("Person", "count", "measuredValue", None, None, False, False),
     )
 
 
@@ -280,16 +291,61 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
     assert settled_beside == [elected, stand_in]
 
 
+def _hold_literacy_families(bind_catalogue: Callable[[Catalogue], None]) -> None:
+    """Bind a catalogue holding the unsexed, adult female and youth female literacy rates of
+    `test_zero_observation_election._resolve_stray_gender`, each the whole of its family,
+    so the nominees' gender taxonomies are exact (`ShapeDraft.held_family`)."""
+    arcs = {
+        zero_observation._LITERACY_UNSEXED_SV: zero_observation._literacy_node(
+            "Literacy rate", None
+        )["arcs"],
+        zero_observation._ADULT_FEMALE_LITERACY_SV: zero_observation._literacy_node(
+            "Adult female literacy rate",
+            "Female",
+            denom="Count_Person_15OrMoreYears",
+            meas_prop="literacy",
+        )["arcs"],
+        zero_observation._YOUTH_FEMALE_LITERACY_SV: zero_observation._literacy_node(
+            "Youth female literacy rate",
+            "Female",
+            denom="Count_Person_15To24Years",
+            meas_prop="youthLiteracy",
+        )["arcs"],
+    }
+    bind_catalogue(
+        restrictive_catalogue(
+            provenances=[provenance_row(_LITERACY_SOURCE, BASE)],
+            base_variables={dcid: ([_LITERACY_SOURCE], []) for dcid in arcs},
+            arcs=build_arc_tables(
+                dfo={},
+                base=arcs,
+                schema={
+                    denominator: {"typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]}}
+                    for denominator in (
+                        "Count_Person",
+                        "Count_Person_15OrMoreYears",
+                        "Count_Person_15To24Years",
+                    )
+                },
+            ),
+        )
+    )
+
+
+_LITERACY_SOURCE = "dc/base/WorldDevelopmentIndicators"
+
+
 def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lacks_it(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, bind_catalogue: Callable[[Catalogue], None]
 ):
     """ "male literacy rate in Bangladesh" elects the unsexed literacy rate, which has no
     gender slot and admits no match on gender, and the reply drafts Male there, a stray
-    value. Each nominee's gender slot holds Female alone, so the draft does not transfer
-    and would leave gender to the engine, serving Female. The question names Male by its
-    words (`value_labels.named_values`), so the walk drops each nominee (`_walk_plan`,
-    `_named_unheld`); the guard refuses them on the stray value too, so the part's answer
-    is the refusal it was."""
+    value. Each nominee's family, which the catalogue holds whole, holds Female alone, so
+    the draft does not transfer and would leave gender to the engine, serving Female. The
+    question names Male by its words (`value_labels.named_values`), so the walk drops each
+    nominee (`_walk_plan`, `_named_unheld`); the guard refuses them on the stray value too,
+    so the part's answer is the refusal it was."""
+    _hold_literacy_families(bind_catalogue)
     placed: list[ResolveState] = []
     facet_requests = pipeline_module._phase_facet_requests
 
@@ -311,6 +367,7 @@ def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lack
     )
 
     (state,) = placed
+    assert all(state.capped_shapes[index].held_family is not None for index in (1, 2))
     assert not any(match.code_system == "gender" for match in state.admitted_qualifiers)
     assert [
         phase_place_materialise._walk_plan(
@@ -319,3 +376,44 @@ def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lack
         for index in (1, 2)
     ] == [None, None]
     assert (result.status, result.no_data_reason) == ("no_data", "qualifier_not_bound")
+
+
+def test_an_alternate_narrows_a_drafted_set_on_its_walked_family_as_electing_it_does(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "male and female literacy rate in Bangladesh" drafts Female and Male on the unsexed
+    elected reading and nominates adult literacy, of a female and a male member, and youth
+    literacy, of a female member alone. Each nominee's taxonomy is a recall sample, so
+    grounding leaves the set as written (`bind.identity_population`), and the walk of the
+    youth family narrows it to Female (`phase_place_materialise._alternate_on_walked`), as
+    the same question electing youth literacy narrows it (`_narrow_to_walked`). The served
+    alternate records "Male" as a requirement that departs and refuses nothing
+    (`candidate_collapse._record_narrowed_out`), the one the question electing youth
+    literacy records and answers under."""
+
+    def resolve() -> Answer:
+        return zero_observation._resolve_by_sex(
+            [*zero_observation._ADULT_BY_SEX, zero_observation._YOUTH_FEMALE_BY_SEX],
+            ["Female", "Male"],
+            walk=True,
+        )
+
+    specs = assert_alternates_replay(monkeypatch, resolve)
+
+    assert sorted(
+        (index, bound_slots(spec)["gender"]["state"]) for index, spec in specs.items()
+    ) == [(1, "set"), (2, "value")]
+    assert bound_slots(specs[2])["gender"]["ref"] == "Female"
+    offered, _response = _observed(monkeypatch, resolve)
+    electing, answer = _observed(monkeypatch, resolve, chosen=2)
+    assert offered.state is not None and electing.state is not None
+    assert [(fact.code, fact.asked) for fact in answer.departure_facts.values()] == [
+        ("measure_not_applied", "Male")
+    ]
+    narrowed = [
+        requirement
+        for requirement in electing.state.requirements
+        if isinstance(requirement.rule, CodeRule) and not requirement.refuses
+    ]
+    assert [requirement.rule.codes for requirement in narrowed] == [("Male",)]
+    assert all(requirement in offered.state.requirements for requirement in narrowed)

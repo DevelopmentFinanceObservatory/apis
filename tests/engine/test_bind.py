@@ -16,6 +16,7 @@ from code_index import shared as code_index_shared
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import IndexStamp, MeasureValueRow, PartlyStatedValue, StatVarRow
+from origin_catalogue.families import FamilyKey
 from search.engine.bind import (
     SlotBindingDraft,
     _build_universal_bind_prompt,
@@ -409,6 +410,11 @@ def test_bind_universal_unbinds_a_value_a_dataset_states_on_only_some_of_its_ser
 _AGE_SLOT = SlotKeyDraft(axis="how", property_dcid="undataAge", label="age")
 
 
+# The family the under-five shape stands for, held whole, so its taxonomy is the
+# family's and a drafted set narrows on it (`bind.identity_population`).
+_UNDER5_FAMILY = FamilyKey("Person", "count", "measuredValue", None, None, False, False)
+
+
 @pytest.mark.parametrize(
     ("written", "taxonomy", "expected"),
     [
@@ -496,7 +502,10 @@ def test_bind_universal_grounds_values_in_the_chosen_shapes_taxonomy(
     engine's."""
     shapes = [
         _shape("other_shape", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": ["x"]}),
-        _shape("under5", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": taxonomy}),
+        dataclasses.replace(
+            _shape("under5", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": taxonomy}),
+            held_family=_UNDER5_FAMILY,
+        ),
     ]
     output = elected_reply(
         1,

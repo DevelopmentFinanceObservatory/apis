@@ -7,14 +7,19 @@ import asyncio
 import copy
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
 from code_index.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
 from code_index.shared import get_index, get_measure_index
 from code_index.types import BroadReading, MeasureAxis
-from search.engine.bind import SlotBindingDraft, grounded_drafts, validate_requested_all_bindings
+from search.engine.bind import (
+    SlotBindingDraft,
+    grounded_drafts,
+    identity_population,
+    validate_requested_all_bindings,
+)
 from search.engine.bind_repair import (
     FiredDefault,
     apply_broad_readings,
@@ -744,30 +749,42 @@ def _settle_reply(
 def _require_narrowed_out(state: ResolveState) -> None:
     """Record each value grounding removed from a set the reply drafted on the elected
     shape, which its members hold none of (`bind.grounded_drafts`,
-    `SlotBindingDraft.narrowed_out`), as a requirement that does not refuse: the answer,
-    which binds the rest of the set, departs ``measure_not_applied`` under the value's
-    label. "male and female literacy rate" on a reading whose members hold Female alone
-    binds Female and departs "Male"."""
+    `SlotBindingDraft.narrowed_out`), as a requirement that does not refuse
+    (`require_narrowed_out`). A reading the model declined refuses with its flagged match
+    (`ResolveState.declined`), so it records none."""
+    if state.declined is not None:
+        return
     shape = state.capped_shapes[state.elected_index]
-    labels = shape.value_labels or {}
     for draft in grounded_drafts(list(state.reply_drafts), shape):
-        prop = draft.property_dcid
-        if prop is None:
-            continue
-        for value in draft.narrowed_out:
-            label = labels.get(value, value)
-            state.requirements = with_requirement(
-                state.requirements,
-                code_requirement(
-                    property_dcid=prop,
-                    codes=(value,),
-                    asked=label,
-                    named=(GraphRef(ref=value, label=label),),
-                    departure=unapplied_departure(label, asked=label, property_dcid=prop),
-                    origin="bind",
-                    refuses=False,
-                ),
-            )
+        if draft.property_dcid is not None:
+            require_narrowed_out(state, draft.property_dcid, draft.narrowed_out, shape)
+
+
+def require_narrowed_out(
+    state: ResolveState, prop: str, values: Iterable[str], shape: ShapeDraft
+) -> None:
+    """Record each of `values`, removed on `prop` from a set the reply drafted because the
+    family of `shape` holds none of it, as a requirement that does not refuse: the answer,
+    which binds the rest of the set, departs ``measure_not_applied`` under the value's
+    label (`ShapeDraft.value_labels`). "male and female literacy rate" on a reading whose
+    members hold Female alone binds Female and departs "Male". Grounding removes such a
+    value on a whole family (`_require_narrowed_out`), and the walk on a recall sample
+    (`phase_place_materialise._narrow_to_walked`)."""
+    labels = shape.value_labels or {}
+    for value in values:
+        label = labels.get(value, value)
+        state.requirements = with_requirement(
+            state.requirements,
+            code_requirement(
+                property_dcid=prop,
+                codes=(value,),
+                asked=label,
+                named=(GraphRef(ref=value, label=label),),
+                departure=unapplied_departure(label, asked=label, property_dcid=prop),
+                origin="bind",
+                refuses=False,
+            ),
+        )
 
 
 def _install_region_record(state: ResolveState, record: AxisRecord | None) -> None:
@@ -1021,10 +1038,9 @@ def _validate_sole_option_bindings(
     (`without_sampled_claims`), settles it (`phase_place_materialise._judge_sampled_claims`).
     A shape with no members passes every claim through.
     """
-    population, index_sourced = identity_member_facts(shape_draft)
+    population, complete = identity_population(shape_draft)
     if not population:
         return bindings
-    complete = index_sourced or shape_draft.held_family is not None
     constraints = [member.read_constraints() for member in population.values()]
     # Other claims are under validation themselves, so only the rest state values.
     stated = _collapse_bindings([b for b in bindings if b.evidence != "sole_option"])

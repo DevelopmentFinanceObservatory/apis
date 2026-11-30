@@ -65,7 +65,7 @@ from search.engine.region.observations.dispatch import (
     _attach_observations,
 )
 from search.engine.region.phase_answer import component_reads, failed_closed, finished_scope
-from search.engine.region.phase_election import judge_answer_coverage
+from search.engine.region.phase_election import judge_answer_coverage, require_narrowed_out
 from search.engine.region.phase_place_materialise import (
     note_denominator_unverified,
     refuse_unserved_quantity,
@@ -710,6 +710,21 @@ async def _assemble_definite(
     )
 
 
+def _record_narrowed_out(
+    state: ResolveState, answers: Sequence[tuple[ShapeDraft, Sequence[SlotBindingDraft]]]
+) -> None:
+    """Record each value one of `answers`, the shapes the part serves with their own
+    bindings, narrowed out of a set the reply drafted (`SlotBindingDraft.narrowed_out`) as
+    a requirement that does not refuse (`phase_election.require_narrowed_out`), as the
+    elected shape records the values grounding or its walk narrowed out. An alternate whose
+    walk narrowed its set (`phase_place_materialise._alternate_on_walked`) so states the
+    value it leaves out, as the same question electing it states it."""
+    for shape, bindings in answers:
+        for binding in bindings:
+            if binding.property_dcid is not None and binding.narrowed_out:
+                require_narrowed_out(state, binding.property_dcid, binding.narrowed_out, shape)
+
+
 async def _record_unheld_values(
     state: ResolveState, answers: Sequence[tuple[ShapeDraft, Sequence[SlotBindingDraft]]]
 ) -> None:
@@ -848,16 +863,12 @@ async def _assemble_candidate_set(
     if not state.elected_has_data:
         elected_no_data = _elected_no_data_warning(state, unique_specs)
         state.warnings.append(elected_no_data)
-    await _record_unheld_values(
-        state,
-        [
-            (
-                grounded[spec.spec_id].candidate.shape,
-                grounded[spec.spec_id].candidate.bindings,
-            )
-            for spec in unique_specs
-        ],
-    )
+    answers = [
+        (grounded[spec.spec_id].candidate.shape, grounded[spec.spec_id].candidate.bindings)
+        for spec in unique_specs
+    ]
+    _record_narrowed_out(state, answers)
+    await _record_unheld_values(state, answers)
     # Each survivor is judged on its own shape and bindings, the unit request its Spec is
     # served under and its own coverage records, and a requirement departs unless every
     # survivor meets it (`requirements.settle_candidate_set`).
@@ -1103,6 +1114,7 @@ async def assemble_candidates(
         # and an installed stand-in bind their own drafts, records nothing and reads no
         # labels.
         lone = grounded[unique_specs[0].spec_id].candidate
+        _record_narrowed_out(state, [(lone.shape, lone.bindings)])
         await _record_unheld_values(state, [(lone.shape, lone.bindings)])
         return await _assemble_definite(state, unique_specs, grounded, rate_cache, mark=mark)
     return await _assemble_candidate_set(

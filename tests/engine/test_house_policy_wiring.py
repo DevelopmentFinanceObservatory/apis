@@ -5,6 +5,7 @@ running once per bind call that elects a shape, the drafts a moved election keep
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -15,6 +16,7 @@ import pytest
 
 from code_index.shared import get_index
 from entity_resolution import Admission, EntityResolver
+from origin_catalogue.families import FamilyKey
 from search.engine.bind import (
     _MEASURING_BIND_SYSTEM_PROMPT,
     ShapeRating,
@@ -374,7 +376,12 @@ def test_a_move_grounds_the_replys_drafts_as_written_on_the_new_shape():
     written (`_UniversalBindOutput.drafted`), as a reply electing that shape grounds it.
     The old shape holds Grant alone and narrowed the set to it; the new one holds both, so
     the move binds both and narrows nothing out."""
-    old = _shape("old", _FLOW, taxonomy={"how:flowKind": ["Grant"]})
+    # The old shape's family is held whole, so its taxonomy is the family's and grounding
+    # narrows a drafted set on it (`bind.identity_population`).
+    old = dataclasses.replace(
+        _shape("old", _FLOW, taxonomy={"how:flowKind": ["Grant"]}),
+        held_family=FamilyKey("Flow", "amount", "measuredValue", None, None, False, False),
+    )
     new = _shape("new", _FLOW, taxonomy={"how:flowKind": ["Grant", "Loan"]})
     both = SlotBindingDraft(
         axis="how", property_dcid="flowKind", kind="set", value_dcids=["Grant", "Loan"]

@@ -32,8 +32,10 @@ from search.engine.quantity import (
     schema_denominator_kind,
 )
 from search.engine.retrieval.bound_values import (
+    MemberFacts,
     applies_value,
     five_tuple_member_facts,
+    identity_member_facts,
     pair_datasets,
     ratio_base_axis,
     shape_invariants,
@@ -1214,21 +1216,43 @@ def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list
     )
 
 
+def identity_population(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
+    """The members of the family `shape`'s identity denotes (`identity_member_facts`), and
+    whether they are the whole family: the index's rows or a held family
+    (`ShapeDraft.held_family`), where what they lack the family lacks. Otherwise they are a
+    recall sample, and a value they lack a member outside it may hold. A ``sole_option``
+    claim on a sample is marked `SlotBindingDraft.sampled`
+    (`phase_election._validate_sole_option_bindings`), and a drafted set on one is left as
+    written (`_narrowed_to_held`)."""
+    population, index_sourced = identity_member_facts(shape)
+    return population, index_sourced or shape.held_family is not None
+
+
 def _narrowed_to_held(
     bindings: list[SlotBindingDraft], shape: ShapeDraft
 ) -> list[SlotBindingDraft]:
     """The drafts with each set of two or more values narrowed to those some value of the
     slot's taxonomy on `shape` applies (`bound_values.applies_value`), where at least one
-    is and not all are. The removed values ride on the draft (`SlotBindingDraft.narrowed_out`),
-    and the answer departs for each. "male and female literacy rate" drafts Female and Male
-    on a gender slot whose members hold Female alone, and binds Female. A single value, a
-    set no taxonomy value applies, and a slot with no taxonomy entry stay as written: the
-    unrealisable rules judge those (`region.unrealisable`)."""
+    is and not all are, on a shape whose members are the whole family
+    (`identity_population`). The removed values ride on the draft
+    (`SlotBindingDraft.narrowed_out`), and the answer departs for each. "male and female
+    literacy rate" drafts Female and Male on a gender slot whose members hold Female alone,
+    and binds Female. A single value, a set no taxonomy value applies, and a slot with no
+    taxonomy entry stay as written: the unrealisable rules judge those
+    (`region.unrealisable`). On a recall sample a set stays as written too, since a member
+    the sample lacks may hold the value, and the walk of the family narrows it
+    (`phase_place_materialise._narrow_to_walked`)."""
     taxonomy = shape.slot_taxonomy or {}
     narrowed: list[SlotBindingDraft] = []
+    complete: bool | None = None
     for draft in bindings:
         options = taxonomy.get(f"{draft.axis}:{draft.property_dcid}")
         if draft.kind in ("value", "set") and len(draft.value_dcids) > 1 and options:
+            if complete is None:
+                complete = identity_population(shape)[1]
+            if not complete:
+                narrowed.append(draft)
+                continue
             held = [v for v in draft.value_dcids if any(applies_value(v, o) for o in options)]
             if held and len(held) < len(draft.value_dcids):
                 draft = draft.model_copy(
