@@ -126,6 +126,7 @@ _FIXED_COLUMNS: Mapping[str, tuple[str, str]] = {
 
 _ROLE_DESCRIPTIONS: Mapping[str, str] = {
     "provider": "The provider the value flows from.",
+    "agency": "The agency that holds the budget the value flows from.",
     "recipient": "The recipient the value flows to.",
     "creditor": "The creditor the debt is owed to or lent by.",
     "debtor": "The debtor that owes or borrows the debt.",
