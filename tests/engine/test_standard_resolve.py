@@ -2794,6 +2794,10 @@ class TestPartitionSlotBinding:
 
 
 _ACTIVITY_ONLY = frozenset({"activitySource"})
+_GVA_GROSS_CONSTRUCTION = "Nominal_Amount_EconomicActivity_GrossValueAdded_ConstructionSector_Gross"
+_GVA_GROSS_CONSTRUCTION_ARCS = _activity_arcs(
+    activitySource="GrossValueAdded", economicSector="ConstructionSector", activityLevel="Gross"
+)
 _ACTIVITY_AND_SECTOR = frozenset({"activitySource", "economicSector"})
 _SECTOR_OPENED = SlotBindingDraft(
     axis="how", property_dcid="economicSector", kind="unbound", evidence="requested_all"
@@ -2862,13 +2866,14 @@ class TestBreakdownDecision:
             pytest.param(
                 _ACTIVITY_ARCS,
                 [_activity_source("unbound")],
-                Candidates(
-                    {
-                        _ACTIVITY_ONLY: (_GDP_NOMINAL, _GVA_NOMINAL, _NDP_NOMINAL),
-                        _ACTIVITY_AND_SECTOR: (_GVA_CONSTRUCTION,),
-                    }
-                ),
-                id="several_signatures_with_nothing_opened_are_candidates",
+                Narrow(_ACTIVITY_AND_SECTOR, lone_signature=True),
+                id="a_signature_another_holds_is_no_separate_breakdown",
+            ),
+            pytest.param(
+                {**_ACTIVITY_ARCS, _GVA_GROSS_CONSTRUCTION: _GVA_GROSS_CONSTRUCTION_ARCS},
+                [_activity_source("unbound"), _SECTOR_OPENED],
+                Candidates({_ACTIVITY_AND_SECTOR | {"activityLevel"}: (_GVA_GROSS_CONSTRUCTION,)}),
+                id="an_opened_signature_another_holds_is_no_separate_breakdown",
             ),
         ],
     )

@@ -759,8 +759,8 @@ class Keep:
 class Narrow:
     """The identity carries `properties` and leaves every other what or how slot out, so a
     mint of it serves only the members asserting nothing else. `lone_signature` marks a
-    family no bound or opened slot narrowed, whose members all break down by one
-    signature: the answer is narrower than asked."""
+    family no bound or opened slot narrowed, whose members break down by one signature
+    and by signatures it holds: the answer is narrower than asked."""
 
     properties: frozenset[str]
     lone_signature: bool = False
@@ -806,7 +806,9 @@ def breakdown_decision(
     family keeps every slot, naming the unopened properties its members assert
     (`Keep.unopened`). With nothing opened, members asserting only bound properties
     narrow to those, one signature narrows to it beside them, and several are `Candidates`.
-    A member whose constraints are unknown has no signature, since the mint drops it."""
+    A signature another strictly holds is no separate breakdown, with nothing opened or
+    among the signatures holding the opened slots (`_widest`). A member whose
+    constraints are unknown has no signature, since the mint drops it."""
     if is_role_bearing(shape):
         return Keep()
     admitted = _admit_standard_members(shape, list(bindings), role_keys)
@@ -832,17 +834,28 @@ def breakdown_decision(
     if opened:
         if any(signature <= opened for signature in signatures):
             return Narrow(bound | opened)
-        named = {
-            signature: tuple(svs) for signature, svs in by_signature.items() if opened <= signature
-        }
+        named = _widest([s for s in signatures if opened <= s])
         if named:
-            return Candidates(named, bound)
+            return Candidates(
+                {signature: tuple(by_signature[signature]) for signature in named}, bound
+            )
         return Keep(frozenset().union(*signatures) - opened)
     if frozenset() in signatures:
         return Narrow(bound)
+    signatures = _widest(signatures)
     if len(signatures) == 1:
         return Narrow(bound | signatures[0], lone_signature=True)
-    return Candidates({signature: tuple(svs) for signature, svs in by_signature.items()}, bound)
+    return Candidates(
+        {signature: tuple(by_signature[signature]) for signature in signatures}, bound
+    )
+
+
+def _widest(signatures: Sequence[frozenset[str]]) -> tuple[frozenset[str], ...]:
+    """The `signatures` no other strictly holds, in order. A copy carrying a signature
+    serves every member asserting no slot outside it, so the copy of a signature another
+    holds serves only members the larger copy serves too: the larger copy alone serves
+    both signatures' members and duplicates none."""
+    return tuple(s for s in signatures if not any(s < other for other in signatures))
 
 
 @dataclass(frozen=True)

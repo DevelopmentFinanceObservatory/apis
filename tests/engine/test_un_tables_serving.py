@@ -596,6 +596,79 @@ def test_one_breakdown_left_with_data_answers_by_it_with_a_departure(bind_catalo
     assert [departure.code for departure in result.departure_facts.values()] == ["closest_match"]
 
 
+_AGE = "undataAge"
+_BY_AGE = {
+    f"undata/who/MORT_U5_RATE.AGE--{code}": {_AGE: f"undata/AGE-{code}"}
+    for code in ("Y0T4", "Y5T14")
+}
+_BY_AGE_AND_SEX = {
+    f"{sv}__SEX--{sex}": constraints | {_SEX: f"undata/SEX-{sex}"}
+    for sv, constraints in _BY_AGE.items()
+    for sex in ("F", "M")
+}
+
+
+def test_a_breakdown_nested_in_another_answers_alone_by_the_larger_one(
+    bind_catalogue,
+) -> None:
+    """The WHO series has no total, and breaks down by age and by age and sex, every member
+    holding data in Kenya. A copy by age would serve the by-age members the copy by age and
+    sex serves as the sex totals, so the part answers definite by age and sex alone, its
+    sex slot inapplicable, serving the by-age members of the six, warning that the family
+    has no total with the `closest_match` departure."""
+    members = _BY_AGE | _BY_AGE_AND_SEX
+    bind_catalogue(
+        restrictive_catalogue(
+            provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
+            un_mirror=un_mirror(
+                {
+                    sv: un_variable(
+                        _SERIES,
+                        name=sv,
+                        constraints={
+                            prop: (prop, value, value) for prop, value in constraints.items()
+                        },
+                    )
+                    for sv, constraints in members.items()
+                }
+            ),
+        )
+    )
+    graph = FakeGraph(
+        nodes={
+            "country/KEN": {"label": "Kenya", "type": "Country"},
+            _SERIES: {"label": "Under-five mortality rate"},
+            _AGE: {"label": "Age"},
+            _SEX: {"label": "Sex"},
+            **{sv: _member_node(sv, constraints) for sv, constraints in members.items()},
+        },
+        obs={
+            f"{sv}|country/KEN": [{"earliestDate": "2010", "latestDate": "2014", "obsCount": 5}]
+            for sv in members
+        },
+        detect={
+            _WEALTH_QUERY: {
+                "svs": list(members),
+                "cosine_scores": [0.9 - 0.01 * i for i in range(len(members))],
+            }
+        },
+        resolve={"Kenya": "country/KEN"},
+    )
+
+    result = _resolve_two_breakdowns(graph)
+
+    assert result.status == "definite"
+    (answer,) = result.specs
+    assert [slot.property for slot in answer.definition.identity.slots] == [_AGE, _SEX]
+    assert {sv.ref.ref for sv in answer.resolved.members} == set(_BY_AGE)
+    assert answer.resolved.stat_vars.member_count == len(members)
+    assert _SEX in answer.resolved.inapplicable_slots
+    assert [w.spec_id for w in result.warnings if w.code == "family_total_absent"] == [
+        answer.spec_id
+    ]
+    assert [departure.code for departure in result.departure_facts.values()] == ["closest_match"]
+
+
 # The WHO series read two ways: by sex alone, and estimated, by sex and by the highest
 # wealth quintile, with no total either way. Each member maps to its name, its one slot,
 # that slot's value and whether it is estimated.
@@ -904,7 +977,6 @@ _QUINTILES = {
 
 _RESIDENCE = "undataResidenceArea"
 _URBAN = ("undata/RES-U", "Urban")
-_AGE = "undataAge"
 _UNDER_FIVE = ("undata/AGE-Y0T4", "Under 5 years old")
 
 
