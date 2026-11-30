@@ -5,7 +5,8 @@
 mints with, its columns sorted and listed once and `groupby.by` sorted. `canonical_options`
 reads stored options back through both, so options the route writes come back unchanged, and
 `stated_options` is the form a recipe's root options take in the canonical recipe
-(`recipe_store.form_faults`).
+(`recipe_store.form_faults`). `record_rendering` is the rendering a stored recipe's root record
+states, `None` when the analysis runner does not read it, which the canonical form refuses.
 
 The analysis runner (`analysis`, `analysis_roots`) and the recipe store both read these, so
 they live apart from either.
@@ -14,7 +15,7 @@ they live apart from either.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -79,6 +80,26 @@ class RootRendering(BaseModel):
         )
 
 
+def record_rendering(record: object) -> RootRendering | None:
+    """The rendering the recipe root record `record` states, as the analysis runner reads it:
+    the rendering of the route's request for its mint `options` (`canonical_options`), which
+    must be a mapping, `null` or left out reading as `{}`, with `columns` and `groupby.by` lists
+    of names (`options_malformed`). So a record data-mcp wrote with no options, or with the
+    rendering members alone, reads the bare frame-layout Parquet, and the sweep writes it as
+    that request; one stating another file, as `format: "csv"`, does not read. `None` for any
+    record the runner does not read, such as one whose options state a pivot. It reads `record`
+    alone and raises nothing a record can cause."""
+    if not isinstance(record, Mapping):
+        return None
+    options = record.get("options")
+    if options is None:
+        options = {}
+    if not isinstance(options, Mapping) or options_malformed(cast("Mapping[str, Any]", options)):
+        return None
+    canonical = canonical_options(cast("Mapping[str, Any]", options))
+    return None if canonical is None else RootRendering.of_options(canonical)
+
+
 def mint_options(rendering: RootRendering) -> dict[str, Any]:
     """The mint `options` a root of `rendering` is read with. A rendering that leaves `columns`
     to the default asks for `enrichment: "default"` in their place, which
@@ -108,16 +129,19 @@ file."""
 
 def canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
     """`options` as the analysis route writes a root's request (`mint_options` of
-    `RootRendering.of_options`): `columns` sorted, listed once and dropped when empty, and
+    `RootRendering.of_options`): each frame-layout member `options` leave out taken from
+    `_ROUTE_BASE_OPTIONS`, `columns` sorted, listed once and dropped when empty, and
     `groupby.by` sorted. `None` when they state a member outside `ROOT_MINT_OPTIONS` or a file
     other than the route's, which the route's request cannot say, or a rendering
-    `RootRendering` refuses, such as `columns` that are no list."""
-    if not set(options) <= ROOT_MINT_OPTIONS or any(
-        options.get(key) != value for key, value in _ROUTE_BASE_OPTIONS.items()
-    ):
+    `RootRendering` refuses. This is the one place a stated root's options are defaulted, so
+    the runner reads a root (`record_rendering`) exactly where the canonical form states it."""
+    if not set(options) <= ROOT_MINT_OPTIONS:
+        return None
+    stated = {**_ROUTE_BASE_OPTIONS, **options}
+    if any(stated[key] != value for key, value in _ROUTE_BASE_OPTIONS.items()):
         return None
     try:
-        return mint_options(RootRendering.of_options(options))
+        return mint_options(RootRendering.of_options(stated))
     except UNREADABLE_BODY:
         return None
 

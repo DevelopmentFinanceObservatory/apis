@@ -167,6 +167,7 @@ _OUTCOMES = (
     "unreproducible",
     "count_unrecorded",
     "root_unresolved",
+    "scope_unverified",
     "anchor_undetermined",
     "basis_undetermined",
     "form_unreached",
@@ -197,6 +198,13 @@ def _upgraded(recipe: dict[str, Any]) -> dict[str, Any]:
     body = {key: value for key, value in recipe.items() if key not in _HASHES}
     normal, key = _hashes(body)
     return {**body, "schema_version": 2, "normal_form_hash": normal, "replay_key": key}
+
+
+def _framed(recipe: dict[str, Any]) -> dict[str, Any]:
+    """`recipe` with each root's options stating the frame-layout file, as the route's request
+    for options stating the rendering alone states it."""
+    roots = [{**root, "options": {**_FRAME_LAYOUT, **root["options"]}} for root in recipe["roots"]]
+    return {**recipe, "roots": roots}
 
 
 @pytest.mark.parametrize(
@@ -579,7 +587,7 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
     (row,) = _stored(stores)
     parameters = row["recipe"]["tree"]["op_spec"]["parameters"]
     assert {name: parameters[name] for name in migrated} == migrated
-    expected = _upgraded({**old, "tree": row["recipe"]["tree"]})
+    expected = _upgraded(_framed({**old, "tree": row["recipe"]["tree"]}))
     assert row["recipe"] == expected
     assert (row["normal_form_hash"], row["replay_key"]) == (
         expected["normal_form_hash"],
@@ -706,7 +714,7 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
     (row,) = _stored(stores)
     pin = row["recipe"]["tree"]["op_spec"]["parameters"]["unit"]
     assert pin == _with(_CONSTANT, candidates[-1])
-    assert row["recipe"] == _upgraded({**old, "tree": row["recipe"]["tree"]})
+    assert row["recipe"] == _upgraded(_framed({**old, "tree": row["recipe"]["tree"]}))
 
 
 _PAIR = "ops_pinned@ocv_pinned"
@@ -999,9 +1007,6 @@ def _run(
     )
 
 
-_SCOPE = {"financingRecipient": ["country/KEN"]}
-
-
 _FLOW_COLUMNS = sorted(_COLUMNS)
 
 
@@ -1038,12 +1043,6 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
         ([_legacy_root(_PLACE, ["kind"])], [dict(_FRAME_LAYOUT)], 0),
         # A root the sort alone rewrites.
         ([_legacy_root(_FLOW, _COLUMNS)], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 0),
-        # A scoped root keeps its scope, which a refresh sends.
-        (
-            [{**_legacy_root(_FLOW, ["kind"]), "scope": _SCOPE}],
-            [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}],
-            0,
-        ),
         # The requests data-mcp's former replay widened on a flow root: no columns, a type
         # selection, and a bare `party_kind`.
         ([_legacy_root(_FLOW, [])], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 1),
@@ -1119,7 +1118,6 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
         "beside-party-kind",
         "no-party-role",
         "sorted-only",
-        "scoped",
         "flow-no-columns",
         "flow-type-selection",
         "flow-bare-party-kind",
@@ -1379,32 +1377,84 @@ def test_twins_that_normalise_to_one_replay_key_keep_the_first_and_retire_the_se
     )
 
 
-@pytest.mark.parametrize(
-    "options",
-    [
-        # No frame-layout members.
-        {"columns": ["b", "a", "a"], "groupby": {"by": ["time_period", "origin"], "op": "sum"}},
-        # A member outside the route's request.
-        {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["b", "a", "a"]},
-    ],
-    ids=["no-frame-layout", "outside-member"],
-)
-def test_options_the_routes_request_cannot_say_are_sorted_and_kept(
-    capsys: pytest.CaptureFixture[str], options: dict[str, Any]
+def test_options_naming_no_frame_layout_file_take_the_routes_request(
+    capsys: pytest.CaptureFixture[str],
 ):
-    """A root naming no `kind` whose options the route's request cannot say has its columns
-    sorted and listed once and `groupby.by` sorted, every other member as stored."""
+    """A root naming no `kind` whose options state no frame-layout member, which the runner
+    reads as the bare frame-layout Parquet (`root_options.record_rendering`), takes the route's
+    request for them: the frame-layout file stated, its columns sorted and listed once and
+    `groupby.by` sorted (`root_options.canonical_options`)."""
+    options = {
+        "columns": ["b", "a", "a"],
+        "groupby": {"by": ["time_period", "origin"], "op": "sum"},
+    }
     stores = Stores()
     root = {**_legacy_root(_PLACE, []), "options": options}
     old = _kind_recipe(stores, [root])
-    expected = dict(options, columns=["a", "b"])
-    if "groupby" in options:
-        expected["groupby"] = {"by": ["origin", "time_period"], "op": "sum"}
+    expected = {
+        **_FRAME_LAYOUT,
+        **options,
+        "columns": ["a", "b"],
+        "groupby": {"by": ["origin", "time_period"], "op": "sum"},
+    }
 
     assert _run(stores) == 0
     assert _kind_summary(capsys)["normalised"] == 1
     (row,) = _stored(stores)
     assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": expected}]})
+
+
+def test_options_outside_the_routes_request_leave_the_row_at_version_1(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A root whose options name a member outside the route's request states a rendering the
+    runner does not read (`root_options.record_rendering`), so the rewrite reaches no canonical
+    form (`root_not_read`) and the row stays as stored."""
+    options = {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["b", "a", "a"]}
+    stores = Stores()
+    root = {**_legacy_root(_PLACE, []), "options": options}
+    old = _kind_recipe(stores, [root])
+    before = _stored(stores)
+
+    assert _run(stores) == 1
+
+    (skip,) = [
+        line for line in _lines(capsys) if line["event"] == "datasets_recipe_normalise_skipped"
+    ]
+    assert {key: skip[key] for key in ("reason", "faults")} == {
+        "reason": "form_unreached",
+        "faults": ["root_not_read"],
+    }
+    assert _stored(stores) == before
+    assert old in [row["recipe"] for row in before]
+
+
+def test_a_root_stating_a_scope_leaves_the_row_scope_unverified(
+    capsys: pytest.CaptureFixture[str],
+):
+    """The runner reads a root by its dataset alone, so a root stating a scope would read every
+    member its dataset holds unless its `spec_id` already names the scoped identity. A row
+    holding one stays at version 1, whole, as `scope_unverified`, naming the root, whose scope
+    the run cannot show its spec applies."""
+    stores = Stores()
+    root = {
+        **_legacy_root(_PLACE, []),
+        "options": dict(_FRAME_LAYOUT),
+        "scope": {"entities": {"observationAbout": ["country/KEN"]}},
+    }
+    _kind_recipe(stores, [root])
+    before = _stored(stores)
+
+    assert _run(stores) == 1
+
+    (skip,) = [
+        line for line in _lines(capsys) if line["event"] == "datasets_recipe_normalise_skipped"
+    ]
+    assert {key: skip[key] for key in ("reason", "unverified_scopes")} == {
+        "reason": "scope_unverified",
+        "unverified_scopes": [f"{_PLACE}@{_CV}"],
+    }
+    assert _stored(stores) == before
 
 
 @pytest.mark.parametrize(
@@ -3237,8 +3287,39 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
             "pin_without_basis",
         ),
         (lambda body: {**body, "roots": [*body["roots"], body["roots"][0]]}, "tree_not_canonical"),
+        (
+            lambda body: {
+                **body,
+                "roots": [
+                    {
+                        **body["roots"][0],
+                        "options": {**body["roots"][0]["options"], "pivot": "time_period"},
+                    }
+                ],
+            },
+            "root_not_read",
+        ),
+        (
+            lambda body: {
+                **body,
+                "roots": [
+                    {
+                        **body["roots"][0],
+                        "scope": {"entities": {"observationAbout": ["country/KEN"]}},
+                    }
+                ],
+            },
+            "root_scoped",
+        ),
     ],
-    ids=["kind", "unjudged-copy", "pin-without-basis", "unreached-root"],
+    ids=[
+        "kind",
+        "unjudged-copy",
+        "pin-without-basis",
+        "unreached-root",
+        "unread-option",
+        "scoped",
+    ],
 )
 def test_the_form_test_names_each_way_a_recipe_falls_short(change: Any, fault: str):
     stores = Stores()

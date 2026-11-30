@@ -317,9 +317,12 @@ which the normal form does not read, so it moves no hash.
 It rewrites a root's request and leaves its reading as stored. The request is its `options`,
 which the normal form reads with the dataset's `spec_id` and which a refresh mints from. The
 reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`: the
-file the stored frame was computed from, which only a mint reads again. Its `scope` stays too. A
-root whose `options.columns` hold the legacy `kind` token, which the mint door refuses as
-`column_unknown`, gets the party kind, class and whole columns in its place when the roles its
+file the stored frame was computed from, which only a mint reads again. A root stating a `scope`
+other than `{}` leaves its row as `scope_unverified`: the runner reads a root by its dataset
+alone, and this build cannot prove that a root's `spec_id` names the identity its scope kept, so
+the row stays at version 1, whole. A root whose `options.columns` hold the legacy `kind`
+token, which the mint door refuses as `column_unknown`, gets the party kind, class and whole
+columns in its place when the roles its
 version's stored coverage holds include a flow party role, a role on a flow axis as the mint
 door reads it (`materialise.enrichment.is_party_role`), `origin` and `destination` among them,
 and none otherwise. A flow root copied from a data-mcp mint record, one whose version holds such
@@ -402,6 +405,8 @@ version 1 for each reason that applies (`RecipeSkip`), counted under the first i
 recorded before `INSTANT` whose roots carry no `stat_var_count`, a data-mcp row from before the
 count whose copies cannot be judged; `root_unresolved`, a root whose rewrite needs its version's
 roles that it cannot rewrite (`RootCause`: `roles_unread` or `rendering_unparsed`);
+`scope_unverified`, a root stating a scope, named `spec_id@content_version` in
+`unverified_scopes`;
 `anchor_undetermined`, a rolling tree whose rolling roots the engine refuses;
 `basis_undetermined`, a pin no `--basis` settles (`BasisCause`); `form_unreached`, a rewrite
 that still falls short of the canonical form (`recipe_store.form_faults`), or a stored recipe
@@ -410,8 +415,9 @@ the rewrite cannot read, such as a tree naming a root index past its `roots`
 in `error` and passes over; and `replay_key_held`, its new key held by another live row it may
 not stand beside, or by a row still waiting when a pass changes nothing. Each such row gets one
 `datasets_recipe_normalise_skipped` line naming its pair, `reason`, every reason in `reasons`,
-what settles it in `settle`, and the detail: `holder`, `unresolved_roots`, `anchor_cause`,
-`pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the `unread_roots`
+what settles it in `settle`, and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
+`anchor_cause`, `pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the
+`unread_roots`
 whose version cannot tell, its `cause` and the `candidate_bases` a `--basis` may give it,
 `faults` and `error`, with `replay_key` where the rewrite computes one. A row a reason leaves
 takes no mark either, so it is judged in the run that writes it.
@@ -615,6 +621,7 @@ from datasets_api.recipe_store import (
     form_faults,
     recipe_hashes,
     side_without_basis,
+    states_scope,
 )
 from datasets_api.reconciliation import sweep
 from datasets_api.recorded_rendering import (
@@ -2374,6 +2381,9 @@ class RecipeSkip(StrEnum):
     # A root whose rewrite needs its version's roles, for the legacy `kind` column or a request
     # data-mcp's former replay widened, that the run cannot rewrite (`RootCause`).
     ROOT_UNRESOLVED = "root_unresolved"
+    # A root states a scope (`recipe_store.states_scope`), which the canonical form holds none
+    # of and this build cannot prove its root's `spec_id` already applies.
+    SCOPE_UNVERIFIED = "scope_unverified"
     # A rolling tree naming no `anchor_roots` whose rolling roots the engine cannot give
     # (`AnchorCause`).
     ANCHOR_UNDETERMINED = "anchor_undetermined"
@@ -2396,6 +2406,7 @@ _SETTLES: Mapping[RecipeSkip, str] = {
     RecipeSkip.ROOT_UNRESOLVED: (
         "record each unresolved root version's coverage, or rewrite its options by hand"
     ),
+    RecipeSkip.SCOPE_UNVERIFIED: "correct each unverified root's dataset by hand",
     RecipeSkip.ANCHOR_UNDETERMINED: "correct the tree's rolling predicates by hand",
     RecipeSkip.BASIS_UNDETERMINED: (
         "pass --basis SPEC_ID@CONTENT_VERSION:PIN=BASIS for each pin, one of its "
@@ -2564,10 +2575,13 @@ def _with_canonical_roots(
     `options`;
     its reading, the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`,
     and its `scope` stay as stored, since only a mint reads a version again and the normal form
-    reads only `spec_id` and `options`. Any other root whose options the route's request cannot
+    reads only `spec_id` and `options`; a root stating a scope leaves its row at version 1
+    (`RecipeSkip.SCOPE_UNVERIFIED`). Any other root whose options the route's request cannot
     say has its columns sorted and listed once and its `groupby.by` sorted, its other members
-    as stored (`root_options.sorted_options`). A root whose version cannot say its roles is
-    rewritten so when its outcome is the same on every role set it may hold (`_reads_roles`).
+    as stored (`root_options.sorted_options`), and its row stays at version 1, since the
+    canonical form holds no root the runner does not read (`FormFault.ROOT_UNREAD`). A root
+    whose version cannot say its roles is rewritten so when its outcome is the same on every
+    role set it may hold (`_reads_roles`).
     A root whose rewrite needs its version's roles when the version cannot say them, or whose
     upgraded options the route's request cannot say, is not rewritten."""
     roots: list[Mapping[str, Any]] = []
@@ -2897,8 +2911,9 @@ def run_normalise_recipes(
     Each row takes one outcome, so the summary's `normalised`, `superseded`, `unchanged` and
     skip counts add up to its `recipes`, the rows read at version 1. A row's skip line names
     every reason that applies in `reasons`, what settles it in `settle`, and the detail of its
-    reasons: `holder`, `unresolved_roots`, `anchor_cause`, `pins` (each undetermined pin with
-    its `pin` name, `roots`, `unread_roots`, `cause` and `candidate_bases`), `faults`, and
+    reasons: `holder`, `unresolved_roots`, `unverified_scopes`, `anchor_cause`, `pins` (each
+    undetermined pin with its `pin` name, `roots`, `unread_roots`, `cause` and
+    `candidate_bases`), `faults`, and
     `error`, the class of what reading an unreadable recipe raised. `replay_key` is the key the rewrite
     computes, left out when the run computes none.
 
@@ -3191,6 +3206,8 @@ def _planned(
         reasons.append(RecipeSkip.COUNT_UNRECORDED)
     if found is not None and found.unresolved:
         reasons.append(RecipeSkip.ROOT_UNRESOLVED)
+    if found is not None and found.unverified:
+        reasons.append(RecipeSkip.SCOPE_UNVERIFIED)
     if found is not None and found.anchor_cause is not None:
         reasons.append(RecipeSkip.ANCHOR_UNDETERMINED)
     if found is not None and found.undetermined:
@@ -3548,6 +3565,8 @@ def _emit_skip(skip: _Skip) -> None:
         detail["unresolved_roots"] = [
             {"root": root, "cause": cause.value} for root, cause in found.unresolved
         ]
+    if found is not None and found.unverified:
+        detail["unverified_scopes"] = list(found.unverified)
     if found is not None and found.anchor_cause is not None:
         detail["anchor_cause"] = found.anchor_cause.value
     if undetermined:
@@ -3895,7 +3914,9 @@ class _Normalised:
     rewrite, with the cause, `anchor_cause` why a rolling tree naming no `anchor_roots` gets
     none, `anchoring` what the anchor rewrite makes of its tree, `widened` how many roots
     naming no `kind` it gives the flow enrichment, `shared` how many roots it marks
-    `RENDERING_SHARED` true, and `judged` how many roots it writes `RENDERING_SHARED` on."""
+    `RENDERING_SHARED` true, and `judged` how many roots it writes `RENDERING_SHARED` on.
+    `unverified` is the `spec_id@content_version` of every root stating a scope
+    (`recipe_store.states_scope`)."""
 
     recipe: Mapping[str, Any]
     rewritten: bool
@@ -3909,6 +3930,7 @@ class _Normalised:
     pins: frozenset[str] = frozenset()
     applied: frozenset[str] = frozenset()
     wide_used: bool = False
+    unverified: tuple[str, ...] = ()
 
     @property
     def basis_used(self) -> bool:
@@ -3981,6 +4003,11 @@ def _normalised_recipe(
         pins=frozenset(names.values()),
         applied=frozenset(applied),
         wide_used=wide_used,
+        unverified=tuple(
+            f"{root['dataset']['spec_id']}@{root['dataset']['content_version']}"
+            for root in rewritten["roots"]
+            if states_scope(root)
+        ),
     )
 
 
