@@ -98,7 +98,7 @@ MAX_REFILL_ATTEMPTS = 3
 REFILL_BUDGET_S = 30.0
 """The longest one refill's facts may take once it holds its permit, the reads of the stored
 frame and the file and the summed read's fold included, within the run's work deadline. The
-facts of a 2,000,000-row CRS frame of 40 StatVars take about 1.5 s."""
+facts of a 2,000,000-row CRS frame of 40 StatVars take 1.2 to 4.4 s."""
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
 _RECOVERY = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
