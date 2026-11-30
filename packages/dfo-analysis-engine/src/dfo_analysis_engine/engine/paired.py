@@ -75,10 +75,11 @@ from dfo_analysis_engine.engine.compare import (
     slice_pair,
 )
 from dfo_analysis_engine.engine.two_sided import (
-    Cells,
+    CellCodes,
     Key,
     KeyPairs,
     KeyPeriods,
+    PeriodPairing,
     key_sample,
     pair_periods,
     split_keys,
@@ -239,6 +240,27 @@ def _members(side: SideSlice, frame: Frame, columns: tuple[str, ...]) -> _Member
     return _Members(slice=side, frame=frame, columns=columns, by_key=by_key, rows=rows)
 
 
+def _paired_cells(
+    left: _Members, right: _Members, *, paired_keys: Sequence[Key], data_columns: Sequence[str]
+) -> tuple[PeriodPairing, list[tuple[Key, str]], list[tuple[Key, str]], list[tuple[Key, str]]]:
+    """`pair_periods` over the two sides' members, with the (key, period) of
+    each matched cell and of each side's cells outside every shared period.
+    The sides' values stay in their `by_key` maps; the code columns
+    `pair_periods` reads are freed on return, before the output frame is
+    built."""
+    left_cells = CellCodes.from_mapping(left.by_key)
+    right_cells = CellCodes.from_mapping(right.by_key)
+    pairing = pair_periods(
+        left_cells, right_cells, numerator_by=data_columns, paired_keys=paired_keys, pooled=False
+    )
+    return (
+        pairing,
+        left_cells.pairs(pairing.matched),
+        left_cells.pairs(pairing.numerator_unmatched),
+        right_cells.pairs(pairing.denominator_unmatched),
+    )
+
+
 def _record(
     exclusions: Exclusions,
     members: _Members,
@@ -369,9 +391,8 @@ def _run_paired(
             left_key_count=len(left.by_key),
             right_key_count=len(right.by_key),
         )
-    left_cells, right_cells = Cells.from_mapping(left.by_key), Cells.from_mapping(right.by_key)
-    pairing = pair_periods(
-        left_cells, right_cells, numerator_by=data_columns, paired_keys=paired, pooled=False
+    pairing, matched, left_outside, right_outside = _paired_cells(
+        left, right, paired_keys=paired, data_columns=data_columns
     )
     if not pairing.matched_periods:
         raise ComparisonPeriodsDisjointError(
@@ -380,7 +401,7 @@ def _run_paired(
 
     cells: list[PairedCell] = []
     kept: list[tuple[Key, str]] = []
-    for key, period in left_cells.pairs(pairing.matched):
+    for key, period in matched:
         key_pairs = tuple(zip(data_columns, key, strict=True))
         left_value, right_value = left.by_key[key][period], right.by_key[key][period]
         value = left_value + right_value if verb == "sum_of" else right_value - left_value
@@ -413,8 +434,8 @@ def _run_paired(
             cells=((key, period) for key in unmatched for period in members.by_key[key]),
         )
     for side, members, outside in (
-        ("left", left, left_cells.pairs(pairing.numerator_unmatched)),
-        ("right", right, right_cells.pairs(pairing.denominator_unmatched)),
+        ("left", left, left_outside),
+        ("right", right, right_outside),
     ):
         exclusions = _record(
             exclusions, members, reason="period_unmatched", side=side, cells=outside

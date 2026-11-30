@@ -51,6 +51,7 @@ from dfo_analysis_engine.engine.share_of import (
     run_share_of,
 )
 from dfo_analysis_engine.engine.two_sided import (
+    CellCodes,
     Cells,
     Key,
     KeyPairs,
@@ -282,8 +283,8 @@ def test_column_pairing_matches_the_per_key_walk(
         key for key in {*numerator, *rng.sample(keys, 1)} if pooled or key in denominator
     )
     numerator_cells, denominator_cells = (
-        Cells.from_mapping(numerator),
-        Cells.from_mapping(denominator),
+        CellCodes.from_mapping(numerator),
+        CellCodes.from_mapping(denominator),
     )
     # `share_of` adds the pooled key `()` to a denominator holding no row;
     # `quotient_of` pairs against one holding no key at all.

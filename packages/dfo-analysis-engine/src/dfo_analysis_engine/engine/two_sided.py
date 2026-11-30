@@ -4,7 +4,7 @@ denominator's own columns, split the numerator keys holding a denominator
 group from those holding none and record the latter, match each paired key's
 periods with its group's and record the periods left out, and divide one
 matched cell. A side's sums and the pairing are held a column at a time
-(`Cells`, `PeriodPairing`), so a side of a million cells holds no Python
+(`Cells`, `CellCodes`, `PeriodPairing`), so a side of a million cells holds no Python
 object per cell.
 
 Which units, facets and keys may pair across the two sides is each verb's
@@ -20,7 +20,7 @@ import heapq
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal, cast
+from typing import Literal, Self, cast
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, scalar_kernel, unit_codes
@@ -105,34 +105,33 @@ class DenominatorByPartialError(Exception):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Cells:
-    """One side's (key, period) cells, a column per field, so a million
-    cells hold no Python object each.
+class CellCodes:
+    """One side's (key, period) cells as codes, a column per field, so a
+    million cells hold no Python object each.
 
     `keys` lists each key once, by its own `by` values, and `periods` each
     period a cell holds once, sorted. Cell `i` is key `keys[key[i]]` in
-    period `periods[period[i]]` with value `value[i]`; `key` and `period`
-    are `int64` codes and `value` is `float64`. A cell appears once, and a
-    key's cells appear in the order its periods were first read. `keys` may
-    hold a key with no cell, which a verb reads as a key holding no period.
+    period `periods[period[i]]`; `key` and `period` are `int64` codes. A
+    cell appears once, and a key's cells appear in the order its periods
+    were first read. `keys` may hold a key with no cell, which a verb reads
+    as a key holding no period. `pair_periods` reads only these codes, so a
+    verb holding its values elsewhere pairs through `CellCodes` alone.
     """
 
     keys: tuple[Key, ...]
     periods: tuple[str, ...]
     key: pa.Array
     period: pa.Array
-    value: pa.Array
 
     def __len__(self) -> int:
         return len(self.key)
 
-    @classmethod
-    def from_mapping(cls, by_key: Mapping[Key, Mapping[str, float]]) -> Cells:
-        """The cells of `by_key`, each key's `{period: value}` series, in its
-        order."""
+    @staticmethod
+    def from_mapping(by_key: Mapping[Key, Collection[str]]) -> CellCodes:
+        """The cells of `by_key`, each key's periods, in its order."""
         periods = sorted({period for series in by_key.values() for period in series})
         period_codes = {period: code for code, period in enumerate(periods)}
-        return cls(
+        return CellCodes(
             keys=tuple(by_key),
             periods=tuple(periods),
             key=pa.array(
@@ -143,13 +142,9 @@ class Cells:
                 [period_codes[period] for series in by_key.values() for period in series],
                 type=pa.int64(),
             ),
-            value=pa.array(
-                [value for series in by_key.values() for value in series.values()],
-                type=pa.float64(),
-            ),
         )
 
-    def with_key(self, key: Key) -> Cells:
+    def with_key(self, key: Key) -> Self:
         """These cells, with `key` among `keys` if it is not already."""
         return self if key in self.keys else replace(self, keys=(*self.keys, key))
 
@@ -166,6 +161,14 @@ class Cells:
             (self.keys[key], self.periods[period])
             for key, period in zip(keys, periods, strict=True)
         ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Cells(CellCodes):
+    """One side's (key, period) cells and their sums: `CellCodes` and
+    `value`, cell `i`'s sum as `float64`."""
+
+    value: pa.Array
 
     def series(self) -> dict[Key, dict[str, float]]:
         """Each key's `{period: value}` series, a key with no cell absent."""
@@ -508,7 +511,7 @@ class PeriodPairing:
     in time.
 
     `matched` holds the numerator cells (positions in the numerator's
-    `Cells`) a key shares with its group, ordered by key in the order given
+    `CellCodes`) a key shares with its group, ordered by key in the order given
     and then by period, and `matched_denominator` the group's cell each one
     divides by. `keys_without_shared_period` are the paired keys sharing no
     period with their group, in the same order and as `(column, value)`
@@ -546,8 +549,8 @@ class PeriodPairing:
 
 
 def pair_periods(
-    numerator: Cells,
-    denominator: Cells,
+    numerator: CellCodes,
+    denominator: CellCodes,
     *,
     numerator_by: Sequence[str],
     paired_keys: Sequence[Key],
@@ -661,7 +664,7 @@ def pair_periods(
     )
 
 
-def _recoded(cells: Cells, periods: Sequence[str]) -> pa.Array:
+def _recoded(cells: CellCodes, periods: Sequence[str]) -> pa.Array:
     """`cells`' period codes as positions in `periods`, which holds each of
     `cells.periods`."""
     places = array_kernel(
