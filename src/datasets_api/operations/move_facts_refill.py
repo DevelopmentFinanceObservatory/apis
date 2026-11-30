@@ -11,10 +11,11 @@ queues nothing. No request waits on the facts.
 The operation is an ordinary row, one per link, file and stamp: its `request_identity` is
 `{subject_id, content_version, refill_move_facts: <rendering_key>, artifact_digest, stamp:
 <facts stamp>}`, so a link re-rendered to new bytes queues a refill of its own, with no members, `HEAD_CHECK_OPTIONS` as its rendering and a zero estimate, as a renewal's is
-(`operations.renewal`), so no request can name it and nobody polls it. A row on record for the
-link, file and stamp queues nothing more, except a retryable failed row, which `create_or_get` resets
-under a new submission, and a `pending` row whose task create was lost, which a later queue
-claims once it has waited `ENQUEUE_RECOVERY_SECONDS`. A new row leaves half of
+(`operations.renewal`), so no request can name it and nobody polls it. A live row on record for
+the link, file and stamp queues nothing more. A retryable failed row, and a completed one, since
+the link stores the deferred read again, `create_or_get` resets under a new submission; a
+`pending` row whose task create was lost a later queue claims once it has waited
+`ENQUEUE_RECOVERY_SECONDS`. A new row leaves half of
 `DATASETS_OPERATION_BACKLOG_MAX` free, and the task create waits at most
 `HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A full backlog, a store error or a failed create is
 logged and fails nothing. The deferred read is the refill's record, written with the link: a
@@ -24,13 +25,15 @@ create pool, off the request), so a failed queue or a row
 failed retryable is recovered by the next read while the link keeps serving the file. The same
 read queues the refill of a stale link, a bare frame-layout Parquet file whose link stores no
 read of its bytes under the serving index's facts stamp, as every link does after a change of
-the facts format or the code index: its row also names the stamp the link stores
-(`REPLACES`), and the worker reads the facts only while the link still stores that stamp, so
-a link a render under another index wrote since is left as it is. The serve states no facts
-for the link until the refill stores them.
+the facts format or the code index: it first stores a deferred read of the bytes under that
+stamp with the link while the link still stores what the read found
+(`VersionRecordWriter.settle_move_facts`), so a link a render under another index wrote since
+is left as it is, and then queues the refill of that deferred read, the row a render's
+deferral queues. The serve states no facts for the link until the refill stores them.
 
 The worker reads the facts (`refill_move_facts`) under one materialise permit, within
-`REFILL_BUDGET_S` of taking it: the first stored frame a tier holds of those that serve the
+`REFILL_BUDGET_S` of taking it, its summed read waiting for a facts' fold permit up to that
+deadline: the first stored frame a tier holds of those that serve the
 version (`recorded_rendering.serving_frames`), a derived version's own and then its base
 version's (`render.linked_stored_frame`), and
 the linked file's bytes from any tier that holds them intact, whose row groups go through the
@@ -99,7 +102,7 @@ from datasets_api.render import (
     states_move_facts,
 )
 from datasets_api.version_store import enriched_rendering_key
-from datasets_api.versions import ArtifactRecord
+from datasets_api.versions import ArtifactRecord, VersionRecordWriter
 from materialise.trace import stated_five_tuples
 from series_coverage.index import Estimate
 
@@ -114,10 +117,6 @@ logger = logging.getLogger(__name__)
 # The `request_identity` key that marks an operation as a move facts refill, holding the
 # rendering key of the link it refills.
 REFILL_MARKER = "refill_move_facts"
-
-# The `request_identity` key of the refill of a stale link, holding the stamp of the move
-# facts the link stored when it was served (`_stored_stamp`).
-REPLACES = "replaces"
 
 MAX_REFILL_ATTEMPTS = 3
 """The refill attempts a deferred read takes before the link settles a stamped null."""
@@ -138,34 +137,26 @@ def refill_identity(
     rendering_key: str,
     artifact_digest: str,
     stamp: str,
-    replaces: str | None = None,
 ) -> dict[str, object]:
     """The `request_identity` of the refill of the link `rendering_key` of `{subject_id,
-    content_version}` to the file of `artifact_digest` under the facts stamp `stamp`. A link
-    replaced by other bytes is a refill of its own. `replaces` is the stamp of the move facts
-    a served link stored with no read of its bytes under `stamp` (`_stored_stamp`), for the
-    refill of a stale link; the refill of a deferred read names none."""
-    identity: dict[str, object] = {
+    content_version}` to the file of `artifact_digest` under the facts stamp `stamp`, whichever
+    read queued it. A link replaced by other bytes is a refill of its own."""
+    return {
         "subject_id": subject_id,
         "content_version": content_version,
         REFILL_MARKER: rendering_key,
         "artifact_digest": artifact_digest,
         "stamp": stamp,
     }
-    if replaces is not None:
-        identity[REPLACES] = replaces
-    return identity
 
 
 @dataclass(frozen=True)
 class RefillTarget:
-    """The link, the file and the facts stamp a refill operation names, and for a stale link
-    the stamp of the move facts it stored when it was served (`refill_identity`)."""
+    """The link, the file and the facts stamp a refill operation names (`refill_identity`)."""
 
     rendering_key: str
     artifact_digest: str
     stamp: str
-    replaces: str | None = None
 
 
 def refill_target(request_identity: object) -> RefillTarget | None:
@@ -176,12 +167,9 @@ def refill_target(request_identity: object) -> RefillTarget | None:
     key = request_identity.get(REFILL_MARKER)
     digest = request_identity.get("artifact_digest")
     stamp = request_identity.get("stamp")
-    replaces = request_identity.get(REPLACES)
     if not isinstance(key, str) or not isinstance(digest, str) or not isinstance(stamp, str):
         return None
-    if replaces is not None and not isinstance(replaces, str):
-        return None
-    return RefillTarget(rendering_key=key, artifact_digest=digest, stamp=stamp, replaces=replaces)
+    return RefillTarget(rendering_key=key, artifact_digest=digest, stamp=stamp)
 
 
 def _stored_stamp(stored: Mapping[str, object] | None) -> str:
@@ -250,6 +238,9 @@ class RefillQueueDeps(Protocol):
     @property
     def snapshot_reader(self) -> SnapshotReader | None: ...
 
+    @property
+    def version_writer(self) -> VersionRecordWriter: ...
+
 
 def queue_move_facts_refill(
     deps: RefillQueueDeps,
@@ -314,10 +305,11 @@ def queue_served_refills(
     `artifacts`, a stored version's listed files, and stores no read of it under `stamp`, the
     serving index's facts stamp, unless a live row for the link, the file and the stamp is on
     record. A link storing a deferred read of the file under `stamp`
-    (`ArtifactEntryModel.move_facts_deferred`) queues its refill; so does a stale link
+    (`ArtifactEntryModel.move_facts_deferred`) queues its refill. So does a stale link
     (`_stale`), a bare frame-layout Parquet file keyed under `enrichment_digest` whose facts
-    were read under another stamp, an older facts format or code index, or not read, and
-    whose refill names the stamp it stores (`refill_identity`). The serve states no facts for
+    were read under another stamp, an older facts format or code index, or not read, once
+    the link stores a deferred read under `stamp` in place of what this read found
+    (`_defer_stale`); a link written since is left as it is. The serve states no facts for
     either until the refill stores them. The queue reads the links only when a listed file
     states no read under `stamp`, so a version whose files all do reads nothing. Every
     failure is logged and swallowed."""
@@ -333,16 +325,18 @@ def queue_served_refills(
             if location.artifact_digest in unread
         }
         for written in links.values():
-            if (
-                move_facts_deferral(
-                    written.move_facts, artifact_digest=written.artifact_digest, stamp=stamp
+            if move_facts_deferral(
+                written.move_facts, artifact_digest=written.artifact_digest, stamp=stamp
+            ) is None and not (
+                _stale(written, stamp=stamp, enrichment_digest=enrichment_digest, site=site)
+                and _defer_stale(
+                    deps,
+                    subject_id=subject_id,
+                    content_version=content_version,
+                    written=written,
+                    stamp=stamp,
                 )
-                is not None
             ):
-                replaces = None
-            elif _stale(written, stamp=stamp, enrichment_digest=enrichment_digest, site=site):
-                replaces = _stored_stamp(written.move_facts)
-            else:
                 continue
             _queue_link(
                 deps,
@@ -350,8 +344,41 @@ def queue_served_refills(
                 content_version=content_version,
                 written=written,
                 stamp=stamp,
-                replaces=replaces,
             )
+
+
+def _defer_stale(
+    deps: RefillQueueDeps,
+    *,
+    subject_id: str,
+    content_version: str,
+    written: StoredArtifactLocation,
+    stamp: str,
+) -> bool:
+    """Store a deferred read of the stale link `written`'s bytes under `stamp` while the link
+    still stores the move facts `written` holds, and say whether it did. A stale link says
+    whether its render read a name only in a deferred read of its bytes under the stamp it
+    stores. Otherwise the refill reads the default enrichment the cells lack from the graph,
+    as the root reading the file would, so a file whose render read no name states facts
+    where its render stated none."""
+    earlier = move_facts_deferral(
+        written.move_facts,
+        artifact_digest=written.artifact_digest,
+        stamp=_stored_stamp(written.move_facts),
+    )
+    return deps.version_writer.settle_move_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        rendering_key=written.rendering_key,
+        artifact_digest=written.artifact_digest,
+        expected=written.move_facts,
+        move_facts=deferred_move_facts(
+            artifact_digest=written.artifact_digest,
+            stamp=stamp,
+            attempts=0,
+            graph=earlier is None or earlier.get("graph") is True,
+        ),
+    )
 
 
 def _queues(deps: RefillQueueDeps) -> bool:
@@ -379,19 +406,18 @@ def _queue_link(
     content_version: str,
     written: StoredArtifactLocation,
     stamp: str,
-    replaces: str | None = None,
 ) -> None:
-    """Queue the refill of `written`, a link as stored, under `stamp`, of a stale link when
-    `replaces` names the stamp it stores (`refill_identity`), when no row for it is live:
-    create a missing row, reset a retryable failed one, or claim a `pending` row whose task
-    create was lost once it has waited `ENQUEUE_RECOVERY_SECONDS`."""
+    """Queue the refill of `written`, a link that stores a deferred read of its bytes under
+    `stamp`, when no row for it is live: create a missing row, reset a retryable failed or a
+    completed one, or claim a `pending` row whose task create was lost once it has waited
+    `ENQUEUE_RECOVERY_SECONDS`. A completed row left the deferred read on the link, as one
+    that found the link storing another read while it ran, so the deferral is due again."""
     identity = refill_identity(
         subject_id=subject_id,
         content_version=content_version,
         rendering_key=written.rendering_key,
         artifact_digest=written.artifact_digest,
         stamp=stamp,
-        replaces=replaces,
     )
     options = HEAD_CHECK_OPTIONS.model_dump(mode="json")
     operation_store = deps.operation_store
@@ -401,7 +427,7 @@ def _queue_link(
             request_identity=identity, origin_catalogue_build_id=build_id, options=options
         )
     )
-    if before is None or (before.state == "failed" and before.retryable):
+    if before is None or before.state == "done" or (before.state == "failed" and before.retryable):
         operation = operation_store.create_or_get(
             request_identity=identity,
             options=options,
@@ -457,13 +483,9 @@ def _refill_link(
     target: RefillTarget,
 ) -> _Link | None:
     """The link `target` names among `locations` when it still links the file `target` names,
-    keyed under the serving index's enrichment digest, and is due the refill under
-    `target`'s stamp, which the caller checked is the serving index's: it stores a deferred
-    read of the file under that
-    stamp, as the refill of a stale link that deferred again writes, or, for the refill of a
-    stale link (`RefillTarget.replaces`), it is still stale (`_stale`) and stores facts of
-    the stamp it stored when served. A link a render or another refill wrote since is left
-    to that write."""
+    keyed under the serving index's enrichment digest, and stores a deferred read of the file
+    under `target`'s stamp, which the caller checked is the serving index's. A link a render
+    or another refill wrote since is left to that write."""
     key, stamp = target.rendering_key, target.stamp
     location = next((link for link in locations if link.rendering_key == key), None)
     if location is None or location.artifact_digest != target.artifact_digest:
@@ -477,36 +499,14 @@ def _refill_link(
     deferral = move_facts_deferral(
         location.move_facts, artifact_digest=location.artifact_digest, stamp=stamp
     )
-    if deferral is not None:
-        attempts = deferral.get("attempts")
-        return _Link(
-            location=location,
-            enrichment_digest=enrichment_digest,
-            attempts=attempts if isinstance(attempts, int) else 0,
-            graph=deferral.get("graph") is True,
-        )
-    if (
-        target.replaces is None
-        or _stored_stamp(location.move_facts) != target.replaces
-        or not _stale(
-            location, stamp=stamp, enrichment_digest=enrichment_digest, site=deps.settings.site
-        )
-    ):
+    if deferral is None:
         return None
-    # A stale link says whether its render read a name only in a deferred read of its bytes
-    # under an older stamp. Otherwise the refill reads the default enrichment the cells lack
-    # from the graph, as the root reading the file would, so a file whose render read no name
-    # states facts where its render stated none.
-    earlier = move_facts_deferral(
-        location.move_facts,
-        artifact_digest=location.artifact_digest,
-        stamp=_stored_stamp(location.move_facts),
-    )
+    attempts = deferral.get("attempts")
     return _Link(
         location=location,
         enrichment_digest=enrichment_digest,
-        attempts=0,
-        graph=earlier is None or earlier.get("graph") is True,
+        attempts=attempts if isinstance(attempts, int) else 0,
+        graph=deferral.get("graph") is True,
     )
 
 
@@ -695,9 +695,8 @@ def _record(
     link: _Link,
     move_facts: Mapping[str, object],
 ) -> bool:
-    """Store `move_facts` with the link while it stores the move facts the refill read with
-    it, a deferred read or a stale link's (`VersionRecordWriter.settle_move_facts`), and say
-    whether it did."""
+    """Store `move_facts` with the link while it stores the deferred read the refill read with
+    it (`VersionRecordWriter.settle_move_facts`), and say whether it did."""
     location = link.location
     return deps.version_writer.settle_move_facts(
         subject_id=subject_id,
@@ -712,7 +711,6 @@ def _record(
 __all__ = [
     "MAX_REFILL_ATTEMPTS",
     "REFILL_MARKER",
-    "REPLACES",
     "RefillOutcome",
     "RefillTarget",
     "queue_move_facts_refill",

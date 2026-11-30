@@ -359,6 +359,43 @@ def test_an_id_holding_another_share_or_another_digest_refuses_and_pins_nothing(
     assert _stored(LiveShareStore(store=fake), "cardLive") == stored
 
 
+_SEVERAL = {
+    **_CASES["cardLive"],
+    "slots": [_slot("cmp_chart", 1, _DATASET), _slot("cmp_derived", 1, _DERIVED)],
+}
+
+
+@pytest.mark.parametrize(
+    ("held", "line", "token_differs"),
+    [
+        (_SEVERAL, _SEVERAL, None),
+        ({**_SEVERAL, "kind": "canvas"}, _SEVERAL, None),
+        ({**_SEVERAL, "kind": "canvas"}, {**_SEVERAL, "write_token_sha256": "0" * 64}, True),
+    ],
+    ids=["imported-here", "stored-as-a-canvas", "stored-as-a-canvas-other-digest"],
+)
+def test_a_card_share_with_several_slots_is_placed_as_a_canvas_and_a_rerun_finds_it(
+    held: dict[str, object], line: dict[str, object], token_differs: bool | None
+):
+    """A card share arriving with several slots is stored as a canvas, as migration 0020
+    stores a card share holding several, so a re-run of its import finds it held unless the
+    digest differs."""
+    fake = FakePresentationStore()
+    assert _import(LiveShareStore(store=fake), held) is True
+    stored = _stored(LiveShareStore(store=fake), "cardLive")
+
+    if token_differs is None:
+        assert _import(LiveShareStore(store=fake), line, pins=_NoPins()) is False
+    else:
+        with pytest.raises(ShareIdTaken) as refused:
+            _import(LiveShareStore(store=fake), line, pins=_NoPins())
+        assert refused.value.token_differs is token_differs
+
+    assert _stored(LiveShareStore(store=fake), "cardLive") == stored
+    share = LiveShareStore(store=fake).read_share(share_id="cardLive")
+    assert (share.kind, len(share.slots)) == ("canvas", 2)
+
+
 def _stored(store: LiveShareStore, share_id: str) -> object:
     """The share at `share_id`, or `None` when none is."""
     try:

@@ -33,6 +33,20 @@ _ABSENT: Final = 0
 # The order a run's files go up in: the manifest last, so a reader never sees a manifest
 # without its results.
 _UPLOAD_ORDER: Final = (RESULTS_FILE, MANIFEST_FILE)
+# What an object the bucket already holds means, by file. The results go first, so the
+# file that collided decides the case.
+_COLLISION_MEANING: Final = {
+    RESULTS_FILE: (
+        "This upload did not write the manifest. Unless an earlier upload of this same "
+        "record completed the run, readers, which find runs by their manifest, do not see "
+        "it; then dispatch the nightly again from dev, which records it under a new id."
+    ),
+    MANIFEST_FILE: (
+        "This upload created results.jsonl, so no other run held this id, and the "
+        "manifest is this run's, written by a retried create whose first response was "
+        "lost. This run is complete and readers see it."
+    ),
+}
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +85,8 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
             run's later files, its manifest among them, are not uploaded.
     """
     created = []
-    for run_dir in iter_runs(root=root, suite=SUITE):
+    runs = list(iter_runs(root=root, suite=SUITE))
+    for index, run_dir in enumerate(runs):
         for name in _UPLOAD_ORDER:
             object_name = f"{SUITE}/{run_dir.name}/{name}"
             try:
@@ -79,18 +94,11 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
                     str(run_dir / name), if_generation_match=_ABSENT
                 )
             except PreconditionFailed as exc:
+                skipped = [later.name for later in runs[index + 1 :]]
                 raise ObjectExistsError(
                     f"{object_name} already exists, so run {run_dir.name!r} is not uploaded "
-                    f"past it; created so far: {created}. Either the run id was reused, or "
-                    "an earlier attempt created the object and its response was lost, which "
-                    "the writer cannot tell apart since it may not read the object. The "
-                    "record is kept in the workflow's eval-records artifact. When only the "
-                    "manifest is missing, someone who may read and write the bucket first "
-                    "checks the bucket's results.jsonl is this run's, comparing `gcloud "
-                    "storage hash` of it with the artifact's copy, and only then copies "
-                    "manifest.json with `gcloud storage cp --no-clobber`; if they differ, "
-                    "the run id was reused and the run needs a new one. The writer cannot "
-                    "finish it."
+                    f"past it; created so far: {created}. {_COLLISION_MEANING[name]}"
+                    + (f" The runs after it were not attempted: {skipped}." if skipped else "")
                 ) from exc
             created.append(object_name)
             logger.info("created %s", object_name)

@@ -86,8 +86,8 @@ ANALYSIS_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     "recipe_not_migrated": (
         "Recipe Not Migrated",
         "The stored recipe the request computes again states a schema_version other than 2, "
-        "the canonical form; an operator settles this recipe with normalise-recipes, and a "
-        "retry then succeeds.",
+        "the canonical form; an operator's normalise-recipes run settles it, after which a "
+        "retry replays it or answers recipe_frozen.",
     ),
     "recipe_frozen": (
         "Recipe Frozen",

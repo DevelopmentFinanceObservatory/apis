@@ -191,10 +191,10 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     analysis_sum_selected_codes: bool = False
 
     # Whether a run that stores its answer refuses a derived root whose stored recipe is not at
-    # the canonical form, schema version 2, with retryable `recipe_not_migrated`
-    # (`analysis.AnalysisBounds.refuse_unmigrated_recipes`). Off, such a run reads that recipe
-    # over its recorded roots, as a computation storing nothing does, and refuses a frozen one
-    # either way. It turns on only once `maintenance reference-gate` passes after every writer
+    # the canonical form, schema version 2, and holds no root stating a scope, with retryable
+    # `recipe_not_migrated` (`analysis.AnalysisBounds.refuse_unmigrated_recipes`). Off, such a
+    # run reads that recipe over its recorded roots, as a computation storing nothing does, and
+    # refuses a frozen one, or a scoped root, either way. It turns on only once `maintenance reference-gate` passes after every writer
     # of a version 1 recipe has stopped (deploy/README.md), and goes off again before a rollback
     # that brings such a writer back.
     analysis_refuse_unmigrated_recipes: bool = False
