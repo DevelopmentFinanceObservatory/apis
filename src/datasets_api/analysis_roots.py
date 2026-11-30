@@ -62,10 +62,15 @@ Under `latest: "stored"` a Spec or dataset root reads the version its dataset's 
 names, judged by the rules of the head GET from records alone (`current.stored_head_version`), and
 is then read as a pinned root naming that version is (`LiveRootSource._stored_head`), so both
 key alike. Every root of one dataset reads that one version, and the head's check is submitted
-once. With `defer_renders` nothing renders and no frame is read while any root resolves: a
-rendering whose file or stored frame is not served resolves to the version its records name,
-its party-kind file named by the stamp a render now writes, and renders when the root is
-located (`_Deferred`), or, for a verification, when it is read.
+once.
+
+With `defer_renders` nothing renders and no frame is read while any root resolves. An unminted
+rendering whose file is not served resolves to the version the root names, its party-kind file
+named by the stamp a render now writes, and renders when the root is located (`_Deferred`), or,
+for a verification, when it is read. A sum or a party-totals cut whose recorded version is not
+served raises `RenderNeeded`, so the root is keyed on the version its render makes, except
+under `latest: "stored"`, where the root resolves to the version its records name and renders
+when it is located.
 """
 
 from __future__ import annotations
@@ -490,8 +495,8 @@ class _UnstoredFrame:
 
 @dataclass(frozen=True)
 class _Deferred:
-    """A root resolved from records under `latest: "stored"` whose rendering of the dataset
-    version `root` names is not served: `locate` renders it (`LiveRootSource._stored`) with the
+    """A root resolved from records whose rendering of the dataset version `root` names is not
+    served: `locate` renders it (`LiveRootSource._stored`) with the
     record `options`, under `revoked_under`."""
 
     root: DatasetRoot
@@ -678,14 +683,18 @@ class LiveRootSource:
     this source has located hold together: a rendering that would take them past it is refused
     `AnalysisTooLarge` (`analysis_root_rows`) before it is rendered, counted at its version's
     stored frame's rows, which bound the rendering's. A root that resolves and then fails
-    `locate` counts nothing, since nothing of it is read.
+    `locate` counts nothing, since nothing of it is read. A source that defers renders leaves
+    that bound to its caller (`analysis._staged_roots`).
 
     `defer_renders` resolves every root from records alone, reading no frame: a rendering the
-    version links or a version a minting records serves, and one whose file is not served
-    resolves to the version the records name and renders at `locate` (`_Deferred`), or at
-    `read` for a verification, so a key and a stored answer read no frame and make no
-    rendering. A root whose version only a frame read or render names raises `RenderNeeded`,
-    after the refusals its records decide, carrying how to resolve it reading that frame.
+    version links or a version a minting records serves, and an unminted rendering whose file
+    is not served resolves to the version the root names and renders at `locate`
+    (`_Deferred`), or at `read` for a verification, so a key and a stored answer read no frame
+    and make no rendering. A root whose version only a frame read or render names raises
+    `RenderNeeded`, after the refusals its records decide, carrying how to resolve it reading
+    that frame: a minting rendering no record names or whose recorded version is not served,
+    since its render may make another version than the records name. Under `latest: "stored"`
+    such a recorded version is read as the records name it and renders at `locate`.
     Without it a root renders on `resolve`.
 
     `settled` names the dataset version each newest dataset reads, by its served id
@@ -888,6 +897,7 @@ class LiveRootSource:
             trace_id=trace_id,
             revoked_under=(root.spec_id,),
             defer=self._deferring,
+            unserved=self._deferring,
         )
         return replace(resolved, head=head)
 
@@ -922,10 +932,12 @@ class LiveRootSource:
         revoked_under: Sequence[str] = (),
         codes: Mapping[str, Sequence[str]] | None = None,
         defer: bool = False,
+        unserved: bool = False,
     ) -> ResolvedRoot:
         """The version `root` names, read in the rendering it names, summed as the planner
         implies (`_implied`) from the version's trace. A sum the door refuses reads the
-        version unsummed. `revoked_under` is `load_stored`'s, and `defer` is `_stored`'s.
+        version unsummed. `revoked_under` is `load_stored`'s, and `defer` and `unserved` are
+        `_stored`'s.
 
         A sum, implied or stated, over a version a party-totals cut minted reads the cut's
         base version with the cut and the sum in one rendering (`_cut_base`), the rendering
@@ -944,7 +956,12 @@ class LiveRootSource:
             None
             if path_words is None
             else self._implied(
-                spec_id, content_version, stored.trace, path_words=path_words, codes=codes
+                spec_id,
+                content_version,
+                stored.trace,
+                rows=stored.coverage.rows,
+                path_words=path_words,
+                codes=codes,
             )
         )
         if (groupby is not None or "groupby" in options) and (
@@ -958,6 +975,7 @@ class LiveRootSource:
                 revoked_under=revoked_under,
                 codes=codes,
                 defer=defer,
+                unserved=unserved,
             )
         read = partial(
             self._stored,
@@ -966,6 +984,7 @@ class LiveRootSource:
             trace_id=trace_id,
             revoked_under=revoked_under,
             defer=defer,
+            unserved=unserved,
         )
         if groupby is None:
             return read(options=options)
@@ -992,31 +1011,32 @@ class LiveRootSource:
         content_version: str,
         trace: Mapping[str, Any],
         *,
+        rows: int,
         path_words: frozenset[str] | None,
         codes: Mapping[str, Sequence[str]] | None = None,
     ) -> dict[str, Any] | None:
         """The groupby the planner implies for a root of the version `content_version`, whose
-        trace is `trace`, read under `path_words` with the selection `codes`
-        (`implied_groupby`), or `None` for a root it implies none for."""
+        trace is `trace` and which records `rows` rows, read under `path_words` with the
+        selection `codes` (`implied_groupby`), or `None` for a root it implies none for."""
         if path_words is None:
             return None
         return implied_groupby(
-            self._contributing(spec_id, content_version, trace),
+            self._contributing(spec_id, content_version, trace, rows=rows),
             path_words=path_words,
             code_index=self._deps.code_index,
             codes=codes,
         )
 
     def _contributing(
-        self, spec_id: str, content_version: str, trace: Mapping[str, Any]
+        self, spec_id: str, content_version: str, trace: Mapping[str, Any], *, rows: int
     ) -> list[str]:
         """The StatVars with data in the dataset version `content_version`, as bare dcids:
         those its `trace` counts observations for (`summed_refs`), or, for a trace that counts
         none, as a version minted before traces counted them records, the distinct `stat_var`
         cells of the version's stored frame (`_stored_stat_vars`), read once per version. A
         root resolving with renders deferred reads no frame: it makes the refusal the frame's
-        records decide (`_stat_vars_frame`) and raises `RenderNeeded`, and is resolved where it
-        may read one.
+        records decide (`_stat_vars_frame`) and raises `RenderNeeded` naming `rows`, the most
+        rows the root reads, and is resolved where it may read one.
 
         Raises:
             RenderNeeded: The trace counts none, while renders are deferred.
@@ -1027,7 +1047,7 @@ class LiveRootSource:
         key = (spec_id, content_version)
         if key not in self._stat_vars and self._deferring:
             self._stat_vars_frame(spec_id, content_version)
-            raise RenderNeeded(spec_id=spec_id, content_version=content_version)
+            raise RenderNeeded(spec_id=spec_id, content_version=content_version, rows=rows)
         if key not in self._stat_vars:
             self._stat_vars[key] = self._stored_stat_vars(spec_id, content_version, trace)
         return self._stat_vars[key]
@@ -1147,22 +1167,28 @@ class LiveRootSource:
         trace_id: str | None,
         revoked_under: Sequence[str] = (),
         defer: bool = False,
-        bounded: bool = True,
+        unserved: bool = False,
     ) -> ResolvedRoot:
         """The version `root` names, whose manifest is `stored`, read with `options`: its
         stored frame, or the rendering those options make of it. With `defer` nothing renders:
-        a rendering the records serve answers as it does without, and one they do not serve
-        resolves to the version they name and renders at `locate` (`_deferred`).
+        a rendering the records serve answers as it does without, and an unminted rendering
+        they do not serve resolves to the version `root` names and renders at `locate`
+        (`_deferred`). A minting rendering (a sum or a party-totals cut) they do not serve
+        raises `RenderNeeded`, so the root is keyed on the version its render makes. With
+        `unserved` as well, for a root under `latest: "stored"`, a minting the records name
+        whose stored frame or file is not served resolves to the version they name and renders
+        at `locate` instead.
 
         A sum the door refuses (`rollup_not_summable`) records no version, so under `defer` a
         root implying it raises `RenderNeeded` on every request and its analysis thread
         attempts the fold again before reading the root unsummed (`_at_version`). A
         verification (`render` false) makes the refusals an in-memory rendering's records
-        decide before it defers one (`_refuse_unstored`). `bounded` false skips the root-row
-        bound of an in-memory rendering for a root `locate` counted already.
+        decide before it defers one (`_refuse_unstored`). A source that defers renders leaves
+        the root-row bound of an in-memory rendering to its caller, which sums the rows the
+        records name before any frame is read (`analysis._staged_roots`).
 
         Raises:
-            RenderNeeded: With `defer`, a minting rendering no record names.
+            RenderNeeded: With `defer`, a minting rendering the records do not serve.
         """
         deps = self._deps
         spec_id, content_version = root.spec_id, root.content_version
@@ -1176,7 +1202,7 @@ class LiveRootSource:
                 mint,
                 base=lambda: stored,
                 revoked_under=revoked_under,
-                unserved=defer,
+                unserved=unserved,
             )
             if isinstance(recorded, _Unserved):
                 return self._deferred(
@@ -1203,7 +1229,9 @@ class LiveRootSource:
                 if not self._render:
                     self._refuse_unstored(spec_id, content_version, mint, stored)
                 if mint.groupby is not None or mint.without_party_totals:
-                    raise RenderNeeded(spec_id=spec_id, content_version=content_version)
+                    raise RenderNeeded(
+                        spec_id=spec_id, content_version=content_version, rows=stored.coverage.rows
+                    )
                 return self._deferred(
                     root,
                     stored,
@@ -1212,7 +1240,7 @@ class LiveRootSource:
                     revoked_under=revoked_under,
                 )
             if rendered is None and not self._render:
-                if bounded:
+                if not self._defer_renders:
                     self._refuse_rendering_past_bound(stored.coverage.rows)
                 unstored = render_unstored(
                     subject_id=spec_id,
@@ -1253,15 +1281,13 @@ class LiveRootSource:
     ) -> None:
         """Make the refusals the records decide for an in-memory rendering of `options` from
         the version `content_version`, whose manifest is `stored`, before it is deferred: the
-        root-row bound over the roots located so far, the render plan's and the decode bound
-        (`current.plan_unstored`), and an expired stored frame.
+        render plan's and the decode bound (`current.plan_unstored`), and an expired stored
+        frame. The root-row bound is the caller's (`analysis._staged_roots`).
 
         Raises:
-            AnalysisTooLarge: `analysis_root_rows`.
             RootExpired: The version's stored frame cannot make the rendering.
             OverCeilingError, StoredTraceMissingResolvedStatVars: As `plan_unstored`.
         """
-        self._refuse_rendering_past_bound(stored.coverage.rows)
         planned = plan_unstored(
             subject_id=spec_id,
             content_version=content_version,
@@ -1528,7 +1554,8 @@ class LiveRootSource:
             count = summed_count(version, rendered=rendered, contributors=0)
         else:
             contributors = self._selected(
-                self._contributing(spec_id, base, manifest.trace), options["groupby"]
+                self._contributing(spec_id, base, manifest.trace, rows=manifest.coverage.rows),
+                options["groupby"],
             )
             count = summed_count(
                 version,
@@ -1604,7 +1631,8 @@ class LiveRootSource:
         if "groupby" not in options or unstored.content_version == content_version:
             return root
         contributors = self._selected(
-            self._contributing(spec_id, content_version, stored.trace), options["groupby"]
+            self._contributing(spec_id, content_version, stored.trace, rows=unstored.rows),
+            options["groupby"],
         )
         count = summed_count(
             None,
@@ -1631,12 +1659,9 @@ class LiveRootSource:
         self._located_rows += located.rows or 0
         return located
 
-    def _rendered(
-        self, root: ResolvedRoot, deferred: _Deferred, *, bounded: bool = True
-    ) -> ResolvedRoot:
+    def _rendered(self, root: ResolvedRoot, deferred: _Deferred) -> ResolvedRoot:
         """`root`, resolved from records (`_deferred`), with its rendering made now and read
-        through it, as a pinned root naming the same version renders it. `bounded` is
-        `_stored`'s.
+        through it, as a pinned root naming the same version renders it.
 
         Raises:
             RootExpired: The render names another frame than `root` was keyed on.
@@ -1655,7 +1680,6 @@ class LiveRootSource:
             options=deferred.options,
             trace_id=None,
             revoked_under=deferred.revoked_under,
-            bounded=bounded,
         )
         if rendered.frame != root.frame:
             raise RootExpired(
@@ -1697,8 +1721,8 @@ class LiveRootSource:
         """
         handle = root.source
         if isinstance(handle, _Deferred) and not self._render:
-            # `locate` counted the root's rows against the bound already.
-            return self.read(self._located(self._rendered(root, handle, bounded=False)))
+            # The verification bounded the root's rows before its reservation.
+            return self.read(self._located(self._rendered(root, handle)))
         if not isinstance(handle, _Handle):
             raise TypeError(f"a root is read only once `locate` locates it, not from {handle!r}")
         if isinstance(handle, _UnstoredFrameLayout):
@@ -1778,11 +1802,13 @@ def _settled(served: StoredDefinition, *, deps: DefinitionDeps, trace_id: str | 
 def settle_heads(
     heads: Mapping[str, str], *, deps: DefinitionDeps, trace_id: str | None
 ) -> dict[str, str]:
-    """The dataset version each newest dataset `heads` names reads, by its served id, each
-    head settled in turn (`_settled`), for a request keyed by a source given `settled`
-    (`HeadsUnsettled`). `heads` maps each served id to an id a root posted it under, which
-    resolves to the same served definition. Every head is settled before a pending one
-    answers, so one pending answer names every rebuild the request waits on.
+    """The dataset version each newest dataset `heads` names reads, each head settled in turn
+    (`_settled`), for a request keyed by a source given `settled` (`HeadsUnsettled`). `heads`
+    maps each served id to an id a root posted it under. The posted id is resolved again here,
+    and each version is filed under the served id that resolution names, the definition it
+    settled, so a registry change since keying files no version under a definition it was
+    not read from. Every head is settled before a pending one answers, so one pending answer
+    names every rebuild the request waits on.
 
     Raises:
         AnalysisPending: A rebuild runs past the inline budget, every such rebuild named.
@@ -1791,10 +1817,10 @@ def settle_heads(
     """
     settled: dict[str, str] = {}
     pending: list[AnalysisPending] = []
-    for served_id, posted in heads.items():
+    for posted in heads.values():
         served = served_spec(spec_id=posted, deps=deps, trace_id=trace_id)
         try:
-            settled[served_id] = _settled(served, deps=deps, trace_id=trace_id)
+            settled[served.spec_id] = _settled(served, deps=deps, trace_id=trace_id)
         except AnalysisPending as waiting:
             pending.append(waiting)
     if pending:

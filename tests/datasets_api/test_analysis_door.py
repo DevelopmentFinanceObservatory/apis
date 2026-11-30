@@ -13,9 +13,7 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Mapping
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import Any, Literal
 
 import pytest
@@ -24,25 +22,16 @@ from dfo_frame_grammar.grammar import UnitRequest
 from fastapi.testclient import TestClient
 
 import datasets_api.analysis as analysis
-import datasets_api.analysis_roots as analysis_roots
 import datasets_api.doors.analysis as analysis_door
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
 from dataset_store.snapshot import SnapshotRevoked
-from datasets_api.analysis import (
-    DatasetRoot,
-    HeadsUnsettled,
-    LocatedRoot,
-    ResolvedRoot,
-    RootExpired,
-    SpecRoot,
-)
+from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
 from datasets_api.ledger import CallerClass, Reservation
-from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
@@ -70,7 +59,6 @@ from ._analysis_doubles import (
 from ._app_factories import make_client
 from ._deps_doubles import settings_with
 from .conftest import FakeDatasetStore
-from .test_meta_doors import _operation
 
 _PATH = "/api/datasets/analysis"
 _TREE = step(
@@ -2138,72 +2126,3 @@ def test_the_default_shares_admit_two_runs_of_one_caller_at_once(
 
     assert both_read
     assert [response.status_code for response, _ in answers] == [200, 200]
-
-
-class _UnsettledSource:
-    """`FakeRootSource` keyed as `LiveRootSource` given `settled` keys: a Spec root of a dataset
-    `settled` does not name raises `HeadsUnsettled`, named under its own id."""
-
-    def __init__(self, inner: FakeRootSource, settled: Mapping[str, str] | None) -> None:
-        self._inner = inner
-        self._settled = dict(settled or {})
-        self.code_index = inner.code_index
-        self.versions = dict(self._settled)
-
-    def resolve(self, root: SpecRoot | DatasetRoot, **kwargs: Any) -> ResolvedRoot:
-        if isinstance(root, SpecRoot) and root.spec_id not in self._settled:
-            raise HeadsUnsettled({root.spec_id: root.spec_id})
-        return self._inner.resolve(root, **kwargs)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
-
-
-def test_a_request_over_three_stale_datasets_settles_them_in_one_job_and_one_202(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Three newest roots whose heads need settling, two of them past the inline budget: the
-    door settles all three in one work-executor job, and one 202 names both queued rebuilds."""
-    third = "spec_" + "c" * 32
-    stores = Stores()
-    roots = source(stores)
-    settles: list[str] = []
-
-    def settle(*, stored: Any, **_: object) -> str:
-        settles.append(stored.spec_id)
-        if stored.spec_id == AID:
-            return AID_V2
-        operation = _operation(id=f"op_{stored.spec_id[-1]}", state="pending")
-        raise OperationSubmitted(operation=operation)
-
-    jobs: list[str] = []
-    settle_heads = analysis_door.settle_heads
-
-    def job(**kwargs: Any) -> Any:
-        jobs.append(threading.current_thread().name)
-        return settle_heads(**kwargs)
-
-    monkeypatch.setattr(
-        analysis_roots, "served_spec", lambda *, spec_id, **_: SimpleNamespace(spec_id=spec_id)
-    )
-    monkeypatch.setattr(analysis_roots, "settle_head", settle)
-    monkeypatch.setattr(analysis_door, "settle_heads", job)
-    tree = step(
-        "quotient_of",
-        step("quotient_of", {"spec_id": AID}, {"spec_id": POPULATION}, on={"destination": "place"}),
-        {"spec_id": third},
-        on={"destination": "place"},
-    )
-    with _client(stores, roots, monkeypatch) as client:
-        monkeypatch.setattr(
-            analysis_door,
-            "LiveRootSource",
-            lambda **kwargs: _UnsettledSource(roots, kwargs.get("settled")),
-        )
-        response = client.post(_PATH, json={"tree": tree})
-
-    assert response.status_code == 202, response.text
-    assert sorted(response.json()["operations"]) == ["op_b", "op_c"]
-    assert sorted(settles) == sorted([AID, POPULATION, third])
-    assert len(jobs) == 1
-    assert jobs[0].startswith("datasets-work"), jobs

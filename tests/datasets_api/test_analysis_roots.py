@@ -257,6 +257,84 @@ def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no
     assert unsettled.value.heads == {other: other, third: third}
 
 
+def test_settling_files_each_version_under_the_definition_its_posted_id_serves_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A posted id that a registry change moved to another served definition since keying is
+    settled as that definition, and its version is filed under that definition's id, so the
+    next key reads it for the definition it was read from and none other."""
+    moved = "spec_" + "b" * 32
+    _served(monkeypatch, **{_SPEC: moved})
+    settles: list[str] = []
+
+    def settle(*, stored: Any, **_: object) -> str:
+        settles.append(stored.spec_id)
+        return _CV
+
+    monkeypatch.setattr(analysis_roots, "settle_head", settle)
+
+    settled = analysis_roots.settle_heads(
+        {_SPEC: _SPEC},
+        deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
+        trace_id=None,
+    )
+
+    assert settles == [moved]
+    assert settled == {moved: _CV}
+
+
+@pytest.mark.parametrize(
+    ("identity", "roles", "columns"),
+    [
+        pytest.param(
+            {"entities": {}},
+            ("financingProvider", "financingRecipient"),
+            list(_FLOW_COLUMNS),
+            id="flow-binding-and-opening-no-role",
+        ),
+        pytest.param(
+            {"entities": {"observationAbout": ["country/KEN"]}},
+            ("observationAbout",),
+            ["observationAbout_type"],
+            id="place",
+        ),
+    ],
+)
+def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
+    monkeypatch: pytest.MonkeyPatch, identity: dict, roles: tuple, columns: list
+) -> None:
+    """A Spec root names no columns, so it is read in the default enrichment, its columns
+    resolved against the roles of the version its head names, as the record keeps them."""
+    monkeypatch.setattr(
+        analysis_roots,
+        "served_spec",
+        lambda **_: SimpleNamespace(spec_id=_SPEC, identity=identity),
+    )
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: _CV)
+    stored = SimpleNamespace(
+        content_version=_CV, coverage=_coverage(*roles), artifacts=[], trace={}
+    )
+    monkeypatch.setattr(analysis_roots, "load_stored", lambda **_: stored)
+    rendered: list[dict] = []
+
+    def stored_rendering(self: object, root: DatasetRoot, _: object, *, options: Any, **__: Any):
+        rendered.append(dict(options))
+        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
+        return ResolvedRoot(
+            frame=pair, dataset=pair, record={"options": dict(options)}, rendering={}
+        )
+
+    monkeypatch.setattr(LiveRootSource, "_stored", stored_rendering)
+    roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
+
+    resolved = roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
+
+    assert rendered == [
+        {"format": "parquet", "bundle": False, "layout": "frame", "columns": columns}
+    ]
+    assert resolved.dataset == FrameRef(spec_id=_SPEC, content_version=_CV)
+
+
 def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

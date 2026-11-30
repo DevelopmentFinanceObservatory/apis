@@ -12,7 +12,8 @@
   (`doors.derived.derived_manifest_model`), when it names that. A request naming neither gets the
   body it always has;
 - 202 `AnalysisPendingBody` with `Retry-After`, when a root's dataset is still building, or
-  under `latest: "stored"` has no servable head and its rebuild is queued;
+  under `latest: "stored"` has no servable head and its rebuild is queued, or a newest root's
+  head is still unsettled where it is read;
 - 500 `internal_error` when the pair the run computed already holds a different recipe or frame
   (`analysis.AnalysisStoreDiverges`), a fault this service logs with both identities;
 - a problem document otherwise. An engine refusal, `several_members`, `over_ceiling` and a root
@@ -85,7 +86,12 @@ judged as the definition door judges it and rebuilt inline within the sync budge
 naming every rebuild past it. The request is then keyed once more over the versions settled.
 The caller holds one of its keying share across keying and settling. A run whose roots need a
 frame read or a render to be keyed is keyed on its analysis thread, its newest roots reading
-the versions keying read, so no analysis thread reads a head. A key that holds a stored answer whose frame
+the versions keying read, so no analysis thread reads a head. An anchor with a newest root is
+resolved and settled the same way (`_anchor_key_job`) before it takes an analysis thread. A
+head still unsettled where a root reads it, after the second key or on an analysis thread, as
+when a registry change moves a posted id to another served definition between stages, answers
+the pending body with no operations and `Retry-After` 5 and logs one
+`datasets_analysis_heads_unsettled` line. A key that holds a stored answer whose frame
 file is still served answers that body there (`analysis.stored_answer`), taking no analysis
 thread and no ledger reservation, so stored answers keep answering while every analysis thread
 computes. Any other run then waits for a thread of the analysis executor
@@ -154,6 +160,7 @@ from datasets_api.analysis import (
     AnchorRequest,
     FrameUnavailable,
     HeadsUnsettled,
+    PlannedRoot,
     PreparedAnalysis,
     RenderNeeded,
     RootExpired,
@@ -162,7 +169,9 @@ from datasets_api.analysis import (
     RootRenderingUnreadable,
     RootSource,
     SeveralMembers,
+    SpecRoot,
     prepare_analysis,
+    resolve_roots,
     run_anchor,
     run_prepared,
     stored_answer,
@@ -435,6 +444,27 @@ def _pending(pending: AnalysisPending) -> JSONResponse:
     )
 
 
+def _unsettled(unsettled: HeadsUnsettled, *, route: str) -> AnalysisPending:
+    """The pending answer of a request whose newest heads stayed unsettled after the settle
+    stage, or that reached a head no stage settled, as when a registry change moved a posted
+    id to another served definition in between: no operations and `_JOIN_RETRY_AFTER_S`, so a
+    retry keys against the registry as it stands. Logs one line naming each served id and the
+    id it was posted under."""
+    logger.warning(
+        "analysis heads unsettled route=%s heads=%s",
+        route,
+        sorted(unsettled.heads),
+        extra={
+            JSON_FIELDS_ATTR: {
+                "event": "datasets_analysis_heads_unsettled",
+                "route": route,
+                "heads": dict(unsettled.heads),
+            }
+        },
+    )
+    return AnalysisPending(operations=(), retry_after_s=_JOIN_RETRY_AFTER_S)
+
+
 # The share key of every caller the service cannot name.
 _UNRESOLVED_CALLER = "unresolved"
 
@@ -557,7 +587,6 @@ def _verify_job(
                     deps=deps,
                     recipes=current.recipe_store,
                     render=False,
-                    max_root_rows=bounds.max_root_rows,
                     defer_renders=True,
                     reserved=True,
                 ),
@@ -756,12 +785,64 @@ def _analysis_job(
     return _ready(answer, body=body, prepared=prepared, current=current)
 
 
+@dataclass(frozen=True, kw_only=True)
+class _AnchorKeyed:
+    """An anchor's roots resolved from records on the analysis key executor: `versions` and
+    `unsettled` as `_Keyed`'s."""
+
+    versions: Mapping[str, str]
+    unsettled: Mapping[str, str]
+
+
+def _reads_newest(body: AnchorRequest) -> bool:
+    """Whether a root of `body` reads its dataset's newest version: a Spec root, or any root
+    under `latest: true`. Under `latest: "stored"` every root reads its stored head."""
+    if body.latest == STORED:
+        return False
+    return body.latest is True or any(isinstance(root, SpecRoot) for root in body.roots)
+
+
+def _anchor_key_job(
+    *,
+    deps: DefinitionDeps,
+    current: Deps,
+    body: AnchorRequest,
+    trace_id: str | None,
+    settled: Mapping[str, str],
+) -> _AnchorKeyed:
+    """Resolve `body`'s roots from records, as `_key_job` resolves a run's, for the version
+    each newest dataset reads and the heads that need settling first. A root that needs a
+    frame read to resolve is resolved on the anchor's analysis thread."""
+    source = LiveRootSource(
+        deps=deps, recipes=current.recipe_store, defer_renders=True, settled=settled
+    )
+    try:
+        resolve_roots(
+            [PlannedRoot(root=root) for root in body.roots],
+            source=source,
+            latest=body.latest,
+            trace_id=trace_id,
+        )
+    except HeadsUnsettled as unsettled:
+        return _AnchorKeyed(versions=source.versions, unsettled=unsettled.heads)
+    except RenderNeeded:
+        pass
+    return _AnchorKeyed(versions=source.versions, unsettled={})
+
+
 def _anchor_job(
-    *, deps: DefinitionDeps, current: Deps, body: AnchorRequest, trace_id: str | None
+    *,
+    deps: DefinitionDeps,
+    current: Deps,
+    body: AnchorRequest,
+    trace_id: str | None,
+    versions: Mapping[str, str],
 ) -> dict[str, Any]:
+    """The anchor of `body`, its newest roots reading the versions keying read (`versions`),
+    so it reads no head."""
     anchor, roots = run_anchor(
         body,
-        source=LiveRootSource(deps=deps, recipes=current.recipe_store),
+        source=LiveRootSource(deps=deps, recipes=current.recipe_store, settled=versions),
         bounds=analysis_bounds(current),
         permit=analysis_permit(current, deps),
         trace_id=trace_id,
@@ -905,6 +986,8 @@ class _AnalysisRoutes:
                     answer = await answering(current, deps, call.timings, caller)
                 except AnalysisPending as pending:
                     outcome: JSONResponse = _pending(pending)
+                except HeadsUnsettled as unsettled:
+                    outcome = _pending(_unsettled(unsettled, route=name))
                 except (AnalysisRefused, Refusal) as refused:
                     outcome = _refused(refused)
                 else:
@@ -980,8 +1063,8 @@ class _AnalysisRoutes:
                     reservations.drop(token)
 
     def _on_analysis_executor(self, job: Any, *, body: BaseModel, headroom: int = 0) -> _Answering:
-        """Answer with `job`, an anchor or a verification, on a thread of the analysis
-        executor (`_on_analysis_thread`). `headroom` is the threads that must stay free after
+        """Answer with `job`, a verification, on a thread of the analysis executor
+        (`_on_analysis_thread`). `headroom` is the threads that must stay free after
         `job` takes one."""
 
         async def answering(
@@ -1001,18 +1084,20 @@ class _AnalysisRoutes:
 
         return answering
 
-    async def _on_key_thread(
+    async def _on_key_thread[K: _Keyed | _AnchorKeyed](
         self,
+        job: Callable[..., K],
         *,
         current: Deps,
         deps: DefinitionDeps,
         timings: PhaseTimings,
-        body: AnalysisRequest,
+        body: AnalysisRequest | AnchorRequest,
         trace_id: str | None,
         settled: Mapping[str, str],
-    ) -> _Keyed:
-        """Key `body` on a thread of the analysis key executor (`_key_job`), waiting for one
-        as the module docstring says. The caller holds its keying share.
+    ) -> K:
+        """Key `body` on a thread of the analysis key executor (`_key_job`, or
+        `_anchor_key_job` for an anchor), waiting for one as the module docstring says. The
+        caller holds its keying share.
 
         Raises:
             AnalysisBackpressure: As above.
@@ -1025,7 +1110,7 @@ class _AnalysisRoutes:
         try:
             return await _run_retrieval(
                 executor,
-                _key_job,
+                job,
                 deps=deps,
                 timings=timings,
                 refuse=AnalysisBackpressure,
@@ -1040,6 +1125,64 @@ class _AnalysisRoutes:
         finally:
             self._keying -= 1
 
+    async def _settled[K: _Keyed | _AnchorKeyed](
+        self,
+        job: Callable[..., K],
+        *,
+        current: Deps,
+        deps: DefinitionDeps,
+        timings: PhaseTimings,
+        caller: str,
+        body: AnalysisRequest | AnchorRequest,
+        trace_id: str | None,
+    ) -> K:
+        """Key `body` with `job` on the analysis key executor, settle the newest heads it
+        names in one job on the work executor (`analysis_roots.settle_heads`), and key it once
+        more over the versions settled. The caller holds one of its keying share across the
+        three stages.
+
+        Raises:
+            CallerOverShare: `caller` already holds its keying share.
+            AnalysisBackpressure: An executor stays full, as the module docstring says.
+            AnalysisPending: A rebuild runs past the inline budget, every one named.
+            HeadsUnsettled: The second key still names heads to settle.
+        """
+        assert deps.deadline is not None
+        share = _share(
+            current.settings.analysis_key_max_per_caller,
+            pool_size=current.analysis_key_executor.pool_size,
+            queue_per_thread=_KEY_QUEUE_PER_THREAD,
+        )
+        key = functools.partial(
+            self._on_key_thread,
+            job,
+            current=current,
+            deps=deps,
+            timings=timings,
+            body=body,
+            trace_id=trace_id,
+        )
+        with self._keying_shares.hold(caller, share=share, timings=timings):
+            keyed = await key(settled={})
+            if not keyed.unsettled:
+                return keyed
+            settled = await _run_retrieval(
+                current.work_executor,
+                settle_heads,
+                deps=deps,
+                timings=timings,
+                refuse=AnalysisBackpressure,
+                wait_seconds=min(_KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
+                keep_waiting=bound_release_served(),
+                timed_hop=True,
+                heads=keyed.unsettled,
+                trace_id=trace_id,
+            )
+            keyed = await key(settled={**keyed.versions, **settled})
+            if keyed.unsettled:
+                raise HeadsUnsettled(keyed.unsettled)
+            return keyed
+
     def _keyed_run(self, body: AnalysisRequest) -> _Answering:
         """Key `body` and read its stored answer on the analysis key executor, settling the
         newest heads keying names on the work executor in between, then compute any other run
@@ -1050,43 +1193,16 @@ class _AnalysisRoutes:
         async def answering(
             current: Deps, deps: DefinitionDeps, timings: PhaseTimings, caller: str
         ) -> dict[str, Any]:
-            assert deps.deadline is not None
             trace_id = get_trace_id()
-            share = _share(
-                current.settings.analysis_key_max_per_caller,
-                pool_size=current.analysis_key_executor.pool_size,
-                queue_per_thread=_KEY_QUEUE_PER_THREAD,
-            )
-            key = functools.partial(
-                self._on_key_thread,
+            keyed = await self._settled(
+                _key_job,
                 current=current,
                 deps=deps,
                 timings=timings,
+                caller=caller,
                 body=body,
                 trace_id=trace_id,
             )
-            with self._keying_shares.hold(caller, share=share, timings=timings):
-                keyed = await key(settled={})
-                if keyed.unsettled:
-                    settled = await _run_retrieval(
-                        current.work_executor,
-                        settle_heads,
-                        deps=deps,
-                        timings=timings,
-                        refuse=AnalysisBackpressure,
-                        wait_seconds=min(
-                            _KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())
-                        ),
-                        keep_waiting=bound_release_served(),
-                        timed_hop=True,
-                        heads=keyed.unsettled,
-                        trace_id=trace_id,
-                    )
-                    keyed = await key(settled={**keyed.versions, **settled})
-                    if keyed.unsettled:
-                        # A root reached a dataset the first key did not, as when a registry
-                        # change moved a posted id to another served definition in between.
-                        raise AnalysisPending(operations=(), retry_after_s=_JOIN_RETRY_AFTER_S)
             if keyed.answer is not None:
                 return keyed.answer
             return await self._on_analysis_thread(
@@ -1116,14 +1232,45 @@ class _AnalysisRoutes:
             self._keyed_run(body), name="analysis", request=request, record=record_analysis
         )
 
+    def _anchored(self, body: AnchorRequest) -> _Answering:
+        """Answer the anchor `body` on a thread of the analysis executor (`_anchor_job`). An
+        anchor with a newest root first settles its heads as a run does (`_settled`), so its
+        analysis thread reads the versions keying read and settles no head."""
+
+        async def answering(
+            current: Deps, deps: DefinitionDeps, timings: PhaseTimings, caller: str
+        ) -> dict[str, Any]:
+            trace_id = get_trace_id()
+            versions: Mapping[str, str] = {}
+            if _reads_newest(body):
+                keyed = await self._settled(
+                    _anchor_key_job,
+                    current=current,
+                    deps=deps,
+                    timings=timings,
+                    caller=caller,
+                    body=body,
+                    trace_id=trace_id,
+                )
+                versions = keyed.versions
+            return await self._on_analysis_thread(
+                _anchor_job,
+                current=current,
+                deps=deps,
+                timings=timings,
+                caller=caller,
+                reserve=True,
+                body=body,
+                trace_id=trace_id,
+                versions=versions,
+            )
+
+        return answering
+
     async def post_anchor(self, body: AnchorRequest, request: Request) -> JSONResponse:
         """The latest period of the roots over the populations, and the series it leaves
         out. Stores nothing."""
-        return await self._run(
-            self._on_analysis_executor(_anchor_job, body=body),
-            name="analysis_anchor",
-            request=request,
-        )
+        return await self._run(self._anchored(body), name="analysis_anchor", request=request)
 
 
 def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorContribution:
@@ -1151,8 +1298,8 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
         router=router,
         registry_endpoints=route_registry_endpoints(router, "datasets.analysis"),
         classify=classify_analysis_exception,
-        # A Spec root, and a dataset root under `latest`, is served as the definition door
-        # serves it, so its refusals reach this route too.
+        # A Spec root's, and a dataset root's under `latest`, head is settled as the definition
+        # door serves it, so its refusals reach this route too.
         exception_types=(
             *SERVING_EXCEPTION_TYPES,
             AnalysisRefused,

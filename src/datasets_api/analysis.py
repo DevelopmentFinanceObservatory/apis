@@ -707,21 +707,26 @@ class HeadsUnsettled(Exception):
 
 class RenderNeeded(Exception):
     """A root whose version, and so its record and the request key, is known only once a frame
-    is read or rendered: a rendering no record names, or a version whose trace counts no
+    is read or rendered: a sum or party-totals cut no record names, or whose newest recorded
+    version is not served so its render may make another, or a version whose trace counts no
     observations so its sum's StatVars are read from its stored frame. A source resolving with
     renders deferred raises it after the refusals the records decide, and `read` resolves the
     root again reading what it needs, for a caller that holds the reservation those reads
-    are charged to (`verify_analysis`). A door keys such a request on its analysis thread."""
+    are charged to (`verify_analysis`). `rows` is the most rows that read leaves the root
+    holding: the rows the version it renders from records, or those of the stored rendering
+    it reads. A door keys such a request on its analysis thread."""
 
     def __init__(
         self,
         *,
         spec_id: str,
         content_version: str,
+        rows: int,
         read: Callable[[], ResolvedRoot] | None = None,
     ) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
+        self.rows = rows
         self.read = read
         super().__init__(
             f"the rendering of {spec_id} {content_version} the root reads is not recorded"
@@ -2463,7 +2468,7 @@ def merged_roots[R: ResolvedRoot](
     kept: list[R] = []
     first: dict[tuple[str, bytes], int] = {}
     for at, (root, plan) in enumerate(zip(resolved, planned, strict=True)):
-        key = (_root_key(plan.root), rfc8785.dumps(dict(root.record)))
+        key = _merge_key(root, plan)
         if key not in first:
             first[key] = len(kept)
             kept.append(root)
@@ -2478,6 +2483,12 @@ def merged_roots[R: ResolvedRoot](
     if len(kept) == len(resolved):
         return working, list(resolved)
     return _with_roots(working, index), kept
+
+
+def _merge_key(root: ResolvedRoot, planned: PlannedRoot) -> tuple[str, bytes]:
+    """What `merged_roots` makes one root by: the request root `root` was planned from and the
+    record it resolved to."""
+    return _root_key(planned.root), rfc8785.dumps(dict(root.record))
 
 
 def locate_roots(
@@ -3057,23 +3068,31 @@ def _staged_roots(
     refuses either step, or whose version is taken down, is added to `unavailable` and the
     rest are still resolved. The refusals the records decide come here, before any
     reservation: the source's (a rendering's stored render plan, a frame1 document past its
-    decode bound) and the root-row bound over the rows the located roots record.
+    decode bound) and the root-row bound. The bound sums the rows each root will hold: a
+    located root's recorded rows, once for the roots `merged_roots` makes one, and for a root
+    a frame read or render resolves, the rows its `RenderNeeded` names. So no read under the
+    reservation takes the roots past `cap`.
 
     Raises:
-        AnalysisTooLarge: The located roots record more than `cap` rows.
+        AnalysisTooLarge: The roots will hold more than `cap` rows.
         OverCeilingError: As `RootSource.locate`, or a deferred rendering's own bounds.
     """
     staged: list[LocatedRoot | tuple[PlannedRoot, RenderNeeded]] = []
+    merged: dict[tuple[str, bytes], int] = {}
+    needed_rows = 0
     for root in roots:
         try:
-            staged.append(
-                source.locate(_resolve(root, source=source, latest=False, trace_id=trace_id))
-            )
+            located = source.locate(_resolve(root, source=source, latest=False, trace_id=trace_id))
         except RenderNeeded as needed:
             staged.append((root, needed))
+            needed_rows += needed.rows
+            continue
         except (FrameUnavailable, SnapshotRevoked) as refused:
             unavailable.add(refused)
-    recorded = sum(root.rows or 0 for root in staged if isinstance(root, LocatedRoot))
+            continue
+        staged.append(located)
+        merged.setdefault(_merge_key(located, root), located.rows or 0)
+    recorded = sum(merged.values()) + needed_rows
     if recorded > cap:
         raise AnalysisTooLarge(ceiling_kind="analysis_root_rows", count=recorded, cap=cap)
     return staged
