@@ -5,7 +5,10 @@
 # image leaves what the serving image reads unrefreshed. deploy.yml runs this
 # right after the decide step, before anything else moves, so a deploy that
 # stopped between the traffic move and a job's update, or whose update failed,
-# is repaired before this run builds or stops.
+# is repaired before this run builds or stops. It runs it again, over the graph
+# release and search catalogue jobs, after a failure or a cancellation before
+# the traffic move, since those two jobs move to the new image before traffic
+# does.
 #
 # The serving image comes from serving_image.sh: the image of every revision
 # that `status.traffic` gives more than 0 percent. Traffic split across
