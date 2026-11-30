@@ -467,11 +467,10 @@ def run_share_of(
         denominator_columns=denominator_columns,
     )
     # An un-keyed call (`by=()`) has exactly one implicit key, `()`,
-    # whatever it summed to -- including empty. `two_sided.sum_side`
-    # only ever records a key some row actually produced, so an entity
-    # binding matching zero rows leaves the `()` key entirely absent rather
-    # than present with no period. Reinstating it here has the pairing
-    # below run its grain-mismatch check exactly once for the un-keyed case.
+    # whatever it summed to, including nothing. `two_sided.sum_side`
+    # records only a key some row produced: when an entity binding matches
+    # no row, `()` has no entry in `cells.keys`. Adding it here has the
+    # pairing below run its grain-mismatch check once for the un-keyed case.
     numerator_cells = numerator.cells if numerator_by else numerator.cells.with_key(())
     denominator_cells = denominator.cells if denominator_columns else denominator.cells.with_key(())
     numerator_unit, denominator_unit = numerator.unit, denominator.unit
@@ -650,7 +649,7 @@ def run_share_of(
         role_keys=numerator_by,
         source=numerator_frame,
     )
-    release_freed_memory()
+    release_freed_memory(rows=count)
     key_pairs = [tuple(zip(numerator_by, key, strict=True)) for key in keys]
     period_shares = tuple(
         PeriodShare(

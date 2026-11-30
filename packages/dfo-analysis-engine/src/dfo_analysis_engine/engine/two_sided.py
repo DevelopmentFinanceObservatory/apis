@@ -181,9 +181,8 @@ class SideSums:
     """One side's own summed values and what its slice resolved to.
 
     `cells` holds one sum per (key, period) the side's rows hold, keyed by
-    `by`'s own key tuple: a key with no rows at all is simply absent, never
-    present with no period; the caller decides what an absent key means for
-    its own side. `rows` holds how many rows each cell's sum read, and
+    `by`'s own key tuple. A key with no rows has no entry in `cells.keys`;
+    the caller decides what such a key means for its own side. `rows` holds how many rows each cell's sum read, and
     `entities` how many entities those rows hold: distinct value
     combinations across the entity roles (`engine.common.entity_roles`)
     outside `by`. Both are `int64`, a value per cell. `stat_var` is the
@@ -468,16 +467,18 @@ def divide_cell(*, numerator_value: float, denominator_value: float, time_period
 
 
 def split_keys(
-    numerator_keys: Iterable[Key], denominator_keys: Collection[Key], *, pooled: bool
+    numerator_keys: Iterable[Key], denominator_keys: Iterable[Key], *, pooled: bool
 ) -> tuple[list[Key], list[Key]]:
     """`numerator_keys`, in the order given, split into the keys holding a
     denominator group, one of `denominator_keys` (every key when `pooled`),
     and the keys holding none, which a verb leaves out and records as
-    `unmatched_key` (`record_unmatched_keys`)."""
+    `unmatched_key` (`record_unmatched_keys`). `denominator_keys` is read
+    once into a set, so the split takes time linear in both sides' keys."""
+    held = frozenset(denominator_keys)
     paired: list[Key] = []
     unmatched: list[Key] = []
     for key in numerator_keys:
-        (paired if pooled or key in denominator_keys else unmatched).append(key)
+        (paired if pooled or key in held else unmatched).append(key)
     return paired, unmatched
 
 
@@ -634,9 +635,9 @@ def pair_periods(
             for at, key in enumerate(paired_keys)
             if at not in sharing
         ),
-        numerator_periods=_period_names(numerator_period.filter(paired), periods),
-        denominator_periods=_period_names(denominator_period.filter(grouped), periods),
-        matched_periods=_period_names(numerator_period.filter(shared), periods),
+        numerator_periods=period_names(numerator_period.filter(paired), periods),
+        denominator_periods=period_names(denominator_period.filter(grouped), periods),
+        matched_periods=period_names(numerator_period.filter(shared), periods),
         numerator_coverage_fraction=len(matched) / numerator_cells if numerator_cells else 0.0,
         denominator_coverage_fraction=(
             denominator_shared / denominator_cells if denominator_cells else 0.0
@@ -675,7 +676,7 @@ def _true_count(mask: pa.Array) -> int:
     return cast("int", scalar_kernel("sum", mask, min_count=0).as_py())
 
 
-def _period_names(codes: pa.Array, periods: Sequence[str]) -> tuple[str, ...]:
+def period_names(codes: pa.Array, periods: Sequence[str]) -> tuple[str, ...]:
     """The distinct periods `codes` names, codes into `periods`, sorted."""
     return tuple(
         periods[code]

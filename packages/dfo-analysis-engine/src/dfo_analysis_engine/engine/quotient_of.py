@@ -87,6 +87,7 @@ from dfo_analysis_engine.engine.two_sided import (
     Key,
     KeyPairs,
     KeyPeriods,
+    NonFiniteCellError,
     ResultCoverage,
     Side,
     SideSums,
@@ -94,6 +95,7 @@ from dfo_analysis_engine.engine.two_sided import (
     divide_cell,
     key_sample,
     pair_periods,
+    period_names,
     record_cells,
     record_unmatched_keys,
     record_unmatched_periods,
@@ -417,15 +419,17 @@ def run_quotient_of(
     )
     first = cast("int", scalar_kernel("index", overflowing, value=True).as_py())
     if first >= 0:
+        period = periods[cast("int", period_codes[first].as_py())]
         divide_cell(
             numerator_value=cast("float", numerator_values[first].as_py()),
             denominator_value=cast("float", denominator_values[first].as_py()),
-            time_period=periods[cast("int", period_codes[first].as_py())],
+            time_period=period,
         )
+        raise NonFiniteCellError(time_period=period, reason="overflow")
     zero_cells = pairing.matched.filter(zero)
     if len(zero_cells) == len(pairing.matched):
         raise QuotientOfZeroDenominatorError(
-            time_periods=_period_names(period_codes, periods),
+            time_periods=period_names(period_codes, periods),
             cell_count=len(zero_cells),
         )
     kept_cells = pairing.matched.filter(kept)
@@ -518,7 +522,7 @@ def run_quotient_of(
         source=numerator_frame,
     )
 
-    release_freed_memory()
+    release_freed_memory(rows=count)
     key_pairs = [tuple(zip(numerator_by, key, strict=True)) for key in keys]
     period_quotients: list[PeriodQuotient] = []
     zero_denominator_cells: list[ZeroDenominatorCell] = []
@@ -603,12 +607,4 @@ def _keys_with_zero_denominator(
         keys[rank]
         for rank, zero_count, count in zip(ranked, zeros, cells, strict=True)
         if zero_count == count
-    ]
-
-
-def _period_names(codes: pa.Array, periods: Sequence[str]) -> list[str]:
-    """The distinct periods `codes` names, codes into `periods`, sorted."""
-    return [
-        periods[code]
-        for code in sorted(cast("list[int]", array_kernel("unique", codes).to_pylist()))
     ]

@@ -86,6 +86,20 @@ def group_codes(table: pa.Table, keys: Sequence[str]) -> GroupCodes:
     """`table`'s rows grouped by equal values across `keys`, a null its own
     value, as `group_rows` groups them. No keys puts every row in one group,
     and an empty table has no groups."""
+    codes, indices, ends = _grouped(table, keys)
+    return GroupCodes(
+        keys=table.select(list(keys)).take(codes.first_rows),
+        codes=array_kernel("cast", codes.codes, pa.int64()),
+        firsts=array_kernel("cast", codes.first_rows, pa.int64()),
+        indices=indices,
+        ends=ends,
+    )
+
+
+def _grouped(table: pa.Table, keys: Sequence[str]) -> tuple[UnitCodes, pa.Array, pa.Array]:
+    """The grouping `group_codes` and `group_rows` share: each row's group
+    code and each group's first row, the `int64` row indices in group order,
+    and each group's `int64` end offset into them."""
     if keys:
         codes = unit_codes(
             pa.StructArray.from_arrays(
@@ -103,13 +117,7 @@ def group_codes(table: pa.Table, keys: Sequence[str]) -> GroupCodes:
     indices = array_kernel("sort_indices", codes.codes)
     run_ends = array_kernel("run_end_encode", array_kernel("take", codes.codes, indices))
     assert isinstance(run_ends, pa.RunEndEncodedArray)
-    return GroupCodes(
-        keys=table.select(list(keys)).take(codes.first_rows),
-        codes=array_kernel("cast", codes.codes, pa.int64()),
-        firsts=array_kernel("cast", codes.first_rows, pa.int64()),
-        indices=indices,
-        ends=array_kernel("cast", run_ends.run_ends, pa.int64()),
-    )
+    return codes, indices, array_kernel("cast", run_ends.run_ends, pa.int64())
 
 
 def _run_lengths(ends: pa.Array) -> pa.Array:
@@ -157,11 +165,11 @@ def group_rows(table: pa.Table, keys: Sequence[str]) -> Groups:
     """`table`'s rows grouped by equal values across `keys`, a null its own
     value. No keys puts every row in one group, and an empty table has no
     groups."""
-    groups = group_codes(table, keys)
+    codes, indices, ends = _grouped(table, keys)
     return Groups(
-        keys=groups.keys,
-        indices=groups.indices,
-        offsets=(0, *groups.ends.to_pylist()),  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        keys=table.select(list(keys)).take(codes.first_rows),
+        indices=indices,
+        offsets=(0, *ends.to_pylist()),  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
     )
 
 
@@ -298,14 +306,27 @@ def coded(values: Sequence[str], codes: pa.Array) -> pa.Array:
     )
 
 
-def release_freed_memory() -> None:
-    """Return the pages Arrow's memory pool holds free to the system.
+# The output rows from which `release_freed_memory` returns the pool's free
+# pages. A keyed `share_of` on linux/amd64, worst of two runs, peak growth
+# with the release and without: 100,000 rows 97 and 132 MiB, 300,000 rows
+# 216 and 324 MiB, 1,000,000 rows 725 and 983 MiB. At 10,000 and 30,000 rows
+# the difference, 13 MiB, lies within the spread between runs of one arm.
+RELEASE_MIN_ROWS = 100_000
+
+
+def release_freed_memory(*, rows: int) -> None:
+    """Return the pages Arrow's memory pool holds free to the system, for an
+    output frame of `rows` rows at least `RELEASE_MIN_ROWS`.
 
     A verb that builds Python objects per output row after its output frame
     calls this first: the frame's build sorts every column and frees its
     scratch, and a pool that keeps those pages resident leaves the objects
-    to take new ones, so the process holds both at once."""
-    pa.default_memory_pool().release_unused()
+    to take new ones, so the process holds both at once. The release purges
+    the free pages every thread's allocations left, which those threads then
+    fault back in, so a smaller frame, whose scratch moves no peak, keeps
+    them."""
+    if rows >= RELEASE_MIN_ROWS:
+        pa.default_memory_pool().release_unused()
 
 
 def unit_column(table: pa.Table, *, count: int) -> pa.ChunkedArray:
