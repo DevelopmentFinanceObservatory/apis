@@ -1001,7 +1001,9 @@ class LiveShareStore:
 @dataclass(frozen=True)
 class LiveShareFrame:
     """Slot `slot` of revision `revision`, the latest, of the live share `share_id`: the card
-    revision it holds and the frame `share_slot` records it drawing."""
+    revision it holds, the frame `share_slot` records it drawing, and the frame its newest-data
+    check for that card revision serves (`SlotCheck.frame`), `None` before the slot's first
+    read claims a check."""
 
     share_id: str
     revision: int
@@ -1010,25 +1012,31 @@ class LiveShareFrame:
     component_revision: int
     spec_id: str
     content_version: str
+    checked: FrameRef | None = None
 
 
 # One page of live shares that are not taken down, in id order, each with the slots of its
-# latest revision that name a frame. The left joins keep a share with no such slot as one row
-# of NULLs, so a page holds every share it read and the next page starts after the last.
+# latest revision that name a frame and the check each slot holds for its card revision, of
+# which the key allows one. The left joins keep a share with no such slot as one row of NULLs,
+# so a page holds every share it read and the next page starts after the last.
 _LIVE_SHARE_FRAMES_SELECT = (
     "SELECT s.id, r.revision, sl.slot, sl.component_id, sl.component_revision, "
-    "sl.frame_spec_id, sl.frame_content_version FROM (SELECT id FROM presentation.share "
+    "sl.frame_spec_id, sl.frame_content_version, c.frame_spec_id AS check_spec_id, "
+    "c.frame_content_version AS check_content_version FROM (SELECT id FROM presentation.share "
     "WHERE mode = 'live' AND deleted_at IS NULL AND id > %s ORDER BY id LIMIT %s) AS s "
     "LEFT JOIN LATERAL (SELECT max(revision) AS revision FROM presentation.share_revision "
     "WHERE share_id = s.id) AS r ON true LEFT JOIN presentation.share_slot sl "
     "ON sl.share_id = s.id AND sl.revision = r.revision AND sl.frame_spec_id IS NOT NULL "
-    "ORDER BY s.id, sl.slot"
+    "LEFT JOIN presentation.share_slot_check c ON c.share_id = sl.share_id "
+    "AND c.slot = sl.slot AND c.component_id = sl.component_id "
+    "AND c.component_revision = sl.component_revision ORDER BY s.id, sl.slot"
 )
 
 
 def live_share_frames(tx: Transaction, *, page_size: int = 500) -> Iterator[LiveShareFrame]:
-    """The slots of each live share's latest revision that name a frame, in share id and then
-    slot order, read `page_size` shares to a query, every page in `tx`. A snapshot share, a
+    """The slots of each live share's latest revision that name a frame, each with the frame its
+    check serves, in share id and then slot order, read `page_size` shares to a query, every
+    page in `tx`. A snapshot share, a
     share taken down, an earlier revision, and a slot holding no card or a card that draws no
     frame are left out. A caller that opens `tx` at REPEATABLE READ reads every page from one
     snapshot."""
@@ -1046,6 +1054,14 @@ def live_share_frames(tx: Transaction, *, page_size: int = 500) -> Iterator[Live
                 component_revision=cast(int, row["component_revision"]),
                 spec_id=cast(str, row["frame_spec_id"]),
                 content_version=cast(str, row["frame_content_version"]),
+                checked=(
+                    None
+                    if row["check_spec_id"] is None
+                    else FrameRef(
+                        spec_id=cast(str, row["check_spec_id"]),
+                        content_version=cast(str, row["check_content_version"]),
+                    )
+                ),
             )
         shares = {cast(str, row["id"]) for row in rows}
         if len(shares) < page_size:

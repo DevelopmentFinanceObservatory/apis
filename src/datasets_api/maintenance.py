@@ -4968,8 +4968,9 @@ class FrameReferenceDisposition(StrEnum):
     (`replay_verdict.Settleable`)."""
     ARTIFACT_EXPIRED = "artifact_expired"
     """A pair whose stored frame the card load refuses now (`frame_store.drawable_frame`), such
-    as one past working retention, and that a refresh restores: a dataset refresh renders or
-    builds it again, and a derived replay computes it again."""
+    as one past working retention, or a derived pair apis holds no version of whose recipe the
+    runner replays, and that a refresh restores: a dataset refresh renders or builds it again,
+    and a derived replay computes it again."""
     SERVED = "served"
     """Every other pair: a dataset pair whose stored frame loads, or a derived pair whose
     stored frame loads and whose recipe the runner replays (`replay_verdict.Replayable`)."""
@@ -5018,8 +5019,10 @@ def frame_disposition(
 
     The version is read as every read of a pair reads it (`read_servable_version`), under the ids
     whose revocation withdraws it (`_revoking_ids`), so a revoked version or base version cannot be
-    drawn. A derived pair apis holds no version of is `recipe_missing`, since a publish from the
-    bucket restores the version with its recipe. Its stored frame is judged by the card load's own
+    drawn. A derived pair apis holds no version of is judged by its recipe row alone, as a pair
+    whose frame the load refuses, so it is `recipe_missing` when apis holds no recipe for it
+    either, since a publish from the bucket restores the version with its recipe. A stored frame
+    is judged by the card load's own
     rule (`presentation_store.frame_store.drawable_frame`), for a dataset and a derived pair alike.
     A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its
     stored recipe is judged by the runner's own rule (`replay_verdict`), which reads any body and
@@ -5037,6 +5040,7 @@ def frame_disposition(
     revoked_under = _revoking_ids(datasets, spec_id)
     if revoked_under is None:
         return FrameReferenceDisposition.ARTIFACT_MISSING
+    derived = spec_id.startswith(_DERIVED_SPEC_PREFIX)
     try:
         stored = read_servable_version(
             LiveSnapshotReader(store=datasets),
@@ -5046,20 +5050,19 @@ def frame_disposition(
             revoked_under=revoked_under,
         )
     except SnapshotNotFound:
-        return (
-            FrameReferenceDisposition.RECIPE_MISSING
-            if spec_id.startswith(_DERIVED_SPEC_PREFIX)
-            else FrameReferenceDisposition.ARTIFACT_MISSING
-        )
+        if not derived:
+            return FrameReferenceDisposition.ARTIFACT_MISSING
+        loads = False
     except SnapshotRevoked:
         return FrameReferenceDisposition.ARTIFACT_MISSING
-    try:
-        location = drawable_frame(stored, now=now)
-    except FrameUnavailable:
-        loads = False
     else:
-        loads = object_held(location.bucket, location.object_name)
-    if not spec_id.startswith(_DERIVED_SPEC_PREFIX):
+        try:
+            location = drawable_frame(stored, now=now)
+        except FrameUnavailable:
+            loads = False
+        else:
+            loads = object_held(location.bucket, location.object_name)
+    if not derived:
         return (
             FrameReferenceDisposition.SERVED
             if loads
@@ -5154,10 +5157,12 @@ def run_list_frame_references(
 
     The references are each card's latest revision drawing a frame
     (`presentation_store.store.frame_heads`), then each slot naming a frame in the latest
-    revision of each live share not taken down (`presentation_store.shares.live_share_frames`),
-    every page of both read in one Presentation snapshot
-    (`presentation_store.store.read_snapshot`), so the list is the references of one instant
-    and a write landing during the read changes none of it. Each line is written as its
+    revision of each live share not taken down (`presentation_store.shares.live_share_frames`):
+    the frame the slot's newest-data check serves now, else the frame its revision records, then
+    the recorded frame when the check serves another, since the slot falls back to it when a
+    check fails, so such a slot takes two lines, the served frame first. Every page of both is
+    read in one Presentation snapshot (`presentation_store.store.read_snapshot`), so the list is
+    the references of one instant and a write landing during the read changes none of it. Each line is written as its
     reference is read, so the run holds one page and the judged pairs, never the list; a
     caller that writes the list elsewhere passes a scratch file and copies it once the run
     returns. A card line holds exactly `kind` (`card`), `id`, `revision`, `spec_id`,
@@ -5213,17 +5218,24 @@ def run_list_frame_references(
                 pair=(head.spec_id, head.content_version),
             )
         for slot in live_share_frames(tx, page_size=page_size):
-            write(
-                {
-                    "kind": "share",
-                    "id": slot.share_id,
-                    "revision": slot.revision,
-                    "slot": slot.slot,
-                    "spec_id": slot.spec_id,
-                    "content_version": slot.content_version,
-                },
-                pair=(slot.spec_id, slot.content_version),
+            recorded = (slot.spec_id, slot.content_version)
+            served = (
+                recorded
+                if slot.checked is None
+                else (slot.checked.spec_id, slot.checked.content_version)
             )
+            for spec_id, content_version in dict.fromkeys((served, recorded)):
+                write(
+                    {
+                        "kind": "share",
+                        "id": slot.share_id,
+                        "revision": slot.revision,
+                        "slot": slot.slot,
+                        "spec_id": spec_id,
+                        "content_version": content_version,
+                    },
+                    pair=(spec_id, content_version),
+                )
     references = counts["card"] + counts["share"]
     out.write(
         json.dumps(
@@ -5255,7 +5267,7 @@ def run_list_frame_references(
     return 1 if refused else 0
 
 
-def unswept_recipes(datasets: DatasetStore) -> list[FramePair]:
+def unswept_recipes(datasets: DatasetStore, *, page_size: int = 500) -> list[FramePair]:
     """Every stored recipe row `normalise-recipes` may still bring to `RECIPE_FORM`, a row whose
     verdict is `replay_verdict.Settleable`, oldest first. These are the rows the analysis route
     answers `recipe_not_migrated` once `analysis_refuse_unmigrated_recipes` is on, and so are
@@ -5264,20 +5276,34 @@ def unswept_recipes(datasets: DatasetStore) -> list[FramePair]:
     writes one for a body its rewrite cannot bring to `RECIPE_FORM` (`recipe_store.RecipeStore.
     write_recipe`, logged as `datasets_recipe_stored_unnormalised`), so such a row is also one
     the sweep left, one `restore-recipes` put back, or one an apis release older than that store
-    wrote."""
+    wrote. The rows are read `page_size` to a transaction, so the run holds one page of
+    bodies, never the table."""
     form = json.dumps(RECIPE_FORM)
-    with datasets.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT subject_id, content_version, recipe FROM datasets.frame_recipe "
-            "WHERE (recipe -> 'schema_version' = %s::jsonb) IS NOT TRUE "
-            "ORDER BY recorded_at, subject_id, content_version",
-            (form,),
+    unswept: list[FramePair] = []
+    after: tuple[object, str, str] | None = None
+    while True:
+        with datasets.transaction() as tx:
+            rows = tx.fetch_all(
+                "SELECT recorded_at, subject_id, content_version, recipe "
+                "FROM datasets.frame_recipe "
+                "WHERE (recipe -> 'schema_version' = %s::jsonb) IS NOT TRUE "
+                + (
+                    ""
+                    if after is None
+                    else "AND (recorded_at, subject_id, content_version) > (%s, %s, %s) "
+                )
+                + "ORDER BY recorded_at, subject_id, content_version LIMIT %s",
+                (form, *(after or ()), page_size),
+            )
+        unswept.extend(
+            (str(row["subject_id"]), str(row["content_version"]))
+            for row in rows
+            if isinstance(replay_verdict(row["recipe"]), Settleable)
         )
-    return [
-        (str(row["subject_id"]), str(row["content_version"]))
-        for row in rows
-        if isinstance(replay_verdict(row["recipe"]), Settleable)
-    ]
+        if len(rows) < page_size:
+            return unswept
+        last = rows[-1]
+        after = (last["recorded_at"], str(last["subject_id"]), str(last["content_version"]))
 
 
 def run_reference_gate(
@@ -5375,9 +5401,10 @@ def _artifact_objects() -> ObjectHeld:
 def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
     """Run `run_list_frame_references` over both runtime databases into a scratch file, then
     copy the file to stdout, to a new local file `out` names, or to the new `gs://` object it
-    names (`_upload_references`). Every target is written once the run has read every
-    reference, so a failed read writes nothing, and the copy streams, so memory does not grow
-    with the list. Any failure, a malformed `--accept` (`accepted_references`), an `out` naming
+    names (`_upload_references`). A local `out` naming an existing file fails before the run
+    reads anything. Every target is written once the run has read every reference, so a failed
+    read writes nothing, a failed copy deletes the local file it began, and the copy streams, so
+    memory does not grow with the list. Any failure, a malformed `--accept` (`accepted_references`), an `out` naming
     no `gs://` object or an existing file, a missing setting, a store, object read or upload
     failure, or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr holding
     the exception class and traceback."""
@@ -5419,6 +5446,8 @@ def _listed(
     try:
         exceptions = accepted()
         target = None if out is None else _references_out(out)
+        if isinstance(target, Path) and target.exists():
+            raise FileExistsError(f"{target} exists; name a new file")
         with ExitStack() as stack:
             scratch = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "references"
             with ExitStack() as stores:
@@ -5439,8 +5468,14 @@ def _listed(
                     shutil.copyfileobj(lines, sys.stdout)
                 sys.stdout.flush()
             elif isinstance(target, Path):
-                with scratch.open("rb") as lines, target.open("xb") as file:
-                    shutil.copyfileobj(lines, file)
+                with scratch.open("rb") as lines:
+                    file = target.open("xb")
+                    try:
+                        with file:
+                            shutil.copyfileobj(lines, file)
+                    except BaseException:
+                        target.unlink()
+                        raise
             else:
                 _upload_references(target, scratch)
     except Exception as exc:

@@ -1173,3 +1173,57 @@ def test_live_share_frames_lists_the_frame_slots_of_each_live_shares_latest_revi
         )
 
     assert listed == [at("a", 2, 2), at("e", 1, 1), at("e", 1, 2)]
+
+
+def test_live_share_frames_names_the_frame_each_slots_check_holds_for_its_card(live_store):
+    """A live slot serves the frame its check for the slot's card revision holds, which live
+    refresh moves to newer pairs, so `live_share_frames` names it beside the recorded frame. A
+    check held for another card revision is no check."""
+    _apply()
+    suffix = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(5))
+    recorded = (f"ops_{suffix}", f"ocv_{suffix}")
+    refreshed = (f"ops_{suffix}_new", f"ocv_{suffix}_new")
+    component = f"cmp_{suffix}"
+    share_id = _share_id(suffix, "a")
+    with live_store.transaction() as tx:
+        _seed_component(tx, component)
+        for revision in (1, 2):
+            tx.execute(
+                "INSERT INTO presentation.component_revision (component_id, revision, "
+                "stored_intent, resolved_payload, catalog_version, schema_version) "
+                "VALUES (%s, %s, '{}', '{}', 'test', 1)",
+                (component, revision),
+            )
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode) VALUES (%s, 'canvas', 'live')",
+            (share_id,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, 1)",
+            (share_id,),
+        )
+        for slot, revision in ((1, 2), (2, 2)):
+            tx.execute(
+                "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version) "
+                "VALUES (%s, 1, %s, %s, %s, %s, %s)",
+                (share_id, slot, component, revision, *recorded),
+            )
+        # Slot 1 checked for its card revision; slot 2 only for an earlier one.
+        for slot, revision in ((1, 2), (2, 1)):
+            tx.execute(
+                "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version, freshness, "
+                "checked_at, next_check_at) VALUES (%s, %s, %s, %s, %s, %s, 'current', now(), "
+                "now() + interval '15 minutes')",
+                (share_id, slot, component, revision, *refreshed),
+            )
+
+    with read_snapshot(live_store) as tx:
+        listed = [slot for slot in live_share_frames(tx) if slot.share_id == share_id]
+
+    assert [(slot.slot, slot.checked) for slot in listed] == [
+        (1, FrameRef(spec_id=refreshed[0], content_version=refreshed[1])),
+        (2, None),
+    ]
+    assert {(slot.spec_id, slot.content_version) for slot in listed} == {recorded}

@@ -160,6 +160,16 @@ def _unchanged(stores: Stores, pair: tuple[str, str]) -> None:
     del stores, pair
 
 
+def _unpublished(stores: Stores, pair: tuple[str, str]) -> None:
+    """Drop the pair's version and its links, keeping its recipe row."""
+    with stores.store.transaction() as tx:
+        for table in ("version_artifact", "version_record"):
+            tx.execute(
+                f"DELETE FROM datasets.{table} WHERE subject_id = %s AND content_version = %s",
+                pair,
+            )
+
+
 _Change = Callable[[Stores, tuple[str, str]], None]
 
 
@@ -187,6 +197,11 @@ _Change = Callable[[Stores, tuple[str, str]], None]
         ([_object_gone], False, "artifact_expired"),
         ([_frozen, _object_gone], False, "artifact_missing"),
         ([_at_version_1, _object_gone], False, "recipe_unmigrated"),
+        # With no version row, the recipe alone decides: a replay computes the frame again.
+        ([_unpublished], False, "artifact_expired"),
+        ([_unpublished, _at_version_1], False, "recipe_unmigrated"),
+        ([_unpublished, _frozen], False, "artifact_missing"),
+        ([_unpublished, _drop_recipe], False, "recipe_missing"),
     ],
     ids=[
         "served",
@@ -206,6 +221,10 @@ _Change = Callable[[Stores, tuple[str, str]], None]
         "object-gone",
         "frozen-and-object-gone",
         "version-1-over-object-gone",
+        "unpublished",
+        "unpublished-version-1",
+        "unpublished-frozen",
+        "unpublished-no-recipe",
     ],
 )
 def test_a_derived_pair_takes_the_first_disposition_that_applies(
@@ -545,6 +564,59 @@ def test_each_card_head_and_live_share_slot_is_listed_once_with_its_disposition(
     (summary,) = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
     assert summary["event"] == "datasets_frame_references_listed"
     assert (summary["severity"], summary["references"], summary["refused"]) == ("ERROR", 5, 1)
+
+
+_REFRESHED = ("ops_refreshed", "ocv_refreshed")
+
+
+@pytest.mark.parametrize(
+    ("checked", "listed", "code"),
+    [
+        (None, ["served"], 0),
+        ("served", ["served"], 0),
+        # Live refresh moved the slot to a newer derived pair apis holds no recipe for.
+        ("refreshed", ["refreshed", "served"], 1),
+    ],
+    ids=["unchecked", "checked-on-its-own-frame", "checked-on-a-refreshed-pair"],
+)
+def test_a_live_slot_is_listed_on_the_frame_its_check_serves_and_the_frame_it_records(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    checked: str | None,
+    listed: list[str],
+    code: int,
+):
+    """A live slot serves the frame its newest-data check holds for its card revision, so the
+    gate judges that frame, and the frame the revision records when it differs, which the slot
+    falls back to when a check fails. A check held for another card revision is no check."""
+    stores, presentation, pairs = _rig(current=True)
+    named = {**pairs, "refreshed": _REFRESHED}
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _share(presentation, "ShareAaa", [[("cmp_a", 1, pairs["served"])]])
+    for key, pair in [
+        (("ShareAaa", 1, "cmp_a", 0), _REFRESHED),
+        *([] if checked is None else [(("ShareAaa", 1, "cmp_a", 1), named[checked])]),
+    ]:
+        presentation.state.slot_checks[key] = {
+            "frame_spec_id": pair[0],
+            "frame_content_version": pair[1],
+            "freshness": "current",
+            "checked_at": stores.now,
+            "next_check_at": stores.now + timedelta(minutes=15),
+        }
+
+    assert _gate(monkeypatch, stores, presentation, None) == code
+
+    out, _ = _gate_lines(capsys)
+    *lines, closing = out
+    shares = [line for line in lines if line["kind"] == "share"]
+    assert [
+        (line["id"], line["slot"], line["spec_id"], line["content_version"]) for line in shares
+    ] == [("ShareAaa", 1, *named[name]) for name in listed]
+    assert [line["disposition"] for line in shares] == [
+        "recipe_missing" if name == "refreshed" else "served" for name in listed
+    ]
+    assert closing["references"] == 1 + len(listed)
 
 
 def test_every_line_holds_exactly_the_contracts_keys():
@@ -989,6 +1061,39 @@ def test_a_local_out_never_overwrites_a_file(
     assert _failure(capsys)["error_type"] == "FileExistsError"
 
 
+def test_an_existing_local_out_fails_before_the_run_reads_a_store(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, capsys: pytest.CaptureFixture[str]
+):
+    stores, _, _ = _rig()
+    _wired(monkeypatch, stores, cast(FakePresentationStore, _UnreachableStore()))
+    out = tmp_path / "references.jsonl"
+    out.write_text("earlier")
+
+    assert main(["list-frame-references", "--out", str(out)]) == 2
+
+    assert _failure(capsys)["error_type"] == "FileExistsError"
+
+
+def test_a_local_copy_that_fails_leaves_no_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, capsys: pytest.CaptureFixture[str]
+):
+    stores, presentation, pairs = _rig(current=True)
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _wired(monkeypatch, stores, presentation)
+    out = tmp_path / "references.jsonl"
+
+    def partial(source: Any, target: Any) -> None:
+        target.write(source.read(10))
+        raise OSError("disk full")
+
+    monkeypatch.setattr(maintenance.shutil, "copyfileobj", partial)
+
+    assert main(["list-frame-references", "--out", str(out)]) == 2
+
+    assert not out.exists()
+    assert _failure(capsys)["error_type"] == "OSError"
+
+
 def test_a_recipe_body_that_is_no_recipe_is_listed_frozen_and_the_run_goes_on():
     stores, presentation, pairs = _rig()
     malformed = pairs["served"]
@@ -1184,6 +1289,19 @@ def test_the_gate_refuses_a_version_1_row_the_recipe_store_wrote_as_sent(
     assert _gate(monkeypatch, stores, presentation, None) == 1
     *_, gate = _gate_lines(capsys)[1]
     assert (gate["unswept"], gate["unswept_refused"]) == (1, 1)
+
+
+def test_unswept_rows_are_read_a_page_at_a_time_with_none_repeated_or_dropped():
+    stores, _, pairs = _rig()
+    body = {**_recipe(stores, pairs["served"]), "schema_version": 1}
+    loose = [(f"ops_loose_{n}", f"ocv_loose_{n}") for n in range(5)]
+    for n, pair in enumerate(loose):
+        _store_recipe(stores, *pair, {**body, "replay_key": f"loose-{n}"})
+    _at_version_1(stores, pairs["served"])
+    whole = maintenance.unswept_recipes(stores.store)
+
+    assert sorted(whole) == sorted([*loose, pairs["served"]])
+    assert maintenance.unswept_recipes(stores.store, page_size=2) == whole
 
 
 def test_the_gate_passes_over_swept_and_frozen_rows(

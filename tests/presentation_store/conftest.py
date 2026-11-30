@@ -425,9 +425,20 @@ class FakeTransaction:
                     "frame_spec_id": None,
                     "frame_content_version": None,
                 }
-                rows.extend(
-                    {"id": share_id, "revision": latest, **slot} for slot in slots or [empty]
-                )
+                for slot in slots or [empty]:
+                    check = s.slot_checks.get(
+                        (share_id, slot["slot"], slot["component_id"], slot["component_revision"]),
+                        {"frame_spec_id": None, "frame_content_version": None},
+                    )
+                    rows.append(
+                        {
+                            "id": share_id,
+                            "revision": latest,
+                            **slot,
+                            "check_spec_id": check["frame_spec_id"],
+                            "check_content_version": check["frame_content_version"],
+                        }
+                    )
             return rows
 
         if sql.startswith("UPDATE presentation.share SET mode = 'snapshot' WHERE id = %s"):
