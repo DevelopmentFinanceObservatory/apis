@@ -69,6 +69,7 @@ from search.engine.retrieval.bound_values import (
     RoleKeys,
     applies_one_of,
     bound_values_from_bindings,
+    held_family_exact,
     narrowed_to,
     serving_member_rows,
     shape_five_tuple,
@@ -677,8 +678,13 @@ class AlternateJudge:
         claim resting on a recall sample reads open, as the walk reads it until it confirms
         the claim (`phase_election.without_sampled_claims`, `candidates.walk_alternate`).
 
-        A shape with no member facts reads as one stand-in, which no per-member axis
-        refuses, as in `members`. A shape whose members hold none of the bound values
+        On a recall sample a bound value no sampled member holds reads open too, since a
+        member the sample missed may hold it, and a sample none of whose members holds the
+        bound values together selects every sampled member: the walk settles which members
+        the bindings select. A shape with no member facts reads as one stand-in, which no
+        per-member axis refuses, as in `members`. A whole population, the index's rows, an
+        exact elected set (`ShapeDraft.sv_arc_facts_complete`) or a held family a walk can
+        extend no further (`held_family_exact`), whose members hold none of the bound values
         together selects none, and `_judge` refuses it."""
         # Imported here: `phase_election` imports this module through `phase_rank_bind`.
         from search.engine.region.phase_election import without_sampled_claims
@@ -691,14 +697,29 @@ class AlternateJudge:
         facts, index_sourced = shape_member_facts(shape, query)
         arcs = shape_population_arcs(shape)
         bound = bound_values_from_bindings(bindings)
-        members: list[_Member] = []
-        for dcid, member_facts in facts.items():
-            label = shape.label if len(facts) == 1 else read_name(arcs.get(dcid) or {}, dcid) or ""
-            member = _read_member(
-                dcid, member_facts, label, {} if index_sourced else shape.value_labels or {}
+        read = [
+            _read_member(
+                dcid,
+                member_facts,
+                shape.label if len(facts) == 1 else read_name(arcs.get(dcid) or {}, dcid) or "",
+                {} if index_sourced else shape.value_labels or {},
             )
-            if all(member.constraints.get(prop) in values for prop, values in bound.items()):
-                members.append(member)
+            for dcid, member_facts in facts.items()
+        ]
+        complete = index_sourced or shape.sv_arc_facts_complete or held_family_exact(shape)
+        if not complete:
+            bound = {
+                prop: values
+                for prop, values in bound.items()
+                if any(member.constraints.get(prop) in values for member in read)
+            }
+        members = [
+            member
+            for member in read
+            if all(member.constraints.get(prop) in values for prop, values in bound.items())
+        ]
+        if not members and read and not complete:
+            return tuple(read)
         if members or facts or index_sourced or arcs:
             return tuple(members)
         return (

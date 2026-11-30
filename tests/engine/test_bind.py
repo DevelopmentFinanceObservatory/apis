@@ -17,6 +17,7 @@ from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import IndexStamp, MeasureValueRow, PartlyStatedValue, StatVarRow
 from origin_catalogue.families import FamilyKey
+from search.engine import bind as bind_module
 from search.engine.bind import (
     SlotBindingDraft,
     _build_universal_bind_prompt,
@@ -490,7 +491,7 @@ _UNDER5_FAMILY = FamilyKey("Person", "count", "measuredValue", None, None, False
     ],
 )
 def test_bind_universal_grounds_values_in_the_chosen_shapes_taxonomy(
-    bind, written, taxonomy, expected
+    bind, written, taxonomy, expected, monkeypatch: pytest.MonkeyPatch
 ):
     """under5-mortality-ethiopia-2015-2020: the model wrote ``undataAGE-Y0T4`` for
     ``undata/AGE-Y0T4``. A value grounds by exact or unique normalised match, an ambiguous
@@ -500,6 +501,10 @@ def test_bind_universal_grounds_values_in_the_chosen_shapes_taxonomy(
     out (`SlotBindingDraft.narrowed_out`). A value the reply
     drafted stays the reply's draft once grounded, and a slot the engine opens is the
     engine's."""
+    # The UN tables hold the under-five family whole (`bound_values.held_family_exact`).
+    monkeypatch.setattr(
+        bind_module, "held_family_exact", lambda shape: shape.held_family == _UNDER5_FAMILY
+    )
     shapes = [
         _shape("other_shape", slot_keys=(_AGE_SLOT,), slot_taxonomy={"how:undataAge": ["x"]}),
         dataclasses.replace(

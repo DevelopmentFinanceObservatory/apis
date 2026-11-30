@@ -7,17 +7,24 @@ count as a variant.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import threading
+from types import SimpleNamespace
 
 import pytest
 
+from dc_graph import GraphReadError
 from search.engine.assemble import build_no_data_part
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
+from search.engine.clients.graph import force_full_facets
+from search.engine.degraded_reads import note_unsettled_scope
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_collapse,
     phase_answer,
+    phase_election,
+    phase_place_materialise,
     resolve_variable,
 )
 from search.engine.region.codes import (
@@ -2032,3 +2039,152 @@ def test_a_part_with_no_stray_value_keeps_its_answer_and_identities():
         "spec_9e7c933a8ebea23245636e6c69f73dc5",
         "spec_ac60a40b1496bf76499ce6503248c19e",
     ]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param("refuses", id="a-phase-refuses"),
+        pytest.param("raises", id="a-graph-read-fails"),
+    ],
+)
+def test_a_failed_stand_in_election_leaves_no_read_of_its_own(monkeypatch, failure):
+    """The stand-in's probe reads data, but its replayed election fails after it queued a
+    member walk and started its alternates' presence read: a phase refuses, or a graph read
+    the probe did not make fails. The elected shape's no-data result stands, the fork's walk
+    is cancelled, its presence read holds no slot of the alternates' pool, and a scope only
+    its reading consulted leaves the answer undegraded."""
+    fork_walks: list[concurrent.futures.Future] = []
+    fork_presence: list[concurrent.futures.Future] = []
+    start_presence = phase_place_materialise._start_alternates_presence_read
+    facet_requests = phase_place_materialise._phase_facet_requests
+
+    def queued_presence(state, plan):
+        if not state.read_empty:
+            return start_presence(state, plan)
+        # As `_submit_alternates_read` queues it: a slot held until the read ends.
+        assert phase_place_materialise._ALTERNATES_SLOTS.acquire(blocking=False)
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        future.add_done_callback(lambda _: phase_place_materialise._ALTERNATES_SLOTS.release())
+        fork_presence.append(future)
+        return future
+
+    async def failing_facet_requests(state):
+        if not state.read_empty:
+            return await facet_requests(state)
+        # A walk the fork queued behind a busy pool (`_start_alternate_walks`).
+        fork_walks.append(concurrent.futures.Future())
+        state.alternate_walks[("queued by the fork",)] = fork_walks[-1]
+        # A scope only the fork's reading consulted.
+        note_unsettled_scope(_SIBLING_SV)
+        if failure == "raises":
+            raise GraphReadError("the fork's read failed")
+        return state.no_data("unit_not_resolved")
+
+    monkeypatch.setattr(phase_place_materialise, "_start_alternates_presence_read", queued_presence)
+    monkeypatch.setattr(phase_place_materialise, "_phase_facet_requests", failing_facet_requests)
+
+    result = _run(
+        svs=[_ELECTED_SV, _SIBLING_SV],
+        scores=[0.90, 0.85],
+        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+    )
+
+    assert result.status == "no_data"
+    assert result.no_data_reason == "no_observations"
+    assert not result.degraded
+    [walk] = fork_walks
+    assert walk.cancelled()
+    [presence] = fork_presence
+    assert presence.cancelled()
+    assert (
+        phase_place_materialise._ALTERNATES_SLOTS._value
+        == phase_place_materialise._ALTERNATES_WORKERS
+    )
+
+
+def test_a_stand_in_s_held_facets_key_on_the_date_need_the_graph_reads_with():
+    """A read inside a block forcing full facets reads dated facets, as the live client keys
+    it, so the replay's view serves a forced read from a forced probe and reads a dateless
+    one through the graph (`_FacetReads`)."""
+    reads: list[bool] = []
+
+    class _Graph:
+        def observation_facets_batch(self, stat_vars, entities, needs_dates=False, **_kwargs):
+            reads.append(needs_dates)
+            return {sv: {entity: [] for entity in entities} for sv in stat_vars}
+
+    probe = phase_place_materialise._FacetReads(_Graph())
+    with force_full_facets(True):
+        probe.observation_facets_batch(["sv"], ["place"], False)
+    replay = probe.served()
+    with force_full_facets(True):
+        replay.observation_facets_batch(["sv"], ["place"], False)
+    replay.observation_facets_batch(["sv"], ["place"], False)
+
+    assert reads == [False, False]
+
+
+def test_the_values_grounding_narrowed_out_are_those_the_grounded_bindings_carry(monkeypatch):
+    """The answer departs each value grounding removed from a drafted set, read from the
+    grounded bindings vetting settled (`phase_election._install_vetted`), so a rank that moves
+    the election to another shape departs the values grounding on the reply's shape
+    removed, and grounds nothing again on the shape the rank elected."""
+    recorded: list[tuple[str, tuple[str, ...]]] = []
+    monkeypatch.setattr(
+        phase_election,
+        "require_narrowed_out",
+        lambda _state, prop, values, _shape: recorded.append((prop, tuple(values))),
+    )
+    monkeypatch.setattr(
+        phase_election,
+        "grounded_drafts",
+        lambda drafts, _shape: [d.model_copy(update={"narrowed_out": ()}) for d in drafts],
+        raising=False,
+    )
+    narrowed = SlotBindingDraft(
+        axis="how",
+        property_dcid="gender",
+        kind="value",
+        value_dcids=["Female"],
+        narrowed_out=("Male",),
+    )
+    drafted = narrowed.model_copy(
+        update={"kind": "set", "value_dcids": ["Female", "Male"], "narrowed_out": ()}
+    )
+    state = SimpleNamespace(
+        declined=None,
+        capped_shapes=[object(), object()],
+        elected_index=0,
+        reply_drafts=(drafted,),
+        bind_result=SimpleNamespace(bindings=[narrowed], chosen_shape_index=1),
+    )
+
+    phase_election._require_narrowed_out(state, state.bind_result.bindings)
+
+    assert recorded == [("gender", ("Male",))]
+
+
+def test_an_adopted_stand_in_reads_through_the_part_s_own_graph(monkeypatch):
+    """Only the replay's materialise read goes through the probe's view of the graph
+    (`_FacetReads`), so nothing the part holds once it adopts the stand-in reads through
+    it: the pre-election snapshot reads the part's graph."""
+    adopted: list[object] = []
+    adopt = phase_place_materialise.ResolveState.adopt
+
+    def recording_adopt(self, fork):
+        adopt(self, fork)
+        adopted.append(self)
+
+    monkeypatch.setattr(phase_place_materialise.ResolveState, "adopt", recording_adopt)
+
+    result = _run(
+        svs=[_ELECTED_SV, _SIBLING_SV],
+        scores=[0.90, 0.85],
+        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+    )
+
+    assert result.status == "definite"
+    [part] = adopted
+    assert not isinstance(part.graph, phase_place_materialise._FacetReads)
+    assert not isinstance(part.pre_election.graph, phase_place_materialise._FacetReads)

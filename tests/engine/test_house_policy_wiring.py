@@ -10,6 +10,7 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -17,6 +18,7 @@ import pytest
 from code_index.shared import get_index
 from entity_resolution import Admission, EntityResolver
 from origin_catalogue.families import FamilyKey
+from search.engine import bind as bind_module
 from search.engine.bind import (
     _MEASURING_BIND_SYSTEM_PROMPT,
     ShapeRating,
@@ -371,13 +373,19 @@ def test_a_moved_election_keeps_only_the_drafts_the_new_shape_holds():
     assert moved_to(1).also_plausible == [2]
 
 
-def test_a_move_grounds_the_replys_drafts_as_written_on_the_new_shape():
+def test_a_move_grounds_the_replys_drafts_as_written_on_the_new_shape(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """A set the reply drafted is grounded on the shape the move elects from the reply as
     written (`_UniversalBindOutput.drafted`), as a reply electing that shape grounds it.
     The old shape holds Grant alone and narrowed the set to it; the new one holds both, so
     the move binds both and narrows nothing out."""
-    # The old shape's family is held whole, so its taxonomy is the family's and grounding
-    # narrows a drafted set on it (`bind.identity_population`).
+    # The old shape's family is held whole (`bound_values.held_family_exact`), so its
+    # taxonomy is the family's and grounding narrows a drafted set on it
+    # (`bind.identity_population`).
+    monkeypatch.setattr(
+        bind_module, "held_family_exact", lambda shape: shape.held_family is not None
+    )
     old = dataclasses.replace(
         _shape("old", _FLOW, taxonomy={"how:flowKind": ["Grant"]}),
         held_family=FamilyKey("Flow", "amount", "measuredValue", None, None, False, False),
@@ -890,6 +898,28 @@ def test_a_twin_of_the_pick_joins_the_pool_whatever_its_rating(ratings: Mapping[
     assert result.policy_pool == PolicyPool(measuring=(1, 0))
     among = frozenset(result.policy_pool.measuring)
     assert rank_elected(shapes, result.output, among=among) == 0
+
+
+def test_the_rank_elects_no_shape_the_request_read_empty():
+    """A stand-in's replayed election elects the stand-in in place of a twin that read no
+    data (`ResolveState.read_empty`), so the menu rank, which would elect the first of the
+    two, leaves the stand-in elected."""
+    shapes = [replace(_OUTPUT, shape_id="output_first"), _OUTPUT]
+    reply = _rated(1, {1: 1.0})
+
+    result = _rated_bind(shapes, reply)
+
+    replay = SimpleNamespace(
+        bind_result=result.output,
+        declined=None,
+        bind_decision=result,
+        capped_shapes=shapes,
+        menu_availability=(),
+        read_empty=frozenset({0}),
+    )
+    assert _elected_index(cast(ResolveState, replay)) == 1
+    replay.read_empty = frozenset()
+    assert _elected_index(cast(ResolveState, replay)) == 0
 
 
 def test_a_pick_the_reply_leaves_unrated_takes_its_twins_rating():

@@ -35,6 +35,7 @@ from search.engine.retrieval.bound_values import (
     MemberFacts,
     applies_value,
     five_tuple_member_facts,
+    held_family_exact,
     identity_member_facts,
     pair_datasets,
     ratio_base_axis,
@@ -695,6 +696,7 @@ def rank_elected(
     *,
     availability: Sequence[bool | None] = (),
     among: Collection[int] | None = None,
+    excluded: Collection[int] = (),
 ) -> int:
     """The menu index of the reading `output` elects, by rank among the shapes the menu
     states alike.
@@ -709,13 +711,18 @@ def rank_elected(
     `among` holds the shapes the house policies left standing (`house_policy.PolicyChoice`),
     `None` where no policy step ran. The rank breaks ties among those survivors alone. A
     shape the policies set aside, or one outside their pool, is not elected here, so the
-    rank cannot undo a policy's move."""
+    rank cannot undo a policy's move.
+
+    `excluded` holds the shapes this request read empty (`ResolveState.read_empty`). None of
+    them is elected here, so a stand-in's replayed election, which elects the stand-in in
+    place of the shape that read no data, cannot tie back onto that shape."""
     chosen = output.chosen_shape_index
     return next(
         (
             index
             for index in range(chosen)
             if (among is None or index in among)
+            and index not in excluded
             and (not availability or availability[index] == availability[chosen])
             and _states_same_reading(shapes[chosen], shapes[index], output.bindings)
         ),
@@ -1218,14 +1225,15 @@ def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list
 
 def identity_population(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
     """The members of the family `shape`'s identity denotes (`identity_member_facts`), and
-    whether they are the whole family: the index's rows or a held family
-    (`ShapeDraft.held_family`), where what they lack the family lacks. Otherwise they are a
-    recall sample, and a value they lack a member outside it may hold. A ``sole_option``
+    whether they are the whole family: the index's rows or a held family a walk can extend
+    no further (`bound_values.held_family_exact`), where what they lack the family lacks.
+    Otherwise they are a recall sample, or a held family that is a floor a walk may extend,
+    and a value they lack a member outside it may hold. A ``sole_option``
     claim on a sample is marked `SlotBindingDraft.sampled`
     (`phase_election._validate_sole_option_bindings`), and a drafted set on one is left as
     written (`_narrowed_to_held`)."""
     population, index_sourced = identity_member_facts(shape)
-    return population, index_sourced or shape.held_family is not None
+    return population, index_sourced or held_family_exact(shape)
 
 
 def _narrowed_to_held(

@@ -292,7 +292,7 @@ def walk_alternate(
         and unrealisable_bound_values(
             elected,
             shape_query(elected, open_claims, role_keys.bound, open_role_keys=role_keys.open),
-            served_bindings,
+            open_claims,
         )
         is not None
     ):

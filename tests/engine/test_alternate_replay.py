@@ -4,21 +4,26 @@ imputed multilateral fixtures that offer one."""
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
 from origin_catalogue import BASE, Catalogue
 from origin_catalogue.families import FamilyKey
+from search.engine import bind as bind_module
 from search.engine.bind import SlotBindingDraft
+from search.engine.clients.graph import EngineGraphClient
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
+from search.engine.region import candidates as candidates_module
 from search.engine.region import phase_place_materialise
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.phase_election import SettledShape
 from search.engine.region.state import CodeRule, ResolveState
+from search.engine.retrieval.bound_values import RoleKeys
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.engine import test_aid_dataset_bind_e2e as aid
 from tests.engine import test_candidate_provenance as provenance
@@ -185,6 +190,15 @@ _AGE_SLOT = SlotKeyDraft(axis="how", property_dcid="undataAge", label="age")
 _UNDER_FIVE = "undata/AGE-Y0T4"
 
 
+def _held_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read every held family as the whole family a walk can elect
+    (`bound_values.held_family_exact`), as the catalogue holds a UN family: what its
+    taxonomy lacks, the family lacks (`bind.identity_population`)."""
+    monkeypatch.setattr(
+        bind_module, "held_family_exact", lambda shape: shape.held_family is not None
+    )
+
+
 def _age_shape() -> ShapeDraft:
     """A menu shape whose age slot holds the 5 to 9 band alone, over a family the catalogue
     holds whole (`ShapeDraft.held_family`), so the band is all the family holds."""
@@ -239,13 +253,14 @@ def _drafting_under_five(*, named: bool) -> tuple[ResolveState, SettledShape]:
     ],
 )
 def test_a_drafted_value_the_alternates_shape_lacks_opens_or_drops_by_the_questions_words(
-    named, dropped
+    named, dropped, monkeypatch: pytest.MonkeyPatch
 ):
     """The reply drafted the under-five band for the elected shape, and an alternate's age
     slot holds the 5 to 9 band alone. The value does not transfer, so the alternate leaves
     age to the engine (`_alternate_drafts`). Where the question names the value for the
     alternate (`value_labels.named_values`), the alternate is dropped instead, as the
     elected answer would refuse on it (`_named_unheld`)."""
+    _held_whole(monkeypatch)
     state, settled = _drafting_under_five(named=named)
     shape = _age_shape()
 
@@ -346,6 +361,7 @@ def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lack
     nominee (`_walk_plan`, `_named_unheld`); the guard refuses them on the stray value too,
     so the part's answer is the refusal it was."""
     _hold_literacy_families(bind_catalogue)
+    _held_whole(monkeypatch)
     placed: list[ResolveState] = []
     facet_requests = pipeline_module._phase_facet_requests
 
@@ -417,3 +433,59 @@ def test_an_alternate_narrows_a_drafted_set_on_its_walked_family_as_electing_it_
     ]
     assert [requirement.rule.codes for requirement in narrowed] == [("Male",)]
     assert all(requirement in offered.state.requirements for requirement in narrowed)
+
+
+def test_a_role_bearing_alternate_is_judged_unrealisable_on_the_claims_its_walk_reads(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A sampled claim selects no member until the walk confirms it, so the walk reads the
+    family with the claim open. Where that family holds no member, the alternate is judged
+    unrealisable on the same open bindings, and a claim the walk left open does not drop
+    it (`candidates.walk_alternate`)."""
+    claim = SlotBindingDraft(
+        axis="how", property_dcid="gender", kind="value", value_dcids=["Female"], sampled=True
+    )
+    shape = _age_shape()
+    judged: list[list[SlotBindingDraft]] = []
+
+    def unrealisable(_shape, _query, bindings):
+        judged.append(list(bindings))
+        return object() if any(b.sampled for b in bindings) else None
+
+    monkeypatch.setattr(candidates_module, "_served_alternate", lambda s, _k, b, **_: (s, list(b)))
+    monkeypatch.setattr(
+        candidates_module,
+        "elected_role_class_shape",
+        lambda s, _q, **_: SimpleNamespace(
+            value=s, no_member=True, walked=None, authority=SimpleNamespace(settled=True)
+        ),
+    )
+    monkeypatch.setattr(candidates_module, "shape_query", lambda *_a, **_k: None)
+    monkeypatch.setattr(candidates_module, "is_role_bearing", lambda _s: True)
+    monkeypatch.setattr(candidates_module, "unrealisable_bound_values", unrealisable)
+
+    alternate = candidates_module.walk_alternate(
+        shape,
+        cast(RoleKeys, SimpleNamespace(bound=(), open=())),
+        [claim],
+        graph=cast(EngineGraphClient, None),
+    )
+
+    assert alternate is not None
+    [bindings] = judged
+    assert [(b.property_dcid, b.kind) for b in bindings] == [("gender", "unbound")]
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["text_recognized", "grouped", "measure_elected", "defaulted"],
+)
+def test_two_plans_share_a_walk_only_where_its_result_carries_the_same(field: str):
+    """A walk's result carries the plan's records of where its slots came from
+    (`candidates._Alternate`), so two plans that differ in one share no walk
+    (`_walk_key`)."""
+    roles = cast(Any, SimpleNamespace(role_keys=SimpleNamespace(bound=(), open=())))
+    plan = phase_place_materialise._WalkPlan(_age_shape(), [], roles)
+    other = dataclasses.replace(plan, **{field: frozenset({"undataAge"})})
+
+    assert phase_place_materialise._walk_key(1, plan) != phase_place_materialise._walk_key(1, other)

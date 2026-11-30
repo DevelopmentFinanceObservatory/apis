@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import Future
 from dataclasses import fields, is_dataclass
 
 import pytest
@@ -134,3 +135,28 @@ def test_a_fork_refuses_a_value_of_a_type_it_has_no_rule_for(
     setattr(state, field_name, value)
     with pytest.raises(TypeError, match=field_name):
         state.fork()
+
+
+def test_an_adopted_fork_s_reads_replace_the_part_s_and_the_rest_are_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A part that adopts a fork's reading takes the reads the fork started, and cancels
+    each read of its own the adopted reading holds none of: a member walk, the alternates'
+    presence read and listing, and a listing of Earth's countries."""
+    state = _answered_state(monkeypatch)
+    fork = state.fork()
+    shared = Future()
+    own = {name: Future() for name in ("walk", "presence", "listing")}
+    state.alternate_walks = {("shared",): shared, ("own",): own["walk"]}
+    state.alternates_presence = own["presence"]
+    state.alternates_listing = own["listing"]
+    fork.alternate_walks = {("shared",): shared, ("fork",): Future()}
+    fork.alternates_presence = taken = Future()
+    fork.alternates_listing = None
+
+    state.adopt(fork)
+
+    assert all(read.cancelled() for read in own.values())
+    assert not shared.cancelled()
+    assert state.alternate_walks == fork.alternate_walks
+    assert state.alternates_presence is taken

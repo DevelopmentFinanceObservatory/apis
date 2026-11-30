@@ -4,13 +4,15 @@ installed and after the part is read (`phase_place_materialise._alternate_settle
 
 from __future__ import annotations
 
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 from search.engine.region import phase_election, phase_place_materialise
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.phase_election import SettledShape
+from search.engine.region.place_roles import PlacedRoles
 from search.engine.region.state import ResolveState
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
@@ -121,3 +123,27 @@ def _africa_graph() -> FakeGraph:
         "cosine_scores": [0.9, 0.85],
     }
     return graph
+
+
+def test_an_alternate_settles_on_the_places_the_status_rule_reads(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Once the part assigns its alternates' places with the elected shape's axis and
+    settled direction (`ResolveState.alternate_place_roles`), an alternate settles on that
+    assignment, the one its status reads data on, and not on one the part as it stood on
+    entry to the election makes: a debt total's recipient stays the recipient of a
+    by-creditor alternate. The region record is still the entry part's."""
+    status_roles, entry_roles, record = object(), object(), object()
+    monkeypatch.setattr(
+        phase_place_materialise,
+        "placed_roles",
+        lambda _snapshot, _shape: PlacedRoles(entry_roles, record),  # ty: ignore[invalid-argument-type]
+    )
+    state = SimpleNamespace(
+        direction_rivals={}, pre_election=object(), alternate_place_roles={1: status_roles}
+    )
+
+    placed = phase_place_materialise._alternate_binder(cast(ResolveState, state), 1)(object())
+
+    assert placed.assignment is status_roles
+    assert placed.region_record is record

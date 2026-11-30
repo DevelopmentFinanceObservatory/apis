@@ -5248,7 +5248,8 @@ def _elected_index(state: ResolveState) -> int:
     the model's own choice where the menu tells every higher-ranked shape apart from it.
     The rank reads only the shapes the house policies left standing in their pool
     (`BindResult.policy_choice`), so it breaks a tie among the survivors and leaves
-    a policy's move in place. The model's bindings and nominations stand as drafted: the bindings
+    a policy's move in place. A shape this request read empty (`ResolveState.read_empty`)
+    is not elected by the rank. The model's bindings and nominations stand as drafted: the bindings
     read the elected shape unchanged, and a nominated shape that is elected here is no
     alternative to itself (`phase_place_materialise._plan_status`). A reading the model
     declined every menu shape for stands in as it is (`_stand_in_declined`)."""
@@ -5261,7 +5262,11 @@ def _elected_index(state: ResolveState) -> int:
         dropped = decision.policy_choice.dropped if decision.policy_choice is not None else ()
         among = frozenset(decision.policy_pool.measuring) - frozenset(dropped)
     return rank_elected(
-        state.capped_shapes, bind_result, availability=state.menu_availability, among=among
+        state.capped_shapes,
+        bind_result,
+        availability=state.menu_availability,
+        among=among,
+        excluded=state.read_empty,
     )
 
 

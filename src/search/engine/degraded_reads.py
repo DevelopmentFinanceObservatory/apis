@@ -160,6 +160,15 @@ def carry(record: DegradedReads, *, consulted: bool = True) -> None:
             outer.unsettled.update(record.unsettled)
 
 
+def attach(record: DegradedReads) -> None:
+    """Carry a detached `record` into the bound record, its consulted scopes too
+    (`carry`), and pass each note made in it from here on to the bound record, as a record
+    bound inside it does: the reading `record` holds becomes the one the answer stands on,
+    and the reads it started may still note. Outside a record it carries nothing."""
+    carry(record)
+    record.outer = _RECORD.get()
+
+
 LOST_READ_ERRORS: Final = (
     EngineInfraError,
     TimeoutError,

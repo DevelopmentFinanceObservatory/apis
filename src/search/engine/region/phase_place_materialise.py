@@ -30,11 +30,17 @@ from search.engine.bind import (
     left_to_the_engine,
     sole_option_properties,
 )
-from search.engine.clients.graph import EngineGraphClient, Facet, force_full_facets
+from search.engine.clients.graph import (
+    EngineGraphClient,
+    Facet,
+    _force_full_facets,
+    force_full_facets,
+)
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
 from search.engine.degraded_reads import (
     DegradedReads,
+    attach,
     carry,
     fail_open_reads,
     recording_degraded_reads,
@@ -155,10 +161,12 @@ from search.engine.region.place_roles import (
 )
 from search.engine.region.reading import ElectedReads, ElectionFacts, ReadBinding, ReadingDecision
 from search.engine.region.refs import provenance_labels
+from search.engine.region.related_read import cancel_related_reads
 from search.engine.region.requirements import record_reading, settle_answer, stray_values
 from search.engine.region.result import FacetAxisFilter, RegionResult
 from search.engine.region.state import (
     AlternateUnevaluatedReason,
+    CountriesListings,
     ResolveState,
     TakerStatVars,
     for_shape,
@@ -1413,25 +1421,42 @@ type AlternatePlan = _WalkPlan | Drop
 """An alternate's plan: what its walk reads, or why it drops (`alternate_plan`)."""
 
 
-_WalkKey = tuple[int, tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[object, ...]]
+_WalkKey = tuple[object, ...]
 
 
 def _walk_key(index: int, plan: _WalkPlan) -> _WalkKey:
-    """The memo key of a walk: everything `walk_alternate` reads from the request. That is
-    the alternate, by capped-shape index, the members it is walked through, the role keys
-    its places bind under, and its bindings (`_walk_plan`). The shape it walks follows from
-    the alternate and its bindings, and the scope is the leg's, fixed once vetting runs."""
+    """The memo key of a walk: everything `walk_alternate` reads from the request and every
+    field of the plan its result carries (`candidates._Alternate`). That is the alternate,
+    by capped-shape index, the members it is walked through, the dataset its shape names
+    and its slots, the role keys its places bind under, its bindings with the values
+    grounding narrowed out of each (`_walk_plan`), and the properties its settling binds as
+    the text reads them, by a grouping, by its measure election and by a default. The
+    scope is the leg's, fixed once vetting runs."""
     role_keys = plan.roles.role_keys
     bindings = tuple(
-        (b.axis, b.property_dcid, b.kind, tuple(b.value_dcids), b.evidence, b.sampled)
+        (
+            b.axis,
+            b.property_dcid,
+            b.kind,
+            tuple(b.value_dcids),
+            b.evidence,
+            b.sampled,
+            tuple(b.narrowed_out),
+        )
         for b in plan.bindings
     )
     return (
         index,
         tuple(plan.shape.sv_arc_facts or {}),
+        plan.shape.named_dataset,
+        tuple((key.axis, key.property_dcid) for key in plan.shape.slot_keys),
         tuple(sorted(role_keys.bound)),
         tuple(sorted(role_keys.open)),
         bindings,
+        tuple(sorted(plan.text_recognized)),
+        tuple(sorted(plan.grouped)),
+        tuple(sorted(plan.measure_elected)),
+        tuple(sorted(plan.defaulted)),
     )
 
 
@@ -1657,15 +1682,25 @@ def _held_drafts(
 
 
 def _alternate_binder(state: ResolveState, index: int) -> Callable[[ShapeDraft], PlacedRoles]:
-    """The assignment of the query's places to the alternate at `index`: a direction rival's
-    own (`ResolveState.direction_rivals`), else the query's places assigned to the shape on
-    the part as it stood on entry to the election (`ResolveState.pre_election`), writing
-    nothing (`place_roles.placed_roles`)."""
+    """The assignment of the query's places to the alternate at `index`: the one the status
+    rule reads its data on (`state.alternate_place_roles`), so its walk, its Spec and the
+    status plan (`_plan_status`) read one assignment. That assignment is made after the
+    election (`_plan_alternates`), with the elected shape's axis and settled direction, a
+    deliberate read of the elected reading, as a direction rival's places are the elected
+    shape's: a debt total's recipient stays the recipient of a by-creditor alternate. A
+    stand-in's replayed election makes its own, as a fresh election does. The region record
+    is the one the part as it stood on entry to the election settles for the shape asked
+    for (`ResolveState.pre_election`, `place_roles.placed_roles`), so nothing is written."""
     rival = state.direction_rivals.get(index)
     if rival is not None:
         return lambda _shape: PlacedRoles(rival)
     snapshot = _election_entry(state)
-    return lambda shape: placed_roles(snapshot, shape)
+    assignment = state.alternate_place_roles.get(index)
+    if assignment is None:
+        # Settled before the part assigns its alternates' places: a reader outside the
+        # pass's phases, since every plan is made after `_plan_alternates`.
+        return lambda shape: placed_roles(snapshot, shape)
+    return lambda shape: PlacedRoles(assignment, placed_roles(snapshot, shape).region_record)
 
 
 def _walk_plan(
@@ -2565,25 +2600,30 @@ async def _reelect_zero_observation_sibling(
             continue
         by_scope.setdefault(scope, []).append((i, walked.alternate, place))
     facet_reads = _FacetReads(state.graph)
-    _scope_results: list[_AlternatesRead] = await asyncio.gather(
-        *[
-            asyncio.to_thread(
-                _materialise_alt_shapes,
-                [alternate for _, alternate, _ in members],
-                places=[place for _, _, place in members],
-                presence=state.default_presence,
-                named_place_dcids=state.standard_place_dcids,
-                graph=cast(EngineGraphClient, facet_reads),
-                sdmx=state.sdmx,
-                date_request=state.date_request,
-                deadline=state.deadline,
-                coverage=state.coverage,
-                selection=state.scope_selection,
-                operations=state.operations,
+    # The probes read facets with the date need the elected shape's read has
+    # (`_materialise_task`), so a stand-in's replayed election is served what its probe read
+    # (`_FacetReads`). Each task takes the block's context as it is created.
+    with force_full_facets(state.include_observations or state.stream_observations):
+        probes = [
+            asyncio.ensure_future(
+                asyncio.to_thread(
+                    _materialise_alt_shapes,
+                    [alternate for _, alternate, _ in members],
+                    places=[place for _, _, place in members],
+                    presence=state.default_presence,
+                    named_place_dcids=state.standard_place_dcids,
+                    graph=cast(EngineGraphClient, facet_reads),
+                    sdmx=state.sdmx,
+                    date_request=state.date_request,
+                    deadline=state.deadline,
+                    coverage=state.coverage,
+                    selection=state.scope_selection,
+                    operations=state.operations,
+                )
             )
             for members in by_scope.values()
         ]
-    )
+    _scope_results: list[_AlternatesRead] = await asyncio.gather(*probes)
     # Each stand-in's reading, its record, by menu index.
     readings = dict(
         sorted(
@@ -2701,8 +2741,11 @@ class _FacetReads:
     ) -> dict[str, dict[str, list[Facet]]]:
         """`EngineGraphClient.observation_facets_batch`, served from the held facets when this
         view serves and holds every pair, else read through the graph, with the arguments
-        given, and kept."""
+        given, and kept. The held facets are keyed on the date need the graph reads with:
+        the argument, or a block that forces full facets (`force_full_facets`), as the live
+        client keys its cache."""
         needs_dates = bool(args[0] if args else kwargs.get("needs_dates", False))
+        needs_dates = needs_dates or _force_full_facets.get()
         pairs = [(needs_dates, sv, entity) for sv in stat_vars for entity in entities]
         with self._lock:
             if self._serves and pairs and all(pair in self._held for pair in pairs):
@@ -2726,16 +2769,28 @@ async def _replayed_election(
     run through settlement, place binding, facet requests and the materialise read. The
     fork tries no stand-in of its own, since `_phase_materialise` is not run on it, and
     emits no progress events. Returns the fork when its read has data, else why it does
-    not answer: a phase refused, a refusal raised, the election settled on another index,
-    the read has no data, or the deadline leaves no time to try.
+    not answer: a phase refused, the election settled on another index, the read has no
+    data, the deadline leaves no time to try, or the fork raised. Any error the fork
+    raises leaves the elected shape's no-data result standing; one outside the refusals a
+    replay expects (`_REPLAY_REFUSALS`), such as a graph read the probe did not make
+    failing, is logged with its traceback.
+
+    The fork owns every read it starts: its member walks, its alternates' presence read
+    and a listing of Earth's countries it started in the pass's `countries_listings`.
+    Every exit that returns no fork, cancellation included, cancels them
+    (`_cancel_fork_reads`). The fork records its lost reads and consulted scopes in a
+    record of its own: a fork that answers hands both to the part's (`attach`), and one
+    that does not its lost reads alone, as a reading the outcome passed over does
+    (`degraded_reads.carry`).
 
     `elect_reply` grounds the reply's drafts on the stand-in as the binder wrote them, with
     no house policy's move: the same grounding `bind.ground_bind_output` gives a reply
     electing it, which is what the replay harness takes as a fresh election of it.
 
-    `facet_reads` is the graph the fork reads through: the stand-in's probe's, so a read
-    the probe made is served from what it returned (`_FacetReads`). The part keeps its own
-    graph when it adopts the fork, since `graph` is shared on fork."""
+    `facet_reads` is the graph the fork's materialise read goes through: the stand-in's
+    probe's, so a read the probe made is served from what it returned (`_FacetReads`). The
+    fork reads through its own graph everywhere else and keeps it, so nothing a part that
+    adopts the fork holds reads through the view."""
     snapshot = state.pre_election
     assert snapshot is not None  # `_phase_settle` takes it before any read
     if state.deadline is not None and time.monotonic() >= state.deadline:
@@ -2743,33 +2798,88 @@ async def _replayed_election(
     fork = snapshot.fork()
     fork.emit = None
     fork.read_empty = frozenset({state.elected_index})
+    listings = state.countries_listings
+    held_listings = CountriesListings(listings.on_loop, listings.on_alternates_pool)
+    record = DegradedReads()
+    adopted = False
+    try:
+        with recording_degraded_reads(into=record):
+            try:
+                refused = await _replayed_phases(fork, index, facet_reads=facet_reads)
+            except _REPLAY_REFUSALS as exc:
+                refused = f"raises {type(exc).__name__}"
+            except Exception as exc:
+                logger.error(
+                    "part %d: the replayed election of the stand-in at menu index %d raised",
+                    state.variable_index,
+                    index,
+                    exc_info=True,
+                )
+                refused = f"raises {type(exc).__name__}"
+        if refused is not None:
+            carry(record, consulted=False)
+            return refused
+        attach(record)
+        adopted = True
+        return fork
+    finally:
+        if not adopted:
+            _cancel_fork_reads(fork, state, held_listings=held_listings)
+
+
+async def _replayed_phases(
+    fork: ResolveState, index: int, *, facet_reads: _FacetReads | None
+) -> str | None:
+    """Run `fork`'s election of `index` (`_replayed_election`) and return why it does not
+    answer, or `None` when its read has data. Only the materialise read goes through
+    `facet_reads`; the fork's own graph is back in place when this returns."""
+    await elect_reply(fork, index)
+    for phase in (_phase_settle, _phase_place_bindings, _phase_facet_requests):
+        if (refused := await phase(fork)) is not None:
+            return f"refuses {refused.status} at {phase.__name__}"
+        if fork.elected_index != index:
+            return f"settles on menu index {fork.elected_index}"
+    graph = fork.graph
     if facet_reads is not None:
         fork.graph = cast(EngineGraphClient, facet_reads)
     try:
-        await elect_reply(fork, index)
-        for phase in (_phase_settle, _phase_place_bindings, _phase_facet_requests):
-            if (refused := await phase(fork)) is not None:
-                return f"refuses {refused.status} at {phase.__name__}"
-            if fork.elected_index != index:
-                return f"settles on menu index {fork.elected_index}"
         outcome = await _run_materialise_task(fork)
-    except _REPLAY_REFUSALS as exc:
-        _cancel_fork_reads(fork, state)
-        return f"raises {type(exc).__name__}"
+    finally:
+        fork.graph = graph
     if not isinstance(outcome, Materialised) or not outcome.has_data:
-        _cancel_fork_reads(fork, state)
         return "reads no data"
-    return fork
+    return None
 
 
-def _cancel_fork_reads(fork: ResolveState, state: ResolveState) -> None:
-    """Cancel the member walks that `fork` started and the part `state` does not hold, as
-    the pass does for its own when it ends (`pipeline._cancel_queued_reads`). The fork's
-    listing of Earth's countries is the pass's own (`state.countries_listings`), so it
-    stays for the pass to take or cancel."""
-    for key, walk in fork.alternate_walks.items():
-        if state.alternate_walks.get(key) is not walk:
+def _cancel_fork_reads(
+    fork: ResolveState, state: ResolveState, *, held_listings: CountriesListings
+) -> None:
+    """Cancel every read `fork` started that the part `state` does not hold, as the pass
+    does for its own when it ends (`pipeline._cancel_queued_reads`): its member walks, its
+    alternates' presence read, its related-measures reads and a listing of Earth's countries
+    it started in the pass's `countries_listings`, which goes back to the listings
+    `held_listings` names, those held when the fork began. A read still queued never runs;
+    a running one finishes on its worker with its result dropped."""
+    held_walks = {id(walk) for walk in state.alternate_walks.values()}
+    for walk in fork.alternate_walks.values():
+        if id(walk) not in held_walks:
             walk.cancel()
+    if fork.alternates_presence is not None and (
+        fork.alternates_presence is not state.alternates_presence
+    ):
+        fork.alternates_presence.cancel()
+    held_related = {id(read) for read in state.related_reads}
+    cancel_related_reads([read for read in fork.related_reads if id(read) not in held_related])
+    listings = state.countries_listings
+    if listings.on_loop is not held_listings.on_loop and listings.on_loop is not None:
+        listings.on_loop.cancel()
+    if (
+        listings.on_alternates_pool is not held_listings.on_alternates_pool
+        and listings.on_alternates_pool is not None
+    ):
+        listings.on_alternates_pool.cancel()
+    listings.on_loop = held_listings.on_loop
+    listings.on_alternates_pool = held_listings.on_alternates_pool
 
 
 def _carry_readings(readings: Mapping[int, DegradedReads], *, compared: Iterable[int]) -> None:

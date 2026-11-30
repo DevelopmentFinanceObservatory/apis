@@ -1831,15 +1831,29 @@ class ResolveState:
         is the one object both hold and stays, save the pre-election snapshot, which the
         fork took when its own election began and is taken. A field in `_EMPTIED_ON_FORK`
         starts empty again, since the fork's entries close over the fork. A field in
-        `_KEPT_ON_ADOPT` stays. The member walks of both are kept, so the pass cancels every
-        one still queued when it ends (`pipeline._cancel_queued_reads`), and this part's
-        untaken listing of Earth's countries is cancelled when the fork holds none, since
-        no read of the adopted reading takes it. Every other field is the fork's. A listing
-        the fork holds is the pass's one listing (`countries_listings`), whichever of the
-        two started it."""
-        if self.countries_listing is not None and fork.countries_listing is None:
-            self.countries_listing.cancel()
-        walks = {**self.alternate_walks, **fork.alternate_walks}
+        `_KEPT_ON_ADOPT` stays. Every other field is the fork's.
+
+        The part takes the reads the fork started and cancels each of its own the adopted
+        reading does not hold, since no read of that reading takes it: its member walks,
+        its alternates' presence read, its related-measures reads, and its listings of
+        Earth's countries. A listing the fork holds is the pass's one listing
+        (`countries_listings`), whichever of the two started it. A read still queued never
+        runs; a running one finishes on its worker with its result dropped."""
+        held = {id(read) for read in (*fork.alternate_walks.values(), *fork.related_reads)}
+        for read in [
+            *(walk for walk in self.alternate_walks.values() if id(walk) not in held),
+            *(related.task for related in self.related_reads if id(related) not in held),
+            *(
+                own
+                for own, taken in (
+                    (self.alternates_presence, fork.alternates_presence),
+                    (self.alternates_listing, fork.alternates_listing),
+                    (self.countries_listing, fork.countries_listing),
+                )
+                if own is not None and own is not taken
+            ),
+        ]:
+            read.cancel()
         for item in fields(self):
             if item.name in _EMPTIED_ON_FORK:
                 setattr(self, item.name, item.default_factory())  # ty: ignore[call-non-callable]
@@ -1847,7 +1861,6 @@ class ResolveState:
                 item.name not in _SHARED_ON_FORK and item.name not in _KEPT_ON_ADOPT
             ):
                 setattr(self, item.name, getattr(fork, item.name))
-        self.alternate_walks = walks
 
     def words_of(self, name: str) -> str:
         """The request's own words for the entity `name` (`entity_words`), else `name`: what

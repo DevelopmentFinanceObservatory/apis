@@ -16,7 +16,6 @@ from code_index.shared import get_index, get_measure_index
 from code_index.types import BroadReading, MeasureAxis
 from search.engine.bind import (
     SlotBindingDraft,
-    grounded_drafts,
     identity_population,
     validate_requested_all_bindings,
 )
@@ -480,6 +479,9 @@ def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult |
     dataset the elected shape names binds the source; and the measure values the elected
     shape carries are recorded, with a requirement for each it does not."""
     reply = vetted.reply
+    # The grounded bindings vetting settled, which carry the values grounding narrowed out
+    # of a drafted set (`SlotBindingDraft.narrowed_out`); the vetted ones replace them.
+    grounded = tuple(state.bind_result.bindings)
     _install_reply(state, reply)
     _install_region_record(state, vetted.region_record)
     _install_served_shape(state, vetted.served)
@@ -517,7 +519,7 @@ def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult |
                 property_dcid=match.code_system,
                 origin="bind",
             )
-    _require_narrowed_out(state)
+    _require_narrowed_out(state, grounded)
 
     # The dataset the part names.
     state.bind_result.bindings = vetted.bindings
@@ -746,17 +748,19 @@ def _settle_reply(
     )
 
 
-def _require_narrowed_out(state: ResolveState) -> None:
-    """Record each value grounding removed from a set the reply drafted on the elected
-    shape, which its members hold none of (`bind.grounded_drafts`,
+def _require_narrowed_out(state: ResolveState, grounded: Iterable[SlotBindingDraft]) -> None:
+    """Record each value grounding removed from a set the reply drafted, which the members
+    of the shape it grounded on hold none of (`bind.ground_bind_output`,
     `SlotBindingDraft.narrowed_out`), as a requirement that does not refuse
-    (`require_narrowed_out`). A reading the model declined refuses with its flagged match
-    (`ResolveState.declined`), so it records none."""
+    (`require_narrowed_out`). The values are those `grounded`, the bindings vetting
+    settled, carry, so they are the ones that grounding removed, whichever shape the rank
+    elected, and no shape is grounded on again. A reading the model declined refuses with
+    its flagged match (`ResolveState.declined`), so it records none."""
     if state.declined is not None:
         return
     shape = state.capped_shapes[state.elected_index]
-    for draft in grounded_drafts(list(state.reply_drafts), shape):
-        if draft.property_dcid is not None:
+    for draft in grounded:
+        if draft.property_dcid is not None and draft.narrowed_out:
             require_narrowed_out(state, draft.property_dcid, draft.narrowed_out, shape)
 
 

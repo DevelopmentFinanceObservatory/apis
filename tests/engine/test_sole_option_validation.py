@@ -245,7 +245,9 @@ def test_a_sole_option_claim_on_a_held_family_stands_only_when_every_member_asse
     """ "Life expectancy in Kenya" names no resident status. The family the catalogue holds
     offers `Resident` as the slot's one value, but a member holding no resident status
     leaves the slot unforced, whether or not it is the family's total. Recall found one
-    member, so only the held family shows the others."""
+    member, so only the held family shows the others. A family of base variables is a floor
+    a walk may extend (`bound_values.held_family_exact`), so a claim every held member
+    asserts stands as sampled, for the walk to confirm."""
     arcs = {dcid: _LIFE_EXPECTANCY_ARCS[dcid] for dcid in family}
     bind_catalogue(
         restrictive_catalogue(
@@ -272,9 +274,8 @@ def test_a_sole_option_claim_on_a_held_family_stands_only_when_every_member_asse
 
     (validated,) = _validate_sole_option_bindings([binding], shape)
 
-    assert (validated == binding) is kept
     assert validated.kind == ("value" if kept else "unbound")
-    assert validated.sampled is False
+    assert validated.sampled is kept
 
 
 # ---------------------------------------------------------------------------

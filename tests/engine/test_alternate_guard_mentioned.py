@@ -410,9 +410,9 @@ _GDP_PPP_BY_GENDER = _shape(
 
 
 @pytest.mark.parametrize(
-    ("binding", "code", "passing"),
+    ("binding", "complete", "code", "passing"),
     [
-        pytest.param(_binding("gender", ["Male"]), "concept:gender", [], id="its-own-value"),
+        pytest.param(_binding("gender", ["Male"]), False, "concept:gender", [], id="its-own-value"),
         pytest.param(
             SlotBindingDraft(
                 axis="how",
@@ -423,31 +423,44 @@ _GDP_PPP_BY_GENDER = _shape(
                 drafted_by="reply",
                 sampled=True,
             ),
+            False,
             None,
             ["Amount_GDP_Female_PPP"],
             id="a-claim-resting-on-a-recall-sample-reads-open",
         ),
         pytest.param(
-            _binding("gender", ["NonBinary"]), "pin:gender", [], id="a-value-no-member-holds"
+            _binding("gender", ["NonBinary"]),
+            True,
+            "pin:gender",
+            [],
+            id="a-value-no-member-holds",
+        ),
+        pytest.param(
+            _binding("gender", ["NonBinary"]),
+            False,
+            None,
+            ["Amount_GDP_Female_PPP"],
+            id="a-value-no-sampled-member-holds-reads-open",
         ),
     ],
 )
-def test_an_alternates_own_bindings_select_the_members_judged(binding, code, passing):
+def test_an_alternates_own_bindings_select_the_members_judged(binding, complete, code, passing):
     """Beside a reading of women's GDP, an alternate of a female and a male member is judged
     on the members its own bindings select. A claim resting on a recall sample selects none
     until the walk confirms it, so the female member passes. Bindings that select no member
-    leave the alternate nothing to offer, and it is refused."""
+    of the whole family leave the alternate nothing to offer, and it is refused. On a recall
+    sample a value no sampled member holds reads open, as a member the sample missed may
+    hold it, so the walk decides and the female member passes."""
+    shape = dataclasses.replace(_GDP_PPP_BY_GENDER, sv_arc_facts_complete=complete)
     reading = DerivedReading(
-        shape=_GDP_PPP_BY_GENDER,
+        shape=shape,
         bindings=(binding,),
         role_keys=RoleKeys(),
         named=frozenset({"gender"}),
     )
     pins = query_pins("GDP per capita", quantity=quantity_requirement(["GDP per capita"]))
 
-    verdict = AlternateJudge(pins, _FEMALE_GDP, derive=lambda _shape: reading).verdict(
-        _GDP_PPP_BY_GENDER
-    )
+    verdict = AlternateJudge(pins, _FEMALE_GDP, derive=lambda _shape: reading).verdict(shape)
 
     assert (_code(verdict.reason) if verdict.reason else None) == code
     assert [m.dcid for m in verdict.passing] == passing
