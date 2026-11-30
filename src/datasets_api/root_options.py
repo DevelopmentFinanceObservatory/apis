@@ -7,6 +7,8 @@ reads stored options back through both, so options the route writes come back un
 `stated_options` is the form a recipe's root options take in the canonical recipe
 (`recipe_store.form_faults`). `record_rendering` is the rendering a stored recipe's root record
 states, `None` when the analysis runner does not read it, which the canonical form refuses.
+`read_options` are the mint options of the file a root record's frame was computed from, which
+an archived replay reads where `options`, the request a refresh mints from, have moved since.
 
 The analysis runner (`analysis`, `analysis_roots`) and the recipe store both read these, so
 they live apart from either.
@@ -50,6 +52,21 @@ BASE_OPTIONS: Mapping[str, Any] = {"format": "parquet", "bundle": False, "layout
 ROOT_MINT_OPTIONS = frozenset(
     {"format", "bundle", "layout", "columns", "without_party_totals", "groupby"}
 )
+
+
+READ_OPTIONS = "read_options"
+"""The member of a recipe root record holding the mint `options` it stated when its frame was
+read, written by `maintenance normalise-recipes` on each root whose `options` it rewrites and on
+no other. With the `dataset` version, `frame`, `enrichment_stamp` and `artifact_digest` it names
+the file the stored frame was computed from. No hash reads it."""
+
+
+def read_options(record: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The mint options of the file the recipe root record `record` read: its `READ_OPTIONS`
+    where the sweep rewrote its request, else its `options`, which then still state that file.
+    `null` or left out reads as `{}`, as every reader of a root's options reads it."""
+    options = record[READ_OPTIONS] if READ_OPTIONS in record else record.get("options")
+    return {} if options is None else cast("Mapping[str, Any]", options)
 
 
 class RootRendering(BaseModel):

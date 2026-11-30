@@ -264,11 +264,13 @@ output digest with the stored frame's. It writes nothing to any store: roots are
 their version already holds the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
 and nothing is published, pinned or recorded. It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
-stored, computed, detail}`, and one `datasets_recipes_diffed` line holding the count of each
-outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `frame_unreadable`, as
-`recipe_replay` defines them) per family (`compare`,
-`sum_of`, `other`) and in total. It exits 1 when any recipe differs, with that line at `ERROR`
-severity. It reads the settings `sweep` reads.
+read_options_roots, stored, computed, detail}`, and one `datasets_recipes_diffed` line holding
+the count of each outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`,
+`frame_unreadable`, as `recipe_replay` defines them) per family (`compare`, `sum_of`, `other`)
+and in total, and in `read_options_recipes` per outcome the recipes holding a root whose
+`options` `normalise-recipes` rewrote, which the replay reads by the `read_options` the sweep
+recorded, the file its stored frame was computed from. It exits 1 when any recipe differs, with
+that line at `ERROR` severity. It reads the settings `sweep` reads.
 
 `record-recipe-golden --out DIR [--limit N] [--max-bytes B] [--origin NAME]` writes up to `N`
 (default 50) recipes whose roots and stored frame it can read, with those frames, into `DIR`, one
@@ -317,7 +319,11 @@ which the normal form does not read, so it moves no hash.
 It rewrites a root's request and leaves its reading as stored. The request is its `options`,
 which the normal form reads with the dataset's `spec_id` and which a refresh mints from. The
 reading is the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`: the
-file the stored frame was computed from, which only a mint reads again. A root stating a `scope`
+file the stored frame was computed from, which only a mint reads again. A root whose `options`
+it rewrites gains `read_options` (`root_options.READ_OPTIONS`), the options it found, part of
+its reading and read by no hash, so `diff-recipes` and `record-recipe-golden` still locate the
+file its stored frame was computed from; a root already holding `read_options` keeps them. A
+restore puts back the body the run found, which holds none. A root stating a `scope`
 other than `{}` leaves its row as `scope_unverified`: the runner reads a root by its dataset
 alone, and this build cannot prove that a root's `spec_id` names the identity its scope kept, so
 the row stays at version 1, whole, and no flag settles it. The hashes read no `scope`, so
@@ -445,10 +451,12 @@ and `superseded_at` copied from the row, and the columns the rewrite writes, und
 rewrite that rolls back leaves no pre-image, nor does a transaction that fails.
 `--dry-run` runs the same statements in one transaction over a temporary copy of the rows the
 run reads, locking no stored row, and rolls it back, so its lines are the real run's, its
-pre-images go with it, and a second real run reads only the rows the first left. `diff-recipes` reports a recipe whose `kind`
-it rewrote as `roots_unreadable`, since its stored frame was computed from a rendering the door
-has retired. Once a pin carries `deflation_basis`, an image from before the basis refuses the
-recipe, since its frame grammar knows no such member. It reads the runtime database settings of
+pre-images go with it, and a second real run reads only the rows the first left. `diff-recipes`
+replays a recipe whose root options it rewrote, `kind` included, on the files its roots'
+`read_options` name, those its stored frame was computed from, and reports it as
+`roots_unreadable` once its version no longer holds one. Once a pin carries `deflation_basis`,
+an image from before the basis refuses the recipe, since its frame grammar knows no such
+member. It reads the runtime database settings of
 both stores.
 
 `restore-recipes --run RUN_ID [--pair SPEC_ID@CONTENT_VERSION] [--force]` runs by hand to undo
@@ -645,7 +653,12 @@ from datasets_api.render import (
 )
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
 from datasets_api.retention_admission import sweep_copy_claims
-from datasets_api.root_options import UNREADABLE_BODY, canonical_options, sorted_options
+from datasets_api.root_options import (
+    READ_OPTIONS,
+    UNREADABLE_BODY,
+    canonical_options,
+    sorted_options,
+)
 from datasets_api.serve import refs_from_resolved_stat_vars
 from datasets_api.store_errors import (
     DatasetsStoreUnavailable,
@@ -2282,6 +2295,7 @@ def run_diff_recipes(
     """Replay every stored recipe, write each one that is not equal to `report` and emit the
     counts. Return how many differ."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
+    relocated = dict.fromkeys(ReplayOutcome, 0)
     fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
     recipes = LiveRecipeStore(store=store)
     for spec_id, content_version in stored_recipe_pairs(store):
@@ -2297,6 +2311,7 @@ def run_diff_recipes(
             ),
         )
         counts[replay.family][replay.outcome] += 1
+        relocated[replay.outcome] += replay.read_options_roots > 0
         if replay.outcome is not ReplayOutcome.EQUAL:
             report.write(json.dumps(replay.as_json(), sort_keys=True) + "\n")
     totals = {outcome: sum(by[outcome] for by in counts.values()) for outcome in ReplayOutcome}
@@ -2309,6 +2324,7 @@ def run_diff_recipes(
             family: {outcome.value: count for outcome, count in by.items()}
             for family, by in counts.items()
         },
+        read_options_recipes={outcome.value: count for outcome, count in relocated.items()},
     )
     return differs
 
@@ -2583,7 +2599,9 @@ def _with_canonical_roots(
     `options`;
     its reading, the `dataset` version, `frame`, any `enrichment_stamp` and `artifact_digest`,
     and its `scope` stay as stored, since only a mint reads a version again and the normal form
-    reads only `spec_id` and `options`; a root stating a scope leaves its row at version 1
+    reads only `spec_id` and `options`, and a root whose `options` it rewrites records the
+    options it found in `READ_OPTIONS`, which an archived replay reads its file by
+    (`recipe_replay.StoredRootSource`); a root stating a scope leaves its row at version 1
     (`RecipeSkip.SCOPE_UNVERIFIED`). Any other root whose options the route's request cannot
     say has its columns sorted and listed once and its `groupby.by` sorted, its other members
     as stored (`root_options.sorted_options`), and its row stays at version 1, since the
@@ -2631,7 +2649,8 @@ def _with_canonical_roots(
         if canonical == options:
             roots.append(root)
         else:
-            roots.append({**root, "options": canonical})
+            # The options it found, unless the root already records those it was read with.
+            roots.append({READ_OPTIONS: options, **root, "options": canonical})
     if not unresolved and roots == recipe["roots"]:
         return None, [], 0
     return {**recipe, "roots": roots}, unresolved, widened

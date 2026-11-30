@@ -200,10 +200,20 @@ def _upgraded(recipe: dict[str, Any]) -> dict[str, Any]:
     return {**body, "schema_version": 2, "normal_form_hash": normal, "replay_key": key}
 
 
+def _rewritten(root: Mapping[str, Any], options: Mapping[str, Any]) -> dict[str, Any]:
+    """`root` with its request rewritten to `options`, as the run writes it: the options it
+    found, `null` read as `{}`, kept in `read_options` unless they are `options` already."""
+    found = root.get("options")
+    found = {} if found is None else found
+    if found == options:
+        return dict(root)
+    return {**root, "options": dict(options), "read_options": found}
+
+
 def _framed(recipe: dict[str, Any]) -> dict[str, Any]:
     """`recipe` with each root's options stating the frame-layout file, as the route's request
     for options stating the rendering alone states it."""
-    roots = [{**root, "options": {**_FRAME_LAYOUT, **root["options"]}} for root in recipe["roots"]]
+    roots = [_rewritten(root, {**_FRAME_LAYOUT, **root["options"]}) for root in recipe["roots"]]
     return {**recipe, "roots": roots}
 
 
@@ -215,8 +225,9 @@ def _framed(recipe: dict[str, Any]) -> dict[str, Any]:
 def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_stay(
     capsys: pytest.CaptureFixture[str], rendering: dict[str, Any]
 ):
-    """The run writes the route's own row, schema version 2 included, and moves no card: the
-    render door reads a derived frame's identity from the recipe rows."""
+    """The run writes the route's own row, schema version 2 included, its root keeping the
+    options it found in `read_options`, and moves no card: the render door reads a derived
+    frame's identity from the recipe rows."""
     stores = Stores()
     analysed = _analysed(stores, _summed(rendering))
     assert analysed["recipe"]["schema_version"] == 2
@@ -242,8 +253,11 @@ def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_
 
     assert (_run(stores, presentation), _summary(capsys)) == (0, counts)
     (row,) = _stored(stores)
+    (found,) = old["roots"]
+    (written,) = analysed["recipe"]["roots"]
     assert {key: row[key] for key in ("normal_form_hash", "replay_key", "recipe")} == {
-        key: analysed[key] for key in ("normal_form_hash", "replay_key", "recipe")
+        **{key: analysed[key] for key in ("normal_form_hash", "replay_key")},
+        "recipe": {**analysed["recipe"], "roots": [_rewritten(found, written["options"])]},
     }
     assert _cards(presentation) == cards
 
@@ -1142,7 +1156,7 @@ def test_a_roots_request_is_rewritten_and_its_reading_kept(
     stores = Stores()
     old = _kind_recipe(stores, roots)
     expected_roots = [
-        root if new is None else {**root, "options": new}
+        root if new is None else _rewritten(root, new)
         for root, new in zip(roots, options, strict=True)
     ]
     expected = _upgraded({**old, "roots": expected_roots})
@@ -1229,7 +1243,7 @@ def test_a_rewritten_kind_recipes_hashes_name_its_new_request_and_its_old_readin
     ).hexdigest()
     (row,) = _stored(stores)
     assert (row["normal_form_hash"], row["replay_key"]) == (expected_normal, "rpk_" + digest[:32])
-    assert row["recipe"]["roots"] == [{**root, "options": request}]
+    assert row["recipe"]["roots"] == [_rewritten(root, request)]
 
 
 def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
@@ -1266,7 +1280,7 @@ def test_a_kind_recipe_gets_the_hashes_the_route_gives_the_same_request():
         analysed["normal_form_hash"],
         analysed["replay_key"],
     )
-    assert row["recipe"]["roots"] == [{**legacy, "options": root["options"]}]
+    assert row["recipe"]["roots"] == [_rewritten(legacy, root["options"])]
 
 
 @pytest.mark.parametrize(
@@ -1401,7 +1415,7 @@ def test_options_naming_no_frame_layout_file_take_the_routes_request(
     assert _run(stores) == 0
     assert _kind_summary(capsys)["normalised"] == 1
     (row,) = _stored(stores)
-    assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": expected}]})
+    assert row["recipe"] == _upgraded({**old, "roots": [_rewritten(root, expected)]})
 
 
 def test_a_root_stored_with_null_options_takes_the_routes_bare_request(
@@ -1417,7 +1431,7 @@ def test_a_root_stored_with_null_options_takes_the_routes_bare_request(
     assert _run(stores) == 0
     assert _kind_summary(capsys)["normalised"] == 1
     (row,) = _stored(stores)
-    assert row["recipe"] == _upgraded({**old, "roots": [{**root, "options": dict(_FRAME_LAYOUT)}]})
+    assert row["recipe"] == _upgraded({**old, "roots": [_rewritten(root, _FRAME_LAYOUT)]})
 
 
 def test_options_outside_the_routes_request_leave_the_row_at_version_1(
@@ -1923,9 +1937,10 @@ def test_a_mint_copy_whose_rendering_its_pair_may_share_is_marked(
     assert _run(stores) == 0
     (row,) = _stored(stores)
     (stored,) = row["recipe"]["roots"]
-    reading = {key: value for key, value in root.items() if key != "options"}
     # The run also sorts the groupby's `by`, which the mark reads as recorded.
-    assert {key: value for key, value in stored.items() if key != "options"} == {
+    request = ("options", "read_options")
+    reading = {key: value for key, value in root.items() if key not in request}
+    assert {key: value for key, value in stored.items() if key not in request} == {
         **reading,
         "rendering_shared": shared,
     }
