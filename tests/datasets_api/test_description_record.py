@@ -1201,57 +1201,43 @@ def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
     assert record.series == series_facts(whole.finish().figures, rows=43, periods=6)
 
 
-def test_series_slices_cut_between_groups_and_keep_a_long_group_whole() -> None:
-    """Slices are cut at group starts only, and a group longer than a slice stays whole."""
-    rows = [_figures_row(0, 0, period) for period in range(5)] + [
-        _figures_row(0, provider, 0) for provider in range(1, 5)
-    ]
-    frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=rows)
-
-    assert [part.num_rows for part in _series_slices(frame, rows=3)] == [5, 3, 1]
-
-
-def test_contiguous_groups_in_any_order_slice_and_fold_as_one_pass(
-    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("order", "sizes", "warned"),
+    [
+        pytest.param(list(range(9)), [5, 3, 1], False, id="canonical"),
+        pytest.param(list(range(8, -1, -1)), [3, 1, 5], False, id="contiguous-reordered"),
+        pytest.param([0, 1, 5, 6, 7, 8, 2, 3, 4], [9], True, id="group-in-two-runs"),
+    ],
+)
+def test_series_slices_follow_group_runs_and_fold_as_a_whole_frame(
+    order: list[int],
+    sizes: list[int],
+    warned: bool,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Groups that are each one run slice whatever their order, with no warning, and the
-    figures equal a whole-frame fold."""
+    """Slices are cut at group starts only, whatever the order of the groups, and a group
+    longer than a slice stays whole. A frame in which a group appears in two runs is one
+    slice with one warning carrying the event name and the row count. The figures equal a
+    whole-frame fold in every case."""
     rows = [_figures_row(0, 0, period) for period in range(5)] + [
         _figures_row(0, provider, 0) for provider in range(1, 5)
     ]
-    frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=rows)
-    reordered = Frame(columns=frame.columns, table=frame.table.take(list(range(8, -1, -1))))
+    built = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=rows)
+    frame = Frame(columns=built.columns, table=built.table.take(order))
     lineage = FrameLineage(input_content_versions=[OCV], continuations=_CONTINUING)
     whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
-    whole.write(compute_series_statistics_table(reordered))
+    whole.write(compute_series_statistics_table(frame))
     monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
 
     with caplog.at_level("WARNING", logger=description_record.logger.name):
-        sizes = [part.num_rows for part in _series_slices(reordered, rows=3)]
-        figures = frame_figures(reordered, lineage=lineage)
+        actual = [part.num_rows for part in _series_slices(frame, rows=3)]
+    warnings = [getattr(record, JSON_FIELDS_ATTR) for record in caplog.records]
+    figures = frame_figures(frame, lineage=lineage)
 
-    assert len(sizes) > 1
-    assert sum(sizes) == 9
-    assert not caplog.records
+    assert actual == sizes
+    assert warnings == ([{"event": FIGURES_UNORDERED_EVENT, "rows": 9}] if warned else [])
     assert figures == whole.finish().figures
-
-
-def test_a_group_in_two_runs_is_one_slice_with_one_warning(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A frame in which one group appears in two runs is one slice, with one warning
-    carrying the event name and the row count."""
-    rows = [_figures_row(0, 0, period) for period in range(5)] + [
-        _figures_row(0, provider, 0) for provider in range(1, 5)
-    ]
-    frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=rows)
-    split = Frame(columns=frame.columns, table=frame.table.take([0, 1, 5, 6, 7, 8, 2, 3, 4]))
-
-    with caplog.at_level("WARNING", logger=description_record.logger.name):
-        assert [part.num_rows for part in _series_slices(split, rows=3)] == [9]
-    assert [getattr(record, JSON_FIELDS_ATTR) for record in caplog.records] == [
-        {"event": FIGURES_UNORDERED_EVENT, "rows": 9}
-    ]
 
 
 def test_a_publish_record_names_each_retrieved_input_by_its_step() -> None:

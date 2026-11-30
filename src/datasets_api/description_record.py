@@ -1,8 +1,8 @@
 """Build a version's `DescriptionRecord` from what the site that writes its version row holds.
 
 A record holds a version's facts and evidence, fixed when the version is made. Three builders
-cover the four version-writing sites, and each is pure but for one side effect: `publish_record`
-logs the `FIGURES_UNORDERED_EVENT` warning through `frame_figures`:
+cover the four version-writing sites. Each is pure but for one side effect: `publish_record`
+and `backfill_record` can log the `FIGURES_UNORDERED_EVENT` warning through `frame_figures`.
 
 - `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
   `SeriesFigures` of its series statistics, and the code index.
@@ -110,7 +110,9 @@ logger = logging.getLogger(__name__)
 
 FIGURES_UNORDERED_EVENT = "datasets_figures_frame_unordered"
 """The `event` of the line logged when `frame_figures` folds a frame in which a group
-appears in more than one run in one pass; it carries the frame's `rows`."""
+appears in more than one run in one pass; it carries the frame's `rows`. It fires only for
+frames longer than `FIGURES_SLICE_ROWS`: a shorter frame folds in one pass before group
+detection runs."""
 
 WarningDestination = Literal["gap", "diagnostics", "step", "caveat", "warning", "retired"]
 """Where a warning code's fact goes: a description gap, the manifest's diagnostics, a step, a
@@ -1316,8 +1318,9 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
     Parquet file, so one pass holds at most one slice's rows in working memory; the figures
     equal one pass over the whole frame. Two cases defeat the slicing: a frame in which a
     group appears in more than one run is folded in one pass (logged as
-    `FIGURES_UNORDERED_EVENT`), and group detection reads the `stat_var` and role columns of
-    the whole frame."""
+    `FIGURES_UNORDERED_EVENT`, only for a frame longer than `FIGURES_SLICE_ROWS`; a shorter
+    frame folds in one pass before group detection runs), and group detection reads the
+    `stat_var` and role columns of the whole frame."""
     return fold_series_figures(
         (
             compute_series_statistics_table(part)
