@@ -205,6 +205,19 @@ CASES: tuple[VerdictCase, ...] = (
         "rendering_not_recorded",
         "current",
     ),
+    # A verb the engine does not parse, so a replay refuses `op_spec_invalid` whatever data it
+    # reads.
+    VerdictCase(
+        "verb-unsupported",
+        lambda body: {
+            **body,
+            "tree": {**body["tree"], "op_spec": {**body["tree"]["op_spec"], "verb": "median"}},
+        },
+        ("frozen", "body_unreadable"),
+        "recipe_frozen",
+        "recipe_frozen",
+        "current",
+    ),
     VerdictCase(
         "root-index-past-roots",
         lambda body: _version_1(

@@ -22,7 +22,7 @@ records whether the driver failure meant a dead connection so the presentation p
 normalise-recipes`.
 `described_heads` lists the head revisions that carry a description, for
 `datasets-maintenance remint-card-descriptions`, and `frame_heads` the head revisions that draw a
-frame, for `datasets-maintenance list-frame-references`.
+frame, for `datasets-maintenance list-frame-references`, which reads them in `read_snapshot`.
 """
 
 from __future__ import annotations
@@ -63,6 +63,7 @@ __all__ = [
     "count_drawing_cards",
     "described_heads",
     "frame_heads",
+    "read_snapshot",
 ]
 
 _REVISION_COLUMNS = (
@@ -498,19 +499,36 @@ class FrameHead:
     content_version: str
 
 
-def frame_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[FrameHead]:
+@contextmanager
+def read_snapshot(store: DatasetStore) -> Generator[Transaction, None, None]:
+    """A read-only transaction at REPEATABLE READ, so every query in it reads the one snapshot
+    its first query takes and no write committed meanwhile reaches it. Paged reads such as
+    `frame_heads` and `presentation_store.shares.live_share_frames` read one instant in it."""
+    with store.transaction() as tx:
+        tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        yield tx
+
+
+def frame_heads(tx: Transaction, *, page_size: int = 500) -> Iterator[FrameHead]:
     """Each component's head revision that draws a frame, in component id order, read
-    `page_size` components to a transaction. A head that draws none, such as a note, is left
-    out, and so is every earlier revision, whatever it draws."""
-    for row in _head_rows(store, page_size=page_size):
-        frame_ref = cast("Mapping[str, str] | None", row["frame_ref"])
-        if frame_ref is not None:
-            yield FrameHead(
-                component_id=cast(str, row["component_id"]),
-                revision=cast(int, row["revision"]),
-                spec_id=frame_ref["spec_id"],
-                content_version=frame_ref["content_version"],
-            )
+    `page_size` components to a query, every page in `tx`. A head that draws none, such as a
+    note, is left out, and so is every earlier revision, whatever it draws. A caller that
+    opens `tx` at REPEATABLE READ reads every page from one snapshot."""
+    after = ""
+    while True:
+        rows = _head_page(tx, after=after, page_size=page_size)
+        for row in rows:
+            frame_ref = cast("Mapping[str, str] | None", row["frame_ref"])
+            if frame_ref is not None:
+                yield FrameHead(
+                    component_id=cast(str, row["component_id"]),
+                    revision=cast(int, row["revision"]),
+                    spec_id=frame_ref["spec_id"],
+                    content_version=frame_ref["content_version"],
+                )
+        if len(rows) < page_size:
+            return
+        after = cast(str, rows[-1]["component_id"])
 
 
 def _head_rows(store: DatasetStore, *, page_size: int) -> Iterator[Mapping[str, object]]:
@@ -519,18 +537,23 @@ def _head_rows(store: DatasetStore, *, page_size: int) -> Iterator[Mapping[str, 
     after = ""
     while True:
         with store.transaction() as tx:
-            rows = tx.fetch_all(
-                "SELECT DISTINCT ON (component_id) component_id, revision, "
-                "stored_intent -> 'frame_ref' AS frame_ref, created_at, "
-                "COALESCE(jsonb_typeof(resolved_payload -> 'description') = 'object', false) "
-                "AS described FROM presentation.component_revision WHERE component_id > %s "
-                "ORDER BY component_id, revision DESC LIMIT %s",
-                (after, page_size),
-            )
+            rows = _head_page(tx, after=after, page_size=page_size)
         yield from rows
         if len(rows) < page_size:
             return
         after = cast(str, rows[-1]["component_id"])
+
+
+def _head_page(tx: Transaction, *, after: str, page_size: int) -> list[Mapping[str, object]]:
+    """The head revisions of the `page_size` components after `after`, in component id order."""
+    return tx.fetch_all(
+        "SELECT DISTINCT ON (component_id) component_id, revision, "
+        "stored_intent -> 'frame_ref' AS frame_ref, created_at, "
+        "COALESCE(jsonb_typeof(resolved_payload -> 'description') = 'object', false) "
+        "AS described FROM presentation.component_revision WHERE component_id > %s "
+        "ORDER BY component_id, revision DESC LIMIT %s",
+        (after, page_size),
+    )
 
 
 def _insert_generated_subject(
