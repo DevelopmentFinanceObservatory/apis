@@ -103,7 +103,7 @@ def test_observed_shape_of_an_empty_frame_reports_zero_measures() -> None:
 
 def test_a_call_summary_conforms_to_the_output_schema_with_its_move_facts() -> None:
     """The summary's `VerbResult` fields validate against the declared schema, and its
-    `move_facts` name every `MoveFacts` field, nulls kept."""
+    `move_facts` name every `MoveFacts` field, nulls kept, but `checked`, which is true."""
     frame = Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -128,6 +128,7 @@ def test_a_call_summary_conforms_to_the_output_schema_with_its_move_facts() -> N
 
     jsonschema.validate(declared, VERB_OUTPUT_SCHEMA)
     facts = summary["move_facts"]
-    assert set(facts) == {field.name for field in dataclasses.fields(MoveFacts)}
+    # `checked` is on the wire only when false, for facts no check read.
+    assert set(facts) == {field.name for field in dataclasses.fields(MoveFacts)} - {"checked"}
     assert facts["additive_across_entities"] is None
     assert facts["summed_read"] is None

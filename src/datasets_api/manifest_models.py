@@ -727,6 +727,14 @@ class MoveFactsModel(BaseModel):
         "false), or the first tried, with its code, when neither computes. A call whose "
         "`code` is null runs as stated"
     )
+    checked: bool = Field(
+        default=True,
+        exclude_if=lambda checked: checked,
+        description="false when no check ran over the frame's rows, for a frame past "
+        "`MOVE_FACTS_MAX_CELLS` cells: `calls` is empty, and `sum_all` and each role's "
+        "`sum_over` are null without a check. Every other fact reads the frame's columns. "
+        "Absent when true",
+    )
 
 
 # A `MoveFactsModel` serialises with its nulls, which state facts, though the doors dump
