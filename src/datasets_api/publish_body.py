@@ -5,7 +5,9 @@ Python objects all at once.
 library's own scanner (`json.JSONDecoder.scan_once` for each member's value, `scanstring` for
 each key), following `json.decoder.JSONObject` and `JSONArray` step for step, so a body that
 `json.loads` refuses is refused with the same message at the same position. Every member other
-than `rows` is decoded whole. `rows` is decoded one row at a time and handed on in slices of at
+than `rows` is decoded whole, once the walk has found that it ends within what is left of
+`MEMBERS_MAX_CHARS` (`PublishMembersTooLong` past it), a top-level array's members and a
+top-level value that is no object included. `rows` is decoded one row at a time and handed on in slices of at
 most `ROW_SLICE_CHARS` characters of JSON text or `ROW_SLICE_ROWS` rows, whichever comes first.
 The row bound keeps a slice of short rows from holding more objects than a slice of long ones.
 
@@ -49,6 +51,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, TypeGuard
 
 import pyarrow as pa
+from dfo_descriptions import MAX_STEPS_BYTES
 from dfo_frame_grammar import (
     REPORTING_ORGANISATION_COLUMN,
     STATUS_COLUMN,
@@ -65,6 +68,7 @@ from pydantic import AfterValidator, BeforeValidator, TypeAdapter, ValidationErr
 from pydantic_core import InitErrorDetails
 
 from datasets_api.publish_models import (
+    MAX_RECIPE_BYTES,
     MAX_ROWS,
     PublishFrameRequest,
     PublishRow,
@@ -79,6 +83,20 @@ ROW_SLICE_ROWS = 8_192
 """The most rows one slice holds."""
 
 _ROWS_KEY = "rows"
+
+MEMBERS_MAX_CHARS = MAX_RECIPE_BYTES + MAX_STEPS_BYTES + 65_536
+"""The most characters of JSON text the members of a body other than `rows` span together,
+1,131,072. Presentation MCP writes a body as compact UTF-8 JSON and keeps a recipe within
+`MAX_RECIPE_BYTES` and steps within `MAX_STEPS_BYTES` (65,536), and the other members at their
+schema bounds take under 36,000 characters: 16 role keys of 1,024 characters and 256 input
+content versions of up to 68. A member decodes to up to 32 times its text, as `[]`, `{}` and
+`{"":[]}` repeated do (21 to 31 times measured), so the members of a body at this bound hold
+at most 34.5 MiB, within the 37.4 MiB that `doors.publish.publish_charge`'s 128 MiB base leaves
+above the largest measured publish overshoot of six times its body (90.6 MiB)."""
+
+# A JSON string, or a lone quote where a string does not close within the scanned span, or a
+# bracket: the tokens that decide where a container ends.
+_SPAN_TOKEN = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|["\[\]{}]', re.DOTALL)
 
 # The standard library's own scanner, string reader and whitespace rule, which `json.loads`
 # uses and the type stubs leave out, so they are read from the module and decoder by name.
@@ -100,6 +118,18 @@ def _passing(check: Callable[[Any], None]) -> Callable[[Any], Any]:
 _ROW_KEYS = TypeAdapter(Annotated[Any, BeforeValidator(_passing(check_row_keys))])
 _ROW_ITEMS = TypeAdapter(list[PublishRow])
 _ROW_UNITS = TypeAdapter(Annotated[Any, AfterValidator(_passing(check_row_units))])
+
+
+class PublishMembersTooLong(Exception):
+    """The members of the body other than `rows` span more than `MEMBERS_MAX_CHARS`
+    characters of JSON. `chars` is how many they span, or `MEMBERS_MAX_CHARS` + 1 when the walk
+    stopped inside the member that passes it. Holds no part of the body."""
+
+    def __init__(self, chars: int) -> None:
+        super().__init__(
+            f"the members other than rows span more than {MEMBERS_MAX_CHARS} characters"
+        )
+        self.chars = chars
 
 
 class PublishBodyUndecodable(Exception):
@@ -134,6 +164,8 @@ def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -
 
     Raises:
         json.JSONDecodeError: What `json.loads` raises for the text.
+        PublishMembersTooLong: The members other than `rows` span more than
+            `MEMBERS_MAX_CHARS` characters, found before the member that passes it is decoded.
         PublishBodyUndecodable: Scanning the text raised another error, a `MemoryError` aside.
         RequestValidationError: The errors the route's body field gives for the body, located
             from a stand-in body that holds every member but `rows` and, under `rows`, the row
@@ -183,13 +215,14 @@ def _walk_body(text: str, *, ceiling: int) -> tuple[object, _Rows | None, int]:
     at = _whitespace(text, 0).end()
     rows: _Rows | None = None
     rows_start = -1
+    members = _Members()
     head = text[at : at + 1]
     if head == "{":
-        top, rows, rows_start, end = _walk_object(text, at + 1, ceiling=ceiling)
+        top, rows, rows_start, end = _walk_object(text, at + 1, ceiling=ceiling, members=members)
     elif head == "[":
-        top, end = [], _walk_array(text, at + 1, _discard)
+        top, end = [], _walk_array(text, at + 1, _discard, value=members.value)
     else:
-        top, end = _value(text, at)
+        top, end = members.value(text, at)
     end = _whitespace(text, end).end()
     if end != len(text):
         raise json.JSONDecodeError("Extra data", text, end)
@@ -217,14 +250,62 @@ def _value(text: str, at: int) -> tuple[object, int]:
     raise json.JSONDecodeError("Expecting value", text, position)
 
 
+class _Members:
+    """What is left of `MEMBERS_MAX_CHARS` for the values a body decodes whole."""
+
+    def __init__(self) -> None:
+        self.left = MEMBERS_MAX_CHARS
+
+    def value(self, text: str, at: int) -> tuple[object, int]:
+        """The value at `at` and where it ends, as `_value` reads it. A container or string is
+        decoded only once it ends within what is left, and every value's span is taken from
+        it.
+
+        Raises:
+            PublishMembersTooLong: The value passes what is left.
+        """
+        head = text[at : at + 1]
+        if head and head in '[{"':
+            _refuse_past_span(text, at, left=self.left)
+        value, end = _value(text, at)
+        self.left -= end - at
+        if self.left < 0:
+            raise PublishMembersTooLong(MEMBERS_MAX_CHARS - self.left)
+        return value, end
+
+
+def _refuse_past_span(text: str, at: int, *, left: int) -> None:
+    """Raise `PublishMembersTooLong` when the container or string starting at `at` does not
+    end within `left` characters, reading only its strings and brackets. A value the text ends
+    inside is left to the scanner, which refuses it as `json.loads` does. The scanner tracks
+    strings and brackets as this does, so it never reads a value past where this finds it
+    ends."""
+    stop = min(len(text), at + left)
+    depth = 0
+    for match in _SPAN_TOKEN.finditer(text, at, stop):
+        start = match.start()
+        if text[start] == '"':
+            if match.end() - start == 1:
+                break
+            if depth == 0:
+                return
+            continue
+        depth += 1 if text[start] in "[{" else -1
+        if depth == 0:
+            return
+    if stop < len(text):
+        raise PublishMembersTooLong(MEMBERS_MAX_CHARS + 1)
+
+
 def _walk_object(
-    text: str, end: int, *, ceiling: int
+    text: str, end: int, *, ceiling: int, members: _Members
 ) -> tuple[dict[str, object], _Rows | None, int, int]:
     """The object whose `{` is just before `end`, following `json.decoder.JSONObject`. A
-    `rows` member holding an array is walked by a `_Rows` and kept as an empty list. Returns
+    `rows` member holding an array is walked by a `_Rows` and kept as an empty list, and every
+    other member is read within `members`. Returns
     the object, the `_Rows` of its last `rows` member (`None` when that holds no array), where
     that array starts, and where the object ends."""
-    members: dict[str, object] = {}
+    found: dict[str, object] = {}
     rows: _Rows | None = None
     rows_start = -1
     nextchar = text[end : end + 1]
@@ -233,7 +314,7 @@ def _walk_object(
             end = _whitespace(text, end).end()
             nextchar = text[end : end + 1]
         if nextchar == "}":
-            return members, rows, rows_start, end + 1
+            return found, rows, rows_start, end + 1
         if nextchar != '"':
             raise json.JSONDecodeError(
                 "Expecting property name enclosed in double quotes", text, end
@@ -254,7 +335,7 @@ def _walk_object(
         except IndexError:
             pass
         if key == _ROWS_KEY and text[end : end + 1] == "[":
-            role_keys = members.get("role_keys")
+            role_keys = found.get("role_keys")
             rows = _Rows(
                 role_keys=role_keys if _strings(role_keys) else None,
                 ceiling=ceiling,
@@ -263,12 +344,12 @@ def _walk_object(
             rows_start = end
             end = _walk_array(text, end + 1, rows.take)
             rows.end()
-            members[key] = []
+            found[key] = []
         else:
-            value, end = _value(text, end)
+            value, end = members.value(text, end)
             if key == _ROWS_KEY:
                 rows = None
-            members[key] = value
+            found[key] = value
         try:
             nextchar = text[end]
             if nextchar in _WHITESPACE_CHARS:
@@ -288,12 +369,19 @@ def _walk_object(
             raise json.JSONDecodeError(
                 "Expecting property name enclosed in double quotes", text, end - 1
             )
-    return members, rows, rows_start, end
+    return found, rows, rows_start, end
 
 
-def _walk_array(text: str, end: int, take: Callable[[object, int], None]) -> int:
-    """Hand each member of the array whose `[` is just before `end` to `take` with where it
-    ends, keeping none, following `json.decoder.JSONArray`, and return where the array ends."""
+def _walk_array(
+    text: str,
+    end: int,
+    take: Callable[[object, int], None],
+    *,
+    value: Callable[[str, int], tuple[object, int]] = _value,
+) -> int:
+    """Hand each member of the array whose `[` is just before `end`, read by `value`, to `take`
+    with where it ends, keeping none, following `json.decoder.JSONArray`, and return where the
+    array ends."""
     nextchar = text[end : end + 1]
     if nextchar in _WHITESPACE_CHARS:
         end = _whitespace(text, end + 1).end()
@@ -301,9 +389,9 @@ def _walk_array(text: str, end: int, take: Callable[[object, int], None]) -> int
     if nextchar == "]":
         return end + 1
     while True:
-        value, end = _value(text, end)
-        take(value, end)
-        del value
+        member, end = value(text, end)
+        take(member, end)
+        del member
         nextchar = text[end : end + 1]
         if nextchar in _WHITESPACE_CHARS:
             end = _whitespace(text, end + 1).end()
@@ -503,9 +591,11 @@ def _joined(tables: list[pa.Table], *, role_keys: list[str]) -> Frame:
 
 
 __all__ = [
+    "MEMBERS_MAX_CHARS",
     "ROW_SLICE_CHARS",
     "ROW_SLICE_ROWS",
     "DecodedPublish",
     "PublishBodyUndecodable",
+    "PublishMembersTooLong",
     "decode_publish_body",
 ]

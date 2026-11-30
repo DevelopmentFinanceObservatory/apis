@@ -5,12 +5,16 @@ missing required values. Each test changes the environment before constructing s
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
 
+from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api.app import datasets_surface
 from datasets_api.config import (
+    FRAME1_DECODE_BYTES_PER_BYTE,
+    STORED_RENDER_BASE_BYTES,
     DatasetsBuildSettings,
     DatasetsConfigError,
     DatasetsSettings,
@@ -18,11 +22,18 @@ from datasets_api.config import (
     check_pool_covers_holders,
 )
 from datasets_api.deps import build_ledger
-from datasets_api.ledger import ByteLedger
+from datasets_api.doors.publish import (
+    MAX_PUBLISH_BODY_BYTES,
+    publish_charge,
+    publish_decoded_cap,
+)
+from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
+from datasets_api.render import stored_render_charge
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_platform.config import env_validation_errors
+from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 
@@ -146,6 +157,7 @@ def test_a_verify_grant_with_one_analysis_thread_fails_fast_naming_the_variable(
 
 
 _MIB = 2**20
+_NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _BUDGET = "DATASETS_MATERIALISE_BUDGET_BYTES"
 _BUILD = "DATASETS_MATERIALISE_BUILD_CHARGE_BYTES"
 _FLAT = "DATASETS_MATERIALISE_FLAT_CHARGE_BYTES"
@@ -324,6 +336,62 @@ def test_an_unset_decode_cap_and_fold_ceiling_fit_the_ledger(
         fold_rows,
     )
     assert Frame1DecodeSettings.from_env().frame1_decode_max_bytes == decode_cap
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param({}, id="defaults"),
+        pytest.param(
+            {_FLAT: str(240 * _MIB), _BUDGET: str(960 * _MIB), "DATASET_STORE_POOL_SIZE": "12"},
+            id="a-smaller-ledger",
+        ),
+    ],
+)
+def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_asks_it(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
+) -> None:
+    """At the bounds the settings load with, each charge is within the cap of every class that
+    asks it: a build and the flat charge for every class, a publish at its class's decoded cap
+    for every class, a render folding `groupby_fold_max_rows` rows for Studio and outside
+    callers, and a frame1 decode at `frame1_decode_max_bytes` within the flat charge. Raising
+    either render bound past what its cap fits fails here or at loading."""
+    for variable, value in env.items():
+        monkeypatch.setenv(variable, value)
+    settings = DatasetsBuildSettings.from_env()
+    ledger = build_ledger(settings)
+    canonical = StoredArtifactLocation(
+        artifact_digest="sha256:aaa",
+        rendering_key="frame",
+        rendering={"format": "frame"},
+        media_type=CANONICAL_FRAME_MEDIA_TYPE,
+        size_bytes=1,
+        created_at=_NOW,
+        stored_at=_NOW,
+        tier="working",
+        bucket="bucket",
+        object_name="object",
+    )
+
+    for caller in CallerClass:
+        cap = ledger.cap(caller)
+        assert settings.materialise_build_charge_bytes <= cap, caller
+        assert settings.materialise_flat_charge_bytes <= cap, caller
+        decoded_cap = publish_decoded_cap(ledger, caller=caller)
+        assert 0 < decoded_cap <= MAX_PUBLISH_BODY_BYTES, caller
+        assert publish_charge(decoded_cap) <= cap, caller
+    fold = stored_render_charge(
+        canonical,
+        rows=settings.groupby_fold_max_rows,
+        folds=True,
+        flat_charge=settings.materialise_flat_charge_bytes,
+    )
+    for caller in (CallerClass.studio, CallerClass.outside):
+        assert fold <= ledger.cap(caller), caller
+    decode = STORED_RENDER_BASE_BYTES + FRAME1_DECODE_BYTES_PER_BYTE * (
+        settings.frame1_decode_max_bytes
+    )
+    assert decode <= settings.materialise_flat_charge_bytes
 
 
 _REQUIRED_SETTINGS_ENV = {

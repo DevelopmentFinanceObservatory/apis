@@ -120,6 +120,9 @@ measured size on the byte ledger for the request's caller class
 it, and inside the reservation inflates the body again keeping at most the measured
 size, then decodes, validates and builds it a slice of rows at a time
 (`publish_body.decode_publish_body`), so its peak grows with its bytes whatever its rows hold.
+The members other than rows are decoded whole, and together may span at most
+`publish_body.MEMBERS_MAX_CHARS` characters of JSON: a body past it refuses `over_ceiling`
+(`publish_body_decoded_bytes`) before the member that passes it is decoded.
 The ledger sees only measured bytes, the reservation's grant labels the request's timings line,
 and the wait counts as `permit_wait_ms`. A body whose decoding or validation fails answers what
 FastAPI's own body handling answers (`_BodyReader`). The decode runs on the seat's thread, and
@@ -198,7 +201,12 @@ from datasets_api.ledger import ByteLedger, CallerClass, caller_class
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.principals import Grant, Principal, Principals, PublishNotPermitted
-from datasets_api.publish_body import DecodedPublish, decode_publish_body
+from datasets_api.publish_body import (
+    MEMBERS_MAX_CHARS,
+    DecodedPublish,
+    PublishMembersTooLong,
+    decode_publish_body,
+)
 from datasets_api.publish_models import (
     MAX_ECHO_CHARS,
     MAX_RECIPE_BYTES,
@@ -898,6 +906,22 @@ def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeili
     )
 
 
+def _publish_members_too_long(chars: int) -> OverCeilingError:
+    """The `over_ceiling` refusal for a body whose members other than `rows` span more than
+    `publish_body.MEMBERS_MAX_CHARS` characters, `chars` (`PublishMembersTooLong.chars`)."""
+    detail = (
+        f"the publish body's members other than rows span more than {MEMBERS_MAX_CHARS} "
+        "characters of JSON; this instance decodes at most that many"
+    )
+    return OverCeilingError(
+        detail,
+        detail=detail,
+        ceiling_kind="publish_body_decoded_bytes",
+        count=chars,
+        cap=MEMBERS_MAX_CHARS,
+    )
+
+
 def _admit_publish_body_size(
     deps: DepsCell,
 ) -> Callable[[Request], ProblemSpec | None]:
@@ -1054,14 +1078,17 @@ class _BodyReader:
         FastAPI would for this route, building its frame of at most `ceiling` rows
         (`publish_body.decode_publish_body`). Raises the same `RequestValidationError`
         (`json_invalid`, a missing body, or the schema's errors at `body`), or the same 400
-        `HTTPException` for a body that does not decode. A `MemoryError` propagates as the
-        server fault it is."""
+        `HTTPException` for a body that does not decode. A body whose members other than
+        `rows` span more than `publish_body.MEMBERS_MAX_CHARS` characters refuses
+        `over_ceiling` before the member that passes it is decoded. A `MemoryError` propagates
+        as the server fault it is."""
         decoded = holder.pop()
         body: Any = None
         # The decoding errors hold the body (`UnicodeDecodeError.object`,
         # `JSONDecodeError.doc`), so each refusal is raised after its `except` block, where no
         # exception it chains can keep the body alive.
         json_error: tuple[int, str] | None = None
+        members_chars: int | None = None
         undecodable = False
         try:
             if decoded:
@@ -1084,8 +1111,12 @@ class _BodyReader:
             raise
         except json.JSONDecodeError as exc:
             json_error = (exc.pos, exc.msg)
+        except PublishMembersTooLong as exc:
+            members_chars = exc.chars
         except Exception:
             undecodable = True
+        if members_chars is not None:
+            raise _publish_members_too_long(members_chars)
         if undecodable:
             raise HTTPException(status_code=400, detail="There was an error parsing the body")
         if json_error is not None:

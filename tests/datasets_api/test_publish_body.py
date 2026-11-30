@@ -21,6 +21,7 @@ from datasets_api import publish_body
 from datasets_api.doors.publish import _BodyReader
 from datasets_api.publish_models import MAX_ROWS, PublishFrameRequest
 from dfo_platform.validation import validation_problem
+from materialise.errors import OverCeilingError
 
 _CEILING = 40
 
@@ -343,3 +344,52 @@ def test_the_decoder_holds_no_more_than_one_slice_of_rows(
     assert decoded.frame is not None and decoded.frame.num_rows == 2_000
     assert _CountedRow.most <= 64
     assert _CountedRow.alive == 0
+
+
+def _empty_lists(span: int) -> str:
+    """A JSON array of empty arrays, `span` characters long, the shape that decodes to the
+    most bytes per character."""
+    count = (span - 2) // 3
+    return "[" + ",".join(["[]"] * count) + " " * (span - 2 - max(0, 3 * count - 1)) + "]"
+
+
+@pytest.mark.parametrize("member", ["recipe", "steps", "unknown", "top-level-array"])
+@pytest.mark.parametrize("past", [0, 1], ids=["at-the-bound", "one-past"])
+def test_members_other_than_rows_past_their_bound_refuse_before_they_decode(
+    monkeypatch: pytest.MonkeyPatch, member: str, past: int
+) -> None:
+    """The members other than `rows` may span `MEMBERS_MAX_CHARS` characters together. One
+    character past it refuses `over_ceiling` before the member that passes it is scanned; at it
+    the body decodes and the model refuses the member."""
+    scan = publish_body._scan
+    scanned: list[int] = []
+
+    def recording_scan(text: str, at: int) -> tuple[object, int]:
+        scanned.append(at)
+        return scan(text, at)
+
+    monkeypatch.setattr(publish_body, "_scan", recording_scan)
+    if member == "top-level-array":
+        others = 0
+        prefix = "["
+    else:
+        members = _members(rows=[])
+        others = sum(len(json.dumps(value)) for key, value in members.items() if key != "rows")
+        prefix = json.dumps(members)[:-1] + f', "{member}": '
+    filler = _empty_lists(publish_body.MEMBERS_MAX_CHARS - others + past)
+    sent = (prefix + filler + ("]" if member == "top-level-array" else "}")).encode()
+
+    if past:
+        with pytest.raises(OverCeilingError) as refused:
+            _READER.decoded([sent], content_type="application/json", ceiling=_CEILING)
+        assert (refused.value.ceiling_kind, refused.value.cap) == (
+            "publish_body_decoded_bytes",
+            publish_body.MEMBERS_MAX_CHARS,
+        )
+        assert refused.value.count is not None
+        assert refused.value.count > publish_body.MEMBERS_MAX_CHARS
+        assert len(prefix) not in scanned
+    else:
+        with pytest.raises(RequestValidationError):
+            _READER.decoded([sent], content_type="application/json", ceiling=_CEILING)
+        assert len(prefix) in scanned
