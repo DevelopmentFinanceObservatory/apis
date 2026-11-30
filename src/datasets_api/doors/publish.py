@@ -240,6 +240,30 @@ from materialise.unit_cells import shared_unit_key
 
 logger = logging.getLogger(__name__)
 
+
+# The publish door reads its body itself, so it needs what FastAPI keeps behind
+# `fastapi._compat`: the route's body field, its validation and its missing-body error. These
+# three functions are the module's only use of them, and `tests/datasets_api/
+# test_publish_content_encoding.py` runs them against the installed FastAPI.
+def _body_field_binding(field: ModelField) -> BodyParams:
+    """The model a validation refusal's pointer walks for the route's one unembedded body
+    parameter `field`, as `dfo_platform.app` binds it."""
+    return BodyParams(
+        by_name={field.alias: field.field_info}, fallback=field.field_info, embedded=False
+    )
+
+
+def _validate_body_field(field: ModelField, body: Any) -> tuple[Any, list[Any]]:
+    """`body` validated against `field` at the location `body`: the value and the errors."""
+    value, errors = field.validate(body, {}, loc=("body",))
+    return value, list(errors) if errors else []
+
+
+def _missing_body_error() -> Any:
+    """The error FastAPI raises for a required body that was not sent."""
+    return get_missing_field_error(loc=("body",))
+
+
 # Fixed row ceiling for publish admission. Coverage cannot estimate the rows analysis-mcp
 # computes, and the door builds the whole frame in memory before storing it.
 PUBLISH_MAX_ROWS = 250_000
@@ -1020,11 +1044,7 @@ class _BodyReader:
     def body_model(self) -> BodyParams:
         """The model a validation refusal's pointer walks, as `dfo_platform.app` binds it for a
         route with one unembedded body parameter."""
-        return BodyParams(
-            by_name={self.field.alias: self.field.field_info},
-            fallback=self.field.field_info,
-            embedded=False,
-        )
+        return _body_field_binding(self.field)
 
     def validated(
         self, decoded: bytes | bytearray, *, content_type: str | None
@@ -1076,8 +1096,8 @@ class _BodyReader:
                 body=None,
             )
         if body is None:
-            raise RequestValidationError([get_missing_field_error(loc=("body",))], body=body)
-        value, errors = self.field.validate(body, {}, loc=("body",))
+            raise RequestValidationError([_missing_body_error()], body=body)
+        value, errors = _validate_body_field(self.field, body)
         if errors:
             raise RequestValidationError(errors, body=body)
         return value
@@ -1235,9 +1255,10 @@ async def _serve_publish(
         if seat is None:
             raise PublishBackpressure()
         submitted = False
+        sent: list[bytearray] = []
         try:
             content_length = int(request.headers["content-length"])
-            sent = [await _read_sent(request, content_length=content_length)]
+            sent.append(await _read_sent(request, content_length=content_length))
             job = functools.partial(
                 _publish_job,
                 sent,
@@ -1257,9 +1278,13 @@ async def _serve_publish(
                 refuse=PublishBackpressure,
             )
         except BaseException as exc:
-            # A read that fails leaves the body in its frames. The seat goes back before the
-            # refusal renders, so the body must not outlive it.
+            # A read that fails leaves the body in its frames, and a job that fails or is
+            # refused leaves it in `sent`. The seat goes back before the refusal renders, so
+            # the body must not outlive it. A cancelled request leaves its job running on
+            # `sent`, so that one stays.
             _clear_frames(exc)
+            if not isinstance(exc, asyncio.CancelledError):
+                sent.clear()
             raise
         finally:
             if not submitted:

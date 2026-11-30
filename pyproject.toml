@@ -42,8 +42,9 @@ eval = [
 ]
 # Shared ASGI stack for every door that mounts onto dfo_platform's app.
 # engine, datasets, and graph all pull this in rather than pinning fastapi
-# themselves, so the whole repo resolves to one fastapi version.
-api = ["fastapi>=0.138", "starlette", "uvicorn[standard]"]
+# themselves, so the whole repo resolves to one fastapi version. The upper bound keeps
+# `datasets_api.doors.publish` on the FastAPI minor its `fastapi._compat` adapter was tested with.
+api = ["fastapi>=0.138,<0.139", "starlette", "uvicorn[standard]"]
 # dc_sdmx's and materialise's own dependency (httpx, pyarrow), with none of
 # engine's other dependencies -- sdmx-live.yml syncs with this extra and
 # `coverage` (no `api`/`engine`) so that dc_sdmx's and materialise.graph's own
