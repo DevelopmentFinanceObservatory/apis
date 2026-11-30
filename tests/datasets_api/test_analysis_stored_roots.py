@@ -213,12 +213,12 @@ def test_a_stored_request_shares_the_pinned_cut_requests_key_and_answer(
 # answers are filed under these keys, so a change to one recomputes every such answer once. A
 # Spec root's is the pinned cut request's key; `latest: true` is a member of its own key.
 _NEWEST_CUT_KEYS = {
-    ("summed", "spec_root"): "f4cef5e0fecc8a3e7119e60aba33bcb8ba372d0ce5528e64f1aa0131808c3327",
-    ("summed", "latest"): "f9f8374e0da17b1b5bc3edda5b8df30df536cb6b037dcc6db1bfe5963fa86f10",
+    ("summed", "spec_root"): "3c61ee9d0dd1cb7457460d523989bbf2d5c8e92e531fee01ae06a348f694a444",
+    ("summed", "latest"): "03cb3daaf65fab98d8d80db0368e425e43e9eb71614c95c95f8927db7714fc58",
     ("unsummed-cut", "spec_root"): (
-        "60a740c46d84208368a67e74b21c1013ebfd2faa6e071b9dadbdf183e4faf4d3"
+        "f29218cf787359b174258e5a39f9f5fd5fb3431dd4155a4dffcb26eae020c802"
     ),
-    ("unsummed-cut", "latest"): "8ea2df19bd3da45f94048eda9613c695dd64303bbf061c6b553ccc6fe3a86d10",
+    ("unsummed-cut", "latest"): "aebe66abbdfe7a002794a6a89d27295837ad372e74d41e04e6c0f0ffb748aaf2",
 }
 
 
@@ -295,10 +295,10 @@ def test_a_render_stating_every_fact_unknown_drops_the_facts_its_records_stated(
     rig = _Rig(monkeypatch)
     rig.age_rendered_files()
     source = analysis_roots.LiveRootSource
-    stored, rendered = source._stored, source._rendered
+    made, rendered = source._made, source._rendered
 
     def unknown_facts(self: Any, *args: Any, **kwargs: Any) -> Any:
-        return dataclasses.replace(stored(self, *args, **kwargs), carried=CarriedFacts())
+        return dataclasses.replace(made(self, *args, **kwargs), carried=CarriedFacts())
 
     stale = CarriedFacts(
         additive_across_entities=True, dimensionless=False, complete_through="2022"
@@ -311,7 +311,7 @@ def test_a_render_stating_every_fact_unknown_drops_the_facts_its_records_stated(
         carried.append(made.carried)
         return made
 
-    monkeypatch.setattr(source, "_stored", unknown_facts)
+    monkeypatch.setattr(source, "_made", unknown_facts)
     monkeypatch.setattr(source, "_rendered", recording)
 
     response = rig.stored(_UNSUMMED)
