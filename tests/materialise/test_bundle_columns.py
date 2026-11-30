@@ -167,6 +167,8 @@ def test_a_pivot_on_a_coded_column_names_its_headings_in_the_codes_table(
     [
         ("financingProvider", "Provider"),
         ("financingRecipient", "Recipient"),
+        # IATI's extender shares the provider's flow axis and reads as the extending agency.
+        ("financingExtender", "Agency"),
         # A creditor shares the provider's flow axis and keeps its own noun.
         ("creditor", "Creditor"),
         ("debtor", "Debtor"),
