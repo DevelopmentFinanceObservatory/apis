@@ -150,14 +150,20 @@ _CASES: dict[str, tuple[Callable[[], Frame], dict[str, RefusalCode | None]]] = {
     ),
     "control_totals_beside_members": (
         lambda: _parties({**_MEMBERS, "dcid:DAC": ("total", "official", "false")}),
-        {"sum_all": None, "rank:financingProvider": None, "sum_over:sector": None},
+        # Each provider gives to two sectors, and the frame states no additivity, so the
+        # rank reduces nothing and refuses a provider of two rows.
+        {
+            "sum_all": None,
+            "rank:financingProvider": RefusalCode.ROLE_AMBIGUOUS,
+            "sum_over:sector": None,
+        },
     ),
     "whole_total_beside_members": (
         lambda: _parties({**_MEMBERS, "dcid:OfficialDonors": ("total", "official", "true")}),
         {
             "sum_all": RefusalCode.PLACE_LEVELS_MIXED,
             "sum_over:sector": RefusalCode.PLACE_LEVELS_MIXED,
-            "rank:financingProvider": None,
+            "rank:financingProvider": RefusalCode.ROLE_AMBIGUOUS,
             "sum_over:financingProvider": None,
         },
     ),
@@ -171,7 +177,7 @@ _CASES: dict[str, tuple[Callable[[], Frame], dict[str, RefusalCode | None]]] = {
         {
             "sum_all": RefusalCode.PLACE_LEVELS_MIXED,
             "rank:sector": RefusalCode.PLACE_LEVELS_MIXED,
-            "rank:financingProvider": None,
+            "rank:financingProvider": RefusalCode.ROLE_AMBIGUOUS,
         },
     ),
     "mixed_facets": (
@@ -205,11 +211,15 @@ def _call_code(arguments: dict[str, object], frame: Input) -> RefusalCode | None
 
 
 def _call_codes(
-    frame: Input, roles: Sequence[str], complete_through: str | None
+    frame: Input,
+    roles: Sequence[str],
+    complete_through: str | None,
+    additive: bool | None,
 ) -> dict[str, RefusalCode | None]:
     """The refusal code of each shape the facts describe, from `call_verb` itself, run as
     dfo-ai renders it: the sums, and a top five of each role in `complete_through`, the last
-    complete period, when it is a calendar year."""
+    complete period, when it is a calendar year, summing an entity's rows only when the
+    measure is `additive`."""
     year = complete_through if complete_through and complete_through.isdigit() else None
     codes = {
         "sum_all": _call_code(
@@ -222,7 +232,7 @@ def _call_codes(
                 {
                     "verb": "rank",
                     "rank_by": [column],
-                    "aggregation": "sum",
+                    **({"aggregation": "sum"} if additive is True else {}),
                     "ascending": False,
                     "limit": 5,
                     "window_start": year,
@@ -268,7 +278,10 @@ def test_fact_codes_match_the_calls(case: str) -> None:
     admitted = admit(frame, content_version=_FRAME_REF["content_version"])
 
     called = _call_codes(
-        admitted, [role.column for role in facts.roles], facts.periods.complete_through
+        admitted,
+        [role.column for role in facts.roles],
+        facts.periods.complete_through,
+        facts.additive_across_entities,
     )
     assert _fact_codes(facts) == called
     assert {shape: called.get(shape, _ABSENT) for shape in expected} == expected
@@ -524,10 +537,9 @@ _CALLS: dict[str, tuple[Callable[[], VerbCall], dict[str, RefusalCode | None]]] 
             _places(_COUNTRIES),
             _places(_COUNTRIES, stat_vars=(_GNI,)),
         ),
-        {
-            "sum_all": RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED,
-            "rank:observationAbout": RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED,
-        },
+        # A quotient is not additive, so its rank reduces nothing and ranks each place's
+        # one value.
+        {"sum_all": RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED, "rank:observationAbout": None},
     ),
 }
 
@@ -539,7 +551,10 @@ def test_a_call_summary_states_the_codes_the_calls_give_over_its_result(case: st
     facts = _summary_facts(call)
 
     called = _call_codes(
-        call.as_input(), [role.column for role in facts.roles], facts.periods.complete_through
+        call.as_input(),
+        [role.column for role in facts.roles],
+        facts.periods.complete_through,
+        facts.additive_across_entities,
     )
     assert _fact_codes(facts) == called
     assert {shape: called.get(shape, _ABSENT) for shape in expected} == expected
@@ -741,3 +756,51 @@ def test_a_mean_and_rank_positions_are_not_additive() -> None:
     assert _summary_facts(mean).additive_across_entities is False
     assert _summary_facts(positions).ordinal is True
     assert _summary_facts(positions).additive_across_entities is False
+
+
+def _rates(additive: bool | None) -> tuple[MoveFacts, Input]:
+    """A rate over two places in 2023: Kenya's 10 under no provenance and 20 under a
+    declared one, Ethiopia's 25 under that one, with `additive` stated."""
+    frame = Frame.build(
+        role_keys=[_PLACE],
+        rows=[
+            {
+                "stat_var": _ODA,
+                _PLACE: place,
+                "time_period": "2023",
+                "value": value,
+                "unit": "dcid:Percent",
+                **({"provenance": provenance} if provenance else {}),
+            }
+            for place, value, provenance in [
+                ("dcid:KEN", 10.0, None),
+                ("dcid:KEN", 20.0, "dcid:Survey"),
+                ("dcid:ETH", 25.0, "dcid:Survey"),
+            ]
+        ],
+    )
+    facts = move_facts(frame, partial_periods=(), additive_across_entities=additive)
+    return facts, admit(frame, content_version=_FRAME_REF["content_version"])
+
+
+@pytest.mark.parametrize("additive", [False, None])
+def test_a_stated_rank_combines_no_rows_of_a_measure_not_known_additive(
+    additive: bool | None,
+) -> None:
+    """A null provenance and a declared one read as uniform facets, so a rank that sums
+    would rank Kenya's 10 and 20 as 30, ahead of Ethiopia's 25. The stated rank reduces
+    nothing, so it refuses Kenya's two rows."""
+    facts, admitted = _rates(additive)
+
+    (rank,) = [call for call in facts.calls if call.verb == "rank"]
+    assert "aggregation" not in rank.arguments
+    assert [(rank, rank.code)] == _stated_codes(dataclasses.replace(facts, calls=(rank,)), admitted)
+    assert rank.code == RefusalCode.ROLE_AMBIGUOUS
+
+
+def test_a_stated_rank_sums_a_measure_known_additive() -> None:
+    facts, admitted = _rates(True)
+
+    (rank,) = [call for call in facts.calls if call.verb == "rank"]
+    assert (rank.arguments["aggregation"], rank.code) == ("sum", None)
+    assert [(rank, None)] == _stated_codes(dataclasses.replace(facts, calls=(rank,)), admitted)
