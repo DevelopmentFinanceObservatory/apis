@@ -17,7 +17,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -68,6 +68,7 @@ from datasets_api.recipe_store import (
     RecipeRecord,
     ReplayedFrame,
     ReplayKeyHeld,
+    recipe_hashes,
 )
 from datasets_api.reference_store import PIN_REFERENCE_KIND, LiveArtifactReferenceWriter
 from datasets_api.render_ahead import heads_read_since
@@ -1096,6 +1097,44 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
         )
 
 
+def _canonical_record(subject_id: str, *, dataset_version: str) -> RecipeRecord:
+    """A recipe for `subject_id`@`ocv1` in the canonical form the store keeps, a sum over the
+    root `dataset_version`, under the hashes it gives. Two pairs given one `dataset_version`
+    share its replay key."""
+    dataset = {"spec_id": "spec_" + "a" * 32, "content_version": dataset_version}
+    body: dict[str, Any] = {
+        "schema_version": 2,
+        "execution_identity": "engine-3|grammar-1.0.0|reduction-2",
+        "tree": {
+            "op_spec": {
+                "identity_version": 1,
+                "verb": "aggregate",
+                "frame_ref": dataset,
+                "parameters": {"aggregation": "sum"},
+            },
+            "inputs": {"frame_ref": {"root": 0}},
+        },
+        "roots": [
+            {
+                "schema_version": 1,
+                "frame": dataset,
+                "dataset": dataset,
+                "options": {"format": "parquet", "bundle": False, "layout": "frame"},
+                "scope": {},
+            }
+        ],
+        "anchor": None,
+    }
+    normal, key = recipe_hashes(body)
+    return RecipeRecord(
+        spec_id=subject_id,
+        content_version="ocv1",
+        normal_form_hash=normal,
+        replay_key=key,
+        body={**body, "normal_form_hash": normal, "replay_key": key},
+    )
+
+
 def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
     """The replay index holds the key once among recipes not superseded, so a second pair
     takes it only after the first gives it up, and the first keeps its recipe."""
@@ -1109,16 +1148,8 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
                 (subject_id, "spec", "ocv1", 1, {"prepared_at": "2026-01-01T00:00:00Z"}),
             )
     recipes = LiveRecipeStore(store=live_store)
-    replay_key = f"rpk_{uuid4().hex}"
-
-    def record(subject_id: str) -> RecipeRecord:
-        return RecipeRecord(
-            spec_id=subject_id,
-            content_version="ocv1",
-            normal_form_hash="rnf_" + "0" * 32,
-            replay_key=replay_key,
-            body={"replay_key": replay_key},
-        )
+    record = functools.partial(_canonical_record, dataset_version=f"cv_{uuid4().hex}")
+    replay_key = record(old).replay_key
 
     assert recipes.write_recipe(record(old)).created
     with pytest.raises(ReplayKeyHeld):
@@ -1154,16 +1185,8 @@ def test_a_recipe_write_takes_a_replay_key_released_after_its_insert_conflicts(l
     old, new = f"ops_{uuid4().hex}", f"ops_{uuid4().hex}"
     for subject_id in (old, new):
         _insert_version_record(live_store, subject_id=subject_id, content_version="ocv1")
-    replay_key = f"rpk_{uuid4().hex}"
-
-    def record(subject_id: str) -> RecipeRecord:
-        return RecipeRecord(
-            spec_id=subject_id,
-            content_version="ocv1",
-            normal_form_hash="rnf_" + "0" * 32,
-            replay_key=replay_key,
-            body={"replay_key": replay_key},
-        )
+    record = functools.partial(_canonical_record, dataset_version=f"cv_{uuid4().hex}")
+    replay_key = record(old).replay_key
 
     assert LiveRecipeStore(store=live_store).write_recipe(record(old)).created
     sweep_pool = _pool(size=1)

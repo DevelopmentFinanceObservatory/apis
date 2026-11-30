@@ -54,6 +54,7 @@ from dfo_analysis_engine.engine.aggregate import (
     NonFiniteAggregateResultError,
     UnknownGroupByColumnError,
     UnsupportedAggregationError,
+    UntypedCodeGroupError,
     UntypedCodeMatchError,
 )
 from dfo_analysis_engine.engine.aggregate import (
@@ -1544,6 +1545,7 @@ _SLICE_PAIR_ERRORS: tuple[type[Exception], ...] = (
     UnitHeterogeneousError,
     UnknownEntityColumnError,
     FacetHeterogeneousError,
+    UntypedCodeGroupError,
     UntypedCodeMatchError,
 )
 _SLICE_PAIR = _Vocabulary(
@@ -1627,6 +1629,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
             ComposedUnitSumError,
+            UntypedCodeGroupError,
             UntypedCodeMatchError,
         ),
         unit=_NUMERATOR_OR_DENOMINATOR_UNIT,
@@ -1646,6 +1649,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnknownEntityColumnError,
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
+            UntypedCodeGroupError,
             UntypedCodeMatchError,
         ),
         unit=_NUMERATOR_OR_DENOMINATOR_UNIT,
@@ -1662,6 +1666,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnitNotPresentError,
             UnitHeterogeneousError,
             FacetHeterogeneousError,
+            UntypedCodeGroupError,
             UntypedCodeMatchError,
         ),
         unit=_LEFT_OR_RIGHT_UNIT,
@@ -1693,6 +1698,10 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
         case UnknownGroupByColumnError():
             return Refusal.role_ambiguous(
                 parameter="group_by", columns=list(exc.columns), available=list(exc.available)
+            )
+        case UntypedCodeGroupError():
+            return Refusal.untyped_code_group(
+                parameter=exc.parameter, column=exc.column, role=exc.role, places=list(exc.places)
             )
         case UntypedCodeMatchError():
             return Refusal.untyped_code_match(
