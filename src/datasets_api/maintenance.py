@@ -499,9 +499,11 @@ pre-image and keeps version 2, so once the route has written one, no restore let
 the dfo-ai harness roll back below the release that replays version 2. It reads the runtime
 database settings `sweep` reads.
 
-`list-frame-references [--accept DISPOSITION]... [--out PATH]` runs by hand, around
-`normalise-recipes` (`deploy/README.md` gives the two points). It reads both runtime databases
-and writes neither. It lists every live reference to a frame pair: each card's latest revision
+`list-frame-references [--accept SPEC_ID@CONTENT_VERSION=DISPOSITION]... [--out PATH]` runs by
+hand, around `normalise-recipes` (`deploy/README.md` gives the two points). It reads both
+runtime databases and writes neither. It lists every live reference to a frame pair, reading
+the Presentation database in one REPEATABLE READ transaction so the list is one instant's:
+each card's latest revision
 drawing one (`stored_intent -> 'frame_ref'`, `presentation_store.store.frame_heads`), and each
 slot naming one in the latest revision of each share whose mode is `live` and that is not taken
 down (`share_slot`, `presentation_store.shares.live_share_frames`). It gives each reference the
@@ -527,11 +529,14 @@ object a `gs://bucket/object` `PATH` names, with exactly the keys `kind` (`card`
 `id`, `revision`, `slot` (shares alone), `spec_id`, `content_version` and `disposition`, then
 one `{"totals": {...}, "references": N}` line counting every disposition, zeros included. The
 lines are written once every reference is read. One `datasets_frame_references_listed` line goes
-to stderr with the counts. It exits 0 when every reference is `served` or takes a disposition an
-`--accept` names, and 1 otherwise. It exits 2 on any failure, with one
+to stderr with the counts, the accepts that matched a reference in `accepted` and those that
+matched none in `accepts_unmatched`. It exits 0 when every reference is `served` or accepted,
+and 1 otherwise. An `--accept` names one pair and the one disposition the owner accepted it in,
+so it covers every reference drawing that pair while the pair takes that disposition, and a
+pair that takes another, or any other pair, fails the run. It exits 2 on any failure, with one
 `datasets_maintenance_failed` line on stderr holding `error_type`, the exception class, and the
-traceback: an `--accept` naming no disposition, a `PATH` naming an existing file or no `gs://`
-object, a missing setting, a store failure, a write that fails, or a defect. A `gs://` object is
+traceback: an `--accept` not of the form `SPEC_ID@CONTENT_VERSION=DISPOSITION`, naming
+`served` or naming a pair twice, a `PATH` naming an existing file or no `gs://` object, a missing setting, a store failure, a write that fails, or a defect. A `gs://` object is
 written with the runtime identity's credentials and only when no object holds its name, so a run
 never overwrites an earlier list. An object found at the name stands as the write when its
 CRC32C is the list's, since the client retries an upload whose first attempt may have landed;
@@ -3342,9 +3347,10 @@ def _accepted_draws(
     from presentation_store.store import count_drawing_cards
 
     try:
-        slots = Counter(
-            f"{slot.spec_id}@{slot.content_version}" for slot in live_share_frames(presentation)
-        )
+        with presentation.transaction() as tx:
+            slots = Counter(
+                f"{slot.spec_id}@{slot.content_version}" for slot in live_share_frames(tx)
+            )
         draws: dict[str, _Draws] = {}
         for pair in accepts:
             spec_id, _, content_version = pair.partition("@")
@@ -4853,31 +4859,74 @@ def frame_disposition(
             )
 
 
+type FramePair = tuple[str, str]
+"""A frame pair, `(spec_id, content_version)`."""
+
+
+def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition]:
+    """An `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION` of `list-frame-references`: the pair
+    and the one disposition the owner accepted it in.
+
+    Raises:
+        ValueError: `value` names no pair, or a disposition that is not one or is `served`.
+    """
+    pair, _, named = value.rpartition("=")
+    spec_id, _, content_version = pair.partition("@")
+    if not spec_id or not content_version:
+        raise ValueError(f"{value!r} is not SPEC_ID@CONTENT_VERSION=DISPOSITION")
+    disposition = FrameReferenceDisposition(named)
+    if disposition is FrameReferenceDisposition.SERVED:
+        raise ValueError(f"{value!r} accepts served, which passes unaccepted")
+    return (spec_id, content_version), disposition
+
+
+def accepted_references(values: Sequence[str]) -> dict[FramePair, FrameReferenceDisposition]:
+    """The `--accept` flags of `list-frame-references`, by pair (`accepted_reference`).
+
+    Raises:
+        ValueError: A flag is malformed, or two name one pair.
+    """
+    accepted: dict[FramePair, FrameReferenceDisposition] = {}
+    for value in values:
+        pair, disposition = accepted_reference(value)
+        if pair in accepted:
+            raise ValueError(f"--accept names {pair[0]}@{pair[1]} twice")
+        accepted[pair] = disposition
+    return accepted
+
+
 def run_list_frame_references(
     *,
     datasets: DatasetStore,
     presentation: DatasetStore,
-    accept: Collection[FrameReferenceDisposition],
+    accept: Mapping[FramePair, FrameReferenceDisposition],
     out: TextIO,
     now: Clock = utc_now,
     page_size: int = 500,
 ) -> int:
     """Write one JSON line to `out` per live reference to a frame pair, then one line of
-    totals, and return 1 when a reference is neither `served` nor in `accept`, else 0.
+    totals, and return 1 when a reference is neither `served` nor accepted, else 0.
 
     The references are each card's latest revision drawing a frame
     (`presentation_store.store.frame_heads`), then each slot naming a frame in the latest
-    revision of each live share not taken down (`presentation_store.shares.live_share_frames`).
+    revision of each live share not taken down (`presentation_store.shares.live_share_frames`),
+    every page of both read in one Presentation snapshot (`presentation_store.store.read_snapshot`), so the list is
+    the references of one instant and a write landing during the read changes none of it.
     A card line holds exactly `kind` (`card`), `id`, `revision`, `spec_id`, `content_version`
     and `disposition`; a share line adds `slot`, with `id` and `revision` the share's. The
     closing line is `{"totals": {disposition: count, ...}, "references": count}`, with every
-    disposition listed. Each pair is judged once (`frame_disposition`), at one instant. The
-    lines are written once every reference is read, so a failed read writes none. One
+    disposition listed. Each pair is judged once (`frame_disposition`), at one instant. A
+    reference is accepted when `accept` holds its pair with the disposition it takes now, so a
+    pair accepted in one disposition fails the run once it takes another. The lines are
+    written once every reference is read, so a failed read writes none. One
     `datasets_frame_references_listed` summary line goes to stderr."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store.shares import live_share_frames
-    from presentation_store.store import frame_heads
+    from presentation_store.store import frame_heads, read_snapshot
 
+    with read_snapshot(presentation) as tx:
+        heads = list(frame_heads(tx, page_size=page_size))
+        live_slots = list(live_share_frames(tx, page_size=page_size))
     at = now()
     judged = cache(
         lambda spec_id, content_version: frame_disposition(
@@ -4893,7 +4942,7 @@ def run_list_frame_references(
             "content_version": head.content_version,
             "disposition": judged(head.spec_id, head.content_version).value,
         }
-        for head in frame_heads(presentation, page_size=page_size)
+        for head in heads
     ]
     slots = [
         {
@@ -4905,12 +4954,22 @@ def run_list_frame_references(
             "content_version": slot.content_version,
             "disposition": judged(slot.spec_id, slot.content_version).value,
         }
-        for slot in live_share_frames(presentation, page_size=page_size)
+        for slot in live_slots
     ]
     lines = [*cards, *slots]
     totals = dict.fromkeys(FrameReferenceDisposition, 0)
+    refused = 0
+    matched: set[FramePair] = set()
     for line in lines:
-        totals[FrameReferenceDisposition(line["disposition"])] += 1
+        disposition = FrameReferenceDisposition(line["disposition"])
+        totals[disposition] += 1
+        pair = (cast(str, line["spec_id"]), cast(str, line["content_version"]))
+        if disposition is FrameReferenceDisposition.SERVED:
+            continue
+        if accept.get(pair) is disposition:
+            matched.add(pair)
+        else:
+            refused += 1
     for line in lines:
         out.write(json.dumps(line, sort_keys=True) + "\n")
     out.write(
@@ -4924,11 +4983,6 @@ def run_list_frame_references(
         + "\n"
     )
     out.flush()
-    refused = sum(
-        count
-        for disposition, count in totals.items()
-        if disposition is not FrameReferenceDisposition.SERVED and disposition not in accept
-    )
     emit(
         "datasets_frame_references_listed",
         sys.stderr,
@@ -4936,7 +4990,12 @@ def run_list_frame_references(
         references=len(lines),
         cards=len(cards),
         share_slots=len(slots),
-        accepted=sorted(disposition.value for disposition in accept),
+        accepted=sorted(f"{pair[0]}@{pair[1]}={accept[pair].value}" for pair in matched),
+        accepts_unmatched=sorted(
+            f"{pair[0]}@{pair[1]}={disposition.value}"
+            for pair, disposition in accept.items()
+            if pair not in matched
+        ),
         refused=refused,
         **{disposition.value: count for disposition, count in totals.items()},
     )
@@ -4982,8 +5041,8 @@ def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
     """Run `run_list_frame_references` over both runtime databases, then write its lines to
     stdout, to a new local file `out` names, or to the new `gs://` object it names
     (`_upload_references`). Every target is written once the run has read every reference, so
-    a failed read writes nothing. Any failure, an `--accept` naming no disposition, an `out`
-    naming no `gs://` object or an existing file, a missing setting, a store or upload
+    a failed read writes nothing. Any failure, a malformed `--accept` (`accepted_references`),
+    an `out` naming no `gs://` object or an existing file, a missing setting, a store or upload
     failure, or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr holding
     the exception class and traceback."""
     # Presentation is another surface's store, so its modules load for this task alone.
@@ -4991,7 +5050,7 @@ def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
 
     lines = io.StringIO()
     try:
-        accepted = frozenset(FrameReferenceDisposition(value) for value in accept)
+        accepted = accepted_references(accept)
         target = None if out is None else _references_out(out)
         with ExitStack() as stack:
             datasets = LiveDatasetStore(connections=shared_pool())
@@ -5275,11 +5334,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--accept",
         action="append",
         default=[],
-        metavar="DISPOSITION",
+        metavar="SPEC_ID@CONTENT_VERSION=DISPOSITION",
         help=(
-            "a disposition that does not fail the run, one of "
-            f"{', '.join(disposition.value for disposition in FrameReferenceDisposition)}; "
-            "repeat for several"
+            "a frame pair whose references do not fail the run while the pair takes this "
+            "disposition, one of "
+            f"{', '.join(d.value for d in FrameReferenceDisposition if d.value != 'served')}; "
+            "repeat per pair"
         ),
     )
     references.add_argument(

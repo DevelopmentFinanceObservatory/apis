@@ -408,7 +408,7 @@ def _references(
         presentation=presentation,
         out=out,
         now=lambda: stores.now,
-        **{"accept": (), **options},
+        **{"accept": {}, **options},
     )
     *lines, closing = [json.loads(line) for line in out.getvalue().splitlines()]
     return code, lines, closing
@@ -535,20 +535,71 @@ def test_reading_crosses_page_boundaries_for_cards_and_shares():
     assert closing["references"] == 5
 
 
+class _WriterAfterFirstTransaction:
+    """A Presentation store on which another writer commits `write` once the first read
+    transaction ends, as a request landing while the listing pages would."""
+
+    def __init__(self, inner: FakePresentationStore, write: Callable[[], None]) -> None:
+        self._inner = inner
+        self._write: Callable[[], None] | None = write
+
+    @contextlib.contextmanager
+    def transaction(self) -> Iterator[Any]:
+        with self._inner.transaction() as tx:
+            yield tx
+        if self._write is not None:
+            write, self._write = self._write, None
+            write()
+
+
+def test_a_write_landing_mid_scan_cannot_pass_a_reference_broken_at_every_instant():
+    """One write moves the broken pair from a card a later page reads to a card the first page
+    read. Before it and after it one card draws the broken pair, so a listing read in one
+    snapshot holds one broken reference whichever side of the write it reads."""
+    stores, presentation, pairs = _rig()
+    revisions = presentation.state.component_revisions
+    revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    revisions["cmp_b"] = [_revision(1, pairs["served"])]
+    revisions["cmp_c"] = [_revision(1, pairs["absent"])]
+
+    def move_the_broken_pair() -> None:
+        heads = presentation.state.component_revisions
+        heads["cmp_a"].append(_revision(2, pairs["absent"]))
+        heads["cmp_c"].append(_revision(2, pairs["served"]))
+
+    writer = cast(
+        FakePresentationStore, _WriterAfterFirstTransaction(presentation, move_the_broken_pair)
+    )
+
+    code, lines, closing = _references(stores, writer, page_size=2)
+
+    assert [line["kind"] for line in lines] == ["card"] * 3
+    assert closing["totals"]["recipe_missing"] == 1
+    assert code == 1
+
+
+_UNMIGRATED = FrameReferenceDisposition.RECIPE_UNMIGRATED
+_MISSING = FrameReferenceDisposition.RECIPE_MISSING
+_FROZEN = FrameReferenceDisposition.RECIPE_FROZEN
+
+
 @pytest.mark.parametrize(
-    ("accept", "code"),
+    ("accept", "refused"),
     [
-        ((), 1),
-        ((FrameReferenceDisposition.RECIPE_UNMIGRATED,), 1),
-        (
-            (FrameReferenceDisposition.RECIPE_UNMIGRATED, FrameReferenceDisposition.RECIPE_MISSING),
-            0,
-        ),
+        ({}, ["unmigrated", "missing", "absent"]),
+        ({"unmigrated": _UNMIGRATED}, ["missing", "absent"]),
+        ({"unmigrated": _UNMIGRATED, "missing": _MISSING, "absent": _MISSING}, []),
+        # The pair broke in another way than the owner accepted.
+        ({"unmigrated": _FROZEN, "missing": _MISSING, "absent": _MISSING}, ["unmigrated"]),
+        # A pair newly broken in a disposition another pair was accepted in.
+        ({"unmigrated": _UNMIGRATED, "missing": _MISSING}, ["absent"]),
     ],
-    ids=["none", "one-of-two", "both"],
+    ids=["none", "one-pair", "every-pair", "other-disposition", "new-pair-same-disposition"],
 )
-def test_the_run_passes_only_when_every_reference_is_served_or_accepted(
-    accept: tuple[FrameReferenceDisposition, ...], code: int
+def test_the_run_passes_only_when_every_reference_is_served_or_its_pair_accepted_as_it_is(
+    capsys: pytest.CaptureFixture[str],
+    accept: dict[str, FrameReferenceDisposition],
+    refused: list[str],
 ):
     stores, presentation, pairs = _rig()
     unmigrated = pairs["served"]
@@ -557,14 +608,30 @@ def test_the_run_passes_only_when_every_reference_is_served_or_accepted(
     missing = ("ops_held", "ocv_held")
     _store_version(stores, *missing, _roles_coverage([]))
     _copy_links(stores, unmigrated, missing)
+    named = {"unmigrated": unmigrated, "missing": missing, "absent": pairs["absent"]}
     revisions = presentation.state.component_revisions
     revisions["cmp_a"] = [_revision(1, unmigrated)]
     revisions["cmp_b"] = [_revision(1, missing)]
+    revisions["cmp_c"] = [_revision(1, pairs["absent"])]
 
-    result, lines, _ = _references(stores, presentation, accept=accept)
+    code, lines, _ = _references(
+        stores,
+        presentation,
+        accept={named[name]: disposition for name, disposition in accept.items()},
+    )
 
-    assert [line["disposition"] for line in lines] == ["recipe_unmigrated", "recipe_missing"]
-    assert result == code
+    assert [line["disposition"] for line in lines] == [
+        "recipe_unmigrated",
+        "recipe_missing",
+        "recipe_missing",
+    ]
+    assert code == (1 if refused else 0)
+    summary = json.loads(capsys.readouterr().err)
+    assert summary["refused"] == len(refused)
+    pair_of = {f"{named[name][0]}@{named[name][1]}": name for name in named}
+    assert sorted(pair_of[entry.partition("=")[0]] for entry in summary["accepts_unmatched"]) == [
+        name for name in sorted(accept) if name in refused
+    ]
 
 
 def _copy_links(stores: Stores, source: tuple[str, str], target: tuple[str, str]) -> None:
@@ -597,6 +664,10 @@ def test_nothing_to_list_passes_with_zero_totals():
     assert set(closing["totals"].values()) == {0}
 
 
+def _accept(pair: tuple[str, str], disposition: str) -> str:
+    return f"{pair[0]}@{pair[1]}={disposition}"
+
+
 def _wired(
     monkeypatch: pytest.MonkeyPatch, stores: Stores, presentation: FakePresentationStore
 ) -> None:
@@ -612,19 +683,18 @@ def _wired(
 
 
 @pytest.mark.parametrize(
-    ("flags", "code"),
-    [([], 1), (["--accept", "recipe_unmigrated"], 0)],
-    ids=["no-accept", "accepted"],
+    ("accepted", "code"), [(False, 1), (True, 0)], ids=["no-accept", "accepted"]
 )
 def test_the_cli_writes_the_lines_to_out_and_exits_on_the_accepted_set(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Any,
     capsys: pytest.CaptureFixture[str],
-    flags: list[str],
+    accepted: bool,
     code: int,
 ):
     stores, presentation, pairs = _rig(current=True)
     _at_version_1(stores, pairs["served"])
+    flags = ["--accept", _accept(pairs["served"], "recipe_unmigrated")] if accepted else []
     presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
     _wired(monkeypatch, stores, presentation)
     out = tmp_path / "references.jsonl"
@@ -673,7 +743,7 @@ def test_a_gs_out_writes_the_whole_list_to_a_new_object(
         [
             "list-frame-references",
             "--accept",
-            "recipe_unmigrated",
+            _accept(pairs["served"], "recipe_unmigrated"),
             "--out",
             f"gs://working-bucket/{_LIST}",
         ]
@@ -799,9 +869,23 @@ def _failure(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
         ["--out", "gs://"],
         ["--out", "gs://working-bucket"],
         ["--out", "gs://working-bucket/dir/"],
-        ["--accept", "served_later"],
+        ["--accept", "ops_a@ocv_a=served_later"],
+        # A disposition with no pair.
+        ["--accept", "recipe_unmigrated"],
+        ["--accept", "@ocv_a=recipe_frozen"],
+        ["--accept", "ops_a@ocv_a=served"],
+        ["--accept", "ops_a@ocv_a=recipe_frozen", "--accept", "ops_a@ocv_a=artifact_missing"],
     ],
-    ids=["no-bucket", "no-object", "a-directory", "unknown-disposition"],
+    ids=[
+        "no-bucket",
+        "no-object",
+        "a-directory",
+        "unknown-disposition",
+        "disposition-alone",
+        "no-spec-id",
+        "served",
+        "pair-twice",
+    ],
 )
 def test_a_bad_flag_exits_2_with_the_failure_line(
     capsys: pytest.CaptureFixture[str], flags: list[str]
