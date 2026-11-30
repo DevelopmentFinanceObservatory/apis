@@ -1274,15 +1274,27 @@ def _recalled_alone(member: str) -> tuple[str, ...]:
     return tuple(h.dcid for h in hits)
 
 
-def test_iati_rows_recalled_alone_gain_the_crs_family():
-    """Recall holding IATI's gross disbursements alone gains a row of the CRS family, which
-    publishes gross disbursements on the same five-tuple, and of no other opt-in table."""
+# DAC1's gross ODA disbursements, a default family on IATI's five-tuple.
+_DAC1_GROSS_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType1010_Nominal"
+
+
+@pytest.mark.parametrize("beside", [(), (_DAC1_GROSS_ODA,)], ids=["alone", "beside-dac1"])
+def test_iati_rows_gain_the_crs_family_at_their_own_score(beside: tuple[str, ...]):
+    """Recall holding IATI's gross disbursements gains a row of the CRS family, which
+    publishes gross disbursements on the same five-tuple, and of no other opt-in table,
+    whatever default family recall returned beside them. The CRS row stands in for IATI's,
+    so it takes IATI's score, below the DAC1 row scored above it."""
     index = get_index()
+    hits = [
+        DetectedSV(dcid=dcid, score=score, type_of="StatisticalVariable", sentence=None)
+        for dcid, score in ((_IATI_DISBURSEMENTS, 0.8), *((dcid, 0.9) for dcid in beside))
+    ]
 
-    added = _recalled_alone(_IATI_DISBURSEMENTS)[1:]
+    pool = with_rival_families(hits, catalogue=current_catalogue(), index=index)
 
-    families = {index.family_by_dcid[dcid].datasets for dcid in added}
-    assert (_CRS,) in families
+    added = [hit for hit in pool if hit.rival]
+    families = {index.family_by_dcid[hit.dcid].datasets: hit.score for hit in added}
+    assert families[(_CRS,)] == 0.8
     assert all(_IATI not in datasets for datasets in families)
 
 
@@ -1333,11 +1345,19 @@ def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
         assert part.no_data.reason == "no_observations"
 
 
-def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(monkeypatch: pytest.MonkeyPatch):
-    """The opt-in rule reads the index's default families, not the menu: with IATI recalled
-    alone and the graph holding no row of a default table, so no default shape joins the
-    menu, IATI still leaves a part naming no source, and the part finds no reading in place
-    of answering 2025 from IATI."""
+@pytest.mark.parametrize(
+    ("beside", "reason"),
+    [((), "variable_not_resolved"), ((_DAC1_GROSS_ODA,), "role_incompatible")],
+    ids=["alone", "beside-dac1"],
+)
+def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
+    monkeypatch: pytest.MonkeyPatch, beside: tuple[str, ...], reason: str
+):
+    """The opt-in rule reads the index's default families, not the menu: with the graph
+    holding no row of a default table IATI's rows bring in, so no default shape joins the
+    menu, IATI still leaves a part naming no source in place of answering 2025 from IATI.
+    The part refuses on the readings it refused, DAC1's donor totals refused for a
+    recipient question, and finds no reading when it refused none."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -1350,13 +1370,38 @@ def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(monkeypatch: pytes
     )
 
     response = _resolve(
-        "disbursements to Uganda in 2025", llm, _graph("disbursements", _IATI_DISBURSEMENTS)
+        "disbursements to Uganda in 2025",
+        llm,
+        _graph("disbursements", _IATI_DISBURSEMENTS, *beside),
     )
 
     assert not llm.bind_prompts
     (part,) = response.parts
     assert isinstance(part, NoDataPart), part
-    assert part.no_data.reason == "variable_not_resolved"
+    assert part.no_data.reason == reason
+
+
+def test_oda_to_kenya_recalling_iati_beside_dac1_answers_the_crs(monkeypatch: pytest.MonkeyPatch):
+    """ "ODA to Kenya" whose recall returns IATI's disbursements beside DAC1's donor totals
+    gains the CRS family IATI's rows bring in. IATI leaves the unnamed part and DAC1 is
+    refused for want of a recipient, so the part answers from the CRS."""
+    hits = [
+        DetectedSV(dcid=dcid, score=0.9, type_of="StatisticalVariable", sentence=None)
+        for dcid in (_IATI_DISBURSEMENTS, _DAC1_GROSS_ODA)
+    ]
+    index = get_index()
+    members = tuple(
+        h.dcid for h in with_rival_families(hits, catalogue=current_catalogue(), index=index)
+    )
+    crs = [dcid for dcid in members if index.family_by_dcid[dcid].datasets == (_CRS,)]
+    _patch_coverage(monkeypatch, crs=[(dcid, "crs", _GBR, _KEN, _CRS_YEARS) for dcid in crs])
+    llm = _ScriptedLLM("ODA", entities=(_TO_KENYA,))
+
+    response = _resolve("ODA to Kenya", llm, _graph("ODA", *members, recalled=2))
+
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    assert _sources(part.spec) == [_CRS]
 
 
 def test_purchase_of_equity_with_iati_recalled_alone_keeps_iati(

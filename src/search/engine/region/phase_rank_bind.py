@@ -1034,8 +1034,14 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     # does survives (`without_open_axis_gaps`).
     eligible_shapes = _without_unasked_opt_in(state, without_open_axis_gaps(state, admitted))
     if not eligible_shapes:
-        # Nothing is admitted and nothing was refused, so no candidate cleared the score
-        # floor; a refused reading takes the branch above.
+        # Every admitted reading was an opt-in shape the part did not ask for, or nothing
+        # was admitted or refused, so no candidate cleared the score floor. A part that
+        # refused some reading refuses on it, as DAC1's donor totals refuse a recipient
+        # question beside an unasked IATI shape.
+        if state.interpretations.refusal_reason() is not None:
+            return await _refuse_without_a_menu(
+                state, _refused_on_pinned(judged, excluding), pinned_part_read
+            )
         await _record_shape_step(state)
         return state.no_data("variable_not_resolved", llm_usage=state.var_usage)
     # A place named without a direction is read on the axis one rule settles over the
@@ -1353,10 +1359,10 @@ def _without_unasked_opt_in(state: ResolveState, shapes: Sequence[ShapeDraft]) -
     the opt-in shape's five-tuple that a table which is not opt-in publishes and that hold
     its measure values (`clients.graph.default_families_of`), whatever recall returned, so
     IATI's gross disbursements leave a part naming no source while the CRS's family holds
-    gross disbursements, and recall adds a row of that family beside IATI's alone
-    (`clients.graph.with_rival_families`). ONE's imputed multilateral sectors and DAC2a's
-    imputed multilateral ODA line are both attributed gross disbursements of financial
-    flows. The opt-in shape stays when the question names a code
+    gross disbursements, and recall adds a row of that family beside IATI's whatever else
+    it returned (`clients.graph.with_rival_families`). ONE's imputed multilateral sectors
+    and DAC2a's imputed multilateral ODA line are both attributed gross disbursements of
+    financial flows. The opt-in shape stays when the question names a code
     (`ResolveState.pinned_part_matches`), or asks an operation over `category` of
     (`operation_slot_phrases`), one of its slots that none of those families' properties
     hold and that its tables do not hold fixed on every row

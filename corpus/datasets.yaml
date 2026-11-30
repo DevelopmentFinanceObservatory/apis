@@ -265,10 +265,10 @@
 
 - id: dataset-imputed-rent-kenya
   query: imputed rent in Kenya
-  why: Imputed rent is a national-accounts measure no served dataset publishes, so the variable resolves to nothing.
+  why: No served dataset publishes imputed rent; the nearest reading, imputed multilateral aid, cannot apply "rent", so the part refuses naming that word.
   tags: {theme: economy, entity: country, door: raw_text, dataset: none}
   expect:
-    no_data: {reason: variable_not_resolved, category: unresolved}
+    no_data: {reason: qualifier_not_bound, category: absent}
 
 - id: dataset-education-aid-kenya-from-crs
   query: education aid to Kenya from the CRS
