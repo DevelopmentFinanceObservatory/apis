@@ -935,10 +935,10 @@ class IndexStamp:
     `content_hash`
     gives the same stamp for identical exported rows.
 
-    `coverage_build` is the build id of the series coverage build the export
-    joined `StatVarRow.provenances` from, and `statvars_without_coverage`
-    counts the rows that build holds no series for. An index built in memory
-    names no build.
+    `coverage_build` is the build id of the release whose series the export
+    joined `StatVarRow.provenances` from, whatever roles a StatVar declares, and
+    `statvars_without_coverage` counts the rows no series of that release
+    measures. An index built in memory names no build.
     """
 
     graph_endpoint: str

@@ -57,7 +57,6 @@ from tests.graph_release.recorded import (
 
 _IDS_FIXTURE = Path(__file__).parents[1] / "fixtures/dc_graph/visible_arcs/ids_variables.json"
 _CRS = "provenance/OECDCreditorReportingSystem"
-_IDS = "provenance/WorldBankInternationalDebtStatistics"
 _WEO = "provenance/IMFWorldEconomicOutlook"
 _OUTPUT_GAP = (
     "OutputGap_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_RealValue"
@@ -258,14 +257,9 @@ def test_dfo_parts_list_a_listed_datasets_statvar_that_declares_no_role() -> Non
     """The slice's WEO output gap declares no `observationProperties` role, so it has no
     coverage row, and its series still give it WEO's provenance: it is a listed row with its
     series code. The slice's IDS StatVars share five-tuples with DAC StatVars the slice does not
-    export, so IDS stays unlisted here."""
+    export, so only WEO is listed here."""
     parts = slice_platform_parts()
-    declarations = dataclasses.replace(
-        SLICE_DECLARATIONS,
-        listed_datasets=tuple(
-            dataset for dataset in DECLARATIONS.listed_datasets if dataset != _IDS
-        ),
-    )
+    declarations = dataclasses.replace(SLICE_DECLARATIONS, listed_datasets=(_WEO,))
 
     built = build_dfo_parts(dfo_inputs(parts, declarations), SLICE_BASE_PARTIES)
     index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
