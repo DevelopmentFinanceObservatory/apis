@@ -347,7 +347,8 @@ dfo-analysis-engine = { workspace = true }
 # bounded analysis summary (`dfo_client_contract.analysis_summary`: `bound_summary`,
 # `SUMMARY_TABLE`, list cap 20, named cap 5, period cap 100). Its frame-grammar
 # hashes canonical frame bytes a column at a time, with bytes and digests identical to
-# the per-row path.
+# the per-row path, and exports the canonical slice bound, 16,384 rows
+# (`CANONICAL_SLICE_ROWS`), which `materialise.formats.write_frame1` slices by.
 # Follow-up: move all nine to a real spec-kit tag once one is cut, so a future
 # force-push or GC on spec-kit's dev can't silently break this lock.
 dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "1226d7fd76f6ee39a98863aa356dd7ac6db70079", subdirectory = "python/spec-kit" }
