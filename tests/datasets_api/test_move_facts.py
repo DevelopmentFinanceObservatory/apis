@@ -666,6 +666,32 @@ def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
     ]
 
 
+def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A summed read whose fold takes 3 s on the render's fake clock, past the 2 s budget
+    the facts once had and within `_MOVE_FACTS_BUDGET_S`, states its facts in the file and
+    leaves nothing deferred for the worker."""
+    clock = [1_000.0]
+    monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
+    stage = groupby_codes._fold_stage
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        clock[0] += 3.0
+        return stage(*args, **kwargs)
+
+    monkeypatch.setattr(groupby_codes, "_fold_stage", slow)
+    monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", 1)
+    index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
+
+    rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE)
+
+    assert 2.0 < clock[0] - 1_000.0 < render._MOVE_FACTS_BUDGET_S
+    facts = rendered.artifact.move_facts
+    assert facts is not None and facts.summed_read is not None
+    assert not rendered.artifact.move_facts_deferred
+
+
 # The facts of a file of two StatVars describe the summed read an analysis root makes of
 # it, and the file itself when that read refuses.
 _UNRESOLVED = {"sum_over": "stat_var_unresolved"}
