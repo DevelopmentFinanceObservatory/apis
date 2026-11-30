@@ -732,6 +732,18 @@ def test_a_value_bound_on_a_slot_the_elected_shape_lacks_is_disclosed(drafts):
     assert spec.resolved.trace.query_qualifiers == []
 
 
+def test_a_sole_option_on_a_slot_the_elected_shape_lacks_states_nothing():
+    """A ``sole_option`` value says only that the slot it was drafted on offered one value,
+    so on the population shape, which has no gender slot, it leaves the reply as no stray
+    (`split_stray_bindings`): the answer binds nothing for it, records no requirement and
+    departs nothing."""
+    sole = _value("gender", "Female").model_copy(update={"evidence": "sole_option"})
+    result = _resolve_population(_ForeignSlotLLM([sole]))
+
+    assert result.status == "definite"
+    assert result.departure_facts == {}
+
+
 @pytest.mark.parametrize(
     ("query_text", "dropped"),
     [

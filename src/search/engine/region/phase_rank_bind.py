@@ -35,6 +35,7 @@ from search.engine.bind import (
     SlotBindingDraft,
     _slot_name,
     _UniversalBindOutput,
+    grounded_drafts,
     rank_elected,
     sole_option_properties,
     split_stray_bindings,
@@ -5369,8 +5370,8 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     value) refuses ``variable_not_resolved`` with the call's usage and warns
     ``degenerate_binding_detected``. A value or set draft on a property the elected shape
     has no slot for leaves the output (`split_stray_bindings`), and its value is recorded
-    in the ledger as a requirement (`_stray_requirements`). Every answer is held to a value
-    a recorded term supports. The part answers from the readings that apply it, and refuses
+    in the ledger as a requirement (`elect_reply`). Every answer is held to a value a
+    recorded term supports. The part answers from the readings that apply it, and refuses
     ``qualifier_not_bound`` on it, with the elected reading flagged, when none does. An
     answer that leaves a value only the model read unapplied stands and discloses it.
 
@@ -5506,11 +5507,9 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
                 except PolicyContractError as exc:
                     breach = str(exc)
         if breach is None and refusal is None:
-            bind_result, stray = split_stray_bindings(bind_result, state.capped_shapes)
             state.bind_result = bind_result
-            state.stray_drafts = stray
-            if stray:
-                state.stray_requirements = await _stray_requirements(state, stray)
+            await elect_reply(state, bind_result.chosen_shape_index)
+            bind_result = state.bind_result
     finally:
         # The basis siblings serve this bind's pool alone.
         state.basis_siblings = []
@@ -5574,11 +5573,38 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
                 "qualifier_not_bound", unbound_qualifiers=unelected, llm_usage=_var_usage
             )
         return _declined_terminal(state, llm_usage=_var_usage)
-    # The bind elected a shape, so each value it drafted on a slot that shape lacks enters
-    # the ledger here, before any refusal of settlement can judge or name it.
-    for requirement in state.stray_requirements:
-        state.requirements = with_requirement(state.requirements, requirement)
     return None
+
+
+async def elect_reply(state: ResolveState, index: int) -> None:
+    """Make the kept reply (`ResolveState.bind_result`) elect the menu shape at `index`.
+
+    At the reply's own index its drafts stand as the binder grounded them. At another, the
+    drafts as the binder wrote them (`bind._UniversalBindOutput.drafted`) are grounded on
+    that shape (`bind.grounded_drafts`), as a reply electing it is
+    (`bind.ground_bind_output`). The drafts that bind a value on a property the shape has
+    no slot for then leave the reply (`split_stray_bindings`, `ResolveState.stray_drafts`),
+    and each value they draft is a requirement (`_stray_requirements`) that replaces the
+    previous election's in the ledger, before any refusal of settlement can judge or name
+    it. A reply that elects nothing drafts no stray, so it records none."""
+    output = state.bind_result
+    if index != output.chosen_shape_index:
+        drafted = output.bindings if output.drafted is None else output.drafted
+        output = output.model_copy(
+            update={
+                "chosen_shape_index": index,
+                "bindings": grounded_drafts(list(drafted), state.capped_shapes[index]),
+            }
+        )
+    output, stray = split_stray_bindings(output, state.capped_shapes)
+    previous = state.stray_requirements
+    state.bind_result = output
+    state.stray_drafts = stray
+    state.stray_requirements = await _stray_requirements(state, stray) if stray else ()
+    requirements = tuple(r for r in state.requirements if r not in previous)
+    for requirement in state.stray_requirements:
+        requirements = with_requirement(requirements, requirement)
+    state.requirements = requirements
 
 
 def _answer_on_basis_sibling(

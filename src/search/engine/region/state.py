@@ -7,11 +7,17 @@ run. Both `region.pipeline` and `region.candidates` import the type here.
 from __future__ import annotations
 
 import asyncio
+import copy
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from concurrent.futures import Future
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
+from enum import Enum
+from functools import partial
+from types import BuiltinFunctionType, FunctionType, MethodType
 from typing import TYPE_CHECKING, Literal, cast
+
+from pydantic import BaseModel
 
 from code_index.members import FamilyQuery
 from code_index.scope_conventions import RolePopulation
@@ -867,6 +873,119 @@ class SlotDefaultDisclosure:
     fired_on_word: bool = False
 
 
+# The fields of `ResolveState` a fork holds by reference: the request's clients and
+# catalogue, its caches, pools and memos of reads keyed by what they read, and the
+# pre-election snapshot, which nothing writes. A pass and every fork of it read and add to
+# these alike, so a fork must not copy them (`ResolveState.fork`).
+_SHARED_ON_FORK = frozenset(
+    {
+        "admission",
+        "binder",
+        "binding_elsewhere",
+        "coverage",
+        "emit",
+        "graph",
+        "llm",
+        "materialise_graph",
+        "materialise_sdmx",
+        "place_options_pool",
+        "population_memo",
+        "pre_election",
+        "rate_cache",
+        "request_catalogue",
+        "resolver",
+        "role_class_walks",
+        "sdmx",
+        "shape_held_codes",
+    }
+)
+
+# The fields of `ResolveState` a fork starts empty: memos whose entries close over the state
+# that built them, as each alternate judge reads its state's settlings
+# (`phase_place_materialise._guard_judge`). The fork builds its own on first use.
+_EMPTIED_ON_FORK = frozenset({"alternate_judges"})
+
+# Values a fork holds by reference wherever they sit, as no reader mutates them: scalars,
+# strings, enum members, classes, functions, frozensets, default-scope presence reads, which
+# a top-up replaces (`ConsultedPresence.read_more`), and the errors a failed read left,
+# which a later phase raises as they are. A function closing over the part, as the label
+# memo does (`ResolveState.opposite_labels`), reads through the request's one graph client.
+_IMMUTABLE_TYPES: tuple[type, ...] = (
+    type(None),
+    bool,
+    int,
+    float,
+    str,
+    bytes,
+    Enum,
+    type,
+    frozenset,
+    FunctionType,
+    BuiltinFunctionType,
+    MethodType,
+    partial,
+    ConsultedPresence,
+    BaseException,
+)
+
+# Pending reads a fork holds by reference wherever they sit: one read serves the pass and
+# every fork that awaits it.
+_PENDING_TYPES: tuple[type, ...] = (Future, asyncio.Future)
+
+
+def _forked(value: object, memo: dict[int, object], where: str) -> object:
+    """`value` as a fork holds it: shared when immutable or a pending read; a list, dict or
+    set copied with each item forked; a mutable dataclass or pydantic model copied with
+    each field forked; a frozen one, or a tuple whose items are all shared, shared. `memo`
+    maps each copied object's id to its copy, so an object two fields hold is one copy in
+    the fork, as it is one object in the original. Raises `TypeError` naming `where` for a
+    value of any other type, so a field of a type nobody decided on is never silently
+    shared."""
+    if isinstance(value, _IMMUTABLE_TYPES + _PENDING_TYPES):
+        return value
+    if (copied := memo.get(id(value))) is not None:
+        return copied
+    if isinstance(value, tuple):
+        items = [_forked(item, memo, where) for item in value]
+        if all(a is b for a, b in zip(items, value, strict=True)):
+            return value
+        forked: object = type(value)(*items) if hasattr(value, "_fields") else tuple(items)
+    elif isinstance(value, list):
+        forked = [_forked(item, memo, f"{where}[]") for item in value]
+    elif isinstance(value, dict):
+        mapping = cast(dict[object, object], copy.copy(value))
+        for key, item in value.items():
+            mapping[key] = _forked(item, memo, f"{where}[]")
+        forked = mapping
+    elif isinstance(value, set):
+        forked = set(value)
+    elif isinstance(value, BaseModel):
+        if value.model_config.get("frozen"):
+            return value
+        forked = value.model_copy(
+            update={
+                name: _forked(getattr(value, name), memo, f"{where}.{name}")
+                for name in type(value).model_fields
+            }
+        )
+    elif is_dataclass(value):
+        if type(value).__dataclass_params__.frozen:  # ty: ignore[unresolved-attribute]
+            return value
+        forked = copy.copy(value)
+        for item in fields(value):
+            setattr(
+                forked, item.name, _forked(getattr(value, item.name), memo, f"{where}.{item.name}")
+            )
+    else:
+        raise TypeError(
+            f"ResolveState.fork cannot copy {where}: {type(value).__qualname__} is neither "
+            "immutable, a pending read, a container, a dataclass nor a pydantic model; "
+            "name its field in _SHARED_ON_FORK or teach _forked the type"
+        )
+    memo[id(value)] = forked
+    return forked
+
+
 @dataclass(slots=True, kw_only=True)
 class ResolveState:
     """Per-variable state for the stages extracted out of resolve_variable.
@@ -1444,6 +1563,11 @@ class ResolveState:
     inferred_facts: list[DepartureFact] = field(default_factory=list)
     # What installing the elected shape's bindings wrote beside them (`ShapeRecords`).
     shape_records: ShapeRecords = field(default_factory=ShapeRecords)
+    # The part as it stood when election began (`fork`), taken at the entry of
+    # `phase_election._phase_settle` before any of the elected reading is installed: the
+    # input a settling of any menu shape reads, which no install reaches. `None` before
+    # settlement. Nothing writes to it.
+    pre_election: ResolveState | None = field(default=None, repr=False)
     # The capped-shape indices of the readings status rule 1 tries in the elected shape's
     # place when it has no observations at its places: its equivalent readings, then its
     # measurement-qualifier siblings (`phase_place_materialise._stand_in_indices`).
@@ -1656,6 +1780,29 @@ class ResolveState:
         stale = [self.slot_defaults.pop(prop) for prop in properties if prop in self.slot_defaults]
         dropped = {id(warning) for default in stale for warning in default.warnings}
         self.warnings[:] = [warning for warning in self.warnings if id(warning) not in dropped]
+
+    def fork(self) -> ResolveState:
+        """A copy of the part that shares nothing a stage mutates with it, so a phase run on
+        the fork leaves the part as it was.
+
+        The rule is per field, over `dataclasses.fields`: a field in `_SHARED_ON_FORK` (the
+        request's clients, caches, pools and memos, and the pre-election snapshot) is held
+        by reference. Every other field is forked by its value's type (`_forked`):
+        immutable values and pending reads are shared, lists, dicts and sets are copied with
+        their items forked, and mutable dataclasses and pydantic models, `bind_result` and
+        `scope_selection` among them, are copied with their fields forked. Frozen
+        dataclasses and models, and tuples of shared items, are shared. A field in
+        `_EMPTIED_ON_FORK`, a memo whose entries close over the state that built them,
+        starts empty. A value of any other type raises `TypeError`, so a new field is never
+        shared by accident."""
+        clone = copy.copy(self)
+        memo: dict[int, object] = {}
+        for item in fields(self):
+            if item.name in _EMPTIED_ON_FORK:
+                setattr(clone, item.name, item.default_factory())  # ty: ignore[call-non-callable]
+            elif item.name not in _SHARED_ON_FORK:
+                setattr(clone, item.name, _forked(getattr(self, item.name), memo, item.name))
+        return clone
 
     def words_of(self, name: str) -> str:
         """The request's own words for the entity `name` (`entity_words`), else `name`: what

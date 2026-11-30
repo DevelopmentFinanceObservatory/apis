@@ -169,11 +169,16 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     query's places. `_install` then puts what they settled on the state, in the order the
     stages run. Place binding reads the result. The held families of the bind menu, the
     elected shape's among them, are read first, off the event loop (`read_held_families`).
+
+    The part as it stands on entry is kept (`ResolveState.pre_election`), and the elected
+    shape settles on it, as every alternate does, so no install reaches what a settling
+    reads.
     """
+    state.pre_election = snapshot = state.fork()
     await read_held_families(state.capped_shapes)
     _elect(state)
     settled = settle_shape(
-        state, state.shape_draft, state.bind_result.bindings, _place_binder(state)
+        snapshot, state.shape_draft, state.bind_result.bindings, _place_binder(snapshot)
     )
     return _install(state, settled)
 

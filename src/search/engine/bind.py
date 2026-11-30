@@ -1396,8 +1396,11 @@ def split_stray_bindings(
     answer to it, and the part refuses with the elected reading when no other reading
     applies it.
     Only a ``value`` or ``set`` draft binds anything; an ``unbound`` or ``absent`` draft,
-    or one with no property, constrains no member and stays. An output that asks, or
-    whose index names no shape, elects nothing and is returned whole."""
+    or one with no property, constrains no member and stays. A ``sole_option`` draft on
+    such a property leaves the output and is no stray: it claims only that the slot it was
+    drafted on offered one value, which names nothing the question asked of a shape
+    without that slot. An output that asks, or whose index names no shape, elects nothing
+    and is returned whole."""
     if output.ask or not 0 <= output.chosen_shape_index < len(shapes):
         return output, ()
     slots = {slot.property_dcid for slot in shapes[output.chosen_shape_index].slot_keys}
@@ -1405,8 +1408,11 @@ def split_stray_bindings(
     stray: list[SlotBindingDraft] = []
     for draft in output.bindings:
         binds = draft.kind in ("value", "set") and draft.property_dcid is not None
-        (stray if binds and draft.property_dcid not in slots else kept).append(draft)
-    if not stray:
+        if not binds or draft.property_dcid in slots:
+            kept.append(draft)
+        elif draft.evidence != "sole_option":
+            stray.append(draft)
+    if len(kept) == len(output.bindings):
         return output, ()
     return output.model_copy(update={"bindings": kept}), tuple(stray)
 
