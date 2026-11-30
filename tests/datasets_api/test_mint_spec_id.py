@@ -641,7 +641,7 @@ def test_every_mint_shares_the_surfaces_process_level_dependencies(monkeypatch):
     client.post("/api/datasets", json=_spec_id_body(spec_id))
 
     first, second = views
-    for name in ("graph", "sdmx", "artifact_store", "enrichment", "materialise_semaphore"):
+    for name in ("graph", "sdmx", "artifact_store", "enrichment", "materialise_ledger"):
         assert getattr(first, name) is getattr(second, name), name
 
 

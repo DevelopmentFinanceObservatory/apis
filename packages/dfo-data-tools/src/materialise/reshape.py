@@ -486,6 +486,16 @@ def _estimated_total(column: str, values: Set[object]) -> str | None:
     return next(iter(estimated)) if len(estimated) == 1 else None
 
 
+SUM_FOLD_VERSION = 4
+"""The version of the rules by which a groupby sum refuses `rollup_not_summable`: `groupby_sum`
+and its fold here, and the checks `datasets_api.groupby` and `datasets_api.render` make around
+them. A record of a refused sum keys on it (`datasets.version_sum_refusal.fold_version`), so
+raising it when those rules change folds again every sum refused under the earlier rules.
+`tests/datasets_api/test_analysis_roots.py` pins it to a fingerprint of every function in those
+modules that raises `RollupNotSummableError` and of every repository function it calls, in
+any module."""
+
+
 def groupby_sum(
     table: TableLike,
     *,

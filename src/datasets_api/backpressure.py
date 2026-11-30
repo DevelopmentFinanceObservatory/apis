@@ -11,7 +11,7 @@ class Backpressure(Refusal):
     `Retry-After`; the base names no code of its own, so it is no refusal by itself."""
 
     retryable = True
-    # A materialise permit wait ends at `materialise_wait_seconds` (30), so a mint refused for
-    # want of a permit has already waited out the capacity, and its retry queues for a permit
-    # again. One second matches the operation backlog's `Retry-After`.
+    # A ledger wait ends at `materialise_wait_seconds` (30), so a mint refused for want of
+    # ledger bytes has already waited out the capacity, and its retry queues for them again. One
+    # second matches the operation backlog's `Retry-After`.
     headers = BACKPRESSURE_HEADERS

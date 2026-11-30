@@ -26,6 +26,7 @@ from datasets_api.render_ahead import heads_read_since, render_ahead
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister
 
+from ._deps_doubles import settings_with
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import (
     _BARE,
@@ -234,7 +235,7 @@ def test_the_maintenance_run_renders_from_each_read_head_within_the_total_cap(
             (spec_id, head, deps.now(), deps.now()),
         )
     capped = dataclasses.replace(
-        deps, settings=deps.settings.model_copy(update={"render_ahead_max": 1})
+        deps, settings=settings_with(deps.settings, update={"render_ahead_max": 1})
     )
 
     assert heads_read_since(store, read_since=deps.now() - timedelta(days=1)) == [(spec_id, head)]
@@ -464,7 +465,7 @@ def test_a_store_failure_in_a_render_ahead_operation_is_retried_by_cloud_tasks(
 
 
 def test_a_verification_records_no_read() -> None:
-    settings = DatasetsBuildSettings.from_env().model_copy(update={"verify_principal": "probe"})
+    settings = settings_with(DatasetsBuildSettings.from_env(), update={"verify_principal": "probe"})
     client, store, root = _rig(settings=settings)
     tree = _aggregate(root, group_by=["recipient"])
     assert _post(client, tree).status_code == 200

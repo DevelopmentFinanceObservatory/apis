@@ -209,6 +209,48 @@ def test_a_stored_request_shares_the_pinned_cut_requests_key_and_answer(
     assert (rig.version_count(), rig.renders) == (versions, renders)
 
 
+# The request key of each step over a newest root of the fixture's cut, by step and root. Stored
+# answers are filed under these keys, so a change to one recomputes every such answer once. A
+# Spec root's is the pinned cut request's key; `latest: true` is a member of its own key.
+_NEWEST_CUT_KEYS = {
+    ("summed", "spec_root"): "b97e739dbdcb3ab97cde5715215c027124f6ede75027175569ef638722ee35b8",
+    ("summed", "latest"): "733a89ccbbb61ab2f2cbe2515ae821845ee60bf5ed9045296c077d1dfabf2c5b",
+    ("unsummed-cut", "spec_root"): (
+        "1de68806a5afc0b3ea6deee2cb700425592565175f7ea2debae28728e4a37cc6"
+    ),
+    ("unsummed-cut", "latest"): "06951b8783d0dcd19127a77dada8e87e4bea630844e460a8f218a5936abd4b79",
+}
+
+
+@pytest.mark.parametrize("newest", ["spec_root", "latest"])
+@pytest.mark.parametrize("step", [_SUMMED, _UNSUMMED], ids=["summed", "unsummed-cut"])
+def test_a_newest_root_over_the_recorded_cut_keeps_its_request_key(
+    monkeypatch: pytest.MonkeyPatch, step: dict[str, Any], newest: str
+) -> None:
+    """A Spec root, and a dataset root under `latest: true`, over the recorded cut keys to the
+    key its stored answers are filed under. A Spec root shares the pinned cut request's key and
+    stored answer, and renders nothing."""
+    rig = _Rig(monkeypatch)
+    pinned = rig.pinned(step)
+    renders = rig.renders
+    root = {"spec_id": rig.spec_id, "rendering": _CUT}
+    if newest == "latest":
+        root = {**root, "content_version": rig.raw}
+
+    response = rig.client.post(
+        _PATH, json={"tree": {**step, "inputs": {"data": root}}, "latest": newest == "latest"}
+    )
+
+    assert pinned.status_code == 200, pinned.text
+    assert response.status_code == 200, response.text
+    step_id = "summed" if step is _SUMMED else "unsummed-cut"
+    assert rig.keys[-1] == _NEWEST_CUT_KEYS[step_id, newest]
+    if newest == "spec_root":
+        assert rig.keys[0] == rig.keys[-1]
+        assert response.json() == pinned.json()
+        assert rig.renders == renders
+
+
 @pytest.mark.parametrize("step", [_SUMMED, _UNSUMMED], ids=["summed", "unsummed-cut"])
 def test_a_stored_hit_whose_rendered_files_are_gone_renders_nothing(
     monkeypatch: pytest.MonkeyPatch, step: dict[str, Any]
@@ -253,10 +295,10 @@ def test_a_render_stating_every_fact_unknown_drops_the_facts_its_records_stated(
     rig = _Rig(monkeypatch)
     rig.age_rendered_files()
     source = analysis_roots.LiveRootSource
-    stored, rendered = source._stored, source._rendered
+    made, rendered = source._made, source._rendered
 
     def unknown_facts(self: Any, *args: Any, **kwargs: Any) -> Any:
-        return dataclasses.replace(stored(self, *args, **kwargs), carried=CarriedFacts())
+        return dataclasses.replace(made(self, *args, **kwargs), carried=CarriedFacts())
 
     stale = CarriedFacts(
         additive_across_entities=True, dimensionless=False, complete_through="2022"
@@ -269,7 +311,7 @@ def test_a_render_stating_every_fact_unknown_drops_the_facts_its_records_stated(
         carried.append(made.carried)
         return made
 
-    monkeypatch.setattr(source, "_stored", unknown_facts)
+    monkeypatch.setattr(source, "_made", unknown_facts)
     monkeypatch.setattr(source, "_rendered", recording)
 
     response = rig.stored(_UNSUMMED)
@@ -472,8 +514,10 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A trace minted before traces counted observations names its sum's StatVars only in the
-    stored frame. Keying under `"stored"` reads no frame: the root resolves on the analysis
-    thread, where the frame is read, under the pinned request's key and answer."""
+    stored frame. Keying reads no frame: the first request resolves the root on its analysis
+    thread, where the frame is read and its StatVars recorded on the version's records, and a
+    request under `"stored"` then keys from those records, reading no frame, under the pinned
+    request's key and answer."""
     rig = _Rig(monkeypatch)
     monkeypatch.setattr(analysis_roots, "_counts_recorded", lambda trace: False)
     threads: list[str] = []
@@ -485,6 +529,7 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
 
     monkeypatch.setattr(analysis_roots.LiveRootSource, "_stored_stat_vars", reading)
     pinned = rig.pinned(_SUMMED)
+    read_by_pinned = list(threads)
     threads.clear()
     stored = rig.stored(_SUMMED)
 
@@ -492,8 +537,9 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     assert stored.status_code == 200, stored.text
     assert rig.keys[0] == rig.keys[-1]
     assert stored.json()["ref"] == pinned.json()["ref"]
-    assert threads
-    assert not [name for name in threads if name.startswith("datasets-analysis-key")], threads
+    assert read_by_pinned
+    assert not [n for n in read_by_pinned if n.startswith("datasets-analysis-key")], read_by_pinned
+    assert threads == []
 
 
 def _revoke_head(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:

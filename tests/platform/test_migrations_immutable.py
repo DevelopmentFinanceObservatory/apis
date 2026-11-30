@@ -140,6 +140,9 @@ _DATASET_STORE = {
     "0055_analysis_answer_facts_basis.sql": (
         "e225777e7ce8f757e1bdc42ae72829b6992ae952ac9ab6a05d9fdc0e5e913197"
     ),
+    "0056_version_root_reads.sql": (
+        "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
+    ),
 }
 
 _PRESENTATION_STORE = {

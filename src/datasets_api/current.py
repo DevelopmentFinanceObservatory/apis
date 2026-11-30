@@ -44,7 +44,7 @@ facet tie on the process's whole-variable breadth (`DefinitionDeps.variable_brea
 A call with no rendering (`options` `None`, the `/options` route) loads the head's version
 without its artifacts, and a rebuild records the version, its canonical frame and statistics, and
 advances the head, rendering nothing. A head hit whose requested rendering is not linked
-renders it from the stored frame (`render.servable_frame_location`) under a materialise slot.
+renders it from the stored frame (`render.servable_frame_location`) under a ledger reservation.
 `serve_fresh_head` answers from a current head alone and never renders, so it runs on the read
 executor and hands every other call to the work executor. `serve_stored_head`, which the GET uses,
 also answers from a head past the recheck window, up to `head_serve_stale_max_age_seconds` since
@@ -54,7 +54,7 @@ the GET to the work executor.
 
 Each serve sets the `trigger` and `served_from` labels of the call's `datasets.timings` line, the
 `rebuild_reason` label of a rebuild, and starts the counts the clients, the store, the signer and
-the permit wait add to (`dfo_platform.timings.count`): `sdmx_requests`, `graph_requests`,
+the ledger wait add to (`dfo_platform.timings.count`): `sdmx_requests`, `graph_requests`,
 `db_transactions`, `sign_blob_calls` and `permit_wait_ms`. `sdmx_requests` counts every SDMX
 request sent, hedge duplicates included. A read that hedges also counts `sdmx_hedges`, the
 duplicates' share, and `sdmx_hedge_wins`, the duplicates whose 2xx CSV response won
@@ -77,7 +77,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TypeGuard, cast
@@ -91,10 +91,10 @@ from dataset_store.snapshot import (
     SnapshotReader,
     StoredArtifactLocation,
     StoredVersion,
+    select_servable_locations,
 )
 from datasets_api.adapter import definition_read_scope, family_basis, identity_composite
 from datasets_api.admission import (
-    MaterialisePermits,
     RebuildFlights,
     bounded_materialise_slot,
     elected_provenances,
@@ -108,13 +108,14 @@ from datasets_api.admission import (
 )
 from datasets_api.capabilities import build_capabilities
 from datasets_api.codes_materialise import ExcludedByRegistry
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import DatasetsBuildSettings, stored_render_rows_fitting
 from datasets_api.default_enrichment import coverage_roles, resolve_enrichment
 from datasets_api.doors.snapshot import (
     read_snapshot_currency,
     read_snapshot_manifest,
     read_stored_version,
 )
+from datasets_api.ledger import ByteLedger, CallerClass, caller_class
 from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
@@ -141,6 +142,7 @@ from datasets_api.operations.head_check import (
 )
 from datasets_api.operations.move_facts_refill import queue_move_facts_refill
 from datasets_api.operations.render_ahead_queue import queue_render_ahead
+from datasets_api.operations.renewal import renew_location
 from datasets_api.operations.submit import OperationSubmitted, submit_over_budget
 from datasets_api.operations.task_client import NullTaskClient, TaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
@@ -163,7 +165,9 @@ from datasets_api.render import (
     resolved_rendering_keys,
     servable_frame_location,
     states_move_facts,
+    stored_frame_location,
     stored_frame_sha256,
+    stored_render_charge,
 )
 from datasets_api.serve import (
     DEFINITION_ROUTE_LIVE,
@@ -212,7 +216,11 @@ from materialise.dependencies import (
     refreshed_dependencies,
     run_imported_data,
 )
-from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
+from materialise.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
+    OverCeilingError,
+)
 from materialise.facets import VariableBreadthReader, bound_variable_breadth
 from materialise.formats import (
     Frame,
@@ -270,8 +278,8 @@ class DefinitionDeps:
     # Loads head responses through the snapshot route's loader, preserving manifest and
     # artifact-selection behaviour.
     snapshot_reader: SnapshotReader = field(default_factory=lambda: cast(SnapshotReader, None))
-    # Bounds re-materialisations across doors sharing this semaphore. `None` means unbounded.
-    materialise_semaphore: MaterialisePermits | None = None
+    # Bounds re-materialisations across doors sharing this ledger. `None` means unbounded.
+    materialise_ledger: ByteLedger | None = None
     # How long a confirmed head serves with no read, and the age past which it rebuilds
     # regardless, from resolved settings, converted to `timedelta` at door construction.
     head_recheck_interval: timedelta
@@ -294,7 +302,7 @@ class DefinitionDeps:
     # (`head_check.request_head_check`). The surface's pool creates it beside the read, which
     # its door joins; the default creates it in the caller's thread.
     task_creates: TaskCreates = field(default_factory=InlineTaskCreates)
-    # Supplies sync/async budgets, semaphore wait time, and pivot cell cap. Door construction
+    # Supplies sync/async budgets, ledger wait time, and pivot cell cap. Door construction
     # injects it. The default serves direct `DefinitionDeps` callers.
     settings: DatasetsBuildSettings = field(default_factory=DatasetsBuildSettings.from_env)
     # One head-advancing rebuild per subject at a time in this process (`serve_current`).
@@ -307,6 +315,10 @@ class DefinitionDeps:
     # each facet's places across the whole variable (`datasets_api.profile_breadth`). None
     # leaves the tie to the unit's name.
     variable_breadth: VariableBreadthReader | None = None
+    # Whether a rebuild of a rendering call within the sync budget runs inline. False submits
+    # every such rebuild as an operation (`submit_over_budget`), for a caller that has spent
+    # its inline work (`analysis_roots.settle_heads`).
+    inline_rebuilds: bool = True
 
 
 # Loads the stored manifest that answers a call from the head at the given content version.
@@ -330,7 +342,7 @@ def serve_deps(deps: DefinitionDeps) -> ServeDeps:
         version_writer=deps.version_writer,
         snapshot_reader=deps.snapshot_reader,
         head_store=deps.head_store,
-        materialise_semaphore=deps.materialise_semaphore,
+        materialise_ledger=deps.materialise_ledger,
         deadline=deps.deadline,
         work_deadline=deps.work_deadline,
         head_fence=deps.head_fence,
@@ -622,37 +634,80 @@ def render_folds(options: MintOptions, plan: StoredRenderPlan) -> bool:
     composite of the `provenance` cells of the frame's first chunk, and the record does not
     bound either: nothing holds a frame's `stat_var` cells to the trace's
     `resolved_stat_vars`. So a groupby that will collapse nothing still pays the fold's share of
-    the decode bound."""
+    its charge."""
     return options.groupby is not None and plan.frame_mode is not FrameMode.SUMMED
 
 
 def refuse_located_frame_past_decode_bound(
-    location: StoredArtifactLocation,
-    *,
-    options: MintOptions,
-    plan: StoredRenderPlan,
-    deps: DefinitionDeps,
+    location: StoredArtifactLocation, *, deps: DefinitionDeps
 ) -> None:
-    """Refuse a render of `options` from the frame1 document at `location` past
-    `render.frame1_decode_max_bytes`, by whether the render folds it (`render_folds`). Its
-    recorded size and `plan` decide it, so a caller makes it before it takes a materialise
-    permit, as `plan_stored_render` makes the refusals it decides.
+    """Refuse a render from the frame1 document at `location` past
+    `DatasetsBuildSettings.frame1_decode_max_bytes`. Its recorded size decides it, so a caller
+    makes it before it takes a ledger reservation or requests the object, as
+    `plan_stored_render` makes the refusals it decides.
 
     Raises:
         OverCeilingError: `bytes`, for a frame1 document past the bound.
     """
-    refuse_frame1_past_decode_bound(
+    refuse_frame1_past_decode_bound(location, max_bytes=deps.settings.frame1_decode_max_bytes)
+
+
+def located_frame_charge(
+    location: StoredArtifactLocation,
+    *,
+    options: MintOptions,
+    plan: StoredRenderPlan,
+    rows: int,
+    deps: DefinitionDeps,
+) -> int:
+    """The ledger bytes a render of `options` from the stored frame at `location`, of `rows`
+    recorded rows, reserves (`render.stored_render_charge`), by whether the render folds it
+    (`render_folds`), its fold priced up to `groupby_fold_max_rows` rows and a frame1
+    document's at least the flat charge. Every render from a stored frame prices itself here
+    before it reserves.
+
+    A charge past the cap of the caller's class refuses before any reservation, so no render
+    asks the ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
+    outside class's cap here, and one whose charge fits that cap but not its own declines at
+    the reservation (`admission.bounded_materialise_slot`), since a foreground caller could
+    run it.
+
+    Raises:
+        OverCeilingError: `rows`, with the most rows such a render fits as its cap.
+    """
+    folds = render_folds(options, plan)
+    fold_max_rows = deps.settings.groupby_fold_max_rows
+    charge = stored_render_charge(
         location,
-        fold_max_rows=deps.settings.groupby_fold_max_rows,
-        folds=render_folds(options, plan),
+        rows=rows,
+        folds=folds,
+        fold_max_rows=fold_max_rows,
+        flat_charge=deps.settings.materialise_flat_charge_bytes,
     )
+    ledger = deps.materialise_ledger
+    if ledger is None:
+        return charge
+    caller = caller_class()
+    cap = ledger.cap(CallerClass.outside if caller is CallerClass.background else caller)
+    if charge > cap:
+        most = stored_render_rows_fitting(cap, folds=folds, fold_max_rows=fold_max_rows)
+        raise OverCeilingError(
+            f"the stored frame holds {rows} rows, more than the {most} a render "
+            f"{'that groups them ' if folds else ''}can hold on this instance. Narrow the "
+            "identity (another slot binding, a shorter window) to bring the frame under the "
+            "ceiling.",
+            ceiling_kind="rows",
+            count=rows,
+            cap=most,
+        )
+    return charge
 
 
 def read_located_frame(
     location: StoredArtifactLocation, *, read: Callable[[], bytes | None]
 ) -> StoredFrame | None:
     """The stored frame at `location`, its bytes read by `read`, or `None` when `read` finds
-    none. The caller has refused a frame1 document past the decode bound before its permit
+    none. The caller has refused a frame1 document past the decode bound before its reservation
     (`refuse_located_frame_past_decode_bound`). The bytes are dropped once decoded, so a
     render holds the frame alone.
 
@@ -700,7 +755,7 @@ def plan_stored_render(
 ) -> StoredRenderPlan:
     """Decide from the stored version alone whether its stored frame can render `options`, so
     a refusal is made before any frame is read, re-uploaded or decoded and before a
-    materialise permit is taken.
+    ledger reservation is taken.
 
     Raise `StoredTraceMissingResolvedStatVars` for a trace without `resolved_stat_vars`,
     which a render needs for the groupby population. A pivot, a groupby, a party-totals cut, a
@@ -908,7 +963,7 @@ def _render_frame(
     recorded_cut: PartyTotalsCut | None = None,
 ) -> Manifest | None:
     """Render a missing request format from the stored frame `frame` on a head hit. The caller
-    holds a materialise permit from before it read `frame` to after this returns.
+    holds a ledger reservation from before it read `frame` to after this returns.
 
     Use the same provenance, definition, resolved-member population, and `ReproducingCall` as
     fresh rendering. The full population keeps `groupby` completeness checks consistent,
@@ -1033,11 +1088,13 @@ def _render_located_frame(
     coverage_index: CoverageIndex,
     plan: StoredRenderPlan,
     recorded_cut: PartyTotalsCut | None = None,
+    on_unreadable: Callable[[StoredArtifactLocation], None] | None = None,
 ) -> Manifest | None:
     """Read the stored frame at `location`, one of the version's links (`read_located_frame`),
     and render it (`_render_frame`, with `recorded_cut`), or return `None` for missing or
-    corrupt frame bytes. The caller holds a materialise permit and binds no frame itself, so the
-    frame is freed when this returns, before the permit is released."""
+    corrupt frame bytes, which `on_unreadable` is told of with `location`. The caller holds a
+    ledger reservation and binds no frame itself, so the frame is freed when this returns,
+    before the reservation is given back."""
 
     def read() -> bytes | None:
         try:
@@ -1045,6 +1102,8 @@ def _render_located_frame(
                 artifact_digest=location.artifact_digest, tier=Tier(location.tier)
             )
         except (ArtifactNotFoundError, ArtifactIntegrityError):
+            if on_unreadable is not None:
+                on_unreadable(location)
             return None
 
     stored_frame = read_located_frame(location, read=read)
@@ -1076,22 +1135,24 @@ def _render_stored_rendering(
     frame: StoredFrame | None = None,
     plan: StoredRenderPlan | None = None,
     recorded_cut: PartyTotalsCut | None = None,
+    on_unreadable: Callable[[StoredArtifactLocation], None] | None = None,
 ) -> Manifest | None:
     """Render a missing request format from the version's stored frame (`_render_frame`, with
-    `recorded_cut`), under exactly one materialise permit from the frame read to the end of the
+    `recorded_cut`), under exactly one ledger reservation from the frame read to the end of the
     render.
 
-    With `frame` `None` this takes the permit: it reads the servable stored frame
+    With `frame` `None` this takes the reservation: it reads the servable stored frame
     (`servable_frame_location`) inside a `bounded_materialise_slot`, and returns `None` for a
-    missing frame location or missing or corrupt frame bytes. A full semaphore raises
+    missing frame location or missing or corrupt frame bytes, telling `on_unreadable` of the
+    location whose bytes are missing or corrupt. A full ledger raises
     retryable `MintBackpressure` (503) once the wait runs out or once a swap replaced the
     request's bound release (`bounded_materialise_slot`).
 
-    A `frame` argument is the stored frame the caller read and verified under a permit it
-    still holds. The render then runs under that permit and takes none, since the permits
-    are not reentrant, and the caller took `coverage_snapshot` under it.
+    A `frame` argument is the stored frame the caller read and verified under a reservation it
+    still holds. The render then runs under that reservation and takes none, since a nested
+    ask raises (`ledger.NestedReservation`), and the caller took `coverage_snapshot` under it.
 
-    Once a servable frame location exists, and before the permit and the frame read,
+    Once a servable frame location exists, and before the reservation and the frame read,
     `plan_stored_render` makes every refusal the stored version decides, and
     `refuse_located_frame_past_decode_bound` refuses a frame1 document past the decode bound on
     its recorded size. A version with no servable frame returns `None` before any plan, so its
@@ -1100,7 +1161,7 @@ def _render_stored_rendering(
     plan makes also answers a version whose location row is servable and whose object is gone,
     which `datasets-maintenance sweep` reports as a missing object. A `plan` argument is the one
     the caller made from this version before it read `frame`. A plan whose version's own frame
-    does not serve it (`StoredRenderPlan.frame_mode` `None`) returns `None` before the permit
+    does not serve it (`StoredRenderPlan.frame_mode` `None`) returns `None` before the reservation
     and the frame read.
     """
 
@@ -1146,11 +1207,14 @@ def _render_stored_rendering(
     decided = planned(lambda: locations)
     if decided.frame_mode is None:
         return None
-    refuse_located_frame_past_decode_bound(location, options=options, plan=decided, deps=deps)
-    # The frame loads whole, so the load and the render share the semaphore that bounds a
-    # mint's materialisation.
+    refuse_located_frame_past_decode_bound(location, deps=deps)
+    # The frame loads whole, so the load and the render share the ledger that bounds a
+    # mint's materialisation, priced by the frame's recorded rows.
     with bounded_materialise_slot(
-        deps.materialise_semaphore,
+        deps.materialise_ledger,
+        charge=located_frame_charge(
+            location, options=options, plan=decided, rows=manifest.coverage.rows, deps=deps
+        ),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
@@ -1165,6 +1229,7 @@ def _render_stored_rendering(
             coverage_index=coverage_snapshot.index,
             plan=decided,
             recorded_cut=recorded_cut,
+            on_unreadable=on_unreadable,
         )
 
 
@@ -1231,28 +1296,35 @@ class UnstoredRendering:
     frame: UnstoredFile | None
 
 
-def render_unstored(
+@dataclass(frozen=True)
+class UnstoredPlan:
+    """What `plan_unstored` decided from records: the options with a default enrichment
+    resolved, the stored frame the render reads, the render plan, and the ledger bytes the
+    render reserves (`located_frame_charge`)."""
+
+    options: MintOptions
+    location: StoredArtifactLocation
+    plan: StoredRenderPlan
+    charge: int
+
+
+def plan_unstored(
     *,
     subject_id: str,
     content_version: str,
     options: MintOptions,
     manifest: Manifest,
     deps: DefinitionDeps,
-    coverage_snapshot: CoverageSnapshot,
-) -> UnstoredRendering | None:
-    """The rendering `options` names of the stored version `manifest`, rendered in memory from
-    its servable stored frame as `_render_stored_rendering` renders it. It stores and records
-    nothing: no artifact, link or derived version. Its reads move no object between tiers
-    (`ArtifactStore.get`).
-
-    Returns `None` when the version has no servable stored frame, the frame's bytes are gone or
-    corrupt, the version's own frame does not serve the rendering, or a derived version's own
-    frame renders another version (`_render_frame` falls back to the base frame then). It
-    refuses what `plan_stored_render` decides and a frame1 document past the decode bound
-    before its permit, and takes one materialise permit for the frame read and the render.
+) -> UnstoredPlan | None:
+    """The records half of `render_unstored`: the version's servable stored frame, the
+    render plan of `options` over it and the render's ledger charge, with every refusal they
+    decide made, before any reservation or frame read. `None` where `render_unstored` answers
+    `None` from records: no servable stored frame, or the version's own frame does not serve
+    the rendering.
 
     Raises:
-        As `_render_stored_rendering`.
+        As `plan_stored_render`, `refuse_located_frame_past_decode_bound` and
+        `located_frame_charge`.
     """
     options = resolve_enrichment(options, coverage=manifest.coverage)
     locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
@@ -1272,7 +1344,53 @@ def render_unstored(
     )
     if plan.frame_mode is None:
         return None
-    refuse_located_frame_past_decode_bound(location, options=options, plan=plan, deps=deps)
+    refuse_located_frame_past_decode_bound(location, deps=deps)
+    charge = located_frame_charge(
+        location, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
+    )
+    return UnstoredPlan(options=options, location=location, plan=plan, charge=charge)
+
+
+def render_unstored(
+    *,
+    subject_id: str,
+    content_version: str,
+    options: MintOptions,
+    manifest: Manifest,
+    deps: DefinitionDeps,
+    coverage_snapshot: CoverageSnapshot,
+    reserved: bool = False,
+) -> UnstoredRendering | None:
+    """The rendering `options` names of the stored version `manifest`, rendered in memory from
+    its servable stored frame as `_render_stored_rendering` renders it. It stores and records
+    nothing: no artifact, link or derived version. Its reads move no object between tiers
+    (`ArtifactStore.get`). `reserved` says the caller holds the ledger reservation the
+    rendering's bytes are held under until it reads them, so the render takes none.
+
+    Returns `None` when the version has no servable stored frame, the frame's bytes are gone or
+    corrupt, the version's own frame does not serve the rendering, or a derived version's own
+    frame renders another version (`_render_frame` falls back to the base frame then). It
+    refuses what its records decide (`plan_unstored`) before its reservation, and takes one
+    ledger reservation for the frame read and the render unless `reserved`.
+
+    Raises:
+        As `_render_stored_rendering`.
+    """
+    planned = plan_unstored(
+        subject_id=subject_id,
+        content_version=content_version,
+        options=options,
+        manifest=manifest,
+        deps=deps,
+    )
+    if planned is None:
+        return None
+    options, location, plan, charge = (
+        planned.options,
+        planned.location,
+        planned.plan,
+        planned.charge,
+    )
 
     def read() -> bytes | None:
         try:
@@ -1285,11 +1403,17 @@ def render_unstored(
     held = _HeldInMemory()
     # The render writes through `open_put` alone, which `_HeldInMemory` keeps in memory.
     memory = cast("ArtifactStore", held)
-    with bounded_materialise_slot(
-        deps.materialise_semaphore,
-        wait_seconds=deps.settings.materialise_wait_seconds,
-        deadline=deps.deadline,
-    ):
+    slot = (
+        nullcontext()
+        if reserved
+        else bounded_materialise_slot(
+            deps.materialise_ledger,
+            charge=charge,
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        )
+    )
+    with slot:
         stored_frame = read_located_frame(location, read=read)
         if stored_frame is None:
             return None
@@ -1344,6 +1468,7 @@ def head_rendering(
     plan: StoredRenderPlan | None = None,
     revoked_under: Sequence[str] = (),
     recorded_cut: PartyTotalsCut | None = None,
+    on_unreadable: Callable[[StoredArtifactLocation], None] | None = None,
 ) -> Manifest | None:
     """Load the stored version, narrowed to the rendering `options` names. `options` `None`
     loads the version without its artifacts. `revoked_under` is `load_stored`'s. Options asking
@@ -1357,13 +1482,15 @@ def head_rendering(
     re-materialises or hands the call on. `coverage_snapshot` feeds an on-demand bundle's
     documentation read.
 
-    The render takes one materialise permit. A `frame` argument is the stored
-    frame the caller read and verified under a materialise permit it still holds: the render
+    The render takes one ledger reservation. A `frame` argument is the stored
+    frame the caller read and verified under a ledger reservation it still holds: the render
     takes those bytes in place of the read, takes no permit, and trusts `coverage_snapshot`
-    as taken under that permit. A `plan` argument is the `plan_stored_render` decision the
+    as taken under that reservation. A `plan` argument is the `plan_stored_render` decision the
     caller made from this version, so the render does not make it again. A `recorded_cut`
     argument is the party-totals cut a derived version's trace records, which a render of that
     version from this, its base version's frame, replays (`render.render_and_store`).
+    `on_unreadable` is told of a servable stored frame location the render found missing or
+    corrupt (`_render_stored_rendering`).
     """
     keys = (
         resolved_rendering_keys(
@@ -1397,6 +1524,7 @@ def head_rendering(
         frame=frame,
         plan=plan,
         recorded_cut=recorded_cut,
+        on_unreadable=on_unreadable,
     )
 
 
@@ -1608,12 +1736,7 @@ def _serve_head(
         )
     if manifest is None:
         return _UNSERVABLE
-    window = manifest.coverage.window or {}
-    if (
-        window.get("start_year") is not None
-        and window.get("start_year") == window.get("end_year")
-        and not year_coverage_counted(manifest.coverage.model_dump(mode="json"))
-    ):
+    if _year_coverage_uncounted(manifest):
         return _YEAR_COVERAGE
     return stamp_trace(
         manifest,
@@ -1627,8 +1750,19 @@ def _serve_head(
     )
 
 
+def _year_coverage_uncounted(manifest: Manifest) -> bool:
+    """Whether `manifest` is a frame of one year whose year coverage was never counted
+    (`year_coverage_counted`), which a head rebuilds once to count."""
+    window = manifest.coverage.window or {}
+    return (
+        window.get("start_year") is not None
+        and window.get("start_year") == window.get("end_year")
+        and not year_coverage_counted(manifest.coverage.model_dump(mode="json"))
+    )
+
+
 # The counts every serve's timings line carries: upstream requests, store transactions,
-# `signBlob` calls and the milliseconds spent waiting for a materialise permit.
+# `signBlob` calls and the milliseconds spent waiting for a ledger reservation.
 _SERVE_COUNTS = (
     "sdmx_requests",
     "graph_requests",
@@ -1882,6 +2016,128 @@ def stored_head_version(
     return StoredHeadVersion(content_version=head.content_version, freshness=state)
 
 
+def settled_version(
+    subject_id: str, content_version: str, *, deps: DefinitionDeps, unusable: str | None = None
+) -> Manifest | None:
+    """The record of the version `content_version` of the served definition `subject_id`
+    when a newest analysis root can read it from its stored frame: the frame servable now, or
+    aged out of the working tier with its object still present, which renews in place
+    (`operations.renewal.renew_location`, under one ledger reservation) so the root reads it
+    servable. An aged frame of a head whose year coverage was never counted
+    (`_year_coverage_uncounted`) stays aged, since the serve rebuilds that head. `None` when no
+    linked frame survives, for which a serve rebuilds the head (`doors.definition.settle_head`).
+    `None` too when the version links `unusable`, the digest of a servable stored frame whose
+    bytes a read found missing or corrupt (`analysis.HeadFrameUnreadable`), since every read
+    of the version locates that frame first and only a rebuild stores its bytes again. It
+    renders nothing.
+
+    Raises:
+        SnapshotRevoked: The version is taken down under `subject_id`.
+        As `renew_location`.
+    """
+    manifest = load_stored(
+        subject_id=subject_id, content_version=content_version, deps=deps, include_artifacts=False
+    )
+    locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
+    if any(link.artifact_digest == unusable for link in locations):
+        return None
+    servable = select_servable_locations(locations, now=deps.now())
+    if stored_frame_location(servable) is not None:
+        return manifest
+    aged = stored_frame_location([link for link in locations if link not in servable])
+    if aged is None:
+        return None
+    if _year_coverage_uncounted(manifest):
+        # The serve rebuilds this head to count its year coverage, so its frame stays aged.
+        return manifest
+    renew_location(
+        subject_id=subject_id,
+        content_version=content_version,
+        digest=aged.artifact_digest,
+        queued_stored_at=aged.stored_at,
+        deps=deps,
+    )
+    # The renewal reports whether it uploaded, and a concurrent renewal it adopted uploads
+    # nothing, so the frame is judged by its links as they stand now.
+    locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
+    if servable_frame_location(locations, now=deps.now()) is None:
+        return None
+    return manifest
+
+
+def judge_settled_head(
+    stored: StoredDefinition,
+    *,
+    requests: Callable[[], Sequence[MaterialisationRequest]],
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    unusable: str | None = None,
+) -> Manifest | HeadRead:
+    """The head of the served definition `stored` judged as `serve_current` judges it for a
+    newest analysis root, with no rebuild: the manifest of the version a kept head serves,
+    its frame renewed when aged (`settled_version`, given `unusable`), or the head read with a
+    verdict naming why it rebuilds. `serve_current` given that `HeadRead` rebuilds at once,
+    reading and judging the head no more. `requests` resolves the definition's members once,
+    for the fingerprint comparison here and the rebuild after.
+
+    Raises:
+        SnapshotRevoked: The head's version is taken down under the served id.
+        As `settled_version` and the fingerprint comparison.
+    """
+    snapshot = deps.coverage.snapshot()
+    with phase("head_read"):
+        head = deps.head_store.read_head(stored.spec_id)
+    verdict = _judge_head(
+        head, stored=stored, requests=requests, now=deps.now(), deps=deps, coverage=snapshot.index
+    )
+    served = _serve_judged_head(
+        verdict,
+        subject_id=stored.spec_id,
+        deps=deps,
+        coverage_snapshot=snapshot,
+        options=None,
+        trace_id=trace_id,
+        load_head=lambda content_version, _snapshot: settled_version(
+            stored.spec_id, content_version, deps=deps, unusable=unusable
+        ),
+        revoked_under=(),
+    )
+    if isinstance(served, str):
+        return HeadRead(
+            stored=stored, head=head, verdict=_Freshness(head=None, rebuild_reason=served)
+        )
+    return _labelled(served, trigger="get")
+
+
+def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str | None:
+    """The version the head of the served definition `stored` serves by its records alone,
+    as `serve_current` serves a head inside its recheck window: a head confirmed inside
+    `head_recheck_interval` whose import the bound release still carries, whose version's
+    stored frame is servable now and whose year coverage is counted. `None` for any other
+    head, which only a settle can judge (`settled_version`), an aged-out frame included. It
+    reads no graph, no frame, renders nothing and waits on nothing.
+
+    Raises:
+        SnapshotRevoked: The head's version is taken down under the served id.
+    """
+    with phase("head_read"):
+        head = deps.head_store.read_head(stored.spec_id)
+    if head is None or not _head_is_fresh(head, now=deps.now(), deps=deps):
+        return None
+    manifest = load_stored(
+        subject_id=stored.spec_id,
+        content_version=head.content_version,
+        deps=deps,
+        include_artifacts=False,
+    )
+    locations = deps.snapshot_reader.read_artifact_locations(stored.spec_id, head.content_version)
+    if servable_frame_location(locations, now=deps.now()) is None:
+        return None
+    if _year_coverage_uncounted(manifest):
+        return None
+    return head.content_version
+
+
 def serve_current_head(
     stored: StoredDefinition,
     *,
@@ -1965,7 +2221,8 @@ def serve_current(
     Admission runs before any fetch. A caller that admitted the request passes its estimate as
     `admitted`, which sizes the raw-fetch guard. Otherwise an `options` call refuses an estimate
     over `deps.ceiling` (`refuse_inline_over_ceiling`), and a rendering call refuses Excel over
-    its row cap and submits work over the sync budget as an operation (`submit_over_budget`).
+    its row cap and submits work over the sync budget, or any work when `deps.inline_rebuilds`
+    is false, as an operation (`submit_over_budget`).
     A submission the operation backlog refuses reads the head again and answers from it when it
     now serves the call, as it does when that operation's run completed in between, so the
     backlog refusal stands only on a head read that follows it.
@@ -2198,7 +2455,8 @@ def _admitted_ceiling(
         coverage_stamp=coverage_snapshot.stamp,
         operation_store=deps.operation_store,
         task_client=deps.task_client,
-        within_budget=within_sync_budget(
+        within_budget=deps.inline_rebuilds
+        and within_sync_budget(
             estimate,
             sync_budget_rows=deps.settings.sync_budget_rows,
             sync_budget_requests=deps.settings.sync_budget_requests,
@@ -2271,16 +2529,21 @@ __all__ = [
     "StoredTraceMissingResolvedStatVars",
     "Trigger",
     "UnstoredFile",
+    "UnstoredPlan",
     "UnstoredRendering",
+    "fresh_head_version",
     "head_rendering",
+    "judge_settled_head",
     "load_stored",
     "plan_stored_render",
+    "plan_unstored",
     "render_unstored",
     "serve_current",
     "serve_current_head",
     "serve_deps",
     "serve_fresh_head",
     "serve_stored_head",
+    "settled_version",
     "stamp_trace",
     "stored_head_servable",
     "stored_head_version",

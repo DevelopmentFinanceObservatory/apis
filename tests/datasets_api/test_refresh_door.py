@@ -147,7 +147,7 @@ def _rig(
     body: str,
     code_index=None,
     live_refresh_principal: str = _LIVE_PRINCIPAL,
-    materialise_max_concurrency: int | None = None,
+    materialise_builds: int | None = None,
     work_max_concurrency: int | None = None,
     stores_of: _Rig | None = None,
     **settings: object,
@@ -200,7 +200,7 @@ def _rig(
         coverage=coverage,
         operation_store=operation_store,
         task_client=task_client,
-        materialise_max_concurrency=materialise_max_concurrency,
+        materialise_builds=materialise_builds,
         work_max_concurrency=work_max_concurrency,
         settings=DatasetsBuildSettings(
             live_refresh_principal=live_refresh_principal,
@@ -2770,7 +2770,7 @@ def _held_rebuild(
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     # A slot for every caller, so only the shared rebuild keeps them out of materialisation.
-    plain = _plain_rig(materialise_max_concurrency=4, materialise_wait_seconds=_SHORT_WAIT_SECONDS)
+    plain = _plain_rig(materialise_builds=4, materialise_wait_seconds=_SHORT_WAIT_SECONDS)
     plain.rig.head_store.age_head(plain.spec_id, age=_PAST_INTERVAL)
     plain.move_data()
     held = _HeldRebuild(
@@ -2845,9 +2845,9 @@ def test_a_saturated_work_executor_refuses_a_refresh_and_still_serves_a_head_hit
 ):
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
-    # One work thread, so one held refresh fills the work executor. The definition read is a
-    # head hit on the read executor.
-    plain = _plain_rig(work_max_concurrency=1)
+    # Two work threads seat one outside caller, so one held refresh fills the outside seats.
+    # The definition read is a head hit on the read executor.
+    plain = _plain_rig(work_max_concurrency=2)
     rig = plain.rig
     entered = threading.Event()
     release = threading.Event()

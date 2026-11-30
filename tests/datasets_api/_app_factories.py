@@ -28,7 +28,7 @@ from origin_catalogue.service import CatalogueService
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader
 
-from ._deps_doubles import Unwired
+from ._deps_doubles import Unwired, settings_with
 from ._snapshot_doubles import offline_version_pair
 from ._version_record_store import FakeVersionRecordDatasetStore
 
@@ -56,13 +56,29 @@ def offline_allowances(settings: DatasetsBuildSettings | None = None) -> LiveAll
     )
 
 
+def ledger_sized(builds: int) -> dict[str, int]:
+    """`DatasetsBuildSettings` fields for a byte ledger whose outside callers may hold `builds`
+    default build charges, beside the one build the Studio reserve keeps, with a store pool
+    that serves every holder (`config.check_pool_covers_holders`)."""
+    charge = DatasetsBuildSettings.model_fields["materialise_build_charge_bytes"].default
+    sizes = {
+        "materialise_budget_bytes": (builds + 1) * charge,
+        "materialise_studio_reserve_bytes": charge,
+    }
+    # A build per charge of the budget, and the holder the ledger keeps for Studio.
+    holders = builds + 2
+    if holders * 2 + 2 > DatasetsBuildSettings.model_fields["store_pool_size"].default:
+        sizes["store_pool_size"] = holders * 2 + 2
+    return sizes
+
+
 def make_app(
     *,
     registry: SpecRegistry,
     settings: DatasetsBuildSettings | None = None,
     work_max_concurrency: int | None = None,
     read_max_concurrency: int | None = None,
-    materialise_max_concurrency: int | None = None,
+    materialise_builds: int | None = None,
     spec_reader: SpecReader | None = None,
     graph=None,
     sdmx=None,
@@ -104,9 +120,11 @@ def make_app(
     resolved settings. Every other omitted client is
     `Unwired`. Publish verification under the null writer raises `PublishRecordMissing` (500),
     so a successful publish test injects a writer sharing the snapshot reader's store.
-    The concurrency keywords replace the matching `settings` fields. `catalogue` replaces the
-    process-wide catalogue service the request scope binds. `deps_cell` and `running_analyses`
-    are shared with a live share slot check (`presentation_api.newest_frames`) as `dfo_apis.app`
+    The concurrency keywords replace the matching `settings` fields, and `materialise_builds`
+    sizes the byte ledger at that many build charges with no Studio reserve. The updated
+    settings are validated again (`settings_with`), so settings the service refuses are refused
+    here too. `catalogue` replaces the process-wide catalogue service the request scope binds.
+    `deps_cell` and `running_analyses` are shared with a live share slot check (`presentation_api.newest_frames`) as `dfo_apis.app`
     shares them.
     """
     resolved = settings if settings is not None else DatasetsBuildSettings.from_env()
@@ -115,12 +133,13 @@ def make_app(
         for name, value in (
             ("work_max_concurrency", work_max_concurrency),
             ("read_max_concurrency", read_max_concurrency),
-            ("materialise_max_concurrency", materialise_max_concurrency),
         )
         if value is not None
     }
+    if materialise_builds is not None:
+        sizes |= ledger_sized(materialise_builds)
     if sizes:
-        resolved = resolved.model_copy(update=sizes)
+        resolved = settings_with(resolved, update=sizes)
     recipe_stores = (
         offline_recipe_stores()
         if recipe_store is None and version_lister is None
