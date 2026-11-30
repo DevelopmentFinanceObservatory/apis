@@ -88,7 +88,9 @@ roots through one `RootSource`.
 A run (`run_analysis`) resolves every root first, so a root still building answers
 `AnalysisPending` with every rebuild it waits on submitted. It then holds one ledger reservation
 while it reads the root frames, evaluates the tree (`dfo_analysis_engine.evaluate`), takes the
-output digest (`datasets_api.output_digest`) and stores the result: the frame through
+output digest (`datasets_api.output_digest`), builds its answer body (`answer_prepared`) and
+stores the result, so every frame it read or computed is freed before the reservation is given
+back: the frame through
 `publish_built_frame`, as its canonical frame and its bare frame-layout Parquet file with the
 step list its description record names (`described_steps`), and its recipe through the recipe
 store, unless the frame file is stored and servable already, in which
@@ -2828,35 +2830,122 @@ def run_prepared(
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
     trace_id: str | None = None,
 ) -> AnalysisResult:
-    """Compute and store `prepared`'s tree, then store its body under its request key.
+    """Compute and store `prepared`'s tree, then store its body under its request key. The
+    result holds the computed frame (`Evaluation.frame`), so a caller that keeps it keeps the
+    frame past `permit`. A caller answering a request takes `answer_prepared`.
 
     Raises:
         AnalysisRefused: The engine refuses the tree.
         AnalysisTooLarge, AnalysisStoreDiverges: As their docstrings say.
         SnapshotRevoked: The pair the tree computes is taken down.
     """
+    return _run_prepared(
+        prepared,
+        source=source,
+        stores=stores,
+        bounds=bounds,
+        permit=permit,
+        trace_id=trace_id,
+        then=lambda result, _body: result,
+    )
+
+
+def answer_prepared(
+    prepared: PreparedAnalysis,
+    *,
+    source: RootSource,
+    stores: AnalysisStores,
+    bounds: AnalysisBounds = _DEFAULT_BOUNDS,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+    trace_id: str | None = None,
+) -> dict[str, Any]:
+    """The body `run_prepared`'s result answers (`AnalysisResult.body`), made under `permit`,
+    so every frame the run read or computed is freed before `permit` is given back.
+
+    Raises:
+        As `run_prepared`.
+    """
+    return _run_prepared(
+        prepared,
+        source=source,
+        stores=stores,
+        bounds=bounds,
+        permit=permit,
+        trace_id=trace_id,
+        then=lambda _result, body: body,
+    )
+
+
+def _run_prepared[T](
+    prepared: PreparedAnalysis,
+    *,
+    source: RootSource,
+    stores: AnalysisStores,
+    bounds: AnalysisBounds,
+    permit: Callable[[], AbstractContextManager[object]],
+    trace_id: str | None,
+    then: Callable[[AnalysisResult, dict[str, Any]], T],
+) -> T:
+    """`run_prepared`, answering what `then` makes of its result and answer body under
+    `permit`. Nothing here
+    binds a frame, so the frames `_stored_run` holds are freed before `permit` is given back,
+    unless `then` keeps them."""
     with phase("locate_roots"):
         located = locate_roots(prepared.resolved, source=source, cap=bounds.max_root_rows)
     with permit():
-        computed = _evaluated(
-            prepared.working,
+        ref, body, answer = _stored_run(
+            prepared,
             located,
             source=source,
+            stores=stores,
             bounds=bounds,
-            latest=prepared.latest,
+            trace_id=trace_id,
+            then=then,
         )
-        with phase("store_frame"):
-            stored = _store(computed, stores, trace_id=trace_id)
-        evaluation = replace(
-            computed.evaluation,
-            ref=stored.ref,
-            tree={**computed.evaluation.tree, "frame": pair(stored.ref)},
-            summary={
-                **computed.evaluation.summary,
-                **pair(stored.ref),
-                "frame_content_version": stored.frame_content_version,
-            },
+    with phase("write_answer"):
+        stores.recipe_store.write_answer(
+            AnswerRecord(
+                request_key=prepared.key,
+                spec_id=ref.spec_id,
+                content_version=ref.content_version,
+                body=body,
+            )
         )
+    return answer
+
+
+def _stored_run[T](
+    prepared: PreparedAnalysis,
+    located: Sequence[LocatedRoot],
+    *,
+    source: RootSource,
+    stores: AnalysisStores,
+    bounds: AnalysisBounds,
+    trace_id: str | None,
+    then: Callable[[AnalysisResult, dict[str, Any]], T],
+) -> tuple[FrameRef, dict[str, Any], T]:
+    """Read `located`, compute and store `prepared`'s tree, and return the stored pair, the
+    answer body and what `then` makes of the result and the body. The caller holds the run's reservation,
+    and the frames read and computed live only in this call."""
+    computed = _evaluated(
+        prepared.working,
+        located,
+        source=source,
+        bounds=bounds,
+        latest=prepared.latest,
+    )
+    with phase("store_frame"):
+        stored = _store(computed, stores, trace_id=trace_id)
+    evaluation = replace(
+        computed.evaluation,
+        ref=stored.ref,
+        tree={**computed.evaluation.tree, "frame": pair(stored.ref)},
+        summary={
+            **computed.evaluation.summary,
+            **pair(stored.ref),
+            "frame_content_version": stored.frame_content_version,
+        },
+    )
     result = AnalysisResult(
         evaluation=evaluation,
         frame_content_version=stored.frame_content_version,
@@ -2869,16 +2958,8 @@ def run_prepared(
         ),
         created=stored.created,
     )
-    with phase("write_answer"):
-        stores.recipe_store.write_answer(
-            AnswerRecord(
-                request_key=prepared.key,
-                spec_id=evaluation.ref.spec_id,
-                content_version=evaluation.ref.content_version,
-                body=result.body(),
-            )
-        )
-    return result
+    body = result.body()
+    return evaluation.ref, body, then(result, body)
 
 
 def run_analysis(
@@ -3160,7 +3241,8 @@ def verify_analysis(
     are within `bounds.max_root_rows`, else the read of a stored frame recording no hash. It
     covers the roots, the computation and the read of the stored frame it is compared with.
     The roots are dropped before the stored frame is read, so the reservation holds the roots,
-    or the computed frame and the stored one. A verification that reads nothing, as one whose
+    or the computed frame and the stored one, and the computed frame is dropped before the
+    reservation is given back. A verification that reads nothing, as one whose
     recorded roots pass the bound and need no rendering, takes no reservation. A `permit` that
     cannot be taken raises as it does, so a verification answers no outcome without the
     reservation its reads need.
@@ -3224,7 +3306,11 @@ def verify_analysis(
                     refusal = _refusal_of(refused)
                     computed = None
                 if computed is not None:
-                    return _compared(computed, named=named, stores=stores)
+                    verification = _compared(computed, named=named, stores=stores)
+                    # The computed frame is freed before the reservation that prices it is
+                    # given back on the way out.
+                    del computed
+                    return verification
                 stored_cv, stored_identity = (
                     (None, None)
                     if named is None
@@ -3443,15 +3529,30 @@ def run_anchor(
     )
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
     with permit():
-        frames = _read_roots(located, source=source, cap=bounds.max_root_rows)
-        anchor = latest_period(
-            populations,
-            [
-                (root.frame.spec_id, admit(frame, content_version=root.frame.content_version))
-                for root, frame in zip(resolved, frames, strict=True)
-            ],
+        anchor = _anchor_over(
+            populations, resolved, located, source=source, cap=bounds.max_root_rows
         )
     return anchor, resolved
+
+
+def _anchor_over(
+    populations: Populations,
+    resolved: Sequence[ResolvedRoot],
+    located: Sequence[LocatedRoot],
+    *,
+    source: RootSource,
+    cap: int,
+) -> ResolvedPeriods:
+    """The latest period of `populations` over the frames of `located`, read here under the
+    caller's reservation, so they are freed when this returns, before it is given back."""
+    frames = _read_roots(located, source=source, cap=cap)
+    return latest_period(
+        populations,
+        [
+            (root.frame.spec_id, admit(frame, content_version=root.frame.content_version))
+            for root, frame in zip(resolved, frames, strict=True)
+        ],
+    )
 
 
 __all__ = [
@@ -3488,6 +3589,7 @@ __all__ = [
     "StoredHead",
     "UnavailableRoot",
     "Verification",
+    "answer_prepared",
     "column_for",
     "compute_analysis",
     "described_steps",

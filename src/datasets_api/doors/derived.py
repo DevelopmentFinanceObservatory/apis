@@ -36,7 +36,7 @@ does, and answers its codes (`snapshot_not_found`, `snapshot_revoked`, `artifact
 file and the digest link bind `datasets.files`, whose writer refusals the file also answers
 (`excel_limit`, `parquet_size_bound`). All three admit every caller. The manifest and the
 link read and sign on the read executor, and a file renders on the work executor under a
-ledger reservation. `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
+ledger reservation it holds until the file is sent (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
 manifest this door answers (`derived_manifest_model`).
 """
 
@@ -44,14 +44,15 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from starlette.types import Receive, Scope, Send
 
 from artifact_store import ArtifactSigningError, Tier
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
@@ -96,7 +97,7 @@ from datasets_api.doors.files import (
 )
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
-from datasets_api.ledger import Charge
+from datasets_api.ledger import Charge, hand_over_held
 from datasets_api.manifest_models import CitationModel, PartyTotalsLeftOutModel, RetentionModel
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
@@ -236,7 +237,8 @@ def derived_file[T](
     rendered and handed over under one ledger reservation of the flat charge, whose wait
     `deadline` bounds. The frame is located first (`derived.locate_derived_frame`), so the
     refusals its record decides come before the reservation. Nothing here binds the file, so the
-    reservation is given back with its bytes freed once `then` keeps none."""
+    reservation is given back with its bytes freed once `then` keeps none. A `then` that keeps
+    the file hands the reservation over with it (`ledger.hand_over_held`)."""
     reads = derived_reads(current)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
     with bounded_materialise_slot(
@@ -479,7 +481,7 @@ class _DerivedRoutes:
         options = selector_options(request.query_params.multi_items())
         current = self._cell.get()
         with door_call("derived_file", logger=logger, delivers=True) as call:
-            rendered = await current.work_executor.run(
+            rendered, release = await current.work_executor.run(
                 functools.partial(
                     run_with_timings,
                     derived_file,
@@ -489,21 +491,66 @@ class _DerivedRoutes:
                     options=options,
                     current=current,
                     deadline=_sdmx_deadline(current.settings.definition_timeout_seconds),
-                    then=lambda file: file,
+                    then=lambda file: (file, hand_over_held(file)),
                 ),
                 refuse=DerivedBackpressure,
             )
-            record_derived_file(spec_id=id, content_version=content_version, file=rendered)
+            try:
+                record_derived_file(spec_id=id, content_version=content_version, file=rendered)
+            except BaseException:
+                release()
+                raise
+        disposition = artifact_content_disposition(rendered.file_name)
         return call.delivered(
-            Response(
-                rendered.data,
-                media_type=rendered.media_type,
+            _HeldFileResponse(
+                rendered,
+                release=release,
                 headers={
                     **no_store_headers(server_timing=call.server_timing),
-                    "Content-Disposition": artifact_content_disposition(rendered.file_name),
+                    "Content-Disposition": disposition,
                 },
             )
         )
+
+
+# The bytes of a derived file handed to the server at once (`_HeldFileResponse`).
+_SEND_CHUNK_BYTES = 1 << 20
+
+
+async def _chunks(file: DerivedFile) -> AsyncIterator[bytes]:
+    """`file`'s bytes in slices of `_SEND_CHUNK_BYTES`. The generator holds `file` alone, so
+    the file is freed once it ends or is closed."""
+    data = file.data
+    for start in range(0, len(data), _SEND_CHUNK_BYTES):
+        yield data[start : start + _SEND_CHUNK_BYTES]
+
+
+class _HeldFileResponse(StreamingResponse):
+    """A derived file sent in slices of `_SEND_CHUNK_BYTES`, with its `Content-Length`, under
+    the ledger reservation its render took (`ledger.Reservation.hand_over`), so the server
+    holds one slice beside the file at a time. The file lives in the body's generator alone,
+    and the reservation is given back as the file is freed: when the send ends, whether it
+    completed, failed or the client left, and a response never sent gives it back once it is
+    freed."""
+
+    def __init__(
+        self, file: DerivedFile, *, release: Callable[[], object], headers: dict[str, str]
+    ) -> None:
+        super().__init__(
+            _chunks(file),
+            media_type=file.media_type,
+            headers={**headers, "content-length": str(len(file.data))},
+        )
+        self._release = release
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            body = self.body_iterator
+            if isinstance(body, AsyncGenerator):
+                await body.aclose()
+            self._release()
 
 
 def build_derived_door(*, deps: DepsCell) -> DoorContribution:
