@@ -284,6 +284,83 @@ def test_formatter_profile_migration_fills_2026_8_0_rows_and_refuses_any_other(
         assert profiles[0]["significant_digits"] == 3
 
 
+_CANVAS_MIGRATION = "0020_multi_card_share_to_canvas.sql"
+
+
+def _seed_share(tx, *, kind: str, revisions: list[int], deleted: bool = False) -> str:
+    """Inserts a share whose revision `n` (from 1) fills the first `revisions[n - 1]` of
+    `max(revisions)` slots, as each revision writes every slot the share has had."""
+    share_id = "Zc" + secrets.token_hex(3)
+    tx.execute(
+        "INSERT INTO presentation.share (id, kind, mode, deleted_at) VALUES (%s, %s, 'live', "
+        + ("now()" if deleted else "NULL")
+        + ")",
+        (share_id, kind),
+    )
+    for revision, filled in enumerate(revisions, start=1):
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, %s)",
+            (share_id, revision),
+        )
+        for slot in range(1, max(revisions) + 1):
+            card = (f"cmp_{share_id}_{slot}", 1) if slot <= filled else (None, None)
+            tx.execute(
+                "INSERT INTO presentation.share_slot "
+                "(share_id, revision, slot, component_id, component_revision) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (share_id, revision, slot, *card),
+            )
+    return share_id
+
+
+def _share_rows(tx, share_ids: list[str]) -> tuple[dict[str, str], list[dict]]:
+    kinds = tx.fetch_all("SELECT id, kind FROM presentation.share WHERE id = ANY(%s)", (share_ids,))
+    slots = tx.fetch_all(
+        "SELECT share_id, revision, slot, component_id, component_revision "
+        "FROM presentation.share_slot WHERE share_id = ANY(%s) "
+        "ORDER BY share_id, revision, slot",
+        (share_ids,),
+    )
+    return {row["id"]: row["kind"] for row in kinds}, slots
+
+
+def test_canvas_migration_makes_only_live_multi_card_card_shares_canvas(live_store):
+    """0020 rerun on seeded shares: a card share whose latest revision fills two slots becomes
+    a canvas, and every other share, every revision and every slot stays as it was."""
+    _apply()
+    with live_store.transaction() as tx:
+        two_cards = _seed_share(tx, kind="card", revisions=[2])
+        one_card = _seed_share(tx, kind="card", revisions=[1])
+        down_to_one = _seed_share(tx, kind="card", revisions=[2, 1])
+        taken_down = _seed_share(tx, kind="card", revisions=[2], deleted=True)
+        canvas = _seed_share(tx, kind="canvas", revisions=[3])
+    seeded = [two_cards, one_card, down_to_one, taken_down, canvas]
+    with live_store.transaction() as tx:
+        _kinds, slots_before = _share_rows(tx, seeded)
+
+    with live_store.transaction() as tx:
+        tx.execute(f"DELETE FROM {_BOOKKEEPING_TABLE} WHERE version = %s", (_CANVAS_MIGRATION,))
+    assert _apply() == [_CANVAS_MIGRATION]
+
+    with live_store.transaction() as tx:
+        kinds, slots_after = _share_rows(tx, seeded)
+        every_kind = tx.fetch_all("SELECT id, kind FROM presentation.share ORDER BY id")
+    assert kinds == {
+        two_cards: "canvas",
+        one_card: "card",
+        down_to_one: "card",
+        taken_down: "card",
+        canvas: "canvas",
+    }
+    assert slots_after == slots_before
+
+    with live_store.transaction() as tx:
+        tx.execute(f"DELETE FROM {_BOOKKEEPING_TABLE} WHERE version = %s", (_CANVAS_MIGRATION,))
+    assert _apply() == [_CANVAS_MIGRATION]
+    with live_store.transaction() as tx:
+        assert tx.fetch_all("SELECT id, kind FROM presentation.share ORDER BY id") == every_kind
+
+
 # -- idempotent create against Postgres: the write-token index and the race it settles
 
 
