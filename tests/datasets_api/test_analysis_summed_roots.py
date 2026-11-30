@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
@@ -20,7 +21,7 @@ from artifact_store.errors import ArtifactNotFoundError
 from code_index import CodeIndex, CodeRow
 from dataset_store import snapshot
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api import analysis, analysis_roots, current, store_errors
+from datasets_api import analysis, analysis_roots, current, ledger, store_errors
 from datasets_api import render as render_module
 from datasets_api import version_store as version_store_module
 from datasets_api import versions as versions_module
@@ -33,6 +34,7 @@ from datasets_api.analysis import (
     plan_roots,
 )
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.doors import analysis as analysis_door
 from datasets_api.mint_models import MintOptions
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
@@ -641,6 +643,109 @@ def test_a_version_whose_trace_counts_no_observations_is_summed_by_its_frame(
     assert [summed["count"] for summed in body["stat_vars_summed"]] == [2]
     assert body["rows"] == 1
     assert projected == [["stat_var"]]
+
+
+@pytest.mark.parametrize("latest", [False, True, "stored"])
+def test_the_frame_an_old_trace_is_counted_from_is_read_on_an_analysis_thread_under_a_reservation(
+    monkeypatch: pytest.MonkeyPatch, latest: bool | str
+) -> None:
+    """The stored frame whose `stat_var` cells name an old trace's StatVars is read on an
+    analysis thread, inside a ledger reservation, and never on the analysis key executor,
+    whose threads keep no ledger wait."""
+    monkeypatch.setattr(
+        ResolvedStatVar,
+        "as_trace_entry",
+        lambda self: {"ref": self.ref, "roles": list(self.roles)},
+    )
+    client, _, root = _rig()
+    reads: list[tuple[str, bool]] = []
+    distinct = analysis_roots.stored_frame_distinct
+
+    def recorded(data: bytes, **kwargs: Any) -> list[object]:
+        reads.append((threading.current_thread().name, ledger._held.get() is not None))
+        return distinct(data, **kwargs)
+
+    monkeypatch.setattr(analysis_roots, "stored_frame_distinct", recorded)
+
+    response = client.post(
+        "/api/datasets/analysis",
+        json={"tree": _aggregate(root, group_by=["recipient"]), "latest": latest},
+    )
+
+    assert response.status_code == 200, response.text
+    assert reads
+    assert all(thread.startswith("datasets-analysis_") and held for thread, held in reads), reads
+
+
+@pytest.mark.parametrize("latest", [False, True])
+def test_a_root_that_needs_a_render_renders_on_an_analysis_thread_and_keying_reserves_nothing(
+    monkeypatch: pytest.MonkeyPatch, latest: bool
+) -> None:
+    """A pinned or newest root whose rendering no record names renders on an analysis
+    thread, inside a ledger reservation, and the analysis key executor reserves nothing, so no
+    keying thread waits on the ledger."""
+    client, _, root = _rig()
+    root = {**root, "rendering": {"columns": [], "groupby": _SUMMED}}
+    reserved_on: list[str] = []
+    renders: list[tuple[str, bool]] = []
+    reserve, try_reserve = ledger.ByteLedger.reserve, ledger.ByteLedger.try_reserve
+    render = current._render_located_frame
+
+    def recorded_reserve(self: ledger.ByteLedger, *args: Any, **kwargs: Any) -> Any:
+        reserved_on.append(threading.current_thread().name)
+        return reserve(self, *args, **kwargs)
+
+    def recorded_try_reserve(self: ledger.ByteLedger, *args: Any, **kwargs: Any) -> Any:
+        reserved_on.append(threading.current_thread().name)
+        return try_reserve(self, *args, **kwargs)
+
+    def recorded_render(*args: Any, **kwargs: Any) -> Any:
+        renders.append((threading.current_thread().name, ledger._held.get() is not None))
+        return render(*args, **kwargs)
+
+    monkeypatch.setattr(ledger.ByteLedger, "reserve", recorded_reserve)
+    monkeypatch.setattr(ledger.ByteLedger, "try_reserve", recorded_try_reserve)
+    monkeypatch.setattr(current, "_render_located_frame", recorded_render)
+
+    response = client.post(
+        "/api/datasets/analysis",
+        json={"tree": _aggregate(root, group_by=["recipient"]), "latest": latest},
+    )
+
+    assert response.status_code == 200, response.text
+    assert renders
+    assert all(thread.startswith("datasets-analysis_") and held for thread, held in renders), (
+        renders
+    )
+    assert reserved_on
+    assert not [thread for thread in reserved_on if thread.startswith("datasets-analysis-key")]
+
+
+def test_a_pinned_root_whose_rendering_is_recorded_answers_its_stored_answer_while_keyed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Once a pinned root's rendering is recorded, a repeat is keyed from records and answers
+    the stored answer on the analysis key executor, reaching no analysis thread."""
+    client, _, root = _rig()
+    tree = _aggregate({**root, "rendering": {"columns": [], "groupby": _SUMMED}}, group_by=[])
+    first = _post(client, tree)
+    assert first.status_code == 200, first.text
+    answered_on: list[str] = []
+    stored_answer = analysis_door.stored_answer
+
+    def recorded(*args: Any, **kwargs: Any) -> Any:
+        answered_on.append(threading.current_thread().name)
+        return stored_answer(*args, **kwargs)
+
+    monkeypatch.setattr(analysis_door, "stored_answer", recorded)
+
+    again = _post(client, tree)
+
+    assert again.status_code == 200, again.text
+    assert again.json() == first.json()
+    assert answered_on and all(
+        thread.startswith("datasets-analysis-key") for thread in answered_on
+    ), answered_on
 
 
 def test_a_version_whose_trace_counts_no_observations_and_whose_frame_is_gone_expires(

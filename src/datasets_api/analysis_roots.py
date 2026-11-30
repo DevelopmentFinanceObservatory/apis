@@ -61,9 +61,11 @@ Under `latest: "stored"` a Spec or dataset root reads the version its dataset's 
 names, judged by the rules of the head GET from records alone (`current.stored_head_version`), and
 is then read as a pinned root naming that version is (`LiveRootSource._stored_head`), so both
 key alike. Every root of one dataset reads that one version, and the head's check is submitted
-once. With `defer_renders` nothing renders while the root resolves: a rendering whose file or
-stored frame is not served resolves to the version its records name, its party-kind file named
-by the stamp a render now writes, and renders when the root is located (`_Deferred`).
+once. With `defer_renders` a root resolves from records alone, taking no ledger reservation: a
+rendering whose file or stored frame is not served resolves to the version its records name,
+its party-kind file named by the stamp a render now writes, and renders when the root is
+located (`_Deferred`); a root that needs a frame read or a serve to resolve raises
+`RenderNeeded`.
 """
 
 from __future__ import annotations
@@ -96,7 +98,7 @@ from dfo_frame_grammar.grammar import (
     unit_cell_from_json,
 )
 
-from artifact_store import Tier
+from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
 from code_index.query import CodeIndex
 from code_index.types import CompositeDeclaration, summable_axes
@@ -106,6 +108,7 @@ from dataset_store.snapshot import (
     StoredVersion,
     read_servable_version,
 )
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import (
     STAT_VAR_PREFIX,
     STAT_VAR_WORD,
@@ -143,6 +146,7 @@ from datasets_api.doors.definition import serve_spec, served_spec
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.groupby import adds_stat_vars, selected_contributors
+from datasets_api.ledger import Charge
 from datasets_api.manifest_models import ArtifactEntryModel, CoverageModel, Manifest
 from datasets_api.mint_models import MintOptions
 from datasets_api.operations.renewal import renew_if_expiring
@@ -511,17 +515,18 @@ class _Unserved:
 
 
 class RenderNeeded(Exception):
-    """A root under `latest: "stored"` whose minting rendering no record names, or whose trace
-    counts no observations so its sums' series are read from the stored frame
-    (`LiveRootSource._contributing`), so its version, and the request key, are known only once
-    a frame is read. A source that defers renders raises it, and the caller resolves the
-    request again on a source that renders (`doors.analysis`)."""
+    """A root whose version, and so the request key, is known only once a ledger reservation
+    is taken: a minting rendering no record names, a trace that counts no observations so its
+    sums' series are read from the stored frame (`LiveRootSource._contributing`), or a newest
+    root, read through a serve that may rebuild or render. A source that defers renders raises
+    it, and the caller resolves the request again on a source that renders
+    (`doors.analysis`). `content_version` is `None` for a Spec root, which names none."""
 
-    def __init__(self, *, spec_id: str, content_version: str) -> None:
+    def __init__(self, *, spec_id: str, content_version: str | None) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
         super().__init__(
-            f"the rendering of {spec_id} {content_version} the root reads is not recorded"
+            f"the root {spec_id} {content_version or 'newest'} resolves only by reading a frame"
         )
 
 
@@ -636,6 +641,36 @@ def _root(
     )
 
 
+def _distinct_stat_vars(
+    location: StoredArtifactLocation, *, artifact_store: ArtifactStore, fold_max_rows: int
+) -> list[object] | None:
+    """The distinct `stat_var` cells of the stored frame at `location`, or `None` when its
+    bytes are gone. A canonical frame of more rows than `fold_max_rows` refuses on its Parquet
+    row count before any cell is decoded. The bytes live only in this call, so a caller holding
+    a ledger reservation around it gives the bytes back with the frame freed.
+
+    Raises:
+        OverCeilingError: `rows`, for a canonical frame past `fold_max_rows`.
+    """
+    try:
+        data = artifact_store.get(
+            artifact_digest=location.artifact_digest, tier=Tier(location.tier)
+        )
+    except ArtifactNotFoundError:
+        return None
+    rows = stored_frame_row_count(
+        data, media_type=location.media_type, digest=location.artifact_digest
+    )
+    if rows is not None:
+        refuse_past_fold_ceiling(rows, cap=fold_max_rows)
+    return stored_frame_distinct(
+        data,
+        media_type=location.media_type,
+        digest=location.artifact_digest,
+        column=STAT_VAR_COLUMN,
+    )
+
+
 class LiveRootSource:
     """`analysis.RootSource` over the Datasets surface's stores, for one request.
 
@@ -649,12 +684,14 @@ class LiveRootSource:
     stored frame's rows, which bound the rendering's. A root that resolves and then fails
     `locate` counts nothing, since nothing of it is read.
 
-    `defer_renders` resolves a root under `latest: "stored"` from records alone: a rendering
-    the version links or a version a minting records serves, and one whose file is not served
-    resolves to the version the records name and renders at `locate` (`_Deferred`), so a key
-    and a stored answer read no frame and make no rendering. A minting rendering no record
-    names raises `RenderNeeded`. Without it a stored root renders on `resolve`, as a pinned
-    root does."""
+    `defer_renders` resolves a root from records alone and takes no ledger reservation, so the
+    analysis key executor, which resolves with it, never waits on the ledger
+    (`doors.analysis`). A pinned or stored root reads a rendering the version links or a
+    version a minting records serves, and one whose file is not served resolves to the version
+    the records name and renders at `locate` (`_Deferred`), so a key and a stored answer read no
+    frame and make no rendering. A minting rendering no record names, a trace that counts no
+    observations (`_contributing`), and a newest root, which only a serve resolves, raise
+    `RenderNeeded`. Without it a root renders on `resolve`."""
 
     def __init__(
         self,
@@ -670,8 +707,8 @@ class LiveRootSource:
         self._render = render
         self._max_root_rows = max_root_rows
         self._defer_renders = defer_renders
-        # Set while a root under `latest: "stored"` resolves with renders deferred, so nothing
-        # reads a frame (`_contributing`).
+        # Set while a root resolves with renders deferred, so nothing reads a frame to count
+        # StatVars (`_contributing`). A root located later, on the analysis thread, reads one.
         self._deferring = False
         self._located_rows = 0
         # The stored head each dataset's first root under `latest: "stored"` resolved to, by
@@ -719,8 +756,27 @@ class LiveRootSource:
 
         Raises:
             QueryOptionsInvalid: As `check_options_supported` refuses `root`'s rendering.
-            RenderNeeded: Under `latest: "stored"` with `defer_renders`, as `_stored` says.
+            RenderNeeded: With `defer_renders`, as the class docstring says.
         """
+        deferring = self._deferring
+        self._deferring = deferring or self._defer_renders
+        try:
+            return self._resolve(
+                root, latest=latest, trace_id=trace_id, path_words=path_words, codes=codes
+            )
+        finally:
+            self._deferring = deferring
+
+    def _resolve(
+        self,
+        root: SpecRoot | DatasetRoot,
+        *,
+        latest: Latest,
+        trace_id: str | None,
+        path_words: frozenset[str] | None,
+        codes: Mapping[str, Sequence[str]] | None,
+    ) -> ResolvedRoot:
+        """`resolve`, with `_deferring` set as it says."""
         deps = self._deps
         if root.rendering.groupby is not None:
             check_options_supported(
@@ -739,8 +795,20 @@ class LiveRootSource:
         if latest == STORED:
             return self._stored_head(root, path_words=path_words, codes=codes, trace_id=trace_id)
         if isinstance(root, SpecRoot) or latest:
+            if self._defer_renders:
+                raise RenderNeeded(
+                    spec_id=root.spec_id,
+                    content_version=root.content_version if isinstance(root, DatasetRoot) else None,
+                )
             return self._newest(root, path_words=path_words, codes=codes, trace_id=trace_id)
-        return self._at_version(root, path_words=path_words, codes=codes, trace_id=trace_id)
+        return self._at_version(
+            root,
+            path_words=path_words,
+            codes=codes,
+            trace_id=trace_id,
+            defer=self._defer_renders,
+            defer_unserved=False,
+        )
 
     def _stored_head(
         self,
@@ -773,22 +841,18 @@ class LiveRootSource:
                 self._heads[served.spec_id] = head
         if isinstance(head, Exception):
             raise head
-        self._deferring = self._defer_renders
-        try:
-            resolved = self._at_version(
-                DatasetRoot(
-                    spec_id=served.spec_id,
-                    content_version=head.content_version,
-                    rendering=root.rendering,
-                ),
-                path_words=path_words,
-                codes=codes,
-                trace_id=trace_id,
-                revoked_under=(root.spec_id,),
-                defer=self._defer_renders,
-            )
-        finally:
-            self._deferring = False
+        resolved = self._at_version(
+            DatasetRoot(
+                spec_id=served.spec_id,
+                content_version=head.content_version,
+                rendering=root.rendering,
+            ),
+            path_words=path_words,
+            codes=codes,
+            trace_id=trace_id,
+            revoked_under=(root.spec_id,),
+            defer=self._defer_renders,
+        )
         return replace(resolved, head=head)
 
     def _head_of(self, served: StoredDefinition, *, posted: str) -> StoredHead | Exception:
@@ -822,10 +886,12 @@ class LiveRootSource:
         revoked_under: Sequence[str] = (),
         codes: Mapping[str, Sequence[str]] | None = None,
         defer: bool = False,
+        defer_unserved: bool = True,
     ) -> ResolvedRoot:
         """The version `root` names, read in the rendering it names, summed as the planner
         implies (`_implied`) from the version's trace. A sum the door refuses reads the
-        version unsummed. `revoked_under` is `load_stored`'s, and `defer` is `_stored`'s.
+        version unsummed. `revoked_under` is `load_stored`'s, and `defer` and `defer_unserved`
+        are `_stored`'s.
 
         A sum, implied or stated, over a version a party-totals cut minted reads the cut's
         base version with the cut and the sum in one rendering (`_cut_base`), the rendering
@@ -858,6 +924,7 @@ class LiveRootSource:
                 revoked_under=revoked_under,
                 codes=codes,
                 defer=defer,
+                defer_unserved=defer_unserved,
             )
         read = partial(
             self._stored,
@@ -866,6 +933,7 @@ class LiveRootSource:
             trace_id=trace_id,
             revoked_under=revoked_under,
             defer=defer,
+            defer_unserved=defer_unserved,
         )
         if groupby is None:
             return read(options=options)
@@ -915,7 +983,7 @@ class LiveRootSource:
         none, as a version minted before traces counted them records, the distinct `stat_var`
         cells of the version's stored frame (`_stored_stat_vars`), read once per version. A
         root resolving with renders deferred reads no frame, so it raises `RenderNeeded` there
-        and is resolved where it may read one, as a pinned root is.
+        and is resolved where it may read one.
 
         Raises:
             RenderNeeded: The trace counts none, while renders are deferred.
@@ -936,14 +1004,17 @@ class LiveRootSource:
         bounds of the sum that reads the same frame: a frame1 document past its decode bound
         refuses on its recorded size (`refuse_frame1_past_decode_bound`), and a canonical frame
         of more rows than `groupby_fold_max_rows` refuses on its Parquet row count
-        (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. A
-        canonical frame is read for its `stat_var` column alone. A version with no servable
-        stored frame, or whose file is gone, names every StatVar its trace resolved: the read
-        that needs the frame then refuses as `RootExpired`.
+        (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
+        frame is fetched and read inside a ledger reservation of the flat charge
+        (`_distinct_stat_vars`), and a canonical frame is read for its `stat_var` column alone.
+        A version with no servable stored frame, or whose file is gone, names every StatVar its
+        trace resolved: the read that needs the frame then refuses as `RootExpired`.
 
         Raises:
             OverCeilingError: `bytes`, for a frame1 document past its bound, or `rows`, for a
                 canonical frame past the fold's.
+            MintBackpressure, MintBackgroundDeclined: The reservation could not be taken
+                (`admission.bounded_materialise_slot`).
         """
         resolved = [
             str(entry["ref"]).removeprefix(_DCID) for entry in trace.get("resolved_stat_vars") or ()
@@ -952,26 +1023,20 @@ class LiveRootSource:
         location = servable_frame_location(locations, now=self._deps.now())
         if location is None:
             return resolved
-        refuse_frame1_past_decode_bound(
-            location, fold_max_rows=self._deps.settings.groupby_fold_max_rows
-        )
-        try:
-            data = self._deps.artifact_store.get(
-                artifact_digest=location.artifact_digest, tier=Tier(location.tier)
+        deps = self._deps
+        fold_max_rows = deps.settings.groupby_fold_max_rows
+        refuse_frame1_past_decode_bound(location, fold_max_rows=fold_max_rows)
+        with bounded_materialise_slot(
+            deps.materialise_ledger,
+            charge=Charge.flat,
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        ):
+            cells = _distinct_stat_vars(
+                location, artifact_store=deps.artifact_store, fold_max_rows=fold_max_rows
             )
-        except ArtifactNotFoundError:
+        if cells is None:
             return resolved
-        rows = stored_frame_row_count(
-            data, media_type=location.media_type, digest=location.artifact_digest
-        )
-        if rows is not None:
-            refuse_past_fold_ceiling(rows, cap=self._deps.settings.groupby_fold_max_rows)
-        cells = stored_frame_distinct(
-            data,
-            media_type=location.media_type,
-            digest=location.artifact_digest,
-            column=STAT_VAR_COLUMN,
-        )
         return sorted({str(cell).removeprefix(_DCID) for cell in cells if cell is not None})
 
     def _newest(
@@ -1154,18 +1219,23 @@ class LiveRootSource:
         trace_id: str | None,
         revoked_under: Sequence[str] = (),
         defer: bool = False,
+        defer_unserved: bool = True,
     ) -> ResolvedRoot:
         """The version `root` names, whose manifest is `stored`, read with `options`: its
         stored frame, or the rendering those options make of it. With `defer` nothing renders:
         a rendering the records serve answers as it does without, and one they do not serve
-        resolves to the version they name and renders at `locate` (`_deferred`).
+        resolves to the version they name and renders at `locate` (`_deferred`). With
+        `defer_unserved` false, as for a pinned root, a rendering the records do not serve
+        raises `RenderNeeded` in its place, so the root is resolved by rendering, as without
+        `defer`, and never keyed on a recorded version a render might not reproduce.
 
         A sum the door refuses (`rollup_not_summable`) records no version, so under `defer` a
-        root implying it raises `RenderNeeded` on every stored request and its analysis thread
+        root implying it raises `RenderNeeded` on every keyed request and its analysis thread
         attempts the fold again before reading the root unsummed.
 
         Raises:
-            RenderNeeded: With `defer`, a minting rendering no record names.
+            RenderNeeded: With `defer`, a minting rendering no record names, or with
+                `defer_unserved` false, any rendering the records do not serve.
         """
         deps = self._deps
         spec_id, content_version = root.spec_id, root.content_version
@@ -1179,7 +1249,7 @@ class LiveRootSource:
                 mint,
                 base=lambda: stored,
                 revoked_under=revoked_under,
-                unserved=defer,
+                unserved=defer and defer_unserved,
             )
             if isinstance(recorded, _Unserved):
                 return self._deferred(
@@ -1203,7 +1273,7 @@ class LiveRootSource:
                 )
                 self._mark_read(spec_id, content_version, rendered)
             if rendered is None and defer:
-                if mint.groupby is not None or mint.without_party_totals:
+                if mint.groupby is not None or mint.without_party_totals or not defer_unserved:
                     raise RenderNeeded(spec_id=spec_id, content_version=content_version)
                 return self._deferred(
                     root,

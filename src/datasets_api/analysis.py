@@ -2098,23 +2098,30 @@ def _held_file(stores: AnalysisStores, ref: FrameRef) -> _HeldFile | None:
     )
 
 
-def _frame_content_version(stores: AnalysisStores, ref: FrameRef, held: _HeldFile) -> str | None:
+def _frame_content_version(
+    stores: AnalysisStores,
+    ref: FrameRef,
+    held: _HeldFile,
+    *,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+) -> str | None:
     """The frame-grammar `cv_` of the frame hash of the pair `ref` (`render.stored_frame_sha256`)
     over every link it holds (`render.linked_stored_frame`), as the publish door names it, or
     `None` when it has no hash to name its frame by. The links are read only when its record
-    holds no hash. The read needs no decode bound: an `ops_` pair's frame holds at most
-    `PUBLISH_MAX_ROWS` rows."""
+    holds no hash, and then inside `permit`, which a caller holding no ledger reservation
+    passes so the frame is read and hashed under one. The read needs no decode bound: an
+    `ops_` pair's frame holds at most `PUBLISH_MAX_ROWS` rows."""
     recorded = held.recorded_frame_sha256
-    links = (
-        ()
-        if recorded is not None
-        else stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
-    )
-    recorded = stored_frame_sha256(
-        lambda: linked_stored_frame(links, artifact_store=stores.artifact_store, now=stores.now()),
-        recorded=recorded,
-        locations=links,
-    )
+    if recorded is None:
+        links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
+        with permit():
+            recorded = stored_frame_sha256(
+                lambda: linked_stored_frame(
+                    links, artifact_store=stores.artifact_store, now=stores.now()
+                ),
+                recorded=None,
+                locations=links,
+            )
     return None if recorded is None else mint_content_version(frame_sha256=recorded)
 
 
@@ -3084,15 +3091,23 @@ def _stored_output_digest(stores: AnalysisStores, ref: FrameRef, computed: Compu
     return output_digest(frame, minted_variable_names(body["tree"], variables))
 
 
-def _stored_frame(stores: AnalysisStores, ref: FrameRef) -> tuple[str | None, str | None]:
+def _stored_frame(
+    stores: AnalysisStores,
+    ref: FrameRef,
+    *,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+) -> tuple[str | None, str | None]:
     """The `cv_` of the frame whose file the pair `ref` serves, and the execution identity its
-    recipe records, each `None` when it has none. Reads only.
+    recipe records, each `None` when it has none. Reads only, a frame read to name it inside
+    `permit` (`_frame_content_version`).
 
     Raises:
         SnapshotRevoked: The pair is taken down.
     """
     held = _held_file(stores, ref)
-    frame_content_version = None if held is None else _frame_content_version(stores, ref, held)
+    frame_content_version = (
+        None if held is None else _frame_content_version(stores, ref, held, permit=permit)
+    )
     recipe = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
     )
@@ -3123,6 +3138,11 @@ def verify_analysis(
     the tree is a derived root, else the pair the computation names, or failing a frame there
     the pair a recipe of its replay key is stored under. Writes nothing: no frame, recipe,
     answer, version record or rendering (`analysis_roots.LiveRootSource` with `render` false).
+    `permit` covers the root frames' read, the computation and the read of the stored frame it
+    is compared with, the root frames dropped before the stored frame is read, so the one
+    reservation holds the roots, or the computed frame and the stored one. A verification that
+    computes nothing reads the stored frame, when its record names no hash, under a `permit`
+    of its own.
 
     The outcome is:
 
@@ -3154,7 +3174,6 @@ def verify_analysis(
         else None
     )
     unavailable = _Unavailable()
-    computed: Computed | None = None
     refusal: tuple[str, str] | None = None
     try:
         # Planning resolves filter values, so a label naming several codes refuses here
@@ -3175,40 +3194,75 @@ def verify_analysis(
                     ceiling_kind="analysis_root_rows", count=recorded, cap=bounds.max_root_rows
                 )
             with permit():
-                frames = _read_every_root(
-                    located, source=source, cap=bounds.max_root_rows, unavailable=unavailable
+                computed = _computed_again(
+                    working, located, source=source, bounds=bounds, unavailable=unavailable
                 )
-                if not unavailable:
-                    computed = _evaluated_frames(
-                        working,
-                        located,
-                        frames,
-                        bounds=bounds,
-                        latest=False,
-                        codes=source.code_index,
-                    )
+                if computed is not None:
+                    return _compared(computed, named=named, stores=stores)
         except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
             refusal = _refusal_of(refused)
-    if computed is None:
-        stored_cv, stored_identity = (None, None) if named is None else _stored_frame(stores, named)
-        if unavailable:
-            outcome: VerifyOutcome = "roots_unavailable"
-        else:
-            outcome = "not_stored" if stored_cv is None else "different"
-        return Verification(
-            outcome=outcome,
-            frame=None,
-            frame_content_version=None,
-            output_digest=None,
-            stored=named,
-            stored_frame_content_version=stored_cv,
-            stored_output_digest=None,
-            stored_execution_identity=stored_identity,
-            execution_identity=identity,
-            refusal_code=None if refusal is None else refusal[0],
-            refusal_reason=None if refusal is None else refusal[1],
-            unavailable_roots=unavailable.roots(),
-        )
+    stored_cv, stored_identity = (
+        (None, None) if named is None else _stored_frame(stores, named, permit=permit)
+    )
+    if unavailable:
+        outcome: VerifyOutcome = "roots_unavailable"
+    else:
+        outcome = "not_stored" if stored_cv is None else "different"
+    return Verification(
+        outcome=outcome,
+        frame=None,
+        frame_content_version=None,
+        output_digest=None,
+        stored=named,
+        stored_frame_content_version=stored_cv,
+        stored_output_digest=None,
+        stored_execution_identity=stored_identity,
+        execution_identity=identity,
+        refusal_code=None if refusal is None else refusal[0],
+        refusal_reason=None if refusal is None else refusal[1],
+        unavailable_roots=unavailable.roots(),
+    )
+
+
+def _computed_again(
+    working: dict[str, Any],
+    located: Sequence[LocatedRoot],
+    *,
+    source: RootSource,
+    bounds: AnalysisBounds,
+    unavailable: _Unavailable,
+) -> Computed | None:
+    """The tree `working` computed again over `located`, or `None` when a root's frame is gone
+    (`_read_every_root`). The root frames live only in this call, so a caller comparing the
+    computed frame with a stored one holds no root frame. The caller holds the ledger
+    reservation.
+
+    Raises:
+        As `_read_every_root` and `_evaluated_frames`.
+    """
+    frames = _read_every_root(
+        located, source=source, cap=bounds.max_root_rows, unavailable=unavailable
+    )
+    if unavailable:
+        return None
+    return _evaluated_frames(
+        working, located, frames, bounds=bounds, latest=False, codes=source.code_index
+    )
+
+
+def _compared(
+    computed: Computed, *, named: FrameRef | None, stores: AnalysisStores
+) -> Verification:
+    """The verification of `computed` against the frame stored under `named`, else the pair the
+    computation names, else the pair a recipe of its replay key is stored under
+    (`verify_analysis`). The caller holds the ledger reservation the computed frame is held
+    under, and the stored frame read to compare it (`_stored_frame`, `_stored_output_digest`)
+    is read under it too.
+
+    Raises:
+        SnapshotRevoked: The pair compared with is taken down.
+        StoredFrameUnreadable: As `_stored_output_digest` says.
+    """
     evaluation = computed.evaluation
     compared = named if named is not None else evaluation.ref
     stored_cv, stored_identity = _stored_frame(stores, compared)
@@ -3225,6 +3279,7 @@ def verify_analysis(
         if stored_cv is not None and stored_cv != frame_content_version
         else None
     )
+    outcome: VerifyOutcome
     if stored_cv is None:
         outcome = "not_stored"
     elif stored_cv == frame_content_version or stored_digest == computed.output_digest:

@@ -72,10 +72,15 @@ its deadline, whichever comes first, and refuses retryable `service_unavailable`
 bound, when `_KEY_QUEUE_PER_THREAD` requests per thread already wait, or as soon as a swap
 replaces the graph release it bound (`admission.bound_release_served`), as a request waiting for
 a ledger reservation does. Keying resolves the roots at the versions they are read at, so every
-refusal of a root, and the pending body of a root still building, answers from it. A
-`latest: "stored"` request keys from records alone, rendering nothing
-(`LiveRootSource(defer_renders=True)`); one whose roots need a rendering no record names to be
-keyed is keyed on its analysis thread instead. A key that holds a stored answer whose frame
+refusal of a root, and the pending body of a root still building, answers from it. Keying
+resolves from records alone and takes no ledger reservation, so no keying thread waits on the
+ledger (`LiveRootSource(defer_renders=True)`): a pinned or `latest: "stored"` root reads the
+version and rendering its records name, and a rendering whose file is not served renders when
+the run locates it on its analysis thread. A request with a root that only a frame read or a
+reservation resolves is keyed on its analysis thread instead (`RenderNeeded`): a minting
+rendering no record names, a trace that counts no observations, whose StatVars are counted from
+the stored frame, and a Spec root or a root under `latest: true`, which a serve resolves and
+may rebuild or render. A key that holds a stored answer whose frame
 file is still served answers that body there (`analysis.stored_answer`), taking no analysis
 thread and no ledger reservation, so stored answers keep answering while every analysis thread
 computes. Any other run then waits for a thread of the analysis executor
@@ -567,7 +572,7 @@ def _admit_verify(request: Request, settings: DatasetsBuildSettings) -> None:
 class _Keyed:
     """A run keyed on the analysis key executor: the source that resolved its roots, which
     the run reads them through, and the prepared run, or the stored answer of its key. A
-    `latest: "stored"` run whose roots cannot be keyed from records (`RenderNeeded`) holds
+    run whose roots cannot be keyed without reading a stored frame (`RenderNeeded`) holds
     neither, and is prepared on its analysis thread."""
 
     body: AnalysisRequest
@@ -620,15 +625,16 @@ def _ready(
 def _key_job(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> _Keyed:
-    """Key `body` (`analysis.prepare_analysis`) and read the answer stored under its key. A
-    `latest: "stored"` request resolves its roots from records alone, rendering nothing
-    (`LiveRootSource` `defer_renders`), so keying writes nothing a version state holds (it
-    writes a head read mark and may queue renewals and head checks), and its reads share each
-    version's record, state and locations (`SharedVersionReads`): the roots' resolution, the
-    stored answer's file check and the derived manifest of a hit read each once for each set
-    of revoking ids. The sharing ends with this job. The source it
-    hands a run that misses, and that run's own reads on its analysis thread, read the stores
-    as they stand then, so a version revoked or renewed since keying is judged anew."""
+    """Key `body` (`analysis.prepare_analysis`) and read the answer stored under its key. Every
+    request resolves its roots from records alone, rendering nothing and taking no ledger
+    reservation (`LiveRootSource` `defer_renders`), so keying writes nothing a version state
+    holds (it writes a head read mark and may queue renewals and head checks). A
+    `latest: "stored"` request's reads share each version's record, state and locations
+    (`SharedVersionReads`): the roots' resolution, the stored answer's file check and the
+    derived manifest of a hit read each once for each set of revoking ids. The sharing ends
+    with this job. The source it hands a run that misses, and that run's own reads on its
+    analysis thread, read the stores as they stand then, so a version revoked or renewed since
+    keying is judged anew."""
     if body.latest != STORED:
         return _keyed(deps=deps, current=current, body=body, trace_id=trace_id)
     reads = SharedVersionReads(current.snapshot_reader)
@@ -647,9 +653,7 @@ def _keyed(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> _Keyed:
     """`_key_job` over the stores `deps` and `current` read."""
-    source = LiveRootSource(
-        deps=deps, recipes=current.recipe_store, defer_renders=body.latest == STORED
-    )
+    source = LiveRootSource(deps=deps, recipes=current.recipe_store, defer_renders=True)
     try:
         prepared = prepare_analysis(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id

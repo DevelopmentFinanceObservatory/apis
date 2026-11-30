@@ -13,6 +13,7 @@ import hashlib
 import logging
 import threading
 import time
+from dataclasses import replace
 from typing import Any, Literal
 
 import pytest
@@ -1107,6 +1108,46 @@ def test_verify_reports_a_stored_frame_whose_roots_it_named_under_older_pairs_as
     assert body["frame_content_version"] != body["stored_frame_content_version"]
     assert body["outcome"] == "same"
     assert body["stored_output_digest"] == body["output_digest"]
+
+
+@pytest.mark.parametrize("computed", [True, False], ids=["computed", "refused"])
+def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
+    monkeypatch: pytest.MonkeyPatch, computed: bool
+) -> None:
+    """Every read of the stored frame a verification compares with is made while it holds a
+    ledger reservation: the output digest a computed frame is compared by, and the frame hash
+    of a pair recording none, read for a refused computation with no computed frame held."""
+    stores = Stores()
+    roots = _RenamingSource(source(stores))
+    shared = (DepsCell(), RunningAnalyses())
+    held_at_read: list[int] = []
+    linked = analysis.linked_stored_frame
+
+    def recorded(*args: Any, **kwargs: Any) -> Any:
+        held_at_read.append(sum(shared[0].get().materialise_ledger.held_by_class().values()))
+        return linked(*args, **kwargs)
+
+    with _client(
+        stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
+    ) as client:
+        stored = _stored_pair(client)
+        if computed:
+            roots.renamed = True
+        else:
+            roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
+            held_file = analysis._held_file
+            monkeypatch.setattr(
+                analysis,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+        monkeypatch.setattr(analysis, "linked_stored_frame", recorded)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == ("same" if computed else "different")
+    assert held_at_read
+    assert all(held > 0 for held in held_at_read), held_at_read
 
 
 @pytest.mark.parametrize("refusal", ["output-cap", "engine"])
