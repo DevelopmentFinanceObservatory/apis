@@ -106,6 +106,7 @@ from search.engine.region.state import (
     unjudged_requirement,
     with_requirement,
 )
+from search.engine.region.value_labels import held_value_labels
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.retrieval.bound_values import (
     MeasurePartition,
@@ -770,11 +771,14 @@ def require_narrowed_out(
     """Record each of `values`, removed on `prop` from a set the reply drafted because the
     family of `shape` holds none of it, as a requirement that does not refuse: the answer,
     which binds the rest of the set, departs ``measure_not_applied`` under the value's
-    label (`ShapeDraft.value_labels`). "male and female literacy rate" on a reading whose
-    members hold Female alone binds Female and departs "Male". Grounding removes such a
-    value on a whole family (`_require_narrowed_out`), and the walk on a recall sample
+    label: `shape`'s own (`ShapeDraft.value_labels`), else the one the part holds with no
+    read (`value_labels.held_value_labels`: a menu shape's, then the code index's), else
+    its dcid. "male and female literacy rate" on a reading whose members hold Female alone
+    binds Female and departs "Male". Grounding removes such a value on a whole family
+    (`_require_narrowed_out`), and the walk on a recall sample
     (`phase_place_materialise._narrow_to_walked`)."""
-    labels = shape.value_labels or {}
+    values = tuple(values)
+    labels = {**held_value_labels(state, values), **(shape.value_labels or {})}
     for value in values:
         label = labels.get(value, value)
         state.requirements = with_requirement(

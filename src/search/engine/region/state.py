@@ -877,7 +877,7 @@ class SlotDefaultDisclosure:
 
 # The fields of `ResolveState` a fork holds by reference: the request's clients and
 # catalogue, its caches, pools and memos of reads keyed by what they read, and the
-# pre-election snapshot, which nothing writes. A pass and every fork of it read and add to
+# pre-election snapshot, which nothing writes, with the one the settle memo is keyed to. A pass and every fork of it read and add to
 # these alike, so a fork must not copy them (`ResolveState.fork`).
 _SHARED_ON_FORK = frozenset(
     {
@@ -894,6 +894,7 @@ _SHARED_ON_FORK = frozenset(
         "place_options_pool",
         "population_memo",
         "pre_election",
+        "alternate_settles_entry",
         "rate_cache",
         "request_catalogue",
         "resolver",
@@ -912,6 +913,12 @@ _EMPTIED_ON_FORK = frozenset({"alternate_judges"})
 # (`ResolveState.adopt`): the pass's step timings, since the fork's phases ran inside the
 # pass's own.
 _KEPT_ON_ADOPT = frozenset({"timing"})
+
+# The fields of `_SHARED_ON_FORK` a part takes from a fork it adopts (`ResolveState.adopt`):
+# the pre-election snapshot the fork took when its own election began, and the entry its
+# alternates' settlings were made on (`alternate_settles_entry`), which the settle memo the
+# part takes with it was keyed to.
+_TAKEN_ON_ADOPT = frozenset({"pre_election", "alternate_settles_entry"})
 
 # Values a fork holds by reference wherever they sit, as no reader mutates them: scalars,
 # strings, enum members, classes, functions, frozensets, default-scope presence reads, which
@@ -1575,11 +1582,16 @@ class ResolveState:
     # settlement. Nothing writes to it.
     pre_election: ResolveState | None = field(default=None, repr=False)
     # The capped-shape indices this request has read at their places and found holding no
-    # observations: the elected shape a stand-in replaces, on the fork that elects the
-    # stand-in (`phase_place_materialise._replayed_election`). The status rule takes each
-    # as a confirmed absence (`phase_place_materialise._plan_status`), so the fork neither
-    # judges nor reads it again.
+    # observations, on the fork that elects a stand-in
+    # (`phase_place_materialise._replayed_election`): the elected shape the stand-in
+    # replaces, and each stand-in whose probe read completed empty. The status rule takes
+    # each as a confirmed absence (`phase_place_materialise._plan_status`), so the fork
+    # neither judges nor reads it again.
     read_empty: frozenset[int] = frozenset()
+    # The capped-shape index a stand-in's replayed election elects outright, with no menu
+    # rank tie-break (`phase_election._elected_index`), on the fork that elects it
+    # (`phase_place_materialise._replayed_election`). `None` on a part's own election.
+    replayed_index: int | None = None
     # The capped-shape indices of the readings status rule 1 tries in the elected shape's
     # place when it has no observations at its places: its equivalent readings, then its
     # measurement-qualifier siblings (`phase_place_materialise._stand_in_indices`).
@@ -1616,20 +1628,22 @@ class ResolveState:
         default_factory=dict
     )
     # Each alternate's bindings as the election's pipeline settles the reply on its shape
-    # (`phase_election.settle_shape`), by capped-shape index, settled once per pass and
-    # elected shape (`phase_place_materialise._alternate_settled`). A settling reads the
-    # shape in play and its places, so the memo holds settlings beside one elected shape,
-    # `alternate_settles_beside`, and empties when another takes its place, as a stand-in
-    # does. Each settling is held with the assignment of the alternate's places it was
-    # made under (`alternate_place_roles`), and is made again under another. Each pass,
-    # ours and the UN pass, holds a state of its own.
+    # (`phase_election.settle_shape`), by capped-shape index, settled once per election
+    # (`phase_place_materialise._alternate_settled`). A settling reads the part as it
+    # stood on entry to the election (`pre_election`) and the alternate's places, and
+    # nothing of the elected shape, so the memo holds settlings made on one entry,
+    # `alternate_settles_entry`, and empties when another election takes its place, as a
+    # stand-in's adopted replay does. Each settling is held with the assignment of the
+    # alternate's places it was made under (`alternate_place_roles`), and is made again
+    # under another. Each pass, ours and the UN pass, holds a state of its own.
     alternate_settles: dict[int, tuple[PlaceAssignment | None, SettledShape]] = field(
         default_factory=dict
     )
-    alternate_settles_beside: ShapeDraft | None = None
+    alternate_settles_entry: ResolveState | None = field(default=None, repr=False)
     # Each alternate's plan, by capped-shape index: what its walk reads, or why it drops
-    # (`phase_place_materialise.alternate_plan`). Built from its settling, so it is held and
-    # emptied with `alternate_settles`.
+    # (`phase_place_materialise.alternate_plan`). Built from its settling and the part's
+    # election entry alone, reading nothing of the elected shape, so it is held and emptied
+    # with `alternate_settles`.
     alternate_plans: dict[int, AlternatePlan] = field(default_factory=dict)
     # The alternate guard's judges of the elected shape this pass, one per set of pins
     # (`phase_place_materialise._guard_judge`), so admission, re-election and the walks read
@@ -1832,8 +1846,9 @@ class ResolveState:
         the fork's phases itself.
 
         The rule mirrors `fork`'s, over `dataclasses.fields`: a field in `_SHARED_ON_FORK`
-        is the one object both hold and stays, save the pre-election snapshot, which the
-        fork took when its own election began and is taken. A field in `_EMPTIED_ON_FORK`
+        is the one object both hold and stays, save those in `_TAKEN_ON_ADOPT`: the
+        pre-election snapshot, which the fork took when its own election began, and the
+        entry its settle memo is keyed to, which are taken. A field in `_EMPTIED_ON_FORK`
         starts empty again, since the fork's entries close over the fork. A field in
         `_KEPT_ON_ADOPT` stays. Every other field is the fork's.
 
@@ -1861,7 +1876,7 @@ class ResolveState:
         for item in fields(self):
             if item.name in _EMPTIED_ON_FORK:
                 setattr(self, item.name, item.default_factory())  # ty: ignore[call-non-callable]
-            elif item.name == "pre_election" or (
+            elif item.name in _TAKEN_ON_ADOPT or (
                 item.name not in _SHARED_ON_FORK and item.name not in _KEPT_ON_ADOPT
             ):
                 setattr(self, item.name, getattr(fork, item.name))

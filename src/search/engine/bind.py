@@ -36,6 +36,7 @@ from search.engine.retrieval.bound_values import (
     applies_value,
     five_tuple_member_facts,
     held_family_exact,
+    holds_family_members,
     identity_member_facts,
     pair_datasets,
     ratio_base_axis,
@@ -696,7 +697,6 @@ def rank_elected(
     *,
     availability: Sequence[bool | None] = (),
     among: Collection[int] | None = None,
-    excluded: Collection[int] = (),
 ) -> int:
     """The menu index of the reading `output` elects, by rank among the shapes the menu
     states alike.
@@ -711,18 +711,13 @@ def rank_elected(
     `among` holds the shapes the house policies left standing (`house_policy.PolicyChoice`),
     `None` where no policy step ran. The rank breaks ties among those survivors alone. A
     shape the policies set aside, or one outside their pool, is not elected here, so the
-    rank cannot undo a policy's move.
-
-    `excluded` holds the shapes this request read empty (`ResolveState.read_empty`). None of
-    them is elected here, so a stand-in's replayed election, which elects the stand-in in
-    place of the shape that read no data, cannot tie back onto that shape."""
+    rank cannot undo a policy's move."""
     chosen = output.chosen_shape_index
     return next(
         (
             index
             for index in range(chosen)
             if (among is None or index in among)
-            and index not in excluded
             and (not availability or availability[index] == availability[chosen])
             and _states_same_reading(shapes[chosen], shapes[index], output.bindings)
         ),
@@ -1252,9 +1247,11 @@ def claim_population(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
     """The members of the family `shape`'s identity denotes (`identity_member_facts`), and
     whether a ``sole_option`` claim is judged on them as the whole family
     (`phase_election._validate_sole_option_bindings`): the index's rows or any family the
-    catalogue holds (`ShapeDraft.held_family`). Otherwise they are a recall sample, and a
-    claim the sample does not refute is marked `SlotBindingDraft.sampled` for the walk to
-    settle.
+    catalogue holds (`ShapeDraft.held_family`) at least one member of
+    (`bound_values.holds_family_members`). Otherwise they are a recall sample, and a claim
+    the sample does not refute is marked `SlotBindingDraft.sampled` for the walk to settle.
+    A stamped family whose members the tables do not hold leaves the population the recall
+    sample alone, which is no whole family.
 
     A held family of base variables is a floor a walk may extend (`identity_population`),
     but a claim names a value the question did not, so it stands on the family the
@@ -1264,7 +1261,7 @@ def claim_population(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
     the walk with ``gender`` open, which settles a family holding a member that asserts no
     gender, and the walk refutes the value the held family forces."""
     population, index_sourced = identity_member_facts(shape)
-    return population, index_sourced or shape.held_family is not None
+    return population, index_sourced or holds_family_members(shape)
 
 
 def _narrowed_to_held(

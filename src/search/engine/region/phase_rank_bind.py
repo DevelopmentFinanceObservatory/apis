@@ -5248,11 +5248,18 @@ def _elected_index(state: ResolveState) -> int:
     the model's own choice where the menu tells every higher-ranked shape apart from it.
     The rank reads only the shapes the house policies left standing in their pool
     (`BindResult.policy_choice`), so it breaks a tie among the survivors and leaves
-    a policy's move in place. A shape this request read empty (`ResolveState.read_empty`)
-    is not elected by the rank. The model's bindings and nominations stand as drafted: the bindings
-    read the elected shape unchanged, and a nominated shape that is elected here is no
-    alternative to itself (`phase_place_materialise._plan_status`). A reading the model
-    declined every menu shape for stands in as it is (`_stand_in_declined`)."""
+    a policy's move in place. The model's bindings and nominations stand as drafted: the
+    bindings read the elected shape unchanged, and a nominated shape that is elected here
+    is no alternative to itself (`phase_place_materialise._plan_status`). A reading the
+    model declined every menu shape for stands in as it is (`_stand_in_declined`).
+
+    A stand-in's replayed election (`ResolveState.replayed_index`) elects the stand-in
+    outright. Its probe already chose it on a read of its own data, and the rank would
+    move the fork to the first shape stating the same reading, an equivalent the probe
+    read empty or never read, so the fork would settle elsewhere and the stand-in's data
+    would go unserved."""
+    if state.replayed_index is not None:
+        return state.replayed_index
     bind_result = state.bind_result
     if state.declined is not None:
         return bind_result.chosen_shape_index
@@ -5266,7 +5273,6 @@ def _elected_index(state: ResolveState) -> int:
         bind_result,
         availability=state.menu_availability,
         among=among,
-        excluded=state.read_empty,
     )
 
 
@@ -5715,7 +5721,7 @@ async def _stray_requirements(
             prop,
             values_on,
             labels,
-            matches=state.admitted_qualifiers,
+            settled=state,
         )
         model = tuple(value for value in values_on if value not in named)
         requirements.extend(

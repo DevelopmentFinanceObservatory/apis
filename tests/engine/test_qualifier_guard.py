@@ -3205,11 +3205,15 @@ def test_a_phrase_sharing_a_departure_departs_once(
     )
 
 
-def test_unbinding_refuses_only_on_the_value_a_qualifier_match_covers(search_settings):
-    """The request's words name no gender, and its admitted qualifier match on `gender`
-    covers Female alone. Unbinding the drafted Female and Male requires Female, which
-    refuses unapplied, and records Male as the bind model's alone, which does not
-    (`value_labels.named_values`)."""
+@pytest.mark.parametrize(
+    "source", ["admitted_qualifiers", "menu_choices"], ids=["admitted-match", "menu-choice"]
+)
+def test_unbinding_refuses_only_on_the_value_a_qualifier_match_covers(search_settings, source):
+    """The request's words name no gender, and its admitted qualifier match on `gender`, or
+    the code the bind model chose from the phrase's candidate menu, covers Female alone.
+    Unbinding the drafted Female and Male requires Female, which refuses unapplied, and
+    records Male as the bind model's alone, which does not (`value_labels.named_values`,
+    `value_labels.question_matches`)."""
     search_settings(qualifier_coverage="refuse")
     state = _state(
         variable="literacy rate",
@@ -3228,15 +3232,19 @@ def test_unbinding_refuses_only_on_the_value_a_qualifier_match_covers(search_set
         ),
     )
     state.capped_shapes = [_VALUE_LITERACY_BY_GENDER, _VALUE_LITERACY]
-    state.admitted_qualifiers = [
-        QualifierMatch(
-            code_system="gender",
-            code_dcid="Female",
-            label="Female",
-            source="code",
-            matched_text="girls",
-        )
-    ]
+    setattr(
+        state,
+        source,
+        (
+            QualifierMatch(
+                code_system="gender",
+                code_dcid="Female",
+                label="Female",
+                source="code",
+                matched_text="girls",
+            ),
+        ),
+    )
     state.bindings = [
         *state.bind_result.bindings,
         _binding("gender", kind="set", value_dcids=["Female", "Male"]),

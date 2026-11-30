@@ -319,9 +319,9 @@ def _judged_claims(
 ) -> tuple[list[SlotBindingDraft], WalkedMembers | None]:
     """`bindings` with each claim a recall sample alone backs (`phase_election.sampled_claims`)
     judged on the family the walk settled (`shape`'s members), as the elected shape's are
-    (`phase_place_materialise._judge_sampled_claims`): a claim every member asserts binds,
-    no longer marked sampled, and keys the walk to the query binding it
-    (`WalkedMembers.binding`); any other leaves its slot open. With no family settled
+    (`phase_place_materialise._judge_sampled_claims`). A claim every member asserts is
+    confirmed: it binds with `sampled` false (`SlotBindingDraft.sampled`) and keys the walk
+    to the query binding it (`WalkedMembers.binding`). Any other leaves its slot open. With no family settled
     (`walked` is None) every claim stands on its sample."""
     claims = sampled_claims(bindings)
     if not claims or walked is None:

@@ -19,11 +19,14 @@ from origin_catalogue.families import FamilyKey
 from search.engine import bind as bind_module
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
+from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import candidates as candidates_module
+from search.engine.region import phase_election as phase_election_module
 from search.engine.region import phase_place_materialise
 from search.engine.region import pipeline as pipeline_module
+from search.engine.region import value_labels as value_labels_module
 from search.engine.region.phase_election import SettledShape
 from search.engine.region.phase_place_materialise import Drop
 from search.engine.region.state import CodeRule, ResolveState
@@ -278,11 +281,12 @@ def test_a_drafted_value_the_alternates_shape_lacks_opens_or_drops_by_the_questi
 def test_an_alternate_settles_again_beside_another_elected_shape(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """An alternate's settling reads the shape in play and its own places, so the memo
-    serves it once per elected shape and assignment of its places
-    (`phase_place_materialise._alternate_settled`): settled again after a stand-in takes
-    the elected shape's place, and after the part binds the alternate's places again
-    beside the same elected shape, never reused from before."""
+    """An alternate's settling reads the part as it stood on entry to the election and its
+    own places, so the memo serves it once per election entry and assignment of its places
+    (`phase_place_materialise._alternate_settled`): kept when a copy of the elected shape
+    takes its place, settled again after a stand-in's adopted replay brings an entry of its
+    own, and after the part binds the alternate's places again within one election, never
+    reused from before."""
     settled_beside: list[object] = []
 
     def settle(_entry, shape, drafts, binder, **_kwargs):
@@ -298,7 +302,7 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
         shape_draft=elected,
         alternate_settles={},
         alternate_plans={},
-        alternate_settles_beside=None,
+        alternate_settles_entry=None,
         alternate_place_roles={2: "recipient"},
         pre_election=SimpleNamespace(),
     )
@@ -306,13 +310,16 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
 
     first = phase_place_materialise._alternate_settled(settled, 2)
     again = phase_place_materialise._alternate_settled(settled, 2)
-    state.shape_draft = stand_in
+    state.shape_draft = dataclasses.replace(_age_shape(), shape_id="breakdown copy")
+    copied = phase_place_materialise._alternate_settled(settled, 2)
+    state.shape_draft, state.pre_election = stand_in, SimpleNamespace()
     after = phase_place_materialise._alternate_settled(settled, 2)
     state.alternate_plans[2] = object()
     state.alternate_place_roles = {2: "donor"}
     rebound = phase_place_materialise._alternate_settled(settled, 2)
 
-    assert again is first and after is not first and rebound is not after
+    assert again is first and copied is first
+    assert after is not first and rebound is not after
     assert settled_beside == [elected, stand_in, stand_in]
     assert 2 not in state.alternate_plans
 
@@ -342,7 +349,7 @@ def test_an_alternate_whose_settling_raises_drops_and_the_others_plan(
         variable_index=0,
         alternate_settles={},
         alternate_plans={},
-        alternate_settles_beside=None,
+        alternate_settles_entry=None,
         alternate_place_roles={1: "recipient", 2: "recipient"},
         pre_election=SimpleNamespace(),
     )
@@ -485,6 +492,132 @@ def test_an_alternate_narrows_a_drafted_set_on_its_walked_family_as_electing_it_
     ]
     assert [requirement.rule.codes for requirement in narrowed] == [("Male",)]
     assert all(requirement in offered.state.requirements for requirement in narrowed)
+
+
+@pytest.mark.parametrize(
+    ("index_rows", "taxonomy_from_index", "grounding_narrows"),
+    [
+        pytest.param(True, True, True, id="index-family-index-taxonomy"),
+        pytest.param(True, False, False, id="index-family-unstamped-taxonomy"),
+        pytest.param(False, False, False, id="recall-sample"),
+    ],
+)
+def test_the_walk_narrows_exactly_the_sets_grounding_leaves_as_written(
+    monkeypatch: pytest.MonkeyPatch,
+    index_rows: bool,
+    taxonomy_from_index: bool,
+    grounding_narrows: bool,
+):
+    """A drafted set narrows at grounding where the taxonomy is the whole family's
+    (`bind.taxonomy_is_whole`), and after the walk otherwise, on the elected shape
+    (`_narrow_to_walked`) and on an alternate (`_alternate_on_walked`). A family the index
+    carries whose taxonomy was not read from the index's rows is no whole taxonomy, so
+    grounding leaves the set and the walk narrows it."""
+    monkeypatch.setattr(bind_module, "identity_member_facts", lambda _shape: ({}, index_rows))
+    monkeypatch.setattr(bind_module, "held_family_exact", lambda _shape: False)
+    shape = dataclasses.replace(_age_shape(), slot_taxonomy_index_sourced=taxonomy_from_index)
+    drafted = SlotBindingDraft(
+        axis="how",
+        property_dcid="undataAge",
+        kind="set",
+        value_dcids=["undata/AGE-Y5T9", _UNDER_FIVE],
+    )
+    walked: list[ShapeDraft] = []
+
+    def narrowed_on_walked(recalled, _walked_shape, bindings, members, _role_keys):
+        walked.append(recalled)
+        return list(bindings), members, {}
+
+    monkeypatch.setattr(phase_place_materialise, "_narrowed_on_walked", narrowed_on_walked)
+    state = cast(
+        "ResolveState",
+        SimpleNamespace(
+            capped_shapes=[shape, shape],
+            elected_index=0,
+            walked=object(),
+            shape_draft=shape,
+            bindings=[drafted],
+            breakdown_rivals={},
+        ),
+    )
+    alternate = SimpleNamespace(walked=object(), shape=shape, bindings=[drafted])
+    plan = SimpleNamespace(roles=SimpleNamespace(role_keys=None))
+
+    grounded = bind_module._narrowed_to_held([drafted], shape)
+    phase_place_materialise._narrow_to_walked(state, cast("RoleKeys", None))
+    phase_place_materialise._alternate_on_walked(
+        state, 1, cast("Any", alternate), cast("Any", plan)
+    )
+
+    assert (grounded[0].value_dcids == ["undata/AGE-Y5T9"]) is grounding_narrows
+    assert len(walked) == (0 if grounding_narrows else 2)
+
+
+@pytest.mark.parametrize(
+    ("menu_labels", "indexed", "departs"),
+    [
+        pytest.param({_UNDER_FIVE: "under 5 years"}, False, "under 5 years", id="menu-shape"),
+        pytest.param({}, True, "Under five", id="code-index"),
+        pytest.param({}, False, _UNDER_FIVE, id="dcid"),
+    ],
+)
+def test_a_narrowed_out_value_departs_under_a_label_the_part_holds(
+    monkeypatch: pytest.MonkeyPatch, menu_labels: dict[str, str], indexed: bool, departs: str
+):
+    """A value the walk narrows out of a drafted set departs under the label of the shape
+    it was narrowed on, else one the part holds with no read
+    (`value_labels.held_value_labels`): a menu shape's, then the code index's. Only a
+    value none labels departs under its dcid (`phase_election.require_narrowed_out`)."""
+    index = SimpleNamespace(
+        code_by_dcid=lambda dcid: (
+            SimpleNamespace(label="Under five") if indexed and dcid == _UNDER_FIVE else None
+        )
+    )
+    monkeypatch.setattr(value_labels_module, "get_index", lambda: index)
+    menu = dataclasses.replace(_age_shape(), shape_id="menu", value_labels=menu_labels)
+    state = cast(
+        "ResolveState",
+        SimpleNamespace(requirements=(), capped_shapes=[menu], stray_requirements=()),
+    )
+
+    phase_election_module.require_narrowed_out(state, "undataAge", [_UNDER_FIVE], _age_shape())
+
+    [requirement] = state.requirements
+    assert [ref.label for ref in requirement.term.named] == [departs]
+
+
+@pytest.mark.parametrize("stage", ["settle", "plan"])
+@pytest.mark.parametrize(
+    ("error", "lost"),
+    [
+        pytest.param(TimeoutError("a held family's decode timed out"), True, id="lost-read"),
+        pytest.param(ValueError("a fault in the code"), False, id="code-fault"),
+    ],
+)
+def test_an_alternate_that_loses_a_read_drops_and_degrades_the_answer(
+    monkeypatch: pytest.MonkeyPatch, stage: str, error: Exception, lost: bool
+):
+    """An alternate whose settling or plan raises drops (`_settle_each`, `_guarded_plan`).
+    One that lost a read notes it, so no cache stores the answer it is missing from; a
+    fault in the code drops it and notes nothing."""
+
+    def raising(_state, _index):
+        raise error
+
+    target = "_plan_reads" if stage == "settle" else "_alternate_plan"
+    monkeypatch.setattr(phase_place_materialise, target, raising)
+    state = cast("ResolveState", SimpleNamespace(variable_index=0))
+    record = DegradedReads()
+
+    with recording_degraded_reads(into=record):
+        dropped = (
+            phase_place_materialise._settle_each(state, [1])[1]
+            if stage == "settle"
+            else phase_place_materialise._guarded_plan(state, 1)
+        )
+
+    assert isinstance(dropped, Drop)
+    assert record.degraded is lost
 
 
 def test_a_role_bearing_alternate_is_judged_unrealisable_on_the_claims_its_walk_reads(

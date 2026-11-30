@@ -80,7 +80,7 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
     for prop in sorted(properties - engine_chosen - unnamed):
         bound = _bound_values(state.bindings, prop)
         labels = _value_labels(bound, graph=state.graph)
-        named = named_values(state, prop, bound, labels, matches=state.admitted_qualifiers)
+        named = named_values(state, prop, bound, labels, settled=state)
         model = tuple(value for value in bound if value not in named)
         slot = _slot_name(state.shape_draft, prop)
         _require(state, _model_value_requirements(prop, model, labels, slot=slot))

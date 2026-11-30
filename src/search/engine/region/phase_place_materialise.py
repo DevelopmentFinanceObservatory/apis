@@ -25,7 +25,6 @@ from materialise.roles import RoleAxis, axis_for_role
 from search.engine.bind import (
     SlotBindingDraft,
     grounded_drafts,
-    identity_population,
     left_to_the_engine,
     sole_option_properties,
     taxonomy_is_whole,
@@ -338,7 +337,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     the claim would exclude, and the claim is confirmed or refuted on that family
     (`_judge_sampled_claims`). A family no walk settles leaves the claim standing on the
     sample, under `membership_unverified`. A set the reply drafted on a recall sample,
-    which grounding leaves as written (`bind.identity_population`), is narrowed on the
+    which grounding leaves as written (`bind.taxonomy_is_whole`), is narrowed on the
     family the walk settles the same way (`_narrow_to_walked`).
     """
     _note_named_places(state)
@@ -1473,9 +1472,9 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
     drafts are the reply's as the binder wrote them (`ResolveState.reply_drafts`) and its
     stray drafts (`ResolveState.stray_drafts`), on the properties the shape declares
     (`_alternate_drafts`). The places are the alternate's own (`_alternate_binder`).
-    Settled once per pass beside each elected shape and each assignment of the
-    alternate's places (`ResolveState.alternate_settles`), since a direction rival's places
-    are the elected shape's (`ResolveState.direction_rivals`)."""
+    Settled once per election entry and assignment of the alternate's places
+    (`ResolveState.alternate_settles`); a direction rival's places are the elected shape's
+    (`ResolveState.direction_rivals`), fixed for its index within one election."""
     _settles_beside(state, index)
     memo = state.alternate_settles.get(index)
     if memo is not None:
@@ -1492,16 +1491,21 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
 
 
 def _settles_beside(state: ResolveState, index: int | None = None) -> None:
-    """Empty the settle and plan memos when another elected shape has taken the place of
-    the one they were made beside (`ResolveState.alternate_settles_beside`), and forget the
-    alternate at `index`'s settling and plan when they were made under another assignment
-    of its places than `state.alternate_place_roles` holds: the part binds its
-    alternates' places again each time it plans them (`_plan_alternates`), beside the same
-    elected shape too."""
-    if state.alternate_settles_beside is not state.shape_draft:
+    """Empty the settle and plan memos when another election has taken the place of the one
+    they were made on, whose entry (`ResolveState.pre_election`) they hold as
+    `ResolveState.alternate_settles_entry`, and forget the alternate at `index`'s settling
+    and plan when they were made under another assignment of its places than
+    `state.alternate_place_roles` holds: the part binds its alternates' places again each
+    time it plans them (`_plan_alternates`), within one election too.
+
+    A settling and a plan read the election's entry, the alternate's places and the reply's
+    drafts, and nothing of the elected shape (`_alternate_settled`, `_alternate_plan`), so a
+    copy of the elected shape installed in its place, a breakdown's among them, keeps
+    both."""
+    if state.alternate_settles_entry is not state.pre_election:
         state.alternate_settles.clear()
         state.alternate_plans.clear()
-        state.alternate_settles_beside = state.shape_draft
+        state.alternate_settles_entry = state.pre_election
     if index is None:
         return
     memo = state.alternate_settles.get(index)
@@ -1515,7 +1519,7 @@ def alternate_plan(state: ResolveState, index: int) -> AlternatePlan:
     what its walk reads, or why it drops. The guard derives its reading from the plan
     (`_derived_reading`), and through the guard the status rule (`_plan_status`) and the
     candidate budget (`_plan_admission`) count only what the walk (`_walk_plan`) reads.
-    Made once per pass beside each elected shape, as its settling is
+    Made once per election and assignment of its places, as its settling is
     (`ResolveState.alternate_plans`).
 
     The walk reads the bindings the election's pipeline settles the reply on its shape
@@ -1545,7 +1549,8 @@ async def ready_alternate_plans(state: ResolveState) -> None:
     thread for the batch, and a plan whose breakdown election reads coverage
     (`_plan_reads`) is made off it too, as the elected shape's is (`_settle_breakdown`),
     the reads side by side. An alternate whose settling or plan raises drops, logged at
-    warning (`_guarded_plan`), so one alternate cannot fail the part."""
+    warning (`_guarded_plan`), so one alternate cannot fail the part, and one that lost a
+    read on the way notes it (`_dropped_for`)."""
     _settles_beside(state)
     indices = [
         index
@@ -1575,8 +1580,8 @@ async def ready_alternate_plans(state: ResolveState) -> None:
 
 def _settle_each(state: ResolveState, indices: Sequence[int]) -> dict[int, bool | Drop]:
     """Settle each alternate at `indices` (`_alternate_settled`), by index: whether its plan
-    reads coverage (`_plan_reads`), or the `Drop` of one whose settling raised, logged at
-    warning."""
+    reads coverage (`_plan_reads`), or the `Drop` of one whose settling raised
+    (`_dropped_for`)."""
     settled: dict[int, bool | Drop] = {}
     for index in indices:
         try:
@@ -1587,8 +1592,8 @@ def _settle_each(state: ResolveState, indices: Sequence[int]) -> dict[int, bool 
 
 
 def _guarded_plan(state: ResolveState, index: int) -> AlternatePlan:
-    """`_alternate_plan`, or the `Drop` of an alternate whose plan raised, logged at
-    warning."""
+    """`_alternate_plan`, or the `Drop` of an alternate whose plan raised
+    (`_dropped_for`)."""
     try:
         return _alternate_plan(state, index)
     except Exception as exc:
@@ -1597,7 +1602,12 @@ def _guarded_plan(state: ResolveState, index: int) -> AlternatePlan:
 
 def _dropped_for(state: ResolveState, index: int, exc: Exception) -> Drop:
     """The `Drop` of the alternate at `index`, whose settling or plan raised `exc`, logged
-    at warning with its traceback."""
+    at warning with its traceback. A read the settling or plan lost
+    (`degraded_reads.LOST_READ_ERRORS`) is noted (`note_lost_read`) first, as a stand-in's
+    replay notes one, so no cache stores an answer the alternate is missing from only
+    because a read failed."""
+    if isinstance(exc, LOST_READ_ERRORS):
+        note_lost_read("alternate settle", exc)
     logger.warning(
         "part %d: the alternate at menu index %d drops: its settling or plan raised %s",
         state.variable_index,
@@ -1689,7 +1699,6 @@ def _named_unheld(
     every value of the slot where the elected answer refuses on the named one
     (`region.unrealisable`); it is dropped instead (`_walk_plan`). A set the shape holds a
     value of binds that value, by membership, as on the elected shape."""
-    matches = (*settled.reply.admitted_qualifiers, *settled.reply.menu_choices)
     named: list[tuple[str, str]] = []
     for draft, unheld in _held_drafts(state, shape):
         prop = draft.property_dcid
@@ -1697,7 +1706,8 @@ def _named_unheld(
             continue
         labels = held_value_labels(state, unheld)
         named.extend(
-            (prop, value) for value in named_values(state, prop, unheld, labels, matches=matches)
+            (prop, value)
+            for value in named_values(state, prop, unheld, labels, settled=settled.reply)
         )
     return tuple(named)
 
@@ -1889,17 +1899,14 @@ def _alternate_on_walked(
 ) -> _Alternate:
     """`alternate`, the alternate at `index` as its walk returned it, with its bindings
     narrowed on the family the walk settled (`_narrowed_on_walked`) where its menu shape's
-    taxonomy is a recall sample (`bind.identity_population`), which grounding left a set
-    on as written (`_held_drafts`). The removed values ride on its bindings
+    taxonomy is not the whole family's (`bind.taxonomy_is_whole`), which grounding left a
+    set on as written (`_held_drafts`). The walk narrows exactly the sets grounding did
+    not, under the one predicate. The removed values ride on its bindings
     (`SlotBindingDraft.narrowed_out`), as a question electing the shape narrows them
     (`_narrow_to_walked`). A walk that settled nothing, a breakdown and a registry twin
     keep theirs."""
     recalled = state.capped_shapes[index]
-    if (
-        alternate.walked is None
-        or index in state.breakdown_rivals
-        or identity_population(recalled)[1]
-    ):
+    if alternate.walked is None or index in state.breakdown_rivals or taxonomy_is_whole(recalled):
         return alternate
     bindings, walked, narrowed = _narrowed_on_walked(
         recalled, alternate.shape, alternate.bindings, alternate.walked, plan.roles.role_keys
@@ -2296,10 +2303,12 @@ def _narrow_to_walked(state: ResolveState, role_keys: RoleKeys) -> None:
     """Narrow the elected shape's bindings on the family the walk settled
     (`_narrowed_on_walked`), and record each value removed as a requirement that does not
     refuse (`phase_election.require_narrowed_out`). With no family settled
-    (`ResolveState.walked` is None), or on a whole family, which grounding narrowed
-    (`bind.identity_population`), the bindings stay."""
+    (`ResolveState.walked` is None), or on a taxonomy that is the whole family's, which
+    grounding narrowed (`bind.taxonomy_is_whole`, the predicate grounding gates on), the
+    bindings stay. A family the index carries whose taxonomy was not read from the index's
+    rows is narrowed here, since grounding left it as written."""
     recalled = state.capped_shapes[state.elected_index]
-    if state.walked is None or identity_population(recalled)[1]:
+    if state.walked is None or taxonomy_is_whole(recalled):
         return
     bindings, walked, narrowed = _narrowed_on_walked(
         recalled, state.shape_draft, state.bindings, state.walked, role_keys
@@ -2321,8 +2330,8 @@ def _narrowed_on_walked(
     (`walked_shape.sv_arc_facts`, `bound_values.applies_value`), where one is and not all
     are, the walk keyed to the query binding those (`WalkedMembers.binding`), and the
     values removed by property. This is grounding's narrowing (`bind._narrowed_to_held`),
-    which on a recall sample (`bind.identity_population`) leaves a set as written, since a
-    member the sample lacks may hold the value. The walk read the set as bound, so every
+    which on a taxonomy short of the whole family (`bind.taxonomy_is_whole`) leaves a set
+    as written, since a member the taxonomy lacks may hold the value. The walk read the set as bound, so every
     member it settled holds a value left. The removed values ride on the binding
     (`SlotBindingDraft.narrowed_out`)."""
     taxonomy = recalled.slot_taxonomy or {}
@@ -2622,9 +2631,11 @@ async def _reelect_zero_observation_sibling(
     warnings. A fork that refuses, raises a refusal, settles elsewhere or reads no data is
     logged as an error, one that loses a read is noted and logged at warning
     (`_ReplayLostRead`), and either way the elected shape's no-data result stands. The fork
-    cannot elect a shape this request read empty (`ResolveState.read_empty`): the elected
-    shape, and each stand-in the probe read without data. A stand-in the probe did not read
-    is no confirmed absence, since the fork's status rule would drop it as one.
+    elects the stand-in outright (`ResolveState.replayed_index`), and its status rule takes
+    the shapes this request read empty (`ResolveState.read_empty`) as confirmed absences:
+    the elected shape, and each stand-in whose probe read completed without data. A
+    stand-in the probe did not read, or whose probe lost or cut a read, is no confirmed
+    absence (`_read_empty`).
     Its `elected` starts as the stand-in's draft label and becomes the shape label of the
     Spec built for the stand-in, on the definite path and among candidates alike
     (`ResolveState.state_reelected_reading`). A part refused before any such Spec is built
@@ -2735,7 +2746,7 @@ async def _reelect_zero_observation_sibling(
             state,
             index,
             facet_reads=facet_reads.served(),
-            read_empty=frozenset({state.elected_index, *(readings.keys() - _with_data.keys())}),
+            read_empty=_read_empty(state, readings, with_data=_with_data.keys()),
         )
         if isinstance(replayed, _ReplayLostRead):
             return mat_result
@@ -2759,6 +2770,26 @@ async def _reelect_zero_observation_sibling(
         return state.mat_result
     state.sibling_candidates = dict(sorted(_with_data.items()))
     return mat_result
+
+
+def _read_empty(
+    state: ResolveState, readings: Mapping[int, DegradedReads], *, with_data: Iterable[int]
+) -> frozenset[int]:
+    """The menu indices this request read empty, for a stand-in's replayed election
+    (`ResolveState.read_empty`): the elected shape, and each stand-in whose probe read
+    (`readings`) completed with no data. A probe that lost or cut a read (`DegradedReads.reads`,
+    `DegradedReads.cut`) found no data on a partial read, which confirms no absence."""
+    with_data = frozenset(with_data)
+    return frozenset(
+        {
+            state.elected_index,
+            *(
+                i
+                for i, record in readings.items()
+                if i not in with_data and not (record.reads or record.cut)
+            ),
+        }
+    )
 
 
 # The refusals a replayed election of a stand-in can raise that leave the elected shape's
@@ -2882,13 +2913,19 @@ async def _replayed_election(
     fork reads through its own graph everywhere else and keeps it, so nothing a part that
     adopts the fork holds reads through the view.
 
+    The fork elects `index` outright (`ResolveState.replayed_index`,
+    `phase_election._elected_index`), with no menu rank tie-break: the probe chose the
+    stand-in on its own read, and the rank would send the fork to the first shape stating
+    the same reading, which the probe read empty or never read.
+
     `read_empty` holds the menu indices this request read empty (`ResolveState.read_empty`),
-    the elected index alone by default, so the fork's election cannot settle on one of
-    them (`bind.rank_elected`)."""
+    the elected index alone by default, which the fork's status rule takes as confirmed
+    absences (`_plan_status`)."""
     snapshot = state.pre_election
     assert snapshot is not None  # `_phase_settle` takes it before any read
     fork = snapshot.fork()
     fork.emit = None
+    fork.replayed_index = index
     fork.read_empty = read_empty if read_empty is not None else frozenset({state.elected_index})
     listings = state.countries_listings
     held_listings = CountriesListings(listings.on_loop, listings.on_alternates_pool)

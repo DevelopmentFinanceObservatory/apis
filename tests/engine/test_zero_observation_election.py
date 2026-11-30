@@ -11,6 +11,7 @@ import concurrent.futures
 import threading
 import time
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -19,7 +20,7 @@ from search.engine.assemble import build_no_data_part
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.clients.graph import force_full_facets
-from search.engine.degraded_reads import note_unsettled_scope
+from search.engine.degraded_reads import DegradedReads, note_unsettled_scope
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     candidate_collapse,
@@ -33,7 +34,7 @@ from search.engine.region.codes import (
     MEMBERSHIP_UNVERIFIED,
     PLACE_SCOPE_DEFAULTED,
 )
-from search.engine.region.state import EngineOptions
+from search.engine.region.state import EngineOptions, ResolveState
 from search.engine.stated_words_read import StatedWordsOutput
 from search.models import DatasetResubmitInput, Operation, ResolveRequest
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
@@ -2135,9 +2136,9 @@ def test_a_stand_in_whose_probe_read_data_is_replayed_past_the_deadline(monkeypa
 def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkeypatch):
     """Two qualifier siblings stand in for the elected shape, and the probe reads data for
     the second alone: the presence read lists the first at Kenya, but its probe reads none.
-    The second's replayed election holds every shape the request read empty
-    (`ResolveState.read_empty`), the elected shape and the first sibling, so the menu rank
-    cannot settle the fork on either."""
+    The second's replayed election elects it outright (`ResolveState.replayed_index`) and
+    holds every shape the request read empty (`ResolveState.read_empty`), the elected
+    shape and the first sibling, as confirmed absences."""
     probe = phase_place_materialise._materialise_alt_shapes
 
     def first_sibling_reads_empty(alternates, **kwargs):
@@ -2174,6 +2175,26 @@ def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkey
     assert result.status == "definite"
     assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_SIBLING_SV_2]
     assert read_empty == [frozenset({0, 1})]
+
+
+@pytest.mark.parametrize(
+    ("record", "read_empty"),
+    [
+        pytest.param(DegradedReads(), frozenset({0, 1}), id="completed-empty"),
+        pytest.param(DegradedReads(reads=["facets"]), frozenset({0}), id="lost-a-read"),
+        pytest.param(DegradedReads(cut=["facets"]), frozenset({0}), id="cut-a-read"),
+    ],
+)
+def test_only_a_probe_that_completed_empty_is_a_confirmed_absence(record, read_empty):
+    """A stand-in's replayed election takes as confirmed absences the elected shape and
+    each stand-in whose probe read completed with no data (`_read_empty`). A probe that
+    lost or cut a read found no data on a partial read, and the one with data is none."""
+    state = cast(ResolveState, SimpleNamespace(elected_index=0))
+
+    assert (
+        phase_place_materialise._read_empty(state, {1: record, 2: DegradedReads()}, with_data=[2])
+        == read_empty
+    )
 
 
 def test_a_stand_in_s_held_facets_key_on_the_date_need_the_graph_reads_with():

@@ -30,8 +30,8 @@ def _fresh_settles(state: ResolveState) -> dict[int, SettledShape]:
     """Each menu alternate's settling at this point of the run, read past the pass's memo
     and leaving it as it was: every capped shape but the elected one and the direction
     rivals, whose places are the elected shape's (`ResolveState.direction_rivals`)."""
-    memo, beside = state.alternate_settles, state.alternate_settles_beside
-    state.alternate_settles, state.alternate_settles_beside = {}, None
+    memo, entry = state.alternate_settles, state.alternate_settles_entry
+    state.alternate_settles, state.alternate_settles_entry = {}, None
     try:
         return {
             index: phase_place_materialise._alternate_settled(state, index)
@@ -39,7 +39,7 @@ def _fresh_settles(state: ResolveState) -> dict[int, SettledShape]:
             if index != state.elected_index and index not in state.direction_rivals
         }
     finally:
-        state.alternate_settles, state.alternate_settles_beside = memo, beside
+        state.alternate_settles, state.alternate_settles_entry = memo, entry
 
 
 def test_an_alternate_settles_alike_before_the_install_and_after_the_read(

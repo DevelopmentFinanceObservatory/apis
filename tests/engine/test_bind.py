@@ -836,6 +836,7 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
         capped_shapes=[population],
         label_dcids=lambda values: values,
         admitted_qualifiers=(),
+        menu_choices=(),
         query_qualifiers=[],
         variable="population",
         query_text=None,
@@ -854,6 +855,7 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
 def test_a_value_name_cannot_span_request_text_sources():
     state = SimpleNamespace(
         admitted_qualifiers=(),
+        menu_choices=(),
         query_qualifiers=[],
         variable="primary",
         query_text=None,
@@ -866,7 +868,7 @@ def test_a_value_name_cannot_span_request_text_sources():
             "crsPurpose",
             ["CRSPurposeCode11220"],
             {"CRSPurposeCode11220": "primary education"},
-            matches=(),
+            settled=state,
         )
         == ()
     )

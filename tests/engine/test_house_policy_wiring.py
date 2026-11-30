@@ -36,6 +36,7 @@ from search.engine.binders.gemini import (
     RATED_POOL_FRACTION,
     rated_pool,
     shape_ratings,
+    with_valid_requested_all,
 )
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool
 from search.engine.binders.house_policy import context_of as policy_context_of
@@ -900,10 +901,11 @@ def test_a_twin_of_the_pick_joins_the_pool_whatever_its_rating(ratings: Mapping[
     assert rank_elected(shapes, result.output, among=among) == 0
 
 
-def test_the_rank_elects_no_shape_the_request_read_empty():
-    """A stand-in's replayed election elects the stand-in in place of a twin that read no
-    data (`ResolveState.read_empty`), so the menu rank, which would elect the first of the
-    two, leaves the stand-in elected."""
+def test_a_stand_ins_replay_elects_the_stand_in_outright():
+    """A stand-in's replayed election elects the stand-in its probe chose
+    (`ResolveState.replayed_index`), so the menu rank, which would elect the first of two
+    twins, leaves the stand-in elected whether or not the request read the twin. A part's
+    own election ranks."""
     shapes = [replace(_OUTPUT, shape_id="output_first"), _OUTPUT]
     reply = _rated(1, {1: 1.0})
 
@@ -915,10 +917,11 @@ def test_the_rank_elects_no_shape_the_request_read_empty():
         bind_decision=result,
         capped_shapes=shapes,
         menu_availability=(),
-        read_empty=frozenset({0}),
+        read_empty=frozenset(),
+        replayed_index=1,
     )
     assert _elected_index(cast(ResolveState, replay)) == 1
-    replay.read_empty = frozenset()
+    replay.replayed_index = None
     assert _elected_index(cast(ResolveState, replay)) == 0
 
 
@@ -1083,6 +1086,30 @@ def test_a_slot_asked_for_in_full_keeps_every_value_through_the_policies(
     result = _bind_every_sector(binder, phrase=phrase)
 
     assert result.output.chosen_shape_index == elected
+
+
+@pytest.mark.parametrize(("phrase", "kept"), [("across all sectors", True), ("in total", False)])
+def test_a_demoted_claim_stays_demoted_in_the_drafts_a_move_grounds_from(phrase: str, kept: bool):
+    """Gemini's ``requested_all`` claims are validated on its pick in the bindings and in
+    the drafts as the reply wrote them (`with_valid_requested_all`), since `reelect`
+    grounds a moved election from those drafts. "In total" names no slot, so its claim is
+    demoted in both, and a move cannot restore it."""
+    claim = SlotBindingDraft(
+        axis="how",
+        property_dcid="crsPurpose",
+        kind="unbound",
+        evidence="requested_all",
+        requested_all_phrase=phrase,
+    )
+    reply = _reply(0, claim, drafted=[claim])
+
+    validated = with_valid_requested_all(reply, _EVERY_SECTOR, (phrase,))
+
+    assert validated.drafted is not None
+    assert [d.evidence == "requested_all" for d in (*validated.bindings, *validated.drafted)] == [
+        kept,
+        kept,
+    ]
 
 
 # The binder's pick, and the amounts ("source") whose grant equivalents recall adds as a

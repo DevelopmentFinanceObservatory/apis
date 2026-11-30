@@ -184,6 +184,7 @@ def _stray_state(label_dcids: Callable[..., object]) -> SimpleNamespace:
         capped_shapes=[],
         label_dcids=label_dcids,
         admitted_qualifiers=(),
+        menu_choices=(),
         query_qualifiers=[],
         variable="population",
         query_text=None,

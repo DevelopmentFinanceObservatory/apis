@@ -3570,6 +3570,7 @@ def _record_stray_female(state: ResolveState) -> None:
         capped_shapes=[],
         label_dcids=lambda values: values,
         admitted_qualifiers=(),
+        menu_choices=(),
         query_qualifiers=[],
         variable="female",
         query_text=None,

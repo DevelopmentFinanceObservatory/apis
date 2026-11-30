@@ -850,7 +850,7 @@ async def _record_unheld_values(
     requirements: list[Requirement] = []
     for prop in dict.fromkeys(prop for prop, _value in pending):
         values = [value for on, value in pending if on == prop]
-        named = named_values(state, prop, values, labels, matches=state.admitted_qualifiers)
+        named = named_values(state, prop, values, labels, settled=state)
         model = tuple(value for value in values if value not in named)
         requirements += [
             _unheld_requirement(prop, value, labels[value], drafted_sets[prop, value])
