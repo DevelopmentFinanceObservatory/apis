@@ -18,16 +18,19 @@ from functools import cache
 from typing import Any
 
 import pytest
+from dfo_frame_grammar import Frame
 from pydantic.experimental.missing_sentinel import MISSING
 
+import datasets_api.description_record as description_record
 from code_index.shared import get_index, get_measure_index
 from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel
 from dataset_store.snapshot import FrameLineage, ManifestFacts
-from datasets_api import description_record
 from datasets_api.description_record import (
     CHOICE_RANKING,
+    FIGURES_UNORDERED_EVENT,
     ROLE_VALUES_MAX,
     WARNING_DESTINATIONS,
+    _series_slices,
     bounded_text,
     collapsed_record,
     frame_figures,
@@ -35,6 +38,7 @@ from datasets_api.description_record import (
     mint_record,
     named_refs,
     publish_record,
+    series_facts,
     unit_from_cell,
     with_labels,
 )
@@ -57,6 +61,7 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
 from description.vocabulary import Vocabulary, build_vocabulary
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise.continued_series import continued_series_of_entries
 from materialise.frame_build import build_frame
 from materialise.statistics import (
@@ -67,7 +72,6 @@ from materialise.statistics import (
     SourceUnitFigure,
     StatusFigures,
     compute_series_statistics_table,
-    fold_series_figures,
 )
 from tests.description._kit import validate_description
 from tests.description.test_accept_compose import _PROVIDERS as _WORKED_PROVIDERS
@@ -1088,6 +1092,154 @@ def _publish(steps: list[dict[str, object]] | None) -> DescriptionRecord:
     )
 
 
+_CONTINUING = [
+    {
+        "axis": "measurementMethod",
+        "method": "Estimated",
+        "continues": "Reported",
+        "provenance": "dcid:SrcA",
+    }
+]
+
+
+def _figures_row(stat_var: int, provider: int, period: int, **facet: object) -> dict[str, object]:
+    return {
+        "stat_var": f"dcid:Var{stat_var}",
+        "financingProvider": f"dcid:provider/P{provider}",
+        "financingRecipient": "dcid:country/NGA",
+        "time_period": str(2000 + period),
+        "value": float(stat_var * 100 + provider * 10 + period) - 7.5,
+        **facet,
+    }
+
+
+def _mixed_rows() -> list[dict[str, object]]:
+    """Groups of one to eight rows: reported series that estimates continue, series under a
+    second unit or source, one-row series, and rows with no method or source."""
+    rows = []
+    for stat_var in range(3):
+        for provider in range(4):
+            reported = {"measurementMethod": "Reported", "provenance": "dcid:SrcA"}
+            estimated = {"measurementMethod": "Estimated", "provenance": "dcid:SrcA"}
+            rows += [_figures_row(stat_var, provider, period, **reported) for period in (0, 1)]
+            if provider % 2 == 0:
+                rows += [_figures_row(stat_var, provider, period, **estimated) for period in (2, 3)]
+            if provider == 1:
+                rows += [
+                    _figures_row(stat_var, provider, 0, unit="dcid:EUR", provenance="dcid:SrcB"),
+                    _figures_row(stat_var, provider, 5),
+                ]
+            if stat_var == 2 and provider == 3:
+                rows += [_figures_row(stat_var, provider, 9, provenance="dcid:SrcB")]
+    return rows
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param(_mixed_rows(), id="groups-cross-several-slices"),
+        pytest.param(
+            [_figures_row(n % 3, n, 0, measurementMethod="Reported") for n in range(10)],
+            id="one-row-per-series",
+        ),
+        pytest.param(
+            [_figures_row(0, 0, period, provenance="dcid:SrcA") for period in range(10)],
+            id="one-series",
+        ),
+        pytest.param([], id="empty"),
+    ],
+)
+def test_figures_folded_over_series_slices_equal_one_pass_over_the_frame(
+    rows: list[dict[str, object]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Slices of three rows cut a frame only between `(stat_var, role cells)` groups, so no
+    series and no continuation spans two slices, and the figures equal those of the whole
+    frame, in the same order."""
+    frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=rows)
+    lineage = FrameLineage(input_content_versions=[OCV], continuations=_CONTINUING)
+    whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
+    whole.write(compute_series_statistics_table(frame))
+    monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
+
+    figures = frame_figures(frame, lineage=lineage)
+
+    assert figures == whole.finish().figures
+    assert repr(figures) == repr(whole.finish().figures)
+    assert sum(part.num_rows for part in _series_slices(frame, rows=3)) == frame.num_rows
+
+
+def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The record's figures are folded over slices with no Parquet file, and equal a fold
+    of the whole frame's statistics table through `SeriesStatisticsSink`, continuations
+    included; its rows and periods come from the whole frame."""
+    monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
+    frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=_mixed_rows())
+    version = VersionRecord(
+        subject_id=OPS_ID,
+        subject_kind="ops",
+        content_version=OCV,
+        schema_version=1,
+        facts=FrameLineage(input_content_versions=[OCV], continuations=_CONTINUING),
+    )
+    whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
+    whole.write(compute_series_statistics_table(frame))
+    slice_rows: list[int] = []
+    per_slice = description_record.compute_series_statistics_table
+
+    def recording(part: Frame) -> object:
+        slice_rows.append(part.num_rows)
+        return per_slice(part)
+
+    monkeypatch.setattr(description_record, "compute_series_statistics_table", recording)
+
+    record = publish_record(version, steps=None, frame=frame, computed_at=_COMPUTED_AT)
+
+    assert len(slice_rows) > 1
+    assert sum(slice_rows) == frame.num_rows
+    assert record.series == series_facts(whole.finish().figures, rows=43, periods=6)
+
+
+@pytest.mark.parametrize(
+    ("order", "sizes", "warned"),
+    [
+        pytest.param(list(range(9)), [5, 3, 1], False, id="canonical"),
+        pytest.param(list(range(8, -1, -1)), [3, 1, 5], False, id="contiguous-reordered"),
+        pytest.param([0, 1, 5, 6, 7, 8, 2, 3, 4], [9], True, id="group-in-two-runs"),
+    ],
+)
+def test_series_slices_follow_group_runs_and_fold_as_a_whole_frame(
+    order: list[int],
+    sizes: list[int],
+    warned: bool,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Slices are cut at group starts only, whatever the order of the groups, and a group
+    longer than a slice stays whole. A frame in which a group appears in two runs is one
+    slice with one warning carrying the event name and the row count. The figures equal a
+    whole-frame fold in every case."""
+    rows = [_figures_row(0, 0, period) for period in range(5)] + [
+        _figures_row(0, provider, 0) for provider in range(1, 5)
+    ]
+    built = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=rows)
+    frame = Frame(columns=built.columns, table=built.table.take(order))
+    lineage = FrameLineage(input_content_versions=[OCV], continuations=_CONTINUING)
+    whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
+    whole.write(compute_series_statistics_table(frame))
+    monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
+
+    with caplog.at_level("WARNING", logger=description_record.logger.name):
+        actual = [part.num_rows for part in _series_slices(frame, rows=3)]
+    warnings = [getattr(record, JSON_FIELDS_ATTR) for record in caplog.records]
+    figures = frame_figures(frame, lineage=lineage)
+
+    assert actual == sizes
+    assert warnings == ([{"event": FIGURES_UNORDERED_EVENT, "rows": 9}] if warned else [])
+    assert figures == whole.finish().figures
+
+
 def test_a_publish_record_names_each_retrieved_input_by_its_step() -> None:
     steps = quotient_steps()
 
@@ -1119,45 +1271,6 @@ def test_a_publish_record_names_each_retrieved_input_by_its_step() -> None:
     assert record.series.entities_by_role == [RoleCount(role="recipient", entities=1)]
     assert record.evidence.prepared == _COMPUTED_AT.date()
     assert record.evidence.builds.method_status == method_status_build()
-
-
-def test_series_figures_taken_a_run_at_a_time_equal_the_whole_frames() -> None:
-    """`frame_figures` takes statistics a chunk of rows at a time, cut where the variable or an
-    entity changes. Cut at every such change, the figures equal those of the whole frame, with
-    a series and the estimates continuing it under another method counted once."""
-    rows = [
-        {
-            "stat_var": f"dcid:Var{variable}",
-            "recipient": f"country/R{recipient}",
-            "time_period": str(year),
-            "value": float(variable + recipient + year),
-            "unit": unit,
-            "measurementMethod": method,
-            "provenance": "dc/base/OECD",
-        }
-        for variable in range(2)
-        for recipient in range(3)
-        for unit in ("USD", "EUR")
-        for method, years in (("Reported", range(2000, 2004)), ("Estimate", range(2004, 2006)))
-        for year in years
-    ]
-    frame = build_frame(role_keys=["recipient"], rows=rows)
-    lineage = FrameLineage(
-        input_content_versions=["cv_00000000000000000000000000abc123"],
-        continuations=[{"method": "Estimate", "continues": "Reported", "provenance": None}],
-    )
-    chunks = list(description_record._series_chunks(frame, rows=1))
-    whole = frame_figures(frame, lineage=lineage)
-
-    assert len(chunks) == 6
-    assert whole.series == 12
-    assert (
-        fold_series_figures(
-            (compute_series_statistics_table(chunk) for chunk in chunks),
-            continuing=continued_series_of_entries(lineage.continuations),
-        )
-        == whole
-    )
 
 
 def test_a_publish_without_steps_keeps_each_input_without_an_id() -> None:
