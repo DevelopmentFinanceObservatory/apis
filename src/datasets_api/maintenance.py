@@ -438,8 +438,9 @@ tree whose rolling roots the engine refuses; `basis_undetermined`, a pin no `--b
 a root index past its `roots` (`root_options.UNREADABLE_BODY`), which the run lists with the
 class of what reading it raised in `error` and passes over; and `replay_key_held`, its new key
 held by another live row it may not stand beside, or by a row still waiting when a pass changes
-nothing. Each such row gets one `datasets_recipe_normalise_skipped` line naming its pair,
-`reason`, every reason in `reasons`, what settles it in `settle`, its `verdict` as the run
+nothing. Each such row gets one `datasets_recipe_normalise_skipped` line naming its `spec_id` and
+`content_version`, `reason`, every reason in `reasons`, what settles it in `settle`, its
+`verdict` as the run
 leaves it (`replay_verdict`: `settleable`, or `frozen` with the reason in `frozen`), the
 owner's mark it holds in `accepted`, whichever rule its verdict follows, and the detail: `holder`, `unresolved_roots`, `unverified_scopes`,
 `anchor_cause`, `pins`, each undetermined pin with its `pin` name, the `roots` feeding it, the
@@ -2458,9 +2459,7 @@ _SETTLES: Mapping[RecipeSkip, str] = {
     RecipeSkip.ROOT_UNRESOLVED: (
         "record each unresolved root version's coverage, or rewrite its options by hand"
     ),
-    RecipeSkip.SCOPE_UNVERIFIED: (
-        "pass --accept SPEC_ID@CONTENT_VERSION, or correct each unverified root's dataset by hand"
-    ),
+    RecipeSkip.SCOPE_UNVERIFIED: "pass --accept SPEC_ID@CONTENT_VERSION",
     RecipeSkip.ANCHOR_UNDETERMINED: "correct the tree's rolling predicates by hand",
     RecipeSkip.BASIS_UNDETERMINED: (
         "pass --basis SPEC_ID@CONTENT_VERSION:PIN=BASIS for each pin, one of its "

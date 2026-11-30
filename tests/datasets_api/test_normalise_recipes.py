@@ -17,6 +17,7 @@ from typing import Any, get_args
 import pytest
 import rfc8785
 
+from code_index.shared import get_index
 from dataset_store.errors import PoolTimeoutError
 from datasets_api import maintenance, recipe_store
 from datasets_api.analysis import (
@@ -28,6 +29,7 @@ from datasets_api.analysis import (
     stored_answer,
 )
 from datasets_api.analysis_roots import frame_ref_under
+from datasets_api.kinds.spec_id import _served_identity
 from datasets_api.maintenance import main, run_normalise_recipes
 from datasets_api.mint_models import Scope
 from datasets_api.surgery import apply_scope_surgery
@@ -41,6 +43,11 @@ from dfo_analysis_engine.recipe import (
 )
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from spec_registry import recompute_identity
+from tests.code_index.aid_identity import (
+    AID_TYPE,
+    IMPUTED_PROVENANCE,
+    imputed_education_aid_identity,
+)
 from tests.presentation_store.conftest import FakePresentationStore
 
 from ._analysis_doubles import (
@@ -3942,6 +3949,47 @@ def test_a_scope_that_is_a_fixed_point_of_its_roots_spec_is_cleared_and_no_hash_
     stores = Stores()
     _, served = _scoped_identity()
     old = _scoped_row(stores, registered=served, spec_id=recompute_identity(served).spec_id)
+
+    assert _run(stores) == 0
+
+    assert _summary(capsys)["normalised"] == 1
+    (row,) = _stored(stores)
+    assert row["recipe"]["roots"][0]["scope"] == {}
+    assert row["recipe"]["schema_version"] == 2
+    assert (row["normal_form_hash"], row["replay_key"]) == (
+        old["normal_form_hash"],
+        old["replay_key"],
+    )
+
+
+def _posted_aid_identity() -> dict[str, Any]:
+    """The fixture aid identity with its type-of-flow and aid-type slots unbound, which the
+    code index's canonical form binds (`code_index.members.canonical_identity`), so its served
+    id differs from the scope's surgery alone."""
+    identity = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
+    for slot in identity["slots"]:
+        if slot["property"] in ("crsTypeOfFlow", AID_TYPE):
+            slot["binding"] = {"state": "unbound"}
+    return identity
+
+
+def test_a_get_data_root_naming_the_served_scoped_id_has_its_scope_cleared(
+    capsys: pytest.CaptureFixture[str],
+):
+    """data-mcp's `get_data` records a scoped root's `dataset.spec_id` as the id the mint served
+    (`kinds.spec_id._served_identity`: the scope applied, then the code index's canonical form,
+    which here binds two slots). That served definition is a fixed point of the recorded scope,
+    so the run clears the scope and writes the row at version 2 under its stored hashes."""
+    stores = Stores()
+    posted = recompute_identity(_posted_aid_identity())
+    scope = Scope.model_validate(_SCOPE)
+    served = _served_identity(posted.identity, scope=scope, code_index=get_index())
+    assert served is not None
+    assert (
+        served.spec_id
+        != recompute_identity(apply_scope_surgery(posted.identity, scope=scope)).spec_id
+    )
+    old = _scoped_row(stores, registered=dict(served.identity), spec_id=served.spec_id)
 
     assert _run(stores) == 0
 

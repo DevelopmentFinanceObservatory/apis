@@ -413,7 +413,8 @@ version moves neither.
 
 The faults `form_faults` finds are fixed for this form number: every row stored at it passes
 the test, so a build may add a `FormFault` here only for a body no row stored at this form can
-hold, and any other change to the test names a new form, 3."""
+hold, as `FROZEN_MARKED`, which only a version 1 row carries, and any other change to the test
+names a new form, 3."""
 
 LEGACY_KIND_COLUMN = "kind"
 """The column token for every party role's kind that recipes recorded before the mint door read
