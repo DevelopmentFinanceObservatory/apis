@@ -2424,6 +2424,15 @@ class RecipeSkip(StrEnum):
     REPLAY_KEY_HELD = "replay_key_held"
 
 
+class WriteSkip(StrEnum):
+    """Why a write keeps a body stating version 1 as sent where `normalise-recipes` would bring
+    its row to version 2 only under a flag (`normalised_record`)."""
+
+    # The rewrite's anchor hoist changes the roots its latest period is taken over
+    # (`_Plan.periods_moved`), which the run writes only under `--allow-moved-periods`.
+    PERIODS_MOVED = "periods_moved"
+
+
 # What settles each skip, named on its line.
 _SETTLES: Mapping[RecipeSkip, str] = {
     RecipeSkip.UNREPRODUCIBLE: "correct the row's hashes or body by hand",
@@ -3303,8 +3312,10 @@ def normalised_record(record: RecipeRecord, *, snapshots: LiveSnapshotReader) ->
     A body the sweep would leave at version 1 is returned as sent, with the `RecipeSkip`
     values that leave it there in `NormalisedRecipe.skipped`, since no flag settles it at
     write time: the sweep reads its row as one written after `--runner-since`, so a root
-    copied from a mint record must carry `stat_var_count`. A later `normalise-recipes` run
-    brings such a row to version 2 once it can settle it.
+    copied from a mint record must carry `stat_var_count`. A body whose rewrite hoists anchor
+    roots that change the roots its latest period is taken over, which the sweep writes only
+    under `--allow-moved-periods`, is returned as sent with `WriteSkip.PERIODS_MOVED`. A later
+    `normalise-recipes` run brings such a row to version 2 once it can settle it.
 
     Raises:
         RecipeFormRefused: The body states `RECIPE_FORM` outside the canonical form or under
@@ -3332,6 +3343,8 @@ def normalised_record(record: RecipeRecord, *, snapshots: LiveSnapshotReader) ->
     )
     if plan.upgraded is None:
         return NormalisedRecipe(record=record, skipped=tuple(plan.reasons))
+    if plan.periods_moved:
+        return NormalisedRecipe(record=record, skipped=(WriteSkip.PERIODS_MOVED,))
     return NormalisedRecipe(
         record=RecipeRecord(
             spec_id=record.spec_id,

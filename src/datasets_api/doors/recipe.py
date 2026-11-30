@@ -11,8 +11,11 @@ Routes:
   its own hashes (`recipe_store.form_faults`); a body stating 2 outside that form answers
   `request_invalid` (400) naming each fault. A body stating 1 that the rewrite cannot bring to
   2, as one holding a root that states a scope, is stored as sent at version 1 and logs one
-  `datasets_recipe_stored_unnormalised` warning with its skip reasons. A later
-  `normalise-recipes` run settles the version 1 rows these writes leave, where it can.
+  `datasets_recipe_stored_unnormalised` warning with its skip reasons, among them
+  `periods_moved` for a body whose anchor hoist changes the roots its latest period is taken
+  over. With `DATASETS_RECIPE_WRITE_FENCE` on, such a body answers `request_invalid` (400)
+  naming its reasons and nothing is written. A later `normalise-recipes` run settles the
+  version 1 rows these writes leave, where it can.
 - `GET /api/datasets/frames/{spec_id}/{content_version}/recipe` returns the stored recipe as
   stored, its `schema_version` with it: 2 for a canonical row, 1 for one in its writer's form.
 - `GET /api/datasets/recipes/replays/{replay_key}` returns the frame stored under a replay key.

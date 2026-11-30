@@ -182,6 +182,13 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # same either way.
     analysis_sum_selected_codes: bool = False
 
+    # Refuse a recipe write stating schema version 1 that the write-time rewrite cannot bring
+    # to version 2 (`recipe_store.LiveRecipeStore.write_fence`): the publish and recipe routes
+    # answer request_invalid (400) naming its skip reasons and write nothing. Off, such a
+    # recipe is stored as sent at version 1 and logged. A version 1 recipe the rewrite brings
+    # to version 2 is stored either way.
+    recipe_write_fence: bool = False
+
     # Subjects a described arm's member walk reads when its first reverse page truncates
     # without a confirmed root. The walk takes the whole filtered set up to this many and
     # confirms it by the subjects' arcs. The default, shared with Search's resubmit, covers the deepest measured

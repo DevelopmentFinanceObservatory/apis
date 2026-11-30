@@ -106,10 +106,13 @@ def _publish_body(**overrides: object) -> dict[str, object]:
 
 
 class _Deps:
-    """Wires every store the publish and recipe doors use over one SQLite-backed store."""
+    """Wires every store the publish and recipe doors use over one SQLite-backed store, `store`
+    when given, with the recipe write fence `write_fence`."""
 
-    def __init__(self) -> None:
-        self.store = FakeVersionRecordDatasetStore()
+    def __init__(
+        self, *, store: FakeVersionRecordDatasetStore | None = None, write_fence: bool = False
+    ) -> None:
+        self.store = store if store is not None else FakeVersionRecordDatasetStore()
         self.artifact_store = LiveArtifactStore(
             buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
             inventory=LiveArtifactInventory(store=self.store),
@@ -118,7 +121,7 @@ class _Deps:
         self.snapshot_reader = LiveSnapshotReader(store=self.store)
         self.now = datetime(2026, 6, 1, tzinfo=UTC)
         self.version_writer = LiveVersionRecordWriter(store=self.store, now=lambda: self.now)
-        self.recipe_store = LiveRecipeStore(store=self.store)
+        self.recipe_store = LiveRecipeStore(store=self.store, write_fence=write_fence)
         self.version_lister = LiveVersionLister(store=self.store)
 
     def client(self, *, allowed_principals: frozenset[str] = frozenset({_PRINCIPAL})) -> TestClient:
@@ -754,6 +757,62 @@ def test_a_version_1_recipe_the_sweep_cannot_bring_to_version_2_is_stored_at_ver
         for route in ("publish", "recipe")
     ]
     assert all(reason in line["reasons"] for line in logged)
+
+
+@pytest.mark.parametrize("route", ["publish", "recipe"])
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        pytest.param(
+            {**_canonical(schema_version=1), "replay_key": "rpk_" + "0" * 32},
+            "unreproducible",
+            id="other-hashes",
+        ),
+        pytest.param(
+            _canonical(
+                schema_version=1,
+                roots=[{**_canonical_root(), "scope": {"entities": {"observationAbout": ["a"]}}}],
+            ),
+            "scope_unverified",
+            id="scoped-root",
+        ),
+    ],
+)
+def test_a_fenced_write_of_a_version_1_recipe_the_rewrite_cannot_bring_to_version_2_is_refused(
+    body: dict[str, object], reason: str, route: str
+) -> None:
+    """With the write fence on, a version 1 recipe the rewrite would leave at version 1 is
+    refused `request_invalid` naming its reason, and neither the recipe nor a published frame
+    is written."""
+    deps = _Deps(write_fence=True)
+    client = deps.client()
+    if route == "recipe":
+        deps.publish(client)
+
+    response = _write(deps, client, route, body)
+
+    assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
+    assert reason in response.json()["detail"], response.text
+    assert deps.stored_recipe() is None
+    published = deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION)
+    assert (published is None) is (route == "publish")
+
+
+@pytest.mark.parametrize("route", ["publish", "recipe"])
+@pytest.mark.parametrize("fence", [False, True])
+def test_a_version_1_recipe_the_rewrite_brings_to_version_2_is_stored_whatever_the_fence(
+    fence: bool, route: str
+) -> None:
+    deps = _Deps(write_fence=fence)
+    client = deps.client()
+    if route == "recipe":
+        deps.publish(client)
+
+    response = _write(deps, client, route, _columns("b", "a"))
+
+    assert response.status_code == 200, response.text
+    stored = deps.stored_recipe()
+    assert stored is not None and stored["schema_version"] == 2
 
 
 def _recipe_of_compact_size(size: int) -> dict[str, object]:
