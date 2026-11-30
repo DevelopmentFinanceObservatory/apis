@@ -28,9 +28,12 @@ its class's cap (`doors.publish.publish_decoded_cap`), so in the service only a 
 exclusive.
 
 An ask holds the bytes it names, a small publish's few kilobytes included. Beside the bytes the
-ledger counts its holders and admits at most `ByteLedger.most_holders` at once, the budget over
-the smaller configured charge, whatever each asks, so the store pool check
-(`config.check_pool_covers_holders`) covers every holder.
+ledger counts its holders and admits at most `ByteLedger.most_holders` at once, whatever each
+asks, so the store pool check (`config.check_pool_covers_holders`) covers every holder. Outside
+and background callers together hold at most the budget over the smaller configured charge. A
+ledger with a Studio reserve keeps one holder more for Studio, as it keeps bytes, and Studio
+may take any holder free, so a Studio ask that finds its bytes free also finds a holder, beside
+outside holders of a few kilobytes each.
 
 `caller_class` names the class of the request in context. Work that is admitted as a class of
 its own binds it (`admitting_as`). The work executor binds the class of each job it seats
@@ -183,6 +186,8 @@ class ByteLedger:
         self.budget = budget_bytes
         self.build_charge = build_charge
         self.flat_charge = flat_charge
+        self._non_studio_holder_cap = budget_bytes // min(build_charge, flat_charge)
+        self._studio_holders = 1 if studio_reserve_bytes else 0
         outside_cap = budget_bytes - studio_reserve_bytes
         self._caps = {
             CallerClass.studio: budget_bytes,
@@ -192,6 +197,7 @@ class ByteLedger:
         self._cond = threading.Condition()
         self._held = dict.fromkeys(CallerClass, 0)
         self._holders = 0
+        self._non_studio_holders = 0
         self._exclusive_held = False
         self._queue: deque[_Waiter] = deque()
 
@@ -210,8 +216,9 @@ class ByteLedger:
     @property
     def most_holders(self) -> int:
         """The most holders the ledger admits at once, whatever each asks: the budget over the
-        smaller configured charge, as many as could hold a charge each."""
-        return self.budget // min(self.build_charge, self.flat_charge)
+        smaller configured charge, as many as could hold a charge each, which bounds callers
+        other than Studio, and one more kept for Studio when the ledger has a Studio reserve."""
+        return self._non_studio_holder_cap + self._studio_holders
 
     def bytes_for(self, charge: Charge | int) -> int:
         """The bytes `charge` reserves: a `Charge`'s configured bytes, or a count of bytes."""
@@ -246,6 +253,8 @@ class ByteLedger:
             return False
         if waiter.caller is CallerClass.studio:
             return True
+        if self._non_studio_holders >= self._non_studio_holder_cap:
+            return False
         non_studio = self._held[CallerClass.outside] + self._held[CallerClass.background]
         if non_studio + waiter.ask > self._caps[CallerClass.outside]:
             return False
@@ -256,6 +265,8 @@ class ByteLedger:
     def _take(self, waiter: _Waiter) -> None:
         waiter.granted = True
         self._holders += 1
+        if waiter.caller is not CallerClass.studio:
+            self._non_studio_holders += 1
         if waiter.exclusive:
             self._exclusive_held = True
             self._held[waiter.caller] += self.budget
@@ -292,6 +303,8 @@ class ByteLedger:
                     self._exclusive_held = False
                 self._held[caller] -= returned
                 self._holders -= 1
+                if caller is not CallerClass.studio:
+                    self._non_studio_holders -= 1
             finally:
                 self._grant()
 
