@@ -108,8 +108,8 @@ from materialise.statistics import (
 logger = logging.getLogger(__name__)
 
 FIGURES_UNORDERED_EVENT = "datasets_figures_frame_unordered"
-"""The `event` of the line logged when `frame_figures` folds a frame whose groups are out of
-canonical order in one pass; it carries the frame's `rows`."""
+"""The `event` of the line logged when `frame_figures` folds a frame in which a group
+appears in more than one run in one pass; it carries the frame's `rows`."""
 
 WarningDestination = Literal["gap", "diagnostics", "step", "caveat", "warning", "retired"]
 """Where a warning code's fact goes: a description gap, the manifest's diagnostics, a step, a
@@ -1300,7 +1300,7 @@ def series_facts(figures: SeriesFigures, *, rows: int | None, periods: int | Non
 FIGURES_SLICE_ROWS = 5_000
 """The rows `frame_figures` computes statistics over at once: a slice holds at most this many
 unless one `(stat_var, role cells)` group alone holds more. Two cases defeat the bound: a frame
-out of canonical order is folded in one pass, and group detection reads the `stat_var` and role
+in which a group appears in more than one run is folded in one pass, and group detection reads the `stat_var` and role
 columns of the whole frame. Smaller slices lower the peak memory of the record build and add
 per-slice time."""
 
@@ -1312,9 +1312,9 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
 
     The statistics are computed over `_series_slices` of the frame and folded with no
     Parquet file, so one pass holds at most one slice's rows in working memory; the figures
-    equal one pass over the whole frame. Two cases defeat the slicing: a frame out of
-    canonical order is folded in one pass (logged as `FIGURES_UNORDERED_EVENT`), and group
-    detection reads the `stat_var` and role columns of the whole frame."""
+    equal one pass over the whole frame. Two cases defeat the slicing: a frame in
+    which a group appears in more than one run is folded in one pass (logged as
+    `FIGURES_UNORDERED_EVENT`), and group detection reads the `stat_var` and role columns of the whole frame."""
     return fold_series_figures(
         (
             compute_series_statistics_table(part)
@@ -1336,8 +1336,9 @@ def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
 
     A canonical frame orders its rows by `collation_sort_keys` over `stat_var`, the role
     columns, then the rest of its grain (`grammar.derive_columns`), so each group's rows are
-    contiguous; a publish checks that order when it hashes the frame (`frame_sha256`). A frame
-    whose groups are out of that order is one slice."""
+    contiguous; a publish checks that order when it hashes the frame (`frame_sha256`). Groups
+    contiguous in any order slice alike, and the figures stay in first-appearance order. A
+    frame in which a group appears in more than one run is one slice."""
     table = frame.table
     count = table.num_rows
     if count <= rows:
@@ -1346,7 +1347,7 @@ def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
     starts = _group_starts(frame)
     if starts is None:
         logger.warning(
-            "description record: frame groups are out of canonical order, "
+            "description record: a frame group appears in more than one run, "
             "computing figures in one pass rows=%d",
             count,
             extra={JSON_FIELDS_ATTR: {"event": FIGURES_UNORDERED_EVENT, "rows": count}},
@@ -1364,27 +1365,23 @@ def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
 
 def _group_starts(frame: Frame) -> np.ndarray | None:
     """The row positions where each `(stat_var, role cells)` group of `frame` starts, then
-    its row count, or `None` when the groups are not in canonical order (a group's key is less
-    than the one before it, or a group reappears). The whole-frame comparison arrays are
-    freed on return, before the first slice is cut."""
+    its row count, or `None` when a group appears in more than one run (more runs than
+    distinct group keys), the one case in which slicing would split a group. The whole-frame
+    comparison arrays are freed on return, before the first slice is cut."""
     table = frame.table
     count = table.num_rows
     group_columns = frame.columns[: frame.columns.index(TIME_PERIOD_COLUMN)]
     keys = collation_sort_keys(table, group_columns)
-    # Each row against the one before it: `later` where its group key is greater, `same`
-    # where it is equal, compared column by column from the last.
-    later = pa.repeat(pa.scalar(False), count - 1)
+    # Each row against the one before it: `same` where its group key is equal, compared
+    # column by column.
     same = pa.repeat(pa.scalar(True), count - 1)
-    for column in reversed(keys.columns):
+    for column in keys.columns:
         values = column.chunk(0) if column.num_chunks == 1 else column.combine_chunks()
-        after, before = values.slice(1), values.slice(0, count - 1)
-        greater = cast("pa.BooleanArray", pc.greater(after, before))
-        equal = pc.equal(after, before)
-        later = cast("pa.BooleanArray", pc.or_(greater, pc.and_(equal, later)))
-        same = pc.and_(equal, same)
-    if later.true_count + same.true_count < count - 1:
+        same = pc.and_(pc.equal(values.slice(1), values.slice(0, count - 1)), same)
+    starts = np.concatenate(([0], pc.add(pc.indices_nonzero(pc.invert(same)), 1).to_numpy()))
+    if keys.take(starts).group_by(keys.column_names).aggregate([]).num_rows < len(starts):
         return None
-    return np.concatenate(([0], pc.add(pc.indices_nonzero(later), 1).to_numpy(), [count]))
+    return np.concatenate((starts, [count]))
 
 
 def _period_count(table: pa.Table) -> int:
