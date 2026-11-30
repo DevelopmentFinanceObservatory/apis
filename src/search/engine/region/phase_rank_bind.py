@@ -1130,10 +1130,10 @@ async def _house_shapes_without_election(
     join its recalled shapes, and the record of the reads their derivation swallowed
     (`_derived_house_shapes`); none, and None, when nothing joins.
 
-    Nothing joins when the part pins a code or when its leading reading, the first shape
-    recall holds, is no house default dataset's (`CodeIndex.house_defaults`): "what share
-    of Kenya's debt is owed to China" leads with a debt series, so the DAC1 flows at the
-    tail of its recall seat nothing and the phase runs once. Otherwise each recalled
+    Nothing joins when the part's leading reading, the first shape recall holds, is no
+    house default dataset's (`CodeIndex.house_defaults`): "what share of Kenya's debt is
+    owed to China" leads with a debt series, so the DAC1 flows at the tail of its recall
+    seat nothing and the phase runs once. Otherwise each recalled
     five-tuple a house default dataset answers is read in recall order through its first
     recalled shape, and the house rule reads the part over that shape
     (`_house_rows_without_election`). The first five-tuple whose derived shapes the measure
@@ -1141,9 +1141,9 @@ async def _house_shapes_without_election(
     no rows, or none the rules admit, passes to the next. The prune then judges the shapes
     beside the recalled ones, so "ODA to Kenya excluding the CRS" answers from DAC2a. The
     path asks no question, so it runs on either binder route whatever decision model is
-    set (`SearchSettings.move_decision_model`)."""
-    if state.code_pinned:
-        return [], None
+    set (`SearchSettings.move_decision_model`), and on a part that pins a code as on any
+    other: the prune judges the pinned codes in each derived shape's vocabulary
+    (`judge_pinned_parts`)."""
     index = get_index()
     house = frozenset(index.house_defaults().values())
 

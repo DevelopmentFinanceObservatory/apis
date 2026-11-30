@@ -2759,3 +2759,29 @@ def test_a_code_pinned_part_takes_the_house_step_like_any_other(
     assert (line["standing"] is not None) is standing
     assert line["moved"] is standing
     assert decision["fired"] == (["default_dataset"] if standing else [])
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+def test_a_code_pinned_part_that_seats_no_menu_takes_the_house_rule(
+    monkeypatch: pytest.MonkeyPatch, seat: SimpleNamespace, binder: str
+) -> None:
+    """A code-pinned part (`ResolveState.code_pinned`) that seats no menu takes the house
+    rule as any part does (`phase_rank_bind._house_shapes_without_election`): "ODA to
+    Kenya excluding the CRS" recalls the CRS flows, which it excludes, and DAC1's donor
+    totals, which publish no recipient, so DAC2a's shape is derived, joins them and
+    answers."""
+    monkeypatch.setattr(phase_rank_bind, "_pins_on_code", lambda state, admissible: True)
+    query = "ODA to Kenya excluding the CRS"
+
+    _resolve(
+        query,
+        ["Kenya"],
+        variable="ODA",
+        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        query_text=query,
+        source_scope=part_scope(excluded=[_CRS]),
+        binder=_JevDouble() if binder == "jev" else _PickingBinder(),
+    )
+
+    assert len(seat.derived) == 1
+    assert [_datasets(svs) for svs in seat.elected] == [{_DAC2A}]

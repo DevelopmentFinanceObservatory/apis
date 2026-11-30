@@ -14,6 +14,7 @@ from search.engine.binders.jev_request import restated_request
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import LLMInfraError
 from search.engine.interpretation import Interpretation
+from search.engine.region import phase_rank_bind
 from search.engine.region.phase_rank_bind import _phase_bind, _stand_in_declined
 from search.engine.region.state import ResolveState
 from search.engine.shape import SlotKeyDraft
@@ -394,11 +395,12 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
     search_settings, seat: int, on_bind_menu: bool, requests: int
 ):
     """The binder read a menu of one shape. A basis sibling then takes the seat after it
-    and the house rule's dataset's derived shape the seat after that
-    (`phase_rank_bind._take_seat`), so the part holds two seats the binder read no word
-    on. An answer on either is off the binder's menu (`ResolveState.bind_menu_size`,
-    `StatedWordsRequest.on_bind_menu`), so Jev rates its words in a request of its own; an
-    answer on the menu shape reads the bind's rating and sends none."""
+    and the house rule's dataset's derived shape the seat after that, both through the
+    one seat writer (`phase_rank_bind._take_seat`), so the part holds two seats the binder
+    read no word on. An answer on either is off the binder's menu
+    (`ResolveState.bind_menu_size`, `StatedWordsRequest.on_bind_menu`), so Jev rates its
+    words in a request of its own; an answer on the menu shape reads the bind's rating and
+    sends none."""
     search_settings(qualifier_coverage="refuse")
     shapes = [replace(_READER_PERSONS, shape_id=f"shape{i}") for i in range(3)]
     state = _state(
@@ -407,7 +409,23 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
     state.capped_shapes = shapes[:1]
     state.binder = FixedBinder(_UniversalBindOutput(chosen_shape_index=0))
     assert asyncio.run(_phase_bind(state)) is None
-    state.capped_shapes.extend(shapes[1:])
+    assert state.bind_result is not None
+    seated = [state.bind_result.chosen_shape_index]
+    for target in shapes[1:]:
+        moved = phase_rank_bind._take_seat(
+            state,
+            state.bind_result,
+            target,
+            read=((), (), ()),
+            source=seated[-1],
+            fired=(),
+            drafts=[],
+            series=None,
+        )
+        state.bind_result = moved
+        seated.append(moved.chosen_shape_index)
+    assert seated == [0, 1, 2]
+    assert state.capped_shapes == shapes
     state.binder = binder = _RecordingJev(ask := FakeAsk({}))
 
     _run(state)
