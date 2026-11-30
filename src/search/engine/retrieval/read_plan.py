@@ -963,7 +963,7 @@ class PairPlan:
         self, national_currency: NationalCurrency, *, codes: Mapping[str, frozenset[str]]
     ) -> tuple[PairPlan, tuple[CoverageGap, ...]]:
         """This plan under a unit bound to each place's national currency, and the places
-        it leaves out, by reason: each place's series keeps only its facets in the one
+        it leaves out by reason. Each place's series keeps only its facets in the one
         currency `codes` names for it, as a mint narrows its probe
         (`materialise.national_currency.narrow_to_currencies`), and the group is elected
         again from the narrowed probes, selecting no one unit (`national_currency`). A place

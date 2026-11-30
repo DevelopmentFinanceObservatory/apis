@@ -922,8 +922,7 @@ NATIONAL_CURRENCY_ROLES = ("observationAbout", "origin", "destination")
 class NationalCurrency:
     """A unit pin naming the currency of the place bound to `role`, as identity v1's
     `{"national_currency": {"role": R}}` unit binding does: the facets whose unit is the one
-    currency the graph's `nationalCurrencyOf` names for that place, served as published and
-    never converted."""
+    currency the graph's `nationalCurrencyOf` names for that place, served as published."""
 
     role: str
 

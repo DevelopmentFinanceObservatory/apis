@@ -256,8 +256,8 @@ def _facet_binding_admits(
     Ref, set and null-ref bindings apply `binding_admits_value`. Request-form units use
     `satisfies`, and a facet without a unit fails them. With `elected_units`, unit admission
     is handled per StatVar elsewhere, so return `None`. Unbound bindings also return `None`,
-    as does a national-currency unit, which admits a facet by place: the answer's read plan
-    holds each place to its own currency (`facets.in_national_currency`).
+    as does a national-currency unit, which admits facets by place because the answer's
+    read plan holds each place to its own currency (`facets.in_national_currency`).
     """
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return lambda value, binding=binding: binding_admits_value(binding, value)

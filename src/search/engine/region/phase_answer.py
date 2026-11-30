@@ -1413,10 +1413,10 @@ def failed_closed(
     refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None,
 ) -> RegionResult:
     """The refusal of an answer that cannot stand, describing `candidate` where the
-    candidates door answers (`ResolveState.no_data(candidate=)`): the answer to `refusal`
-    where its national-currency filtering refused (`phase_shared.national_currency_refusal`),
-    else no_data `facet_not_available` for a definite answer read as a composite that no
-    scope states. The refused answer contributes nothing: the part's warnings, departure
+    candidates door answers (`ResolveState.no_data(candidate=)`). It is the answer to
+    `refusal` where its national-currency filtering refused
+    (`phase_shared.national_currency_refusal`), else no_data `facet_not_available` for a
+    definite answer read as a composite that no scope states. The refused answer contributes nothing: the part's warnings, departure
     facts, re-election warning and judgement are restored to `mark`, taken where its
     producer's answer became specific, before the elected answer is grounded or the
     candidates are (`ResolveState.mark_answer`), and the related-measures read started for

@@ -111,8 +111,7 @@ class DfoParts:
 class DfoInputs:
     """What the DFO layer reads of one release: `declarations`, the coverage view `coverage`
     (`coverage_rows` over `series`), each facet's provenance, each variable's sorted
-    provenances from every series of it and a `ReleaseGraphReader`
-    over `edges` and `nodes`."""
+    provenances from every series of it, and a `ReleaseGraphReader` over `edges` and `nodes`."""
 
     declarations: Declarations
     coverage: pa.Table
@@ -283,9 +282,9 @@ def _variable_facets(
     under each provenance (a facet with no unit gives `None`), from its series' facets
     (`facets`, whose provenances `facet_provenances` holds by facet), grouping `series` once.
 
-    Every series counts, whatever roles its variable declares: a variable whose
+    Every series counts, whatever roles its variable declares. A variable whose
     `observationProperties` name no donor or recipient (one observed `observationAbout` a
-    place alone) has no coverage row and is still published by its facets' datasets. Raises
+    place alone) has no coverage row, and its facets' datasets publish it. Raises
     `PlatformRefusal` with code `unknown_facet` for a series naming a facet
     `facet_provenances` lacks.
     """

@@ -468,9 +468,9 @@ def _in_national_currency(facets_batch: dict, unit: IdentityFacetBinding | None)
     when `unit` binds each place's national currency, by the rule the answer serves
     (`facets.currency_native_matches`, as `national_currency.narrow_to_currencies` applies
     it): nominal amounts in that currency, so a place with none (Panama, whose WEO GDP the
-    graph holds only in US dollars while it names the balboa its currency) is no option,
-    and a constant-price unit in that currency offers nothing. `facets_batch` as it is for
-    any other unit binding. Each place's currency is the loaded conversion catalogue's
+    graph holds only in US dollars while it names the balboa its currency) is left out of
+    the options, and a constant-price unit in that currency offers nothing. Any other unit
+    binding returns `facets_batch` unchanged. Each place's currency is the loaded conversion catalogue's
     (`ConversionCatalogue.national_currencies`); with none loaded the read raises a
     retryable `EngineInfraError`."""
     if not isinstance(unit, IdentityFacetValueNationalCurrency):

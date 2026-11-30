@@ -930,7 +930,7 @@ class CodeIndex:
         Such a StatVar answers either code, so it cannot stand for `code` alone. IDS gives
         one net-flow StatVar both `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD`. `code` compares
         upper-cased. Empty for a code no StatVar shares, and for one `provenance` does not
-        hold. Whether a code still stands alone in its own unit is `code_stands_alone`."""
+        hold. `code_stands_alone` says whether a code stands alone in its own unit."""
         code = code.upper()
         return tuple(
             sorted(

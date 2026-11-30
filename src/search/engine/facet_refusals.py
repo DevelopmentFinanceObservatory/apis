@@ -17,9 +17,9 @@ For request-form units, `elected_units` admits only each StatVar's elected
 unit refs. Without that map, `unit_refs.satisfies` tests the request directly, within
 the caller's absolute monotonic `deadline`; an expired deadline raises.
 A national-currency unit admits a facet whose unit holds nominal amounts in a currency
-(`materialise.facets.nominal_currency`). Which currency is each place's own is the
-answer's per-place narrowing; a place without a facet in its own currency is a coverage
-gap there, never a refusal here.
+(`materialise.facets.nominal_currency`). The answer's per-place narrowing decides which
+currency is each place's own, and a place without a facet in its own currency is a
+coverage gap there.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def _national_currency_admits(facet: Facet) -> bool:
     """Whether `facet` can serve a national-currency unit binding: its unit holds nominal
     amounts in a currency (`materialise.facets.nominal_currency`), the only units the
     answer's per-place rule serves (`facets.currency_native_matches`), so a constant-price
-    unit is never admitted."""
+    unit is excluded."""
     return nominal_currency(facet.unit) is not None
 
 

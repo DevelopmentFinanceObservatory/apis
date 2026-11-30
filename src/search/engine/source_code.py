@@ -13,7 +13,7 @@ holds it, `source_code_ambiguous` when two allowed provenances hold it and the p
 source, and `source_code_shares_variable` when its source gives one of its StatVars another
 code too, so the StatVar cannot stand for the code alone (IDS gives one net-flow StatVar both
 DT.NFL.IMFC.CD and DT.NFL.MIDA.CD). A code that pins a unit (`CodeIndex.source_code_unit`)
-stands alone when every code sharing its StatVars pins another (`stands_alone`): WEO's NGDPD
+stands alone when every code sharing its StatVars pins another (`stands_alone`). WEO's NGDPD
 names GDP in US dollars and NGDP the same StatVar in each place's national currency. Such a
 part binds the unit facet to its code's pin (`SeriesCodeMembers.unit`, `pin_binding`), and a
 unit the part states that names another currency refuses `source_code_not_held` with cause
@@ -66,7 +66,7 @@ _TOKEN = re.compile("[^\\s()\\[\\]{}<>\"'\u2018\u2019\u201c\u201d,;:!?]+")
 _CODE_MARKS = re.compile(r"[._\d]")
 # A dotted series code as the World Bank writes one, held (DT.TDS.DEGG.CD) or not
 # (NY.GDP.MKTP.KD): a two-letter topic, then two or more segments of two to five capitals or
-# digits. It catches dotted codes the index does not hold; a held code, dotted or not (WEO's
+# digits. It catches dotted codes the index does not hold. A held code, dotted or not (WEO's
 # NGDPD), is found by lookup. No query of the eval corpus or the sentence panel holds a token
 # of this shape that is not a code; OECD agency ids (OECD.DCD.FSD), web hosts (www.oecd.org)
 # and numbered targets (3.3.1) fall outside it.
@@ -183,7 +183,7 @@ def bound_pin(binding: IdentityFacetBinding | None) -> UnitPin | None:
 
 
 def pin_binding(pin: UnitPin) -> IdentityFacetBinding:
-    """The identity unit binding that serves the code pin `pin` and never converts: the
+    """The identity unit binding that serves the code pin `pin` unconverted: the
     literal ref of a unit dcid, or identity v1's national-currency binding."""
     if isinstance(pin, NationalCurrency):
         return IdentityFacetValueNationalCurrency(

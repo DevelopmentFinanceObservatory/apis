@@ -1710,10 +1710,11 @@ def export_source_codes(
     may carry several (WEO's GDP in national currency and in US dollars). A listed dataset
     without codes must lift this rule before it is listed.
 
-    A row whose `(provenance, code)` is in `pins` carries it as `unit`: the unit dcid, or
-    `{"national_currency": {"role": R}}` as identity v1 writes the binding. `_check_source_code_units`
-    refuses a pin the graph contradicts, reading the facet units of each variable by provenance
-    from `units` and the observation properties each variable declares from `roles`."""
+    A row whose `(provenance, code)` is in `pins` carries it as `unit`, either the unit
+    dcid or `{"national_currency": {"role": R}}` as identity v1 writes the binding.
+    `_check_source_code_units` refuses a pin the graph contradicts, reading the facet units of
+    each variable by provenance from `units` and the observation properties each variable
+    declares from `roles`."""
     arcs = reader.node_arcs_batch(list(dcids))
     members: dict[tuple[str, str], set[str]] = defaultdict(set)
     uncoded: list[str] = []

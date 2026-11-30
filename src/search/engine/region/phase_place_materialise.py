@@ -1607,7 +1607,7 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     the pin (`_bind_code_unit`). Unit text whose stated members agree with the pin adds
     nothing (`_states_pin`), and unit text stating another currency or constant prices
     refuses `source_code_not_held` with cause `unit`, since the code names its series in
-    one unit and never converts.
+    one unit and serves it as published.
     """
     pin = state.source_code.unit if state.source_code is not None else None
     # Unit parse failures return ``unit_not_resolved`` or ``unit_request_unsupported``. The

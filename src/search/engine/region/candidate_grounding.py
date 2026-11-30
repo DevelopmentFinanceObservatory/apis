@@ -184,7 +184,8 @@ def _twin_unit_filters(
     """Each candidate's unit filter as a member of a twin cluster naming a currency
     (`facets.cluster_currency_filter`), whatever else is on the menu, so a twin answering
     for an elected shape with no data serves the cluster's currency. Every candidate takes
-    None when the request binds a unit, which then decides the facets."""
+    None when the request binds a unit or the part's series code pins one, which then decides
+    the facets."""
     if (
         state.unit_request is not None
         or state.unit_facet_filter is not None
@@ -286,7 +287,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     _cand_twin_unit_filters = _twin_unit_filters(state, candidates)
     # A series code pinning each place's own currency holds each candidate's places to it
     # (`phase_shared.code_unit_admission`). A candidate the filtering refuses is dropped, and
-    # the part refuses with the elected one's refusal when it is the elected one.
+    # when it is the elected one the part refuses with its refusal.
     _national = code_unit_admission(state)
     _cand_filtered: list[FilteredAnswer] = []
     _unserved: set[int] = set()

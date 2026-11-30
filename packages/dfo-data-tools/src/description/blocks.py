@@ -568,8 +568,8 @@ def served_codes(
     read from its provenance and named by it, and the code stands alone in `unit`, the one
     unit every series is served in unconverted (`_served_unit`), `None` otherwise
     (`CodeIndex.code_stands_alone`). A code no other code of its provenance shares a
-    variable with stands alone in any unit; WEO's `NGDPD` stands alone only in US dollars.
-    A code pinned to each place's national currency is never exact here, since a record
+    variable with stands alone in any unit. WEO's `NGDPD` stands alone only in US dollars.
+    A code pinned to each place's national currency is not exact here, since a record
     does not say which currency is each place's own. A computed version's series were made
     from the variables the codes name, so none of their codes is exact."""
     pairs = sorted({pair for codes, _ in held for pair in codes})
