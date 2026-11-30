@@ -11,7 +11,6 @@ import functools
 import itertools
 import logging
 import threading
-import time
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -29,6 +28,7 @@ from search.engine.bind import (
     identity_population,
     left_to_the_engine,
     sole_option_properties,
+    taxonomy_is_whole,
 )
 from search.engine.clients.graph import (
     EngineGraphClient,
@@ -39,10 +39,12 @@ from search.engine.clients.graph import (
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
 from search.engine.degraded_reads import (
+    LOST_READ_ERRORS,
     DegradedReads,
     attach,
     carry,
     fail_open_reads,
+    note_lost_read,
     recording_degraded_reads,
 )
 from search.engine.departures import direction_inferred
@@ -1471,29 +1473,41 @@ def _alternate_settled(state: ResolveState, index: int) -> SettledShape:
     drafts are the reply's as the binder wrote them (`ResolveState.reply_drafts`) and its
     stray drafts (`ResolveState.stray_drafts`), on the properties the shape declares
     (`_alternate_drafts`). The places are the alternate's own (`_alternate_binder`).
-    Settled once per pass beside each elected shape (`ResolveState.alternate_settles`),
-    since a direction rival's places are the elected shape's
-    (`ResolveState.direction_rivals`)."""
-    _settles_beside(state)
-    settled = state.alternate_settles.get(index)
-    if settled is None:
-        shape = state.capped_shapes[index]
-        settled = state.alternate_settles[index] = settle_shape(
-            _election_entry(state),
-            shape,
-            _alternate_drafts(state, shape),
-            _alternate_binder(state, index),
-        )
+    Settled once per pass beside each elected shape and each assignment of the
+    alternate's places (`ResolveState.alternate_settles`), since a direction rival's places
+    are the elected shape's (`ResolveState.direction_rivals`)."""
+    _settles_beside(state, index)
+    memo = state.alternate_settles.get(index)
+    if memo is not None:
+        return memo[1]
+    shape = state.capped_shapes[index]
+    settled = settle_shape(
+        _election_entry(state),
+        shape,
+        _alternate_drafts(state, shape),
+        _alternate_binder(state, index),
+    )
+    state.alternate_settles[index] = (state.alternate_place_roles.get(index), settled)
     return settled
 
 
-def _settles_beside(state: ResolveState) -> None:
+def _settles_beside(state: ResolveState, index: int | None = None) -> None:
     """Empty the settle and plan memos when another elected shape has taken the place of
-    the one they were made beside (`ResolveState.alternate_settles_beside`)."""
+    the one they were made beside (`ResolveState.alternate_settles_beside`), and forget the
+    alternate at `index`'s settling and plan when they were made under another assignment
+    of its places than `state.alternate_place_roles` holds: the part binds its
+    alternates' places again each time it plans them (`_plan_alternates`), beside the same
+    elected shape too."""
     if state.alternate_settles_beside is not state.shape_draft:
         state.alternate_settles.clear()
         state.alternate_plans.clear()
         state.alternate_settles_beside = state.shape_draft
+    if index is None:
+        return
+    memo = state.alternate_settles.get(index)
+    if memo is not None and memo[0] != state.alternate_place_roles.get(index):
+        del state.alternate_settles[index]
+        state.alternate_plans.pop(index, None)
 
 
 def alternate_plan(state: ResolveState, index: int) -> AlternatePlan:
@@ -1516,7 +1530,7 @@ def alternate_plan(state: ResolveState, index: int) -> AlternatePlan:
 
     Every reader is synchronous and reads the plan `ready_alternate_plans` made beside the
     elected shape in play, so no reader makes a plan or the read one can need."""
-    _settles_beside(state)
+    _settles_beside(state, index)
     plan = state.alternate_plans.get(index)
     assert plan is not None, f"no plan made for alternate {index} (`ready_alternate_plans`)"
     return plan
@@ -1526,26 +1540,72 @@ async def ready_alternate_plans(state: ResolveState) -> None:
     """Make the plan of every alternate a reader can ask for (`alternate_plan`) beside the
     elected shape in play: each capped shape whose roles the query's places bind
     (`state.alternate_place_roles`) other than the elected shape and its breakdowns, whose
-    readings the guard derives from no plan (`_derived_reading`). A plan already made is
-    kept. A plan whose breakdown election reads coverage (`_plan_reads`) is made off the
-    event loop, as the elected shape's is (`_settle_breakdown`), the reads side by side."""
+    readings the guard derives from no plan (`_derived_reading`). A plan already made
+    under the alternate's places is kept. The settlings run off the event loop, one
+    thread for the batch, and a plan whose breakdown election reads coverage
+    (`_plan_reads`) is made off it too, as the elected shape's is (`_settle_breakdown`),
+    the reads side by side. An alternate whose settling or plan raises drops, logged at
+    warning (`_guarded_plan`), so one alternate cannot fail the part."""
     _settles_beside(state)
+    indices = [
+        index
+        for index in sorted(state.alternate_place_roles)
+        if index != state.elected_index and index not in state.breakdown_rivals
+    ]
+    for index in indices:
+        _settles_beside(state, index)
+    indices = [index for index in indices if index not in state.alternate_plans]
+    if not indices:
+        return
+    settled = await asyncio.to_thread(_settle_each, state, indices)
     reading: list[int] = []
-    for index in sorted(state.alternate_place_roles):
-        if (
-            index == state.elected_index
-            or index in state.breakdown_rivals
-            or index in state.alternate_plans
-        ):
-            continue
-        if _plan_reads(state, index):
-            reading.append(index)
-        else:
-            state.alternate_plans[index] = _alternate_plan(state, index)
+    for index in indices:
+        match settled[index]:
+            case Drop() as dropped:
+                state.alternate_plans[index] = dropped
+            case True:
+                reading.append(index)
+            case False:
+                state.alternate_plans[index] = _guarded_plan(state, index)
     plans = await asyncio.gather(
-        *(asyncio.to_thread(_alternate_plan, state, index) for index in reading)
+        *(asyncio.to_thread(_guarded_plan, state, index) for index in reading)
     )
     state.alternate_plans.update(zip(reading, plans, strict=True))
+
+
+def _settle_each(state: ResolveState, indices: Sequence[int]) -> dict[int, bool | Drop]:
+    """Settle each alternate at `indices` (`_alternate_settled`), by index: whether its plan
+    reads coverage (`_plan_reads`), or the `Drop` of one whose settling raised, logged at
+    warning."""
+    settled: dict[int, bool | Drop] = {}
+    for index in indices:
+        try:
+            settled[index] = _plan_reads(state, index)
+        except Exception as exc:
+            settled[index] = _dropped_for(state, index, exc)
+    return settled
+
+
+def _guarded_plan(state: ResolveState, index: int) -> AlternatePlan:
+    """`_alternate_plan`, or the `Drop` of an alternate whose plan raised, logged at
+    warning."""
+    try:
+        return _alternate_plan(state, index)
+    except Exception as exc:
+        return _dropped_for(state, index, exc)
+
+
+def _dropped_for(state: ResolveState, index: int, exc: Exception) -> Drop:
+    """The `Drop` of the alternate at `index`, whose settling or plan raised `exc`, logged
+    at warning with its traceback."""
+    logger.warning(
+        "part %d: the alternate at menu index %d drops: its settling or plan raised %s",
+        state.variable_index,
+        index,
+        type(exc).__name__,
+        exc_info=True,
+    )
+    return Drop(f"its settling or plan raised {type(exc).__name__}")
 
 
 def _plan_reads(state: ResolveState, index: int) -> bool:
@@ -1650,12 +1710,12 @@ def _held_drafts(
     left out, beside those values: the values grounding narrowed out of a set
     (`SlotBindingDraft.narrowed_out`), or every value of a draft no taxonomy value applies
     to (`bound_values.applies_value`), which leaves its slot to the engine. Both hold only
-    where the taxonomy is the whole family's (`bind.identity_population`). On a recall
+    where the taxonomy is the whole family's (`bind.taxonomy_is_whole`). On a recall
     sample a value the sample lacks is not known to be unheld, so every draft stays as
     written and the alternate's walk decides."""
     declared = {slot.property_dcid for slot in shape.slot_keys if slot.property_dcid}
     drafted = {draft.property_dcid for draft in state.reply_drafts}
-    taxonomy = (shape.slot_taxonomy or {}) if identity_population(shape)[1] else {}
+    taxonomy = (shape.slot_taxonomy or {}) if taxonomy_is_whole(shape) else {}
     held: list[tuple[SlotBindingDraft, tuple[str, ...]]] = []
     for draft in grounded_drafts(
         [
@@ -2559,8 +2619,12 @@ async def _reelect_zero_observation_sibling(
     election entry elects it from the same reply and runs the election's phases and read,
     and the part adopts the fork (`ResolveState.adopt`), so it states what a question
     electing the stand-in states, and warns `elected_shape_no_data` after its place
-    warnings. A fork that refuses, raises a refusal, reads no data or has no time left is
-    logged as an error, and the elected shape's no-data result stands.
+    warnings. A fork that refuses, raises a refusal, settles elsewhere or reads no data is
+    logged as an error, one that loses a read is noted and logged at warning
+    (`_ReplayLostRead`), and either way the elected shape's no-data result stands. The fork
+    cannot elect a shape this request read empty (`ResolveState.read_empty`): the elected
+    shape, and each stand-in the probe read without data. A stand-in the probe did not read
+    is no confirmed absence, since the fork's status rule would drop it as one.
     Its `elected` starts as the stand-in's draft label and becomes the shape label of the
     Spec built for the stand-in, on the definite path and among candidates alike
     (`ResolveState.state_reelected_reading`). A part refused before any such Spec is built
@@ -2667,7 +2731,14 @@ async def _reelect_zero_observation_sibling(
     if _winner is not None:
         no_data_label = state.shape_draft.label
         index = _index_by_group[_shape_group_key(_winner.shape)]
-        replayed = await _replayed_election(state, index, facet_reads=facet_reads.served())
+        replayed = await _replayed_election(
+            state,
+            index,
+            facet_reads=facet_reads.served(),
+            read_empty=frozenset({state.elected_index, *(readings.keys() - _with_data.keys())}),
+        )
+        if isinstance(replayed, _ReplayLostRead):
+            return mat_result
         if isinstance(replayed, str):
             # The probe read data that the stand-in's own election does not: the two
             # disagree about one shape, so the elected shape's no-data result stands.
@@ -2692,15 +2763,14 @@ async def _reelect_zero_observation_sibling(
 
 # The refusals a replayed election of a stand-in can raise that leave the elected shape's
 # no-data result standing (`_replayed_election`): a refusal of the whole request, a place
-# set the stand-in cannot read, a relaxed part refused, and a read past the deadline.
+# set the stand-in cannot read, and a relaxed part refused. A read the fork loses, past the
+# deadline among them, is a lost read (`degraded_reads.LOST_READ_ERRORS`).
 _REPLAY_REFUSALS: Final = (
     DefaultScopeIndexSourcedError,
     *RATE_TABLE_REFUSALS,
     PlaceSetTooLargeError,
     PlaceSetNotAdmittedError,
     _RelaxedPartRefused,
-    TimeoutError,
-    dc_graph.GraphDeadlineExceededError,
 )
 
 
@@ -2760,9 +2830,21 @@ class _FacetReads:
         return read
 
 
+@dataclass(frozen=True)
+class _ReplayLostRead:
+    """A replayed election that lost a read (`degraded_reads.LOST_READ_ERRORS`), noted as a
+    lost read and logged at warning where it was caught (`_replayed_election`)."""
+
+    error: str
+
+
 async def _replayed_election(
-    state: ResolveState, index: int, *, facet_reads: _FacetReads | None = None
-) -> ResolveState | str:
+    state: ResolveState,
+    index: int,
+    *,
+    facet_reads: _FacetReads | None = None,
+    read_empty: frozenset[int] | None = None,
+) -> ResolveState | str | _ReplayLostRead:
     """The part electing the stand-in at capped-shape `index` in place of the elected
     shape, as a question electing it would: a fork of the part as it stood at election
     entry (`ResolveState.pre_election`) whose kept reply elects `index` (`elect_reply`),
@@ -2770,10 +2852,18 @@ async def _replayed_election(
     fork tries no stand-in of its own, since `_phase_materialise` is not run on it, and
     emits no progress events. Returns the fork when its read has data, else why it does
     not answer: a phase refused, the election settled on another index, the read has no
-    data, the deadline leaves no time to try, or the fork raised. Any error the fork
-    raises leaves the elected shape's no-data result standing; one outside the refusals a
-    replay expects (`_REPLAY_REFUSALS`), such as a graph read the probe did not make
-    failing, is logged with its traceback.
+    data, or the fork raised. Any error the fork raises leaves the elected shape's no-data
+    result standing. A read the fork loses (`degraded_reads.LOST_READ_ERRORS`), a graph
+    read the probe did not make failing or a deadline crossed inside the fork, is noted as
+    a lost read (`note_lost_read`) and logged at warning, and returns `_ReplayLostRead`, so
+    no cache stores the no-data answer a later request may answer with the stand-in's data.
+    A refusal a replay expects
+    (`_REPLAY_REFUSALS`) notes nothing, and any other error is a fault in the code, logged
+    with its traceback.
+
+    The replay starts whatever the time left: the fork's materialise read is served from
+    what the stand-in's probe read (`facet_reads`), and its phases keep their own deadline
+    handling, so a stand-in whose probe found data is not thrown away for the clock alone.
 
     The fork owns every read it starts: its member walks, its alternates' presence read
     and a listing of Earth's countries it started in the pass's `countries_listings`.
@@ -2790,14 +2880,16 @@ async def _replayed_election(
     `facet_reads` is the graph the fork's materialise read goes through: the stand-in's
     probe's, so a read the probe made is served from what it returned (`_FacetReads`). The
     fork reads through its own graph everywhere else and keeps it, so nothing a part that
-    adopts the fork holds reads through the view."""
+    adopts the fork holds reads through the view.
+
+    `read_empty` holds the menu indices this request read empty (`ResolveState.read_empty`),
+    the elected index alone by default, so the fork's election cannot settle on one of
+    them (`bind.rank_elected`)."""
     snapshot = state.pre_election
     assert snapshot is not None  # `_phase_settle` takes it before any read
-    if state.deadline is not None and time.monotonic() >= state.deadline:
-        return "has no time left before the deadline"
     fork = snapshot.fork()
     fork.emit = None
-    fork.read_empty = frozenset({state.elected_index})
+    fork.read_empty = read_empty if read_empty is not None else frozenset({state.elected_index})
     listings = state.countries_listings
     held_listings = CountriesListings(listings.on_loop, listings.on_alternates_pool)
     record = DegradedReads()
@@ -2805,7 +2897,20 @@ async def _replayed_election(
     try:
         with recording_degraded_reads(into=record):
             try:
-                refused = await _replayed_phases(fork, index, facet_reads=facet_reads)
+                refused: str | _ReplayLostRead | None = await _replayed_phases(
+                    fork, index, facet_reads=facet_reads
+                )
+            except LOST_READ_ERRORS as exc:
+                note_lost_read("stand-in replayed election", exc)
+                logger.warning(
+                    "part %d: the replayed election of the stand-in at menu index %d lost a "
+                    "read: %s: %s",
+                    state.variable_index,
+                    index,
+                    type(exc).__name__,
+                    exc,
+                )
+                refused = _ReplayLostRead(type(exc).__name__)
             except _REPLAY_REFUSALS as exc:
                 refused = f"raises {type(exc).__name__}"
             except Exception as exc:

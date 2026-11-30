@@ -1228,12 +1228,43 @@ def identity_population(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool
     whether they are the whole family: the index's rows or a held family a walk can extend
     no further (`bound_values.held_family_exact`), where what they lack the family lacks.
     Otherwise they are a recall sample, or a held family that is a floor a walk may extend,
-    and a value they lack a member outside it may hold. A ``sole_option``
-    claim on a sample is marked `SlotBindingDraft.sampled`
-    (`phase_election._validate_sole_option_bindings`), and a drafted set on one is left as
-    written (`_narrowed_to_held`)."""
+    and a value they lack a member outside it may hold, so a drafted set on one is left as
+    written (`_narrowed_to_held`): narrowing drops values the question named, which only
+    the whole family can show no member holds."""
     population, index_sourced = identity_member_facts(shape)
     return population, index_sourced or held_family_exact(shape)
+
+
+def taxonomy_is_whole(shape: ShapeDraft) -> bool:
+    """Whether `shape`'s slot taxonomy (`ShapeDraft.slot_taxonomy`) describes the whole
+    family its identity denotes (`identity_population`), so a value no taxonomy value
+    applies to is one no member holds: a family the index carries whose taxonomy was read
+    from the index's rows (`ShapeDraft.slot_taxonomy_index_sourced`), or a held family the
+    tables hold whole (`bound_values.held_family_exact`), whose members the taxonomy of a
+    shape stamped with it describes (`identity_member_facts`)."""
+    _population, index_sourced = identity_member_facts(shape)
+    if index_sourced:
+        return shape.slot_taxonomy_index_sourced
+    return held_family_exact(shape)
+
+
+def claim_population(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
+    """The members of the family `shape`'s identity denotes (`identity_member_facts`), and
+    whether a ``sole_option`` claim is judged on them as the whole family
+    (`phase_election._validate_sole_option_bindings`): the index's rows or any family the
+    catalogue holds (`ShapeDraft.held_family`). Otherwise they are a recall sample, and a
+    claim the sample does not refute is marked `SlotBindingDraft.sampled` for the walk to
+    settle.
+
+    A held family of base variables is a floor a walk may extend (`identity_population`),
+    but a claim names a value the question did not, so it stands on the family the
+    catalogue states: a base member the walk adds outside it is no reading the claim
+    leaves out. "fertility rate in Kenya" claims ``gender=Female``, which every member of
+    the held World Development Indicators family asserts. Read as a sample, the claim goes to
+    the walk with ``gender`` open, which settles a family holding a member that asserts no
+    gender, and the walk refutes the value the held family forces."""
+    population, index_sourced = identity_member_facts(shape)
+    return population, index_sourced or shape.held_family is not None
 
 
 def _narrowed_to_held(
@@ -1241,8 +1272,8 @@ def _narrowed_to_held(
 ) -> list[SlotBindingDraft]:
     """The drafts with each set of two or more values narrowed to those some value of the
     slot's taxonomy on `shape` applies (`bound_values.applies_value`), where at least one
-    is and not all are, on a shape whose members are the whole family
-    (`identity_population`). The removed values ride on the draft
+    is and not all are, on a shape whose taxonomy is the whole family's
+    (`taxonomy_is_whole`). The removed values ride on the draft
     (`SlotBindingDraft.narrowed_out`), and the answer departs for each. "male and female
     literacy rate" drafts Female and Male on a gender slot whose members hold Female alone,
     and binds Female. A single value, a set no taxonomy value applies, and a slot with no
@@ -1257,7 +1288,7 @@ def _narrowed_to_held(
         options = taxonomy.get(f"{draft.axis}:{draft.property_dcid}")
         if draft.kind in ("value", "set") and len(draft.value_dcids) > 1 and options:
             if complete is None:
-                complete = identity_population(shape)[1]
+                complete = taxonomy_is_whole(shape)
             if not complete:
                 narrowed.append(draft)
                 continue

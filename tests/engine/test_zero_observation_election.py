@@ -9,11 +9,12 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
 
-from dc_graph import GraphReadError
+from dc_graph import GraphDeadlineExceededError, GraphReadError
 from search.engine.assemble import build_no_data_part
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
@@ -2042,18 +2043,24 @@ def test_a_part_with_no_stray_value_keeps_its_answer_and_identities():
 
 
 @pytest.mark.parametrize(
-    "failure",
+    ("failure", "degraded"),
     [
-        pytest.param("refuses", id="a-phase-refuses"),
-        pytest.param("raises", id="a-graph-read-fails"),
+        pytest.param(None, False, id="a-phase-refuses"),
+        pytest.param(GraphReadError("the fork's read failed"), True, id="a-graph-read-fails"),
+        pytest.param(
+            GraphDeadlineExceededError("the fork's read timed out"), True, id="a-read-times-out"
+        ),
+        pytest.param(ValueError("a fault in the code"), False, id="a-code-fault"),
     ],
 )
-def test_a_failed_stand_in_election_leaves_no_read_of_its_own(monkeypatch, failure):
+def test_a_failed_stand_in_election_leaves_no_read_of_its_own(monkeypatch, failure, degraded):
     """The stand-in's probe reads data, but its replayed election fails after it queued a
-    member walk and started its alternates' presence read: a phase refuses, or a graph read
-    the probe did not make fails. The elected shape's no-data result stands, the fork's walk
-    is cancelled, its presence read holds no slot of the alternates' pool, and a scope only
-    its reading consulted leaves the answer undegraded."""
+    member walk and started its alternates' presence read: a phase refuses, a graph read
+    the probe did not make fails or times out, or the code faults. The elected shape's
+    no-data result stands, the fork's walk is cancelled, its presence read holds no slot of
+    the alternates' pool, and a scope only its reading consulted leaves the answer
+    undegraded. A read the fork lost degrades the answer, so no cache stores a no-data
+    answer the stand-in may answer with data once the graph recovers."""
     fork_walks: list[concurrent.futures.Future] = []
     fork_presence: list[concurrent.futures.Future] = []
     start_presence = phase_place_materialise._start_alternates_presence_read
@@ -2077,8 +2084,8 @@ def test_a_failed_stand_in_election_leaves_no_read_of_its_own(monkeypatch, failu
         state.alternate_walks[("queued by the fork",)] = fork_walks[-1]
         # A scope only the fork's reading consulted.
         note_unsettled_scope(_SIBLING_SV)
-        if failure == "raises":
-            raise GraphReadError("the fork's read failed")
+        if failure is not None:
+            raise failure
         return state.no_data("unit_not_resolved")
 
     monkeypatch.setattr(phase_place_materialise, "_start_alternates_presence_read", queued_presence)
@@ -2092,7 +2099,7 @@ def test_a_failed_stand_in_election_leaves_no_read_of_its_own(monkeypatch, failu
 
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"
-    assert not result.degraded
+    assert result.degraded is degraded
     [walk] = fork_walks
     assert walk.cancelled()
     [presence] = fork_presence
@@ -2101,6 +2108,72 @@ def test_a_failed_stand_in_election_leaves_no_read_of_its_own(monkeypatch, failu
         phase_place_materialise._ALTERNATES_SLOTS._value
         == phase_place_materialise._ALTERNATES_WORKERS
     )
+
+
+def test_a_stand_in_whose_probe_read_data_is_replayed_past_the_deadline(monkeypatch):
+    """The request's deadline passes once the stand-in's probe has read its data. The
+    replayed election still runs, its materialise read served from what the probe read, and
+    the part answers with the stand-in."""
+    replayed = phase_place_materialise._replayed_election
+
+    async def past_the_deadline(state, index, **kwargs):
+        state.deadline = time.monotonic()
+        return await replayed(state, index, **kwargs)
+
+    monkeypatch.setattr(phase_place_materialise, "_replayed_election", past_the_deadline)
+
+    result = _run(
+        svs=[_ELECTED_SV, _SIBLING_SV],
+        scores=[0.90, 0.85],
+        obs={f"{_SIBLING_SV}|country/KEN": _KEN_OBS},
+    )
+
+    assert result.status == "definite"
+    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_SIBLING_SV]
+
+
+def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkeypatch):
+    """Two qualifier siblings stand in for the elected shape, and the probe reads data for
+    the second alone: the presence read lists the first at Kenya, but its probe reads none.
+    The second's replayed election holds every shape the request read empty
+    (`ResolveState.read_empty`), the elected shape and the first sibling, so the menu rank
+    cannot settle the fork on either."""
+    probe = phase_place_materialise._materialise_alt_shapes
+
+    def first_sibling_reads_empty(alternates, **kwargs):
+        read = probe(alternates, **kwargs)
+        return read._replace(
+            candidates=[
+                cand
+                for cand in read.candidates
+                if _SIBLING_SV not in (cand.shape.sv_arc_facts or {})
+            ]
+        )
+
+    monkeypatch.setattr(
+        phase_place_materialise, "_materialise_alt_shapes", first_sibling_reads_empty
+    )
+    phases = phase_place_materialise._replayed_phases
+    read_empty: list[frozenset[int]] = []
+
+    async def spying_phases(fork, index, **kwargs):
+        read_empty.append(fork.read_empty)
+        return await phases(fork, index, **kwargs)
+
+    monkeypatch.setattr(phase_place_materialise, "_replayed_phases", spying_phases)
+
+    result = _run(
+        svs=[_ELECTED_SV, _SIBLING_SV, _SIBLING_SV_2],
+        scores=[0.90, 0.85, 0.82],
+        obs={
+            f"{_SIBLING_SV}|country/KEN": _KEN_OBS,
+            f"{_SIBLING_SV_2}|country/KEN": _KEN_OBS,
+        },
+    )
+
+    assert result.status == "definite"
+    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_SIBLING_SV_2]
+    assert read_empty == [frozenset({0, 1})]
 
 
 def test_a_stand_in_s_held_facets_key_on_the_date_need_the_graph_reads_with():

@@ -32,7 +32,7 @@ from search.engine.departures import measure_not_applied, warning_key
 from search.engine.errors import LLMInfraError
 from search.engine.function_words import FUNCTION_WORDS
 from search.engine.interpret import Recall
-from search.engine.qualifier_match import QualifierSpan
+from search.engine.qualifier_match import QualifierMatch, QualifierSpan
 from search.engine.quantity import NamedDenominator
 from search.engine.region.phase_answer import _assemble_carve_outs
 from search.engine.region.phase_election import (
@@ -65,6 +65,7 @@ from search.engine.region.requirements import (
     settle_candidate_set,
 )
 from search.engine.region.state import (
+    CodeRule,
     Requirement,
     ResolveState,
     ValueRule,
@@ -3138,7 +3139,7 @@ def test_a_phrase_sharing_a_departure_departs_once(
 ):
     """Bind sets gender to `values` with no recorded term, and the request's words name
     one of them by its graph label. Unbinding requires the named value and records each
-    other value as the bind model's alone (`model_only_values`), which an answer leaving
+    other value as the bind model's alone (`named_values` names it not), which an answer leaving
     it unapplied departs and is never refused on. Each answer binds the gender values its
     row names. Every phrase departs once: the named value under the words' value
     requirement when the answers lack gender, else under its own name, and each
@@ -3202,6 +3203,56 @@ def test_a_phrase_sharing_a_departure_departs_once(
         for warning, fact in departures
         for text in (warning.message, fact.asked or "", *fact.values)
     )
+
+
+def test_unbinding_refuses_only_on_the_value_a_qualifier_match_covers(search_settings):
+    """The request's words name no gender, and its admitted qualifier match on `gender`
+    covers Female alone. Unbinding the drafted Female and Male requires Female, which
+    refuses unapplied, and records Male as the bind model's alone, which does not
+    (`value_labels.named_values`)."""
+    search_settings(qualifier_coverage="refuse")
+    state = _state(
+        variable="literacy rate",
+        shape_draft=_VALUE_LITERACY_BY_GENDER,
+        bindings=[_binding("literacyStatus", kind="value", value_dcids=["Literate"])],
+        unplaced=[],
+        entities=(),
+    )
+    state.graph = cast(
+        EngineGraphClient,
+        FakeGraph(
+            nodes={g: {"label": g, "type": "Thing"} for g in ("Female", "Male")},
+            obs={},
+            detect={},
+            resolve={},
+        ),
+    )
+    state.capped_shapes = [_VALUE_LITERACY_BY_GENDER, _VALUE_LITERACY]
+    state.admitted_qualifiers = [
+        QualifierMatch(
+            code_system="gender",
+            code_dcid="Female",
+            label="Female",
+            source="code",
+            matched_text="girls",
+        )
+    ]
+    state.bindings = [
+        *state.bind_result.bindings,
+        _binding("gender", kind="set", value_dcids=["Female", "Male"]),
+    ]
+    unbind_unrealisable(
+        state,
+        BoundValuesUnrealisable(
+            conflicts=(MemberConflict(properties=frozenset({"gender"}), fully_bound=True),)
+        ),
+    )
+
+    assert {
+        requirement.rule.codes: requirement.refuses
+        for requirement in state.requirements
+        if isinstance(requirement.rule, CodeRule) and requirement.rule.property_dcid == "gender"
+    } == {("Female",): True, ("Male",): False}
 
 
 # A phrase's value requirement (`None` when it has none) and unbinding code requirement,

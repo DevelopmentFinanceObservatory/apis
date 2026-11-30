@@ -106,7 +106,7 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.un_system import member_labels
-from search.engine.region.value_labels import draft_value_labels, model_only_values
+from search.engine.region.value_labels import draft_value_labels, named_values
 from search.engine.retrieval.coverage import served_rows
 from search.engine.retrieval.read_plan import BulkPlan, ReadPlan, plan_coverage, serves_nothing
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
@@ -290,7 +290,7 @@ def _handle_sparse_survivors(
     )
 
 
-def _served_series(plan: ReadPlan | None) -> tuple[object, ...] | None:
+def _served_series(plan: ReadPlan | None) -> tuple[frozenset[object], object, object] | None:
     """What `plan` serves: each served series at its places with the facets its group
     dispatches (in bulk, each served member's dispatched facets, `coverage.served_rows`),
     the years read and the roles bound. None for a plan unknown or serving nothing, which
@@ -305,26 +305,59 @@ def _served_series(plan: ReadPlan | None) -> tuple[object, ...] | None:
 
 
 def _one_reading_per_series(specs: list[Spec], grounded: _GroundedCandidates) -> list[Spec]:
-    """`specs` without each one serving the same series as an earlier one (`_served_series`):
-    the same StatVars at the same places, under the same facets, in the same years.
+    """`specs` without each breakdown copy whose served series (`_served_series`) another
+    copy also serves: the same StatVars at the same places, under the same facets, in the
+    same years, or a subset of them.
 
-    The series a reading serves are its answer: its rows, sources and dates all come from
-    them, so two readings serving the same series offer one answer twice, whatever slots
-    their identities carry. A family with no total whose breakdowns share a narrower group
-    of members, by age and sex and by age and wealth over by-age members, has a copy per
-    wider breakdown, and each copy with its extra slot open serves the by-age members, the
-    totals over that slot. Which members hold data depends on the places read, so the
-    breakdown decision cannot fold the copies before the read. The first-ranked reading
+    The copies are those of one shape a family with no total offers per breakdown
+    signature (`phase_place_materialise._settle_breakdown`): the elected reading and its
+    `breakdown` rivals, which differ only by the signature they leave open. The series a
+    copy serves are its answer: its rows, sources and dates all come from them. A family
+    whose breakdowns share a narrower group of members, by age and sex and by age and
+    wealth over by-age members, has a copy per wider breakdown, and each copy with its
+    extra slot open serves the by-age members, the totals over that slot. Where the
+    age-and-wealth members hold no data at the places read, that copy serves the by-age
+    series alone, which the age-and-sex copy serves too, so it offers nothing the other
+    does not. Which members hold data depends on the places read, so the breakdown
+    decision cannot fold the copies before the read. A copy serving a strict subset of
+    another's series is dropped, and among copies serving the same series the first-ranked
     stays with its Spec; the elected one ranks first. A lone survivor then answers as any
-    lone breakdown does (`_note_lone_breakdown`). Readings serving different series stay
-    apart."""
-    kept: list[tuple[Spec, tuple[object, ...] | None]] = []
-    for spec in specs:
-        served = _served_series(grounded[spec.spec_id].plan)
-        if served is not None and any(served == other for _spec, other in kept):
-            continue
-        kept.append((spec, served))
-    return specs if len(kept) == len(specs) else [spec for spec, _served in kept]
+    lone breakdown does (`_note_lone_breakdown`).
+
+    Readings of different shapes, or of one StatVar under different unit requests, measure
+    partitions or denominators, so they stay apart whatever they serve."""
+    if not any(grounded[spec.spec_id].candidate.basis == "breakdown" for spec in specs):
+        return specs
+    copies = [
+        (i, served)
+        for i, spec in enumerate(specs)
+        if (
+            spec.spec_id == grounded.elected_spec_id
+            or grounded[spec.spec_id].candidate.basis == "breakdown"
+        )
+        and (served := _served_series(grounded[spec.spec_id].plan)) is not None
+    ]
+    dropped = {
+        i
+        for i, served in copies
+        if any(
+            _serves_within(served, other) and (served != other or j < i)
+            for j, other in copies
+            if j != i
+        )
+    }
+    return [spec for i, spec in enumerate(specs) if i not in dropped]
+
+
+def _serves_within(
+    served: tuple[frozenset[object], object, object],
+    other: tuple[frozenset[object], object, object],
+) -> bool:
+    """Whether every series `served` names (`_served_series`) is one `other` names, in the
+    same years under the same roles."""
+    rows, years, roles = served
+    other_rows, other_years, other_roles = other
+    return years == other_years and roles == other_roles and rows <= other_rows
 
 
 def _note_lone_breakdown(state: ResolveState, grounded: _GroundedCandidates, spec: Spec) -> None:
@@ -777,7 +810,7 @@ async def _record_unheld_values(
     leave unmet on some answer (`judge_value_requirements` with `read_words` false), so a set
     whose every answer binds or holds each drafted value reads no labels. The words rule then
     judges those values by their labels. A value no recorded term supports is the bind
-    model's reading of the measure the phrase names, not a value the user typed (`value_labels.model_only_values`), as LiveBirth is of
+    model's reading of the measure the phrase names, not a value the user typed (`value_labels.named_values` names it not), as LiveBirth is of
     "birth rate", and records nothing. The requirement refuses nothing, so the set offers
     each candidate and departs the value once unless every candidate applies it
     (`requirements.settle_candidate_set`)."""
@@ -817,7 +850,8 @@ async def _record_unheld_values(
     requirements: list[Requirement] = []
     for prop in dict.fromkeys(prop for prop, _value in pending):
         values = [value for on, value in pending if on == prop]
-        model = model_only_values(state, prop, values, labels)
+        named = named_values(state, prop, values, labels, matches=state.admitted_qualifiers)
+        model = tuple(value for value in values if value not in named)
         requirements += [
             _unheld_requirement(prop, value, labels[value], drafted_sets[prop, value])
             for value in values

@@ -16,7 +16,7 @@ from code_index.shared import get_index, get_measure_index
 from code_index.types import BroadReading, MeasureAxis
 from search.engine.bind import (
     SlotBindingDraft,
-    identity_population,
+    claim_population,
     validate_requested_all_bindings,
 )
 from search.engine.bind_repair import (
@@ -1017,8 +1017,9 @@ def _validate_sole_option_bindings(
     the population leaves a reading without it does not force it, so no binding rule
     produced the draft and the slot is left unbound.
 
-    On the index's family or a held family, which are complete, the slot forces a value
-    only when every member asserts the property with that one value (`sole_shared_value`,
+    On the index's family or a held family, which the claim is judged on as complete
+    (`bind.claim_population`) even where a walk may extend the held family, the slot forces
+    a value only when every member asserts the property with that one value (`sole_shared_value`,
     the rule the engine binds a shared value by). A member asserting another value or
     none fails the claim: "life expectancy" offers ``Resident`` as the one value of
     ``residentStatus``, but members of the held family hold no resident status.
@@ -1042,7 +1043,7 @@ def _validate_sole_option_bindings(
     (`without_sampled_claims`), settles it (`phase_place_materialise._judge_sampled_claims`).
     A shape with no members passes every claim through.
     """
-    population, complete = identity_population(shape_draft)
+    population, complete = claim_population(shape_draft)
     if not population:
         return bindings
     constraints = [member.read_constraints() for member in population.values()]

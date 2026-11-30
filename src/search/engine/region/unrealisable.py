@@ -14,7 +14,7 @@ request-named one a recorded term supports is recorded as a code requirement
 refuses `qualifier_not_bound` with that answer as its flagged match, and a candidate set
 departs it `measure_not_applied` unless every answer applies it
 (`region.requirements.judge`). One no recorded term supports, which only the bind model
-read (`value_labels.model_only_values`), is a code requirement that does not refuse
+read (`value_labels.named_values` names it not), is a code requirement that does not refuse
 (`region.state.Requirement.refuses`), so an answer read without it stands and departs
 `measure_not_applied` under its name. A resubmit binds only values its request posted, so
 every value counts as request-named: each one unbound is recorded under its name
@@ -44,7 +44,7 @@ from search.engine.region.state import (
     unjudged_requirement,
     with_requirement,
 )
-from search.engine.region.value_labels import model_only_values
+from search.engine.region.value_labels import named_values
 from search.engine.retrieval.bound_values import without_values
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable
 from search.engine.shape import ShapeDraft, SlotKeyDraft
@@ -61,7 +61,7 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
     those two classes go silently, each slot shown unbound: the request's words named
     neither. What the engine derived from every unbound property goes with it
     (`ResolveState.forget_bound`). A request-named value no recorded term supports
-    (`value_labels.model_only_values`) becomes a code requirement that does not refuse
+    (`value_labels.named_values` names it not) becomes a code requirement that does not refuse
     (`_model_value_requirements`). An answer leaving it unapplied stands and departs
     `measure_not_applied` under its name, else its slot's. Each term the request named for
     the other values becomes a code requirement on the codes it names (`asked_terms`),
@@ -80,7 +80,8 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
     for prop in sorted(properties - engine_chosen - unnamed):
         bound = _bound_values(state.bindings, prop)
         labels = _value_labels(bound, graph=state.graph)
-        model = model_only_values(state, prop, bound, labels)
+        named = named_values(state, prop, bound, labels, matches=state.admitted_qualifiers)
+        model = tuple(value for value in bound if value not in named)
         slot = _slot_name(state.shape_draft, prop)
         _require(state, _model_value_requirements(prop, model, labels, slot=slot))
         values = tuple(value for value in bound if value not in model)

@@ -25,7 +25,8 @@ from search.engine.config import settings
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import availability, phase_place_materialise
+from search.engine.region import availability, candidate_collapse, phase_place_materialise
+from search.engine.region.candidate_grounding import _GroundedCandidates
 from search.engine.region.codes import PLACE_SCOPE_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions, ResolveState
@@ -38,7 +39,7 @@ from search.engine.retrieval.standard import (
 )
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import TimeWindow
+from search.models import Spec, TimeWindow
 from statvar_members import member_digest
 from tests.engine._alternate_replay import assert_stand_in_replays
 from tests.engine._binders import ReplyBinder, elected_reply
@@ -709,6 +710,65 @@ def test_two_breakdowns_serving_the_same_series_answer_as_one(bind_catalogue) ->
         answer.spec_id
     ]
     assert [departure.code for departure in result.departure_facts.values()] == ["closest_match"]
+
+
+class _ElectedFirst(dict):
+    """Grounded candidates by spec id whose first is the elected one."""
+
+    elected_spec_id = "0"
+
+
+@pytest.mark.parametrize(
+    ("readings", "kept"),
+    [
+        pytest.param(
+            [(None, {"age"}), ("breakdown", {"age"})], ["0"], id="breakdowns-serving-the-same"
+        ),
+        pytest.param(
+            [(None, {"age"}), ("breakdown", {"age", "age-and-sex"})],
+            ["1"],
+            id="a-breakdown-serving-within-a-later-one",
+        ),
+        pytest.param(
+            [(None, {"age", "age-and-sex"}), ("breakdown", {"age"}), ("breakdown", {"age"})],
+            ["0"],
+            id="breakdowns-serving-within-the-elected",
+        ),
+        pytest.param(
+            [(None, {"age", "age-and-sex"}), ("breakdown", {"age", "age-and-wealth"})],
+            ["0", "1"],
+            id="breakdowns-serving-different-series",
+        ),
+        pytest.param(
+            [(None, {"gdp"}), ("measure", {"gdp"})], ["0", "1"], id="a-level-and-a-per-capita"
+        ),
+    ],
+)
+def test_a_breakdown_copy_serving_series_another_copy_serves_folds_into_it(
+    monkeypatch: pytest.MonkeyPatch, readings, kept
+) -> None:
+    """A breakdown copy (the elected reading beside `breakdown` rivals) answers no series
+    another copy does not, when its served series are the other's or a subset of them, so it
+    folds into it, the first-ranked among equals. Readings that are no breakdown copies, a
+    level and a per-capita reading of one StatVar serving the same series under two unit
+    requests, stay apart."""
+    served = {str(i): series for i, (_basis, series) in enumerate(readings)}
+    monkeypatch.setattr(
+        candidate_collapse,
+        "_served_series",
+        lambda plan: (frozenset(served[plan]), None, None),
+    )
+    grounded = _ElectedFirst(
+        (str(i), SimpleNamespace(plan=str(i), candidate=SimpleNamespace(basis=basis)))
+        for i, (basis, _series) in enumerate(readings)
+    )
+    specs = [SimpleNamespace(spec_id=str(i)) for i in range(len(readings))]
+
+    folded = candidate_collapse._one_reading_per_series(
+        cast(list[Spec], specs), cast(_GroundedCandidates, grounded)
+    )
+
+    assert [spec.spec_id for spec in folded] == kept
 
 
 def test_two_breakdowns_serving_different_series_stay_two_readings(bind_catalogue) -> None:

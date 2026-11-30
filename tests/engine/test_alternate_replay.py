@@ -4,7 +4,10 @@ imputed multilateral fixtures that offer one."""
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import logging
+import threading
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
@@ -22,6 +25,7 @@ from search.engine.region import candidates as candidates_module
 from search.engine.region import phase_place_materialise
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.phase_election import SettledShape
+from search.engine.region.phase_place_materialise import Drop
 from search.engine.region.state import CodeRule, ResolveState
 from search.engine.retrieval.bound_values import RoleKeys
 from search.engine.shape import ShapeDraft, SlotKeyDraft
@@ -274,9 +278,11 @@ def test_a_drafted_value_the_alternates_shape_lacks_opens_or_drops_by_the_questi
 def test_an_alternate_settles_again_beside_another_elected_shape(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """An alternate's settling reads the shape in play, so the memo serves it once per
-    elected shape (`phase_place_materialise._alternate_settled`): settled again after a
-    stand-in takes the elected shape's place, never reused from beside the old one."""
+    """An alternate's settling reads the shape in play and its own places, so the memo
+    serves it once per elected shape and assignment of its places
+    (`phase_place_materialise._alternate_settled`): settled again after a stand-in takes
+    the elected shape's place, and after the part binds the alternate's places again
+    beside the same elected shape, never reused from before."""
     settled_beside: list[object] = []
 
     def settle(_entry, shape, drafts, binder, **_kwargs):
@@ -293,6 +299,7 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
         alternate_settles={},
         alternate_plans={},
         alternate_settles_beside=None,
+        alternate_place_roles={2: "recipient"},
         pre_election=SimpleNamespace(),
     )
     settled = cast(ResolveState, state)
@@ -301,9 +308,54 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
     again = phase_place_materialise._alternate_settled(settled, 2)
     state.shape_draft = stand_in
     after = phase_place_materialise._alternate_settled(settled, 2)
+    state.alternate_plans[2] = object()
+    state.alternate_place_roles = {2: "donor"}
+    rebound = phase_place_materialise._alternate_settled(settled, 2)
 
-    assert again is first and after is not first
-    assert settled_beside == [elected, stand_in]
+    assert again is first and after is not first and rebound is not after
+    assert settled_beside == [elected, stand_in, stand_in]
+    assert 2 not in state.alternate_plans
+
+
+def test_an_alternate_whose_settling_raises_drops_and_the_others_plan(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """The alternates settle off the event loop (`ready_alternate_plans`), and one whose
+    settling raises drops, logged at warning, while the others are planned."""
+    threads: list[threading.Thread] = []
+
+    def settle(_entry, shape, drafts, binder, **_kwargs):
+        threads.append(threading.current_thread())
+        if shape == "faulty":
+            raise ValueError("a fault in the settling")
+        return SimpleNamespace(refusal="no_member", repair=None)
+
+    monkeypatch.setattr(phase_place_materialise, "settle_shape", settle)
+    monkeypatch.setattr(phase_place_materialise, "_alternate_drafts", lambda _state, _shape: [])
+    monkeypatch.setattr(phase_place_materialise, "_alternate_binder", lambda _state, _index: None)
+    elected = object()
+    state = SimpleNamespace(
+        capped_shapes=[elected, "faulty", "refusing"],
+        shape_draft=elected,
+        elected_index=0,
+        breakdown_rivals={},
+        variable_index=0,
+        alternate_settles={},
+        alternate_plans={},
+        alternate_settles_beside=None,
+        alternate_place_roles={1: "recipient", 2: "recipient"},
+        pre_election=SimpleNamespace(),
+    )
+
+    with caplog.at_level(logging.WARNING, logger=phase_place_materialise.logger.name):
+        asyncio.run(phase_place_materialise.ready_alternate_plans(cast(ResolveState, state)))
+
+    assert state.alternate_plans == {
+        1: Drop("its settling or plan raised ValueError"),
+        2: Drop("its settled bindings refuse (no_member)"),
+    }
+    assert threading.main_thread() not in threads
+    assert [record.levelno for record in caplog.records] == [logging.WARNING]
 
 
 def _hold_literacy_families(bind_catalogue: Callable[[Catalogue], None]) -> None:

@@ -39,7 +39,7 @@ from search.engine.region import value_labels
 from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.requirements import judge
-from search.engine.region.value_labels import model_only_values
+from search.engine.region.value_labels import named_values
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.models import GraphRef, QuantityForm
@@ -718,6 +718,34 @@ def test_a_bind_answer_the_schema_refuses_carries_its_usage_and_names_its_detail
     assert "response.parsed is None" in record.getMessage()
 
 
+@pytest.mark.parametrize(
+    ("index_sourced_taxonomy", "bound"),
+    [
+        pytest.param(True, ["Female"], id="taxonomy-of-the-index-rows"),
+        pytest.param(False, ["Female", "Male"], id="taxonomy-of-a-recall-sample"),
+    ],
+)
+def test_a_drafted_set_narrows_only_on_the_taxonomy_of_the_whole_family(
+    monkeypatch: pytest.MonkeyPatch, index_sourced_taxonomy: bool, bound: list[str]
+):
+    """The index carries the family the shape's identity denotes, so its members are the
+    whole family. A drafted set narrows to the values the slot's taxonomy holds only where
+    that taxonomy was read from the index's rows (`bind.taxonomy_is_whole`); one read from a
+    recall sample may lack a value a member holds, and the set stays as written."""
+    monkeypatch.setattr(bind_module, "identity_member_facts", lambda shape: ({}, True))
+    shape = dataclasses.replace(
+        _shape("by_sex", slot_keys=(_GENDER_SLOT,), slot_taxonomy={"how:gender": ["Female"]}),
+        slot_taxonomy_index_sourced=index_sourced_taxonomy,
+    )
+    drafted = SlotBindingDraft(
+        axis="how", property_dcid="gender", kind="set", value_dcids=["Female", "Male"]
+    )
+
+    (grounded,) = bind_module.grounded_drafts([drafted], shape)
+
+    assert grounded.value_dcids == bound
+
+
 def _value(prop: str, value: str) -> SlotBindingDraft:
     return SlotBindingDraft(axis="how", property_dcid=prop, kind="value", value_dcids=[value])
 
@@ -733,7 +761,7 @@ def _value(prop: str, value: str) -> SlotBindingDraft:
 def test_a_value_bound_on_a_slot_the_elected_shape_lacks_is_disclosed(drafts):
     """The bind elects the population shape, which has no slots, and binds values on
     properties it lacks that no word of "population" names. Each stray value is the
-    model's alone (`model_only_values`), so the population reading answers and departs
+    model's alone (`value_labels.named_values` names it not), so the population reading answers and departs
     `measure_not_applied` under each value's name, and the trace records none of them."""
     result = _resolve_population(_ForeignSlotLLM(drafts))
 
@@ -832,9 +860,16 @@ def test_a_value_name_cannot_span_request_text_sources():
         dropped_qualifier_phrases=("education",),
     )
 
-    assert model_only_values(
-        state, "crsPurpose", ["CRSPurposeCode11220"], {"CRSPurposeCode11220": "primary education"}
-    ) == ("CRSPurposeCode11220",)
+    assert (
+        named_values(
+            state,
+            "crsPurpose",
+            ["CRSPurposeCode11220"],
+            {"CRSPurposeCode11220": "primary education"},
+            matches=(),
+        )
+        == ()
+    )
 
 
 # The prompt's member sample uses recall members, even when the index has more.

@@ -597,7 +597,7 @@ class Requirement:
     departure naming no phrase in particular ("A requested gender value was not applied."),
     true of any of its requirements left unapplied, so it discloses those of its phrases
     that need it whatever the others. `refuses` is `False` for a value only the bind model
-    read (`phase_rank_bind.model_only_values`). An answer is judged on it, and one leaving
+    read (`value_labels.named_values` names it not). An answer is judged on it, and one leaving
     it unapplied discloses it and stands."""
 
     term: ResolvedQualifier
@@ -1620,8 +1620,12 @@ class ResolveState:
     # elected shape (`phase_place_materialise._alternate_settled`). A settling reads the
     # shape in play and its places, so the memo holds settlings beside one elected shape,
     # `alternate_settles_beside`, and empties when another takes its place, as a stand-in
-    # does. Each pass, ours and the UN pass, holds a state of its own.
-    alternate_settles: dict[int, SettledShape] = field(default_factory=dict)
+    # does. Each settling is held with the assignment of the alternate's places it was
+    # made under (`alternate_place_roles`), and is made again under another. Each pass,
+    # ours and the UN pass, holds a state of its own.
+    alternate_settles: dict[int, tuple[PlaceAssignment | None, SettledShape]] = field(
+        default_factory=dict
+    )
     alternate_settles_beside: ShapeDraft | None = None
     # Each alternate's plan, by capped-shape index: what its walk reads, or why it drops
     # (`phase_place_materialise.alternate_plan`). Built from its settling, so it is held and

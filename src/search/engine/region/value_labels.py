@@ -1,9 +1,8 @@
 """The labels of the values a bind drafted, and which of them only the bind model read.
 
 `draft_value_labels` names each drafted value, `value_names` lists every name the qualifier
-matcher reads for a value, `named_values` keeps the values the question names for one shape,
-and `model_only_values` keeps the values no recorded term of the request names by one of
-them."""
+matcher reads for a value, and `named_values` keeps the values the question names for one
+shape; any other value is the bind model's alone."""
 
 from __future__ import annotations
 
@@ -89,9 +88,11 @@ def named_values(
     menu choices the shape's own settling admits, or a value one of whose names
     (`value_names`, under its label in `labels`) is a run of the question's texts
     (`_worded_values`). The one test of a named value for an alternate's drafted value its
-    shape does not hold (`phase_place_materialise._named_unheld`) and for a stray value
-    (`phase_rank_bind._stray_requirements`): a named value refuses or drops, any other
-    departs or opens its slot."""
+    shape does not hold (`phase_place_materialise._named_unheld`), for a stray value
+    (`phase_rank_bind._stray_requirements`), for a value an unbinding drops
+    (`unrealisable.unbind_unrealisable`) and for a drafted value a candidate leaves unmet
+    (`candidate_collapse._record_unheld_values`): a named value refuses or drops, any other
+    is the bind model's alone and departs or opens its slot."""
     covered = {
         value
         for value in values
@@ -101,26 +102,6 @@ def named_values(
     }
     worded = set(_worded_values(state, prop, [v for v in values if v not in covered], labels))
     return tuple(value for value in values if value in covered or value in worded)
-
-
-def model_only_values(
-    state: ResolveState, prop: str, values: Sequence[str], labels: Mapping[str, str]
-) -> tuple[str, ...]:
-    """The `values` bound on `prop` that no recorded term of the request supports, so only
-    the bind model read them from the words. A term supports every value on `prop` when it
-    is an admitted qualifier match on `prop` or a query record a binding on it covers, and
-    supports one value when one of its names (`value_names`) is a run of the variable,
-    a dropped qualifier phrase or the single-variable query, so "women" names Female by
-    its synonym. Each source is read separately. A value with no name is the model's. An
-    answer that cannot apply a supported value refuses `qualifier_not_bound` on it, and one
-    that cannot apply a model-only value discloses it (`unrealisable.unbind_unrealisable`,
-    `phase_rank_bind._stray_requirements`)."""
-    if any(match.code_system == prop for match in state.admitted_qualifiers) or any(
-        record.slot == prop and record.disposition == "bound" for record in state.query_qualifiers
-    ):
-        return ()
-    worded = set(_worded_values(state, prop, values, labels))
-    return tuple(value for value in values if value not in worded)
 
 
 def _worded_values(
