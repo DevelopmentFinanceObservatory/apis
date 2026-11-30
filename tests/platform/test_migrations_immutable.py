@@ -128,7 +128,7 @@ _DATASET_STORE = {
     "0051_operation_submission_attempts.sql": (
         "1ed11e731b38dcb53ea578b2140b2024d70a2040a8d06ced4170b3dea0decdaf"
     ),
-    "0052_version_root_reads.sql": (
+    "0056_version_root_reads.sql": (
         "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
     ),
 }
