@@ -12,17 +12,19 @@ its cap:
 - `CallerClass.background`, a background mint, holds at most its own cap, never waits, and is
   refused while any caller is queued.
 
-Waiters are granted in arrival order within their class. A waiting ask can move to the Studio
-class in its place (`ByteLedger.reserve`'s `lift`), as a shared rebuild a Studio caller joins
-does (`admission.RebuildFlights.turn`). An outside waiter that cannot have its bytes blocks
-only the outside asks behind it, so a Studio ask passes it. A Studio waiter blocks
-every ask behind it, since any later grant would take from the bytes it waits on. An ask above
-its class's cap raises `AskAboveCap`: no holder may hold more than its class may, so a caller
-prices its work within the cap or refuses it before it asks. The settings keep every configured
-charge within each class cap (`config.DatasetsBuildSettings`), and the publish door bounds each
-publish's ask by its class's cap (`doors.publish.publish_decoded_cap`). A release swap is the
-one exclusive hold (`ByteLedger.exclusive`): it is charged to Studio, waits for an empty ledger,
-holds all of it, and blocks every ask behind it.
+Waiters are granted in arrival order within their class. A waiting ask can move to the Studio class
+in its place (`ByteLedger.reserve`'s `lift`), as a shared rebuild a Studio caller joins does
+(`admission.RebuildFlights.turn`). An outside waiter that cannot have its bytes blocks only the
+outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since
+any later grant would take from the bytes it waits on. An ask above its class's cap raises
+`AskAboveCap`: no holder may hold more than its class may, so a caller prices its work within the
+cap or refuses it before it asks. The settings keep every configured charge within each class cap
+(`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
+(`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame within the
+outside class's cap (`config.fold_rows_fitting`), and a frame1 document's decode within the flat
+charge (`config.frame1_decode_fitting`). A release swap is the one exclusive hold
+(`ByteLedger.exclusive`): it is charged to Studio, waits for an empty ledger, holds all of it, and
+blocks every ask behind it.
 
 An ask holds the bytes it names, a small publish's few kilobytes included. Beside the bytes the
 ledger counts its holders and admits at most `ByteLedger.most_holders` at once, whatever each

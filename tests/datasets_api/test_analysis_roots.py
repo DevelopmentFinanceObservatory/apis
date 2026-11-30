@@ -52,7 +52,7 @@ from datasets_api.versions import RENDER_FORMAT
 from dfo_analysis_engine.frame_ref import FrameRef
 
 from ._deps_doubles import Unwired, closable_ledgers, settings_with
-from ._frame_doubles import link_frame1_only
+from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_definition_door import _client
 from .test_definition_door_groupby_collapse import (
@@ -900,11 +900,11 @@ def test_a_live_root_s_recorded_rows_refuse_a_run_before_its_frame_is_located(
 def test_a_frame1_root_past_the_decode_bound_refuses_with_every_permit_held(
     monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    """A root stored as a frame1 document recorded at 250 MB is past the 216,600,000 bytes a
-    read that decodes it alone takes. A run and an anchor locate the root's stored frame
-    (`analysis.locate_roots`) before they take a materialise permit, so each refuses
+    """A root stored as a frame1 document recorded one byte past `frame1_decode_max_bytes` is
+    past the bound of a read that decodes it. A run and an anchor locate the root's stored
+    frame (`analysis.locate_roots`) before they take a materialise permit, so each refuses
     `over_ceiling` (`bytes`) with every permit held, where a wait for one would refuse a
-    retryable 503."""
+    retryable 503, and never requests the document."""
     permits = closable_ledgers(monkeypatch)
     store = FakeVersionRecordDatasetStore()
     artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
@@ -926,8 +926,9 @@ def test_a_frame1_root_past_the_decode_bound_refuses_with_every_permit_held(
     with store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (250_000_000, digest),
+            (FRAME1_PAST_DECODE_CAP, digest),
         )
+    requested = spy_on_requests(monkeypatch, artifact_store, digest=digest)
     for held in permits:
         held.closed = True
     root = {
@@ -941,6 +942,7 @@ def test_a_frame1_root_past_the_decode_bound_refuses_with_every_permit_held(
 
     assert response.status_code == 422, response.text
     assert (response.json()["code"], response.json()["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert requested == []
 
 
 @pytest.mark.parametrize("change", ["oversized", "aged"])

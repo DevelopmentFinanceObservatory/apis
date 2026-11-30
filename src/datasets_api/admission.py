@@ -4,7 +4,7 @@
 `ledger.ByteLedger` before a mint, a rebuild, a head render, a file renewal, an observations read
 or an analysis run touches frame bytes, and caps waiting at both the configured wait and client
 deadline. A build reserves the ledger's `build_charge`, a render from a stored frame a charge
-priced from the frame's recorded rows and size (`render.stored_render_charge`), and every other
+priced from the frame's recorded rows (`render.stored_render_charge`), and every other
 holder its `flat_charge`. A publish reserves a base and a charge per decoded body byte at its
 door (`doors.publish.publish_charge`). A request reads the code index and coverage of the graph release it bound at
 entry. `ByteLedger.exclusive` holds the whole ledger, and a release swap runs under it, so a

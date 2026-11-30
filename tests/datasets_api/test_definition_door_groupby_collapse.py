@@ -19,7 +19,7 @@ import datasets_api.current as current_module
 import datasets_api.render as render_module
 from artifact_store import LiveArtifactInventory, Tier
 from code_index import CodeIndex
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import rendering_key
 from materialise.formats import (
@@ -35,7 +35,12 @@ from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
-from ._frame_doubles import link_frame1_only
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    record_frame1_size,
+    spy_on_requests,
+)
 from ._graph_doubles import FakeMintGraphReader
 from ._legacy_conversion_trace import MIGRATED_CONVERSION
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -237,41 +242,41 @@ def test_a_groupby_head_hit_collapses_a_base_stored_as_a_frame1_document_alone(m
     assert hashed == []
 
 
+@pytest.mark.parametrize("query", ["bundle=false", _GROUPBY_QUERY], ids=["plain-csv", "groupby"])
 @pytest.mark.parametrize(
-    ("query", "status", "decoded"),
+    ("size_bytes", "status", "decoded"),
     [
-        pytest.param("bundle=false", 200, [FRAME1_MEDIA_TYPE], id="plain-csv-decodes"),
-        pytest.param(_GROUPBY_QUERY, 422, [], id="groupby-refuses"),
+        pytest.param(DEFAULT_FRAME1_DECODE_MAX_BYTES, 200, [FRAME1_MEDIA_TYPE], id="at-the-cap"),
+        pytest.param(FRAME1_PAST_DECODE_CAP, 422, [], id="past-the-cap"),
     ],
 )
-def test_a_frame1_head_hit_pays_the_decode_bound_of_what_it_does(
-    monkeypatch, query, status, decoded
+def test_a_frame1_head_hit_decodes_a_document_up_to_the_decode_cap(
+    monkeypatch, query, size_bytes, status, decoded
 ):
-    """A 100 MB frame1 document, by the size its location records, is under the bound of a
-    render that decodes it alone (216,600,000 bytes at the default ceiling) and past the bound
-    of a groupby, which also folds it (83,543,959 bytes). The groupby refuses before the read."""
+    """A render from a frame1 document, by the size its location records, decodes a document
+    up to `frame1_decode_max_bytes` whether or not it folds, and refuses one past it before its
+    object is requested."""
     spec_id, sidecar = _spec_id_and_sidecar()
     client, version_store, artifact_store = _collapse_client()
     base = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     digest = link_frame1_only(
         version_store, artifact_store, subject_id=spec_id, content_version=base["content_version"]
     )
+    record_frame1_size(version_store, digest=digest, size_bytes=size_bytes)
     with version_store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (100_000_000, digest),
-        )
         # Without the mint's csv link, the plain request renders from the document.
         tx.execute(
             "DELETE FROM datasets.version_artifact WHERE subject_id = %s AND media_type = %s",
             (spec_id, "text/csv"),
         )
     reads = _frame_reads(monkeypatch)
+    requested = spy_on_requests(monkeypatch, artifact_store, digest=digest)
 
     got = client.get(f"/api/datasets/{spec_id}?{query}")
 
     assert got.status_code == status, got.text
     assert reads == decoded
+    assert bool(requested) is bool(decoded)
     if status == 422:
         assert (got.json()["code"], got.json()["ceiling_kind"]) == ("over_ceiling", "bytes")
 
@@ -293,17 +298,16 @@ def _frame_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     ("stored", "ceiling_kind", "decoded"),
     [
         pytest.param("canonical", "rows", [CANONICAL_FRAME_MEDIA_TYPE], id="canonical-frame"),
-        pytest.param("frame1", "bytes", [], id="frame1-document"),
+        pytest.param("frame1", "rows", [FRAME1_MEDIA_TYPE], id="frame1-document"),
     ],
 )
 def test_a_groupby_head_hit_past_the_fold_ceiling_refuses_without_hashing_the_base_frame(
     monkeypatch, stored, ceiling_kind, decoded
 ):
-    """A canonical frame past the fold ceiling refuses on its rows once read. A frame1
-    document refuses on its recorded size before it is read or decoded, since its decode and
-    the fold of its rows would pass the memory a fold at the ceiling takes
-    (`render.frame1_decode_max_bytes`). Neither hashes the base frame, which only a collapse
-    the size of the base frame compares with."""
+    """A canonical frame past the fold ceiling refuses on its rows once read, and so does a
+    frame1 document under the decode cap, which records no rows to refuse on before it is
+    decoded. Neither hashes the base frame, which only a collapse the size of the base frame
+    compares with."""
     spec_id, sidecar = _spec_id_and_sidecar()
     client, version_store, artifact_store = _collapse_client(
         DatasetsBuildSettings(groupby_fold_max_rows=1)

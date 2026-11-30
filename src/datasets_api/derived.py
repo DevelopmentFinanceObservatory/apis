@@ -123,9 +123,9 @@ class DerivedReads:
     recipe_reader: RecipeReader
     enrichment: EnrichmentLookup
     now: Clock
-    fold_max_rows: int
-    """`DatasetsBuildSettings.groupby_fold_max_rows`, which bounds the frame1 document a read
-    decodes (`render.frame1_decode_max_bytes`)."""
+    frame1_max_bytes: int
+    """`DatasetsBuildSettings.frame1_decode_max_bytes`, the largest frame1 document a read
+    decodes."""
 
 
 def root_rendering(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -373,7 +373,7 @@ def locate_derived_frame(
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
         ArtifactExpired: No servable stored frame is left.
-        OverCeilingError: `bytes`, for a frame1 document past `render.frame1_decode_max_bytes`.
+        OverCeilingError: `bytes`, for a frame1 document past `reads.frame1_max_bytes`.
     """
     stored = read_servable_version(
         reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=reads.now()
@@ -381,7 +381,7 @@ def locate_derived_frame(
     location = stored_frame_location(stored.servable)
     if location is None:
         raise ArtifactExpired(id=spec_id, content_version=content_version)
-    refuse_frame1_past_decode_bound(location, fold_max_rows=reads.fold_max_rows)
+    refuse_frame1_past_decode_bound(location, max_bytes=reads.frame1_max_bytes)
     return DerivedFrameSource(
         spec_id=spec_id,
         content_version=content_version,

@@ -393,11 +393,11 @@ def _render_from_stored_frame(
     )
     if plan.frame_mode is None:
         return None
-    refuse_located_frame_past_decode_bound(aged_frame, options=options, plan=plan, deps=deps)
+    refuse_located_frame_past_decode_bound(aged_frame, deps=deps)
     with bounded_materialise_slot(
         deps.materialise_ledger,
         charge=located_frame_charge(
-            aged_frame, options=options, plan=plan, rows=manifest.coverage.rows
+            aged_frame, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
         ),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,

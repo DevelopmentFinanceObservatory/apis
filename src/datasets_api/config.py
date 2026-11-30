@@ -10,7 +10,7 @@ startup when live clients are built. Tests can inject fakes without constructing
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Annotated, Self
+from typing import Self
 
 from pydantic import Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -44,30 +44,111 @@ _MIB = 2**20
 # seats background mints take then (`DatasetsBuildSettings.work_outside_seats`).
 _STUDIO_WORK_SEATS = 2
 _BACKGROUND_WORK_SEATS = 2
-# `DATASETS_GROUPBY_FOLD_MAX_ROWS` where the environment sets none, which also sizes the frame1
-# document a read decodes (`render.frame1_decode_max_bytes`).
-DEFAULT_GROUPBY_FOLD_MAX_ROWS = 2_000_000
-# Frame rows a groupby that sums a frame folds as Arrow. A larger frame refuses over_ceiling
-# (rows). The Arrow fold peaks at about 1 KiB a row above the frame it reads (505 MiB over
-# spec_09ff's 488,979 rows), so a fold at this ceiling takes about 2 GiB. A frame1 document a
-# read decodes is held to that memory too (`render.frame1_decode_max_bytes`). Declared once for
-# `FoldCeilingSettings` and Presentation's settings (`presentation_api.config`).
-GroupbyFoldMaxRows = Annotated[int, Field(default=DEFAULT_GROUPBY_FOLD_MAX_ROWS, ge=1)]
+# Resident bytes a render from a stored frame holds, measured on Linux with the image's
+# allocator settings (`render.stored_render_charge`): a base and a share per frame row. Head-hit
+# renders of 250,000, 750,000 and 1,000,000-row canonical frames to CSV, Excel and Parquet,
+# bundled or not, peaked at most at 100, 116 and 147 MiB above the idle process, against 134,
+# 210 and 249 MiB at this price.
+STORED_RENDER_BASE_BYTES = 96 * _MIB
+STORED_RENDER_BYTES_PER_ROW = 160
+# Bytes the Arrow fold of a groupby that sums a frame holds per frame row above the frame it
+# reads: 505 MiB over spec_09ff's 488,979 rows (`render._stream_first_axis_collapse`).
+ARROW_FOLD_BYTES_PER_ROW = 1_083
+# Peak bytes `materialise.formats.read_frame1` holds per byte of the document it decodes, the
+# document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
+# row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.
+FRAME1_DECODE_BYTES_PER_BYTE = 10
+# The ledger's defaults (`DatasetsBuildSettings`): its budget, the Studio reserve, and the
+# flat charge.
+DEFAULT_BUDGET_BYTES = 1_440 * _MIB
+DEFAULT_STUDIO_RESERVE_BYTES = 480 * _MIB
+DEFAULT_FLAT_CHARGE_BYTES = 480 * _MIB
+
+
+def frame1_decode_fitting(flat_charge: int) -> int:
+    """The largest frame1 document whose decode, `FRAME1_DECODE_BYTES_PER_BYTE` per byte over a
+    render's `STORED_RENDER_BASE_BYTES`, fits `flat_charge`, at least 1."""
+    return max(1, (flat_charge - STORED_RENDER_BASE_BYTES) // FRAME1_DECODE_BYTES_PER_BYTE)
+
+
+def fold_rows_fitting(outside_cap: int) -> int:
+    """The most frame rows a render that folds them may hold within `outside_cap`, the bytes
+    outside callers may hold: `STORED_RENDER_BASE_BYTES` and `STORED_RENDER_BYTES_PER_ROW` plus
+    `ARROW_FOLD_BYTES_PER_ROW` a row (`render.stored_render_charge`), at least 1."""
+    per_row = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
+    return max(1, (outside_cap - STORED_RENDER_BASE_BYTES) // per_row)
+
+
+# `DATASETS_FRAME1_DECODE_MAX_BYTES` at the default flat charge, where the environment sets
+# none: 40,265,318 bytes (38.4 MiB).
+DEFAULT_FRAME1_DECODE_MAX_BYTES = frame1_decode_fitting(DEFAULT_FLAT_CHARGE_BYTES)
+# `DATASETS_GROUPBY_FOLD_MAX_ROWS` where the environment sets none and the ledger's outside cap
+# holds it. A render that folds a frame at this ceiling is charged 96 MiB and 1,243 bytes a row
+# (`render.stored_render_charge`), 925.8 MiB, within the 960 MiB outside callers may hold at the
+# default budget and Studio reserve, which hold up to 728,857 rows.
+DEFAULT_GROUPBY_FOLD_MAX_ROWS = 700_000
+# `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` where the environment sets none: the fold ceiling of
+# the operations worker, which holds one frame at a time (`ByteLedger.single`), so its fold
+# shares the instance with no other holder. A fold at this ceiling takes about 2 GiB.
+DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS = 2_000_000
 
 
 class DatasetsConfigError(Exception):
     """Invalid `DATASETS_*` settings and door dependency-injection conflicts."""
 
 
-class FoldCeilingSettings(BaseSettings):
-    """The fold ceiling, read once for both surfaces: `DatasetsBuildSettings` extends it, and
-    Presentation's frame store, which reads no other Datasets setting, reads it alone
-    (`presentation_api.config.PresentationSettings`), so the two bound a frame1 document alike.
+class Frame1DecodeSettings(BaseSettings):
+    """The frame1 decode ceiling and the flat charge it fits, read once for both surfaces:
+    `DatasetsBuildSettings` extends it, and Presentation's frame store, which reads no other
+    Datasets setting, reads it alone (`presentation_api.config.PresentationSettings`), so the
+    two bound a frame1 document alike.
     """
 
     model_config = SettingsConfigDict(env_prefix="DATASETS_")
 
-    groupby_fold_max_rows: GroupbyFoldMaxRows
+    # What a frame holder other than a build or a render from a stored frame reserves on the
+    # byte ledger (`DatasetsBuildSettings.materialise_budget_bytes` describes the ledger).
+    materialise_flat_charge_bytes: int = Field(default=DEFAULT_FLAT_CHARGE_BYTES, ge=1)
+
+    # The largest frame1 document, by the size its location records, a serving read decodes.
+    # A larger document refuses over_ceiling (bytes) before its object is requested. Its decode
+    # peaks at `FRAME1_DECODE_BYTES_PER_BYTE` per byte, so a render's base plus that peak must
+    # fit the flat charge: unset, it is the largest that does (`frame1_decode_fitting`, 38.4
+    # MiB at the default charge), and a larger value refuses to load. The maintenance job's
+    # `backfill-frame1` converts every frame1-only version to a canonical frame, which no cap
+    # bounds.
+    frame1_decode_max_bytes: int = Field(default=DEFAULT_FRAME1_DECODE_MAX_BYTES, ge=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_frame1_decode_cap(cls, data: object) -> object:
+        """Fill an unset `frame1_decode_max_bytes` with the cap the flat charge fits. A flat
+        charge that is no integer is left to its own field's error."""
+        if not isinstance(data, dict) or "frame1_decode_max_bytes" in data:
+            return data
+        flat = data.get("materialise_flat_charge_bytes", DEFAULT_FLAT_CHARGE_BYTES)
+        if not isinstance(flat, int | str):
+            return data
+        try:
+            charge = int(flat)
+        except ValueError:
+            return data
+        return {**data, "frame1_decode_max_bytes": frame1_decode_fitting(charge)}
+
+    @model_validator(mode="after")
+    def _check_frame1_decode_fits_flat_charge(self) -> Self:
+        """Require a frame1 decode at `frame1_decode_max_bytes` to fit the flat charge, so every
+        holder that reserves the flat charge covers the largest document it may decode."""
+        most = frame1_decode_fitting(self.materialise_flat_charge_bytes)
+        if self.frame1_decode_max_bytes > most:
+            raise ValueError(
+                f"DATASETS_FRAME1_DECODE_MAX_BYTES must be <= {most}, so its decode "
+                f"({FRAME1_DECODE_BYTES_PER_BYTE} bytes a byte over a "
+                f"{STORED_RENDER_BASE_BYTES}-byte base) fits "
+                f"DATASETS_MATERIALISE_FLAT_CHARGE_BYTES ({self.materialise_flat_charge_bytes}), "
+                f"got {self.frame1_decode_max_bytes}"
+            )
+        return self
 
     @classmethod
     def from_env(cls) -> Self:
@@ -80,7 +161,7 @@ class FoldCeilingSettings(BaseSettings):
             ) from exc
 
 
-class DatasetsBuildSettings(FoldCeilingSettings):
+class DatasetsBuildSettings(Frame1DecodeSettings):
     """Settings with a safe default, resolved once at door-build time.
     See the module docstring for the two-tier split this is one half of.
     """
@@ -125,8 +206,22 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # Pivot cell limit. Format column caps bound width only, and CSV/Parquet have no width cap.
     pivot_max_output_cells: int = Field(default=5_000_000, ge=1)
 
-    # Groupby folds the process runs at once. Permits times the fold's 2 GiB at its ceiling must
-    # fit the service's fold memory, so the 4 GiB service takes one. A further collapse waits.
+    # Frame rows a groupby that sums a frame folds as Arrow. A larger frame refuses
+    # over_ceiling (rows). A render that folds a frame at this ceiling reserves
+    # `STORED_RENDER_BASE_BYTES` and `STORED_RENDER_BYTES_PER_ROW` plus
+    # `ARROW_FOLD_BYTES_PER_ROW` a row, which must fit the outside class's cap
+    # (`fold_rows_fitting`): unset, it is `DEFAULT_GROUPBY_FOLD_MAX_ROWS` or the most rows that
+    # cap fits when fewer, and a larger value refuses to load. The operations worker folds up
+    # to `worker_groupby_fold_max_rows` instead.
+    groupby_fold_max_rows: int = Field(default=DEFAULT_GROUPBY_FOLD_MAX_ROWS, ge=1)
+
+    # The operations worker's fold ceiling (`operations.worker_app`). The worker holds one frame
+    # at a time, so no ledger class cap bounds it.
+    worker_groupby_fold_max_rows: int = Field(default=DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS, ge=1)
+
+    # Groupby folds the process runs at once. A fold at the default 700,000-row ceiling holds
+    # 700,000 x 1,083 bytes, 723 MiB, above the frame it reads, so two would take 1,446 MiB,
+    # past the 1,440 MiB ledger budget. A further collapse waits.
     groupby_fold_max_concurrency: int = Field(default=1, ge=1)
 
     # The deadline of a definition GET, `/options` call, or frame refresh, taken as a mint's is.
@@ -137,14 +232,18 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # that the frames alive at once across mints, rebuilds, head-hit renders, file renewals,
     # observation reads, analysis runs and publishes may hold. A serve reserves the build charge
     # from its first SDMX request to its last artifact write, a render from a stored frame a
-    # charge priced from the frame's recorded rows and size (`render.stored_render_charge`), a
+    # charge priced from the frame's recorded rows (`render.stored_render_charge`), a
     # publish a base and a charge per decoded body byte (`doors.publish.publish_charge`), every
     # other frame holder the flat charge, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
     # process with the origin catalogue loaded holds about 1,600 MiB of it. An inline build at
     # the 250,000-row ceiling peaks at up to 430 MiB, and at about 460 MiB when it keeps 250,000
     # of 1,250,000 fetched rows (`tests/datasets_api/test_build_peak_rss.py`), so the build
     # charge covers both. A build that keeps 250,000 of the 5,000,000 rows the raw-fetch guard
-    # admits can peak at about 625 MiB. Callers other than Studio hold at most the budget less
+    # admits can peak at about 625 MiB. A mint whose groupby folds its 250,000 kept rows folds
+    # beside the built frame once the fetch has freed its bytes: on Linux arm64 with the image's
+    # allocator settings it peaked at 438 to 516 MiB, against 316 to 409 MiB unfolded, and at
+    # 495 MiB with 5,000,000 rows fetched, so the fold overshoots the charge by less than that
+    # fetch does. Callers other than Studio hold at most the budget less
     # `materialise_studio_reserve_bytes`, so a Studio build always finds its bytes, and
     # background mints at most `materialise_background_cap_bytes`, never waiting. An ask above
     # its class's cap raises (`ledger.AskAboveCap`). Beside the ledger, each work thread can hold
@@ -152,10 +251,10 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # at 32 MiB for an HTTP/1 request, so six threads hold up to 192 MiB outside it. The 1,600
     # MiB idle, the 1,440 MiB budget and those 192 MiB come to 3,232 MiB, which leaves 864 MiB
     # for three builds that overshoot their charge, up to 288 MiB.
-    materialise_budget_bytes: int = Field(default=1_440 * _MIB, ge=1)
+    # The flat charge is `Frame1DecodeSettings.materialise_flat_charge_bytes`.
+    materialise_budget_bytes: int = Field(default=DEFAULT_BUDGET_BYTES, ge=1)
     materialise_build_charge_bytes: int = Field(default=480 * _MIB, ge=1)
-    materialise_flat_charge_bytes: int = Field(default=480 * _MIB, ge=1)
-    materialise_studio_reserve_bytes: int = Field(default=480 * _MIB, ge=0)
+    materialise_studio_reserve_bytes: int = Field(default=DEFAULT_STUDIO_RESERVE_BYTES, ge=0)
     materialise_background_cap_bytes: int = Field(default=480 * _MIB, ge=1)
 
     # The dataset store's connection pool size, read from the store's own variable, so each
@@ -391,7 +490,7 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     def _check_class_caps_cover_a_build(self) -> DatasetsBuildSettings:
         """Require every ledger class's cap to fit one build and one flat holder: the budget
         Studio may fill, what outside callers may hold, and the background cap. A class that
-        could not hold one would run each such holder alone on an empty ledger, or refuse it.
+        could not hold one would refuse each such holder (`ledger.AskAboveCap`).
         A Studio reserve above 0 must fit one of each too, so a Studio build or read finds its bytes
         free while outside callers hold all they may."""
         charges = (
@@ -420,6 +519,43 @@ class DatasetsBuildSettings(FoldCeilingSettings):
                     raise ValueError(
                         f"{name} must cover one charge of {charge_name} ({charge}), got {value}"
                     )
+        return self
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_fold_ceiling(cls, data: object) -> object:
+        """Fill an unset `groupby_fold_max_rows` with `DEFAULT_GROUPBY_FOLD_MAX_ROWS`, or the
+        most rows the outside class's cap fits when that is fewer. A budget or reserve that is
+        no integer is left to its own field's error."""
+        if not isinstance(data, dict) or "groupby_fold_max_rows" in data:
+            return data
+        budget = data.get("materialise_budget_bytes", DEFAULT_BUDGET_BYTES)
+        reserve = data.get("materialise_studio_reserve_bytes", DEFAULT_STUDIO_RESERVE_BYTES)
+        if not isinstance(budget, int | str) or not isinstance(reserve, int | str):
+            return data
+        try:
+            outside = int(budget) - int(reserve)
+        except ValueError:
+            return data
+        rows = min(DEFAULT_GROUPBY_FOLD_MAX_ROWS, fold_rows_fitting(outside))
+        return {**data, "groupby_fold_max_rows": rows}
+
+    @model_validator(mode="after")
+    def _check_fold_fits_outside_cap(self) -> DatasetsBuildSettings:
+        """Require the charge of a render that folds a frame at `groupby_fold_max_rows` to fit
+        the bytes outside callers may hold, so no fold asks above that class's cap
+        (`ledger.AskAboveCap`)."""
+        outside = self.materialise_budget_bytes - self.materialise_studio_reserve_bytes
+        most = fold_rows_fitting(outside)
+        if self.groupby_fold_max_rows > most:
+            per_row = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
+            raise ValueError(
+                f"DATASETS_GROUPBY_FOLD_MAX_ROWS must be <= {most}, so a render folding that "
+                f"many rows ({per_row} bytes a row over a {STORED_RENDER_BASE_BYTES}-byte base) "
+                "fits DATASETS_MATERIALISE_BUDGET_BYTES less "
+                f"DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES ({outside}), "
+                f"got {self.groupby_fold_max_rows}"
+            )
         return self
 
     @property
