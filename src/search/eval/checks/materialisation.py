@@ -8,13 +8,14 @@ Reads, on each definite part's spec (``parts[].spec``):
   unit axes;
 - ``resolved.entities[].{ref, role}``, ``resolved.observations.series[].entities[].ref``
   and ``resolved.scope.{axis, members[].ref}``;
-- ``definition`` and ``definition.identity.requested_window.kind``;
+- ``definition`` and ``definition.identity.requested_window.{kind, include}``;
 - ``spec_id`` with ``diagnostics.warnings[].{code, spec_id}`` and
   ``parts[].warnings[].{code, spec_id}``.
 
 A bare answer passes on ``has_data`` and a breadth answer on every dimension counting
 something. An exact count is checked, within 5 percent, against the oracle's own count of
-the facets the answer states it serves, inside the coverage window, and under a ``latest``
+the facets the answer states it serves, inside the coverage window under the requested
+window's opt-in (``definition.identity.requested_window.include``), and under a ``latest``
 request at each StatVar's one period. A facet's provenance is read as the dataset it is a
 member of in the bound release's code index (``CodeIndex.dataset_of``), the ref an answer
 states. A role-bearing answer's StatVar serves the year the coverage index elects for it over those facets and the bound roles
@@ -34,8 +35,11 @@ its components' counts, each derived from the definition by the bound release's 
 inside its own years, with an open role read within the population the component binds it
 to (``_counted_reads``).
 
-A part the check cannot count is n/a, with the reason in the detail: a role-bearing answer
-confirmed against another coverage stamp, or mixing ``observationAbout`` with a flow role; a
+A role-bearing answer confirmed against another coverage stamp than the one the check reads
+is unverifiable (``coverage_stamp_mismatch``): its count holds or fails in a coverage build
+the check cannot read, so the gate never reads it as a pass. A part the check cannot count
+is n/a, with the reason in the detail: a role-bearing answer mixing ``observationAbout``
+with a flow role; a
 converted answer whose conversion left rows out of its count; a non-role answer with a
 partial preview whose planned places are not on the wire; a non-role answer naming no place
 at all; a non-role answer at whose places the graph holds no records, as at a region
@@ -97,6 +101,7 @@ from search.eval.checks.base import (
     run_part,
     served_stat_vars,
     unreached,
+    unverifiable,
 )
 from search.eval.checks.specs import SpecView
 from search.models import TimeWindow, in_window
@@ -479,11 +484,15 @@ def _served_places(
 
 
 def _coverage_window(spec: SpecView, ctx: ScoreContext) -> TimeWindow | None:
+    """The coverage window's years with the opt-in of the requested window, which coverage
+    states on the identity alone (`search.engine.retrieval.coverage.stated_window`), so a
+    range that opts in to projected years counts the projections continuing its series."""
     start = spec.read("resolved.coverage.window.start_year", ctx)
     end = spec.read("resolved.coverage.window.end_year", ctx)
     if start is None and end is None:
         return None
-    return TimeWindow(start_year=start, end_year=end)
+    include = spec.read("definition.identity.requested_window.include", ctx)
+    return TimeWindow(start_year=start, end_year=end, include=include)
 
 
 @dataclass(frozen=True)
@@ -567,7 +576,9 @@ def _clipped(window: TimeWindow | None, requested: object) -> TimeWindow | None:
         bounds.append((window.start_year, window.end_year))
     start = max((s for s, _ in bounds if isinstance(s, int)), default=None)
     end = min((e for _, e in bounds if isinstance(e, int)), default=None)
-    return TimeWindow(start_year=start, end_year=end)
+    return TimeWindow(
+        start_year=start, end_year=end, include=None if window is None else window.include
+    )
 
 
 def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
@@ -615,9 +626,8 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
             return infra_error(f"coverage snapshot: {type(exc).__name__}: {exc}")
         stamp = spec.read("resolved.coverage_stamp", ctx)
         if stamp is not None and stamp != snapshot.stamp:
-            return _unchecked(
-                "coverage_stamp_mismatch",
-                f"answer stamp {stamp!r}, eval stamp {snapshot.stamp!r}",
+            return unverifiable(
+                f"coverage_stamp_mismatch: answer stamp {stamp!r}, eval stamp {snapshot.stamp!r}"
             )
         if not all(role in _COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
             return _unchecked("mixed_entity_roles", "observationAbout beside a flow role")
