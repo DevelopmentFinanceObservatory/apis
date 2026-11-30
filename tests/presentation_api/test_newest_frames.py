@@ -50,7 +50,7 @@ from presentation_api.newest_frames import (
 )
 from series_coverage.index import Estimate
 from tests.datasets_api._analysis_doubles import Stores, source
-from tests.datasets_api._verdict_cases import CASES, VerdictCase, hold, routed
+from tests.datasets_api._verdict_cases import CASES, VerdictCase, hold, routed, stored_code
 
 _DATASET = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 _DATASET_NOW = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "c" * 32)
@@ -347,16 +347,30 @@ def test_a_rebuild_too_large_for_the_callers_wait_goes_to_an_operation(
 
 
 @pytest.mark.parametrize(
-    "case", [case for case in CASES if case.kind[0] != "replayable"], ids=lambda case: case.id
+    ("case", "refuse"),
+    [
+        (case, refuse)
+        for refuse in (True, False)
+        for case in CASES
+        # A body whose recipe diverges is no refusal: the run fails storing (`diverges`).
+        if stored_code(case, refuse=refuse) not in (None, "internal_error")
+    ],
+    ids=lambda value: (
+        value.id if isinstance(value, VerdictCase) else ("strict", "lenient")[not value]
+    ),
 )
 def test_a_live_check_of_a_card_whose_recipe_no_run_replays_keeps_its_frame_quietly(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, case: VerdictCase
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    case: VerdictCase,
+    refuse: bool,
 ):
     """The live share check runs a derived card's recipe as the analysis route runs it, so each
-    recipe of the shared verdict table that does not replay keeps the slot `stale` on its last
-    frame. A `Settleable` row is checked again after the slot's wait, once an operator may have
-    settled it, and a `Frozen` row after the longest, `FRESHNESS_WINDOW`, which is that wait
-    too. Neither logs a traceback, only the code the analysis route refuses it with."""
+    recipe of the shared verdict table that the route refuses, with
+    `analysis_refuse_unmigrated_recipes` on or off, keeps the slot `stale` on its last frame. A
+    `Settleable` row is checked again after the slot's wait, once an operator may have settled
+    it, and a `Frozen` row after the longest, `FRESHNESS_WINDOW`, which is that wait too.
+    Neither logs a traceback, only the code the analysis route refuses it with."""
     stores = Stores()
     roots = source(stores)
     frame, body = routed(stores, roots, case.tree)
@@ -364,7 +378,11 @@ def test_a_live_check_of_a_card_whose_recipe_no_run_replays_keeps_its_frame_quie
     monkeypatch.setattr(newest_frames, "definition_deps", lambda current, deadline: current)
     monkeypatch.setattr(newest_frames, "LiveRootSource", lambda **_: roots)
     monkeypatch.setattr(newest_frames, "analysis_stores", lambda current: stores.analysis())
-    monkeypatch.setattr(newest_frames, "analysis_bounds", lambda current: AnalysisBounds())
+    monkeypatch.setattr(
+        newest_frames,
+        "analysis_bounds",
+        lambda current: AnalysisBounds(refuse_unmigrated_recipes=refuse),
+    )
     newest = DatasetsNewestFrames(
         DepsCell(SimpleNamespace(recipe_store=stores.recipe_store)),
         running=RunningAnalyses(),
@@ -390,4 +408,4 @@ def test_a_live_check_of_a_card_whose_recipe_no_run_replays_keeps_its_frame_quie
     )
     records = [one for one in caplog.records if one.name == "presentation_api.share_slots"]
     assert [(one.levelno, one.exc_info) for one in records] == [(logging.INFO, None)]
-    assert getattr(records[0], JSON_FIELDS_ATTR) == {"code": case.code}
+    assert getattr(records[0], JSON_FIELDS_ATTR) == {"code": stored_code(case, refuse=refuse)}
