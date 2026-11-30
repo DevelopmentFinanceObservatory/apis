@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from search.engine.binders import gemini_decision
-from search.engine.binders.gemini_decision import decide
+from search.engine.binders.gemini_decision import DecisionFailure, decide
 from search.engine.binders.jev_request import move_questions
 
 _CONTEXT = {
@@ -65,7 +65,7 @@ def test_the_request_asks_each_noul_over_one_shared_input(
     question goes out under an id the API accepts, worded as the Jev request words it."""
     sent = _install(monkeypatch, lambda _request: httpx.Response(500))
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(DecisionFailure, match="HTTPStatusError"):
         _decide(search_settings)
 
     (call,) = sent
@@ -108,8 +108,10 @@ def test_the_answers_come_back_under_their_own_question_ids(
 @pytest.mark.parametrize(
     ("response", "error"),
     [
-        pytest.param(httpx.Response(429, json={}), httpx.HTTPStatusError, id="an-error-status"),
-        pytest.param(_answers({"split-crsPurpose": 0.5}), ValueError, id="an-unanswered-question"),
+        pytest.param(httpx.Response(429, json={}), "HTTPStatusError", id="an-error-status"),
+        pytest.param(
+            _answers({"split-crsPurpose": 0.5}), "ValueError", id="an-unanswered-question"
+        ),
         pytest.param(
             httpx.Response(
                 200,
@@ -120,36 +122,39 @@ def test_the_answers_come_back_under_their_own_question_ids(
                     }
                 },
             ),
-            ValueError,
+            "ValueError",
             id="a-null-noul",
         ),
         pytest.param(
             httpx.Response(200, json={"answers": [{"noul": 0.1}]}),
-            ValueError,
+            "ValueError",
             id="answers-as-a-list",
         ),
-        pytest.param(httpx.Response(200, json=[0.1, 0.2]), ValueError, id="a-list-reply"),
+        pytest.param(httpx.Response(200, json=[0.1, 0.2]), "ValueError", id="a-list-reply"),
     ],
 )
 def test_a_call_that_does_not_answer_every_question_raises(
     monkeypatch: pytest.MonkeyPatch,
     search_settings,
     response: httpx.Response,
-    error: type[Exception],
+    error: str,
 ) -> None:
-    """An error status or a reply missing a question raises, so the part answers nothing
-    to the move questions (`phase_rank_bind._judge_move`)."""
+    """An error status or a reply missing a question raises a `DecisionFailure` naming the
+    error behind it, so the part answers nothing to the move questions
+    (`phase_rank_bind._judge_move`)."""
     _install(monkeypatch, lambda _request: response)
 
-    with pytest.raises(error):
+    with pytest.raises(DecisionFailure) as raised:
         _decide(search_settings)
+
+    assert raised.value.error == error
 
 
 def test_a_call_over_its_ceiling_raises_a_timeout(
     monkeypatch: pytest.MonkeyPatch, search_settings
 ) -> None:
     """One ceiling bounds the whole call, so a reply that trickles in under httpx's
-    per-phase timeout but past `CEILING_S` in all raises `TimeoutError`."""
+    per-phase timeout but past `CEILING_S` in all fails on a `TimeoutError`."""
 
     async def slow(_request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0.2)
@@ -158,8 +163,10 @@ def test_a_call_over_its_ceiling_raises_a_timeout(
     _install(monkeypatch, slow)
     monkeypatch.setattr(gemini_decision, "CEILING_S", 0.05)
 
-    with pytest.raises(TimeoutError):
+    with pytest.raises(DecisionFailure) as raised:
         _decide(search_settings)
+
+    assert raised.value.error == "TimeoutError"
 
 
 @pytest.mark.parametrize(

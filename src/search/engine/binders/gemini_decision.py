@@ -16,6 +16,7 @@ import json
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -49,6 +50,19 @@ class DecisionAnswers:
     @property
     def cost_usd(self) -> float | None:
         return None if self.input_tokens is None else self.input_tokens * USD_PER_INPUT_TOKEN
+
+
+class DecisionFailure(Exception):
+    """A decision call that gave no answer (`decide`): `error` names the failure, the class
+    of the error behind it (``HTTPStatusError``, ``ConnectError``, ``TimeoutError``,
+    ``ValueError``), and `sent` says whether the request's headers began to go out, so a
+    call that never reached the API bills and counts nothing
+    (`phase_rank_bind._MoveJudgement.usage`)."""
+
+    def __init__(self, error: str, *, sent: bool) -> None:
+        super().__init__(f"decision call failed: {error}")
+        self.error = error
+        self.sent = sent
 
 
 def _wire_id(qid: str) -> str:
@@ -91,13 +105,15 @@ async def decide(
 ) -> DecisionAnswers:
     """The decision model `SearchSettings.move_decision_model`'s answers to the nouls of
     `questions` over `state`, keyed by `questions`' own ids. One `asyncio.timeout` at
-    `CEILING_S` bounds the whole call, connection, upload, wait and read together.
+    `CEILING_S` bounds the whole call, connection, upload, wait and read together. The
+    request is sent once its headers begin to go out, as the transport reports through
+    httpx's ``trace`` extension (``send_request_headers.started``), so a stall while the
+    connection opens leaves it unsent.
 
     Raises:
-        httpx.HTTPError: The call failed or answered an error status.
-        TimeoutError: The call overran `CEILING_S`.
-        ValueError: The reply is not the shape the API states (`_answers`), or a question
-            came back unanswered.
+        DecisionFailure: The call failed, answered an error status or overran
+            `CEILING_S` (`httpx.HTTPError`, `TimeoutError`), or the reply is not the shape
+            the API states, or a question came back unanswered (`ValueError`, `_answers`).
     """
     body = decision_body(state, questions, model=settings.move_decision_model)
     client = _CLIENTS.get(
@@ -105,12 +121,22 @@ async def decide(
             headers={"x-goog-api-key": settings.gemini_api_key}, timeout=CEILING_S
         )
     )
+    sent = False
+
+    async def trace(event: str, _info: Mapping[str, Any]) -> None:
+        nonlocal sent
+        if event.endswith("send_request_headers.started"):
+            sent = True
+
     started = time.perf_counter()
-    async with asyncio.timeout(CEILING_S):
-        response = await client.post(DECISIONS_URL, json=body)
-        response.raise_for_status()
-        reply = response.json()
-    nouls, input_tokens = _answers(reply, _noul_ids(questions))
+    try:
+        async with asyncio.timeout(CEILING_S):
+            response = await client.post(DECISIONS_URL, json=body, extensions={"trace": trace})
+            response.raise_for_status()
+            reply = response.json()
+        nouls, input_tokens = _answers(reply, _noul_ids(questions))
+    except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+        raise DecisionFailure(type(exc).__name__, sent=sent) from exc
     return DecisionAnswers(
         nouls=nouls,
         input_tokens=input_tokens,

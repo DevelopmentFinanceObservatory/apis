@@ -13,7 +13,8 @@ from search.engine.binders import BindResult, GeminiBinder, JevBinder, StatedWor
 from search.engine.binders.jev_request import restated_request
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import LLMInfraError
-from search.engine.region.phase_rank_bind import _phase_bind
+from search.engine.interpretation import Interpretation
+from search.engine.region.phase_rank_bind import _phase_bind, _stand_in_declined
 from search.engine.region.state import ResolveState
 from search.engine.shape import SlotKeyDraft
 from search.engine.stated_words_read import (
@@ -369,25 +370,75 @@ def test_binding_repair_reads_jev_s_rating(search_settings, rated, menu, records
     assert lost.reads == degraded
 
 
-def test_a_shape_a_later_phase_seats_after_the_menu_keeps_the_bind_s_rating(search_settings):
-    """A later phase seats a shape after the binder's menu, as a breakdown, a direction or a
-    stand-in does. Only the basis sibling the house policies moved to is off the binder's
-    menu (`StatedWordsRequest.on_bind_menu`), so Jev sends no request for this one and its
-    words stay unrated as the bind left them."""
+class _RecordingJev(JevBinder):
+    """Jev over `FakeAsk` answers, recording each stated-words request it is sent."""
+
+    def __init__(self, ask: FakeAsk) -> None:
+        super().__init__(ask=ask)
+        self.rated: list[StatedWordsRequest] = []
+
+    async def rate_words_stated(self, request, *, llm):
+        self.rated.append(request)
+        return await super().rate_words_stated(request, llm=llm)
+
+
+@pytest.mark.parametrize(
+    ("seat", "on_bind_menu", "requests"),
+    [
+        pytest.param(0, True, 0, id="the-binder-s-menu-shape"),
+        pytest.param(1, False, 1, id="a-basis-sibling-seated-after-the-menu"),
+        pytest.param(2, False, 1, id="the-house-dataset-s-shape-seated-after-it"),
+    ],
+)
+def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
+    search_settings, seat: int, on_bind_menu: bool, requests: int
+):
+    """The binder read a menu of one shape. A basis sibling then takes the seat after it
+    and the house rule's dataset's derived shape the seat after that
+    (`phase_rank_bind._take_seat`), so the part holds two seats the binder read no word
+    on. An answer on either is off the binder's menu (`ResolveState.bind_menu_size`,
+    `StatedWordsRequest.on_bind_menu`), so Jev rates its words in a request of its own; an
+    answer on the menu shape reads the bind's rating and sends none."""
+    search_settings(qualifier_coverage="refuse")
+    shapes = [replace(_READER_PERSONS, shape_id=f"shape{i}") for i in range(3)]
+    state = _state(
+        variable="refugee population", shape_draft=shapes[seat], bindings=[], unplaced=[]
+    )
+    state.capped_shapes = shapes[:1]
+    state.binder = FixedBinder(_UniversalBindOutput(chosen_shape_index=0))
+    assert asyncio.run(_phase_bind(state)) is None
+    state.capped_shapes.extend(shapes[1:])
+    state.binder = binder = _RecordingJev(ask := FakeAsk({}))
+
+    _run(state)
+
+    assert [request.on_bind_menu for request in binder.rated] == [on_bind_menu]
+    assert len(ask.requests) == requests
+
+
+def test_a_stand_in_for_a_declined_election_is_off_the_binder_s_menu(search_settings):
+    """The binder read a menu of one shape and declined it, so the refused reading it named
+    as nearest stands in, seated after the menu (`_stand_in_declined`). The bind rated
+    none of the stand-in's words, so Jev rates "refugee" on it in a request of its own,
+    and its answer leaves no read lost."""
     search_settings(qualifier_coverage="refuse")
     state = _state(
         variable="refugee population", shape_draft=_READER_PERSONS, bindings=[], unplaced=[]
     )
     state.capped_shapes = [replace(_READER_PERSONS, shape_id="menu")]
-    state.binder = FixedBinder(_UniversalBindOutput(chosen_shape_index=0))
-    assert asyncio.run(_phase_bind(state)) is None
-    state.binder = JevBinder(ask=(ask := FakeAsk({})))
-    state.capped_shapes.append(_READER_PERSONS)
+    # The bind call keeps its decision and the size of the menu it read (`_phase_bind`).
+    state.bind_menu_size = 1
+    state.bind_result = _UniversalBindOutput(chosen_shape_index=0)
+    state.bind_decision = BindResult(output=state.bind_result, binder="jev")
+    _stand_in_declined(state, Interpretation(shape=_READER_PERSONS, reason="variable_not_resolved"))
+    state.binder = binder = _RecordingJev(ask := FakeAsk({}, stated={"refugee": 0.1}))
 
-    _run(state)
+    with recording_degraded_reads() as lost:
+        _run(state)
 
-    assert ask.requests == []
-    assert state.stated_word_ratings == {}
+    assert [(r.shape_index, r.on_bind_menu) for r in binder.rated] == [(1, False)]
+    assert len(ask.requests) == 1
+    assert lost.reads == []
 
 
 # The bind elects "Refugee population", and the read serves the total population alone.

@@ -38,12 +38,16 @@ def test_query_text_and_role_query_reader_counts_are_covered() -> None:
     plus the two reads of each that fill `QuantityRequest.query_text` in
     `_read_stated_quantity` and `BindRequest.query_text` in `_phase_bind`. Those two reach
     a model only through a binder that reads the query text, which looks up nothing on
-    layer 2 (`CacheScope`), so they need no signal."""
+    layer 2 (`CacheScope`), so they need no signal. One more `query_text` read, in
+    `phase_election._part_basis`, reads the breakdowns the bind's house policies read
+    (`phase_rank_bind._asked_breakdown_properties`) over the same texts, so it needs no
+    signal of its own."""
     query_text_reads = _count_state_attribute_reads("query_text")
     role_query_reads = _count_state_attribute_reads("role_query")
-    assert query_text_reads == 9, (
+    assert query_text_reads == 10, (
         f"state.query_text has {query_text_reads} readers in src/search/engine/region/, "
-        "not the 7 compute_layer2_signals computes signals for and the binder requests' 2. "
+        "not the 7 compute_layer2_signals computes signals for, the binder requests' 2 "
+        "and the basis record's breakdown read. "
         "Update compute_layer2_signals (and this test) to cover the new reader."
     )
     assert role_query_reads == 4, (

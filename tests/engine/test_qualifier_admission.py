@@ -78,7 +78,7 @@ from search.models import SourceMention
 from search.render.plan import render_sentence
 from series_coverage.schema import RoleNames
 from tests.engine import test_two_ended_menu as two_ended_menu
-from tests.engine._binders import elected_reply
+from tests.engine._binders import as_bound, elected_reply
 from tests.engine._builders import place_sets
 from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -555,7 +555,7 @@ def test_a_term_the_elected_crs_shape_reads_in_part_is_unavailable(named_at, var
         vocabulary: own.spans for vocabulary, own in reading.by_vocabulary.items()
     }
 
-    assert _vet_election(state) is None
+    assert _vet_election(as_bound(state)) is None
     assert state.settled_dataset() == crs
     state.bindings = list(state.bind_result.bindings)
 
@@ -883,7 +883,7 @@ def _vet_state(
 
 
 def _run_vet(state: ResolveState) -> None:
-    result = _vet_election(state)
+    result = _vet_election(as_bound(state))
     assert result is None, "expected _vet_election to fall through"
     depart_requirements(state)
 

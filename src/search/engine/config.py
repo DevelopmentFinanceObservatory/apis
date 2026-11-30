@@ -166,8 +166,9 @@ class SearchSettings(BaseSettings):
 
     # The Gemini Decisions API model the Gemini route asks the house move's ``split|P`` and
     # ``narrow|P`` questions (`binders.gemini_decision`), whose answers decide the move
-    # (`region.phase_rank_bind._move_verdict`). Empty asks nothing, and the Gemini route then
-    # takes no move to the house rule's dataset.
+    # (`region.phase_rank_bind._move_verdict`). Empty asks nothing and the house rule still
+    # applies on the Gemini route: a move with no slot to ask about stands, and a move that
+    # needs a question keeps the elected table, as an unanswered or failed question does.
     move_decision_model: str = "gemini-decision-1"
 
     # -- Jev ------------------------------------------------------------

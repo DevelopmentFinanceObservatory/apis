@@ -74,7 +74,7 @@ from tests.engine._harness import (
     offline_events,
     offline_resolve,
 )
-from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM
+from tests.engine.test_aid_dataset_bind_e2e import _arcs, _ScriptedLLM
 from tests.engine.test_whole_total_bind_e2e import (
     _ALL_RECIPIENTS,
     _DAC2A,
@@ -122,6 +122,20 @@ _AT_TOTAL = {
     **{key: value for key, value in _HELD.items() if key[2] != _ALL_RECIPIENTS},
     (_DAC2A_MEMBER, _FRA, _DEVELOPING): 150,
 }
+# DAC2a's net member of the gross one. The top donors are a question about the donors
+# (`Frame.asked_directions`), which DAC2a counts on its net convention
+# (`phase_election._part_basis`), and no named place lets the coverage settle the part on
+# the gross default, so the ranking reads the net member: `_AT_TOTAL` with each gross row
+# held at net too.
+_DAC2A_NET = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+_AT_TOTAL_NET = {
+    **_AT_TOTAL,
+    **{
+        (_DAC2A_NET, donor, to): v
+        for (sv, donor, to), v in _AT_TOTAL.items()
+        if sv == _DAC2A_MEMBER
+    },
+}
 
 
 @pytest.fixture(autouse=True)
@@ -135,7 +149,7 @@ def _patched_coverage(
     return patch_coverage(
         monkeypatch,
         [(sv, "dac2a", donor, recipient, list(_YEARS)) for (sv, donor, recipient) in held],
-        role_names=dict.fromkeys((_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), _NAMES),
+        role_names=dict.fromkeys((_DAC2A_MEMBER, _DAC2A_NET, _DAC2A_ATTRIBUTED), _NAMES),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
 
@@ -148,6 +162,11 @@ def _graph_with_parties():
     parties = (*population.members, population.total, _AGENCY, _ALL_RECIPIENTS)
     for dcid in parties:
         graph._nodes.setdefault(dcid, {"label": dcid, "type": "Organization"})
+    graph._nodes[_DAC2A_NET] = {
+        "label": _DAC2A_NET,
+        "type": "StatisticalVariable",
+        "arcs": _arcs(_DAC2A_NET),
+    }
     return graph
 
 
@@ -470,7 +489,7 @@ def _resolve_fresh(scenario: str, *, held: dict[tuple[str, str, str], int] = _HE
     [
         *((scenario, _HELD) for scenario in ("H1", "H2", "H5", "H6")),
         pytest.param("D2", _AT_TOTAL, id="D2"),
-        pytest.param("D2-ranking", _AT_TOTAL, id="D2-ranking"),
+        pytest.param("D2-ranking", _AT_TOTAL_NET, id="D2-ranking"),
     ],
 )
 def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
@@ -945,31 +964,35 @@ def test_an_inclusive_answer_whose_component_parties_cannot_be_listed_says_so(
 
 
 @pytest.mark.parametrize(
-    ("scenario", "axes"),
+    ("scenario", "held", "axes"),
     [
         pytest.param(
             "D2",
+            _AT_TOTAL,
             {
                 "measure_basis": "measure_basis:gross",
                 "provider": "provider:bilateral",
             },
             id="D2",
         ),
-        pytest.param("D2-ranking", {}, id="D2-ranking"),
+        pytest.param("D2-ranking", _AT_TOTAL_NET, {}, id="D2-ranking"),
     ],
 )
 def test_a_fresh_answer_naming_no_destination_states_the_scope_of_its_own_identity(
-    scenario: str, axes: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    scenario: str,
+    held: dict[tuple[str, str, str], int],
+    axes: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A fresh answer naming no destination reads the bilateral composite at the population's
     total, and that read never changes the part's identity or the scope decided on it: the
     answer and its scope's base name no destination, and France's part keeps its provider
     switch to total ODA, contributions included. The one read names the population's
     total, `DACDevelopingCountries`, and the composite identity names none."""
-    _patched_coverage(monkeypatch, _AT_TOTAL)
+    _patched_coverage(monkeypatch, held)
     recorded = _table_reads(monkeypatch)
 
-    part = _resolve_fresh(scenario, held=_AT_TOTAL)
+    part = _resolve_fresh(scenario, held=held)
 
     assert recorded == [_TableRead("answer", False, (_DEVELOPING,))]
     identity = part.spec.definition.identity

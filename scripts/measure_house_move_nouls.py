@@ -15,12 +15,12 @@ Subcommands:
   house move reads), each Jev bind with its request size, tokens and elected shape, each
   Gemini bind's election and ratings, and each ``house_dataset_seat`` line. An arm whose
   name starts with ``g`` runs the Gemini route, asking the decision model
-  (`SearchSettings.move_decision_model`), except ``gplain``, which sets no decision model
-  and so takes no move. Arm ``plain`` runs the Jev route with no move slots, so the move
-  asks nothing; ``base`` runs the source tree ``--src`` names (a ``git archive`` of the
-  base revision), which logs no seat line; any other name runs the Jev route as the tree
-  is. Cases already in the file are skipped, so a run resumes chunk by chunk
-  (``--limit``).
+  (`SearchSettings.move_decision_model`), except ``gplain``, which sets no decision model,
+  so a move that needs a question keeps the elected table. Arm ``plain`` runs the Jev
+  route with no move slots, so the move asks nothing; ``base`` runs the source tree
+  ``--src`` names (a ``git archive`` of the base revision), which logs no seat line; any
+  other name runs the Jev route as the tree is. Cases already in the file are skipped, so
+  a run resumes chunk by chunk (``--limit``).
 - ``report`` prints a Markdown summary and writes ``<out>/report-<arm>.json`` for a Jev
   arm: the seat answers' agreement with the labels at the 0.3 and 0.7 cuts and the
   margin, the cases whose answers share none with ``plain``'s, and the ``pool_svs`` sizes
@@ -160,9 +160,9 @@ def _install_spies(arm: str) -> None:
 
     _patch(GeminiBinder, "bind", recorded_gemini_bind)
 
-    if not hasattr(phase_rank_bind, "_house_dataset_seat"):
+    if not hasattr(phase_rank_bind, "_house_dataset_step"):
         return
-    seat = phase_rank_bind._house_dataset_seat
+    seat = phase_rank_bind._house_dataset_step
 
     async def recorded_seat(*args, **kwargs):
         token = _in_seat.set(True)
@@ -171,7 +171,7 @@ def _install_spies(arm: str) -> None:
         finally:
             _in_seat.reset(token)
 
-    _patch(phase_rank_bind, "_house_dataset_seat", recorded_seat)
+    _patch(phase_rank_bind, "_house_dataset_step", recorded_seat)
 
     no_election = phase_rank_bind._house_shapes_without_election
 

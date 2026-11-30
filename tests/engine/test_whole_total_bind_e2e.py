@@ -114,7 +114,7 @@ _VARIABLE = "official development assistance"
 _CRS_ONLY = (_CRS_MEMBER,)
 """A search that finds the CRS's member alone. A recipient question whose binder elects the
 CRS beside DAC2a moves to DAC2a, the house rule's dataset for it
-(`phase_rank_bind._house_dataset_seat`), so a test of the CRS's own reading offers the CRS
+(`phase_rank_bind._house_dataset_step`), so a test of the CRS's own reading offers the CRS
 alone."""
 
 

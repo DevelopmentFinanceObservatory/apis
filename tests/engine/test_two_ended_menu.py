@@ -42,9 +42,9 @@ from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import GeminiBinder, JevBinder
+from search.engine.binders import GeminiBinder, JevBinder, gemini_decision
 from search.engine.binders.base import BindRequest, BindResult, PolicyContractError
-from search.engine.binders.gemini_decision import DecisionAnswers
+from search.engine.binders.gemini_decision import DecisionAnswers, DecisionFailure
 from search.engine.binders.jev import JevCall, JevFailure
 from search.engine.binders.jev_menu import jev_menu
 from search.engine.binders.jev_request import bind_request
@@ -82,7 +82,7 @@ _DAC1_MULTILATERAL_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType2000
 _DAC2A_IMPUTED_SV = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
 _DAC2A_ODA_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 # DAC2a's row with the fewest constraints, the row `clients.graph.house_family_rows` gives
-# for DAC2a's family (`phase_rank_bind._house_dataset_seat`).
+# for DAC2a's family (`phase_rank_bind._house_dataset_step`).
 _DAC2A_SV = "Amount_FinancialFlow_Disbursement_DAC2aAidType210_Nominal"
 _DEU = "country/DEU"
 _NOR = "country/NOR"
@@ -1124,16 +1124,6 @@ def test_a_non_aid_part_keeps_its_menu_and_election(
             id="dac2a-on-the-menu",
         ),
         pytest.param(
-            "grant equivalent ODA",
-            (_CRS_GRANT_EQUIVALENT_SV,),
-            None,
-            None,
-            {},
-            0,
-            _CRS,
-            id="a-recipient-grant-equivalent",
-        ),
-        pytest.param(
             "other official flows",
             (_CRS_SV,),
             None,
@@ -1170,8 +1160,7 @@ def test_the_step_after_the_election_keeps_the_answer_it_cannot_move(
     """ "ODA from France to Kenya" elects the CRS flows and the house rule names DAC2a. A
     scope that leaves DAC2a out, a part naming the CRS, and a menu that already holds
     DAC2a's shape derive nothing: on that menu the binder's pool admits DAC2a beside the
-    pick and the policies elect it. DAC2a publishes no grant equivalents, so a grant
-    equivalent to a recipient derives nothing either. "Other official flows" reads a CRS
+    pick and the step after the election takes it. "Other official flows" reads a CRS
     flow type no DAC2a code reads, so the family election sets DAC2a's derived shape aside.
     Jev reading a narrowing of the CRS flow type keeps the CRS, and a request of the move
     questions that fails keeps the first answer and logs a warning. Jev binds once."""
@@ -1962,21 +1951,21 @@ _MOVE_IDS = [
         ),
         pytest.param(
             "gemini-decision-1",
-            httpx.ConnectTimeout("slow"),
+            DecisionFailure("ConnectTimeout", sent=False),
             "keep",
             {"nouls": {}, "decision": {"judge": "gemini-decision-1", "error": "ConnectTimeout"}},
             id="a-failed-call",
         ),
         pytest.param(
             "gemini-decision-1",
-            TimeoutError(),
+            DecisionFailure("TimeoutError", sent=True),
             "keep",
             {"nouls": {}, "decision": {"judge": "gemini-decision-1", "error": "TimeoutError"}},
             id="a-call-over-its-ceiling",
         ),
         pytest.param(
             "gemini-decision-1",
-            ValueError("malformed"),
+            DecisionFailure("ValueError", sent=True),
             "keep",
             {"nouls": {}, "decision": {"judge": "gemini-decision-1", "error": "ValueError"}},
             id="a-malformed-reply",
@@ -1988,7 +1977,7 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     monkeypatch: pytest.MonkeyPatch,
     search_settings,
     model: str,
-    answer: float | Exception | DecisionAnswers,
+    answer: float | DecisionFailure | DecisionAnswers,
     verdict: str,
     seated: dict[str, object],
 ) -> None:
@@ -2004,7 +1993,7 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
 
     async def decide(state, questions, *, settings) -> DecisionAnswers:
         asked.append((dict(state), dict(questions)))
-        if isinstance(answer, Exception):
+        if isinstance(answer, DecisionFailure):
             raise answer
         if isinstance(answer, DecisionAnswers):
             return answer
@@ -2036,76 +2025,112 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
         for _state, questions in asked
         for question in questions.values()
     )
-    if isinstance(answer, Exception):
+    if isinstance(answer, DecisionFailure):
         line["decision"].pop("ms")
     assert line["move_slots"] == [prop for prop, _label in _CRS_SLOTS_DAC2A_LACKS]
     # A failed call leaves the answer without the move's answers, so no cache stores it.
-    assert result.degraded is isinstance(answer, Exception)
+    assert result.degraded is isinstance(answer, DecisionFailure)
     # The question call's tokens join the part's usage under the decision model's own
     # keys; a call that failed after sending, or stated no tokens, counts as uncounted,
-    # one that never connected as nothing.
+    # one that never sent its request as nothing.
     assert result.llm_usage == (
         None
-        if isinstance(answer, httpx.ConnectTimeout)
+        if isinstance(answer, DecisionFailure) and not answer.sent
         else {"uncounted_calls": 1}
-        if isinstance(answer, Exception | DecisionAnswers)
+        if isinstance(answer, DecisionFailure | DecisionAnswers)
         else {"decision_input_tokens": 1200, "decision_output_tokens": 0}
     )
     assert {key: line[key] for key in ("nouls", "decision")} == seated
 
 
 @pytest.mark.parametrize(
-    ("binder", "query", "variable", "recalled", "derived"),
+    ("binder", "query", "variable", "recalled", "excluded", "elected"),
     [
         pytest.param(
-            "gemini", "ODA from France to Kenya", "ODA", _CRS_SV, 0, id="gemini-after-the-election"
+            "gemini",
+            "ODA from France to Kenya",
+            "ODA",
+            (_CRS_SV,),
+            [],
+            _CRS,
+            id="gemini-a-move-that-needs-a-question",
         ),
         pytest.param(
             "gemini",
             "bilateral ODA to Kenya",
             "bilateral ODA",
-            _DAC1_SV,
-            0,
+            (_DAC1_SV,),
+            [],
+            _DAC2A,
             id="gemini-no-election",
         ),
         pytest.param(
-            "jev", "bilateral ODA to Kenya", "bilateral ODA", _DAC1_SV, 1, id="jev-no-election"
+            "gemini",
+            "ODA to Kenya excluding the CRS",
+            "ODA",
+            (_CRS_SV, _DAC1_SV),
+            [_CRS],
+            _DAC2A,
+            id="gemini-no-election-excluding-the-crs",
+        ),
+        pytest.param(
+            "jev",
+            "bilateral ODA to Kenya",
+            "bilateral ODA",
+            (_DAC1_SV,),
+            [],
+            _DAC2A,
+            id="jev-no-election",
         ),
     ],
 )
-def test_an_empty_decision_model_takes_the_gemini_route_s_house_move_away(
+def test_an_empty_decision_model_keeps_the_house_rule_and_asks_nothing(
     caplog: pytest.LogCaptureFixture,
     seat: SimpleNamespace,
+    decisions: _Decisions,
     search_settings,
     binder: str,
     query: str,
     variable: str,
-    recalled: str,
-    derived: int,
+    recalled: tuple[str, ...],
+    excluded: list[str],
+    elected: str,
 ) -> None:
-    """With `SEARCH_MOVE_DECISION_MODEL` empty, a Gemini part derives no shape of the house
-    rule's dataset, after its election or with none, and logs no seat line: the CRS flows
-    keep "ODA from France to Kenya", and DAC1's donor totals seat no menu for "bilateral
-    ODA to Kenya". A Jev part, which Jev judges, still derives DAC2a."""
+    """With `SEARCH_MOVE_DECISION_MODEL` empty the house rule still applies on the Gemini
+    route, and no question goes out. "ODA from France to Kenya" derives DAC2a's shape
+    after the CRS election, but the CRS keys by slots DAC2a lacks, so the move needs a
+    question nobody is asked: the CRS stays, the seat line reads ``keep`` with no
+    decision call, and the answer is not degraded, since the setting is in the cache key.
+    A part that seats no menu asks nothing, so DAC2a joins its recalled shapes and answers
+    on either route: DAC1's donor totals for "bilateral ODA to Kenya", DAC1's alone once
+    the CRS is excluded."""
     search_settings(move_decision_model="")
     entities = ["France", "Kenya"] if "France" in query else ["Kenya"]
 
     with caplog.at_level(logging.INFO):
-        _resolve(
+        result, _menu = _resolve(
             query,
             entities,
             variable=variable,
-            recalled=((recalled, 0.9),),
+            recalled=tuple((sv, 0.9) for sv in recalled),
             query_text=query,
+            source_scope=part_scope(excluded=excluded) if excluded else None,
             binder=_JevDouble() if binder == "jev" else _PickingBinder(),
-            binds=int(recalled == _CRS_SV or bool(derived)),
         )
 
-    assert len(seat.derived) == derived
-    seat_lines = [r for r in caplog.records if r.getMessage().startswith("house_dataset_seat ")]
-    assert len(seat_lines) == derived
-    if recalled == _CRS_SV:
-        assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
+    lines = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    assert len(seat.derived) == 1
+    assert [_datasets(svs) for svs in seat.elected] == [{elected}]
+    assert decisions.asked == []
+    assert result.degraded is False
+    if elected == _CRS:
+        (line,) = lines
+        assert (line["verdict"], line["moved"], "decision" in line) == ("keep", False, False)
+        assert line["nouls"] == {}
 
 
 _READING_FIELDS = (
@@ -2124,7 +2149,7 @@ def test_a_move_breaking_the_policy_contract_leaves_the_part_s_reading(
     reading as it was before the step: no map holds DAC2a's matches, ties, spans or
     phrases."""
     seen: list[tuple[dict[str, object], dict[str, object]]] = []
-    seat = phase_rank_bind._house_dataset_seat
+    seat = phase_rank_bind._house_dataset_step
 
     async def recorded(state, *args, **kwargs):
         before = {name: getattr(state, name) for name in _READING_FIELDS}
@@ -2137,7 +2162,7 @@ def test_a_move_breaking_the_policy_contract_leaves_the_part_s_reading(
     def breach(*_args, **_kwargs):
         raise PolicyContractError("house policies moved the election to a shape")
 
-    monkeypatch.setattr(phase_rank_bind, "_house_dataset_seat", recorded)
+    monkeypatch.setattr(phase_rank_bind, "_house_dataset_step", recorded)
     monkeypatch.setattr(phase_rank_bind, "reelect", breach)
 
     with caplog.at_level(logging.INFO):
@@ -2369,9 +2394,9 @@ def test_a_house_dataset_shape_of_another_reading_on_the_menu_leaves_its_dataset
 ) -> None:
     """The binder elects the CRS flows for "ODA from France to Kenya" beside a DAC2a menu
     shape of their five-tuple that states another reading, here marked so
-    (`election.same_reading`). That shape cannot take the move, and DAC2a holds no shape of
-    the pick's reading on the menu, so the step derives DAC2a's family as it does with no
-    DAC2a shape on the menu."""
+    (`election.same_reading`), and that the binder rates too far below the CRS to pool.
+    That shape cannot take the move, and DAC2a holds no shape of the pick's reading on the
+    menu, so the step derives DAC2a's family as it does with no DAC2a shape on the menu."""
     reading = phase_rank_bind.same_reading
     other: list[int] = []
 
@@ -2389,7 +2414,7 @@ def test_a_house_dataset_shape_of_another_reading_on_the_menu_leaves_its_dataset
             variable="ODA",
             recalled=((_CRS_SV, 0.9), (_DAC2A_ODA_SV, 0.85)),
             query_text="ODA from France to Kenya",
-            binder=_PickingBinder(_CRS_SV, others=1.0),
+            binder=_PickingBinder(_CRS_SV),
         )
 
     (line,) = [
@@ -2459,3 +2484,181 @@ def test_a_failed_derivation_of_the_house_rule_s_dataset_marks_the_answer_degrad
 
     assert [_datasets(svs) for svs in menu] == [{_CRS}]
     assert result.degraded is True
+
+
+def _bind_decisions(caplog: pytest.LogCaptureFixture) -> list[dict]:
+    """The JSON payload of each ``bind_decision`` line."""
+    return [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("bind_decision ")
+    ]
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize(
+    ("recalled", "states", "elected"),
+    [
+        pytest.param(
+            (_CRS_GRANT_EQUIVALENT_SV,), True, _DAC2A, id="a-derived-shape-of-the-sibling-s-reading"
+        ),
+        pytest.param(
+            (_CRS_GRANT_EQUIVALENT_SV, _DAC2A_ODA_SV),
+            True,
+            _DAC2A,
+            id="a-menu-shape-of-the-sibling-s-reading",
+        ),
+        pytest.param(
+            (_CRS_GRANT_EQUIVALENT_SV,), False, _CRS, id="no-shape-of-the-sibling-s-reading"
+        ),
+    ],
+)
+def test_the_house_rule_s_dataset_follows_a_move_to_a_basis_sibling(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    seat: SimpleNamespace,
+    binder: str,
+    recalled: tuple[str, ...],
+    states: bool,
+    elected: str,
+) -> None:
+    """The binder elects the CRS grant equivalents for "grant equivalent ODA from France to
+    Kenya", and the house policies move the election to their basis sibling, the CRS
+    amounts (`amount_vs_ge`). The house rule names DAC2a for the recipient, so the step
+    after the election runs on the sibling: a DAC2a shape stating the sibling's reading,
+    derived or on the menu, takes the election, with ``default_dataset`` fired after
+    ``amount_vs_ge``. Where DAC2a holds no shape of the sibling's reading, here marked so
+    (`election.same_reading`), the sibling stays and the seat line names no shape
+    standing."""
+    if not states:
+        reading = phase_rank_bind.same_reading
+        monkeypatch.setattr(
+            phase_rank_bind,
+            "same_reading",
+            lambda a, b: _DAC2A not in _datasets(tuple(b.sv_arc_facts or ())) and reading(a, b),
+        )
+    query = "grant equivalent ODA from France to Kenya"
+
+    with caplog.at_level(logging.INFO):
+        _resolve(
+            query,
+            ["France", "Kenya"],
+            variable="grant equivalent ODA",
+            recalled=tuple((sv, 0.9 - 0.05 * rank) for rank, sv in enumerate(recalled)),
+            query_text=query,
+            binder=_JevDouble() if binder == "jev" else _PickingBinder(),
+        )
+
+    (decision,) = _bind_decisions(caplog)
+    (line,) = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    assert [_datasets(svs) for svs in seat.elected] == [{elected}]
+    assert decision["fired"] == ["amount_vs_ge", "default_dataset"][: 1 + states]
+    assert (line["standing"] is not None) is states
+    assert line["moved"] is states
+
+
+class _Stalling(httpx.AsyncBaseTransport):
+    """A transport that never answers: it stalls before the request's headers go out, or,
+    `after_headers`, once the transport reports them sent through httpx's ``trace``
+    extension, as httpcore does."""
+
+    def __init__(self, *, after_headers: bool) -> None:
+        self.after_headers = after_headers
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        trace = request.extensions.get("trace")
+        if self.after_headers and trace is not None:
+            await trace("http11.send_request_headers.started", {"request": request})
+        await asyncio.sleep(30)
+        raise AssertionError("the call's ceiling did not fire")
+
+
+@pytest.mark.parametrize(
+    ("after_headers", "usage"),
+    [
+        pytest.param(False, None, id="a-stall-before-the-headers"),
+        pytest.param(True, {"uncounted_calls": 1}, id="a-stall-after-the-headers"),
+    ],
+)
+def test_a_decision_call_counts_only_once_its_request_is_sent(
+    monkeypatch: pytest.MonkeyPatch,
+    search_settings,
+    after_headers: bool,
+    usage: dict[str, int] | None,
+) -> None:
+    """The decision call on "ODA from France to Kenya" stalls until its ceiling fires
+    (`gemini_decision.CEILING_S`). A stall before the request's headers go out reached no
+    API, so the part's usage counts nothing; one after them is one call that billed tokens
+    nobody reported (`UNCOUNTED_CALLS`). Either way the CRS stays and the answer is
+    degraded."""
+    search_settings(move_decision_model="gemini-decision-1")
+    real = httpx.AsyncClient
+
+    def client(**kwargs) -> httpx.AsyncClient:
+        return real(transport=_Stalling(after_headers=after_headers), **kwargs)
+
+    monkeypatch.setattr(phase_rank_bind, "decide", gemini_decision.decide)
+    monkeypatch.setattr(gemini_decision.httpx, "AsyncClient", client)
+    monkeypatch.setattr(gemini_decision, "_CLIENTS", gemini_decision.LoopLocal())
+    monkeypatch.setattr(gemini_decision, "CEILING_S", 0.05)
+
+    result, _menu = _resolve(
+        "ODA from France to Kenya",
+        ["France", "Kenya"],
+        variable="ODA",
+        recalled=((_CRS_SV, 0.9),),
+        query_text="ODA from France to Kenya",
+        binder=_PickingBinder(_CRS_SV, others=1.0),
+    )
+
+    assert result.llm_usage == usage
+    assert result.degraded is True
+
+
+@pytest.mark.parametrize(
+    ("query", "standing"),
+    [
+        pytest.param(
+            "ODA from the United States to Kenya in debt relief", True, id="a-code-d-holds"
+        ),
+        pytest.param(
+            "ODA from the United States to Kenya, imputed multilateral",
+            False,
+            id="a-code-d-does-not-hold",
+        ),
+    ],
+)
+def test_a_code_pinned_part_takes_the_house_step_like_any_other(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, query: str, standing: bool
+) -> None:
+    """A code-pinned part (`ResolveState.code_pinned`) goes through the step after the
+    election as any part does, and its bind runs no dataset policy. The CRS flows are
+    elected and DAC2a, the recipient default, is derived and judged on the codes the part
+    pins in DAC2a's own vocabulary (`_kept_beside`): debt relief, which DAC2a holds, lets it
+    stand and take the election, and imputed multilateral ODA, which it does not hold,
+    keeps the CRS with no shape standing."""
+    monkeypatch.setattr(phase_rank_bind, "_pins_on_code", lambda state, admissible: True)
+
+    with caplog.at_level(logging.INFO):
+        _resolve(
+            query,
+            ["United States", "Kenya"],
+            variable="ODA",
+            recalled=((_CRS_SV, 0.9),),
+            query_text=query,
+            binder=_PickingBinder(),
+        )
+
+    (line,) = [
+        json.loads(message.split(" ", 1)[1])
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    (decision,) = _bind_decisions(caplog)
+    assert (line["standing"] is not None) is standing
+    assert line["moved"] is standing
+    assert decision["fired"] == (["default_dataset"] if standing else [])

@@ -22,7 +22,8 @@ The seven policies run in order, each over the survivors of the one before:
    when the window starts before grant-equivalent reporting does (`GE_STARTS`) or names no
    start year, so the years before it stay in the answer. A part with no basis because a
    place is named without a direction keeps both where its wanted dataset publishes one of
-   them, so `default_dataset` decides.
+   them, so the step after the election takes the one its wanted dataset publishes
+   (`phase_rank_bind._house_dataset_step`).
 3. `net_vs_gross`: among shapes with a `nettingBasis` slot, one that offers the basis's
    netting basis, Gross for a basis that carries none and with no basis.
 4. `commit_vs_disb`: among FinancialObligation shapes and FinancialFlow shapes with a
@@ -39,9 +40,9 @@ The seven policies run in order, each over the survivors of the one before:
    imputed multilateral sectors family fits no house default. A basis the wanted dataset
    does not publish leaves none of its shapes standing, so the policy keeps the shapes of
    the dataset that does. A recipient's grant equivalents are the CRS's. The bind's own
-   step runs every policy but this one (`BIND_POLICIES`): the move to the wanted
-   dataset's shape of the elected shape's reading is decided once, after the election
-   (`phase_rank_bind._house_dataset_seat`).
+   step runs every policy but this one: the move to the wanted dataset is decided once,
+   after the election, by the step that keeps this policy's shapes
+   (`phase_rank_bind._house_dataset_step`).
 7. `data_at_places`: a shape with data at the named places.
 
 The five convention policies (`CONVENTION_POLICIES`) run first, so a dataset default
@@ -109,11 +110,6 @@ POLICY_ORDER: tuple[PolicyName, ...] = (
     "default_dataset",
     "data_at_places",
 )
-
-BIND_POLICIES: tuple[PolicyName, ...] = tuple(p for p in POLICY_ORDER if p != "default_dataset")
-"""The policies the bind's own step runs (`phase_rank_bind._HousePolicyStep`): all but
-``default_dataset``, since the move to the house rule's dataset is decided once, after
-the election (`phase_rank_bind._house_dataset_seat`)."""
 
 # The policies that choose between measure values by a house convention. `default_dataset`
 # and `data_at_places` choose by the part's situation, its house default and the data at
@@ -290,10 +286,8 @@ def context_of(
     pool shape makes the part that kind of question (`sector` for a sector or purpose).
     Otherwise a place on the destination axis, on both axes or on none makes it a
     `recipient` question, and places that are all donors make it a `donor` question. An
-    axis the part asks member by member (`Frame.open_roles`) or an operation runs over
-    (`Frame.operations`) reads as a place on it, so "top recipients of US aid", whether it
-    lists every recipient or ranks them, asks a recipient question as "US aid to Kenya"
-    does.
+    axis the part asks member by member or an operation runs over reads as a place on it
+    (`Frame.asked_directions`).
     The part's shape (read from the same places and admitted codes) and its window elect
     its basis (`scope.basis.elect_part_basis`), as the part's basis record reads it, from the
     datasets the pool's shapes are answered from (`pool_datasets`, in pool order): the
@@ -313,11 +307,7 @@ def context_of(
         pre_ge = False
     else:
         pre_ge = window.start_year is None or window.start_year < GE_STARTS
-    directions = [
-        *frame.directions(undirected_axis),
-        *frame.open_roles.value,
-        *(op.over for op in frame.operations.value if op.over in ("origin", "destination")),
-    ]
+    directions = frame.asked_directions(undirected_axis)
     systems = {
         match.code_system
         for i in pool

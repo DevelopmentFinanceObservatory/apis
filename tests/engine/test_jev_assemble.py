@@ -658,10 +658,10 @@ def test_jev_names_real_terms_at_the_policy_bar_only_where_a_policy_chooses(
 
 @pytest.mark.parametrize("named", [0.5, 0.79])
 def test_the_dataset_policy_owns_no_measure_axis_on_the_bind(named: float):
-    """The bind runs no `default_dataset` (`BIND_POLICIES`), so a recipient's house
-    dataset, which alone tells the person shape from the place shape, does not raise the
-    bar for naming a population to `policy_value`: a population named over
-    `measure_value` keeps the shapes that hold it."""
+    """The bind runs no `default_dataset` (`phase_rank_bind._STEP_POLICIES`), so a
+    recipient's house dataset, which alone tells the person shape from the place shape,
+    does not raise the bar for naming a population to `policy_value`: a population named
+    over `measure_value` keeps the shapes that hold it."""
     house = get_index().house_defaults()
     shapes = [
         _shape(0, datasets=(house["recipient"],)),

@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from search.engine.binders.house_policy import POLICY_ORDER
 from search.engine.binders.jev_assemble import JevAnswers, assemble_quantity, bind_result
 from search.engine.binders.jev_menu import jev_menu
 from tests.engine._jev_golden import (
@@ -91,28 +90,34 @@ def test_a_redraft_of_the_elected_shape_gives_the_election_s_drafts(path: Path):
         )
 
 
-def test_a_house_policy_moves_the_loan_to_the_taxonomy_that_states_it():
+def test_the_loan_stands_beside_the_pick_on_the_taxonomy_that_states_it():
     """ "World Bank loans" to Tanzania, with Jev's support for the CRS purpose "action
     relating to debt" at 0.01 in place of the stored 0.67, and no ``none`` share in
     ``electq`` in place of the stored 0.95, under which the part asks (the golden item):
-    the loan is then the one constraint Jev recognised on its CRS pick, DAC2a, the
-    recipient default, states it as non-grant finance in its own taxonomy, and the dataset
-    policy, run in the step's order (`POLICY_ORDER`), moves the part there. The bind's own
-    step runs no dataset policy (`BIND_POLICIES`): there the move is the step's after the
-    election (`phase_rank_bind._house_dataset_seat`)."""
+    the loan is then the one constraint Jev recognised on its CRS pick, and DAC2a, the
+    recipient default, states it as non-grant finance in its own taxonomy. The bind's own
+    step chooses no dataset, so the CRS pick stands with DAC2a left standing beside it,
+    and Jev's own answers draft the loan onto DAC2a (`BindResult.redraft`), as the step
+    after the election drafts the shape it moves to (`phase_rank_bind._take_seat`)."""
     item = load_item(GOLDEN / "synthetic-74b382efc5_p0.json")
-    item.policies.policies = POLICY_ORDER
     stored = item.answers
     electq = {k: p for k, p in stored.choices["electq"].items() if k != "none"}
     answers = JevAnswers(
         nouls={**stored.nouls, "n|how:crsPurpose|8": 0.01},
         choices={**stored.choices, "electq": electq},
     )
+    shapes = item.request.shapes
+    quantity = ground(assemble_quantity(answers, item.denominators), item.quantity_variable, shapes)
 
     out, _conf = replay(item, answers=answers)
+    result, _conf = bind_result(jev_menu(item.request), answers, stated_form=quantity.stated_form)
 
-    assert out["bind"]["shape"] == 1
-    assert out["rules"] == ["house: default_dataset"]
-    assert ["how", "dacTypeOfFinance", "value", ["DACTypeOfFinanceNonGrants"], "mentioned"] in out[
-        "bind"
-    ]["bindings"]
+    assert out["bind"]["shape"] == 0
+    assert out["rules"] == []
+    assert result.policy_pool is not None and result.policy_choice is not None
+    assert 1 in set(result.policy_pool.measuring) - result.policy_choice.dropped
+    assert result.redraft is not None
+    loan = ("how", "dacTypeOfFinance", "value", ["DACTypeOfFinanceNonGrants"], "mentioned")
+    assert loan in [
+        (d.axis, d.property_dcid, d.kind, d.value_dcids, d.evidence) for d in result.redraft(1)
+    ]

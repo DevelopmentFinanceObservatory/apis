@@ -308,7 +308,7 @@ def house_family_rows(
     (`house_policy.default_dataset`), while recall ranks sentences: "ODA from the United
     States to Kenya" recalls the CRS flows alone and none of DAC2a's, the recipient's
     house default. Once the binder elects the CRS flows, the bind derives these rows'
-    shapes and seats the one standing beside the CRS (`phase_rank_bind._house_dataset_seat`)."""
+    shapes and seats the one standing beside the CRS (`phase_rank_bind._house_dataset_step`)."""
     scope = catalogue.scope
     if scope is not None and dataset not in scope:
         return ()

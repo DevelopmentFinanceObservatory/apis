@@ -234,6 +234,21 @@ class Frame(_FrameModel):
             for place in self.places
         ]
 
+    def asked_directions(self, undirected_axis: RoleAxis | None = None) -> list[Direction]:
+        """Each flow axis the part asks about: each place's direction (`directions`, a
+        place named without one read on `undirected_axis` where one is given), each axis
+        it asks member by member (`open_roles`) and each flow axis an operation runs over
+        (`operations`). "Top recipients of US aid", whether it lists every recipient or
+        ranks them, asks about the destination as "US aid to Kenya" does. The house
+        policies' context (`house_policy.context_of`) and the part's basis record
+        (`phase_election._part_basis`) read the part's kind of question from it alike."""
+        flows: list[Direction] = [
+            op.over
+            for op in self.operations.value
+            if op.over == "origin" or op.over == "destination"
+        ]
+        return [*self.directions(undirected_axis), *self.open_roles.value, *flows]
+
     @property
     def window_defaulted(self) -> bool:
         """Whether the question named no window, so the frame reads every year."""
