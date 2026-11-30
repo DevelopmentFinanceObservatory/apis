@@ -12,7 +12,11 @@ import os
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from datasets_api.config import DatasetsSettings, FoldCeilingSettings, GroupbyFoldMaxRows
+from datasets_api.config import (
+    DEFAULT_FRAME1_DECODE_MAX_BYTES,
+    DatasetsSettings,
+    Frame1DecodeSettings,
+)
 from dfo_platform.config import env_validation_error_message
 
 __all__ = [
@@ -75,9 +79,9 @@ class PresentationSettings(BaseModel):
     `graph_token` is the exception: it is read here, under the same
     `DATASETS_GRAPH_TOKEN` env var `datasets_api.config.DatasetsBuildSettings`
     reads, so this surface's `OriginGraphClient` construction reads it
-    from `PresentationSettings` alone. `groupby_fold_max_rows` is the fold
-    ceiling Datasets reads (`datasets_api.config.FoldCeilingSettings`), so the
-    frame store bounds a frame1 document as Datasets does. Nothing below the presentation
+    from `PresentationSettings` alone. `frame1_decode_max_bytes` is the frame1
+    decode ceiling Datasets reads (`datasets_api.config.Frame1DecodeSettings`), so
+    the frame store bounds a frame1 document as Datasets does. Nothing below the presentation
     lifespan reads the environment directly.
     """
 
@@ -85,12 +89,12 @@ class PresentationSettings(BaseModel):
 
     datasets: DatasetsSettings
     graph_token: str
-    groupby_fold_max_rows: GroupbyFoldMaxRows
+    frame1_decode_max_bytes: int = Field(default=DEFAULT_FRAME1_DECODE_MAX_BYTES, ge=1)
 
     @classmethod
     def from_env(cls) -> PresentationSettings:
         return cls(
             datasets=DatasetsSettings.from_env(),
             graph_token=os.environ.get("DATASETS_GRAPH_TOKEN", ""),
-            groupby_fold_max_rows=FoldCeilingSettings.from_env().groupby_fold_max_rows,
+            frame1_decode_max_bytes=Frame1DecodeSettings.from_env().frame1_decode_max_bytes,
         )

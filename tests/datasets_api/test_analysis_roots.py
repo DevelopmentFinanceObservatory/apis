@@ -4,26 +4,39 @@ recipe root it cannot read, and a root under `latest` read in the rendering it r
 
 from __future__ import annotations
 
+import ast
+import copy
+import functools
+import gc
 import hashlib
+import importlib
+import importlib.machinery
+import importlib.util
+import inspect
 import io
 import json
+import weakref
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pydantic_settings
 import pytest
 import rfc8785
 from dfo_frame_grammar.grammar import UnitRequest
 
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import SnapshotRevoked
-from datasets_api import analysis_roots
+from datasets_api import analysis, analysis_roots, current, ledger
 from datasets_api.analysis import (
     AnalysisPending,
     DatasetRoot,
+    HeadsUnsettled,
+    PlannedRoot,
     ResolvedRoot,
     RootExpired,
     SpecRoot,
@@ -39,18 +52,26 @@ from datasets_api.analysis_roots import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import StoredHeadVersion
 from datasets_api.default_enrichment import coverage_roles, enrichment_columns
+from datasets_api.doors import analysis as analysis_door
+from datasets_api.doors.definition import JudgedHead
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.manifest_models import CoverageModel
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.root_options import RootRendering, mint_options
-from datasets_api.version_store import LiveVersionLister
-from datasets_api.versions import RENDER_FORMAT, SUM_RULE
+from datasets_api.store_errors import DatasetsStoreUnavailable
+from datasets_api.version_store import (
+    LiveVersionLister,
+    current_rendering_keys,
+    rendering_key_under,
+)
+from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
 from dfo_analysis_engine.frame_ref import FrameRef
+from materialise.reshape import SUM_FOLD_VERSION
 
-from ._deps_doubles import Unwired, closable_permits
-from ._frame_doubles import link_frame1_only
+from ._deps_doubles import Unwired, closable_ledgers, settings_with
+from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_definition_door import _client
 from .test_definition_door_groupby_collapse import (
@@ -174,6 +195,257 @@ def test_a_record_keeps_the_columns_a_default_enrichment_resolved_to(
     assert list(recorded) == ["format", "bundle", "layout", *expected]
 
 
+def _served(monkeypatch: pytest.MonkeyPatch, **served: str) -> None:
+    """Serve every posted id as the served definition `served.get(posted, posted)`."""
+    monkeypatch.setattr(
+        analysis_roots,
+        "served_spec",
+        lambda *, spec_id, **_: SimpleNamespace(spec_id=served.get(spec_id, spec_id), identity={}),
+    )
+
+
+def _as_resolved(self: object, resolved: ResolvedRoot, **_: object) -> ResolvedRoot:
+    """`LiveRootSource._carried_out` for a test whose `_at_version` or `_read_of` returns the
+    resolved root itself."""
+    return resolved
+
+
+def test_a_dataset_s_newest_roots_settle_its_head_once_and_read_it_as_pinned_roots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two newest roots of one dataset in two renderings, one posted under another id, settle
+    the dataset's head once, naming no rendering, and each reads the settled version as a
+    pinned root does, its revocations judged under the id it posts."""
+    alias = "spec_" + "b" * 32
+    _served(monkeypatch, **{alias: _SPEC})
+    settles: list[str] = []
+
+    def settle(*, stored: Any, **_: object) -> str:
+        settles.append(stored.spec_id)
+        return _CV
+
+    pinned: list[tuple[DatasetRoot, tuple[str, ...]]] = []
+
+    def at_version(self: object, root: DatasetRoot, *, revoked_under: Sequence[str], **_: object):
+        pinned.append((root, tuple(revoked_under)))
+        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
+        return ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={})
+
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(analysis_roots, "settle_head", settle)
+    monkeypatch.setattr(LiveRootSource, "_at_version", at_version)
+    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
+    roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
+
+    roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
+    roots.resolve(
+        SpecRoot(spec_id=alias, rendering=RootRendering(columns=())), latest=False, trace_id=None
+    )
+
+    assert settles == [_SPEC]
+    assert [(root.content_version, root.rendering.columns, posted) for root, posted in pinned] == [
+        (_CV, None, (_SPEC,)),
+        (_CV, (), (alias,)),
+    ]
+    assert roots.versions == {_SPEC: _CV}
+
+
+def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no_head(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source given `settled` reads the version it names for a dataset, settles no head, and
+    names each dataset its head's records cannot serve, across every root of the request, so
+    one settle stage settles them all."""
+    other, third = "spec_" + "b" * 32, "spec_" + "c" * 32
+    _served(monkeypatch)
+    pair = FrameRef(spec_id=_SPEC, content_version=_CV)
+    monkeypatch.setattr(
+        LiveRootSource,
+        "_at_version",
+        lambda self, root, **_: ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={}),
+    )
+    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
+    roots = LiveRootSource(
+        deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
+        recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
+        settled={_SPEC: _CV},
+    )
+    planned = [PlannedRoot(root=SpecRoot(spec_id=spec_id)) for spec_id in (_SPEC, other, third)]
+
+    with pytest.raises(HeadsUnsettled) as unsettled:
+        analysis.resolve_roots(planned, source=roots, latest=False, trace_id=None)
+
+    assert unsettled.value.heads == {other: other, third: third}
+
+
+def test_a_verification_source_settles_no_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The source a verification resolves its roots through settles no head: a newest root
+    whose head its records cannot serve raises `HeadsUnsettled` and never reaches
+    `settle_head`."""
+    _served(monkeypatch)
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
+    monkeypatch.setattr(analysis_door, "analysis_bounds", lambda current: None)
+    monkeypatch.setattr(analysis_door, "analysis_stores", lambda current: None)
+    monkeypatch.setattr(analysis_door, "analysis_permit", lambda current, deps: lambda **_: None)
+    met: list[BaseException] = []
+
+    def resolving(body: object, *, source: LiveRootSource, **_: object) -> object:
+        try:
+            source.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
+        except HeadsUnsettled as unsettled:
+            met.append(unsettled)
+        raise _Probed
+
+    monkeypatch.setattr(analysis_door, "verify_analysis", resolving)
+
+    with pytest.raises(_Probed):
+        analysis_door._verify_job(
+            deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
+            current=SimpleNamespace(recipe_store=Unwired("recipes")),  # ty: ignore[invalid-argument-type]
+            body=Unwired("body"),  # ty: ignore[invalid-argument-type]
+            trace_id=None,
+        )
+
+    (unsettled,) = met
+    assert isinstance(unsettled, HeadsUnsettled)
+    assert unsettled.heads == {_SPEC: _SPEC}
+
+
+class _Probed(Exception):
+    """Ends a probed verification once its source has been read."""
+
+
+class _NeedsOrWaits:
+    """A root source whose first root needs a frame read to be keyed and whose second is
+    still building."""
+
+    code_index = None
+
+    def resolve(self, root: Any, **_: object) -> ResolvedRoot:
+        if root.content_version == _CV:
+            raise analysis.RenderNeeded(
+                spec_id=root.spec_id, content_version=_CV, rows=1, options={}
+            )
+        raise AnalysisPending(operations=("op_building",), retry_after_s=2.0)
+
+
+def test_a_root_still_building_answers_pending_before_one_that_needs_a_render() -> None:
+    """A request with one root still building and another that needs a frame read to be keyed
+    answers pending on the rebuild, so no analysis thread renders a root of a run that waits."""
+    planned = [
+        PlannedRoot(root=DatasetRoot(spec_id=_SPEC, content_version=version))
+        for version in (_CV, "cv_" + "2" * 32)
+    ]
+
+    with pytest.raises(AnalysisPending) as pending:
+        analysis.resolve_roots(planned, source=_NeedsOrWaits(), latest=False, trace_id=None)
+
+    assert pending.value.operations == ("op_building",)
+
+
+def test_settling_files_each_version_under_the_definition_its_posted_id_serves_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A posted id that a registry change moved to another served definition since keying is
+    settled as that definition, and its version is filed under that definition's id, so the
+    next key reads it for the definition it was read from and none other."""
+    moved = "spec_" + "b" * 32
+    _served(monkeypatch, **{_SPEC: moved})
+    settles: list[str] = []
+
+    def settle(*, stored: Any, **_: object) -> str:
+        settles.append(stored.spec_id)
+        return _CV
+
+    monkeypatch.setattr(analysis_roots, "settle_head", settle)
+    monkeypatch.setattr(analysis_roots, "judge_head", _judged_cold)
+
+    settled = analysis_roots.settle_heads(
+        {_SPEC: _SPEC},
+        # `settle_heads` reads the inline rebuilds setting before it settles any head.
+        deps=SimpleNamespace(  # ty: ignore[invalid-argument-type]
+            settings=DatasetsBuildSettings.from_env()
+        ),
+        trace_id=None,
+    )
+
+    assert settles == [moved]
+    assert settled == {moved: _CV}
+
+
+def _judged_cold(**_: object) -> JudgedHead:
+    """`judge_head` for a head that rebuilds."""
+    return JudgedHead(version=None, head_read=None, requests=list)
+
+
+@pytest.mark.parametrize(
+    ("inline_rebuilds", "kept", "expected"),
+    [
+        pytest.param(
+            1,
+            set(),
+            [("spec_b", False), ("spec_c", False), ("spec_a", True)],
+            id="others-submitted-before-the-inline-rebuild",
+        ),
+        pytest.param(
+            1,
+            {"spec_a"},
+            [("spec_a", False), ("spec_c", False), ("spec_b", True)],
+            id="the-first-cold-head-rebuilds-inline",
+        ),
+        pytest.param(
+            0,
+            set(),
+            [("spec_a", False), ("spec_b", False), ("spec_c", False)],
+            id="none-inline",
+        ),
+    ],
+)
+def test_settling_judges_every_head_then_submits_the_others_before_the_inline_rebuilds(
+    monkeypatch: pytest.MonkeyPatch,
+    inline_rebuilds: int,
+    kept: set[str],
+    expected: list[tuple[str, bool]],
+) -> None:
+    """Every head is judged before any settles. The first `analysis_settle_inline_rebuilds`
+    heads that need a rebuild may rebuild inline, and every other head settles first, its
+    rebuild submitted as an operation, so those operations run while the inline rebuild does.
+    A kept head takes no inline rebuild. At 0 no head rebuilds inline."""
+    _served(monkeypatch)
+    events: list[tuple[str, str] | tuple[str, str, bool]] = []
+
+    def judge(*, stored: Any, **_: object) -> JudgedHead:
+        events.append(("judge", stored.spec_id))
+        version = _CV if stored.spec_id in kept else None
+        return JudgedHead(version=version, head_read=None, requests=list)
+
+    def settle(*, stored: Any, inline: bool, judged: JudgedHead, **_: object) -> str:
+        events.append(("settle", stored.spec_id, inline))
+        return _CV
+
+    monkeypatch.setattr(analysis_roots, "judge_head", judge)
+    monkeypatch.setattr(analysis_roots, "settle_head", settle)
+    settings = settings_with(
+        DatasetsBuildSettings.from_env(),
+        update={"analysis_settle_inline_rebuilds": inline_rebuilds},
+    )
+
+    settled = analysis_roots.settle_heads(
+        {spec_id: spec_id for spec_id in ("spec_a", "spec_b", "spec_c")},
+        deps=SimpleNamespace(settings=settings),  # ty: ignore[invalid-argument-type]
+        trace_id=None,
+    )
+
+    assert events == [
+        *(("judge", spec_id) for spec_id in ("spec_a", "spec_b", "spec_c")),
+        *(("settle", spec_id, inline) for spec_id, inline in expected),
+    ]
+    assert settled == dict.fromkeys(("spec_a", "spec_b", "spec_c"), _CV)
+
+
 @pytest.mark.parametrize(
     ("identity", "roles", "columns"),
     [
@@ -191,33 +463,41 @@ def test_a_record_keeps_the_columns_a_default_enrichment_resolved_to(
         ),
     ],
 )
-def test_a_spec_root_is_one_serve_of_the_default_enrichment_of_its_version(
+def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
     monkeypatch: pytest.MonkeyPatch, identity: dict, roles: tuple, columns: list
 ) -> None:
-    """The identity names no role for a total over a role's members, so the mint resolves the
-    enrichment from the version it serves, and the record keeps the columns it resolved."""
-    served: list[dict] = []
-
-    def serve(*, options: object, **_: object) -> object:
-        served.append(options.model_dump(exclude_defaults=True))  # ty: ignore[unresolved-attribute]
-        return SimpleNamespace(
-            content_version=_CV, coverage=_coverage(*roles), artifacts=[], move_facts=None
-        )
-
+    """A Spec root names no columns, so it is read in the default enrichment, its columns
+    resolved against the roles of the version its head names, as the record keeps them."""
     monkeypatch.setattr(
         analysis_roots,
         "served_spec",
         lambda **_: SimpleNamespace(spec_id=_SPEC, identity=identity),
     )
-    monkeypatch.setattr(analysis_roots, "serve_spec", serve)
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: _CV)
+    stored = SimpleNamespace(
+        content_version=_CV, coverage=_coverage(*roles), artifacts=[], trace={}
+    )
+    monkeypatch.setattr(analysis_roots, "load_stored", lambda **_: stored)
+    rendered: list[dict] = []
+
+    def stored_rendering(self: object, resolution: Any, **__: Any):
+        root, options = resolution.named, resolution.options
+        rendered.append(dict(options))
+        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
+        return ResolvedRoot(
+            frame=pair, dataset=pair, record={"options": dict(options)}, rendering={}
+        )
+
+    monkeypatch.setattr(LiveRootSource, "_read_of", stored_rendering)
+    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     resolved = roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
 
-    assert served == [
-        {"format": "parquet", "bundle": False, "layout": "frame", "enrichment": "default"}
+    assert rendered == [
+        {"format": "parquet", "bundle": False, "layout": "frame", "columns": columns}
     ]
-    assert resolved.record["options"]["columns"] == columns
+    assert resolved.dataset == FrameRef(spec_id=_SPEC, content_version=_CV)
 
 
 def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
@@ -225,20 +505,19 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
 ) -> None:
     """`resolve` leaves a root read from its stored frame unlocated, so a reader that skips
     `analysis.locate_roots` refuses before it reads a store."""
+    _served(monkeypatch)
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: _CV)
     monkeypatch.setattr(
         analysis_roots,
-        "served_spec",
-        lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
-    )
-    monkeypatch.setattr(
-        analysis_roots,
-        "serve_spec",
+        "load_stored",
         lambda **_: SimpleNamespace(
             content_version=_CV, coverage=_coverage("recipient"), artifacts=[], move_facts=None
         ),
     )
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
-    resolved = roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
+    resolved = roots.resolve(
+        SpecRoot(spec_id=_SPEC, rendering=RootRendering(columns=())), latest=False, trace_id=None
+    )
     assert "columns" not in resolved.record["options"]
 
     with pytest.raises(TypeError):
@@ -258,7 +537,11 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
     def stored(*, content_version: str, **_: object) -> object:
         coverage = CoverageModel(rows=rows[content_version], dimensions=[])
         return SimpleNamespace(
-            content_version=content_version, coverage=coverage, artifacts=[], move_facts=None
+            content_version=content_version,
+            coverage=coverage,
+            artifacts=[],
+            trace={},
+            move_facts=None,
         )
 
     def render(*, content_version: str, **_: object) -> None:
@@ -281,7 +564,6 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
         deps=deps,  # ty: ignore[invalid-argument-type]
         recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
         render=False,
-        max_root_rows=2_000_000,
     )
     expired = roots.resolve(
         DatasetRoot(spec_id=_SPEC, content_version=expired_cv, rendering=RootRendering(columns=())),
@@ -645,8 +927,8 @@ def test_verify_renders_a_root_whose_rendering_is_not_stored_in_memory_and_store
         coverage=_coverage_service(),
         recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
-        settings=DatasetsBuildSettings.from_env().model_copy(
-            update={"verify_principal": "probe-secret"}
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
         ),
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -706,8 +988,9 @@ def test_verify_renders_no_root_in_memory_past_the_root_row_bound(
         coverage=_coverage_service(),
         recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
-        settings=DatasetsBuildSettings.from_env().model_copy(
-            update={"verify_principal": "probe-secret", "analysis_max_root_rows": max_root_rows}
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(),
+            update={"verify_principal": "probe-secret", "analysis_max_root_rows": max_root_rows},
         ),
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -731,6 +1014,140 @@ def test_verify_renders_no_root_in_memory_past_the_root_row_bound(
     assert verified.status_code == 200, verified.text
     assert len(renders) == rendered
     assert (verified.json()["refusal_code"] == "over_ceiling") is not rendered
+
+
+def test_verify_reads_the_stored_frame_with_no_root_rendered_in_memory_alive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When a verification reads the stored frame to compare the computed one with, no root it
+    rendered in memory is reachable: the computed frame keeps no root's read handle."""
+    alive: list[weakref.ref[object]] = []
+
+    def tracked(cls: type) -> type:
+        class Tracked(cls):
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                super().__init__(*args, **kwargs)
+                alive.append(weakref.ref(self))
+
+        Tracked.__name__ = cls.__name__
+        return Tracked
+
+    for name in ("_UnstoredFrameLayout", "_UnstoredFrame"):
+        monkeypatch.setattr(analysis_roots, name, tracked(getattr(analysis_roots, name)))
+    monkeypatch.setattr(current, "UnstoredRendering", tracked(current.UnstoredRendering))
+    reachable_at_read: list[int] = []
+    stored_frame = analysis._stored_frame
+
+    def recorded(*args: Any, **kwargs: Any) -> Any:
+        gc.collect()
+        reachable_at_read.append(sum(ref() is not None for ref in alive))
+        return stored_frame(*args, **kwargs)
+
+    monkeypatch.setattr(analysis, "_stored_frame", recorded)
+    store = FakeVersionRecordDatasetStore()
+    artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
+    client = _client(
+        graph=_graph(),
+        sdmx_transport=_sdmx_transport(),
+        version_store=store,
+        artifact_store=artifact_store,
+        code_index=_hierarchical_code_index(),
+        coverage=_coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
+        ),
+    )
+    spec_id, sidecar = _spec_id_and_sidecar()
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)["content_version"]
+    root = {
+        "spec_id": spec_id,
+        "content_version": raw,
+        "rendering": {"columns": [], "groupby": _STAT_VARS_SUM},
+    }
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": root},
+    }
+    alive.clear()
+    verified = client.post(
+        "/api/datasets/analysis",
+        json={"tree": tree, "verify": True},
+        headers={"x-dfo-principal": "probe-secret"},
+    )
+
+    assert verified.status_code == 200, verified.text
+    assert alive
+    assert reachable_at_read == [0]
+
+
+def test_verify_reads_a_root_rendered_in_memory_under_the_reservation_it_was_rendered_under(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root whose groupby file is not stored is rendered in memory and read under the one
+    reservation the verification holds, so its bytes are never held outside a reservation
+    between the render and the read."""
+    rendered_under: list[object] = []
+    read_under: list[object] = []
+    render = current._rendered_from_frame
+
+    def recorded_render(*args: Any, **kwargs: Any) -> Any:
+        rendered_under.append(ledger._held.get())
+        return render(*args, **kwargs)
+
+    def recorded_read(read: Any) -> Any:
+        def reading(*args: Any, **kwargs: Any) -> Any:
+            read_under.append(ledger._held.get())
+            return read(*args, **kwargs)
+
+        return reading
+
+    monkeypatch.setattr(current, "_rendered_from_frame", recorded_render)
+    for name in ("frame_from_frame_layout", "read_stored_frame"):
+        monkeypatch.setattr(analysis_roots, name, recorded_read(getattr(analysis_roots, name)))
+    store = FakeVersionRecordDatasetStore()
+    artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
+    client = _client(
+        graph=_graph(),
+        sdmx_transport=_sdmx_transport(),
+        version_store=store,
+        artifact_store=artifact_store,
+        code_index=_hierarchical_code_index(),
+        coverage=_coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        settings=settings_with(
+            DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
+        ),
+    )
+    spec_id, sidecar = _spec_id_and_sidecar()
+    raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)["content_version"]
+    root = {
+        "spec_id": spec_id,
+        "content_version": raw,
+        "rendering": {"columns": [], "groupby": _STAT_VARS_SUM},
+    }
+    tree = {
+        "verb": "aggregate",
+        "arguments": {"aggregation": "sum", "group_by": ["stat_var"]},
+        "inputs": {"data": root},
+    }
+    rendered_under.clear()
+    read_under.clear()
+    verified = client.post(
+        "/api/datasets/analysis",
+        json={"tree": tree, "verify": True},
+        headers={"x-dfo-principal": "probe-secret"},
+    )
+
+    assert verified.status_code == 200, verified.text
+    assert len(rendered_under) == 1 and rendered_under[0] is not None
+    assert read_under and all(held is rendered_under[0] for held in read_under), (
+        rendered_under,
+        read_under,
+    )
 
 
 def _summed_stat_vars(client, data: dict, *, latest: bool = False) -> dict:
@@ -902,12 +1319,12 @@ def test_a_live_root_s_recorded_rows_refuse_a_run_before_its_frame_is_located(
 def test_a_frame1_root_past_the_decode_bound_refuses_with_every_permit_held(
     monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    """A root stored as a frame1 document recorded at 250 MB is past the 216,600,000 bytes a
-    read that decodes it alone takes. A run and an anchor locate the root's stored frame
-    (`analysis.locate_roots`) before they take a materialise permit, so each refuses
+    """A root stored as a frame1 document recorded one byte past `frame1_decode_max_bytes` is
+    past the bound of a read that decodes it. A run and an anchor locate the root's stored
+    frame (`analysis.locate_roots`) before they take a materialise permit, so each refuses
     `over_ceiling` (`bytes`) with every permit held, where a wait for one would refuse a
-    retryable 503."""
-    permits = closable_permits(monkeypatch)
+    retryable 503, and never requests the document."""
+    permits = closable_ledgers(monkeypatch)
     store = FakeVersionRecordDatasetStore()
     artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     client = _client(
@@ -928,8 +1345,9 @@ def test_a_frame1_root_past_the_decode_bound_refuses_with_every_permit_held(
     with store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (250_000_000, digest),
+            (FRAME1_PAST_DECODE_CAP, digest),
         )
+    requested = spy_on_requests(monkeypatch, artifact_store, digest=digest)
     for held in permits:
         held.closed = True
     root = {
@@ -943,6 +1361,7 @@ def test_a_frame1_root_past_the_decode_bound_refuses_with_every_permit_held(
 
     assert response.status_code == 422, response.text
     assert (response.json()["code"], response.json()["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert requested == []
 
 
 @pytest.mark.parametrize("change", ["oversized", "aged"])
@@ -1063,10 +1482,9 @@ def test_a_root_whose_rebuild_was_queued_waits_unless_the_rebuild_failed(
     def submitted(**_: object) -> None:
         raise OperationSubmitted(operation=operation)
 
-    monkeypatch.setattr(
-        analysis_roots, "served_spec", lambda **_: SimpleNamespace(spec_id=_SPEC, identity={})
-    )
-    monkeypatch.setattr(analysis_roots, "serve_spec", submitted)
+    _served(monkeypatch)
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(analysis_roots, "settle_head", submitted)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(refused):
@@ -1100,6 +1518,7 @@ def test_a_stored_head_revoked_under_one_posted_id_refuses_that_id_alone(
             frame=pair, dataset=pair, record={}, rendering=dict(root.rendering)
         ),
     )
+    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(SnapshotRevoked):
@@ -1107,3 +1526,375 @@ def test_a_stored_head_revoked_under_one_posted_id_refuses_that_id_alone(
     resolved = roots.resolve(SpecRoot(spec_id=_SPEC), latest="stored", trace_id=None)
 
     assert resolved.version() == {"spec_id": _SPEC, "content_version": _CV}
+
+
+def _frame_file(key: str, rendering: dict[str, object]) -> Any:
+    return SimpleNamespace(rendering=rendering, rendering_key=key)
+
+
+_PARTY_FRAME = {"bundle": "x", "layout": "frame"}
+_DIGEST = "d" * 64
+
+
+def test_a_frame_file_linked_under_a_current_key_is_not_an_earlier_format() -> None:
+    """A current key is any `current_rendering_keys` gives: the digest's and `NO_PARTY_ROLE`'s
+    (a frame with no party role). A key of the serving format under another enrichment digest
+    is stale enrichment, not an earlier format. A key of an earlier render format is one."""
+    rendering = {**_PARTY_FRAME, "columns": ["party_kind"]}
+    keys = current_rendering_keys(rendering, _DIGEST)
+    assert len(keys) == 2
+    stale = rendering_key_under(rendering, "e" * 64, render_format=RENDER_FORMAT, sum_rule=SUM_RULE)
+    earlier = rendering_key_under(rendering, _DIGEST, render_format="axis_label", sum_rule=None)
+
+    held = [
+        analysis_roots._holds_earlier_format(
+            [_frame_file(key, rendering)], enrichment_digest=_DIGEST
+        )
+        for key in (*keys, stale, earlier)
+    ]
+
+    assert held == [False, False, False, True]
+    assert NO_PARTY_ROLE != _DIGEST
+
+
+def _refusing_source(**deps: Any) -> LiveRootSource:
+    class Lister:
+        def record_sum_refused(self, *_: object, **__: object) -> None:
+            raise DatasetsStoreUnavailable("insert failed")
+
+        def record_frame_stat_vars(self, *_: object, **__: object) -> None:
+            raise DatasetsStoreUnavailable("insert failed")
+
+        def read_frame_stat_vars(self, *_: object) -> None:
+            return None
+
+    full = SimpleNamespace(
+        version_lister=Lister(),
+        now=lambda: datetime.now(UTC),
+        code_index=SimpleNamespace(stamp=SimpleNamespace(content_hash="h")),
+        **deps,
+    )
+    return LiveRootSource(
+        deps=full,  # ty: ignore[invalid-argument-type]
+        recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
+        reserved=True,
+    )
+
+
+def test_a_failed_record_of_a_refusal_does_not_fail_the_read() -> None:
+    """A refused sum's record is a cache: a store that fails its insert leaves the read going."""
+    source = _refusing_source()
+
+    source._record_refusal(_SPEC, _CV, {"by": ["x"]}, {"axis": "a", "precondition": "p"})
+
+
+def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The StatVars read from the frame are recorded as a cache: a store that fails its insert
+    leaves the root with the StatVars it counted."""
+    source = _refusing_source(
+        settings=SimpleNamespace(groupby_fold_max_rows=10), artifact_store=None
+    )
+    monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: object())
+    monkeypatch.setattr(analysis_roots, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
+
+    assert source._stored_stat_vars(_SPEC, _CV, {}) == ["A", "B"]
+
+
+def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_repeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With renders deferred, a version whose trace counts no observations and which has no
+    servable frame names the StatVars its trace resolved, on each keying, since nothing
+    records any."""
+    trace = {"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]}
+    source = _refusing_source()
+    monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: None)
+
+    again = [source._contributing(_SPEC, _CV, trace) for _ in range(2)]
+
+    assert again == [["A", "B"], ["A", "B"]]
+
+
+def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_rows_once() -> None:
+    """A version whose options are known only once its frame is read (`StatVarsNeeded`),
+    reached under two word sets by one request root, holds its rows once, the most either
+    could hold, in the root-row bound."""
+
+    class Needing:
+        code_index = None
+
+        def resolve(self, root: Any, **_: object) -> Any:
+            return root
+
+        def locate(self, root: Any) -> Any:
+            rows = 10 if root.content_version == _CV else 20
+            raise analysis.StatVarsNeeded(
+                spec_id=root.spec_id, content_version=_CV, rows=rows, options={}
+            )
+
+    root = DatasetRoot(spec_id=_SPEC, content_version=_CV)
+    planned = [
+        PlannedRoot(root=root, path_words=frozenset({"recipient"})),
+        PlannedRoot(root=root, path_words=frozenset({"year"})),
+    ]
+
+    staged = analysis._staged_roots(
+        planned,
+        source=Needing(),  # ty: ignore[invalid-argument-type]
+        trace_id=None,
+        unavailable=analysis._Unavailable(),
+        cap=10,
+    )
+
+    assert len(staged) == 2
+
+
+def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
+    """A root that a render under the reservation resolved and that still needs another render
+    when located is a fault of its source, so the verification stops, naming the root."""
+
+    class Rendering:
+        code_index = None
+
+        def locate(self, root: Any) -> Any:
+            raise analysis.RenderNeeded(
+                spec_id=_SPEC, content_version=_CV, rows=1, options={}, read=lambda: root
+            )
+
+    root = DatasetRoot(spec_id=_SPEC, content_version=_CV)
+    needed = analysis.RenderNeeded(
+        spec_id=_SPEC, content_version=_CV, rows=1, options={}, read=lambda: root
+    )
+
+    with pytest.raises(AssertionError, match=_CV):
+        analysis._located_again(
+            [(PlannedRoot(root=root, path_words=None), needed)],
+            source=Rendering(),  # ty: ignore[invalid-argument-type]
+            unavailable=analysis._Unavailable(),
+            cap=10,
+        )
+
+
+# The modules whose functions raise `rollup_not_summable` when a groupby sum refuses.
+_FOLD_MODULES = (
+    "materialise.reshape",
+    "materialise.groupby_codes",
+    "datasets_api.groupby",
+    "datasets_api.render",
+)
+
+# The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
+_FOLD_FINGERPRINTS = {
+    1: "5213c3acb69a25e77fad8858a70cc836084db8c046fc2d3caf393530ec4a6e41",
+    2: "c3a2f6cbd2a08832ca7fb1cc2c52d8957c8e109bc50767e8eb1e6bf98b794686",
+}
+
+# The checkout's root, whose source files outside `.venv` hold the repository's own modules.
+_REPOSITORY = Path(__file__).resolve().parents[2]
+
+# A top-level function or class of a module.
+_Definition = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+
+
+def _without_docstrings(node: ast.AST) -> ast.AST:
+    """`node` with the docstring of each function and class in it removed."""
+    node = copy.deepcopy(node)
+    for held in ast.walk(node):
+        if not isinstance(held, _Definition):
+            continue
+        first = held.body[0]
+        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+            held.body = held.body[1:] or [ast.Pass()]
+    return node
+
+
+def _module_spec(name: str) -> importlib.machinery.ModuleSpec | None:
+    """The spec of module `name`, or `None` when no module has that name."""
+    try:
+        return importlib.util.find_spec(name)
+    except (ImportError, ValueError):
+        return None
+
+
+def _own_module(name: str) -> bool:
+    """Whether `name` is a module whose source file is in the repository."""
+    spec = _module_spec(name)
+    if spec is None or spec.origin is None or not spec.origin.endswith(".py"):
+        return False
+    origin = Path(spec.origin).resolve()
+    return origin.is_relative_to(_REPOSITORY) and not origin.is_relative_to(_REPOSITORY / ".venv")
+
+
+@functools.cache
+def _module_names(name: str) -> tuple[dict[str, _Definition], dict[str, tuple[str, str | None]]]:
+    """The top-level functions and classes module `name` defines, and each name it imports as
+    the module and attribute it imports (`None` for a module bound by `import`)."""
+    module = importlib.import_module(name)
+    tree = ast.parse(inspect.getsource(module))
+    defined = {node.name: node for node in tree.body if isinstance(node, _Definition)}
+    imported: dict[str, tuple[str, str | None]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            base = importlib.util.resolve_name(
+                "." * node.level + (node.module or ""), module.__package__ or ""
+            )
+            for alias in node.names:
+                imported[alias.asname or alias.name] = (base, alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                imported[bound] = (alias.name if alias.asname else bound, None)
+    return defined, imported
+
+
+def _definition(module: str, name: str) -> tuple[str, str] | None:
+    """The repository module and top-level function or class that `name` in `module` names,
+    following re-exports, or `None` for anything outside the repository."""
+    seen: set[tuple[str, str]] = set()
+    while _own_module(module) and (module, name) not in seen:
+        seen.add((module, name))
+        defined, imported = _module_names(module)
+        if name in defined:
+            return module, name
+        if name not in imported:
+            return None
+        module, attribute = imported[name]
+        if attribute is None or _module_spec(f"{module}.{attribute}") is not None:
+            return None
+        name = attribute
+    return None
+
+
+def _named_module(module: str, node: ast.expr) -> str | None:
+    """The module that the dotted expression `node` in `module` names, or `None`."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    _, imported = _module_names(module)
+    if node.id not in imported:
+        return None
+    base, attribute = imported[node.id]
+    dotted = ".".join([base if attribute is None else f"{base}.{attribute}", *reversed(parts)])
+    return dotted if _module_spec(dotted) is not None else None
+
+
+def _called(module: str, node: ast.AST) -> set[tuple[str, str]]:
+    """The repository functions and classes that `node` of `module` calls by name, through a
+    module (`groupby.declared_axes_present(...)`) or on a class (`Spec.parse(...)`)."""
+    called: set[tuple[str, str]] = set()
+    for held in ast.walk(node):
+        if not isinstance(held, ast.Call):
+            continue
+        target = held.func
+        if isinstance(target, ast.Name):
+            found = _definition(module, target.id)
+        elif isinstance(target, ast.Attribute):
+            named = _named_module(module, target.value)
+            if named is not None:
+                found = _definition(named, target.attr)
+            elif isinstance(target.value, ast.Name):
+                found = _definition(module, target.value.id)
+            else:
+                found = None
+        else:
+            found = None
+        if found is not None:
+            called.add(found)
+    return called
+
+
+def _holds_values_only(module: str, node: _Definition) -> bool:
+    """Whether `node` of `module` is a pydantic settings class or a class with no method. A
+    value it holds reaches the fold as an argument, and a changed value is not changed code."""
+    if not isinstance(node, ast.ClassDef):
+        return False
+    cls = getattr(importlib.import_module(module), node.name)
+    if isinstance(cls, type) and issubclass(cls, pydantic_settings.BaseSettings):
+        return True
+    return not any(isinstance(held, ast.FunctionDef | ast.AsyncFunctionDef) for held in node.body)
+
+
+def _raises_refusal(node: ast.AST) -> bool:
+    """Whether `node` constructs a `RollupNotSummableError`."""
+    return any(
+        isinstance(held, ast.Call)
+        and isinstance(held.func, ast.Name)
+        and held.func.id == "RollupNotSummableError"
+        for held in ast.walk(node)
+    )
+
+
+def _fold_definitions() -> dict[tuple[str, str], _Definition]:
+    """Every top-level function and class of `_FOLD_MODULES` that raises
+    `RollupNotSummableError`, or calls a repository function that raises it, and every function
+    and class of the repository it calls, directly or through another, keyed by module and
+    name. A function that decides a refusal and has a helper raise it (`refuse_no_summable_axis`)
+    is covered as one that raises it. A call into a settings class or a class that holds data
+    alone is not followed."""
+    pending: list[tuple[str, str]] = []
+    for name in _FOLD_MODULES:
+        defined, _ = _module_names(name)
+        raising = [
+            key
+            for key, node in defined.items()
+            if _raises_refusal(node)
+            or any(
+                _raises_refusal(_module_names(module)[0][called])
+                for module, called in _called(name, node)
+            )
+        ]
+        assert raising, f"{name} raises no RollupNotSummableError"
+        pending.extend((name, key) for key in raising)
+    kept: dict[tuple[str, str], _Definition] = {}
+    while pending:
+        module, name = pending.pop()
+        if (module, name) in kept:
+            continue
+        kept[module, name] = node = _module_names(module)[0][name]
+        pending.extend(
+            found
+            for found in _called(module, node)
+            if not _holds_values_only(found[0], _module_names(found[0])[0][found[1]])
+        )
+    return kept
+
+
+def _fold_fingerprint() -> str:
+    """The SHA-256 of the code, docstrings and comments aside, of `_fold_definitions`."""
+    digest = hashlib.sha256()
+    for (module, name), node in sorted(_fold_definitions().items()):
+        digest.update(f"{module}.{name}\n".encode())
+        digest.update(ast.unparse(_without_docstrings(node)).encode())
+    return digest.hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("module", "name"),
+    [
+        ("datasets_api.groupby", "declared_axes_present"),
+        ("datasets_api.groupby", "contributing_dcids"),
+        ("code_index.types", "summable_axes"),
+        ("code_index.members", "absent_member_reads_zero"),
+        ("datasets_api.decode", "build_decode_plan"),
+    ],
+)
+def test_the_sum_fold_fingerprint_covers_helpers_in_other_modules(module: str, name: str) -> None:
+    """A helper another module imports into a refusing function decides the refusal as much as
+    the function does, so the fingerprint covers it."""
+    assert (module, name) in _fold_definitions()
+
+
+def test_the_sum_fold_version_moves_with_the_code_that_refuses_a_sum() -> None:
+    """A refused sum is recorded under `SUM_FOLD_VERSION`, so the code that decides a refusal
+    changes only with it. On a failure, raise `SUM_FOLD_VERSION` beside `groupby_sum` and pin
+    the printed fingerprint under it."""
+    fingerprint = _fold_fingerprint()
+
+    assert _FOLD_FINGERPRINTS.get(SUM_FOLD_VERSION) == fingerprint, (
+        f"pin {SUM_FOLD_VERSION}: {fingerprint!r}"
+    )

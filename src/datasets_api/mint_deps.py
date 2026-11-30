@@ -13,9 +13,10 @@ from artifact_store import ArtifactStore
 from code_index.query import CodeIndex
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import SnapshotReader
-from datasets_api.admission import MaterialisePermits, RebuildFlights
+from datasets_api.admission import RebuildFlights
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import DefinitionDeps
+from datasets_api.ledger import ByteLedger
 from datasets_api.operation_store import NullOperationStore, OperationStore
 from datasets_api.operations.task_client import NullTaskClient, TaskClient
 from datasets_api.versions import (
@@ -64,7 +65,7 @@ class MintDeps:
     # The serve path reads this before materialisation and advances it after each rebuild.
     head_store: HeadStore = field(default_factory=NullHeadWriter)
     # `None` means materialisation concurrency is unbounded.
-    materialise_semaphore: MaterialisePermits | None = None
+    materialise_ledger: ByteLedger | None = None
     # Absolute monotonic deadline for this request's SDMX work. The door sets
     # it on the per-request dependency copy.
     deadline: float | None = None
@@ -106,7 +107,7 @@ class MintDeps:
             version_writer=self.version_writer,
             head_store=self.head_store,
             snapshot_reader=cast(SnapshotReader, self.snapshot_reader),
-            materialise_semaphore=self.materialise_semaphore,
+            materialise_ledger=self.materialise_ledger,
             head_recheck_interval=timedelta(seconds=self.settings.head_recheck_seconds),
             head_max_age=timedelta(seconds=self.settings.head_max_age_seconds),
             now=self.now,

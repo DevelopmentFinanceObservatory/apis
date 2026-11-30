@@ -67,6 +67,15 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PORT=8080 \
     RESOLVEKIT_CACHE_DIR=/app/resolvekit-cache
 
+# glibc keeps freed heap pages, so after a run of frame builds the process holds memory no frame
+# uses, which the byte ledger (`datasets_api.ledger`) does not count. Mapping every allocation of
+# 128 KiB or more on its own, unmapped when freed, and trimming the heap top past 128 KiB bound
+# that. Over 20 builds of 100,000 to 250,000 rows on this base image, the process kept 514 to
+# 534 MiB over idle after a minute with glibc's defaults, and 299 MiB with these two settings;
+# its highest RSS fell from about 770 to 578 MiB. MALLOC_ARENA_MAX=2 kept 602 MiB.
+ENV MALLOC_MMAP_THRESHOLD_=131072 \
+    MALLOC_TRIM_THRESHOLD_=131072
+
 RUN useradd --create-home --uid 1000 app
 USER app
 

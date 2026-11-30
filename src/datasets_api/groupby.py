@@ -217,7 +217,7 @@ class SpliceCheck:
     `composite` that serves its StatVar (`code_index.composites.component_of`). Each noted
     chunk keeps only its distinct cells with their components, and its distinct cells with
     the kept codes and StatVars of the members `selection` keeps, so the check holds at most
-    a few short columns per frame row, beside the fold's `_ARROW_FOLD_BYTES_PER_ROW`, and no
+    a few short columns per frame row, beside the fold's `config.ARROW_FOLD_BYTES_PER_ROW`, and no
     Python object per row.
 
     `refuse_structure` reads every row, whatever `selection` keeps, and raises

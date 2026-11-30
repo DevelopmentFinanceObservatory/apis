@@ -13,10 +13,12 @@ import hashlib
 import logging
 import threading
 import time
+from dataclasses import replace
 from typing import Any, Literal
 
 import pytest
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import UnitRequest
 from fastapi.testclient import TestClient
 
 import datasets_api.analysis as analysis
@@ -24,13 +26,16 @@ import datasets_api.doors.analysis as analysis_door
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
 from dataset_store.snapshot import SnapshotRevoked
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
+from datasets_api.ledger import CallerClass, Charge, Reservation
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_release_or_none
 from graph_release.service import get_release_service
@@ -53,6 +58,7 @@ from ._analysis_doubles import (
     step,
 )
 from ._app_factories import make_client
+from ._deps_doubles import settings_with
 from .conftest import FakeDatasetStore
 
 _PATH = "/api/datasets/analysis"
@@ -73,11 +79,14 @@ def _client(
     **settings: Any,
 ) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: roots)
-    resolved = DatasetsBuildSettings.from_env().model_copy(update=settings)
+    # `materialise_builds` sizes the ledger (`make_app`). The rest are settings fields.
+    builds = settings.pop("materialise_builds", None)
+    resolved = settings_with(DatasetsBuildSettings.from_env(), update=settings)
     cell, running = shared if shared is not None else (None, None)
     return make_client(
         deps_cell=cell,
         running_analyses=running,
+        materialise_builds=builds,
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
         settings=resolved,
         artifact_store=stores.artifact_store,
@@ -299,11 +308,13 @@ def test_a_verification_leaves_an_analysis_thread_free_for_runs(
     assert [answer.status_code for answer in answers] == [200, 200]
 
 
-def test_a_verification_leaves_the_last_materialise_permit_to_a_run(
+def test_a_verification_takes_outside_bytes_beside_background_work_and_none_while_an_ask_waits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two materialise permits, one held: a verification refuses 503 without taking the
-    other, and a run takes it."""
+    """A ledger of two outside builds has one held by background work, which fills the
+    background cap. A verification reserves within the outside cap, so it answers beside the
+    background work. With the other outside build held and an outside ask waiting for bytes,
+    a verification refuses 503 at once and takes nothing ahead of the waiting ask."""
     stores = Stores()
     roots = source(stores)
     shared = (DepsCell(), RunningAnalyses())
@@ -312,20 +323,88 @@ def test_a_verification_leaves_the_last_materialise_permit_to_a_run(
         roots,
         monkeypatch,
         shared=shared,
-        materialise_max_concurrency=2,
+        materialise_builds=2,
         verify_principal=_PROBE_PRINCIPAL,
     ) as client:
-        permits = shared[0].get().materialise_semaphore
-        assert permits.acquire_leaving(0)
+        stored = _stored_pair(client)
+        verify = {"tree": stored, "verify": True}
+        ledger = shared[0].get().materialise_ledger
+        background = ledger.try_reserve(ledger.build_charge, caller=CallerClass.background)
+        assert background is not None
+        outside = None
         try:
-            refused = client.post(_PATH, json={"tree": _TREE, "verify": True}, headers=_PROBE)
-            ran = client.post(_PATH, json={"tree": _TREE})
+            beside_background = client.post(_PATH, json=verify, headers=_PROBE)
+            outside = ledger.try_reserve(ledger.build_charge, caller=CallerClass.outside)
+            assert outside is not None
+            granted: list[Reservation | None] = []
+            waiting = threading.Thread(
+                target=lambda: granted.append(
+                    ledger.reserve(ledger.build_charge, caller=CallerClass.outside, timeout=2)
+                )
+            )
+            waiting.start()
+            deadline = time.monotonic() + 5
+            while ledger.queued() == 0 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert ledger.queued() == 1
+            behind_a_waiter = client.post(_PATH, json=verify, headers=_PROBE)
+            held_then = ledger.held_by_class()
         finally:
-            permits.release()
+            background.release()
+            if outside is not None:
+                outside.release()
+        waiting.join(5)
+        for reservation in granted:
+            if reservation is not None:
+                reservation.release()
+
+    assert beside_background.status_code == 200, beside_background.text
+    assert beside_background.json()["outcome"] == "same"
+    assert behind_a_waiter.status_code == 503, behind_a_waiter.text
+    assert behind_a_waiter.json()["code"] == "service_unavailable"
+    assert held_then == {
+        CallerClass.studio: 0,
+        CallerClass.outside: ledger.build_charge,
+        CallerClass.background: ledger.build_charge,
+    }
+
+
+def test_a_verification_never_waits_for_ledger_bytes_in_any_slot_it_reaches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the outside cap held, a slot the verification reaches beyond its run permit (the
+    in-memory render of an aged-out root) refuses at once instead of waiting out its wait."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        materialise_builds=1,
+        verify_principal=_PROBE_PRINCIPAL,
+    ) as client:
+        stored = _stored_pair(client)
+        ledger = shared[0].get().materialise_ledger
+
+        def slot_like_an_unstored_render(*args: Any, **kwargs: Any) -> Any:
+            with bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=5.0):
+                raise AssertionError("the outside cap is held")
+
+        monkeypatch.setattr(analysis_door, "verify_analysis", slot_like_an_unstored_render)
+        held = ledger.try_reserve(ledger.build_charge, caller=CallerClass.outside)
+        assert held is not None
+        try:
+            started = time.monotonic()
+            refused = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+            waited = time.monotonic() - started
+        finally:
+            held.release()
 
     assert refused.status_code == 503, refused.text
     assert refused.json()["code"] == "service_unavailable"
-    assert ran.status_code == 200, ran.text
+    assert waited < 2.0
 
 
 class _ReadBlockingSource(FakeRootSource):
@@ -386,7 +465,7 @@ def test_a_stored_answer_answers_while_every_analysis_thread_and_permit_is_held(
             roots,
             monkeypatch,
             analysis_max_concurrency=1,
-            materialise_max_concurrency=1,
+            materialise_builds=1,
         ) as client,
         caplog.at_level(logging.INFO, logger=_DELIVERY_LOGGER),
     ):
@@ -1124,6 +1203,177 @@ def test_verify_reports_a_stored_frame_whose_roots_it_named_under_older_pairs_as
     assert body["stored_output_digest"] == body["output_digest"]
 
 
+def test_verify_answers_a_failed_read_of_the_stored_frame_as_its_error_not_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The computation succeeds and reading the stored frame to compare it fails: the
+    verification answers that failure's code, and records no refused computation."""
+    stores = Stores()
+    roots = _RenamingSource(source(stores))
+
+    def refused(*_: Any, **__: Any) -> Any:
+        raise OverCeilingError("frame1 too large", ceiling_kind="bytes", count=2, cap=1)
+
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client)
+        roots.renamed = True
+        monkeypatch.setattr(analysis, "linked_stored_frame", refused)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "over_ceiling"
+
+
+def _planning_refused(*_: Any, **__: Any) -> Any:
+    def usd(basis: str) -> UnitRequest:
+        return UnitRequest(
+            currency="USD", prices="constant", base_year=2024, recipe=None, deflation_basis=basis
+        )
+
+    raise AnalysisRefused(
+        Refusal.cross_frame_unit_mismatch(
+            left_label="aid",
+            left_unit=usd("donor"),
+            right_label="debt",
+            right_unit=usd("recipient"),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("hashed", "held", "status"),
+    [(False, True, 503), (True, True, 200), (False, False, 200)],
+    ids=["frame-read-cap-full", "no-read-cap-full", "frame-read-cap-free"],
+)
+def test_a_verification_whose_planning_refuses_reserves_only_to_read_the_stored_frame(
+    monkeypatch: pytest.MonkeyPatch, hashed: bool, held: bool, status: int
+) -> None:
+    """A verification whose planning refuses computes nothing. It reads the stored frame only
+    when the pair records no frame hash, and only under a reservation: with the outside cap
+    full it refuses retryable 503, as any verification that cannot reserve at once does, and a
+    pair recording its hash answers `different` taking no reservation. Verification reserves as
+    the outside class, so the test fills that class's cap."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        materialise_builds=2,
+        verify_principal=_PROBE_PRINCIPAL,
+    ) as client:
+        stored = _stored_pair(client)
+        monkeypatch.setattr(analysis, "_planned_request", _planning_refused)
+        if not hashed:
+            held_file = analysis._held_file
+            monkeypatch.setattr(
+                analysis,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+        permits = shared[0].get().materialise_ledger
+        outside = (
+            permits.try_reserve(permits.cap(CallerClass.outside), caller=CallerClass.outside)
+            if held
+            else None
+        )
+        assert (outside is not None) == held
+        try:
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        finally:
+            if outside is not None:
+                outside.release()
+
+    assert response.status_code == status, response.text
+    if status == 503:
+        assert response.json()["code"] == "service_unavailable"
+    else:
+        body = response.json()
+        assert body["outcome"] == "different"
+        assert body["refusal_code"] == "cross_frame_unit_mismatch"
+        assert body["stored_frame_content_version"] is not None
+
+
+def test_a_verification_over_roots_past_the_root_row_bound_answers_with_no_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Roots whose recorded rows pass the root-row bound refuse before any frame is read, so
+    the verification answers `different` with `over_ceiling` while the outside cap, the
+    class it reserves as, is full, taking no reservation."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        materialise_builds=2,
+        verify_principal=_PROBE_PRINCIPAL,
+    ) as client:
+        stored = _stored_pair(client)
+        bounds = analysis_door.analysis_bounds
+        monkeypatch.setattr(
+            analysis_door,
+            "analysis_bounds",
+            lambda current: replace(bounds(current), max_root_rows=1),
+        )
+        permits = shared[0].get().materialise_ledger
+        outside = permits.try_reserve(permits.cap(CallerClass.outside), caller=CallerClass.outside)
+        assert outside is not None
+        try:
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        finally:
+            outside.release()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["outcome"], body["refusal_code"]) == ("different", "over_ceiling")
+    assert body["refusal_reason"].startswith("analysis_root_rows: ")
+
+
+@pytest.mark.parametrize("computed", [True, False], ids=["computed", "refused"])
+def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
+    monkeypatch: pytest.MonkeyPatch, computed: bool
+) -> None:
+    """Every read of the stored frame a verification compares with is made while it holds a
+    ledger reservation: the output digest a computed frame is compared by, and the frame hash
+    of a pair recording none, read for a refused computation with no computed frame held."""
+    stores = Stores()
+    roots = _RenamingSource(source(stores))
+    shared = (DepsCell(), RunningAnalyses())
+    held_at_read: list[int] = []
+    linked = analysis.linked_stored_frame
+
+    def recorded(*args: Any, **kwargs: Any) -> Any:
+        held_at_read.append(sum(shared[0].get().materialise_ledger.held_by_class().values()))
+        return linked(*args, **kwargs)
+
+    with _client(
+        stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
+    ) as client:
+        stored = _stored_pair(client)
+        if computed:
+            roots.renamed = True
+        else:
+            roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
+            held_file = analysis._held_file
+            monkeypatch.setattr(
+                analysis,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+        monkeypatch.setattr(analysis, "linked_stored_frame", recorded)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == ("same" if computed else "different")
+    assert held_at_read
+    assert all(held > 0 for held in held_at_read), held_at_read
+
+
 @pytest.mark.parametrize("refusal", ["output-cap", "engine"])
 def test_verify_reports_a_refused_computation_as_different(
     monkeypatch: pytest.MonkeyPatch, refusal: str
@@ -1517,7 +1767,7 @@ def test_an_anchor_and_a_verification_take_threads_before_queued_runs(
             roots,
             monkeypatch,
             analysis_max_concurrency=2,
-            materialise_max_concurrency=4,
+            materialise_builds=4,
             verify_principal=_PROBE_PRINCIPAL,
             **_UNSHARED,
         ) as client,
