@@ -497,8 +497,9 @@ def check_pool_covers_holders(*, holders: int, pool_size: int) -> None:
             f"DATASET_STORE_POOL_SIZE ({pool_size}) must be >= {holders * 2 + 2}: the ledger "
             f"admits {holders} holder(s) at once (DATASETS_MATERIALISE_BUDGET_BYTES over the "
             "smaller of DATASETS_MATERIALISE_BUILD_CHARGE_BYTES and "
-            "DATASETS_MATERIALISE_FLAT_CHARGE_BYTES), each holding two connections, and two "
-            "more serve the reads beside them"
+            "DATASETS_MATERIALISE_FLAT_CHARGE_BYTES, and one more kept for Studio when "
+            "DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES is set), each holding two connections, "
+            "and two more serve the reads beside them"
         )
 
 
