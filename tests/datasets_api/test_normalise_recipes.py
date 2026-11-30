@@ -21,6 +21,7 @@ from code_index.shared import get_index
 from dataset_store.errors import PoolTimeoutError
 from datasets_api import maintenance, recipe_store
 from datasets_api.analysis import (
+    AnalysisBounds,
     AnalysisRequest,
     RecipeNotMigrated,
     compute_analysis,
@@ -2779,8 +2780,9 @@ def _moving_source(stores: Stores) -> Any:
     )
 
 
+@pytest.mark.parametrize("refuse", [True, False], ids=["strict", "lenient"])
 def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_refresh(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], refuse: bool
 ):
     """A row the route stored with a derived rolling root's anchors on that root's node took
     its period over the derived root's version alone, 2022. Hoisted, its anchors also name
@@ -2796,7 +2798,10 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
 
     def run(request: dict[str, Any]) -> Any:
         return run_analysis(
-            AnalysisRequest.model_validate(request), source=moving, stores=stores.analysis()
+            AnalysisRequest.model_validate(request),
+            source=moving,
+            stores=stores.analysis(),
+            bounds=AnalysisBounds(refuse_unmigrated_recipes=refuse),
         )
 
     derived_run = run({"tree": _rolling(_aid(AID_V1))})
@@ -2815,9 +2820,15 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
     frame = {"spec_id": pair[0], "content_version": pair[1]}
     # The engine takes the period by path from its deploy, so an exact read refuses before the
     # task runs as after. Before it the row states version 1, which a run that stores its
-    # answer does not expand, so the read before is one that stores nothing.
-    with pytest.raises(RecipeNotMigrated):
-        run({"tree": frame, "latest": False})
+    # answer expands only with the refusal of unmigrated recipes off, so the strict read before
+    # is one that stores nothing.
+    if refuse:
+        with pytest.raises(RecipeNotMigrated):
+            run({"tree": frame, "latest": False})
+    else:
+        with pytest.raises(AnalysisRefused) as stored_read:
+            run({"tree": frame, "latest": False})
+        assert stored_read.value.refusal.fix["detail"] == "literal_differs"
     with pytest.raises(AnalysisRefused) as unhoisted:
         compute_analysis(
             AnalysisRequest.model_validate({"tree": frame, "latest": False}), source=moving

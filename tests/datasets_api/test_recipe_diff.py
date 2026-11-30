@@ -791,7 +791,7 @@ def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
     node = DerivedRoot.model_construct(spec_id=pair[0], content_version=pair[1])
     try:
         # The roots a run storing nothing expands the recipe over, as the runner reads them.
-        roots = analysis._recipe_roots(node, body, stores_answer=False)
+        roots = analysis._recipe_roots(node, body, stores_answer=False, refuse_unmigrated=True)
     except FrameUnavailable as unread:
         return [type(unread).__name__] * len(body["roots"])
     located: list[str] = []
