@@ -205,7 +205,7 @@ def datasets_surface(
     """Build the Datasets `Surface` from its doors.
 
     `settings` defaults to `DatasetsBuildSettings.from_env()` and sizes the read and work
-    executors and the materialise semaphore. Each dependency keyword replaces the live one the
+    executors and the byte ledger. Each dependency keyword replaces the live one the
     lifespan would build (`datasets_api.deps.open_deps`); the caller owns what it passes. A
     store left out is built over one `dataset_store` pool borrow shared by every omitted store.
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
@@ -229,8 +229,8 @@ def datasets_surface(
     the lifespan acquires the process-wide graph generation the live graph client keys its
     caches on, and registers the default-scope memo on it.
 
-    Each request also binds `release`'s served release, and a swap holds every materialise
-    permit. `release` defaults to the process-wide service, so an unset `GRAPH_RELEASE_URI` or
+    Each request also binds `release`'s served release, and a swap holds the whole
+    ledger. `release` defaults to the process-wide service, so an unset `GRAPH_RELEASE_URI` or
     an unreadable release fails startup.
 
     `deps_cell` is the cell the lifespan sets the surface's `Deps` in, given when another

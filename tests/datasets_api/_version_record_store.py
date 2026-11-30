@@ -20,7 +20,8 @@ from datasets_api.versions import MaterialisationRecord, Trigger
 
 from ._operation_store import _OPERATION_SCHEMA, _lease_end, _to_sqlite_paramstyle
 
-# The schema covers version records, artifacts and their heads, revocations, references, caller allowances,
+# The schema covers version records, artifacts and their heads, what analysis reads recorded of a
+# version, revocations, references, caller allowances,
 # inventory, frame recipes and their pre-images, analysis answers, exports, description records, materialisation runs, subject heads,
 # and the registry's definitions, bindings and quarantine that `LiveHeadStore.read_stored_heads` reads. `LiveRecipeStore` and `LiveVersionLister` over this store are the recipe and
 # version-list doubles.
@@ -73,6 +74,13 @@ CREATE TABLE datasets.version_artifact_head (
     code_index_stamp TEXT,
     read_at TEXT,
     PRIMARY KEY (subject_id, content_version, rendering_key, head_content_version)
+);
+CREATE TABLE datasets.version_stat_vars (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    stat_vars TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (subject_id, content_version)
 );
 CREATE TABLE datasets.version_revocation (
     subject_id TEXT NOT NULL,
@@ -310,6 +318,7 @@ _JSON_COLUMNS = frozenset(
         "refusal",
         "spends",
         "family",
+        "stat_vars",
     }
 )
 _TIMESTAMP_COLUMNS = frozenset(
