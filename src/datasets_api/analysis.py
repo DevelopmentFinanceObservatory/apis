@@ -128,7 +128,9 @@ key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basi
 (`stored_answer`) while the frame file it names is still served, reading no frame. The roots'
 move facts decide no number and key nothing: the stored body's `summary.move_facts` is read
 again under the facts the request's roots carry (`restated_summary`), so a root whose file
-gains its facts answers the stored body with them. A taken-down
+gains its facts answers the stored body with them. When those facts move the result's
+`complete_through`, where the summary's stated calls end, the stored body is a miss and the
+run computes and stores the answer again. A taken-down
 output pair refuses `snapshot_revoked` on both paths, a stored answer and a run that would reuse
 the stored frame, as a derived read of the pair does.
 
@@ -2929,12 +2931,13 @@ def restated_summary(
     summary: Mapping[str, Any],
     basis: Mapping[str, Any] | None,
     resolved: Sequence[ResolvedRoot],
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """`summary`, a stored answer's, with its `move_facts` read again under the facts
     `resolved`, the request's roots, carry now, through `basis` (`facts_basis`)
     (`dfo_analysis_engine.calls.restated_facts`): the answer's numbers read no fact, so a root
     whose facts a refill stored answers the stored body with the facts a recompute states. A
-    summary with no facts, or no basis, stands."""
+    summary with no facts, or no basis, stands. None when the roots' facts move the result's
+    `complete_through`, so only a recompute states its calls."""
     facts = summary.get("move_facts")
     if basis is None or not isinstance(facts, Mapping):
         return dict(summary)
@@ -2943,10 +2946,10 @@ def restated_summary(
         for index, position in enumerate(basis["roots"])
     }
     carried = carried_through(basis["carry"], roots)
-    return {
-        **summary,
-        "move_facts": restated_facts(facts, carried=carried, periods=basis["periods"]),
-    }
+    restated = restated_facts(facts, carried=carried, periods=basis["periods"])
+    if restated is None:
+        return None
+    return {**summary, "move_facts": restated}
 
 
 SUMMED_READ: Mapping[str, Any] = {"by": ["time_period"], "op": "sum"}
@@ -3042,7 +3045,9 @@ def compute_analysis(
 # (`code_index.types.PartyRow.kinds_over`), so a verb leaves out a party those tables declare a
 # total, as it leaves out any total. Format 6 keys no root's move facts and keeps the facts basis
 # beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
-ANSWER_FORMAT = "analysis_answer/6"
+# Format 7 states the summary's move facts in their version 2 shape, the calls the engine
+# checked in place of each role's rank code (`dfo_analysis_engine.engine.move_facts`).
+ANSWER_FORMAT = "analysis_answer/7"
 
 
 def _keyed_tree(node: object) -> object:
@@ -3066,7 +3071,8 @@ def request_key(
     so a body's `derived_roots` names the base each root was read through. The facts each
     root's move facts carry (`ResolvedRoot.carried`) decide no number, so they key nothing: a
     stored answer states its `summary.move_facts` under the facts its roots state when it is
-    read (`restated_summary`), and a root whose file gains its facts answers the stored body.
+    read (`restated_summary`), and a root whose file gains its facts answers the stored body,
+    unless they move the result's `complete_through`.
     A `latest: "stored"` request is keyed with `latest` false, over the versions its roots
     resolved to, so it shares its key with a pinned request naming them
     (`prepare_analysis`)."""
@@ -3141,7 +3147,8 @@ def stored_answer(
     """The body stored under `prepared`'s key while its frame file is still served at the
     digest the body's ref names and its ref names the recipe hashes the pair holds, else
     `None`. With `summary` false the body is read without
-    its `summary` (`RecipeStore.read_answer`). A hit calls `on_hit` with the pair the body
+    its `summary` (`RecipeStore.read_answer`). A body whose summary's move facts the request's
+    roots cannot restate (`restated_summary`) is a miss too. A hit calls `on_hit` with the pair the body
     names and its frame file's location, which the door hands to the renewal of a file near
     the end of its working-tier retention (`operations.renewal.renew_if_expiring`). The read,
     the file check and `on_hit` time under the `stored_answer` phase.
@@ -3165,9 +3172,11 @@ def stored_answer(
         if stored.recipe is None or dict(member["spec"]["recipe"]) != dict(stored.recipe):
             return None
         if "summary" in body:
-            body["summary"] = restated_summary(
-                body["summary"], stored.facts_basis, prepared.resolved
-            )
+            restated = restated_summary(body["summary"], stored.facts_basis, prepared.resolved)
+            if restated is None:
+                # The roots' facts moved where the summary's stated calls end.
+                return None
+            body["summary"] = restated
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
         return body

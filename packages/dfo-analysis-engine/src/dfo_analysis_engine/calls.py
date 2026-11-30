@@ -43,8 +43,9 @@ its verb's single-series result does, but for the per-period rows, which it
 keeps per member (`engine.paired.PairedResult`).
 
 The summary's `move_facts` are the facts over the result frame, read as the
-next call reads it (`move_facts`), so each rank and aggregate refusal code is the
-one `checked_call` gives that call. `ordinal` is the result's derived marker, and
+next call reads it (`move_facts`), so each aggregate refusal code is the one
+`checked_call` gives that call, and each stated rank and growth call's code the one
+`call_verb` gives it. `ordinal` is the result's derived marker, and
 `composed_unit` its units. `additive_across_entities`, `dimensionless` and
 `periods.complete_through` are carried from the roots (`CarriedFacts`).
 `move_facts` is left out when the facts cannot be read, when the result holds more
@@ -57,6 +58,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -108,7 +110,9 @@ from dfo_analysis_engine.engine.growth import run_growth
 from dfo_analysis_engine.engine.join import MatchedKeys, run_join
 from dfo_analysis_engine.engine.move_facts import (
     MoveFacts,
+    PeriodFacts,
     RoleMoveFacts,
+    StatedCall,
     SummedRead,
     period_facts,
 )
@@ -971,7 +975,8 @@ states no facts. Without the cap the facts of a 1,000,000-row result of three ro
 RESULT_FACTS_BUDGET_S = 2.0
 """The longest a result's move facts may take, as a rendered file's may
 (`datasets_api.render._MOVE_FACTS_BUDGET_S`). `move_facts` checks it before each of its
-checks, so the facts end within one check of it or state none."""
+checks, so the facts end within one check of it or state none. The longest check is a growth
+run, 86 ms over 100,000 rows, of which the facts make at most two."""
 
 
 def _result_facts(
@@ -1017,6 +1022,7 @@ def _result_facts(
             additive_across_entities=carried.additive_across_entities,
             coverage_floor=coverage_floor,
             deadline=deadline,
+            clock=monotonic,
         )
     except TimeoutError:
         logger.info(
@@ -1047,21 +1053,24 @@ def _partial_periods(periods: Sequence[str], bound: str | None) -> list[str] | N
 
 def restated_facts(
     facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Sequence[str]
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """`facts`, the JSON of a result's move facts (`VerbResult.move_facts`), with the parts
     its roots' facts decide read again from `carried`, the facts the result carries now
     (`carry`): `additive_across_entities`, `dimensionless` and `periods.complete_through`,
     over `periods`, the result's distinct periods, as `_result_facts` reads them. Every other
-    member, each shape's refusal code among them, reads the result's rows alone, so it
-    stands."""
+    member reads the result's rows and `complete_through` alone, so it stands while
+    `complete_through` does. None when `complete_through` moves: the stated calls end at
+    it, and checking calls over another window needs the result's rows, so only a recompute
+    states them."""
     complete_through = period_facts(
         periods, _partial_periods(periods, carried.complete_through)
     ).complete_through
+    if complete_through != facts["periods"]["complete_through"]:
+        return None
     return {
         **facts,
         "additive_across_entities": carried.additive_across_entities,
         "dimensionless": carried.dimensionless,
-        "periods": {**facts["periods"], "complete_through": complete_through},
     }
 
 
@@ -1082,26 +1091,28 @@ def move_facts(
     summed_read: SummedRead | None = None,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
     deadline: float | None = None,
+    clock: Callable[[], float] = monotonic,
 ) -> MoveFacts:
     """The facts over `frame` that guard the calls a caller offers on it
     (`engine.move_facts.MoveFacts`), read as a call's input reads it: admitted with `time`,
-    `marker` and `components` (`admit`), each shape's code the refusal `checked_call` gives
-    it under `coverage_floor`, so a code is one `call_verb` gives before it computes a
-    value. An input `admit` refuses states that refusal for every shape.
+    `marker` and `components` (`admit`), each sum's code the refusal `checked_call` gives it
+    under `coverage_floor`, so a code is one `call_verb` gives before it computes a value,
+    each stated rank's the refusal `call_verb` gives it before it reduces, and the growth's
+    the refusal its run gives (`_stated_calls`). An input `admit` refuses states that refusal
+    for every shape.
 
     `rows` is the row count the facts state, `frame`'s own when None. A caller that hands
-    the distinct cells of a frame, each once, states the frame's. `partial_periods` are the
-    periods served partly reported or projected (`PeriodFacts.complete_through`), None when
-    nothing states them. `ordinal` is `marker`'s, and `dimensionless`,
-    `additive_across_entities` and `summed_read` are stated as given.
+    the distinct cells of a frame, each once, with their values, states the frame's.
+    `partial_periods` are the periods served partly reported or projected
+    (`PeriodFacts.complete_through`), None when nothing states them. `ordinal` is `marker`'s,
+    and `dimensionless`, `additive_across_entities` and `summed_read` are stated as given.
 
     Raises:
-        TimeoutError: `deadline`, a `time.monotonic` reading, passed before one of the
-            checks.
+        TimeoutError: `deadline`, a reading of `clock`, passed before one of the checks.
     """
 
     def in_time() -> None:
-        if deadline is not None and monotonic() >= deadline:
+        if deadline is not None and clock() >= deadline:
             raise TimeoutError("the move facts passed their deadline")
 
     in_time()
@@ -1123,18 +1134,20 @@ def move_facts(
         facets_uniform = True
     except FacetHeterogeneousError:
         facets_uniform = False
-    # The rank dfo-ai renders reads a window of the year of the last period.
-    last = periods.last
-    window = (
-        {"window_start": last[:4], "window_end": last[:4]}
-        if last is not None and not is_interval(last)
-        else {}
-    )
 
     def code(arguments: Mapping[str, object]) -> RefusalCode | None:
         in_time()
         return _shape_code(arguments, admitted, coverage_floor=coverage_floor)
 
+    sum_all = code(_SUM_ALL)
+    roles = tuple(
+        RoleMoveFacts(
+            column=role,
+            count=count_distinct(table, role),
+            sum_over=code({**_SUM_OVER, "group_by": [role, TIME_PERIOD_COLUMN]}),
+        )
+        for role in entity_roles(frame)
+    )
     return MoveFacts(
         rows=frame.num_rows if rows is None else rows,
         periods=periods,
@@ -1146,27 +1159,78 @@ def move_facts(
         ordinal=marker is not None and marker.ordinal,
         composed_unit=any(isinstance(unit, ComposedUnit) for unit in declared),
         summed_read=summed_read,
-        sum_all=code(_SUM_ALL),
-        roles=tuple(
-            RoleMoveFacts(
-                column=role,
-                count=count_distinct(table, role),
-                rank=code({**_RANK, "rank_by": [role], **window}),
-                sum_over=code({**_SUM_OVER, "group_by": [role, TIME_PERIOD_COLUMN]}),
-            )
-            for role in entity_roles(frame)
+        sum_all=sum_all,
+        roles=roles,
+        calls=_stated_calls(
+            admitted,
+            periods=periods,
+            roles=roles,
+            dimensionless=dimensionless,
+            coverage_floor=coverage_floor,
+            in_time=in_time,
         ),
     )
 
 
-# The call shapes `move_facts` states a code for, as dfo-ai renders them.
+# The sums `move_facts` states a code for.
 _SUM_ALL: Mapping[str, object] = {
     "verb": "aggregate",
     "group_by": [TIME_PERIOD_COLUMN],
     "aggregation": "sum",
 }
 _SUM_OVER: Mapping[str, object] = {"verb": "aggregate", "aggregation": "sum"}
-_RANK: Mapping[str, object] = {"verb": "rank", "aggregation": "sum"}
+
+# A calendar year in ASCII digits, the only window `rank` and `growth` take.
+_CALENDAR_YEAR = re.compile(r"[0-9]{4}")
+
+
+def _stated_calls(
+    frame: Input | AnalysisRefused,
+    *,
+    periods: PeriodFacts,
+    roles: Sequence[RoleMoveFacts],
+    dimensionless: bool | None,
+    coverage_floor: float,
+    in_time: Callable[[], None],
+) -> tuple[StatedCall, ...]:
+    """The windowed calls `MoveFacts.calls` states over `frame`, each ending at
+    `periods.complete_through`, with the code `call_verb` gives each. `in_time` runs before
+    each check. The growth runs last, as the longest check."""
+    through = periods.complete_through
+    if through is None or _CALENDAR_YEAR.fullmatch(through) is None:
+        return ()
+    stated: list[StatedCall] = []
+    for role in roles:
+        arguments: dict[str, str | list[str]] = {
+            "rank_by": [role.column],
+            "aggregation": "sum",
+            "window_start": through,
+            "window_end": through,
+        }
+        in_time()
+        code = _shape_code({"verb": "rank", **arguments}, frame, coverage_floor=coverage_floor)
+        stated.append(StatedCall(verb="rank", arguments=arguments, code=code))
+    first = periods.first
+    if first is not None and _CALENDAR_YEAR.fullmatch(first) is not None and first < through:
+        changes = ("relative", "absolute") if dimensionless is False else ("absolute", "relative")
+        tried: list[dict[str, str | list[str]]] = [
+            {
+                "window_start": first,
+                "window_end": through,
+                "entity_by": [role.column for role in roles if role.count > 1],
+                "change": change,
+            }
+            for change in changes
+        ]
+        codes: list[RefusalCode | None] = []
+        for arguments in tried:
+            in_time()
+            codes.append(_growth_code(arguments, frame))
+            if codes[-1] is None:
+                break
+        chosen = len(codes) - 1 if codes[-1] is None else 0
+        stated.append(StatedCall(verb="growth", arguments=tried[chosen], code=codes[chosen]))
+    return tuple(stated)
 
 
 def _shape_code(
@@ -1183,6 +1247,22 @@ def _shape_code(
     assert isinstance(op_spec, AggregateOpSpec | RankOpSpec)
     try:
         checked_call(op_spec, frame, coverage_floor=coverage_floor).check_coverage()
+    except AnalysisRefused as refused:
+        return refused.code
+    return None
+
+
+def _growth_code(
+    arguments: Mapping[str, object], frame: Input | AnalysisRefused
+) -> RefusalCode | None:
+    """The code of the refusal a `growth` call of `arguments` over `frame` gives when it
+    runs (`_growth`), `frame`'s own when it is a refusal, None when it computes."""
+    if isinstance(frame, AnalysisRefused):
+        return frame.code
+    op_spec = build_op_spec({"verb": "growth", **arguments, "frame_ref": _SHAPE_FRAME_REF})
+    assert isinstance(op_spec, GrowthOpSpec)
+    try:
+        _growth(op_spec, frame)
     except AnalysisRefused as refused:
         return refused.code
     return None

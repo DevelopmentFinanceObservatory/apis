@@ -81,7 +81,7 @@ from urllib.parse import urlencode
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, derive_columns, frame_sha256
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, derive_columns, frame_sha256
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 from pydantic import ValidationError
 
@@ -3009,11 +3009,12 @@ hands it (`MoveFactsTap.reading_s`), which stops at it, and the steps once its f
 (`move_facts_deadline`), whose deadline it moves earlier by that reading. The type read stops at it, the summed read, which waits at most
 `_FACTS_PERMIT_WAIT_S` for one of the facts' own fold permits, checks it before each slice it
 codes and each stage it folds, and
-the facts check it again once the fold ends and before the engine's checks
-(`move_facts.MoveFactsTap`). A check that finds it passed skips the facts. A step that starts
-before it can end past it, so the facts end at most one step late: a stage of the fold, the
-longest 0.84 s at 2,000,000 CRS rows of 40 StatVars (its slices take 17 to 77 ms at most),
-or the engine's checks over at most 100,000 cells, about 0.2 s."""
+the facts check it again once the fold ends and before each of the engine's checks
+(`move_facts.MoveFactsTap`, `calls.move_facts`). A check that finds it passed skips the facts.
+A step that starts before it can end past it, so the facts end at most one step late: a stage
+of the fold, the longest 0.84 s at 2,000,000 CRS rows of 40 StatVars (its slices take 17 to
+77 ms at most), or one of the engine's checks over at most 100,000 cells, the longest a growth
+run of 86 ms."""
 
 _MOVE_FACTS_MARGIN_S = 11.0
 """The time a render's move facts leave before the render's deadline, for their one late step
@@ -3882,11 +3883,10 @@ def move_facts_tap(
     name_reads: _RenderReads,
     groupby_fold_max_rows: int,
     reading_budget_s: float | None = None,
-    value_field: pa.Field | None = None,
 ) -> MoveFactsTap:
     """The tap that reads the move facts of a frame-layout file of `options` rendered from the
     frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`), with its
-    `reading_budget_s` and `value_field` (`MoveFactsTap`): the default
+    `reading_budget_s` (`MoveFactsTap`): the default
     enrichment of `version_roles` read for its cells through `name_reads`
     (`with_root_enrichment`), and, for a file of a raw or cut frame with no `groupby`, the
     summed read over a fresh pass of the frame (`check_summed_read`). A file of a `groupby`
@@ -3938,7 +3938,6 @@ def move_facts_tap(
         ),
         clock=_monotonic,
         reading_budget_s=reading_budget_s,
-        value_field=value_field,
         summed_stat_var_refs=(
             selected_contributors(
                 resolved_stat_var_refs,
@@ -3984,8 +3983,9 @@ def file_move_facts(
     render's writer feeds (`move_facts_tap`), as the writer wrote them, and the summed read runs
     over `frame`. The default enrichment the cells lack reads the graph only when `graph`, as
     the render that wrote the file read a name (`ArtifactEntryModel.move_facts_graph`). The
-    facts end by `deadline`: the row groups are read with the columns the facts keep
-    (`move_facts.UNCELLED`), and a deadline passed before a row group defers them."""
+    facts end by `deadline`: the row groups are read with the columns the facts keep, every
+    one but those in `move_facts.UNCELLED`, and a deadline passed before a row group defers
+    them."""
     # A collapse's kept code axes render as the decoded codes its mint wrote them as.
     entity_columns = entity_roles(frame_entity_columns(frame.columns))
     name_reads = _RenderReads.for_render(
@@ -4015,7 +4015,6 @@ def file_move_facts(
         version_roles=version_roles,
         name_reads=name_reads,
         groupby_fold_max_rows=groupby_fold_max_rows,
-        value_field=schema.field(VALUE_COLUMN) if VALUE_COLUMN in schema.names else None,
     )
     columns = [name for name in schema.names if name not in UNCELLED]
     for index in range(parquet.num_row_groups):

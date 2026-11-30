@@ -4,11 +4,10 @@ analysis calls over the frame an analysis root reads of it
 
 The Parquet writer hands `MoveFactsTap.add` the Arrow table of each row group as the file holds
 it (`materialise.formats.write_parquet`). The tap keeps the distinct rows of every column but
-`value` and `status`, merged across row groups: its cells. Every check a call makes before it
-computes a value (`calls.checked_call`) and `calls.admit` read only which cells a frame
-holds, and the frame-layout reader drops `status` (`datasets_api.frame_layout`), so the facts
-over the cells, each given one placeholder value, are the facts over the file's frame. `rows`
-is the file's own count.
+`status`, merged across row groups: its cells, each with its value. A frame holds one row per
+cell, and the frame-layout reader drops `status` (`datasets_api.frame_layout`), so the facts
+over the cells are the facts over the file's frame, the growth the facts run over its values
+(`calls.move_facts`) included. `rows` is the file's own count.
 
 A root that leaves its columns to the default reads the file of the default enrichment of the
 roles of its version's coverage (`default_enrichment.coverage_roles`,
@@ -43,7 +42,8 @@ method its total carries, which is the estimated one where a group adds an estim
 reported value (`reshape._estimated_total`). The tap takes each group's other cells from the
 file's own rows, since the written file holds its roles, their written enrichment and its
 units in their written form: it keeps the distinct rows of every column but those the read
-collapses and the method, the group cells, and gives each the method of its group.
+collapses, the method and `value`, the group cells, and gives each the method and total of its
+group (`CodesCollapse.cells`).
 `summed_read` states the refusal and how many StatVars the read sums.
 
 `additive_across_entities` and `dimensionless` read the frame's units and the `statType` and
@@ -98,14 +98,15 @@ logger = logging.getLogger(__name__)
 MOVE_FACTS_MAX_CELLS = 100_000
 """The most cells the tap holds of either read, unsummed or summed. A frame of one StatVar
 holds a cell per row, and the summed read of a CRS family over 150 recipients, 30 donors and
-20 years holds at most 90,000. The tap holds two buffers (`_Cells`): the unsummed cells, and,
-once a second StatVar is seen, the summed read's group cells, started from the unsummed cells
-held then. A file whose first StatVars hold more than the cap before a second is seen states
-no summed read's facts. At the cap each buffer holds about 11 MB of Arrow memory for a
-nine-column CRS cell schema, and a merge reads at most a quarter more rows than the cap, so a
-file of two or more StatVars peaks at about 23 MB in its buffers and a file of one StatVar at
-about 11 MB. The tap as a whole, its enrichment and type reads with its buffers, adds about
-90 MB of Arrow memory and about 120 MB of resident memory to a render at the cap."""
+20 years holds at most 90,000. The tap holds two buffers (`_Cells`): the unsummed cells with
+their values, and, once a second StatVar is seen, the summed read's group cells, started from
+the unsummed cells held then. A file whose first StatVars hold more than the cap before a
+second is seen states no summed read's facts. At the cap each buffer holds about 11 MB of
+Arrow memory for a nine-column CRS cell schema, of which the unsummed cells' values take
+0.8 MB, and a merge reads at most a quarter more rows than the cap, so a file of two or more StatVars peaks at about 23 MB in its buffers and a file
+of one StatVar at about 11 MB. The tap as a whole, its enrichment and type reads with its
+buffers, adds about 90 MB of Arrow memory and about 120 MB of resident memory to a render at
+the cap."""
 
 # Logged, with the subject, when a file's move facts could not be read; the file is linked
 # with none.
@@ -116,14 +117,15 @@ MOVE_FACTS_FAILED_MARKER = "datasets_move_facts_failed"
 # facts cannot end by their deadline (`render.move_facts_deadline`).
 MOVE_FACTS_SKIPPED_MARKER = "datasets_move_facts_skipped"
 
-UNCELLED = frozenset({VALUE_COLUMN, "status"})
+UNCELLED = frozenset({"status"})
 """The columns no cell keeps (the frame-layout reader drops `status`), which a read of a file's
 row groups for its facts leaves out (`render.file_move_facts`)."""
 
 _METHOD_COLUMN = "measurementMethod"
 
-# Moves when the facts a build reads from the same file under the same index change.
-_FACTS_FORMAT = "2"
+# Moves when the facts a build reads from the same file under the same index change. Format 3
+# reads the cells' values and states the checked calls (`MoveFactsModel.version` 2).
+_FACTS_FORMAT = "3"
 
 
 def facts_stamp(index: CodeIndex) -> str:
@@ -242,8 +244,7 @@ class MoveFactsTap:
     the file as it is, as it does a file a `groupby` already sums. `reading_budget_s` bounds the
     time its `add` calls take together (`reading_s`): once they have taken it, the tap reads no
     more and its facts are deferred. `None` leaves the bound to a caller that checks its own
-    deadline between row groups. `value_field` is the file's `value` field, for row groups
-    handed without the column."""
+    deadline between row groups."""
 
     def __init__(
         self,
@@ -261,7 +262,6 @@ class MoveFactsTap:
         clock: Callable[[], float],
         summed_stat_var_refs: Sequence[str] | None = None,
         reading_budget_s: float | None = None,
-        value_field: pa.Field | None = None,
     ) -> None:
         self._code_index = code_index
         self._identity = identity
@@ -284,7 +284,6 @@ class MoveFactsTap:
             for code_system in summable_axes(code_index.declarations)
         )
         self._stat_vars: set[str] = set()
-        self._value = value_field
         self._schema: pa.Schema | None = None
         self._rows = 0
         self._reading_budget_s = reading_budget_s
@@ -323,8 +322,6 @@ class MoveFactsTap:
         )
 
     def _add_cells(self, group: pa.Table) -> None:
-        if self._value is None:
-            self._value = group.schema.field(VALUE_COLUMN)
         cells = group.drop_columns([name for name in group.column_names if name in UNCELLED])
         if self._schema is None:
             self._schema = cells.schema
@@ -346,12 +343,12 @@ class MoveFactsTap:
 
     def _group_cells_of(self, cells: pa.Table) -> pa.Table:
         """`cells` as cells of the summed read: under the subject's own StatVar, with no
-        collapsed axis and no method."""
+        collapsed axis, no method and no value, which the read's fold states for each group."""
         kept = cells.drop_columns(
             [
                 name
                 for name in cells.column_names
-                if name in self._collapsed or name == _METHOD_COLUMN
+                if name in self._collapsed or name in (_METHOD_COLUMN, VALUE_COLUMN)
             ]
         )
         return kept.set_column(
@@ -419,7 +416,7 @@ class MoveFactsTap:
             cells = self._cells.table()
             if cells is None:
                 return self._skipped()
-        assert cells is not None and self._value is not None
+        assert cells is not None
         try:
             cells = self._enrich(cells, deadline)
         except TimeoutError:
@@ -440,30 +437,30 @@ class MoveFactsTap:
             # The graph may answer a later read, as it may give a later one time.
             self.deferred = True
             return None
-        frame = frame_from_frame_layout_table(
-            cells.append_column(
-                self._value, pa.repeat(pa.scalar(1.0, self._value.type), cells.num_rows)
-            )
-        )
+        frame = frame_from_frame_layout_table(cells)
         units = Units.of(frame.table).declared() if frame.num_rows else []
-        if self._clock() >= deadline:
-            return self._deferred()
-        facts = calls.move_facts(
-            frame,
-            rows=rows,
-            partial_periods=self._partial_periods(frame),
-            dimensionless=dimensionless(units),
-            additive_across_entities=additive_across_entities(
-                stat_var_five_tuples(
-                    self._code_index,
-                    self._additive_refs(),
-                    identity=self._identity,
-                    stated=self._stated_five_tuples,
+        try:
+            facts = calls.move_facts(
+                frame,
+                rows=rows,
+                partial_periods=self._partial_periods(frame),
+                dimensionless=dimensionless(units),
+                additive_across_entities=additive_across_entities(
+                    stat_var_five_tuples(
+                        self._code_index,
+                        self._additive_refs(),
+                        identity=self._identity,
+                        stated=self._stated_five_tuples,
+                    ),
+                    units=units,
                 ),
-                units=units,
-            ),
-            summed_read=summed_read,
-        )
+                summed_read=summed_read,
+                deadline=deadline,
+                clock=self._clock,
+            )
+        except TimeoutError:
+            # Past the deadline before one of the engine's checks.
+            return self._deferred()
         return MoveFactsModel.model_validate(dataclasses.asdict(facts))
 
     def _additive_refs(self) -> list[str]:
@@ -492,7 +489,7 @@ class MoveFactsTap:
 
     def _summed_cells(self, folded: CodesCollapse) -> pa.Table | None:
         """One cell per group of the summed read `folded`: the group cells of its key, each
-        given the group's method. `None` when the group cells number more than
+        given the group's method and total. `None` when the group cells number more than
         `MOVE_FACTS_MAX_CELLS`.
 
         Raises:
@@ -510,7 +507,9 @@ class MoveFactsTap:
         ]
         schema = self._schema
         assert schema is not None
-        read = [*keys, _METHOD_COLUMN] if _METHOD_COLUMN in schema.names else keys
+        read = [*keys, VALUE_COLUMN]
+        if _METHOD_COLUMN in schema.names:
+            read.append(_METHOD_COLUMN)
         groups = folded.cells(read)
         groups = pa.table(
             {name: groups.column(name).cast(schema.field(name).type) for name in read}

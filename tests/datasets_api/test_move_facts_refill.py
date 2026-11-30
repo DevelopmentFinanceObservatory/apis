@@ -477,7 +477,8 @@ def test_a_refill_whose_deadline_passes_mid_file_reads_no_later_row_group(
     assert outcome is RefillOutcome.DEFERRED
     ((groups, columns),) = read
     assert groups > 1
-    assert "value" not in columns and "stat_var" in columns
+    # The facts' growth reads the values; `status` no root reads.
+    assert "status" not in columns and {"value", "stat_var"} <= set(columns)
 
 
 def test_a_refill_whose_pinned_copy_is_gone_reads_the_working_copy(
