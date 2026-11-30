@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -698,24 +699,33 @@ def test_a_write_landing_mid_scan_cannot_pass_a_reference_broken_at_every_instan
     assert code == 1
 
 
-def test_each_line_is_written_as_its_page_is_read():
-    """The run holds a page, not the list: the first card's line reaches `out` before the
-    second page is read."""
+def test_no_line_is_written_until_the_snapshot_is_closed():
+    """The Presentation transaction waits on no judgement: every page is read and the snapshot
+    closed before the first line reaches `out`."""
     stores, presentation, pairs = _rig()
     for component_id in ("cmp_a", "cmp_b", "cmp_c"):
         presentation.state.component_revisions[component_id] = [_revision(1, pairs["served"])]
-    reads_before_line: list[int] = []
+    snapshot_open: list[bool] = []
+    at_first_line: list[tuple[bool, int]] = []
+
+    class _Tracked:
+        @contextlib.contextmanager
+        def transaction(self) -> Iterator[Any]:
+            with presentation.transaction() as tx:
+                snapshot_open.append(True)
+                yield tx
+            snapshot_open.append(False)
 
     class _Out(io.StringIO):
         def write(self, text: str) -> int:
-            if not reads_before_line:
-                reads_before_line.append(len(presentation.statement_log))
+            if not at_first_line:
+                at_first_line.append((snapshot_open[-1], len(presentation.statement_log)))
             return super().write(text)
 
     out = _Out()
     run_list_frame_references(
         datasets=stores.store,
-        presentation=presentation,
+        presentation=cast(FakePresentationStore, _Tracked()),
         accept={},
         object_held=gcs_object_held(stores.gcs),
         out=out,
@@ -723,9 +733,68 @@ def test_each_line_is_written_as_its_page_is_read():
         page_size=1,
     )
 
-    # The isolation statement and the first page only.
-    assert reads_before_line == [2]
+    # One transaction, closed, after the isolation statement, four card pages and one share page.
+    assert snapshot_open == [True, False]
+    assert at_first_line == [(False, len(presentation.statement_log))]
+    assert len(presentation.statement_log) == 6
     assert len(out.getvalue().splitlines()) == 4
+
+
+def test_each_distinct_object_is_read_once_with_at_most_object_checks_reads_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Six pairs over three objects: three reads, two of them in flight together, never
+    three. A bound of one would leave the barrier's second party missing."""
+    presentation = FakePresentationStore()
+    for n in range(6):
+        presentation.state.component_revisions[f"cmp_{n}"] = [
+            _revision(1, (f"spec_{n}", f"cv_{n}"))
+        ]
+
+    def stored(
+        datasets: object, *, spec_id: str, content_version: str, now: datetime
+    ) -> maintenance._ObjectCheck:
+        return maintenance._ObjectCheck(
+            bucket="working",
+            object_name=f"frame_{int(spec_id.removeprefix('spec_')) % 3}",
+            held=FrameReferenceDisposition.SERVED,
+            gone=FrameReferenceDisposition.ARTIFACT_EXPIRED,
+        )
+
+    monkeypatch.setattr(maintenance, "_stored_disposition", stored)
+    lock = threading.Lock()
+    together = threading.Barrier(2, timeout=5)
+    reads: list[str] = []
+    in_flight = [0, 0]
+
+    def object_held(bucket: str, object_name: str) -> bool:
+        with lock:
+            reads.append(object_name)
+            in_flight[0] += 1
+            in_flight[1] = max(in_flight)
+            first_two = len(reads) <= 2
+        if first_two:
+            together.wait()
+        with lock:
+            in_flight[0] -= 1
+        return object_name != "frame_2"
+
+    out = io.StringIO()
+    code = run_list_frame_references(
+        datasets=cast(Any, None),
+        presentation=presentation,
+        accept={},
+        object_held=object_held,
+        out=out,
+        now=lambda: datetime(2026, 11, 30, tzinfo=UTC),
+        object_checks=2,
+    )
+
+    assert sorted(reads) == ["frame_0", "frame_1", "frame_2"]
+    assert in_flight[1] == 2
+    *lines, _ = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert [line["disposition"] for line in lines] == ["served", "served", "artifact_expired"] * 2
+    assert code == 1
 
 
 _UNMIGRATED = FrameReferenceDisposition.RECIPE_UNMIGRATED
@@ -976,7 +1045,7 @@ def test_a_defect_exits_2_with_its_class_and_traceback(
     def defect(*args: object, **kwargs: object) -> None:
         raise ZeroDivisionError("a defect")
 
-    monkeypatch.setattr(maintenance, "frame_disposition", defect)
+    monkeypatch.setattr(maintenance, "_stored_disposition", defect)
 
     assert main(["list-frame-references"]) == 2
 

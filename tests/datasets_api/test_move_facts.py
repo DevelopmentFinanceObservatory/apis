@@ -413,6 +413,65 @@ def test_a_tap_past_both_caps_holds_no_more_cells(monkeypatch: pytest.MonkeyPatc
     assert (facts.checked, facts.calls, facts.sum_all) == (False, [], None)
 
 
+@pytest.mark.parametrize(
+    ("summed", "cap", "budget", "within", "past"),
+    [
+        # One StatVar, two recipients, three years, one unit and one provenance hold eight
+        # values; a third recipient passes the budget past the cell cap.
+        pytest.param(False, 2, 8, ("SV_A",), ("SV_A",), id="columns_past_the_cell_cap"),
+        # The summed read's group cells stay within the cap, and its StatVars pass the budget.
+        pytest.param(
+            True, 100_000, 3, ("SV_A", "SV_B"), ("SV_C", "SV_D"), id="stat_vars_of_a_summed_read"
+        ),
+    ],
+)
+def test_a_read_whose_columns_pass_the_distinct_budget_states_no_facts(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    summed: bool,
+    cap: int,
+    budget: int,
+    within: tuple[str, ...],
+    past: tuple[str, ...],
+) -> None:
+    """The tap holds at most `MOVE_FACTS_MAX_DISTINCT` of a file's StatVars, and past
+    `MOVE_FACTS_MAX_CELLS` at most as many of the values of the columns the facts read. A file
+    passing either states no facts, holds none of those values, and is no deferral, since its
+    bytes hold the same values at a later read."""
+    monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", cap)
+    monkeypatch.setattr(move_facts, "_SLICE_ROWS", 1)
+    # Set without `raising`, so a tap that reads no budget fails on what it holds.
+    monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_DISTINCT", budget, raising=False)
+
+    def table(stat_vars: tuple[str, ...]) -> pa.Table:
+        return pa.table(
+            {name: [row[at] for row in _rows(stat_vars)] for at, name in enumerate(_COLUMNS)}
+        )
+
+    def held(tap: move_facts.MoveFactsTap) -> int:
+        values = tap._columns.distinct()
+        return sum(len(column) for column in values.values()) + len(tap._stat_vars)
+
+    within_table = table(within)
+    past_table = table(past).set_column(
+        _COLUMNS.index("recipient"), "recipient", pa.array(["country/UGA"] * len(_rows(past)))
+    )
+    control = _tap(_index(_A, _B), summed=summed)
+    control.add(within_table)
+    tap = _tap(_index(_A, _B), summed=summed)
+    tap.add(within_table)
+    tap.add(past_table)
+
+    assert control.facts(deadline=time.monotonic() + 60) is not None
+    assert held(tap) == 0
+    with caplog.at_level(logging.INFO, logger=move_facts.__name__):
+        assert tap.facts(deadline=time.monotonic() + 60) is None
+    assert not tap.deferred
+    assert [record.getMessage().split()[0] for record in caplog.records] == [
+        move_facts.MOVE_FACTS_SKIPPED_MARKER
+    ]
+
+
 def test_a_tap_whose_reads_took_its_budget_reads_no_later_row_group() -> None:
     """Each read of a row group counts against the tap's reading budget, so once its reads
     have taken it the tap reads no later group and its facts are deferred."""

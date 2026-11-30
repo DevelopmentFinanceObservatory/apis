@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import threading
 
@@ -2644,3 +2645,16 @@ def test_overlapping_identical_reads_share_one_read():
     assert [node.dcid for node in index.skills["skill-a"].reach.nodes] == ["Person"]
     assert [node.dcid for node in index.skills["skill-b"].reach.nodes] == ["Person"]
     assert index.failed_reads == 0
+
+
+def test_front_matter_text_is_sliced_from_the_retained_content_not_held_twice():
+    text = "---\nname: skill-a\ndescription: Does things.\n---\nBody.\n"
+    graph = FakeSkillsGraph(
+        subjects=_roster("skill-a"),
+        arcs={"skill/skill-a": {"text": (stored(text),)}},
+    )
+
+    entry = build_index(graph=graph).skills["skill-a"]
+
+    assert entry.frontmatter_text == text[: text.index("Body.")]
+    assert "frontmatter_text" not in {f.name for f in dataclasses.fields(entry)}
