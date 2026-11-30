@@ -470,7 +470,8 @@ def write_frame_recipe(
     are the stored row's (`RecipeStore.write_recipe`).
     """
     return recipe_store.write_recipe(
-        _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
+        _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe),
+        route="recipe",
     )
 
 
@@ -523,7 +524,8 @@ def publish_frame(
     this call or an earlier one recorded it. It takes no part in the body
     comparison. A `recipe` with no `recipe_store` raises
     `PublishRecipeStoreMissing`, and one the store cannot hold in the canonical
-    form raises `RecipeFormRefused`, both before any write.
+    form raises `RecipeFormRefused`, both before any write. A version 1 recipe the sweep cannot
+    bring to version 2 is stored as sent and logged (`RecipeStore.write_recipe`).
 
     `steps` go to the version's description record, written in the version row's transaction
     (`version_descriptions.publish_describer`), `None` when the publish carried none. A pair
@@ -604,9 +606,10 @@ def publish_built_frame(
     """`publish_frame` for a frame already built, as the analysis runner holds one
     (`datasets_api.analysis`). Every check after the build is `publish_frame`'s: the row
     ceiling, the shared unit key, the recipe store, then the store, record and verify steps.
-    A `recipe` the recipe store cannot hold in the canonical form (`RecipeStore.normalised`)
+    A `recipe` stating version 2 outside the canonical form (`RecipeStore.normalised`)
     raises `RecipeFormRefused` before the frame is stored or recorded, so a refused publish
-    leaves no version behind.
+    leaves no version behind. A version 1 `recipe` the sweep cannot bring to version 2 is
+    stored as sent.
 
     Raises:
         StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
@@ -733,7 +736,7 @@ def publish_built_frame(
         if record is None or recipe_store is None:
             return None
         with phase("recipe"):
-            return recipe_store.write_recipe(record)
+            return recipe_store.write_recipe(record, route="publish")
 
     with phase("check"):
         existing_version = snapshot_reader.read_version(spec_id, content_version)
