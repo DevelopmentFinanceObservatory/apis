@@ -232,7 +232,7 @@ from datasets_api.replay_verdict import (
     recorded_roots,
     replay_verdict,
 )
-from datasets_api.root_options import ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
+from datasets_api.root_options import READ_OPTIONS, ROOT_MINT_OPTIONS, DatasetRoot, RootRendering
 from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from description.steps import Step
@@ -3345,16 +3345,23 @@ def _read_every_root(
     return frames
 
 
+# The members of a stored root record naming how its frame was read, which a computation of
+# the same request names afresh.
+_READING_NAMES = frozenset({"frame", READ_OPTIONS})
+
+
 def _matched_root_variables(
     records: Sequence[Mapping[str, Any]], computed: Computed
 ) -> dict[int, frozenset[str]] | None:
     """The `stat_var` values of each root of a stored recipe, by its index in the stored tree,
     taken from the root the computation read under the same record, or `None` when a record
     has no such root. Records are matched without their `frame` pair, which a stored run may
-    have named under an earlier derivation of `analysis_roots.frame_ref_for`."""
+    have named under an earlier derivation of `analysis_roots.frame_ref_for`, and without the
+    `read_options` the recipe sweep recorded (`root_options.READ_OPTIONS`), which name the file
+    the stored frame was read from where the computation reads the root's `options`."""
 
     def unnamed(record: Mapping[str, Any]) -> dict[str, Any]:
-        return {key: value for key, value in record.items() if key != "frame"}
+        return {key: value for key, value in record.items() if key not in _READING_NAMES}
 
     read = [unnamed(root.record) for root in computed.roots]
     variables: dict[int, frozenset[str]] = {}

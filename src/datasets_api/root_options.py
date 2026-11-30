@@ -10,6 +10,8 @@ reads stored options back through both, so options the route writes come back un
 `DatasetRoot` is a dataset version read in a rendering, and `record_rendering` the rendering a
 stored recipe's root record states, `None` when the analysis runner does not read it. A
 recipe's verdict (`replay_verdict`) and the canonical form both read a root through it.
+`read_options` are the mint options of the file a root record's frame was computed from, which
+an archived replay reads where `options`, the request a refresh mints from, have moved since.
 
 The analysis runner (`analysis`, `analysis_roots`) and the recipe store both read these, so
 they live apart from either.
@@ -53,6 +55,21 @@ BASE_OPTIONS: Mapping[str, Any] = {"format": "parquet", "bundle": False, "layout
 ROOT_MINT_OPTIONS = frozenset(
     {"format", "bundle", "layout", "columns", "without_party_totals", "groupby"}
 )
+
+
+READ_OPTIONS = "read_options"
+"""The member of a recipe root record holding the mint `options` it stated when its frame was
+read, written by `maintenance normalise-recipes` on each root whose `options` it rewrites and on
+no other. With the `dataset` version, `frame`, `enrichment_stamp` and `artifact_digest` it names
+the file the stored frame was computed from. No hash reads it."""
+
+
+def read_options(record: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The mint options of the file the recipe root record `record` read: its `READ_OPTIONS`
+    where the sweep rewrote its request, else its `options`, which then still state that file.
+    `null` or left out reads as `{}`, as every reader of a root's options reads it."""
+    options = record[READ_OPTIONS] if READ_OPTIONS in record else record.get("options")
+    return {} if options is None else cast("Mapping[str, Any]", options)
 
 
 class RootRendering(BaseModel):
@@ -148,15 +165,25 @@ def canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
     other than the route's, which the route's request cannot say, or a rendering
     `RootRendering` refuses. This is the one place a stated root's options are defaulted, so
     the runner reads a root (`record_rendering`) exactly where the canonical form states it."""
-    if not set(options) <= ROOT_MINT_OPTIONS:
-        return None
-    stated = {**_ROUTE_BASE_OPTIONS, **options}
-    if any(stated[key] != value for key, value in _ROUTE_BASE_OPTIONS.items()):
+    if (stated := filled_options(options)) is None:
         return None
     try:
         return mint_options(RootRendering.of_options(stated))
     except UNREADABLE_BODY:
         return None
+
+
+def filled_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
+    """`options` with each frame-layout member they leave out taken from `_ROUTE_BASE_OPTIONS`,
+    every member they state as stated, in its order: the mint options of the file a root of
+    these options read. `None` when they state a member outside `ROOT_MINT_OPTIONS` or a file
+    other than the route's."""
+    if not set(options) <= ROOT_MINT_OPTIONS:
+        return None
+    stated = {**_ROUTE_BASE_OPTIONS, **options}
+    if any(stated[key] != value for key, value in _ROUTE_BASE_OPTIONS.items()):
+        return None
+    return stated
 
 
 def sorted_options(options: Mapping[str, Any]) -> dict[str, Any]:
