@@ -278,19 +278,21 @@ frame, so the ceiling bounds that build. Mints store the canonical frame at ever
 
 The door accepts a request body with `Content-Encoding: gzip`, `identity`, or none, and refuses any
 other encoding with `request_invalid` (400) before reading the body. Every body must declare its
-`Content-Length`. A publish may decode to its caller class's ledger cap over 13
-(`datasets_api.doors.publish.publish_decoded_cap`): 110.8 MiB for a Studio conversation and
-73.8 MiB for any other caller at the defaults, or `MAX_PUBLISH_BODY_BYTES` (129,065,536 bytes: 512
-bytes a row at the row ceiling plus the recipe and steps allowances) when that is smaller. Rows in
-series of 50 periods add 9.3 to 13.0 times the body size in RSS on Linux, and the door reserves 13
-times it, so no publish asks more than its class's cap. A `Content-Length` past the cap refuses
+`Content-Length`. A publish may decode to its caller class's ledger cap over 90
+(`datasets_api.doors.publish.publish_decoded_cap`): 16.0 MiB for a Studio conversation and
+10.7 MiB for any other caller at the defaults, or `MAX_PUBLISH_BODY_BYTES` (129,065,536 bytes: 512
+bytes a row at the row ceiling plus the recipe and steps allowances) when that is smaller. On Linux
+rows in series of 50 periods add 9.2 to 18.8 times the body size in RSS, and rows that each start
+a series 25.8 to 87.2 times it, the most for short rows and small frames. The door knows only the
+body's size when it reserves, so it reserves 90 times it, and no publish asks more than its
+class's cap. A `Content-Length` past the cap refuses
 `over_ceiling` (422, `ceiling_kind` `publish_body_decoded_bytes`) before the body is read, an identity
 or a gzip body alike, and so does a gzip body that decodes past it, with `count` the bytes decoded
-when the door stopped. The cap is the door's ceiling. At 250,000 rows it allows about 310 bytes
-of JSON a row from an outside caller and 465 from Studio, so a frame within the row ceiling whose
-rows are longer refuses on its bytes. The
-250,000-row benchmark body is 218 bytes a row, 54 MB as JSON and 4.7 MB gzipped at level 1, inside
-the cap.
+when the door stopped. The cap is the door's ceiling. At 250,000 rows it allows about 44 bytes
+of JSON a row from an outside caller and 67 from Studio, shorter than any real row, so the cap
+binds first: an outside caller may publish about 160,000 rows of 70 bytes or 85,000 of 131 bytes,
+and Studio about 240,000 or 128,000. The 250,000-row benchmark body is 218 bytes a row, 54 MB as
+JSON and 4.7 MB gzipped at level 1, past the cap.
 
 The door admits each publish in this order: principal, work seat, body read, then one job on the
 seat's thread that measures, reserves, decodes and builds. It checks the principal from the headers,
@@ -299,7 +301,7 @@ read. The seat is one of the work executor's for the request's caller class
 (`datasets_api.door_executor.ClassSeats`), taken without waiting: with none free the door answers
 `service_unavailable` (503). A body still arriving 30 seconds after the seat was taken answers the
 same retryable 503, so a slow sender holds a seat no longer than that. On the thread the job inflates
-a gzip body in 1 MiB steps keeping nothing, which gives its true size, reserves 13 times that size on
+a gzip body in 1 MiB steps keeping nothing, which gives its true size, reserves 90 times that size on
 the byte ledger and no more, so a small publish fits beside builds that leave no build charge free,
 waiting up to `DATASETS_MATERIALISE_WAIT_SECONDS`, and then inflates it again, decodes the JSON,
 validates it and builds the frame inside the reservation. A gzip bomb costs one step

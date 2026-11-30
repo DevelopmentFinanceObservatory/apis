@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
+import functools
 import gc
 import gzip
 import json
@@ -54,6 +56,7 @@ from dfo_platform.app import Surface, create_app
 from dfo_platform.doors import endpoint_exemplars
 from tests.artifact_store.conftest import FakeGCSClient
 
+from ._app_factories import ledger_sized
 from ._deps_doubles import fake_deps_cell, settings_with
 from ._snapshot_doubles import make_client_for_door
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -674,19 +677,20 @@ def _stub_publish_frame(**kwargs: object) -> PublishResult:
 
 
 @pytest.mark.parametrize("trailer", ["true", "overstated"])
-def test_a_gzip_publish_reserves_thirteen_times_its_measured_size(
+def test_a_gzip_publish_reserves_its_charge_per_measured_byte(
     trailer: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The door measures a gzip body by inflating it before it asks the ledger, and asks 13
-    times the size it measured. A body of about 77 KiB whose trailer states 77,000,000 bytes, a
-    size deflate could decode from that length and the outside cap admits, refuses as
-    invalid gzip with no ask made, so no outside ask waits behind it."""
+    """The door measures a gzip body by inflating it before it asks the ledger, and asks
+    `_PUBLISH_BYTES_PER_BODY_BYTE` times the size it measured. A body of about 77 KiB whose
+    trailer states 11,000,000 bytes, a size deflate could decode from that length and the
+    outside cap admits, refuses as invalid gzip with no ask made, so no outside ask waits behind
+    it."""
     log = _ReserveLog(monkeypatch)
     monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
     client, deps = _client_and_deps()
     decoded = _rows_body(9_500)
     honest = gzip.compress(decoded)
-    stated = 77_000_000
+    stated = 11_000_000
     assert stated <= len(honest) * 1032
     assert stated * _PER_BYTE <= deps.materialise_ledger.cap(CallerClass.outside)
     sent = honest if trailer == "true" else honest[:-4] + stated.to_bytes(4, "little")
@@ -753,9 +757,9 @@ _LEDGER_400 = {
 @pytest.mark.parametrize(
     ("settings_update", "held_asks"),
     [
-        # Default settings: an outside build and a 30 MB publish hold 870 of the 960 MiB the
+        # Default settings: an outside build and a 5 MB publish hold 909 of the 960 MiB the
         # outside class may hold, so no build or flat charge fits beside them.
-        ({}, (Charge.build, 30_000_000 * _PER_BYTE)),
+        ({}, (Charge.build, 5_000_000 * _PER_BYTE)),
         # Builds of 400 MiB: two hold 800 of the 840 MiB outside cap, and a third cannot fit.
         (_LEDGER_400, (Charge.build, Charge.build)),
     ],
@@ -766,7 +770,7 @@ def test_a_small_publish_is_admitted_at_once_while_builds_hold_the_outside_cap(
     held_asks: tuple[Charge | int, ...],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A publish of about 20 KB asks 13 times its decoded size and no more, so it is granted
+    """A publish of about 20 KB asks its charge per decoded byte and no more, so it is granted
     within a wait of a tenth of a second while the outside class holds all but a few MiB of
     its cap, with no build charge free beside the holders."""
     log = _ReserveLog(monkeypatch)
@@ -825,7 +829,7 @@ def test_a_publish_past_its_class_cap_refuses_over_ceiling_before_it_asks(
     caller_headers: dict[str, str], caller: CallerClass, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """On a ledger of 3 MiB whose outside cap is 2 MiB, a publish may decode to its class's cap
-    over 13: 3 MiB / 13 for a vouched Studio conversation, 2 MiB / 13 for any other caller. A
+    over 90: 3 MiB / 90 for a vouched Studio conversation, 2 MiB / 90 for any other caller. A
     body between the two is admitted for Studio and refused `over_ceiling` for the others, as an
     identity body before its stream is read. A gzip body past the Studio cap refuses at each
     class's own cap once its inflation counts past it. No refusal asks for bytes, and an
@@ -843,9 +847,9 @@ def test_a_publish_past_its_class_cap_refuses_over_ceiling_before_it_asks(
     cap = publish_decoded_cap(deps.materialise_ledger, caller=caller)
     assert cap == (3 if caller is CallerClass.studio else 2) * _MIB // _PER_BYTE
     headers = {**_AUTH_HEADERS, **caller_headers}
-    between = _rows_body(2_000)
+    between = _rows_body(280)
     assert 2 * _MIB < len(between) * _PER_BYTE <= 3 * _MIB
-    over = _rows_body(3_000)
+    over = _rows_body(450)
     assert len(over) * _PER_BYTE > 3 * _MIB
 
     middle = client.post(_PUBLISH_ROUTE, content=between, headers={**_JSON, **headers})
@@ -864,6 +868,74 @@ def test_a_publish_past_its_class_cap_refuses_over_ceiling_before_it_asks(
     else:
         assert (middle.status_code, middle.json()["cap"]) == (422, cap), middle.text
         assert log.asks == []
+
+
+# Resident bytes a row of a frame whose rows each start a series peaks at, above the idle
+# process, published through this door at the row ceiling: 250,000 rows of 104 bytes with one
+# role key, in a fresh process on Linux with the image's allocator settings.
+_SPARSE_CEILING_PEAK_BYTES_PER_ROW = 4_339
+
+
+@functools.cache
+def _sparse_ceiling_body() -> bytes:
+    """A publish body at the row ceiling whose rows each start a series, about 26 MB."""
+    return _rows_body(publish.PUBLISH_MAX_ROWS)
+
+
+@pytest.mark.parametrize("caller", [CallerClass.outside, CallerClass.studio])
+def test_three_sparse_ceiling_publishes_and_a_studio_mint_fit_the_budget(
+    caller: CallerClass, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three publishes of 250,000 rows, each row its own series, sent at once on the default
+    settings, are admitted only as far as their measured peaks fit the budget beside a Studio
+    mint's build charge, and the Studio mint then finds its bytes and a holder at once. Each
+    admitted publish is held inside its reservation until the Studio mint has been granted."""
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
+    entered, release = threading.Semaphore(0), threading.Event()
+
+    def held_publish(**kwargs: object) -> PublishResult:
+        entered.release()
+        assert release.wait(30)
+        return _stub_publish_frame()
+
+    monkeypatch.setattr(publish, "publish_frame", held_publish)
+    client, deps = _client_and_deps()
+    ledger = deps.materialise_ledger
+    sent = _sparse_ceiling_body()
+    headers = {**_JSON, **_AUTH_HEADERS, **(_STUDIO_CALLER if caller is CallerClass.studio else {})}
+    statuses: list[int] = []
+
+    def post() -> None:
+        statuses.append(client.post(_PUBLISH_ROUTE, content=sent, headers=headers).status_code)
+
+    # Each thread runs in a copy of this context, which binds the suite's graph release.
+    posts = [
+        threading.Thread(target=contextvars.copy_context().run, args=(post,)) for _ in range(3)
+    ]
+    for thread in posts:
+        thread.start()
+    try:
+        deadline = time.monotonic() + 60
+        admitted = 0
+        while len(statuses) + admitted < len(posts) and time.monotonic() < deadline:
+            if entered.acquire(timeout=0.05):
+                admitted += 1
+        assert len(statuses) + admitted == len(posts)
+        studio = ledger.reserve(
+            ledger.bytes_for(Charge.build), caller=CallerClass.studio, timeout=0
+        )
+        held = sum(ledger.held_by_class().values())
+    finally:
+        release.set()
+        for thread in posts:
+            thread.join(60)
+
+    assert studio is not None
+    studio.release()
+    assert held <= ledger.budget
+    peaks = admitted * publish.PUBLISH_MAX_ROWS * _SPARSE_CEILING_PEAK_BYTES_PER_ROW
+    assert peaks + ledger.build_charge <= ledger.budget, (admitted, statuses)
+    assert sorted(statuses) == sorted([200] * admitted + [422] * (len(posts) - admitted))
 
 
 @pytest.mark.parametrize("ends", ["wait-expires", "release-replaced"])
@@ -1306,7 +1378,9 @@ def test_the_event_loop_answers_other_requests_while_a_cap_sized_publish_parses(
     slowest waits for one call that holds the GIL (`json.loads` or validation). If the parse ran on the event loop, the requests sent during it would wait for
     all of it. The build is stubbed, so the publish's time is its inflation and parse."""
     monkeypatch.setattr(publish, "publish_frame", _stub_publish_frame)
-    client, deps = _client_and_deps()
+    # A ledger of 13 outside builds puts the cap near 72 MB, a body whose parse is long enough
+    # for the loop's answers to be counted.
+    client, deps = _client_and_deps(**ledger_sized(13))
     body = _rows_body(650_000)
     assert 0.9 * publish_decoded_cap(deps.materialise_ledger, caller=CallerClass.outside) < len(
         body

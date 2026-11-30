@@ -136,8 +136,10 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # The byte ledger (`datasets_api.ledger.ByteLedger`): resident bytes above the idle process
     # that the frames alive at once across mints, rebuilds, head-hit renders, file renewals,
     # observation reads, analysis runs and publishes may hold. A serve reserves the build charge
-    # from its first SDMX request to its last artifact write, every other frame holder the flat
-    # charge, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
+    # from its first SDMX request to its last artifact write, a render from a stored frame a
+    # charge priced from the frame's recorded rows and size (`render.stored_render_charge`), a
+    # publish its decoded size times `doors.publish._PUBLISH_BYTES_PER_BODY_BYTE`, every other
+    # frame holder the flat charge, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
     # process with the origin catalogue loaded holds about 1,600 MiB of it. An inline build at
     # the 250,000-row ceiling peaks at up to 430 MiB, and at about 460 MiB when it keeps 250,000
     # of 1,250,000 fetched rows (`tests/datasets_api/test_build_peak_rss.py`), so the build
@@ -147,10 +149,10 @@ class DatasetsBuildSettings(FoldCeilingSettings):
     # background mints at most `materialise_background_cap_bytes`, never waiting. An ask above
     # its class's cap runs alone on an empty ledger. Beside the ledger, each work thread can hold
     # one publish body as sent, read and not yet reserved for: at most its class's
-    # `doors.publish.publish_decoded_cap` (110.8 MiB for Studio at the defaults), and on Cloud Run
-    # at most the 32 MiB an HTTP/1 request carries, so six threads hold up to 192 MiB outside it
-    # there. The 1,600 MiB idle, the 1,440 MiB budget and those 192 MiB come to 3,232 MiB, which
-    # leaves 864 MiB for three builds that overshoot their charge, up to 432 MiB.
+    # `doors.publish.publish_decoded_cap` (16.0 MiB for Studio at the defaults), so six threads
+    # hold up to 96 MiB outside it. The 1,600 MiB idle, the 1,440 MiB budget and those 96 MiB
+    # come to 3,136 MiB, which leaves 960 MiB for three builds that overshoot their charge, up to
+    # 432 MiB.
     materialise_budget_bytes: int = Field(default=1_440 * _MIB, ge=1)
     materialise_build_charge_bytes: int = Field(default=480 * _MIB, ge=1)
     materialise_flat_charge_bytes: int = Field(default=480 * _MIB, ge=1)

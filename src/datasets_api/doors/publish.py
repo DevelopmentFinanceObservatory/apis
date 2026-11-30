@@ -66,9 +66,10 @@ pin or live-refresh secrets opens this route.
 
 `publish_frame` rejects more than 250,000 rows with `over_ceiling` (422), before
 `Frame.build`. The byte cap binds first for any frame whose rows average more than about
-310 bytes of JSON from an outside caller, or 465 from a Studio conversation
-(`publish_decoded_cap` over 250,000 at the defaults), so for those frames the cap is the door's
-bound. Coverage cannot estimate derived-frame size because analysis-mcp computes the rows.
+44 bytes of JSON from an outside caller, or 67 from a Studio conversation
+(`publish_decoded_cap` over 250,000 at the defaults), which a row of a real frame exceeds, so the
+cap is the door's bound: about 160,000 rows of 70 bytes from an outside caller and 240,000 from
+Studio, or 85,000 and 128,000 rows of 131 bytes. Coverage cannot estimate derived-frame size because analysis-mcp computes the rows.
 Frame grammar rejects empty strings and lone surrogates.
 A frame in which a unit ref spells the key text of a converted or composed unit
 (`materialise.unit_cells.shared_unit_key`) is refused `request_invalid` at `/rows`
@@ -90,7 +91,7 @@ middleware before the door reads the body. The first refuses any
 `Content-Encoding` other than `identity` (or none) and `gzip`. The second
 refuses missing or unparseable lengths, before parsing chunked bodies, and
 lengths past `publish_decoded_cap`, the request's caller class's ledger cap over
-`_PUBLISH_BYTES_PER_BODY_BYTE` (110.8 MiB for a Studio conversation and 73.8 MiB for any
+`_PUBLISH_BYTES_PER_BODY_BYTE` (16.0 MiB for a Studio conversation and 10.7 MiB for any
 other caller at the defaults), or `MAX_PUBLISH_BODY_BYTES` when that is smaller.
 A length past the cap refuses `over_ceiling` (422, `ceiling_kind`
 `publish_body_decoded_bytes`), an identity or a gzip body alike, since a gzip
@@ -276,8 +277,7 @@ PUBLISH_MAX_ROWS = 250_000
 # punctuation, and are the recipe's own allowance (`MAX_RECIPE_BYTES`). Step records add
 # `MAX_STEPS_BYTES` (65,536) of their own. At 250,000 rows the bound is 129,065,536 bytes, about
 # 123 MiB. Each class's ledger cap bounds a publish more tightly at the defaults
-# (`publish_decoded_cap`). Cloud Run caps an HTTP/1 request at 32 MiB on the wire, so there only
-# a gzip body can reach either bound.
+# (`publish_decoded_cap`), below the 32 MiB Cloud Run carries in an HTTP/1 request.
 _ADMISSION_ROW_BYTES = 512
 MAX_PUBLISH_BODY_BYTES = (
     PUBLISH_MAX_ROWS * _ADMISSION_ROW_BYTES + MAX_RECIPE_BYTES + MAX_STEPS_BYTES
@@ -292,12 +292,15 @@ _INFLATE_STEP_BYTES = 1 << 20
 _INFLATE_FEED_BYTES = 1 << 16
 
 # Resident bytes a publish adds per decoded body byte at its peak: the body, its JSON, its rows,
-# its frame and its description record. Each of 250,000 rows in series of 50 periods, published
-# through this door in a fresh process on Linux with the image's allocator settings, peaks at
-# 9.3 times its decoded size at 572 bytes a row (143,036,308 bytes), 11.5 times at 152 bytes and
-# 13.0 times at 91 bytes, and this rounds up. The description record holds facts per series, so
-# a frame whose rows each start a series costs more: 22.6, 32.7 and 44.4 times at those sizes.
-_PUBLISH_BYTES_PER_BODY_BYTE = 13
+# its frame and its description record. The door knows only the decoded size when it reserves,
+# so this is the most any measured shape held. The description record holds facts per series,
+# so a frame whose rows each start a series costs most, and short rows cost most per byte.
+# Published through this door in a fresh process on Linux with the image's allocator settings,
+# rows that each start a series peak at 87.2 times their decoded size at 10,000 rows of 70 bytes,
+# 73.8 at 50,000, 55.7 at 100,000 and 45.9 at 250,000 (3,350 to 6,081 bytes a row), and at 37.0
+# to 25.8 times at 531 bytes a row. Rows in series of 50 periods peak at 9.2 to 18.8 times. This
+# rounds the most up.
+_PUBLISH_BYTES_PER_BODY_BYTE = 90
 
 # Longest a publish body may take to arrive once the door holds a work seat for it, so a slow
 # sender holds a seat no longer than this.
@@ -877,8 +880,8 @@ def _admit_publish_content_encoding(request: Request) -> ProblemSpec | None:
 def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
     """The most decoded bytes one publish of `caller`'s class may send: `caller`'s ledger cap
     over `_PUBLISH_BYTES_PER_BODY_BYTE`, or `MAX_PUBLISH_BODY_BYTES` when that is smaller. At
-    the defaults a Studio conversation may send 116,149,956 bytes (110.8 MiB), the whole budget
-    over 13, and any other caller 77,433,304 (73.8 MiB), the outside cap over 13.
+    the defaults a Studio conversation may send 16,777,216 bytes (16.0 MiB), the whole budget
+    over 90, and any other caller 11,184,810 (10.7 MiB), the outside cap over 90.
 
     The `Content-Length` check, the measuring inflation and the reservation all read it, so a
     publish's ask stays within its class's cap and no publish is exclusive. A Studio publish at

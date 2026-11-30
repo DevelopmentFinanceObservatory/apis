@@ -421,8 +421,8 @@ def test_a_studio_build_finds_a_holder_beside_small_publishes_on_default_setting
     callers: tuple[CallerClass, ...],
 ) -> None:
     """Studio keeps a holder as it keeps bytes. On default settings three small publishes by
-    other callers, a decoded MiB each and charged 13 MiB, take every holder other callers may
-    hold and leave 1,401 MiB free: a fourth is refused, and a Studio build is granted at once,
+    other callers, a decoded MiB each and charged 90 MiB, take every holder other callers may
+    hold and leave 1,170 MiB free: a fourth is refused, and a Studio build is granted at once,
     within the holders the default store pool serves."""
     settings = DatasetsBuildSettings.from_env()
     ledger = build_ledger(settings)
@@ -430,7 +430,7 @@ def test_a_studio_build_finds_a_holder_beside_small_publishes_on_default_setting
     *granted, refused = (ledger.try_reserve(ask, caller=caller) for caller in callers)
     assert all(reservation is not None for reservation in granted)
     assert refused is None
-    assert ledger.budget - sum(ledger.held_by_class().values()) == 1_401 * 2**20
+    assert ledger.budget - sum(ledger.held_by_class().values()) == 1_170 * 2**20
     studio = ledger.reserve(ledger.bytes_for(Charge.build), caller=_STUDIO, timeout=0)
     assert studio is not None
     assert (ledger.most_holders, settings.store_pool_size) == (4, 10)

@@ -24,8 +24,9 @@ Studio asks can keep it waiting until its wait ends. A release swap is an exclus
 to Studio (`ByteLedger.exclusive`), so it blocks every ask behind it. A background ask above its
 cap is granted only on an idle ledger. The settings keep every configured charge within each
 class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by
-its class's cap (`doors.publish.publish_decoded_cap`), so in the service only a swap is
-exclusive.
+its class's cap (`doors.publish.publish_decoded_cap`), so in the service only a swap and a
+render from a stored frame priced past its class's cap (`render.stored_render_charge`), a large
+frame1 document's or a large fold's, are exclusive.
 
 An ask holds the bytes it names, a small publish's few kilobytes included. Beside the bytes the
 ledger counts its holders and admits at most `ByteLedger.most_holders` at once, whatever each

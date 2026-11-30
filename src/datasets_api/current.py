@@ -114,7 +114,7 @@ from datasets_api.doors.snapshot import (
     read_snapshot_manifest,
     read_stored_version,
 )
-from datasets_api.ledger import ByteLedger, Charge
+from datasets_api.ledger import ByteLedger
 from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
@@ -161,6 +161,7 @@ from datasets_api.render import (
     resolved_rendering_keys,
     servable_frame_location,
     stored_frame_sha256,
+    stored_render_charge,
 )
 from datasets_api.serve import (
     DEFINITION_ROUTE_LIVE,
@@ -626,6 +627,15 @@ def refuse_located_frame_past_decode_bound(
         fold_max_rows=deps.settings.groupby_fold_max_rows,
         folds=render_folds(options, plan),
     )
+
+
+def located_frame_charge(
+    location: StoredArtifactLocation, *, options: MintOptions, plan: StoredRenderPlan, rows: int
+) -> int:
+    """The ledger bytes a render of `options` from the stored frame at `location`, of `rows`
+    recorded rows, reserves (`render.stored_render_charge`), by whether the render folds it
+    (`render_folds`)."""
+    return stored_render_charge(location, rows=rows, folds=render_folds(options, plan))
 
 
 def read_located_frame(
@@ -1106,10 +1116,12 @@ def _render_stored_rendering(
         return None
     refuse_located_frame_past_decode_bound(location, options=options, plan=decided, deps=deps)
     # The frame loads whole, so the load and the render share the ledger that bounds a
-    # mint's materialisation.
+    # mint's materialisation, priced by the frame's recorded rows and size.
     with bounded_materialise_slot(
         deps.materialise_ledger,
-        charge=Charge.flat,
+        charge=located_frame_charge(
+            location, options=options, plan=decided, rows=manifest.coverage.rows
+        ),
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
@@ -1232,6 +1244,7 @@ def render_unstored(
     if plan.frame_mode is None:
         return None
     refuse_located_frame_past_decode_bound(location, options=options, plan=plan, deps=deps)
+    charge = located_frame_charge(location, options=options, plan=plan, rows=manifest.coverage.rows)
 
     def read() -> bytes | None:
         try:
@@ -1246,7 +1259,7 @@ def render_unstored(
     memory = cast("ArtifactStore", held)
     with bounded_materialise_slot(
         deps.materialise_ledger,
-        charge=Charge.flat,
+        charge=charge,
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):

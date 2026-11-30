@@ -649,6 +649,32 @@ def frame1_decode_max_bytes(fold_max_rows: int, *, folds: bool) -> int:
     )
 
 
+_STORED_RENDER_BASE_BYTES = 96 * 2**20
+_STORED_RENDER_BYTES_PER_ROW = 160
+"""What a render from a stored canonical frame holds: a base and a share per frame row. Head-hit
+renders of 250,000, 750,000 and 1,000,000-row canonical frames to CSV, Excel and Parquet, bundled
+or not, peaked at most at 100, 116 and 147 MiB above the idle process on Linux with the image's
+allocator settings, against 134, 210 and 249 MiB at this price."""
+
+
+def stored_render_charge(location: StoredArtifactLocation, *, rows: int, folds: bool) -> int:
+    """The ledger bytes a render from the stored frame at `location` reserves, priced from its
+    recorded `rows` and size before it is read: the canonical render's base and share per row,
+    a fold's `_ARROW_FOLD_BYTES_PER_ROW` a row when the render `folds` it, and for a frame1
+    document `_FRAME1_DECODE_BYTES_PER_BYTE` per byte of it. A decode on Linux held 9.0 to 10.1
+    times the document beside the document itself, over 250,000, 750,000 and 1,000,000-row
+    documents of 116 bytes a row, 274, 922 and 1,106 MiB with the document, which these charges
+    of 410, 1,039 and 1,354 MiB cover. A charge past its caller's class cap waits for an empty
+    ledger (`ledger.ByteLedger`)."""
+    per_row = _STORED_RENDER_BYTES_PER_ROW + (_ARROW_FOLD_BYTES_PER_ROW if folds else 0)
+    decode = (
+        location.size_bytes * _FRAME1_DECODE_BYTES_PER_BYTE
+        if location.media_type == FRAME1_MEDIA_TYPE
+        else 0
+    )
+    return _STORED_RENDER_BASE_BYTES + rows * per_row + decode
+
+
 def refuse_frame1_past_decode_bound(
     location: StoredArtifactLocation, *, fold_max_rows: int, folds: bool = False
 ) -> None:
