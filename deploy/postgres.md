@@ -118,6 +118,13 @@ must be applied before the maintenance job runs `normalise-recipes` without
 `--dry-run` on an image holding the task ([deploy/README.md](README.md), "Recipe
 migration to schema version 2").
 
+Migrations `0053_reference_gate_reader.sql` and presentation_store's
+`0021_reference_gate_reader.sql` grant the NOLOGIN role `reference_gate_reader`
+SELECT on the tables `datasets-maintenance reference-gate` reads. dfo-infra's
+apis stack creates that role and makes the reference gate job's IAM user a
+member, so the stack must be applied before either migration runs; a missing
+role fails the migration, and the next `migrate up` applies it.
+
 ## Connection budget
 
 `dfo-dev-platform-postgres` runs `max_connections=50`. About 5 are reserved
@@ -144,15 +151,17 @@ The only working local path is a throwaway Postgres container:
 docker run --rm -p 5432:5432 -e POSTGRES_PASSWORD=<x> postgres:18
 ```
 
-The container starts with no `datasets` database and no runtime role. Create
-both before migrating, using the same placeholder name and password you set
-for `DATASET_STORE_RUNTIME_DB_USER`/`DATASET_STORE_RUNTIME_DB_PASSWORD` below.
+The container starts with no `datasets` database, no runtime role and no
+`reference_gate_reader` role. Create them before migrating, giving the runtime
+role the same placeholder name and password you set for
+`DATASET_STORE_RUNTIME_DB_USER`/`DATASET_STORE_RUNTIME_DB_PASSWORD` below.
 The container enforces password auth on every role, so the runtime role needs
 one to log in over plain TCP:
 
 ```bash
 psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE datasets;"
 psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE \"<runtime placeholder>\" LOGIN PASSWORD '<y>';"
+psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE reference_gate_reader NOLOGIN;"
 ```
 
 Run `just env` first if you don't have a `.env` yet, then set:
