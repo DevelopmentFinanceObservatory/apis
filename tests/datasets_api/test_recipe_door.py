@@ -24,6 +24,7 @@ from datasets_api.doors.publish import (
 )
 from datasets_api.publish_models import MAX_RECIPE_BYTES, Recipe
 from datasets_api.recipe_store import LiveRecipeStore, ReplayedFrame, recipe_hashes
+from datasets_api.replay_verdict import Frozen, FrozenReason, replay_verdict
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from spec_registry import LiveSpecRegistry
 from tests.artifact_store.conftest import FakeGCSClient
@@ -652,18 +653,6 @@ def _malformed(*, options: object = None, root: int = 0) -> dict[str, object]:
             _malformed(root=3),
             ["tree_not_canonical", "hashes_not_reproduced"],
         ),
-        (
-            _canonical(
-                tree={
-                    **_canonical()["tree"],  # ty: ignore[invalid-argument-type]
-                    "op_spec": {
-                        **_canonical()["tree"]["op_spec"],  # ty: ignore[not-subscriptable]
-                        "verb": "median",
-                    },
-                }
-            ),
-            ["tree_not_canonical"],
-        ),
     ],
     ids=[
         "opaque",
@@ -672,7 +661,6 @@ def _malformed(*, options: object = None, root: int = 0) -> dict[str, object]:
         "columns-not-a-list",
         "groupby-by-mixed-types",
         "root-index-out-of-range",
-        "verb-unsupported",
     ],
 )
 def test_a_schema_version_2_recipe_outside_the_canonical_form_is_refused(
@@ -697,6 +685,24 @@ def test_a_schema_version_2_recipe_outside_the_canonical_form_is_refused(
         assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
         assert all(fault in response.json()["detail"] for fault in faults), response.text
     assert deps.stored_recipe() is None
+
+
+def test_a_version_2_recipe_whose_op_spec_this_build_cannot_parse_is_stored_and_frozen(
+    deps: _Deps,
+) -> None:
+    """The canonical form leaves op-specs to the engine, so a publish and an idempotent PUT
+    store a version 2 recipe whose verb this build does not parse, and its verdict freezes it
+    (`body_unreadable`), so no run expands it."""
+    tree = cast("dict[str, Any]", _canonical()["tree"])
+    body = _canonical(tree={**tree, "op_spec": {**tree["op_spec"], "verb": "median"}})
+    client = deps.client()
+
+    published = deps.publish(client, recipe=body)
+    put = client.put(_RECIPE_PATH, json=body, headers=_AUTH_HEADERS)
+
+    assert (published.status_code, put.status_code) == (200, 200), (published.text, put.text)
+    assert deps.stored_recipe() == body
+    assert replay_verdict(body) == Frozen(FrozenReason.BODY_UNREADABLE)
 
 
 @pytest.mark.parametrize("version", [1, 2])

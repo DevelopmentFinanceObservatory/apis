@@ -2094,8 +2094,10 @@ def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
             "FrameError",
             "frozen",
         ),
+        # A jsonb row that is no object.
+        (lambda recipe: [recipe], "TypeError", "frozen"),
     ],
-    ids=["root-index-out-of-range", "root-dataset-null", "pin-unparsed"],
+    ids=["root-index-out-of-range", "root-dataset-null", "pin-unparsed", "not-an-object"],
 )
 def test_a_row_the_rewrite_cannot_read_is_listed_and_the_others_run(
     capsys: pytest.CaptureFixture[str], dry_run: bool, malformed: Any, error: str, verdict: str
@@ -3333,12 +3335,13 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
             "pin_without_basis",
         ),
         (lambda body: {**body, "roots": [*body["roots"], body["roots"][0]]}, "tree_not_canonical"),
+        # The form test leaves op-specs to the engine, so a verb it does not parse is no fault.
         (
             lambda body: {
                 **body,
                 "tree": {**body["tree"], "op_spec": {**body["tree"]["op_spec"], "verb": "median"}},
             },
-            "tree_not_canonical",
+            None,
         ),
         (
             lambda body: {
@@ -3369,12 +3372,13 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
         "frozen-mark",
     ],
 )
-def test_the_form_test_names_each_way_a_recipe_falls_short(change: Any, fault: str):
+def test_the_form_test_names_each_way_a_recipe_falls_short(change: Any, fault: str | None):
     stores = Stores()
     routed = _analysed(stores)
     assert recipe_store.form_faults(routed["recipe"]) == []
 
-    assert [str(found) for found in recipe_store.form_faults(change(routed["recipe"]))] == [fault]
+    found = recipe_store.form_faults(change(routed["recipe"]))
+    assert [str(fault) for fault in found] == ([] if fault is None else [fault])
 
 
 @pytest.mark.parametrize(
@@ -3750,8 +3754,10 @@ def test_a_later_run_that_settles_an_accepted_row_writes_it_without_the_mark(
         # A pair holding a version 2 row.
         (["current"], ["pair_not_held"]),
         ([_ACCEPTED, _ACCEPTED], ["pair_repeated", "pair_repeated"]),
+        # A jsonb row that is no object holds no body to mark.
+        (["ops_array@ocv_array"], ["recipe_unreadable"]),
     ],
-    ids=["row-normalised", "version-2-row", "repeated"],
+    ids=["row-normalised", "version-2-row", "repeated", "not-an-object"],
 )
 def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
     capsys: pytest.CaptureFixture[str],
@@ -3770,6 +3776,12 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
         stores, [_legacy_root(_FLOW, sorted(_COLUMNS))], pair=("ops_current", "ocv_current")
     )
     _store_recipe(stores, "ops_current", "ocv_current", {**current, "schema_version": 2})
+    array = _kind_recipe(stores, [_legacy_root(_PLACE, ["kind"])], pair=("ops_array", "ocv_array"))
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s WHERE subject_id = %s",
+            ([array], "ops_array"),
+        )
     named = ["ops_current@ocv_current" if pair == "current" else pair for pair in accepts]
     before = _stored(stores)
 

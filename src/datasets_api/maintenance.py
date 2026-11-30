@@ -3635,8 +3635,9 @@ def _accepts_refused(accepts: Sequence[str], plans: Sequence[_Plan]) -> list[dic
     """Each `--accept` the run refuses before its transaction, with its `FlagRefusal`: one
     naming a pair more than once, and a pair that holds no recipe at schema version 1. One whose
     row the run writes is refused once the write set is settled (`_AcceptsRefused`), since a
-    row the run plans to write may still be left, as `replay_key_held`."""
-    held = {plan.pair for plan in plans}
+    row the run plans to write may still be left, as `replay_key_held`, and a pair whose stored
+    recipe is no JSON object, which holds no body to mark."""
+    held = {plan.pair: plan for plan in plans}
     repeated = _repeated([(pair, None) for pair in accepts])
     refused: list[dict[str, str]] = []
     for pair in accepts:
@@ -3644,6 +3645,8 @@ def _accepts_refused(accepts: Sequence[str], plans: Sequence[_Plan]) -> list[dic
             reason = FlagRefusal.PAIR_REPEATED
         elif pair not in held:
             reason = FlagRefusal.PAIR_NOT_HELD
+        elif not isinstance(held[pair].stored, Mapping):
+            reason = FlagRefusal.RECIPE_UNREADABLE
         else:
             continue
         refused.append({"pair": pair, "reason": reason.value})
@@ -3680,8 +3683,12 @@ class _Skip:
     @property
     def accepted(self) -> str | None:
         """The owner's mark the row holds as the run leaves it, written by this run or an
-        earlier one, else `None`. A mark that is no string leaves the body unreadable."""
-        mark = self.body.get(FROZEN_MARK)
+        earlier one, else `None`. A mark that is no string leaves the body unreadable, and a
+        body that is no JSON object holds no mark."""
+        body = self.body
+        if not isinstance(body, Mapping):
+            return None
+        mark = body.get(FROZEN_MARK)
         return mark if isinstance(mark, str) else None
 
     @property

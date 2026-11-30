@@ -270,8 +270,9 @@ def _to_sqlite(sql: str) -> str:
 
 
 def _sqlite_param(value: object) -> object:
-    """Encode dicts, datetimes and dates as SQLite text for JSONB, timestamp and date columns."""
-    if isinstance(value, dict):
+    """Encode dicts, lists, datetimes and dates as SQLite text for JSONB, timestamp and date
+    columns."""
+    if isinstance(value, dict | list):
         return json.dumps(value)
     if isinstance(value, date):
         return value.isoformat()
