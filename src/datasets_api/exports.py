@@ -12,7 +12,7 @@ selector serves (`doors.files`) in the long layout with the version's default en
 it reads: each typed role's `_type` cells beside the layout's own `_label` and `_kind` cells.
 It is the file the version lists under that rendering, else one rendered from its stored frame.
 A derived frame's file is the one its file route renders (`doors.derived.derived_file`). Its
-render and its store run inside one materialise slot, so its bytes stay inside a slot, as a
+render and its store run inside one ledger reservation, so its bytes stay inside it, as a
 dataset file's do. The file is then copied to the pinned tier
 (`retention_admission.PreparingCopy`), which spends the caller's `pin` allowance and the day's
 pin budgets as a pin does. A file with a pinned copy needs no copy and spends nothing, whichever
@@ -131,6 +131,7 @@ from datasets_api.doors.files import (
 from datasets_api.doors.pin import record_pin_reference
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.export_store import ExportRecord
+from datasets_api.ledger import Charge
 from datasets_api.manifest import stored_manifest_facts
 from datasets_api.manifest_models import CitationModel, CoverageModel
 from datasets_api.mint_models import MintOptions
@@ -428,11 +429,12 @@ def _linked_complete(stored: ServableVersion, digest: str) -> bool:
 def _stored_file_shape(
     digest: str, *, request: ExportRequest, current: Deps, deps: DefinitionDeps
 ) -> tuple[int, int]:
-    """`file_shape` of the pinned file `digest`, whose bytes stay inside one materialise
-    slot. Only the file states its table's shape, and the artifact store reads a whole object,
-    so the whole file is read."""
+    """`file_shape` of the pinned file `digest`, whose bytes stay inside one ledger
+    reservation. Only the file states its table's shape, and the artifact store reads a whole
+    object, so the whole file is read."""
     with bounded_materialise_slot(
-        current.materialise_semaphore,
+        current.materialise_ledger,
+        charge=Charge.flat,
         wait_seconds=current.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
@@ -921,7 +923,7 @@ def prepare_export(
             spent.
         PinUnitHeld: A pin claim holds the last unit.
         CopyClaimUnsettled: This prepare lost its claim, or an earlier copy cannot be settled.
-        MintBackpressure: No materialise permit came free.
+        MintBackpressure: The ledger granted no bytes in time.
     """
     export = export_id(request)
     if waited:

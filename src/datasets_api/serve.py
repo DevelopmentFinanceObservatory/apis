@@ -37,10 +37,10 @@ attempt has taken raises `HeadFenceLost` with neither row written. The caller re
 materialising and passes its `content_version`, or `None`, for compare-and-set, and
 `serve_definition` returns the head it wrote (`ServedDefinition`).
 
-`serve_definition` holds one materialise permit (`ServeDeps.materialise_semaphore`) from before
-its first SDMX request to its last artifact write, since the frame stays alive through citation,
-canonical frame, statistics and rendering. The permits bound the frames alive at once, and so
-peak memory.
+`serve_definition` holds one ledger reservation of the build charge (`ServeDeps.materialise_ledger`,
+`ledger.Charge.build`) from before its first SDMX request to its last artifact write, since the
+frame stays alive through citation, canonical frame, statistics and rendering. The ledger bounds
+the bytes those frames hold at once, and so peak memory.
 
 `ServeDeps.deadline` bounds every SDMX, graph and metadata read of a serve; a bundle whose
 metadata reads run out of time is linked as incomplete (`incomplete_artifact`). `ServeDeps.work_deadline` bounds a whole
@@ -88,9 +88,10 @@ from datasets_api.adapter import (
     identity_requested_window,
     pinned_provenance_scope,
 )
-from datasets_api.admission import MaterialisePermits, bounded_materialise_slot
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.default_enrichment import resolve_enrichment
+from datasets_api.ledger import ByteLedger, Charge
 from datasets_api.manifest import (
     JudgedIncompleteAfter,
     assemble_manifest,
@@ -139,7 +140,7 @@ from datasets_api.render import (
     render_and_store_series_statistics,
     stored_artifact_entry,
 )
-from datasets_api.timings import phase, record_elapsed
+from datasets_api.timings import count, phase, record_elapsed
 from datasets_api.version_descriptions import MintDescribers, mint_describers
 from datasets_api.version_store import current_rendering_keys
 from datasets_api.versions import (
@@ -284,10 +285,10 @@ class ServeDeps:
     # Records each run and advances the head to it. Callers read the head before materialising.
     # The default writer reads nothing and treats writes as no-ops.
     head_store: HeadStore = field(default_factory=NullHeadWriter)
-    # Bounds the frames alive at once across every door sharing the semaphore. A serve holds one
-    # permit for its frame's whole life. `None` disables the bound.
-    materialise_semaphore: MaterialisePermits | None = None
-    # Absolute monotonic deadline for the permit wait, SDMX fetches, and every graph read: the
+    # Bounds the bytes frames hold at once across every door sharing the ledger. A serve holds
+    # one reservation of the build charge for its frame's whole life. `None` disables the bound.
+    materialise_ledger: ByteLedger | None = None
+    # Absolute monotonic deadline for the ledger wait, SDMX fetches, and every graph read: the
     # citation read, the documentation read, and the code label read. `None` means no deadline.
     deadline: float | None = None
     # Absolute monotonic deadline of a whole worker run, checked before the version record and
@@ -844,7 +845,7 @@ def prewrite_definition(
     frame, version, and trace. It returns before artifact writes. The options route answers with
     its manifest.
 
-    The caller holds a materialise permit across this call and every write of the frame it
+    The caller holds a ledger reservation across this call and every write of the frame it
     returns (`serve_definition`). A supplied `precomputed_probe` reuses a facet probe the caller
     already made. The absolute deadline bounds SDMX fetches and graph reads, the citation read
     included. `member_concurrency` limits concurrent member fetches.
@@ -971,6 +972,9 @@ def prewrite_definition(
             coverage_stamp=coverage_stamp,
             year_coverage=years,
         )
+        # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how
+        # many of the rows a build fetched it kept.
+        count("build_rows_kept", result.coverage.rows)
         return DefinitionPrewrite(
             stored=stored,
             result=result,
@@ -1030,11 +1034,11 @@ def serve_definition(
     `ceiling` overrides the raw-fetch guard. `None` uses `deps.ceiling`. `coverage_stamp` adds
     manifest lineage, while `coverage_index` feeds materialisation.
 
-    One materialise permit is held from before materialisation to after the last artifact write,
+    One ledger reservation is held from before materialisation to after the last artifact write,
     waiting up to the earlier of `settings.materialise_wait_seconds` and `deps.deadline`. A full
-    semaphore, or a swap that replaced the request's bound release, raises retryable
+    ledger, or a swap that replaced the request's bound release, raises retryable
     `MintBackpressure` (503) before anything is fetched. The prewrite and its frame are bound
-    only in the function the slot calls, so they are freed before the permit is released.
+    only in the function the slot calls, so they are freed before the reservation is given back.
     """
 
     def _materialise_and_record() -> ServedDefinition:
@@ -1081,7 +1085,8 @@ def serve_definition(
         )
 
     with bounded_materialise_slot(
-        deps.materialise_semaphore,
+        deps.materialise_ledger,
+        charge=Charge.build,
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):

@@ -11,7 +11,8 @@ from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 
 import pytest
 
-from datasets_api.door_executor import build_door_executor
+from datasets_api.door_executor import ClassSeats, build_door_executor
+from datasets_api.ledger import CallerClass
 from datasets_api.shutdown import ShutdownBudget
 
 
@@ -158,11 +159,50 @@ def test_run_releases_the_permit_when_the_job_fails() -> None:
 def test_run_refuses_after_shutdown_and_releases_the_permit() -> None:
     door_executor = build_door_executor(1, "exemplar")
     door_executor.executor.shutdown()
+    done: list[str] = []
 
     with pytest.raises(_Refused):
-        asyncio.run(door_executor.run(lambda: "unreached", refuse=_Refused))
+        asyncio.run(
+            door_executor.run(
+                lambda: "unreached", refuse=_Refused, on_done=lambda: done.append("done")
+            )
+        )
 
     assert _free_permits(door_executor, 1) == 1
+    assert done == ["done"]
+
+
+def test_run_calls_on_done_when_the_job_ends_after_its_caller_stopped_waiting() -> None:
+    """A caller that stops waiting leaves `on_done` to the job's end, and a caller refused a
+    permit has it called at once."""
+    door_executor = build_door_executor(1, "exemplar")
+    started, release = threading.Event(), threading.Event()
+    done: list[str] = []
+
+    def blocked() -> str:
+        started.set()
+        release.wait(5)
+        return "done"
+
+    async def call() -> None:
+        waiting = asyncio.ensure_future(
+            door_executor.run(blocked, refuse=_Refused, on_done=lambda: done.append("job"))
+        )
+        await asyncio.to_thread(started.wait, 5)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        with pytest.raises(_Refused):
+            await door_executor.run(
+                lambda: "unreached", refuse=_Refused, on_done=lambda: done.append("refused")
+            )
+
+    asyncio.run(call())
+    assert done == ["refused"]
+    release.set()
+    assert _free_permits(door_executor, 1) == 1
+    assert done == ["refused", "job"]
+    door_executor.executor.shutdown()
 
 
 def test_run_logs_a_broken_executor_and_reraises(monkeypatch, caplog) -> None:
@@ -181,3 +221,20 @@ def test_run_logs_a_broken_executor_and_reraises(monkeypatch, caplog) -> None:
 
     assert "datasets-exemplar executor pool is permanently broken" in caplog.text
     assert _free_permits(door_executor, 1) == 1
+
+
+def test_a_seat_whose_class_seat_give_raises_still_frees_its_thread() -> None:
+    """Giving back a class seat that is no longer held raises, and the semaphore unit goes back
+    anyway, so an accounting error costs the executor no thread."""
+    executor = build_door_executor(2, "seated", seats=ClassSeats(outside=1, background=1))
+    seat = executor.take_seat(CallerClass.outside)
+    assert seat is not None
+    assert executor.seats is not None
+    executor.seats.give(CallerClass.outside)  # the class seat is given back early, once
+
+    with pytest.raises(ValueError, match="no outside seat is held"):
+        seat.release()
+
+    assert executor.semaphore.acquire_leaving(executor.pool_size - 1)
+    executor.semaphore.release()
+    executor.executor.shutdown(wait=True)

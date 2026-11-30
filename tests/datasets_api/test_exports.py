@@ -669,7 +669,8 @@ def test_an_invalid_request_writes_no_claim_and_a_second_does_not_wait_for_it(
 
 def test_a_first_prepare_sheds_at_a_full_pool_at_once(monkeypatch: pytest.MonkeyPatch):
     """Only a call that waited on a prepare queues for a permit, so overload still sheds."""
-    monkeypatch.setenv("DATASETS_WORK_MAX_CONCURRENCY", "1")
+    # Two threads seat one outside caller (`DatasetsBuildSettings.work_outside_seats`).
+    monkeypatch.setenv("DATASETS_WORK_MAX_CONCURRENCY", "2")
     rig = _Rig("derived", monkeypatch)
     render = _HeldRender("derived", monkeypatch, results=[None])
 
@@ -1296,8 +1297,9 @@ def test_waiters_past_the_read_pool_all_answer_the_record(monkeypatch: pytest.Mo
 
 
 def test_waiters_on_one_export_hold_no_work_permit(monkeypatch: pytest.MonkeyPatch):
-    """Three waiters and a pool of two: the other door's work still runs."""
-    monkeypatch.setenv("DATASETS_WORK_MAX_CONCURRENCY", "2")
+    """Three waiters share two outside work seats of a pool of four, and the other door's work
+    runs."""
+    monkeypatch.setenv("DATASETS_WORK_MAX_CONCURRENCY", "4")
     rig = _Rig("fetched", monkeypatch)
     # Listed and pinned by now, so its second prepare takes a permit and renders nothing.
     assert rig.prepare("csv").status_code == 200

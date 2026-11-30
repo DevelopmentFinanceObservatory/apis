@@ -223,7 +223,7 @@ from dataset_store.snapshot import (
 )
 from datasets_api.allowance import AllowanceExhausted, SharedAllowanceLedger
 from datasets_api.codes_snapshot import SpecNotFound
-from datasets_api.config import DEFAULT_GROUPBY_FOLD_MAX_ROWS
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.derived import recipe_citation
 from datasets_api.description_record import composed_variables, title_named
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
@@ -236,7 +236,7 @@ from datasets_api.manifest import (
 from datasets_api.manifest_models import CitationModel
 from datasets_api.recipe_store import RecipeReader, RecipeRecord
 from datasets_api.recorded_rendering import RenderingNotRecorded, rendering_of
-from datasets_api.render import frame1_decode_max_bytes, servable_frame_location
+from datasets_api.render import servable_frame_location
 from datasets_api.retention_admission import (
     CopyClaimUnsettled,
     OpenPinBudgetExhausted,
@@ -938,9 +938,9 @@ class LiveFrameStore:
     docstring describes, for a caller that sets no door deadline. `frame_max_rows` bounds the
     rows of a canonical frame `load()` decodes, since the whole frame is built in memory. A
     larger frame refuses `missing_rendering`, before its object is fetched when the version's
-    facts record its row count. `fold_max_rows` is Datasets' `groupby_fold_max_rows`, which
-    bounds a frame1 document by its recorded size as a Datasets read that decodes it alone
-    bounds it (`render.frame1_decode_max_bytes`). A larger document refuses
+    facts record its row count. `frame1_max_bytes` is Datasets' `frame1_decode_max_bytes`
+    (`datasets_api.config.Frame1DecodeSettings`), which bounds a frame1 document by its
+    recorded size as a Datasets read bounds it. A larger document refuses
     `missing_rendering` before its object is fetched, so one stored document is served or
     refused by both surfaces alike.
     """
@@ -962,7 +962,7 @@ class LiveFrameStore:
         cache_max_bytes: int = _FRAME_CACHE_MAX_BYTES,
         read_budget_seconds: float = _READ_BUDGET_SECONDS,
         frame_max_rows: int = PUBLISH_MAX_ROWS,
-        fold_max_rows: int = DEFAULT_GROUPBY_FOLD_MAX_ROWS,
+        frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
     ) -> None:
         self._snapshots = snapshots
         self._artifacts = artifacts
@@ -978,7 +978,7 @@ class LiveFrameStore:
         self._cache_max_bytes = cache_max_bytes
         self._read_budget_seconds = read_budget_seconds
         self._frame_max_rows = frame_max_rows
-        self._frame1_max_bytes = frame1_decode_max_bytes(fold_max_rows, folds=False)
+        self._frame1_max_bytes = frame1_max_bytes
         self._cache_lock = threading.Lock()
         self._cache: dict[tuple[str, str], _CachedFrame] = {}
         self._cache_bytes = 0

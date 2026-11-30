@@ -134,6 +134,9 @@ _DATASET_STORE = {
     "0053_reference_gate_reader.sql": (
         "cad7432cfe4bab7864b4cf0d5dce7a100dd6548e632c1f221d51e00188a3e0aa"
     ),
+    "0056_version_root_reads.sql": (
+        "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
+    ),
 }
 
 _PRESENTATION_STORE = {
