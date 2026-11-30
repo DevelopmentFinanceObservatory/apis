@@ -773,3 +773,111 @@ def test_a_stale_link_refill_leaves_a_read_written_under_another_index_since(
 
     assert outcome is RefillOutcome.NOTHING
     assert _summed_links(store) == [(digest, later)]
+
+
+class _FreedWithinSeconds:
+    """The facts' fold permits as another render's facts hold them, freeing one within
+    `seconds`: a wait at least that long takes it, a shorter one does not."""
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds = seconds
+
+    def acquire(self, timeout: float) -> bool:
+        return timeout >= self.seconds
+
+    def release(self) -> None:
+        pass
+
+
+def test_a_refill_waits_for_the_facts_fold_permit_up_to_its_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Off the request, the refill's summed read waits for a facts' fold permit until its own
+    deadline, well past a render's `_FACTS_PERMIT_WAIT_S`, so a permit another render frees
+    within a few seconds lets the first attempt store the facts in place of a stamped null."""
+    store, deps, _operations, refill = _deferred_mint(monkeypatch)
+    target = refill_target(refill.request_identity)
+    assert target is not None
+    monkeypatch.setattr(render, "_facts_fold_permits", lambda: _FreedWithinSeconds(5.0))
+
+    outcomes = [
+        refill_move_facts(
+            subject_id=refill.request_identity["subject_id"],
+            content_version=refill.request_identity["content_version"],
+            target=target,
+            deps=deps,
+            final=False,
+        )
+        for _ in range(MAX_REFILL_ATTEMPTS)
+    ]
+
+    assert outcomes == [
+        RefillOutcome.STORED,
+        *[RefillOutcome.NOTHING] * (MAX_REFILL_ATTEMPTS - 1),
+    ]
+    (refilled,) = _mint_links(store)
+    assert refilled["facts"] is not None
+    assert refilled["facts"]["summed_read"] == {"refusal": None, "stat_vars": 2}
+
+
+def test_a_deferral_after_a_refill_that_found_nothing_is_queued_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The refill runs while the link stores another read, finds nothing to refill and
+    completes. A later render links the same bytes with a deferred read under the same
+    stamp, so the next serve of the file queues the completed row again and the worker
+    stores the facts."""
+    client, store, tree, _first, deps, operations, tasks = _deferred_rig(monkeypatch)
+    ((digest, deferred),) = _summed_links(store)
+    _store_link_facts(
+        store, digest, {"artifact_digest": digest, "stamp": "stamp-later", "facts": None}
+    )
+    claimed = _claim(operations, tasks, final=False)
+    run_operation(operation=claimed, deps=deps, operation_store=operations)
+    done = operations.get(claimed.id)
+    assert done is not None and done.state == "done"
+    _store_link_facts(store, digest, deferred)
+
+    assert _post(client, tree).status_code == 200
+
+    *_, (operation_id, submission) = _refills(operations, tasks)
+    assert (operation_id, submission) == (claimed.id, claimed.submission_count + 1)
+    again = operations.claim(
+        operation_id, submission_count=submission, lease_seconds=60, final_delivery=False
+    )
+    assert again is not None
+    run_operation(operation=again, deps=deps, operation_store=operations)
+    ((_digest, refilled),) = _summed_links(store)
+    assert refilled["facts"] is not None
+
+
+def test_a_stale_link_refill_deferred_again_stays_one_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stale link's refill defers and leaves a deferred read on the link. The next serve of
+    the file finds the row for the link, the file and the stamp live and queues no second
+    operation."""
+    client, _store, tree, deps, operations, tasks, _digest, _read = _stale_rig(
+        monkeypatch, "previous_format"
+    )
+    assert _post(client, tree).status_code == 200
+    identity, target = _refill_target(operations, tasks)
+    monkeypatch.setattr(
+        move_facts_refill,
+        "file_move_facts",
+        lambda *_args, **_kwargs: FileMoveFacts(facts=None, deferred=True),
+    )
+    assert (
+        refill_move_facts(
+            subject_id=identity["subject_id"],
+            content_version=identity["content_version"],
+            target=target,
+            deps=deps,
+            final=False,
+        )
+        is RefillOutcome.DEFERRED
+    )
+
+    assert _post(client, tree).status_code == 200
+
+    assert _refill_identities(operations, tasks) == [identity]

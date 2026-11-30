@@ -962,11 +962,12 @@ frame those reads take about 0.25 s, where each sum's check takes about 0.5 s an
 several seconds more."""
 
 RESULT_FACTS_BUDGET_S = 2.0
-"""The longest a result's move facts may take checking its rows, as a rendered file's may
-(`datasets_api.render._MOVE_FACTS_BUDGET_S`). `move_facts` checks it before each of its
-checks, so the checks end within one check of it, or are dropped for the facts the result's
-columns give (`unchecked_move_facts`). The longest check is a growth run, 86 ms over 100,000
-rows, of which the facts make at most two."""
+"""The longest a result's move facts may take checking its rows, within the analysis request.
+A rendered file's facts have a budget of their own, 8 s for the reading of its row groups and
+the checks together (`datasets_api.render._MOVE_FACTS_BUDGET_S`). `move_facts` checks it
+before each of its checks, so the checks end within one check of it, or are dropped for the
+facts the result's columns give (`unchecked_move_facts`). The longest check is a growth run,
+86 ms over 100,000 rows, of which the facts make at most two."""
 
 
 def _result_facts(
