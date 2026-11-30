@@ -35,8 +35,7 @@ from graph_release.dfo import (
     MissingBaseParties,
     ReleaseGraphReader,
     _parties,
-    _variable_provenances,
-    _variable_units,
+    _variable_facets,
     base_party_ids,
     build_dfo_parts,
     dfo_inputs,
@@ -281,15 +280,10 @@ def _build_with_pins(pins: dict) -> object:
 
 
 def test_dfo_parts_write_a_declared_code_unit_the_release_facets_hold() -> None:
-    """The output gap's WEO facet has unit `Percent`: a pin of that unit, and the national
-    currency pin (which the graph check leaves to the mint), build and load."""
+    """The output gap's WEO facet has unit `Percent`: a pin of that unit builds and loads."""
     built = _build_with_pins({(_WEO, "NGAP_NPGDP"): "Percent"})
     index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
     assert index.source_code_unit(_WEO, "NGAP_NPGDP") == "Percent"
-
-    built = _build_with_pins({(_WEO, "NGAP_NPGDP"): NationalCurrency(role="observationAbout")})
-    index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
-    assert index.source_code_unit(_WEO, "NGAP_NPGDP") == NationalCurrency(role="observationAbout")
 
 
 @pytest.mark.parametrize(
@@ -297,8 +291,9 @@ def test_dfo_parts_write_a_declared_code_unit_the_release_facets_hold() -> None:
     [
         {(_WEO, "NGAP_NPGDP"): "CurrencyUSD"},
         {(_WEO, "NGAP_NPGDP"): "Percent", (_WEO, "NGDP"): "CurrencyUSD"},
+        {(_WEO, "NGAP_NPGDP"): NationalCurrency(role="observationAbout")},
     ],
-    ids=["unit-no-facet-holds", "code-not-held"],
+    ids=["unit-no-facet-holds", "code-not-held", "national-currency-no-currency-facet"],
 )
 def test_dfo_parts_refuse_a_declared_code_unit_the_release_contradicts(pins: dict) -> None:
     with pytest.raises(PlatformRefusal) as refused:
@@ -308,7 +303,7 @@ def test_dfo_parts_refuse_a_declared_code_unit_the_release_contradicts(pins: dic
     assert refused.value.detail_code == SOURCE_CODE_UNIT_DRIFT
 
 
-def test_variable_units_group_each_variable_s_facet_units_by_provenance() -> None:
+def test_variable_facets_group_each_variable_s_facet_units_by_provenance() -> None:
     series = pa.table({"variable_measured": ["A", "A", "B"], "facet_id": ["f1", "f2", "f3"]})
     facets = pa.table(
         {
@@ -318,13 +313,15 @@ def test_variable_units_group_each_variable_s_facet_units_by_provenance() -> Non
         }
     )
 
-    assert _variable_units(series, facets) == {
+    provenances, units = _variable_facets(series, facets, {"f1": "d/X", "f2": "d/X", "f3": "d/Y"})
+    assert provenances == {"A": ("d/X",), "B": ("d/Y",)}
+    assert units == {
         "A": {"d/X": frozenset({"CurrencyUSD", None})},
         "B": {"d/Y": frozenset({"Percent"})},
     }
 
 
-def test_variable_provenances_read_series_chunks_with_their_own_dictionaries() -> None:
+def test_variable_facets_read_series_chunks_with_their_own_dictionaries() -> None:
     """A loaded release's `series` holds one chunk per file, each with its own dictionaries."""
 
     def chunk(variables: list[str], facets: list[str]) -> pa.Table:
@@ -337,7 +334,11 @@ def test_variable_provenances_read_series_chunks_with_their_own_dictionaries() -
 
     series = pa.concat_tables([chunk(["A", "B"], ["f1", "f1"]), chunk(["B", "C"], ["f2", "f2"])])
 
-    assert _variable_provenances(series, {"f1": "d/X", "f2": "d/Y"}) == {
+    facets = pa.table(
+        {"facet_id": ["f1", "f2"], "provenance": ["d/X", "d/Y"], "unit": [None, None]}
+    )
+    provenances, _units = _variable_facets(series, facets, {"f1": "d/X", "f2": "d/Y"})
+    assert provenances == {
         "A": ("d/X",),
         "B": ("d/X", "d/Y"),
         "C": ("d/Y",),

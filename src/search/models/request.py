@@ -457,12 +457,13 @@ class ParsedPart(StrictModel):
             "entities and open_roles still choose among them. A code is never a "
             "constraint and narrows nothing else. A code whose variables cannot answer "
             "the part, because no source search serves holds it, the part's sources leave "
-            "out every source holding it, or its variables cannot answer the part as "
-            "asked, resolves no_data with source_code_not_held, its message naming the "
-            "cause; a code two of the part's sources hold resolves no_data with "
-            "source_code_ambiguous until `sources` names one; a code whose variable "
-            "another code of its source also names resolves no_data with "
-            "source_code_shares_variable, naming those codes"
+            "out every source holding it, its variables cannot answer the part as asked, "
+            "or the part states a unit other than the one the code names, resolves no_data "
+            "with source_code_not_held, its message naming the cause; a code two of the "
+            "part's sources hold resolves no_data with source_code_ambiguous until "
+            "`sources` names one; a code whose variable another code of its source also "
+            "names resolves no_data with source_code_shares_variable, naming those codes, "
+            "unless each of those codes names a different unit"
         ),
     )
     operations: list[Operation] = Field(

@@ -1406,17 +1406,25 @@ def _drop_related_read(state: ResolveState) -> None:
 
 
 def failed_closed(
-    state: ResolveState, mark: AnswerMark, *, candidate: _Candidate | None = None
+    state: ResolveState,
+    mark: AnswerMark,
+    *,
+    candidate: _Candidate | None = None,
+    refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None,
 ) -> RegionResult:
-    """The no_data `facet_not_available` answer of a definite answer read as a composite
-    that no scope states, describing `candidate` where the candidates door answers
-    (`ResolveState.no_data(candidate=)`). The refused answer contributes nothing: the part's
-    warnings, departure facts, re-election warning and judgement are restored to `mark`,
-    taken where its producer's answer became specific, before the elected answer is
-    grounded or the candidates are (`ResolveState.mark_answer`), and the related-measures
-    read started for it is cancelled."""
+    """The refusal of an answer that cannot stand, describing `candidate` where the
+    candidates door answers (`ResolveState.no_data(candidate=)`): the answer to `refusal`
+    where its national-currency filtering refused (`phase_shared.national_currency_refusal`),
+    else no_data `facet_not_available` for a definite answer read as a composite that no
+    scope states. The refused answer contributes nothing: the part's warnings, departure
+    facts, re-election warning and judgement are restored to `mark`, taken where its
+    producer's answer became specific, before the elected answer is grounded or the
+    candidates are (`ResolveState.mark_answer`), and the related-measures read started for
+    it is cancelled."""
     state.restore(mark)
     _drop_related_read(state)
+    if refusal is not None:
+        return national_currency_refusal(state, refusal, candidate=candidate)
     return state.no_data("facet_not_available", candidate=candidate, llm_usage=state.var_usage)
 
 

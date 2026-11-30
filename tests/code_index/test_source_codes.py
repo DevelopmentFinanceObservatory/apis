@@ -113,6 +113,42 @@ def test_a_code_row_loads_its_unit_pin_and_a_row_without_one_pins_nothing():
     assert index.shared_codes(_WEO, "NGDP") == ("NGDPD",)
 
 
+_NATIONAL = NationalCurrency(role="observationAbout")
+# NGDPD pinned to US dollars beside an unpinned sibling, which the release refuses
+# (`SOURCE_CODE_UNIT_PINS_INCOMPLETE`) and the index still reads as not standing alone.
+_HALF_PINNED_ROWS = [
+    {"provenance": _WEO, "code": "NGDP", "dcids": ["Weo_Gdp"]},
+    {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
+]
+
+
+@pytest.mark.parametrize(
+    ("rows", "code", "unit", "stands"),
+    [
+        (_UNIT_ROWS, "NGDPD", "CurrencyUSD", True),
+        (_UNIT_ROWS, "NGDP", _NATIONAL, True),
+        (_UNIT_ROWS, "NGDP", "CurrencyUSD", False),
+        (_UNIT_ROWS, "NGDPD", None, False),
+        (_ROWS, "NGDP", None, False),
+        (_HALF_PINNED_ROWS, "NGDPD", "CurrencyUSD", False),
+    ],
+    ids=[
+        "pin-in-its-unit",
+        "national-pin",
+        "pin-in-another-unit",
+        "pin-in-no-unit",
+        "unpinned-pair",
+        "pin-beside-an-unpinned-sibling",
+    ],
+)
+def test_a_code_sharing_its_statvar_stands_alone_only_in_its_own_distinct_pin(
+    rows, code, unit, stands
+):
+    index = parse_index(_document(rows))
+
+    assert index.code_stands_alone(_WEO, code, unit) is stands
+
+
 @pytest.mark.parametrize(
     "unit",
     [

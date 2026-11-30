@@ -170,9 +170,12 @@ class _CandidatePrep:
     scope_types: dict[str, str]
     # Each candidate's unit filter as a twin cluster member (`_twin_unit_filters`), else None.
     twin_unit_filters: list[Mapping[str, FacetAxisFilter] | None]
-    # The elected candidate where no place it reads holds a facet in the national currency
-    # its series code pins, so the part fails closed; None otherwise.
+    # The elected candidate whose national-currency filtering refused
+    # (`facets.in_national_currency`), so the part refuses as the definite answer does; None
+    # otherwise.
     failed: _Candidate | None = None
+    # The refusal `failed` raised, which `phase_shared.national_currency_refusal` answers.
+    failed_refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None
 
 
 def _twin_unit_filters(
@@ -282,12 +285,13 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     # unit filter, else its twin's currency.
     _cand_twin_unit_filters = _twin_unit_filters(state, candidates)
     # A series code pinning each place's own currency holds each candidate's places to it
-    # (`phase_shared.code_unit_admission`). A candidate with no place holding a facet in its
-    # own currency is dropped, and the part fails closed when it is the elected one.
+    # (`phase_shared.code_unit_admission`). A candidate the filtering refuses is dropped, and
+    # the part refuses with the elected one's refusal when it is the elected one.
     _national = code_unit_admission(state)
     _cand_filtered: list[FilteredAnswer] = []
     _unserved: set[int] = set()
     _failed: _Candidate | None = None
+    _failed_refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None
     for cand_index, (cand, elected, twin_filter) in enumerate(
         zip(candidates, _cand_elected_units, _cand_twin_unit_filters, strict=True)
     ):
@@ -306,9 +310,16 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
                     coverage_index=state.coverage.index,
                 )
             )
-        except (FacetNotAvailableError, FacetBindingUnsupportedError):
+        except (FacetNotAvailableError, FacetBindingUnsupportedError) as exc:
             if _is_elected(state, cand_index):
-                _failed = cand
+                _failed, _failed_refusal = cand, exc
+            else:
+                logger.info(
+                    "alternate %r over %r dropped: its unit filtering refused: %s",
+                    cand.shape.shape_id,
+                    sorted(cand.mat.facets_by_sv or {}),
+                    exc,
+                )
             _unserved.add(cand_index)
     if _unserved:
         _kept_at = [i for i in range(len(candidates)) if i not in _unserved]
@@ -367,6 +378,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
         scope_types=_cand_scope_types,
         twin_unit_filters=_cand_twin_unit_filters,
         failed=_failed,
+        failed_refusal=_failed_refusal,
     )
 
 
@@ -1140,14 +1152,18 @@ def _listed_members(
 class _GroundedCandidates:
     """The kept candidates' records (`_GroundedCandidate`) by `spec_id`, one per Spec, in
     candidate order. ``answer_t0`` excludes context preparation from answer timing.
-    `failed` is the elected candidate where it was read within a composite's population that
-    no scope minting the composite states (`reading.decide_read_scope`), which grounding
-    stops at with no record kept, so the part fails closed describing it
-    (`phase_answer.failed_closed`); None otherwise."""
+    `failed` is the elected candidate grounding stops at with no record kept, so the part
+    refuses describing it; None otherwise. It fails in one of two ways: its
+    national-currency filtering refused (`facets.in_national_currency`), whose error is
+    `failed_refusal` and which answers as the definite door does
+    (`phase_shared.national_currency_refusal`), or it was read within a composite's
+    population that no scope minting the composite states (`reading.decide_read_scope`),
+    with `failed_refusal` None, which fails closed (`phase_answer.failed_closed`)."""
 
     entries: Mapping[str, _GroundedCandidate]
     answer_t0: int
     failed: _Candidate | None
+    failed_refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None
 
     def __getitem__(self, spec_id: str) -> _GroundedCandidate:
         return self.entries[spec_id]
@@ -1252,7 +1268,12 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
     candidates = prep.candidates
     answer_t0 = now_ms()
     if prep.failed is not None:
-        return _GroundedCandidates(entries={}, answer_t0=answer_t0, failed=prep.failed)
+        return _GroundedCandidates(
+            entries={},
+            answer_t0=answer_t0,
+            failed=prep.failed,
+            failed_refusal=prep.failed_refusal,
+        )
     measure_family_cache: dict[MeasureFamilyCacheKey, tuple[MeasurePartition, ...]] = {}
     # These forced qualifier, measure, and default bindings belong only to candidates that
     # reuse the elected ``state.bindings`` list.

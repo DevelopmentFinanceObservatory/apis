@@ -793,7 +793,9 @@ class TestObservationAboutFacetBoundMembership:
         """Guatemala carries a quetzal series and the United States a dollar series, each
         its own currency. Aruba carries only a dollar series while the graph names the
         Aruban florin its currency, as WEO holds Panama's GDP in dollars beside the balboa.
-        Pinning each place's own currency offers Guatemala and the United States."""
+        Vatican City, given the dollar as its currency here, carries only constant 2015
+        dollars, which the answer never serves as its own currency. Pinning each place's own currency offers
+        Guatemala and the United States."""
         from types import MappingProxyType
 
         from search.engine.unit.conversion_catalogue import (
@@ -808,12 +810,18 @@ class TestObservationAboutFacetBoundMembership:
             f"{_LIFE_EXPECTANCY_SV}|country/GTM": series("CurrencyGTQ"),
             f"{_LIFE_EXPECTANCY_SV}|country/USA": series("CurrencyUSD"),
             f"{_LIFE_EXPECTANCY_SV}|country/ABW": series("CurrencyUSD"),
+            f"{_LIFE_EXPECTANCY_SV}|country/VAT": series("ConstantPriceUSDollar2015"),
         }
         catalogue = ConversionCatalogue(
             recipes=MappingProxyType({}),
             tables=MappingProxyType({}),
             national_currencies=MappingProxyType(
-                {"country/GTM": "GTQ", "country/USA": "USD", "country/ABW": "AWG"}
+                {
+                    "country/GTM": "GTQ",
+                    "country/USA": "USD",
+                    "country/ABW": "AWG",
+                    "country/VAT": "USD",
+                }
             ),
             default_base_year=2024,
         )

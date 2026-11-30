@@ -15,12 +15,13 @@ from materialise import member_conversion as member_conversion_module
 from materialise.errors import (
     DatasetDisagreementError,
     DefaultFacetUndefinedError,
+    FacetBindingUnsupportedError,
     FacetNotAvailableError,
     MembersNotHeldError,
     OverCeilingError,
     UpstreamVersionChangedError,
 )
-from materialise.facets import FacetSelection, subject_probe
+from materialise.facets import FacetSelection, NationalCurrency, subject_probe
 from materialise.rate_tables import RateTableCache, RateTableInvalidError
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
@@ -38,6 +39,7 @@ from search.engine.region.candidate_unit_election import (
     _candidate_unit_elections,
 )
 from search.engine.region.convertibility import UnitCoverage
+from search.engine.region.facets import NationalCurrencyAdmission
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.spec_id import mint_identity
@@ -236,7 +238,7 @@ def _graph(
     )
 
 
-def _run(*, materialise_graph: FakeGraphReader | None = None):
+def _run(*, materialise_graph: FakeGraphReader | None = None, unit_text: str | None = "USD"):
     return asyncio.run(
         resolve_variable(
             "amount",
@@ -250,7 +252,7 @@ def _run(*, materialise_graph: FakeGraphReader | None = None):
             llm=_FixedBindLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             base_timing={},
-            unit_text="USD",
+            unit_text=unit_text,
             coverage=empty_coverage_snapshot(),
             options=EngineOptions(
                 include_observations=True,
@@ -903,3 +905,55 @@ def test_a_rate_table_that_fails_to_load_leaves_a_carve_out_answer_as_it_was(mon
     result = _sparse_resolve(svs=(_SV_B,), include_observations=False)
 
     assert (result.status, result.no_data_reason) == ("no_data", "qualifier_not_bound")
+
+
+def _pin_national_currency(monkeypatch, currency: str) -> None:
+    """Hold each candidate to Kenya's national currency `currency`, as a series code pinning
+    each place's own currency does (`phase_shared.code_unit_admission`)."""
+    admission = NationalCurrencyAdmission(
+        binding=NationalCurrency(role="observationAbout"), codes={_KEN: frozenset({currency})}
+    )
+    monkeypatch.setattr(candidate_grounding_module, "code_unit_admission", lambda _state: admission)
+
+
+@pytest.mark.parametrize(
+    ("currency", "status", "members"),
+    [("GBP", "no_data", []), ("USD", "definite", [_SV_A])],
+    ids=["elected-refused", "alternate-dropped"],
+)
+def test_a_national_currency_pin_holds_each_candidate_to_its_places_own_currency(
+    monkeypatch, currency, status, members
+):
+    """Under a pin to Kenya's own currency, the USD candidate is elected and the GBP one
+    its alternate. With the pound Kenya's currency the elected candidate holds no facet in
+    it, so the part refuses `facet_not_available`; with the dollar the alternate is
+    dropped and the elected answer stands alone."""
+    _pin_national_currency(monkeypatch, currency)
+    result = _run(unit_text=None)
+    assert result.status == status, result
+    assert [item.ref.ref for spec in result.specs for item in spec.resolved.members] == members
+    if status == "no_data":
+        assert result.no_data_reason == "facet_not_available"
+
+
+def test_an_elected_candidate_the_national_currency_binding_cannot_serve_refuses_unsupported(
+    monkeypatch,
+):
+    """An elected candidate whose national-currency filtering raises
+    `FacetBindingUnsupportedError` answers `facet_binding_unsupported`, as the definite door
+    does (`phase_shared.national_currency_refusal`)."""
+    _pin_national_currency(monkeypatch, "USD")
+    real = candidate_grounding_module.filter_answer
+
+    def _unservable(mat, admission, **kwargs):
+        if admission.national_currency is not None:
+            raise FacetBindingUnsupportedError(
+                "a role-bearing population read in bulk", facet_pointer="/facets/unit"
+            )
+        return real(mat, admission, **kwargs)
+
+    monkeypatch.setattr(candidate_grounding_module, "filter_answer", _unservable)
+    result = _run(unit_text=None)
+    assert result.status == "unsupported", result
+    assert result.unsupported is not None
+    assert result.unsupported.code == "facet_binding_unsupported"

@@ -137,12 +137,13 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
     if empty:
         raise ValueError(f"declarations hold no {', '.join(empty)}; the DFO layer needs them")
     facet_provenances = _facet_provenances(platform.facets)
+    provenances, units = _variable_facets(platform.series, platform.facets, facet_provenances)
     return DfoInputs(
         declarations=declarations,
         coverage=coverage_rows(platform.series, role_map(platform.edges, declarations.role_axes)),
         facet_provenances=facet_provenances,
-        provenances=_variable_provenances(platform.series, facet_provenances),
-        units=_variable_units(platform.series, platform.facets),
+        provenances=provenances,
+        units=units,
         reader=ReleaseGraphReader(edges=platform.edges, nodes=platform.nodes),
     )
 
@@ -275,10 +276,12 @@ def _facet_provenances(facets: pa.Table) -> dict[str, str]:
     )
 
 
-def _variable_provenances(
-    series: pa.Table, facet_provenances: Mapping[str, str]
-) -> dict[str, tuple[str, ...]]:
-    """Each variable of `series` with its sorted provenances, from its series' facets.
+def _variable_facets(
+    series: pa.Table, facets: pa.Table, facet_provenances: Mapping[str, str]
+) -> tuple[dict[str, tuple[str, ...]], dict[str, dict[str, frozenset[str | None]]]]:
+    """Each variable of `series` with its sorted provenances, and with the units of its facets
+    under each provenance (a facet with no unit gives `None`), from its series' facets
+    (`facets`, whose provenances `facet_provenances` holds by facet), grouping `series` once.
 
     Every series counts, whatever roles its variable declares: a variable whose
     `observationProperties` name no donor or recipient (one observed `observationAbout` a
@@ -292,55 +295,29 @@ def _variable_provenances(
         .group_by(["variable_measured", "facet_id"], use_threads=False)
         .aggregate([])
     )
-    facet_ids = set(cast("list[str]", _strings(pairs["facet_id"]).to_pylist()))
-    if unknown := sorted(facet_ids - facet_provenances.keys()):
+    variables = cast("list[str]", _strings(pairs["variable_measured"]).to_pylist())
+    facet_ids = cast("list[str]", _strings(pairs["facet_id"]).to_pylist())
+    if unknown := sorted(set(facet_ids) - facet_provenances.keys()):
         raise PlatformRefusal(
             "unknown_facet", f"series name facets the facet read lacks: {unknown[:5]}"
         )
-    found: dict[str, set[str]] = {}
-    for variable, facet_id in zip(
-        cast("list[str]", _strings(pairs["variable_measured"]).to_pylist()),
-        cast("list[str]", _strings(pairs["facet_id"]).to_pylist()),
-        strict=True,
-    ):
-        found.setdefault(variable, set()).add(facet_provenances[facet_id])
-    return {variable: tuple(sorted(provenances)) for variable, provenances in found.items()}
-
-
-def _variable_units(
-    series: pa.Table, facets: pa.Table
-) -> dict[str, dict[str, frozenset[str | None]]]:
-    """Each variable of `series` with the units of its facets under each provenance, from
-    `facets`. A facet with no unit gives `None`. A series naming a facet `facets` lacks is
-    left out, since `_variable_provenances` refuses it."""
-    unit_of = {
-        facet_id: (provenance, unit)
-        for facet_id, provenance, unit in zip(
+    unit_of = dict(
+        zip(
             cast("list[str]", _strings(facets["facet_id"]).to_pylist()),
-            cast("list[str]", _strings(facets["provenance"]).to_pylist()),
             cast("list[str | None]", facets["unit"].to_pylist()),
             strict=True,
         )
-    }
-    pairs = (
-        series.select(["variable_measured", "facet_id"])
-        .unify_dictionaries()
-        .group_by(["variable_measured", "facet_id"], use_threads=False)
-        .aggregate([])
     )
     found: dict[str, dict[str, set[str | None]]] = {}
-    for variable, facet_id in zip(
-        cast("list[str]", _strings(pairs["variable_measured"]).to_pylist()),
-        cast("list[str]", _strings(pairs["facet_id"]).to_pylist()),
-        strict=True,
-    ):
-        if facet_id in unit_of:
-            provenance, unit = unit_of[facet_id]
-            found.setdefault(variable, {}).setdefault(provenance, set()).add(unit)
-    return {
-        variable: {provenance: frozenset(units) for provenance, units in by_provenance.items()}
+    for variable, facet_id in zip(variables, facet_ids, strict=True):
+        provenance = facet_provenances[facet_id]
+        found.setdefault(variable, {}).setdefault(provenance, set()).add(unit_of.get(facet_id))
+    provenances = {variable: tuple(sorted(units)) for variable, units in found.items()}
+    units = {
+        variable: {provenance: frozenset(held) for provenance, held in by_provenance.items()}
         for variable, by_provenance in found.items()
     }
+    return provenances, units
 
 
 def _parties(inputs: DfoInputs, datasets: set[str]) -> dict[str, PartyPublication]:

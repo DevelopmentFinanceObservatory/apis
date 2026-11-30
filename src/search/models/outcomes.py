@@ -272,11 +272,13 @@ class NoData(StrictModel):
             "incompatible role signatures and no partition into candidates was "
             'possible; "source_code_not_held" means no variable held under the part\'s '
             "source_code by a source search serves can answer the part: no served source "
-            "holds the code, the part's sources exclude every source that does, or the "
-            "code's variables cannot answer the part as asked; "
+            "holds the code, the part's sources exclude every source that does, the "
+            "code's variables cannot answer the part as asked, or the part states a unit "
+            "other than the one the code names; "
             '"source_code_ambiguous" means two of the part\'s sources hold its source_code; '
             '"source_code_shares_variable" means the source_code\'s variables answer other '
-            "codes of its source too, so search cannot serve the code alone; "
+            "codes of its source too, and the codes do not each name a different unit, so "
+            "search cannot serve the code alone; "
             '"qualifier_not_bound" means the variable resolved to a '
             "series family, but a narrowing term the request's text named "
             "bound no constraint slot: no code system in the packaged index "

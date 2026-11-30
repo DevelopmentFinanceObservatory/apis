@@ -37,6 +37,7 @@ from search.engine.degraded_reads import (
 from search.engine.departures import direction_inferred
 from search.engine.envelope import _emit_step, now_ms
 from search.engine.errors import (
+    EngineInfraError,
     FamilyNotResolvableError,
     GraphInfraError,
     RoleSignatureError,
@@ -198,6 +199,7 @@ from search.engine.shape import (
 from search.engine.source_code import pin_binding, unit_refusal
 from search.engine.unit.base_year import declared_base_year
 from search.engine.unit.bind import BoundUnitRequest, UnitDefaultPolicy, bind_unit_text
+from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies
 from search.heading.departure_fact import UndirectedReading
 from search.models import (
@@ -1602,9 +1604,10 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     facets. Parse errors and unsupported units terminate here.
 
     A part whose series code pins a unit (`SeriesCodeMembers.unit`) binds the unit facet to
-    the pin (`_bind_code_unit`). Unit text that names the pin's own currency at current
-    prices adds nothing, and any other unit text refuses `source_code_not_held` with cause
-    `unit`, since the code names its series in one unit and never converts.
+    the pin (`_bind_code_unit`). Unit text whose stated members agree with the pin adds
+    nothing (`_states_pin`), and unit text stating another currency or constant prices
+    refuses `source_code_not_held` with cause `unit`, since the code names its series in
+    one unit and never converts.
     """
     pin = state.source_code.unit if state.source_code is not None else None
     # Unit parse failures return ``unit_not_resolved`` or ``unit_request_unsupported``. The
@@ -1642,7 +1645,7 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
                 llm_usage=state.var_usage,
             )
         if state.source_code is not None and pin is not None:
-            if not _states_pin(unit_outcome, pin):
+            if not _states_pin(unit_outcome, pin, places=state.place.roles.where_dcids):
                 return source_code_refusal_result(
                     state.variable,
                     unit_refusal(state.source_code, index=get_index()),
@@ -1687,18 +1690,34 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     return None
 
 
-def _states_pin(outcome: BoundUnitRequest, pin: UnitPin) -> bool:
-    """Whether the bound unit text `outcome` asks for what the code pin `pin` names: its
-    currency at current prices. A national-currency pin is stated by the role-shaped
-    currency of its role ("in local currency"), a unit dcid by its ISO code
-    (`nominal_currency`: "in US dollars" states `CurrencyUSD`)."""
+def _states_pin(outcome: BoundUnitRequest, pin: UnitPin, *, places: Sequence[str]) -> bool:
+    """Whether the bound unit text `outcome` names what the code pin `pin` names, judged on
+    the members the text states (`BoundUnitRequest.request_basis`): a currency or price
+    basis `UnitDefaultPolicy` filled is unstated and conflicts with no pin. Stated
+    constant prices never match, since a pin names its currency at current prices.
+
+    A stated currency matches a unit dcid when it is the pin's (`nominal_currency`: "in US
+    dollars" states `CurrencyUSD`). It matches a national-currency pin as the role-shaped
+    currency of the pin's role ("in local currency"), or as an ISO code the loaded
+    conversion catalogue names the national currency of every place in `places`, the
+    places the part names ("in Kenyan shillings" for Kenya). With no catalogue loaded,
+    raises a retryable `EngineInfraError`."""
     if outcome.prices != "current":
         return False
-    if isinstance(pin, NationalCurrency):
-        return isinstance(outcome.currency, IdentityCurrencyRole) and (
-            outcome.currency.role == pin.role
+    if outcome.request_basis.get("currency") != "bound":
+        return True
+    currency = outcome.currency
+    if not isinstance(pin, NationalCurrency):
+        return isinstance(currency, str) and currency == nominal_currency(pin)
+    if isinstance(currency, IdentityCurrencyRole):
+        return currency.role == pin.role
+    catalogue = current_conversion_catalogue()
+    if catalogue is None:
+        raise EngineInfraError(
+            "no conversion catalogue is loaded, so each place's national currency is unread"
         )
-    return isinstance(outcome.currency, str) and outcome.currency == nominal_currency(pin)
+    own = catalogue.national_currencies
+    return bool(places) and all(own.get(place) == currency for place in places)
 
 
 def _bind_code_unit(state: ResolveState, pin: UnitPin) -> None:

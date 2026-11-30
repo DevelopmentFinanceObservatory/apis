@@ -21,6 +21,7 @@ from entity_resolution import shared_membership_policy
 from materialise import GraphReader
 from materialise.enrichment import read_party_kinds
 from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
+from materialise.facets import currency_native_matches
 from materialise.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
@@ -73,7 +74,6 @@ from search.engine.retrieval.read_plan import (
     reads_dates,
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.refs import unit_currency
 from search.models import (
     GraphRef,
     IdentityFacetBinding,
@@ -463,20 +463,16 @@ def _coverage_probe_failed() -> Warning:
     )
 
 
-def _in_national_currency(
-    graph: EngineGraphClient,
-    facets_batch: dict,
-    unit: IdentityFacetBinding | None,
-    *,
-    deadline: float | None,
-) -> dict:
+def _in_national_currency(facets_batch: dict, unit: IdentityFacetBinding | None) -> dict:
     """`facets_batch` holding, at each place, only its facets in that place's own currency
-    when `unit` binds each place's national currency, as the answer serves it
-    (`facets.in_national_currency`), so a place with none (Panama, whose WEO GDP the graph
-    holds only in US dollars while it names the balboa its currency) is no option.
-    `facets_batch` as it is for any other unit binding. Each place's currency is the loaded
-    conversion catalogue's (`ConversionCatalogue.national_currencies`); with none loaded the
-    read raises a retryable `EngineInfraError`."""
+    when `unit` binds each place's national currency, by the rule the answer serves
+    (`facets.currency_native_matches`, as `national_currency.narrow_to_currencies` applies
+    it): nominal amounts in that currency, so a place with none (Panama, whose WEO GDP the
+    graph holds only in US dollars while it names the balboa its currency) is no option,
+    and a constant-price unit in that currency offers nothing. `facets_batch` as it is for
+    any other unit binding. Each place's currency is the loaded conversion catalogue's
+    (`ConversionCatalogue.national_currencies`); with none loaded the read raises a
+    retryable `EngineInfraError`."""
     if not isinstance(unit, IdentityFacetValueNationalCurrency):
         return facets_batch
     catalogue = current_conversion_catalogue()
@@ -487,13 +483,11 @@ def _in_national_currency(
     own = catalogue.national_currencies
     return {
         sv: {
-            place: [
-                facet
-                for facet in facets
-                if facet.unit is not None
-                and own.get(place) is not None
-                and unit_currency(graph, facet.unit, deadline=deadline) == own.get(place)
-            ]
+            place: (
+                []
+                if (code := own.get(place)) is None
+                else currency_native_matches(facets, "unit", code)
+            )
             for place, facets in by_place.items()
         }
         for sv, by_place in facets_batch.items()
@@ -689,9 +683,7 @@ def _observation_about_options_set(
         }
 
     if facets_batch is not None:
-        facets_batch = _in_national_currency(
-            graph, facets_batch, facet_bindings.get("unit"), deadline=deadline
-        )
+        facets_batch = _in_national_currency(facets_batch, facet_bindings.get("unit"))
     present = _filter_present_by_facets(
         graph, present, sv_dcids, facet_bindings, facets_batch, elected_units, deadline=deadline
     )

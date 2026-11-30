@@ -2392,8 +2392,41 @@ def _weo_answer(
             "CurrencyKES",
             ["World"],
         ),
+        (
+            "NGDP",
+            ["Kenya"],
+            "current prices",
+            {"state": "value", "national_currency": {"role": "observationAbout"}},
+            "CurrencyKES",
+            [],
+        ),
+        (
+            "NGDP",
+            ["Kenya"],
+            "Kenyan shillings",
+            {"state": "value", "national_currency": {"role": "observationAbout"}},
+            "CurrencyKES",
+            [],
+        ),
+        (
+            "NGDP",
+            ["United States"],
+            "US dollars",
+            {"state": "value", "national_currency": {"role": "observationAbout"}},
+            "CurrencyUSD",
+            [],
+        ),
     ],
-    ids=["ngdpd", "ngdpd-in-us-dollars", "ngdp", "ngdp-usa", "ngdp-with-a-gap"],
+    ids=[
+        "ngdpd",
+        "ngdpd-in-us-dollars",
+        "ngdp",
+        "ngdp-usa",
+        "ngdp-with-a-gap",
+        "ngdp-at-current-prices",
+        "ngdp-kenya-in-shillings",
+        "ngdp-usa-in-us-dollars",
+    ],
 )
 def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
     code, places, unit_text, binding, served, gaps, monkeypatch
@@ -2422,8 +2455,22 @@ def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
         ("NGDP", ["World"], None, "facet_not_available", None),
         ("NGDPD", ["France"], "euros", "source_code_not_held", "in US dollars"),
         ("NGDP", ["Kenya"], "US dollars", "source_code_not_held", "in each place's own currency"),
+        (
+            "NGDP",
+            ["Kenya", "United States"],
+            "US dollars",
+            "source_code_not_held",
+            "in each place's own currency",
+        ),
+        ("NGDPD", ["Kenya"], "constant 2015 US dollars", "source_code_not_held", "in US dollars"),
     ],
-    ids=["ngdp-world-alone", "ngdpd-in-euros", "ngdp-in-us-dollars"],
+    ids=[
+        "ngdp-world-alone",
+        "ngdpd-in-euros",
+        "ngdp-in-us-dollars",
+        "ngdp-kenya-and-usa-in-us-dollars",
+        "ngdpd-in-constant-us-dollars",
+    ],
 )
 def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
     code, places, unit_text, reason, unit_words, monkeypatch
@@ -2438,3 +2485,18 @@ def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
     if unit_words is not None:
         assert answer.no_data.source_terms == [code]
         assert f'"{code}" of "{_WEO}" names its values {unit_words}' in answer.no_data.message
+
+
+def test_a_code_pin_answers_unit_text_whose_currency_the_deployment_default_fills(monkeypatch):
+    """Unit text stating only a price basis leaves its currency to the deployment default,
+    which states nothing against the pin: "NGDPD at current prices" answers in US dollars
+    on a deployment whose default currency is the euro."""
+    import search.engine.config as config
+
+    monkeypatch.setattr(
+        config, "_SETTINGS", config.settings().model_copy(update={"unit_default_currency": "EUR"})
+    )
+    answer = _weo_answer("NGDPD", ["Kenya"], monkeypatch, "current prices")
+
+    assert answer.status == "definite", answer
+    assert answer.spec.resolved.facets["unit"].ref == "CurrencyUSD"

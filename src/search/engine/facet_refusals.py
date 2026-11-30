@@ -16,10 +16,10 @@ Provenance uses `region.facets._facet_source_dcid`.
 For request-form units, `elected_units` admits only each StatVar's elected
 unit refs. Without that map, `unit_refs.satisfies` tests the request directly, within
 the caller's absolute monotonic `deadline`; an expired deadline raises.
-A national-currency unit admits a facet whose unit names a currency
-(`unit_refs.unit_currency`). Which currency is each place's own is the mint's per-place
-narrowing; a place without a facet in its own currency is a coverage gap there, never a
-refusal here.
+A national-currency unit admits a facet whose unit holds nominal amounts in a currency
+(`materialise.facets.nominal_currency`). Which currency is each place's own is the
+answer's per-place narrowing; a place without a facet in its own currency is a coverage
+gap there, never a refusal here.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from typing import NamedTuple, get_args
 
 from dfo_platform import Alternative
 from dfo_platform.named import named_capped
+from materialise.facets import nominal_currency
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import RoleFacetIndex
 from search.engine.config import settings
@@ -87,15 +88,12 @@ def _unit_request_admits(
     return unit_refs.satisfies(graph, request, facet.unit, deadline=deadline)
 
 
-def _national_currency_admits(
-    graph: EngineGraphClient, facet: Facet, *, deadline: float | None
-) -> bool:
-    """Whether `facet` can serve a national-currency unit binding: its unit names a
-    currency (`unit_refs.unit_currency`), read within the absolute monotonic `deadline`."""
-    return (
-        facet.unit is not None
-        and unit_refs.unit_currency(graph, facet.unit, deadline=deadline) is not None
-    )
+def _national_currency_admits(facet: Facet) -> bool:
+    """Whether `facet` can serve a national-currency unit binding: its unit holds nominal
+    amounts in a currency (`materialise.facets.nominal_currency`), the only units the
+    answer's per-place rule serves (`facets.currency_native_matches`), so a constant-price
+    unit is never admitted."""
+    return nominal_currency(facet.unit) is not None
 
 
 def _binding_admits(
@@ -128,7 +126,7 @@ def _binding_admits(
             graph, binding.request, facet, sv, elected_units, deadline=deadline
         )
     if isinstance(binding, IdentityFacetValueNationalCurrency):
-        return _national_currency_admits(graph, facet, deadline=deadline)
+        return _national_currency_admits(facet)
     return True  # IdentityBindingUnbound never reaches this module (see facet_refusal)
 
 
@@ -287,7 +285,7 @@ def _national_currency_present(
     return all(
         any(
             facet.obs_count > 0
-            and _national_currency_admits(graph, facet, deadline=deadline)
+            and _national_currency_admits(facet)
             and _other_axes_satisfied(
                 graph, facet, relevant, axis, sv=sv, elected_units=elected_units, deadline=deadline
             )

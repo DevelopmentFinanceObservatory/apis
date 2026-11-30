@@ -2944,11 +2944,13 @@ def _weo_graph() -> _FakeGraph:
 
 _WEO_UNITS = {"Weo_Gdp": {_WEO: {"CurrencyUSD", "CurrencyKES"}}, "Weo_GdpPc": {_WEO: {"Percent"}}}
 _WEO_PINS = {(_WEO, "NGDP"): _NATIONAL, (_WEO, "NGDPD"): "CurrencyUSD"}
+# The observation properties each StatVar declares: WEO's GDP is subject-only.
+_WEO_ROLES = {"Weo_Gdp": (), "Weo_GdpPc": (), "Ids_Net": ("creditor", "debtor")}
 
 
 def test_export_source_codes_writes_each_pin_and_passes_an_unpinned_pair():
     rows = export_source_codes(
-        _weo_graph(), ["Weo_Gdp", "Ids_Net"], pins=_WEO_PINS, units=_WEO_UNITS
+        _weo_graph(), ["Weo_Gdp", "Ids_Net"], pins=_WEO_PINS, units=_WEO_UNITS, roles=_WEO_ROLES
     )
 
     assert {row["code"]: row.get("unit") for row in rows} == {
@@ -2961,21 +2963,66 @@ def test_export_source_codes_writes_each_pin_and_passes_an_unpinned_pair():
 
 
 @pytest.mark.parametrize(
-    ("pins", "code"),
+    ("pins", "units", "roles", "code"),
     [
-        ({**_WEO_PINS, (_WEO, "NOT_HELD"): "CurrencyUSD"}, "source_code_unit_drift"),
-        ({**_WEO_PINS, (_WEO, "NGDPD"): "CurrencyEUR"}, "source_code_unit_drift"),
-        ({(_WEO, "NGDPD"): "CurrencyUSD"}, "source_code_unit_pins_incomplete"),
         (
-            {(_WEO, "NGDP"): "CurrencyUSD", (_WEO, "NGDPD"): "CurrencyUSD"},
+            {**_WEO_PINS, (_WEO, "NOT_HELD"): "CurrencyUSD"},
+            _WEO_UNITS,
+            _WEO_ROLES,
+            "source_code_unit_drift",
+        ),
+        (
+            {**_WEO_PINS, (_WEO, "NGDPD"): "CurrencyEUR"},
+            _WEO_UNITS,
+            _WEO_ROLES,
+            "source_code_unit_drift",
+        ),
+        (
+            {(_WEO, "NGDPD"): "CurrencyUSD"},
+            _WEO_UNITS,
+            _WEO_ROLES,
             "source_code_unit_pins_incomplete",
         ),
+        (
+            {(_WEO, "NGDP"): "CurrencyUSD", (_WEO, "NGDPD"): "CurrencyUSD"},
+            _WEO_UNITS,
+            _WEO_ROLES,
+            "source_code_unit_pins_incomplete",
+        ),
+        (
+            _WEO_PINS,
+            {"Weo_Gdp": {_WEO: {"CurrencyUSD", "ConstantPriceUSDollar2015", "Percent"}}},
+            _WEO_ROLES,
+            "source_code_unit_drift",
+        ),
+        (
+            _WEO_PINS,
+            {"Weo_Gdp": {_WEO: {"CurrencyUSD"}, "provenance/Other": {"CurrencyKES"}}},
+            _WEO_ROLES,
+            "source_code_unit_drift",
+        ),
+        (
+            _WEO_PINS,
+            _WEO_UNITS,
+            {**_WEO_ROLES, "Weo_Gdp": ("observationAbout", "donorSector")},
+            "source_code_unit_drift",
+        ),
+        (_WEO_PINS, _WEO_UNITS, {}, "source_code_unit_drift"),
     ],
-    ids=["code-not-held", "unit-without-facet", "sibling-unpinned", "pins-equal"],
+    ids=[
+        "code-not-held",
+        "unit-without-facet",
+        "sibling-unpinned",
+        "pins-equal",
+        "national-without-another-currency",
+        "national-currency-under-another-provenance",
+        "national-on-a-role-bearing-statvar",
+        "national-with-roles-unread",
+    ],
 )
-def test_export_source_codes_refuses_a_pin_the_graph_contradicts(pins, code):
+def test_export_source_codes_refuses_a_pin_the_graph_contradicts(pins, units, roles, code):
     with pytest.raises(ExportRefused) as refused:
-        export_source_codes(_weo_graph(), ["Weo_Gdp"], pins=pins, units=_WEO_UNITS)
+        export_source_codes(_weo_graph(), ["Weo_Gdp"], pins=pins, units=units, roles=roles)
 
     assert refused.value.code == code
 
