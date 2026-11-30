@@ -1,7 +1,8 @@
 """Build a version's `DescriptionRecord` from what the site that writes its version row holds.
 
 A record holds a version's facts and evidence, fixed when the version is made. Three builders
-cover the four version-writing sites, and each is pure:
+cover the four version-writing sites. Each is pure but for one side effect: `publish_record`
+and `backfill_record` can log the `FIGURES_UNORDERED_EVENT` warning through `frame_figures`.
 
 - `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
   `SeriesFigures` of its series statistics, and the code index.
@@ -32,13 +33,20 @@ from __future__ import annotations
 import datetime
 import hashlib
 import importlib.resources
-from collections.abc import Callable, Iterable, Mapping, Sequence
+import logging
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import cache
 from typing import Literal, NamedTuple, cast
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-from dfo_frame_grammar import DeflationBasis, Frame
+from dfo_frame_grammar import (
+    TIME_PERIOD_COLUMN,
+    DeflationBasis,
+    Frame,
+    collation_sort_keys,
+)
 from pydantic.experimental.missing_sentinel import MISSING
 
 from code_index.flow_family import flow_family
@@ -88,14 +96,23 @@ from description.steps import (
 from description.steps_text import bound_entities
 from description.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
 from description.vocabulary import Vocabulary
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.roles import FlowFamily, axis_for_role, declared_role_for
 from materialise.continued_series import continued_series_of_entries
 from materialise.statistics import (
     RoleFigure,
     SeriesFigures,
-    SeriesStatisticsSink,
     compute_series_statistics_table,
+    fold_series_figures,
 )
+
+logger = logging.getLogger(__name__)
+
+FIGURES_UNORDERED_EVENT = "datasets_figures_frame_unordered"
+"""The `event` of the line logged when `frame_figures` folds a frame in which a group
+appears in more than one run in one pass; it carries the frame's `rows`. It fires only for
+frames longer than `FIGURES_SLICE_ROWS`: a shorter frame folds in one pass before group
+detection runs."""
 
 WarningDestination = Literal["gap", "diagnostics", "step", "caveat", "warning", "retired"]
 """Where a warning code's fact goes: a description gap, the manifest's diagnostics, a step, a
@@ -545,11 +562,6 @@ def publish_record(
         ),
         computed_at=computed_at,
     )
-
-
-def _period_count(table: pa.Table) -> int:
-    """How many distinct `time_period` values `table` holds, a null among them."""
-    return pc.count_distinct(table.column("time_period"), mode="all").as_py()
 
 
 def _computed_record(
@@ -1288,13 +1300,99 @@ def series_facts(figures: SeriesFigures, *, rows: int | None, periods: int | Non
     )
 
 
+FIGURES_SLICE_ROWS = 5_000
+"""The rows `frame_figures` computes statistics over at once: a slice holds at most this many
+unless one `(stat_var, role cells)` group alone holds more, and a short slice may precede a
+group longer than the bound. Two cases defeat the bound: a frame in which a group appears in
+more than one run is folded in one pass, and group detection reads the `stat_var` and role
+columns of the whole frame. Smaller slices lower the peak memory of the record build and add
+per-slice time."""
+
+
 def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
     """The series figures of an `ops_` version's frame, folded as a mint folds its statistics
     tables, a series and the estimates continuing it counting once under the continuations its
-    `lineage` stores (`FrameLineage.continuations`), as Presentation groups them."""
-    sink = SeriesStatisticsSink(continuing=continued_series_of_entries(lineage.continuations))
-    sink.write(compute_series_statistics_table(frame))
-    return sink.finish().figures
+    `lineage` stores (`FrameLineage.continuations`), as Presentation groups them.
+
+    The statistics are computed over `_series_slices` of the frame and folded with no
+    Parquet file, so one pass holds at most one slice's rows in working memory; the figures
+    equal one pass over the whole frame. Two cases defeat the slicing: a frame in which a
+    group appears in more than one run is folded in one pass (logged as
+    `FIGURES_UNORDERED_EVENT`, only for a frame longer than `FIGURES_SLICE_ROWS`; a shorter
+    frame folds in one pass before group detection runs), and group detection reads the
+    `stat_var` and role columns of the whole frame."""
+    return fold_series_figures(
+        (
+            compute_series_statistics_table(part)
+            for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS)
+        ),
+        continuing=continued_series_of_entries(lineage.continuations),
+    )
+
+
+def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
+    """`frame` in consecutive slices of at most `rows` rows, each cut where the
+    `(stat_var, role cells)` group changes, so a group longer than `rows` is one slice.
+
+    A series' grain adds unit, method and provenance to that group, and a continuing row pairs
+    with a row of the same group (`continued_series.continuation_leads`), so no series and no
+    continuation spans two slices. Slices keep the frame's row order, so the statistics rows of
+    the slices, in order, are the rows of the whole frame in its order, and the fold
+    (`fold_series_figures`) gives the same figures.
+
+    A canonical frame orders its rows by `collation_sort_keys` over `stat_var`, the role
+    columns, then the rest of its grain (`grammar.derive_columns`), so each group's rows are
+    contiguous; a publish checks that order when it hashes the frame (`frame_sha256`). Groups
+    contiguous in any order slice alike, and the figures stay in first-appearance order. A
+    frame in which a group appears in more than one run is one slice."""
+    table = frame.table
+    count = table.num_rows
+    if count <= rows:
+        yield frame
+        return
+    starts = _group_starts(frame)
+    if starts is None:
+        logger.warning(
+            "description record: a frame group appears in more than one run, "
+            "computing figures in one pass rows=%d",
+            count,
+            extra={JSON_FIELDS_ATTR: {"event": FIGURES_UNORDERED_EVENT, "rows": count}},
+        )
+        yield frame
+        return
+    cut = 0
+    while cut < count:
+        end = int(starts[np.searchsorted(starts, cut + rows, side="right") - 1])
+        if end <= cut:
+            end = int(starts[np.searchsorted(starts, cut, side="right")])
+        yield Frame(columns=frame.columns, table=table.slice(cut, end - cut))
+        cut = end
+
+
+def _group_starts(frame: Frame) -> np.ndarray | None:
+    """The row positions where each `(stat_var, role cells)` group of `frame` starts, then
+    its row count, or `None` when a group appears in more than one run (more runs than
+    distinct group keys), the one case in which slicing would split a group. The whole-frame
+    comparison arrays are freed on return, before the first slice is cut."""
+    table = frame.table
+    count = table.num_rows
+    group_columns = frame.columns[: frame.columns.index(TIME_PERIOD_COLUMN)]
+    keys = collation_sort_keys(table, group_columns)
+    # Each row against the one before it: `same` where its group key is equal, compared
+    # column by column.
+    same = pa.repeat(pa.scalar(True), count - 1)
+    for column in keys.columns:
+        values = column.chunk(0) if column.num_chunks == 1 else column.combine_chunks()
+        same = pc.and_(pc.equal(values.slice(1), values.slice(0, count - 1)), same)
+    starts = np.concatenate(([0], pc.add(pc.indices_nonzero(pc.invert(same)), 1).to_numpy()))
+    if keys.take(starts).group_by(keys.column_names).aggregate([]).num_rows < len(starts):
+        return None
+    return np.concatenate((starts, [count]))
+
+
+def _period_count(table: pa.Table) -> int:
+    """How many distinct `time_period` cells `table` holds, a null counting as one."""
+    return pc.count_distinct(table.column(TIME_PERIOD_COLUMN), mode="all").as_py()
 
 
 def unit_from_cell(cell: str | Mapping[str, object] | None) -> Unit:

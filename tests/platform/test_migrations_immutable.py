@@ -131,10 +131,13 @@ _DATASET_STORE = {
     "0052_frame_recipe_preimage.sql": (
         "7cfd6b07d8179d6185c55be2ef0118e41fd1dd099a37bee628d8830149a93b78"
     ),
-    "0053_version_artifact_move_facts.sql": (
+    "0053_reference_gate_reader.sql": (
+        "cad7432cfe4bab7864b4cf0d5dce7a100dd6548e632c1f221d51e00188a3e0aa"
+    ),
+    "0054_version_artifact_move_facts.sql": (
         "1340c0bfcc556c8035734db5d1c0973547cb4351b9ab2c0a3f3a7158240d4fec"
     ),
-    "0054_analysis_answer_facts_basis.sql": (
+    "0055_analysis_answer_facts_basis.sql": (
         "e225777e7ce8f757e1bdc42ae72829b6992ae952ac9ab6a05d9fdc0e5e913197"
     ),
 }
@@ -183,6 +186,9 @@ _PRESENTATION_STORE = {
     ),
     "0020_multi_card_share_to_canvas.sql": (
         "f227e140bf703911fe1ec9bee13a22f500039445a33057a29a82a0be6f376bdc"
+    ),
+    "0021_reference_gate_reader.sql": (
+        "c9ac1352442432bdb8236d46ee69519dd9d650a0aac05d94cf7c7f81c2ab36e6"
     ),
 }
 

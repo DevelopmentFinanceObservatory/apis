@@ -121,7 +121,8 @@ recipe carries `left_out`, every series a step of the tree dropped for a data ga
 `verify_analysis` computes a `verify` request's tree at the versions its roots name, past any
 stored answer, compares its frame with the frame stored under the tree's pair by `cv_` and by
 output digest, and stores nothing. It names every root it cannot read at its version in its
-answer, and records an engine refusal or a cap the computation meets as its outcome.
+answer, and records an engine refusal or a cap the computation meets as its outcome. A match over
+a root an expanded recipe marks `RENDERING_SHARED` answers `rendering_unproven`, never `same`.
 
 A run is prepared (`prepare_analysis`) before any frame is read: its roots resolved and its
 request key (`request_key`) taken, a hash of the working tree as sent, each resolved root's
@@ -236,6 +237,7 @@ from datasets_api.publish_models import (
 )
 from datasets_api.recipe_store import (
     RECIPE_FORM,
+    RENDERING_SHARED,
     AnswerRecord,
     RecipeFormRefused,
     RecipeStore,
@@ -1196,6 +1198,10 @@ class _Plan:
     # Whether a rolling overlay of the tree states its population rather than taking it from
     # the tree (`_states_population`).
     stated_population: bool = False
+    # The dataset pair of each root an expanded recipe marks `RENDERING_SHARED`, once each in
+    # the order met: roots whose recorded options may be another request's, which only a run
+    # storing nothing reads (`_recipe_roots`).
+    shared: dict[tuple[str, str], None] = field(default_factory=dict)
 
     def count(self) -> None:
         """Count one node.
@@ -1588,6 +1594,11 @@ def _plan_node(
                 stores_answer=plan.stores_answer,
                 refuse_unmigrated=plan.refuse_unmigrated_recipes,
             )
+            # `_recipe_roots` read every root record as naming a dataset pair.
+            for record in stored["roots"]:
+                if record.get(RENDERING_SHARED) is True:
+                    dataset = record["dataset"]
+                    plan.shared[(dataset["spec_id"], dataset["content_version"])] = None
             return _expand(stored["tree"], roots, plan)
         case SpecRoot() | DatasetRoot():
             summed = reduced and not value_filtered
@@ -2676,6 +2687,17 @@ def plan_roots(
         RecipeNotMigrated, RecipeFrozen: As `_recipe_roots` raises them.
         AnalysisTooLarge: The tree holds more than `bounds.max_nodes` nodes.
     """
+    tree, plan = _planned_request(
+        request, source=source, bounds=bounds, stores_answer=stores_answer
+    )
+    return tree, plan.planned()
+
+
+def _planned_request(
+    request: AnalysisRequest, *, source: RootSource, bounds: AnalysisBounds, stores_answer: bool
+) -> tuple[dict[str, Any], _Plan]:
+    """The working tree of `request` and the plan that walked it, as `plan_roots` plans
+    them."""
     plan = _Plan(
         max_nodes=bounds.max_nodes,
         rolling_tree=request.rolling == "tree",
@@ -2688,7 +2710,7 @@ def plan_roots(
     tree = _plan_node(top, plan, source=source, verb=verb, side="data", selection={})
     if request.anchor_roots is not None:
         tree[_ANCHOR_ROOTS] = [plan.root(root) for root in request.anchor_roots]
-    return tree, plan.planned()
+    return tree, plan
 
 
 def resolve_roots(
@@ -3408,7 +3430,9 @@ class UnavailableRoot:
         )
 
 
-type VerifyOutcome = Literal["same", "different", "not_stored", "roots_unavailable"]
+type VerifyOutcome = Literal[
+    "same", "rendering_unproven", "different", "not_stored", "roots_unavailable"
+]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -3421,8 +3445,9 @@ class Verification:
     `stored_output_digest` is the stored frame's output digest, read when the two `cv_`s
     differ, else `None`. `execution_identity` is the engine's that computed `frame`.
     `refusal_code` and `refusal_reason` are the refusal the computation met, the engine's code
-    or `over_ceiling` with its ceiling kind, else `None`. See `verify_analysis` for the
-    outcome."""
+    or `over_ceiling` with its ceiling kind, else `None`. `unproven_roots` are the dataset
+    pairs of the roots an expanded recipe marks `RENDERING_SHARED`, whatever the outcome, empty
+    when the tree could not be planned. See `verify_analysis` for the outcome."""
 
     outcome: VerifyOutcome
     frame: FrameRef | None
@@ -3436,6 +3461,7 @@ class Verification:
     refusal_code: str | None
     refusal_reason: str | None
     unavailable_roots: tuple[UnavailableRoot, ...]
+    unproven_roots: tuple[tuple[str, str], ...]
 
     def body(self) -> dict[str, Any]:
         """The 200 body of `POST /api/datasets/analysis` with `verify` set
@@ -3454,6 +3480,10 @@ class Verification:
             "refusal_code": self.refusal_code,
             "refusal_reason": self.refusal_reason,
             "unavailable_roots": [asdict(root) for root in self.unavailable_roots],
+            "unproven_roots": [
+                {"spec_id": spec_id, "content_version": content_version}
+                for spec_id, content_version in self.unproven_roots
+            ],
         }
 
 
@@ -3627,10 +3657,16 @@ def verify_analysis(
 
     The outcome is:
 
-    - `same`: the frame `cv_`s match, or the output digests do. A stored run that named a root
-      under an earlier derivation of `analysis_roots.frame_ref_for` wrote its minting steps'
-      rows under other `ops_` ids, so its bytes differ from a reproducing computation's while
-      its output digest, which names those variables by what was computed, matches.
+    - `same`: the frame `cv_`s match, or the output digests do, and no expanded recipe marks
+      a root `RENDERING_SHARED`. A stored run that named a root under an earlier derivation of
+      `analysis_roots.frame_ref_for` wrote its minting steps' rows under other `ops_` ids, so
+      its bytes differ from a reproducing computation's while its output digest, which names
+      those variables by what was computed, matches.
+    - `rendering_unproven`: they match as for `same`, but an expanded recipe marks a root
+      `RENDERING_SHARED`, so its recorded options may be another request's, and which rendering
+      the stored frame was computed from cannot be proved. Those roots are named in
+      `unproven_roots`, and the comparison is kept in the `cv_` and digest fields. It does not
+      sign the frame off as reproducing.
     - `different`: neither matches, or the computation is refused (the engine's refusal, or
       `over_ceiling` for roots, a frame1 document or an output past their caps) while a frame
       is stored under the pair compared with. The refusal is recorded in `refusal_code` and `refusal_reason`.
@@ -3660,13 +3696,16 @@ def verify_analysis(
     unavailable = _Unavailable()
     computed: Computed | None = None
     refusal: tuple[str, str] | None = None
+    unproven: tuple[tuple[str, str], ...] = ()
     try:
         # Planning resolves filter values, so a label naming several codes refuses here
         # (`breakdown_label_ambiguous`).
-        working, roots = plan_roots(request, source=source, bounds=bounds)
+        working, plan = _planned_request(request, source=source, bounds=bounds, stores_answer=False)
     except AnalysisRefused as refused:
         refusal = _refusal_of(refused)
     else:
+        roots = plan.planned()
+        unproven = tuple(plan.shared)
         try:
             located = _readable_roots(
                 roots, source=source, trace_id=trace_id, unavailable=unavailable
@@ -3712,6 +3751,7 @@ def verify_analysis(
             refusal_code=None if refusal is None else refusal[0],
             refusal_reason=None if refusal is None else refusal[1],
             unavailable_roots=unavailable.roots(),
+            unproven_roots=unproven,
         )
     evaluation = computed.evaluation
     compared = named if named is not None else evaluation.ref
@@ -3732,7 +3772,7 @@ def verify_analysis(
     if stored_cv is None:
         outcome = "not_stored"
     elif stored_cv == frame_content_version or stored_digest == computed.output_digest:
-        outcome = "same"
+        outcome = "rendering_unproven" if unproven else "same"
     else:
         outcome = "different"
     return Verification(
@@ -3748,6 +3788,7 @@ def verify_analysis(
         refusal_code=None,
         refusal_reason=None,
         unavailable_roots=(),
+        unproven_roots=unproven,
     )
 
 

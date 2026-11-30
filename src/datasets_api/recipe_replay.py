@@ -28,7 +28,10 @@ root matched to the root the run read under the same record
 reports the stored frame's `cv_` alone. `Replay.read_options_roots` counts the roots it
 located by a recorded `read_options`. Its `Replay.outcome` is one of:
 
-- `equal`: both match;
+- `equal`: both match, and no root of the recipe is marked `RENDERING_SHARED`;
+- `rendering_unproven`: both match, but a root of the recipe is marked `RENDERING_SHARED`, so
+  its recorded options may be another request's and which rendering the stored frame was
+  computed from cannot be proved; `detail` names those roots. It signs nothing off;
 - `differs`: either differs, or the runner refuses or fails on a recipe whose roots and stored
   frame it read, an output past the rows the publish door stores (`analysis_output_rows`)
   included, since the stored output, published under that cap, holds fewer;
@@ -89,7 +92,7 @@ from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.derived import root_rendering
 from datasets_api.mint_models import MintOptions
 from datasets_api.output_digest import minted_variable_names, output_digest
-from datasets_api.recipe_store import RecipeReader
+from datasets_api.recipe_store import RENDERING_SHARED, RecipeReader
 from datasets_api.render import (
     artifact_rendering,
     complete_rendering,
@@ -382,6 +385,7 @@ def _recorded_file(
 
 class ReplayOutcome(StrEnum):
     EQUAL = "equal"
+    RENDERING_UNPROVEN = "rendering_unproven"
     DIFFERS = "differs"
     ROOTS_UNREADABLE = "roots_unreadable"
     OVER_CEILING = "over_ceiling"
@@ -402,7 +406,7 @@ def recipe_family(tree: Mapping[str, Any]) -> str:
 class Replay:
     """One stored recipe computed again. `stored` and `computed` hold each frame's
     `frame_content_version` and `output_digest` where it was read or computed; `detail`
-    names why a run differs or could not read. `read_options_roots` counts the recipe's roots
+    names why a run differs or could not read, or the roots that leave a match unproven. `read_options_roots` counts the recipe's roots
     located by the `read_options` the sweep recorded, whose request has moved since."""
 
     spec_id: str
@@ -509,8 +513,18 @@ def replay_recipe(
         "frame_content_version": computed.evaluation.shape.frame_content_version,
         "output_digest": computed.output_digest,
     }
+    if facts != stored:
+        return replay(outcome=ReplayOutcome.DIFFERS, stored=stored, computed=facts)
+    shared = [
+        f"{root['dataset']['spec_id']}@{root['dataset']['content_version']}"
+        for root in recipe["roots"]
+        if root.get(RENDERING_SHARED) is True
+    ]
+    if not shared:
+        return replay(outcome=ReplayOutcome.EQUAL, stored=stored, computed=facts)
     return replay(
-        outcome=ReplayOutcome.EQUAL if facts == stored else ReplayOutcome.DIFFERS,
+        outcome=ReplayOutcome.RENDERING_UNPROVEN,
         stored=stored,
         computed=facts,
+        detail="marked rendering_shared: " + ", ".join(shared),
     )
