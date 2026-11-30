@@ -21,7 +21,8 @@ and `ocv_` content version, as a format 2 ref's member names it.
   taken down thus stays reachable from a cache for at most `n` seconds.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/file?format=&bundle=&layout=` answers the frame's rows as
   a file (`derived.render_derived_file`), 200 with the bytes and a `Content-Disposition`
-  naming the download. The query is the dataset file selector's (`doors.files.selector_options`)
+  naming the download, gzip-encoded for a client that accepts gzip when it is a CSV file of
+  at least 1,024 bytes (`_HeldFileResponse`). The query is the dataset file selector's (`doors.files.selector_options`)
   with its defaults, a CSV bundle. A derived frame has one layout, the frame's, so `layout`
   takes only `frame`.
 
@@ -44,6 +45,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import zlib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -106,7 +108,9 @@ from datasets_api.recipe_store import RecipeReader
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
+from dfo_platform.compression import COMPRESS_LEVEL, MINIMUM_SIZE
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
+from dfo_platform.static_response import accepts_gzip
 from materialise.bundle_naming import bare_file_name, sources_slug
 from materialise.errors import OverCeilingError
 from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
@@ -509,37 +513,68 @@ class _DerivedRoutes:
                     **no_store_headers(server_timing=call.server_timing),
                     "Content-Disposition": disposition,
                 },
+                accept_encoding=", ".join(request.headers.getlist("accept-encoding")),
             )
         )
 
 
 # The bytes of a derived file handed to the server at once (`_HeldFileResponse`).
 _SEND_CHUNK_BYTES = 1 << 20
+# The smallest derived file sent gzip-encoded, as the platform's gzip layer judges a body.
+_GZIP_MINIMUM_BYTES = MINIMUM_SIZE
 
 
-async def _chunks(file: DerivedFile) -> AsyncIterator[bytes]:
-    """`file`'s bytes in slices of `_SEND_CHUNK_BYTES`. The generator holds `file` alone, so
-    the file is freed once it ends or is closed."""
+def _gzips(file: DerivedFile, *, accept_encoding: str) -> bool | None:
+    """Whether `file` leaves gzip-encoded for a request that sent `accept_encoding`: `None`
+    for a file the platform's gzip layer would never encode, a zip bundle, an Excel or a
+    Parquet file, else whether the client accepts gzip and the file holds at least
+    `_GZIP_MINIMUM_BYTES`. A CSV file that could leave encoded names `Accept-Encoding` in
+    `Vary` either way."""
+    if file.media_type.split(";", 1)[0].strip().lower() != "text/csv":
+        return None
+    return accepts_gzip(accept_encoding) and len(file.data) >= _GZIP_MINIMUM_BYTES
+
+
+async def _chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
+    """`file`'s bytes in slices of `_SEND_CHUNK_BYTES`, each compressed by one gzip stream
+    (`COMPRESS_LEVEL`) when `gzip`. The generator holds `file` alone, so the file is freed
+    once it ends or is closed."""
     data = file.data
+    stream = zlib.compressobj(COMPRESS_LEVEL, zlib.DEFLATED, 31) if gzip else None
     for start in range(0, len(data), _SEND_CHUNK_BYTES):
-        yield data[start : start + _SEND_CHUNK_BYTES]
+        piece = data[start : start + _SEND_CHUNK_BYTES]
+        if stream is None:
+            yield piece
+        elif compressed := stream.compress(piece):
+            yield compressed
+    if stream is not None:
+        yield stream.flush()
 
 
 class _HeldFileResponse(StreamingResponse):
-    """A derived file sent in slices of `_SEND_CHUNK_BYTES`, with its `Content-Length`, under
-    the ledger reservation its render took (`ledger.Reservation.hand_over`), so the server
-    holds one slice beside the file at a time. The file lives in the body's generator alone,
-    and the reservation is given back as the file is freed: when the send ends, whether it
-    completed, failed or the client left, and a response never sent gives it back once it is
-    freed."""
+    """A derived file sent in slices of `_SEND_CHUNK_BYTES` under the ledger reservation its
+    render took (`ledger.Reservation.hand_over`), so the server holds one slice beside the
+    file at a time. A CSV file whose client accepts gzip leaves gzip-encoded slice by slice
+    (`_gzips`), with no `Content-Length`. Any other file leaves with its `Content-Length`. The
+    file lives in the body's generator alone, and the reservation is given back as the file
+    is freed: when the send ends, whether it completed, failed or the client left, and a
+    response never sent gives it back once it is freed."""
 
     def __init__(
-        self, file: DerivedFile, *, release: Callable[[], object], headers: dict[str, str]
+        self,
+        file: DerivedFile,
+        *,
+        release: Callable[[], object],
+        headers: dict[str, str],
+        accept_encoding: str,
     ) -> None:
+        gzip = _gzips(file, accept_encoding=accept_encoding)
+        encoding = {"content-encoding": "gzip"} if gzip else {"content-length": str(len(file.data))}
+        vary = {} if gzip is None else {"vary": "Accept-Encoding"}
         super().__init__(
-            _chunks(file),
+            _chunks(file, gzip=bool(gzip)),
             media_type=file.media_type,
-            headers={**headers, "content-length": str(len(file.data))},
+            headers={**headers, **encoding, **vary},
         )
         self._release = release
 
