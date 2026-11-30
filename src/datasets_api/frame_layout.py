@@ -11,9 +11,9 @@ the place's own ref, as the graph names a node with no display name by its dcid
 `<role>_iso2` or `<role>_iso3` cell reads `untyped`, since a place with no code has none to
 give it. A step keyed on the column whose `untyped` key holds more than one place refuses
 `role_ambiguous`, in every keyed verb (`dfo_analysis_engine.calls.refuse_untyped_keys`), and
-so does a two-input step whose key matches `untyped` across its inputs without the place
-column beside it, even for one place on both inputs
-(`dfo_analysis_engine.calls.refuse_untyped_pairing`). An empty type or party cell, a category,
+so does a two-input step whose key matches `untyped` across its inputs in one period without
+the place column beside it, even for one place on both inputs
+(`dfo_analysis_engine.engine.aggregate.refuse_untyped_code_matches`). An empty type or party cell, a category,
 reads `untyped` too."""
 
 from __future__ import annotations

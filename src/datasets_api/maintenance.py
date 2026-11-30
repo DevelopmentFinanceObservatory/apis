@@ -471,7 +471,8 @@ In the savepoint of each rewrite, an `--accept` mark included, the run writes th
 pre-image to `datasets.frame_recipe_preimage`: the run's `run_id` and `run_at`, the pair, the
 `schema_version` the old body states, the old body, hashes and `superseded_at` copied from the
 row, and the columns the rewrite writes, under `swept_`. A rewrite that rolls back leaves no
-pre-image, nor does a transaction that fails. `--dry-run` runs the same transaction and rolls it
+pre-image, nor does a transaction that fails. `--dry-run` runs the same statements in one
+transaction over a temporary copy of the rows the run reads, locking no stored row, and rolls it
 back, so its lines are the real run's, its pre-images go with it, and a second real run reads
 only the rows the first left. `diff-recipes` reports a recipe whose `kind` it rewrote as
 `roots_unreadable`, since its stored frame was computed from a rendering the door has retired.
@@ -499,9 +500,11 @@ pre-image and keeps version 2, so once the route has written one, no restore let
 the dfo-ai harness roll back below the release that replays version 2. It reads the runtime
 database settings `sweep` reads.
 
-`list-frame-references [--accept DISPOSITION]... [--out PATH]` runs by hand, around
-`normalise-recipes` (`deploy/README.md` gives the two points). It reads both runtime databases
-and writes neither. It lists every live reference to a frame pair: each card's latest revision
+`list-frame-references [--accept SPEC_ID@CONTENT_VERSION=DISPOSITION]... [--out PATH]` runs by
+hand, around `normalise-recipes` (`deploy/README.md` gives the two points). It reads both
+runtime databases and writes neither. It lists every live reference to a frame pair, reading
+the Presentation database in one REPEATABLE READ transaction so the list is one instant's:
+each card's latest revision
 drawing one (`stored_intent -> 'frame_ref'`, `presentation_store.store.frame_heads`), and each
 slot naming one in the latest revision of each share whose mode is `live` and that is not taken
 down (`share_slot`, `presentation_store.shares.live_share_frames`). It gives each reference the
@@ -519,20 +522,29 @@ version of, which a publish from the bucket restores both of.
 keeps that frame. `recipe_unmigrated` is a derived pair whose recipe is `Settleable`, which
 `normalise-recipes` may still settle. `artifact_expired` is a pair whose frame the load refuses
 now, as past working retention, and that a refresh restores: a dataset refresh renders it again
-and a derived replay computes it again. Every other pair is `served`. Links are read from the
-Datasets database alone, so a frame whose object is gone from its bucket still counts as held.
+and a derived replay computes it again. Every other pair is `served`. A frame the load's rule finds
+loads only once a metadata read finds its object in its bucket, which downloads nothing, so a
+link whose object the bucket deleted counts as a frame the load refuses.
 
 It writes one JSON line per reference to stdout, to a new local file `PATH` names, or to a new
 object a `gs://bucket/object` `PATH` names, with exactly the keys `kind` (`card` or `share`),
 `id`, `revision`, `slot` (shares alone), `spec_id`, `content_version` and `disposition`, then
 one `{"totals": {...}, "references": N}` line counting every disposition, zeros included. The
-lines are written once every reference is read. One `datasets_frame_references_listed` line goes
-to stderr with the counts. It exits 0 when every reference is `served` or takes a disposition an
-`--accept` names, and 1 otherwise. It exits 2 on any failure, with one
+run writes each line to a scratch file as it reads its reference, and copies the file to the
+target once every reference is read, so a failed run writes nothing there and memory does not
+grow with the list. One `datasets_frame_references_listed` line goes
+to stderr with the counts, the accepts that matched a reference in `accepted` and those that
+matched none in `accepts_unmatched`. It exits 0 when every reference is `served` or accepted,
+and 1 otherwise. An `--accept` names one pair and the one disposition the owner accepted it in,
+so it covers every reference drawing that pair while the pair takes that disposition, and a
+pair that takes another, or any other pair, fails the run. An acceptance names the pair, not
+the card, so a card the owner edits after accepting keeps its acceptance while it draws the
+same pair in the same state. It exits 2 on any failure, with one
 `datasets_maintenance_failed` line on stderr holding `error_type`, the exception class, and the
-traceback: an `--accept` naming no disposition, a `PATH` naming an existing file or no `gs://`
-object, a missing setting, a store failure, a write that fails, or a defect. A `gs://` object is
-written with the runtime identity's credentials and only when no object holds its name, so a run
+traceback: an `--accept` not of the form `SPEC_ID@CONTENT_VERSION=DISPOSITION`, naming
+`served` or naming a pair twice, a `PATH` naming an existing file or no `gs://` object, a
+missing setting, a store failure, an object read or a write that fails, or a defect. A `gs://`
+object is streamed up in 8 MiB chunks, written with the runtime identity's credentials and only when no object holds its name, so a run
 never overwrites an earlier list. An object found at the name stands as the write when its
 CRC32C is the list's, since the client retries an upload whose first attempt may have landed;
 any other exits 2. The summary line, written before the upload, still counts the run. On Cloud
@@ -578,10 +590,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import json
 import re
+import shutil
 import sys
+import tempfile
 import time
 import traceback
 from collections import Counter
@@ -3079,8 +3092,9 @@ def run_normalise_recipes(
     pass changes nothing; a row still waiting holds `replay_key_held`. Each write runs under a
     savepoint, so a live row the route stores with the same key after the holder check leaves
     that row alone held (`_write_upgrade`). A row the rewrite cannot read takes
-    `form_unreached` and the run carries on. With `dry_run` the same transaction rolls back,
-    so its lines are the real run's.
+    `form_unreached` and the run carries on. With `dry_run` the same statements run over a
+    temporary copy of the rows the run reads (`_dry_copy`) and the transaction rolls back, so
+    its lines are the real run's and it locks no stored row.
 
     Each row takes one outcome, so the summary's `normalised`, `superseded`, `unchanged` and
     skip counts add up to its `recipes`, the rows read at version 1. A row's skip line names
@@ -3107,13 +3121,21 @@ def run_normalise_recipes(
 
     Each rewrite writes its row's pre-image under the run's `run_id`, which the summary names
     and `run_restore_recipes` reads, and a dry run names none."""
+    form = json.dumps(RECIPE_FORM)
     with datasets.transaction() as tx:
-        rows = tx.fetch_all(
+        counted = tx.fetch_one(
+            "SELECT count(*) AS current FROM datasets.frame_recipe "
+            "WHERE recipe -> 'schema_version' = %s::jsonb",
+            (form,),
+        )
+        unswept = tx.fetch_all(
             "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe, "
             "recorded_at FROM datasets.frame_recipe "
-            "ORDER BY recorded_at, subject_id, content_version"
+            "WHERE (recipe -> 'schema_version' = %s::jsonb) IS NOT TRUE "
+            "ORDER BY recorded_at, subject_id, content_version",
+            (form,),
         )
-    unswept = [row for row in rows if _form_of(row["recipe"]) != RECIPE_FORM]
+    current = cast(int, cast(Mapping[str, Any], counted)["current"])
     snapshots = LiveSnapshotReader(store=datasets)
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
@@ -3183,7 +3205,10 @@ def run_normalise_recipes(
     run = _Run(run_id=uuid4().hex, run_at=now())
     try:
         with datasets.transaction() as tx:
-            swept = _upgrade_rows(tx, plans, accepts=frozenset(accepts), run=run, now=now)
+            tables = _dry_copy(tx, plans, accepts=frozenset(accepts)) if dry_run else _STORED
+            swept = _upgrade_rows(
+                tx, plans, accepts=frozenset(accepts), run=run, now=now, tables=tables
+            )
             if dry_run:
                 raise _RolledBack(swept)
     except _RolledBack as rolled:
@@ -3259,7 +3284,7 @@ def run_normalise_recipes(
         # The id `restore-recipes --run` takes; a dry run keeps no pre-image to restore.
         run_id=None if dry_run else run.run_id,
         recipes=len(unswept),
-        current=len(rows) - len(unswept),
+        current=current,
         **outcomes,
         **counts,
         # The card counts are unknown when the Presentation database could not be read.
@@ -3343,9 +3368,10 @@ def _accepted_draws(
     from presentation_store.store import count_drawing_cards
 
     try:
-        slots = Counter(
-            f"{slot.spec_id}@{slot.content_version}" for slot in live_share_frames(presentation)
-        )
+        with presentation.transaction() as tx:
+            slots = Counter(
+                f"{slot.spec_id}@{slot.content_version}" for slot in live_share_frames(tx)
+            )
         draws: dict[str, _Draws] = {}
         for pair in accepts:
             spec_id, _, content_version = pair.partition("@")
@@ -3705,6 +3731,87 @@ def _in_passes[T, B](items: Sequence[T], attempt: Callable[[T], B | None]) -> li
         waiting = [item for item, _ in blocked]
 
 
+@dataclass(frozen=True)
+class _SweepTables:
+    """The recipe table a run writes and the table its pre-images go to."""
+
+    recipes: str
+    preimages: str
+
+
+_STORED = _SweepTables(recipes="datasets.frame_recipe", preimages="datasets.frame_recipe_preimage")
+"""The tables a real run writes."""
+
+_DRY = _SweepTables(recipes="sweep_frame_recipe", preimages="sweep_frame_recipe_preimage")
+"""The temporary tables a dry run writes, which `_dry_copy` creates."""
+
+_RECIPE_ROW = (
+    "subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at, superseded_at"
+)
+
+
+def _dry_copy(tx: Transaction, plans: Sequence[_Plan], *, accepts: frozenset[str]) -> _SweepTables:
+    """Create `_DRY`'s temporary tables in `tx`, with the recipe table's primary key and partial
+    unique index on live replay keys, copy into them every row a run of `plans` marking the
+    rows `accepts` names reads, and return them.
+
+    A run reads the row of each plan it would write or mark and the live holder of each replay
+    key it would give, and moves keys only onto keys of that set, so the copy answers every statement
+    of the run as the stored table would when the copy was taken. Plain reads take no row
+    locks, so a dry run holds none on `datasets.frame_recipe` and keeps no recipe write
+    waiting. The tables are dropped when the dry run's transaction rolls back.
+    """
+    tx.execute(
+        f"CREATE TEMPORARY TABLE {_DRY.recipes} ("
+        "subject_id text NOT NULL, content_version text NOT NULL, "
+        "normal_form_hash text NOT NULL, replay_key text NOT NULL, recipe jsonb NOT NULL, "
+        "recorded_at timestamptz NOT NULL, superseded_at timestamptz, "
+        "PRIMARY KEY (subject_id, content_version))",
+        (),
+    )
+    tx.execute(
+        f"CREATE UNIQUE INDEX {_DRY.recipes}_replay_key_idx "
+        f"ON {_DRY.recipes} (replay_key) WHERE superseded_at IS NULL",
+        (),
+    )
+    tx.execute(
+        f"CREATE TEMPORARY TABLE {_DRY.preimages} ("
+        "run_id text NOT NULL, run_at timestamptz NOT NULL, subject_id text NOT NULL, "
+        "content_version text NOT NULL, schema_version integer, recipe jsonb NOT NULL, "
+        "normal_form_hash text NOT NULL, replay_key text NOT NULL, "
+        "superseded_at timestamptz, swept_recipe jsonb NOT NULL, "
+        "swept_normal_form_hash text NOT NULL, swept_replay_key text NOT NULL, "
+        "swept_superseded_at timestamptz, PRIMARY KEY (run_id, subject_id, content_version))",
+        (),
+    )
+    for plan in plans:
+        if plan.upgraded is None and plan.pair not in accepts:
+            continue
+        tx.execute(
+            f"INSERT INTO {_DRY.recipes} ({_RECIPE_ROW}) SELECT {_RECIPE_ROW} "
+            f"FROM {_STORED.recipes} WHERE subject_id = %s AND content_version = %s "
+            "ON CONFLICT DO NOTHING",
+            (plan.spec_id, plan.content_version),
+        )
+        if plan.upgraded is not None:
+            _copy_holders(tx, _DRY, plan.upgraded["replay_key"])
+    return _DRY
+
+
+def _copy_holders(tx: Transaction, tables: _SweepTables, replay_key: str) -> None:
+    """Copy into a dry run's `tables` the live stored row holding `replay_key` when the copy
+    has no row of its pair, so a row the analysis route stores while the dry run reads is met
+    as the real run meets it. A real run's `tables` are the stored ones, and need no copy."""
+    if tables == _STORED:
+        return
+    tx.execute(
+        f"INSERT INTO {tables.recipes} ({_RECIPE_ROW}) SELECT {_RECIPE_ROW} "
+        f"FROM {_STORED.recipes} WHERE replay_key = %s AND superseded_at IS NULL "
+        "ON CONFLICT DO NOTHING",
+        (replay_key,),
+    )
+
+
 def _upgrade_rows(
     tx: Transaction,
     plans: Sequence[_Plan],
@@ -3712,11 +3819,12 @@ def _upgrade_rows(
     accepts: frozenset[str],
     run: _Run,
     now: Clock,
+    tables: _SweepTables,
 ) -> _Swept:
-    """Write each planned row that holds no skip reason in `tx`, as `run_normalise_recipes`
-    describes, with its pre-image under `run` (`_write_upgrade`), write the owner's mark on each
-    row `accepts` names that it leaves, with its pre-image too (`_accepted`), and return what it
-    wrote and left.
+    """Write each planned row that holds no skip reason in `tables` through `tx`, as
+    `run_normalise_recipes` describes, with its pre-image under `run` (`_write_upgrade`), write
+    the owner's mark on each row `accepts` names that it leaves, with its pre-image too
+    (`_accepted`), and return what it wrote and left.
 
     Raises:
         _SweptElsewhere: A row it would write or mark is no longer at schema version 1.
@@ -3729,7 +3837,7 @@ def _upgrade_rows(
     for plan in pending:
         # The lock holds the row against a second run until this transaction ends.
         row = tx.fetch_one(
-            "SELECT recipe, superseded_at FROM datasets.frame_recipe "
+            f"SELECT recipe, superseded_at FROM {tables.recipes} "
             "WHERE subject_id = %s AND content_version = %s FOR UPDATE",
             (plan.spec_id, plan.content_version),
         )
@@ -3741,12 +3849,13 @@ def _upgrade_rows(
 
     def upgrade(plan: _Plan) -> str | None:
         upgraded = cast(dict[str, Any], plan.upgraded)
+        _copy_holders(tx, tables, upgraded["replay_key"])
         # The replay key's unique index covers live rows alone, so a superseded row claims no
         # key and is written beside any holder.
         held = (
             tx.fetch_one(
                 "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
-                "FROM datasets.frame_recipe WHERE replay_key = %s AND superseded_at IS NULL "
+                f"FROM {tables.recipes} WHERE replay_key = %s AND superseded_at IS NULL "
                 "AND NOT (subject_id = %s AND content_version = %s)",
                 (upgraded["replay_key"], plan.spec_id, plan.content_version),
             )
@@ -3759,7 +3868,9 @@ def _upgrade_rows(
             return holder
         remaining.discard(plan.pair)
         if held is None or _is_current_twin(held, upgraded):
-            taker = _write_upgrade(tx, plan, superseding=held is not None, run=run, now=now)
+            taker = _write_upgrade(
+                tx, plan, superseding=held is not None, run=run, now=now, tables=tables
+            )
             if taker is None:
                 written.append((plan, held is not None))
             else:
@@ -3782,12 +3893,15 @@ def _upgrade_rows(
         if plan.pair in accepts
     ]:
         raise _AcceptsRefused(normalised)
-    skips = [_accepted(tx, skip, run=run) if skip.plan.pair in accepts else skip for skip in skips]
+    skips = [
+        _accepted(tx, skip, run=run, tables=tables) if skip.plan.pair in accepts else skip
+        for skip in skips
+    ]
     skips.sort(key=lambda skip: order[skip.plan.pair])
     return _Swept(written=written, skips=skips)
 
 
-def _accepted(tx: Transaction, skip: _Skip, *, run: _Run) -> _Skip:
+def _accepted(tx: Transaction, skip: _Skip, *, run: _Run, tables: _SweepTables) -> _Skip:
     """Write the owner's mark (`recipe_store.FROZEN_MARK`) on `skip`'s row, which the run
     leaves at schema version 1, holding its first skip reason, with the row's pre-image under
     `run` (`_write_preimage`), and return the skip with the mark it wrote. The mark is written
@@ -3800,7 +3914,7 @@ def _accepted(tx: Transaction, skip: _Skip, *, run: _Run) -> _Skip:
     plan = skip.plan
     pair = (plan.spec_id, plan.content_version)
     row = tx.fetch_one(
-        "SELECT recipe, normal_form_hash, replay_key FROM datasets.frame_recipe "
+        f"SELECT recipe, normal_form_hash, replay_key FROM {tables.recipes} "
         "WHERE subject_id = %s AND content_version = %s FOR UPDATE",
         pair,
     )
@@ -3818,10 +3932,10 @@ def _accepted(tx: Transaction, skip: _Skip, *, run: _Run) -> _Skip:
         stated=_form_of(row["recipe"]),
         swept=(marked, row["normal_form_hash"], row["replay_key"]),
         retired_at=None,
+        tables=tables,
     )
     tx.execute(
-        "UPDATE datasets.frame_recipe SET recipe = %s "
-        "WHERE subject_id = %s AND content_version = %s",
+        f"UPDATE {tables.recipes} SET recipe = %s WHERE subject_id = %s AND content_version = %s",
         (marked, *pair),
     )
     tx.execute("RELEASE SAVEPOINT recipe_upgrade", ())
@@ -3855,7 +3969,13 @@ class _KeyTaken:
 
 
 def _write_upgrade(
-    tx: Transaction, plan: _Plan, *, superseding: bool, run: _Run, now: Clock
+    tx: Transaction,
+    plan: _Plan,
+    *,
+    superseding: bool,
+    run: _Run,
+    now: Clock,
+    tables: _SweepTables,
 ) -> _KeyTaken | None:
     """Write `plan`'s upgraded body and hashes on its row, retiring it when `superseding`, with
     the row's pre-image under `run`, and return `None`; or, when a live row has taken its new
@@ -3873,6 +3993,7 @@ def _write_upgrade(
     upgraded = cast(dict[str, Any], plan.upgraded)
     retired_at = now() if superseding else None
     pair = (plan.spec_id, plan.content_version)
+    _copy_holders(tx, tables, upgraded["replay_key"])
     tx.execute("SAVEPOINT recipe_upgrade", ())
     try:
         _write_preimage(
@@ -3882,9 +4003,10 @@ def _write_upgrade(
             stated=_form_of(plan.stored),
             swept=(upgraded, upgraded["normal_form_hash"], upgraded["replay_key"]),
             retired_at=retired_at,
+            tables=tables,
         )
         tx.execute(
-            "UPDATE datasets.frame_recipe "
+            f"UPDATE {tables.recipes} "
             "SET normal_form_hash = %s, replay_key = %s, recipe = %s, "
             "superseded_at = COALESCE(superseded_at, %s) "
             "WHERE subject_id = %s AND content_version = %s",
@@ -3901,7 +4023,7 @@ def _write_upgrade(
             raise
         tx.execute("ROLLBACK TO SAVEPOINT recipe_upgrade", ())
         taker = tx.fetch_one(
-            "SELECT subject_id, content_version FROM datasets.frame_recipe "
+            f"SELECT subject_id, content_version FROM {tables.recipes} "
             "WHERE replay_key = %s AND superseded_at IS NULL "
             "AND NOT (subject_id = %s AND content_version = %s)",
             (upgraded["replay_key"], plan.spec_id, plan.content_version),
@@ -3921,23 +4043,24 @@ def _write_preimage(
     stated: object,
     swept: tuple[Mapping[str, Any], object, object],
     retired_at: datetime | None,
+    tables: _SweepTables,
 ) -> None:
-    """Write the pre-image of `pair`'s row under `run` (`datasets.frame_recipe_preimage`),
-    before the run rewrites it: the `schema_version` the old body states (`stated`, null when
-    it states no integer), the row's body, hashes and `superseded_at` copied in the database,
-    and what the rewrite writes, `swept` (the body, `normal_form_hash` and `replay_key`) and
+    """Write the pre-image of `pair`'s row under `run` to `tables.preimages`
+    (`datasets.frame_recipe_preimage` on a real run), before the run rewrites it: the
+    `schema_version` the old body states (`stated`, null when it states no integer), the row's
+    body, hashes and `superseded_at` copied in the database, and what the rewrite writes, `swept` (the body, `normal_form_hash` and `replay_key`) and
     the `superseded_at` it leaves, the row's own or `retired_at`. Every rewrite of a run goes
     through it, so `restore-recipes` puts back each one."""
     body, normal_form_hash, replay_key = swept
     tx.execute(
-        "INSERT INTO datasets.frame_recipe_preimage "
+        f"INSERT INTO {tables.preimages} "
         "(run_id, run_at, subject_id, content_version, schema_version, recipe, "
         "normal_form_hash, replay_key, superseded_at, swept_recipe, swept_normal_form_hash, "
         "swept_replay_key, swept_superseded_at) "
         "SELECT %s, %s, subject_id, content_version, CAST(%s AS integer), recipe, "
         "normal_form_hash, replay_key, superseded_at, %s, %s, %s, "
         "COALESCE(superseded_at, %s) "
-        "FROM datasets.frame_recipe WHERE subject_id = %s AND content_version = %s",
+        f"FROM {tables.recipes} WHERE subject_id = %s AND content_version = %s",
         (
             run.run_id,
             run.run_at,
@@ -4779,8 +4902,27 @@ def _revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | Non
         return None
 
 
+type ObjectHeld = Callable[[str, str], bool]
+"""Whether a bucket, the first argument, holds the object the second names."""
+
+
+def gcs_object_held(client: Any) -> ObjectHeld:
+    """`ObjectHeld` read from Cloud Storage with `client`, one metadata read per call, which
+    downloads nothing. A failed read raises."""
+
+    def held(bucket: str, object_name: str) -> bool:
+        return client.bucket(bucket).get_blob(object_name) is not None
+
+    return held
+
+
 def frame_disposition(
-    datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
+    datasets: DatasetStore,
+    *,
+    spec_id: str,
+    content_version: str,
+    now: datetime,
+    object_held: ObjectHeld,
 ) -> FrameReferenceDisposition:
     """The first `FrameReferenceDisposition` that applies to the pair at `now`.
 
@@ -4793,8 +4935,9 @@ def frame_disposition(
     stored recipe is judged by the runner's own rule (`replay_verdict`), which reads any body and
     raises nothing. A recipe the sweep can still settle (`Settleable`) reads `recipe_unmigrated`
     whatever its frame's age, since the sweep settles it first; after the sweep it reads
-    `artifact_expired` when its frame has aged out. Links are read from the Datasets database alone,
-    so a frame whose object is gone from its bucket still counts as held. A superseded recipe row
+    `artifact_expired` when its frame has aged out. A frame the rule finds is read as the load
+    fetches it only once `object_held` finds its object in its bucket, a metadata read, so a
+    link whose object the bucket deleted loads nothing, as at the load. A superseded recipe row
     still holds its pair's recipe.
     """
     # Presentation is another surface's store, so its modules load for this task alone.
@@ -4821,11 +4964,11 @@ def frame_disposition(
     except SnapshotRevoked:
         return FrameReferenceDisposition.ARTIFACT_MISSING
     try:
-        drawable_frame(stored, now=now)
+        location = drawable_frame(stored, now=now)
     except FrameUnavailable:
         loads = False
     else:
-        loads = True
+        loads = object_held(location.bucket, location.object_name)
     if not spec_id.startswith(_DERIVED_SPEC_PREFIX):
         return (
             FrameReferenceDisposition.SERVED
@@ -4854,90 +4997,152 @@ def frame_disposition(
             )
 
 
+type FramePair = tuple[str, str]
+"""A frame pair, `(spec_id, content_version)`."""
+
+
+def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition]:
+    """An `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION` of `list-frame-references`: the pair
+    and the one disposition the owner accepted it in.
+
+    Raises:
+        ValueError: `value` names no pair, or a disposition that is not one or is `served`.
+    """
+    pair, _, named = value.rpartition("=")
+    spec_id, _, content_version = pair.partition("@")
+    if not spec_id or not content_version:
+        raise ValueError(f"{value!r} is not SPEC_ID@CONTENT_VERSION=DISPOSITION")
+    disposition = FrameReferenceDisposition(named)
+    if disposition is FrameReferenceDisposition.SERVED:
+        raise ValueError(f"{value!r} accepts served, which passes unaccepted")
+    return (spec_id, content_version), disposition
+
+
+def accepted_references(values: Sequence[str]) -> dict[FramePair, FrameReferenceDisposition]:
+    """The `--accept` flags of `list-frame-references`, by pair (`accepted_reference`).
+
+    Raises:
+        ValueError: A flag is malformed, or two name one pair.
+    """
+    accepted: dict[FramePair, FrameReferenceDisposition] = {}
+    for value in values:
+        pair, disposition = accepted_reference(value)
+        if pair in accepted:
+            raise ValueError(f"--accept names {pair[0]}@{pair[1]} twice")
+        accepted[pair] = disposition
+    return accepted
+
+
 def run_list_frame_references(
     *,
     datasets: DatasetStore,
     presentation: DatasetStore,
-    accept: Collection[FrameReferenceDisposition],
+    accept: Mapping[FramePair, FrameReferenceDisposition],
+    object_held: ObjectHeld,
     out: TextIO,
     now: Clock = utc_now,
     page_size: int = 500,
 ) -> int:
     """Write one JSON line to `out` per live reference to a frame pair, then one line of
-    totals, and return 1 when a reference is neither `served` nor in `accept`, else 0.
+    totals, and return 1 when a reference is neither `served` nor accepted, else 0.
 
     The references are each card's latest revision drawing a frame
     (`presentation_store.store.frame_heads`), then each slot naming a frame in the latest
-    revision of each live share not taken down (`presentation_store.shares.live_share_frames`).
-    A card line holds exactly `kind` (`card`), `id`, `revision`, `spec_id`, `content_version`
-    and `disposition`; a share line adds `slot`, with `id` and `revision` the share's. The
-    closing line is `{"totals": {disposition: count, ...}, "references": count}`, with every
-    disposition listed. Each pair is judged once (`frame_disposition`), at one instant. The
-    lines are written once every reference is read, so a failed read writes none. One
-    `datasets_frame_references_listed` summary line goes to stderr."""
+    revision of each live share not taken down (`presentation_store.shares.live_share_frames`),
+    every page of both read in one Presentation snapshot
+    (`presentation_store.store.read_snapshot`), so the list is the references of one instant
+    and a write landing during the read changes none of it. Each line is written as its
+    reference is read, so the run holds one page and the judged pairs, never the list; a
+    caller that writes the list elsewhere passes a scratch file and copies it once the run
+    returns. A card line holds exactly `kind` (`card`), `id`, `revision`, `spec_id`,
+    `content_version` and `disposition`; a share line adds `slot`, with `id` and `revision` the
+    share's. The closing line is `{"totals": {disposition: count, ...}, "references": count}`,
+    with every disposition listed. Each pair is judged once (`frame_disposition`), at one
+    instant, its frame's object read with `object_held`. A reference is accepted when `accept`
+    holds its pair with the disposition it takes now, so a pair accepted in one disposition
+    fails the run once it takes another. One `datasets_frame_references_listed` summary line
+    goes to stderr."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store.shares import live_share_frames
-    from presentation_store.store import frame_heads
+    from presentation_store.store import frame_heads, read_snapshot
 
     at = now()
     judged = cache(
         lambda spec_id, content_version: frame_disposition(
-            datasets, spec_id=spec_id, content_version=content_version, now=at
+            datasets,
+            spec_id=spec_id,
+            content_version=content_version,
+            now=at,
+            object_held=object_held,
         )
     )
-    cards = [
-        {
-            "kind": "card",
-            "id": head.component_id,
-            "revision": head.revision,
-            "spec_id": head.spec_id,
-            "content_version": head.content_version,
-            "disposition": judged(head.spec_id, head.content_version).value,
-        }
-        for head in frame_heads(presentation, page_size=page_size)
-    ]
-    slots = [
-        {
-            "kind": "share",
-            "id": slot.share_id,
-            "revision": slot.revision,
-            "slot": slot.slot,
-            "spec_id": slot.spec_id,
-            "content_version": slot.content_version,
-            "disposition": judged(slot.spec_id, slot.content_version).value,
-        }
-        for slot in live_share_frames(presentation, page_size=page_size)
-    ]
-    lines = [*cards, *slots]
     totals = dict.fromkeys(FrameReferenceDisposition, 0)
-    for line in lines:
-        totals[FrameReferenceDisposition(line["disposition"])] += 1
-    for line in lines:
-        out.write(json.dumps(line, sort_keys=True) + "\n")
+    counts = {"card": 0, "share": 0}
+    refused = 0
+    matched: set[FramePair] = set()
+
+    def write(line: dict[str, object], *, pair: FramePair) -> None:
+        nonlocal refused
+        disposition = judged(*pair)
+        out.write(json.dumps({**line, "disposition": disposition.value}, sort_keys=True) + "\n")
+        totals[disposition] += 1
+        counts[cast(str, line["kind"])] += 1
+        if disposition is FrameReferenceDisposition.SERVED:
+            return
+        if accept.get(pair) is disposition:
+            matched.add(pair)
+        else:
+            refused += 1
+
+    with read_snapshot(presentation) as tx:
+        for head in frame_heads(tx, page_size=page_size):
+            write(
+                {
+                    "kind": "card",
+                    "id": head.component_id,
+                    "revision": head.revision,
+                    "spec_id": head.spec_id,
+                    "content_version": head.content_version,
+                },
+                pair=(head.spec_id, head.content_version),
+            )
+        for slot in live_share_frames(tx, page_size=page_size):
+            write(
+                {
+                    "kind": "share",
+                    "id": slot.share_id,
+                    "revision": slot.revision,
+                    "slot": slot.slot,
+                    "spec_id": slot.spec_id,
+                    "content_version": slot.content_version,
+                },
+                pair=(slot.spec_id, slot.content_version),
+            )
+    references = counts["card"] + counts["share"]
     out.write(
         json.dumps(
             {
                 "totals": {disposition.value: count for disposition, count in totals.items()},
-                "references": len(lines),
+                "references": references,
             },
             sort_keys=True,
         )
         + "\n"
     )
     out.flush()
-    refused = sum(
-        count
-        for disposition, count in totals.items()
-        if disposition is not FrameReferenceDisposition.SERVED and disposition not in accept
-    )
     emit(
         "datasets_frame_references_listed",
         sys.stderr,
         severity="ERROR" if refused else "INFO",
-        references=len(lines),
-        cards=len(cards),
-        share_slots=len(slots),
-        accepted=sorted(disposition.value for disposition in accept),
+        references=references,
+        cards=counts["card"],
+        share_slots=counts["share"],
+        accepted=sorted(f"{pair[0]}@{pair[1]}={accept[pair].value}" for pair in matched),
+        accepts_unmatched=sorted(
+            f"{pair[0]}@{pair[1]}={disposition.value}"
+            for pair, disposition in accept.items()
+            if pair not in matched
+        ),
         refused=refused,
         **{disposition.value: count for disposition, count in totals.items()},
     )
@@ -4979,38 +5184,51 @@ def _storage_client() -> Any:
     return storage.Client()
 
 
+def _artifact_objects() -> ObjectHeld:
+    """The `ObjectHeld` the task reads each drawable frame's object with, on the runtime
+    identity's default credentials."""
+    return gcs_object_held(_storage_client())
+
+
 def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
-    """Run `run_list_frame_references` over both runtime databases, then write its lines to
-    stdout, to a new local file `out` names, or to the new `gs://` object it names
-    (`_upload_references`). Every target is written once the run has read every reference, so
-    a failed read writes nothing. Any failure, an `--accept` naming no disposition, an `out`
-    naming no `gs://` object or an existing file, a missing setting, a store or upload
+    """Run `run_list_frame_references` over both runtime databases into a scratch file, then
+    copy the file to stdout, to a new local file `out` names, or to the new `gs://` object it
+    names (`_upload_references`). Every target is written once the run has read every
+    reference, so a failed read writes nothing, and the copy streams, so memory does not grow
+    with the list. Any failure, a malformed `--accept` (`accepted_references`), an `out` naming
+    no `gs://` object or an existing file, a missing setting, a store, object read or upload
     failure, or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr holding
     the exception class and traceback."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from presentation_store import provider as presentation_provider
 
-    lines = io.StringIO()
     try:
-        accepted = frozenset(FrameReferenceDisposition(value) for value in accept)
+        accepted = accepted_references(accept)
         target = None if out is None else _references_out(out)
         with ExitStack() as stack:
-            datasets = LiveDatasetStore(connections=shared_pool())
-            stack.callback(close_shared_pool)
-            presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
-            stack.callback(presentation_provider.close_shared_pool)
-            code = run_list_frame_references(
-                datasets=datasets, presentation=presentation, accept=accepted, out=lines
-            )
-        data = lines.getvalue()
-        if target is None:
-            sys.stdout.write(data)
-            sys.stdout.flush()
-        elif isinstance(target, Path):
-            with target.open("x", encoding="utf-8") as file:
-                file.write(data)
-        else:
-            _upload_references(target, data.encode("utf-8"))
+            scratch = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "references"
+            with ExitStack() as stores:
+                datasets = LiveDatasetStore(connections=shared_pool())
+                stores.callback(close_shared_pool)
+                presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
+                stores.callback(presentation_provider.close_shared_pool)
+                with scratch.open("x", encoding="utf-8") as lines:
+                    code = run_list_frame_references(
+                        datasets=datasets,
+                        presentation=presentation,
+                        accept=accepted,
+                        object_held=_artifact_objects(),
+                        out=lines,
+                    )
+            if target is None:
+                with scratch.open(encoding="utf-8") as lines:
+                    shutil.copyfileobj(lines, sys.stdout)
+                sys.stdout.flush()
+            elif isinstance(target, Path):
+                with scratch.open("rb") as lines, target.open("xb") as file:
+                    shutil.copyfileobj(lines, file)
+            else:
+                _upload_references(target, scratch)
     except Exception as exc:
         emit(
             "datasets_maintenance_failed",
@@ -5034,11 +5252,16 @@ class ReferencesObjectTaken(Exception):
         )
 
 
-def _upload_references(target: GcsObject, data: bytes) -> None:
-    """Create the object `target` holding `data`, only when no object holds its name
-    (`if_generation_match=0`). When one does, the write stands only if that object's CRC32C
-    is `data`'s: the client retries an upload whose first attempt may have landed, and the
-    retry then finds the object the first attempt wrote.
+_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
+"""The resumable upload's chunk, a multiple of 256 KiB, so an upload holds one chunk of the
+list in memory, not the whole list."""
+
+
+def _upload_references(target: GcsObject, source: Path) -> None:
+    """Create the object `target` holding the bytes of the file `source`, streamed a chunk at a
+    time, only when no object holds its name (`if_generation_match=0`). When one does, the
+    write stands only if that object's CRC32C is the file's: the client retries an upload whose
+    first attempt may have landed, and the retry then finds the object the first attempt wrote.
 
     Raises:
         ReferencesObjectTaken: The object holds other bytes.
@@ -5049,13 +5272,20 @@ def _upload_references(target: GcsObject, data: bytes) -> None:
     from google.api_core.exceptions import PreconditionFailed
 
     bucket = _storage_client().bucket(target.bucket)
+    blob = bucket.blob(target.name)
+    blob.chunk_size = _UPLOAD_CHUNK_BYTES
     try:
-        bucket.blob(target.name).upload_from_string(
-            data, content_type=FRAME_REFERENCES_MEDIA_TYPE, if_generation_match=0
-        )
+        with source.open("rb") as file:
+            blob.upload_from_file(
+                file, content_type=FRAME_REFERENCES_MEDIA_TYPE, if_generation_match=0
+            )
     except PreconditionFailed:
+        checksum = google_crc32c.Checksum()
+        with source.open("rb") as file:
+            for chunk in iter(lambda: file.read(_UPLOAD_CHUNK_BYTES), b""):
+                checksum.update(chunk)
         held = bucket.get_blob(target.name)
-        sent = base64.b64encode(google_crc32c.value(data).to_bytes(4, "big")).decode("ascii")
+        sent = base64.b64encode(checksum.digest()).decode("ascii")
         if held is None or held.crc32c != sent:
             raise ReferencesObjectTaken(target) from None
 
@@ -5276,11 +5506,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--accept",
         action="append",
         default=[],
-        metavar="DISPOSITION",
+        metavar="SPEC_ID@CONTENT_VERSION=DISPOSITION",
         help=(
-            "a disposition that does not fail the run, one of "
-            f"{', '.join(disposition.value for disposition in FrameReferenceDisposition)}; "
-            "repeat for several"
+            "a frame pair whose references do not fail the run while the pair takes this "
+            "disposition, keyed on the pair so an edited card keeps its acceptance, one of "
+            f"{', '.join(d.value for d in FrameReferenceDisposition if d.value != 'served')}; "
+            "repeat per pair"
         ),
     )
     references.add_argument(

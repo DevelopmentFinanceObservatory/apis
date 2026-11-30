@@ -95,6 +95,10 @@ class FakeTransaction:
             raise RuntimeError("injected failure")
         s = self._state
 
+        if sql.startswith("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"):
+            # Each fake transaction already reads the copy of the state it took at its start.
+            return []
+
         if sql.startswith("INSERT INTO presentation.composition ("):
             composition_id, write_token_sha256 = params
             if composition_id in s.compositions:

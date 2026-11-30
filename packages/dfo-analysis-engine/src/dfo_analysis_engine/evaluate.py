@@ -61,6 +61,7 @@ from dfo_analysis_engine.calls import (
 )
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.identity import OpSpecVariant
 from dfo_analysis_engine.op_spec import Populations
 from dfo_analysis_engine.recipe import derived_nodes, pair, rolling_places
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
@@ -75,6 +76,8 @@ __all__ = [
     "carried_through",
     "evaluate",
     "latest_period_of",
+    "node_op_spec",
+    "op_specs_parse",
 ]
 
 _ROLLING = "rolling"
@@ -331,6 +334,39 @@ def _anchor(
     )
 
 
+def node_op_spec(
+    op_spec: Mapping[str, Any], pairs: Mapping[str, Mapping[str, str]]
+) -> OpSpecVariant:
+    """The op-spec a recipe tree's derived node runs: its stated `op_spec`'s `verb` and
+    `parameters`, with each frame slot in `pairs` naming the pair given for it.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`.
+    """
+    return build_op_spec({**op_spec["parameters"], **pairs, "verb": op_spec["verb"]})
+
+
+# A well-formed pair `op_specs_parse` fills each input slot with. A run names each slot by the
+# frame it read or computed there, so the pair's value decides no parse.
+_SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
+
+
+def op_specs_parse(tree: Mapping[str, Any]) -> bool:
+    """Whether every derived node of the recipe `tree` states an op-spec the engine parses
+    (`node_op_spec`), each of its input slots naming a well-formed pair as a run names it. A
+    tree that parses can still be refused by a run for the frames it reads; one that does not
+    is refused `op_spec_invalid` by every run.
+
+    The tree is taken as one whose derived nodes each hold an `op_spec` naming a `verb` and
+    `parameters` mapping, and an `inputs` mapping."""
+    try:
+        for node in derived_nodes(tree):
+            node_op_spec(node["op_spec"], dict.fromkeys(node["inputs"], _SLOT_PAIR))
+    except AnalysisRefused:
+        return False
+    return True
+
+
 @dataclass(kw_only=True)
 class _Walk:
     roots: Mapping[int, _Root]
@@ -367,7 +403,7 @@ class _Walk:
                 parameters, period=self.periods.period, latest=self.policy.latest
             )
         try:
-            built = build_op_spec({**parameters, **pairs, "verb": op_spec["verb"]})
+            built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
             call = call_verb(
                 built,
                 inputs,
