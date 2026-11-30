@@ -570,8 +570,8 @@ def _facts_fold_permits() -> threading.BoundedSemaphore:
 
 _FACTS_PERMIT_WAIT_S = 0.5
 """The longest the facts' summed read waits for one of the facts' fold permits
-(`_facts_fold_permit`), a quarter of their budget (`_MOVE_FACTS_BUDGET_S`), so a read behind
-another render's facts usually takes the permit that render frees."""
+(`_facts_fold_permit`), so a read behind another render's facts usually takes the permit
+that render frees."""
 
 
 @contextmanager
@@ -3058,7 +3058,7 @@ def requests_default_enrichment_alone(
     return not requested.select and set(requested.enrichments) <= set(default.enrichments)
 
 
-_MOVE_FACTS_BUDGET_S = 2.0
+_MOVE_FACTS_BUDGET_S = 8.0
 """The longest a render's move facts may take: the tap's reading of the row groups its writer
 hands it (`MoveFactsTap.reading_s`), which stops at it, and the steps once its file is written
 (`move_facts_deadline`), whose deadline it moves earlier by that reading. The type read stops
@@ -3068,7 +3068,13 @@ it again once the fold ends and before each of the engine's checks (`move_facts.
 `calls.move_facts`). A check that finds it passed skips the facts. A step that starts before it
 can end past it, so the facts end at most one step late: a stage of the fold, the longest
 0.73 s at 2,000,000 CRS rows of 40 StatVars (its slices take 17 to 77 ms at most), or one of
-the engine's checks over at most 100,000 cells, the longest a growth run of 86 ms."""
+the engine's checks over at most 100,000 cells, the longest a growth run of 86 ms.
+
+8 s keeps the facts of a 2,000,000-row CRS-like frame in place: reading plus facts took 2.7 to
+7.4 s over three runs at that size (median 4.3 s), the slowest 7.4 s leaving an 8% margin. A
+shorter budget deferred such frames from about 1.2M rows, paying the time and then repeating the
+work in the worker's refill. The facts take 15 to 19% of a CRS-like mint, and the budget moves
+no memory."""
 
 _MOVE_FACTS_MARGIN_S = 9.0
 """The time a render's move facts leave before the render's deadline, for their one late step
