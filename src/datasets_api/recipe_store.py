@@ -68,6 +68,7 @@ from datasets_api.root_options import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
+from dfo_analysis_engine.evaluate import op_specs_parse
 from dfo_analysis_engine.recipe import (
     RECIPE_SCHEMA_VERSION,
     derived_nodes,
@@ -414,7 +415,10 @@ version moves neither.
 The faults `form_faults` finds are fixed for this form number: every row stored at it passes
 the test, so a build may add a `FormFault` here only for a body no row stored at this form can
 hold, as `FROZEN_MARKED`, which only a version 1 row carries, and any other change to the test
-names a new form, 3."""
+names a new form, 3. The engine's op-spec parse (`FormFault.TREE`) is the one test a stored row
+at this form may fail: the recipe door stored version 2 bodies before the test parsed their
+op-specs, so a row may hold an op-spec every run refuses `op_spec_invalid`. Its verdict is
+`Frozen(body_unreadable)` (`replay_verdict`), so no run expands it."""
 
 LEGACY_KIND_COLUMN = "kind"
 """The column token for every party role's kind that recipes recorded before the mint door read
@@ -452,8 +456,9 @@ to `frame_ref`, which is then a second slice of the same frame."""
 class FormFault(StrEnum):
     """How a recipe falls short of the canonical form (`form_faults`)."""
 
-    # Its anchor roots or root order differ from `canonical_recipe`'s, or the engine cannot
-    # place them.
+    # Its anchor roots or root order differ from `canonical_recipe`'s, the engine cannot place
+    # them, or a derived node states an op-spec the engine does not parse
+    # (`dfo_analysis_engine.evaluate.op_specs_parse`).
     TREE = "tree_not_canonical"
     # A root's options differ from `root_options.stated_options`, are no object, or state
     # `columns` or `groupby.by` that are no list of names (`root_options.options_malformed`).
@@ -482,13 +487,14 @@ def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
     total: a body that is no recipe, such as a tree naming a root index past its `roots`,
     holds a fault, and the test raises nothing a body can cause (`UNREADABLE_BODY`).
 
-    Every row stored at `RECIPE_FORM` passes it: the analysis route writes only such bodies,
+    Every row stored at `RECIPE_FORM` passes it but one holding an op-spec the engine does not
+    parse (`RECIPE_FORM`): the analysis route writes only such bodies,
     `write_recipe` refuses any other stating that form, and `maintenance normalise-recipes`
     writes it only on a body that passes. So the analysis runner reads every root of such a
     row, and none states a scope."""
     found: set[FormFault] = set()
     try:
-        if canonical_recipe(body) != body:
+        if canonical_recipe(body) != body or not op_specs_parse(body["tree"]):
             found.add(FormFault.TREE)
     except UNREADABLE_BODY:
         found.add(FormFault.TREE)

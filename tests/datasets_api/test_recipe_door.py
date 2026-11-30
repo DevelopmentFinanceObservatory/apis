@@ -599,6 +599,18 @@ def _malformed(*, options: object = None, root: int = 0) -> dict[str, object]:
             _malformed(root=3),
             ["tree_not_canonical", "hashes_not_reproduced"],
         ),
+        (
+            _canonical(
+                tree={
+                    **_canonical()["tree"],  # ty: ignore[invalid-argument-type]
+                    "op_spec": {
+                        **_canonical()["tree"]["op_spec"],  # ty: ignore[not-subscriptable]
+                        "verb": "median",
+                    },
+                }
+            ),
+            ["tree_not_canonical"],
+        ),
     ],
     ids=[
         "opaque",
@@ -607,6 +619,7 @@ def _malformed(*, options: object = None, root: int = 0) -> dict[str, object]:
         "columns-not-a-list",
         "groupby-by-mixed-types",
         "root-index-out-of-range",
+        "verb-unsupported",
     ],
 )
 def test_a_schema_version_2_recipe_outside_the_canonical_form_is_refused(
