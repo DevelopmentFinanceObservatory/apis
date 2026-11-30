@@ -1257,11 +1257,13 @@ class UnstoredRendering:
 @dataclass(frozen=True)
 class UnstoredPlan:
     """What `plan_unstored` decided from records: the options with a default enrichment
-    resolved, the stored frame the render reads, and the render plan."""
+    resolved, the stored frame the render reads, the render plan, and the ledger bytes the
+    render holds (`located_frame_charge`), which the verification that makes it reserves."""
 
     options: MintOptions
     location: StoredArtifactLocation
     plan: StoredRenderPlan
+    charge: int
 
 
 def plan_unstored(
@@ -1272,9 +1274,9 @@ def plan_unstored(
     manifest: Manifest,
     deps: DefinitionDeps,
 ) -> UnstoredPlan | None:
-    """The records half of `render_unstored`: the version's servable stored frame and the
-    render plan of `options` over it, with every refusal they and the render's ledger charge
-    (`located_frame_charge`) decide made, before any reservation or frame read. `None` where `render_unstored` answers
+    """The records half of `render_unstored`: the version's servable stored frame, the
+    render plan of `options` over it and the render's ledger charge, with every refusal they
+    decide made, before any reservation or frame read. `None` where `render_unstored` answers
     `None` from records: no servable stored frame, or the version's own frame does not serve
     the rendering.
 
@@ -1301,10 +1303,10 @@ def plan_unstored(
     if plan.frame_mode is None:
         return None
     refuse_located_frame_past_decode_bound(location, deps=deps)
-    located_frame_charge(
+    charge = located_frame_charge(
         location, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
     )
-    return UnstoredPlan(options=options, location=location, plan=plan)
+    return UnstoredPlan(options=options, location=location, plan=plan, charge=charge)
 
 
 def render_unstored(

@@ -291,7 +291,7 @@ def test_a_verification_source_settles_no_head(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
     monkeypatch.setattr(analysis_door, "analysis_bounds", lambda current: None)
     monkeypatch.setattr(analysis_door, "analysis_stores", lambda current: None)
-    monkeypatch.setattr(analysis_door, "analysis_permit", lambda current, deps: lambda **_: None)
+    monkeypatch.setattr(analysis_door, "verification_charge", lambda current, deps: None)
     met: list[BaseException] = []
 
     def resolving(body: object, *, source: LiveRootSource, **_: object) -> object:
@@ -1736,6 +1736,8 @@ def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
             source=Rendering(),  # ty: ignore[invalid-argument-type]
             unavailable=analysis._Unavailable(),
             cap=10,
+            charge=analysis.UNPRICED,
+            reserved=0,
         )
 
 
