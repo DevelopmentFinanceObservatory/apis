@@ -84,13 +84,13 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
                     f"past it; created so far: {created}. Either the run id was reused, or "
                     "an earlier attempt created the object and its response was lost, which "
                     "the writer cannot tell apart since it may not read the object. The "
-                    "record is kept in the workflow's eval-records artifact. When only the "
-                    "manifest is missing, someone who may read and write the bucket first "
-                    "checks the bucket's results.jsonl is this run's, comparing `gcloud "
-                    "storage hash` of it with the artifact's copy, and only then copies "
-                    "manifest.json with `gcloud storage cp --no-clobber`; if they differ, "
-                    "the run id was reused and the run needs a new one. The writer cannot "
-                    "finish it."
+                    "runner's copy of the record is gone once the job ends. If the bucket "
+                    "holds this run's manifest.json, someone who may read the bucket "
+                    "compares its run_id, revision and started_at with this run's summary: "
+                    "when they match, an earlier attempt finished the upload. Otherwise "
+                    "readers skip the run, since they find runs by their manifest, so "
+                    "dispatch the nightly again from dev to record a complete run under a "
+                    "new id. The writer cannot finish it."
                 ) from exc
             created.append(object_name)
             logger.info("created %s", object_name)

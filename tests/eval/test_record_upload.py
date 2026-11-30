@@ -78,8 +78,13 @@ def test_an_object_the_bucket_holds_stops_the_run_before_its_manifest(tmp_path):
     write_record(tmp_path, "nightly-1")
     bucket = FakeBucket({"apis-search/nightly-1/results.jsonl": "another run"})
 
-    with pytest.raises(ObjectExistsError, match=r"results\.jsonl already exists"):
+    with pytest.raises(
+        ObjectExistsError,
+        match=r"results\.jsonl already exists.*runner's copy of the record is gone.*"
+        r"dispatch the nightly again from dev",
+    ) as raised:
         upload_runs(bucket=bucket, root=tmp_path)
+    assert "artifact" not in str(raised.value)
 
     assert bucket.uploads == []
     assert "apis-search/nightly-1/manifest.json" not in bucket.objects
