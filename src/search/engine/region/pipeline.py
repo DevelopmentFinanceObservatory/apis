@@ -13,6 +13,7 @@ from typing import Final
 
 import dc_graph
 from code_index.composites import binds_composite
+from code_index.query import IndexFamily
 from code_index.shared import get_index
 from code_index.types import PartyWord
 from dc_sdmx import SdmxCapExceededError
@@ -27,7 +28,7 @@ from origin_catalogue import (
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder, GeminiBinder
-from search.engine.clients.graph import EngineGraphClient
+from search.engine.clients.graph import EngineGraphClient, late_families_of
 from search.engine.clients.llm import SupportsLLM, recording_llm_usage, sum_usage
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import continuation_semaphore
@@ -57,6 +58,7 @@ from search.engine.region.composite_answer import CompositeRelaunch, settled_com
 from search.engine.region.coverage_series import (
     elected_measure_values,
     requested_window,
+    variables_years_held_anywhere,
     years_held_anywhere,
 )
 from search.engine.region.decisions import PartyReadingWithdrawn
@@ -97,6 +99,7 @@ from search.engine.region.requirements import (
     with_requirement_departures,
 )
 from search.engine.region.result import (
+    LaterDataset,
     RegionResult,
     every_member_phrases,
     unserved_scope_refusal,
@@ -117,12 +120,13 @@ from search.engine.retrieval.bound_values import (
     RoleClassWalks,
     elects_within,
     held_family_memo,
-    shape_datasets,
+    shape_family,
 )
 from search.engine.role_text import DoorRole
 from search.engine.shape import Pool, ShapeDraft
 from search.engine.source_code import SeriesCodeMembers
 from search.engine.source_scope import SourceScope, compile_sources, source_label
+from search.engine.spec_build import measure_label_for_partition
 from search.heading.departure_fact import DepartureFact
 from search.models import (
     Entry,
@@ -826,10 +830,11 @@ def _default_after_others_plan(
     - that start year is later than the last year the elected shape's family holds at any
       place (`coverage_series.years_held_anywhere`); a family the coverage holds no year
       of runs none;
-    - some recalled shape (`ResolveState.shapes_found`) whose datasets, those stamped on it
-      or before candidacy those publishing its family (`bound_values.shape_datasets`), all
-      declare `default_after_others` holds a year of the window at some place. Those
-      datasets are the pass's.
+    - some late family of the elected shape's family (`clients.graph.late_families_of`),
+      a family of its five-tuple whose datasets all declare `default_after_others` and
+      that holds its measure values, holds a year of the window at some place. Those
+      families' datasets are the pass's. The code index decides them, so a part whose
+      recall found no shape of the late dataset runs the pass as one that did.
 
     The scope compiles the part's own mentions with one mention of each such dataset by
     its ref (`source_scope.compile_sources`), so a part excluding the dataset compiles to an
@@ -852,28 +857,22 @@ def _default_after_others_plan(
         return "default_holds_window"
     first_year, end = start, window.end_year
     index = get_index()
+    family = shape_family(elected, index)
+    if family is None:
+        return "no_elected_family"
 
-    def late(dataset: str) -> bool:
-        declared = index.datasets.get(dataset)
-        return declared is not None and declared.default_after_others
-
-    def reaches(shape: ShapeDraft) -> bool:
+    def reaches(late: IndexFamily) -> bool:
         return any(
             year >= first_year and (end is None or year <= end)
-            for year in years_held_anywhere(first, shape)
+            for year in variables_years_held_anywhere(first, [row.dcid for row in late.rows])
         )
-
-    def publishing(shape: ShapeDraft) -> tuple[str, ...]:
-        return shape.datasets if shape.datasets is not None else shape_datasets(shape, index)
 
     datasets = sorted(
         {
             dataset
-            for shape in first.shapes_found
-            if (published := publishing(shape))
-            and all(late(dataset) for dataset in published)
-            and reaches(shape)
-            for dataset in published
+            for late in late_families_of(family, index=index)
+            if reaches(late)
+            for dataset in late.datasets
         }
     )
     if not datasets:
@@ -927,7 +926,11 @@ async def _default_after_others(
     `dataset_defaulted` (`departures.dataset_defaulted`) among its unwarned departures
     (`RegionResult.inferred_facts`), naming both datasets by their index labels and the
     last year of ours, and the `un_system_unavailable` warnings `result` carries, since the
-    UN pass that could have changed the answer did not complete either way.
+    UN pass that could have changed the answer did not complete either way. An answer
+    dropped only because it reads another measure (`kept:measure_differs`), as IATI's
+    gross disbursements beside DAC2a's net ODA, leaves `result` standing with
+    `RegionResult.later_dataset` naming its datasets and measure (`_later_dataset`), so
+    the refusal offers one option asking the part again within those datasets.
 
     The pass records its reads apart. A standing answer hands them all on (`carry`); a
     dropped one hands on its lost and cut reads as cut alone, so no cache stores the part
@@ -972,6 +975,7 @@ async def _default_after_others(
                     await _phase_recall(state)
                     second = await _run_phases(state)
         fact, outcome = _defaulted_fact(second, first=first, state=state, plan=plan)
+        later = _later_dataset(state) if outcome == "kept:measure_differs" else None
     except Exception as exc:
         withdrawn = isinstance(exc, PartyReadingWithdrawn)
         outcome = "kept:party_reading_withdrawn" if withdrawn else f"error:{type(exc).__name__}"
@@ -994,6 +998,8 @@ async def _default_after_others(
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
         await _cancel_trailing_tasks([second])
         chosen, facts, warnings = result, result.inferred_facts, result.warnings
+        if later is not None:
+            chosen = dataclasses.replace(result, later_dataset=later)
     else:
         carry(reads)
         await _cancel_trailing_tasks([result])
@@ -1055,6 +1061,22 @@ def _defaulted_fact(
     return fact, "answered"
 
 
+def _later_dataset(state: ResolveState) -> LaterDataset | None:
+    """The datasets of the definite answer of the pass resolving `state` and the measure
+    its bindings elect, for the option a refusal standing on another measure offers
+    (`RegionResult.later_dataset`), or `None` when its elected shape names no dataset or
+    its measure has no label. The label reads as "International Aid Transparency
+    Initiative: gross disbursements"."""
+    elected = state.shape_draft
+    if elected is None or not elected.datasets:
+        return None
+    measure = measure_label_for_partition(elected_measure_values(elected, state.bindings)).text
+    shown = join_labels([source_label(dataset) for dataset in elected.datasets])
+    if measure is None or not shown:
+        return None
+    return LaterDataset(refs=tuple(elected.datasets), label=f"{shown}: {measure}")
+
+
 def _applies_bindings(
     first: ResolveState, theirs: Sequence[SlotBindingDraft], shape: ShapeDraft
 ) -> bool:
@@ -1096,14 +1118,30 @@ def _refusing_departures(result: RegionResult) -> tuple[str, ...]:
     return tuple(dict.fromkeys(fact.code for fact in facts if fact.code in REFUSING_DEPARTURES))
 
 
+# The reasons `_default_after_others_plan` gives before it knows the part's window starts
+# after the last year of the elected shape's datasets.
+_SKIPPED_BEFORE_LATE_WINDOW: Final = frozenset(
+    {
+        "skipped:no_observations_absent",
+        "skipped:no_elected_dataset",
+        "skipped:source_named",
+        "skipped:no_start_year",
+        "skipped:default_years_unknown",
+        "skipped:default_holds_window",
+    }
+)
+
+
 def _log_default_after_others(
     first: ResolveState, result: RegionResult, *, outcome: str, ms: int = 0
 ) -> None:
     """One line per part: the status of the answer standing before the
-    default-after-others pass and what the pass did (why it was skipped, at DEBUG, or the
-    status it reached, or that its answer stood) and its time."""
+    default-after-others pass and what the pass did (why it was skipped, or the status it
+    reached, or that its answer stood) and its time. A skip logs at DEBUG while the part's
+    window may start within the years the elected shape's datasets hold
+    (`_SKIPPED_BEFORE_LATE_WINDOW`), and at INFO once it starts after their last year."""
     logger.log(
-        logging.DEBUG if outcome.startswith("skipped:") else logging.INFO,
+        logging.DEBUG if outcome in _SKIPPED_BEFORE_LATE_WINDOW else logging.INFO,
         "default_after_others part=%d status=%s/%s outcome=%s ms=%d",
         first.variable_index,
         result.status,
