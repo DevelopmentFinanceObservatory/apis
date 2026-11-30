@@ -19,7 +19,7 @@ ROLE_NOUNS: Mapping[str, str] = MappingProxyType(
         "observationAbout": "place",
         "provider": "provider",
         "financingProvider": "provider",
-        "financingExtender": "provider",
+        "financingExtender": "agency",
         "source": "provider",
         "recipient": "recipient",
         "financingRecipient": "recipient",
@@ -33,6 +33,11 @@ ROLE_NOUNS: Mapping[str, str] = MappingProxyType(
 
 UNKNOWN_ROLE_NOUN = "entity"
 """The noun of a role column whose role `ROLE_NOUNS` does not name."""
+
+_IRREGULAR_PLURALS: Mapping[str, str] = MappingProxyType(
+    {"agency": "agencies", UNKNOWN_ROLE_NOUN: "entities"}
+)
+"""The plural of each role noun that does not take a plain "s"."""
 
 PROVENANCE_COLUMN = "provenance"
 """The frame column naming each row's source dataset, one of the frame grammar's facet identity
@@ -62,6 +67,11 @@ columns."""
 def role_noun(role: str) -> str:
     """The noun for a role column, `UNKNOWN_ROLE_NOUN` when `ROLE_NOUNS` does not name `role`."""
     return ROLE_NOUNS.get(role, UNKNOWN_ROLE_NOUN)
+
+
+def plural_noun(noun: str) -> str:
+    """The plural of a column noun: "agencies" for "agency", else the noun with an "s"."""
+    return _IRREGULAR_PLURALS.get(noun, f"{noun}s")
 
 
 def column_noun(column: str) -> str:

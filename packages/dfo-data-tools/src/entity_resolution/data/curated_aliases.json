@@ -21,8 +21,11 @@
   "DACPrivateDonors": ["private donors"],
   "DACRegionalDevelopmentBanks": ["regional development banks"],
   "DACUnitedNations": ["UN agencies", "UN entities"],
+  "ForeignCommonwealthAndDevelopmentOffice": ["FCDO"],
   "InternationalBankForReconstructionAndDevelopment": ["World Bank"],
   "InternationalDevelopmentAssociation": ["World Bank"],
   "InternationalMonetaryFund": ["IMF"],
+  "IrelandDepartmentOfForeignAffairs": ["Irish Aid"],
+  "SwedishInternationalDevelopmentCooperationAgency": ["Sida"],
   "WorldHealthOrganization": ["WHO"]
 }

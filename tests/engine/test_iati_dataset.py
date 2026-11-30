@@ -70,7 +70,14 @@ from search.engine.region import pipeline as pipeline_module
 from search.engine.region.codes import OBSERVATIONS_NO_POINTS
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
-from search.engine.source_scope import SourceReference, SourceScope, source_label
+from search.engine.source_scan import find_source_hits
+from search.engine.source_scope import (
+    SourceReference,
+    SourceScope,
+    build_source_dictionary,
+    match_source_words,
+    source_label,
+)
 from search.models import (
     DefinitePart,
     NoDataPart,
@@ -134,6 +141,12 @@ _YEARS = [2022, 2023, 2024]
 # The coverage gives 2025 as the last year the CRS and DAC2a hold and 2026 as IATI's.
 _CRS_YEARS = [*_YEARS, 2025]
 _IATI_YEARS = [*_CRS_YEARS, 2026]
+_LIVE_DATASET = DatasetRef(ref=_IATI, label="IATI data")
+_LIVE_SOURCE = SourceRef(
+    ref="dc/s/InternationalAidTransparencyInitiative",
+    label="International Aid Transparency Initiative (IATI)",
+)
+"""The labels the live catalogue gives IATI's Dataset and Source."""
 _CRS_TO_KENYA: CoverageRow = (_CRS_DISBURSEMENTS, "crs", _GBR, _KEN, _CRS_YEARS)
 
 
@@ -393,7 +406,7 @@ def _row(provenance: str, name: str, *, dataset: DatasetRef | None = None) -> Pr
     return ProvenanceRow(
         id=provenance,
         data_commons=DFO,
-        source=SourceRef(ref=f"dc/s/{name}", label=name),
+        source=_LIVE_SOURCE if dataset is not None else SourceRef(ref=f"dc/s/{name}", label=name),
         name=name,
         url="https://example.org",
         dataset=dataset,
@@ -407,7 +420,7 @@ def test_a_parsed_part_naming_iati_answers_when_recall_returns_only_the_crs_fami
     provenances, and a family lists the datasets that publish it, so the IATI family joins
     recall only where the two compare as datasets. The answer then reads IATI's series in
     place of refusing `qualifier_not_bound`."""
-    iati = DatasetRef(ref=_IATI, label="IATI")
+    iati = _LIVE_DATASET
     rows = (
         _row(_CRS, "CRS"),
         _row(_FCDO, "IATI FCDO", dataset=iati),
@@ -612,13 +625,39 @@ _LISTING = FakeCatalogue(
         _CRS: provenance_row(_CRS, BASE, name="OECD Creditor Reporting System (CRS)"),
         _DAC2A: provenance_row(_DAC2A, BASE, name="OECD DAC2a"),
         **{
-            member: provenance_row(member, DFO, dataset=DatasetRef(ref=_IATI, label="IATI"))
+            member: _row(member, member, dataset=_LIVE_DATASET)
             for member in (_FCDO, _SIDA, _UNFPA_PROVENANCE)
         },
     }
 )
 """A catalogue listing the CRS, DAC2a and three of IATI's publishers under the IATI
 Dataset, so a mention of the dataset's ref compiles, as the request's catalogue lists them."""
+
+
+def test_iati_and_its_full_name_name_the_dataset_inside_the_measure_words():
+    """The live catalogue labels the Dataset "IATI data" and its Source "International Aid
+    Transparency Initiative (IATI)", so the registry's alias keys the bare abbreviation and the
+    full name to the Dataset. A hit on the Source alone is dropped inside the measure
+    "IATI disbursements", and the part then refuses `qualifier_not_bound`."""
+    dictionary = build_source_dictionary(tuple(_LISTING.provenance_rows()))
+
+    for query, mention in (
+        ("IATI disbursements to Kenya in 2024", "IATI"),
+        (
+            "International Aid Transparency Initiative disbursements to Kenya in 2024",
+            "International Aid Transparency Initiative",
+        ),
+    ):
+        hits = find_source_hits(
+            query,
+            dictionary=dictionary,
+            entity_spans=["Kenya"],
+            measures=[query.split(" to ")[0]],
+            index=get_index(),
+        )
+
+        assert [hit.text for hit in hits] == [mention]
+        assert match_source_words(dictionary, mention) == (dictionary.references[_IATI],)
 
 
 @pytest.fixture

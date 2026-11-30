@@ -4335,6 +4335,7 @@ def elect_five_tuple_family(
     *,
     series_at_places: Callable[[ShapeDraft], bool | None] | None = None,
     stated_words: Callable[[ShapeDraft], AbstractSet[str]] | None = None,
+    noted_words: Callable[[ShapeDraft], AbstractSet[str]] | None = None,
 ) -> list[ShapeDraft]:
     """Keep the family of a five-tuple and role class that reads the most of the query, and
     return the shapes that remain, in order.
@@ -4345,8 +4346,7 @@ def elect_five_tuple_family(
 
     1. A family reading fewer of the query's phrases than another (`reads_fewer`) leaves.
        `phrases_read` gives the phrases each family's own codes read
-       (`query_phrases_read`), and on the region path the words its datasets note beside
-       them (`phase_rank_bind._phrases_reader`). "Imputed multilateral ODA to basic
+       (`query_phrases_read`). "Imputed multilateral ODA to basic
        education" reads the sector only on the sectors table, so DAC2a's imputed multilateral
        total leaves, and
        "net disbursements" reads a netting basis only the CRS rows hold, so the debt
@@ -4359,7 +4359,14 @@ def elect_five_tuple_family(
        stated word adds nothing beside a rival that codes it, as DAC1 reads "bilateral
        ODA" as one aid type, and nothing beside a rival the index does not carry, whose
        series name what they hold in words no phrase records: a debt series by bilateral
-       creditors compares with the CRS as it does without the word.
+       creditors compares with the CRS as it does without the word. `noted_words` gives
+       the query words a family's datasets note (`phase_rank_bind.dataset_noted_words`).
+       The family reads them beside a rival only where it reads a phrase of its own codes
+       that the rival does not read. "Climate ODA from Germany to Kenya" reads "climate"
+       on the climate table and not on the CRS, so the table's noted "ODA" reads there
+       too and the CRS, reading "ODA" alone, leaves. "Aid attributed to donors" reads only
+       the measure on the climate table and DAC2a's imputed line alike, so the noted "aid"
+       reads nothing and both stay.
     2. Between families reading the same phrases, as rule 1 reads them, one holding no
        series at the places the
        part names leaves when another holds one. `series_at_places` says whether a family
@@ -4390,15 +4397,23 @@ def elect_five_tuple_family(
     def score(shape: ShapeDraft) -> float:
         return -1.0 if shape.representative_score is None else shape.representative_score
 
-    def read(shape: ShapeDraft, rival: ShapeDraft) -> AbstractSet[str]:
-        """The phrases `shape` reads beside `rival`: those its codes read, and, beside a
-        rival the index carries, each word its datasets state that lies in no phrase
-        `rival` reads."""
+    def noted(shape: ShapeDraft, rival: ShapeDraft) -> AbstractSet[str]:
+        """The phrases `shape`'s codes read, and its noted words where those phrases hold
+        one `rival`'s codes do not read."""
         phrases = phrases_read(shape)
+        if noted_words is None or phrases_within(phrases, phrases_read(rival)):
+            return phrases
+        return phrases | noted_words(shape)
+
+    def read(shape: ShapeDraft, rival: ShapeDraft) -> AbstractSet[str]:
+        """The phrases `shape` reads beside `rival`: those its codes read, its noted words
+        where it reads a phrase `rival` does not (`noted`), and, beside a rival the index
+        carries, each word its datasets state that lies in no phrase `rival` reads."""
+        phrases = noted(shape, rival)
         stated = stated_words(shape) if stated_words is not None else ()
         if not stated or not index_carries_shape(rival, index):
             return phrases
-        theirs = phrases_read(rival)
+        theirs = noted(rival, shape)
         return phrases | {word for word in stated if not phrases_within({word}, theirs)}
 
     read_most = [
