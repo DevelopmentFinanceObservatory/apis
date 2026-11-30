@@ -777,7 +777,7 @@ class LiveVersionRecordWriter:
         content_version: str,
         rendering_key: str,
         artifact_digest: str,
-        expected: Mapping[str, object],
+        expected: Mapping[str, object] | None,
         move_facts: Mapping[str, object],
     ) -> bool:
         """See `VersionRecordWriter.settle_move_facts`. The link is read and written under

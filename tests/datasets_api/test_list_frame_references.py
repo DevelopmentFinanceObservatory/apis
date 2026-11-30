@@ -18,10 +18,12 @@ from google.api_core.exceptions import Forbidden, ServiceUnavailable
 from assembler.ports import FrameRef, FrameUnavailable
 from datasets_api import maintenance
 from datasets_api.maintenance import (
+    REFERENCE_GATE_ACCEPTS,
     FrameReferenceDisposition,
     frame_disposition,
     gcs_object_held,
     main,
+    reference_gate_accepts,
     run_list_frame_references,
 )
 from presentation_store import provider as presentation_provider
@@ -1036,3 +1038,150 @@ def test_a_store_failure_exits_2_and_writes_no_lines(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert json.loads(captured.err)["event"] == "datasets_maintenance_failed"
+
+
+# The exceptions of the reference gate job, as its definition in dfo-infra sets them: the
+# `--accept` form, one entry per pair, separated by any whitespace.
+_GATE_ACCEPTS = (
+    "ops_3f9a1c2e@ocv_77d0b2a1=recipe_frozen\n"
+    "  ops_5b21e9f0@ocv_0c4e8d13=artifact_missing ops_9d4c7a6b@ocv_e2f1a5c8=recipe_unmigrated"
+)
+
+
+def test_the_gates_exceptions_read_one_pair_and_disposition_per_entry():
+    assert reference_gate_accepts(_GATE_ACCEPTS) == {
+        ("ops_3f9a1c2e", "ocv_77d0b2a1"): FrameReferenceDisposition.RECIPE_FROZEN,
+        ("ops_5b21e9f0", "ocv_0c4e8d13"): FrameReferenceDisposition.ARTIFACT_MISSING,
+        ("ops_9d4c7a6b", "ocv_e2f1a5c8"): FrameReferenceDisposition.RECIPE_UNMIGRATED,
+    }
+    assert reference_gate_accepts(" \n ") == {}
+
+
+def _gate(
+    monkeypatch: pytest.MonkeyPatch,
+    stores: Stores,
+    presentation: FakePresentationStore,
+    accepts: str | None,
+) -> int:
+    _wired(monkeypatch, stores, presentation)
+    if accepts is None:
+        monkeypatch.delenv(REFERENCE_GATE_ACCEPTS, raising=False)
+    else:
+        monkeypatch.setenv(REFERENCE_GATE_ACCEPTS, accepts)
+    return main(["reference-gate"])
+
+
+def _gate_lines(
+    capsys: pytest.CaptureFixture[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    captured = capsys.readouterr()
+    return (
+        [json.loads(line) for line in captured.out.splitlines()],
+        [json.loads(line) for line in captured.err.splitlines()],
+    )
+
+
+@pytest.mark.parametrize(
+    ("accepted", "code"), [(False, 1), (True, 0)], ids=["no-exception", "excepted"]
+)
+def test_the_gate_reads_its_exceptions_from_the_jobs_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    accepted: bool,
+    code: int,
+):
+    stores, presentation, pairs = _rig(current=True)
+    _at_version_1(stores, pairs["served"])
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    accepts = _accept(pairs["served"], "recipe_unmigrated") if accepted else None
+
+    assert _gate(monkeypatch, stores, presentation, accepts) == code
+
+    out, err = _gate_lines(capsys)
+    *lines, closing = out
+    assert [line["disposition"] for line in lines] == ["recipe_unmigrated"]
+    assert closing["references"] == 1
+    listed, *unswept, gate = err
+    assert listed["event"] == "datasets_frame_references_listed"
+    assert [line["event"] for line in unswept] == (
+        [] if accepted else ["datasets_reference_gate_unswept"]
+    )
+    assert (gate["event"], gate["unswept"], gate["unswept_refused"]) == (
+        "datasets_reference_gate",
+        1,
+        0 if accepted else 1,
+    )
+
+
+@pytest.mark.parametrize(
+    ("accepts", "code"),
+    [
+        (None, 1),
+        ("ops_loose@ocv_loose=recipe_unmigrated", 0),
+        ("ops_loose@ocv_loose=recipe_frozen", 1),
+    ],
+    ids=["no-exception", "excepted-unmigrated", "excepted-in-another-disposition"],
+)
+def test_the_gate_refuses_an_unswept_row_no_card_draws(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    accepts: str | None,
+    code: int,
+):
+    stores, presentation, pairs = _rig(current=True)
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    # A version 1 row a writer stored after the last sweep, drawn by no card or share.
+    _store_recipe(
+        stores,
+        "ops_loose",
+        "ocv_loose",
+        {**_recipe(stores, pairs["served"]), "schema_version": 1, "replay_key": "loose"},
+    )
+
+    assert _gate(monkeypatch, stores, presentation, accepts) == code
+
+    out, err = _gate_lines(capsys)
+    assert [line["disposition"] for line in out[:-1]] == ["served"]
+    *_, gate = err
+    assert (gate["references_passed"], gate["unswept"]) == (True, 1)
+    refused = [
+        (line["spec_id"], line["content_version"])
+        for line in err
+        if line["event"] == "datasets_reference_gate_unswept"
+    ]
+    assert refused == ([] if code == 0 else [("ops_loose", "ocv_loose")])
+
+
+def test_the_gate_passes_over_swept_and_frozen_rows(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    stores, presentation, pairs = _rig(current=True)
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    frozen = {**_recipe(stores, pairs["served"]), "schema_version": 1, "replay_key": "frozen"}
+    _store_recipe(stores, "ops_frozen", "ocv_frozen", {**frozen, "frozen": "basis_undetermined"})
+
+    assert _gate(monkeypatch, stores, presentation, None) == 0
+
+    *_, gate = _gate_lines(capsys)[1]
+    assert (gate["unswept"], gate["unswept_refused"]) == (0, 0)
+
+
+@pytest.mark.parametrize("accepts", ["recipe_frozen", "ops_a@ocv_a=served"], ids=["bare", "served"])
+def test_a_malformed_gate_exception_exits_2(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], accepts: str
+):
+    stores, presentation, _ = _rig(current=True)
+
+    assert _gate(monkeypatch, stores, presentation, accepts) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    *_, failure = [json.loads(line) for line in captured.err.splitlines()]
+    assert (failure["task"], failure["error_type"]) == ("reference-gate", "ValueError")
+
+
+def test_the_gate_takes_no_argument():
+    with pytest.raises(SystemExit) as exited:
+        main(["reference-gate", "--accept", "ops_a@ocv_a=recipe_frozen"])
+
+    assert exited.value.code == 2
