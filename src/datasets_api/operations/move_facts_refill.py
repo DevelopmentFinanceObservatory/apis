@@ -68,6 +68,7 @@ from dataset_store.snapshot import ManifestFacts, select_servable_locations
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings, PublicSiteSettings
 from datasets_api.default_enrichment import coverage_roles
+from datasets_api.ledger import Charge
 from datasets_api.manifest import provenance_refs_of
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
@@ -527,7 +528,7 @@ def refill_move_facts(
 
     Raises:
         DatasetsStoreUnavailable: A store read or write failed.
-        MintBackpressure: No materialise permit came free in time.
+        MintBackpressure: No ledger reservation of the flat charge came free in time.
     """
     if target.stamp != facts_stamp(deps.code_index):
         return RefillOutcome.OTHER_INDEX
@@ -543,7 +544,8 @@ def refill_move_facts(
     if options is None or stored is None or not isinstance(facts, ManifestFacts):
         return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
     with bounded_materialise_slot(
-        deps.materialise_semaphore,
+        deps.materialise_ledger,
+        charge=Charge.flat,
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):

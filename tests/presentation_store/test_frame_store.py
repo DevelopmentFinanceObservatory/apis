@@ -74,6 +74,7 @@ from datasets_api.allowance import (
     AllowanceKind,
     LiveAllowanceLedger,
 )
+from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.manifest import version_document
 from datasets_api.recipe_store import RecipeRecord
 from datasets_api.reference_store import ReferenceWrite
@@ -834,16 +835,17 @@ def test_load_refuses_a_canonical_frame_over_the_row_bound_before_fetching_it():
 
 @pytest.mark.parametrize(
     ("size_bytes", "loads"),
-    [pytest.param(200_000_000, True, id="under"), pytest.param(250_000_000, False, id="past")],
+    [
+        pytest.param(DEFAULT_FRAME1_DECODE_MAX_BYTES, True, id="at-the-cap"),
+        pytest.param(DEFAULT_FRAME1_DECODE_MAX_BYTES + 1, False, id="past"),
+    ],
 )
 def test_load_bounds_a_frame1_document_by_its_recorded_size_as_datasets_does(
     size_bytes: int, loads: bool
 ):
-    """A frame1 document recorded at 250 MB is past the 216,600,000 bytes a Datasets read that
-    decodes it alone takes (`render.frame1_decode_max_bytes` at the default fold ceiling), so it
-    refuses `missing_rendering` before its object is fetched, as the Datasets observations door
-    refuses it `over_ceiling` (`tests/datasets_api/test_observations_door.py`). One at 200 MB
-    loads."""
+    """A frame1 document recorded one byte past the default `frame1_decode_max_bytes` refuses
+    `missing_rendering` before its object is fetched, as the Datasets observations door refuses
+    it `over_ceiling` (`tests/datasets_api/test_observations_door.py`). One at the cap loads."""
     snapshots, artifacts, frame_ref, _digest = _happy_path_fixture()
     key = (frame_ref.spec_id, frame_ref.content_version)
     snapshots.locations[key] = [

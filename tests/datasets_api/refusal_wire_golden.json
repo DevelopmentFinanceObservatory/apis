@@ -2008,20 +2008,20 @@
   "status": 400,
   "truncated": false
  },
- "publish-101-PublishBodyTooLarge": {
+ "publish-101-OverCeilingError": {
   "alternatives": null,
-  "cap": null,
+  "cap": 1,
   "cause": null,
-  "ceiling_kind": null,
-  "code": "request_invalid",
+  "ceiling_kind": "publish_body_decoded_bytes",
+  "code": "over_ceiling",
   "constraint_id": null,
-  "count": null,
-  "detail": "request Content-Length 1 exceeds this door's own admission limit of 1 bytes; refusing to read a body larger than this door holds in memory for one publish at its own row ceiling",
+  "count": 2,
+  "detail": "exemplar",
   "headers": null,
   "issues": null,
   "pointer": null,
   "retryable": false,
-  "status": 400,
+  "status": 422,
   "truncated": false
  },
  "publish-102-PublishBodyEncodingInvalid": {

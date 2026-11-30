@@ -19,7 +19,7 @@ marks its roots too.
 an analysis root read from any head since `read_since`, latest read first, up to `limit`, and
 skips each one a link already records as rendered from that head under the serving stamp, so a
 second run renders nothing. It renders as a root does (`current.head_rendering`), under a
-materialise permit, so the render writes the link and its head row with the serving stamp and
+ledger reservation, so the render writes the link and its head row with the serving stamp and
 the first reader of that head reads it with no render. The render leaves the new row's `read_at`
 unset, so a rendering nobody reads ages out of the window and is no longer rendered ahead. A
 rendering that mints nothing, as a sum that leaves the frame as it is, is linked under the head
@@ -30,8 +30,8 @@ other.
 Two callers run it, neither on a request thread:
 
 - The datasets worker, after an operation whose run materialised a raw version, renders ahead
-  from that version under the worker's one materialise permit, after the operation completes, so
-  the caller polling it is not held by renders of other roots
+  from that version under the worker's one-build ledger reservation, after the operation
+  completes, so the caller polling it is not held by renders of other roots
   (`operations.worker.run_operation`). A rebuild on a request thread queues a render-ahead
   operation for the worker instead (`operations.render_ahead_queue`), one per dataset and head.
   `DATASETS_RENDER_AHEAD_PER_HEAD` caps each, and the run's work deadline bounds it.
