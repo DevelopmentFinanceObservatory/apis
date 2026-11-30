@@ -911,8 +911,9 @@ _EMPTIED_ON_FORK = frozenset({"alternate_judges"})
 
 # The fields of `ResolveState` a part keeps when it adopts a fork's reading
 # (`ResolveState.adopt`): the pass's step timings, since the fork's phases ran inside the
-# pass's own.
-_KEPT_ON_ADOPT = frozenset({"timing"})
+# pass's own, and its `replayed_index`, which pins the fork's own election only, so a later
+# election of the part ranks its menu as any election does.
+_KEPT_ON_ADOPT = frozenset({"timing", "replayed_index"})
 
 # The fields of `_SHARED_ON_FORK` a part takes from a fork it adopts (`ResolveState.adopt`):
 # the pre-election snapshot the fork took when its own election began, and the entry its

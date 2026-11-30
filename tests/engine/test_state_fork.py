@@ -160,3 +160,15 @@ def test_an_adopted_fork_s_reads_replace_the_part_s_and_the_rest_are_cancelled(
     assert not shared.cancelled()
     assert state.alternate_walks == fork.alternate_walks
     assert state.alternates_presence is taken
+
+
+def test_an_adopting_part_keeps_its_own_election_unpinned(monkeypatch: pytest.MonkeyPatch):
+    """The fork's `replayed_index` pins the fork's own election to the stand-in; the part
+    that adopts its reading keeps its own, so a later election of the part ranks its menu."""
+    state = _answered_state(monkeypatch)
+    fork = state.fork()
+    fork.replayed_index = 1
+
+    state.adopt(fork)
+
+    assert state.replayed_index is None
