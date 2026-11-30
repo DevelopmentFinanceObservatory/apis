@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -19,6 +20,7 @@ from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api import maintenance, recipe_store
 from datasets_api.maintenance import run_restore_recipes, run_survey_recipes
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_platform.store_errors import extract_sqlstate
 from tests.dataset_store.live_database import live_database  # noqa: F401  (a fixture)
 from tests.dataset_store.test_live import _DSN, _pool
 
@@ -415,3 +417,118 @@ def test_a_restore_refuses_every_row_of_a_key_cycle(
         ("ops_c", "replay_key_held", "ops_a@ocv_a"),
     ]
     assert _rows(stores) == before
+
+
+# Rows already at schema version 2, which a run counts and never reads.
+_CURRENT = [(f"ops_current_{index}", f"ocv_current_{index}") for index in range(3)]
+
+
+def _seed_written_and_current(stores: Stores) -> None:
+    """Store two rows a run rewrites, a twin it retires, and `_CURRENT` rows stating schema
+    version 2 under keys no run touches."""
+    for pair in (*_WRITTEN, *_CURRENT):
+        _hold_pair(stores, pair)
+    _kind_recipe(stores, [_legacy_root(_PLACE, ["party_kind", "kind"])], pair=_NORMALISED)
+    _kind_recipe(stores, [_legacy_root(_PLACE, ["kind", "party_kind"])], pair=_SUPERSEDED)
+    _kind_recipe(stores, [_legacy_root(_FLOW, ["kind"])], pair=_UNCHANGED)
+    for spec_id, content_version in _CURRENT:
+        key = f"rpk_{spec_id}"
+        _store_recipe(
+            stores,
+            spec_id,
+            content_version,
+            {"schema_version": 2, "normal_form_hash": f"rnf_{spec_id}", "replay_key": key},
+        )
+
+
+class _ReadRows:
+    """A dataset store that records the pair of every row a statement returns."""
+
+    def __init__(self, store: LiveDatasetStore) -> None:
+        self._store = store
+        self.pairs: set[tuple[object, object]] = set()
+
+    @contextmanager
+    def transaction(self) -> Iterator[Any]:
+        with self._store.transaction() as tx:
+            yield _ReadTransaction(tx, self.pairs)
+
+
+class _ReadTransaction:
+    def __init__(self, tx: Any, pairs: set[tuple[object, object]]) -> None:
+        self._tx = tx
+        self._pairs = pairs
+
+    def execute(self, sql: str, params: Any = ()) -> None:
+        self._tx.execute(sql, params)
+
+    def fetch_one(self, sql: str, params: Any = ()) -> Any:
+        rows = self.fetch_all(sql, params)
+        return rows[0] if rows else None
+
+    def fetch_all(self, sql: str, params: Any = ()) -> Any:
+        rows = self._tx.fetch_all(sql, params)
+        self._pairs.update((row.get("subject_id"), row.get("content_version")) for row in rows)
+        return rows
+
+
+@pytest.mark.parametrize("dry_run", [True, False], ids=["dry", "real"])
+def test_a_run_never_reads_a_row_already_at_version_2(
+    stores: Stores, capsys: pytest.CaptureFixture[str], dry_run: bool
+):
+    """The run counts the rows at schema version 2 in the database and no statement of it
+    returns one, so their bodies never reach the run."""
+    _seed_written_and_current(stores)
+    read = _ReadRows(cast(LiveDatasetStore, stores.store))
+    reading = cast(Stores, _LiveStores(cast(LiveDatasetStore, read)))
+
+    assert _run(reading, runner_since=_RUNNER_SINCE, dry_run=dry_run) == 0
+
+    summary = _one(_lines(capsys), "datasets_recipes_normalised")
+    assert (summary["recipes"], summary["current"]) == (len(_WRITTEN), len(_CURRENT))
+    assert set(_WRITTEN) <= read.pairs
+    assert read.pairs.isdisjoint(_CURRENT)
+
+
+def test_a_dry_run_locks_no_stored_row_and_its_lines_are_the_real_runs(
+    stores: Stores, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    """While a dry run writes, another connection can lock every row it plans without waiting,
+    and the real run then writes what the dry run reported."""
+    _seed_written_and_current(stores)
+    before = _rows(stores)
+    write = maintenance._write_upgrade
+    refused: list[str | None] = []
+    pool = _pool(size=1)
+    other = LiveDatasetStore(connections=pool)
+
+    def probing(tx: Any, plan: Any, **kwargs: Any) -> Any:
+        written = write(tx, plan, **kwargs)
+        try:
+            with other.transaction() as probe:
+                probe.fetch_all(
+                    "SELECT subject_id FROM datasets.frame_recipe "
+                    "WHERE subject_id IN (%s, %s, %s) FOR UPDATE NOWAIT",
+                    tuple(spec_id for spec_id, _ in _WRITTEN),
+                )
+        except Exception as exc:
+            refused.append(extract_sqlstate(exc))
+        return written
+
+    monkeypatch.setattr(maintenance, "_write_upgrade", probing)
+    try:
+        assert _run(stores, runner_since=_RUNNER_SINCE, dry_run=True) == 0
+    finally:
+        pool.close_all()
+    monkeypatch.setattr(maintenance, "_write_upgrade", write)
+    dry = _one(_lines(capsys), "datasets_recipes_normalised")
+
+    assert refused == []
+    assert _rows(stores) == before
+    assert _preimages(stores) == []
+    assert _run(stores, runner_since=_RUNNER_SINCE) == 0
+    real = _one(_lines(capsys), "datasets_recipes_normalised")
+    assert {key: value for key, value in dry.items() if key not in ("dry_run", "run_id")} == {
+        key: value for key, value in real.items() if key not in ("dry_run", "run_id")
+    }
+    assert (real["normalised"], real["superseded"], real["unchanged"]) == (2, 1, 0)

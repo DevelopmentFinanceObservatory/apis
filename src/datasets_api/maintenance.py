@@ -443,7 +443,8 @@ each rewrite the run writes the row's pre-image to `datasets.frame_recipe_preima
 `run_id` and `run_at`, the pair, the `schema_version` the old body states, the old body, hashes
 and `superseded_at` copied from the row, and the columns the rewrite writes, under `swept_`. A
 rewrite that rolls back leaves no pre-image, nor does a transaction that fails.
-`--dry-run` runs the same transaction and rolls it back, so its lines are the real run's, its
+`--dry-run` runs the same statements in one transaction over a temporary copy of the rows the
+run reads, locking no stored row, and rolls it back, so its lines are the real run's, its
 pre-images go with it, and a second real run reads only the rows the first left. `diff-recipes` reports a recipe whose `kind`
 it rewrote as `roots_unreadable`, since its stored frame was computed from a rendering the door
 has retired. Once a pin carries `deflation_basis`, an image from before the basis refuses the
@@ -2916,8 +2917,9 @@ def run_normalise_recipes(
     pass changes nothing; a row still waiting holds `replay_key_held`. Each write runs under a
     savepoint, so a live row the route stores with the same key after the holder check leaves
     that row alone held (`_write_upgrade`). A row the rewrite cannot read takes
-    `form_unreached` and the run carries on. With `dry_run` the same transaction rolls back,
-    so its lines are the real run's.
+    `form_unreached` and the run carries on. With `dry_run` the same statements run over a
+    temporary copy of the rows the run reads (`_dry_copy`) and the transaction rolls back, so
+    its lines are the real run's and it locks no stored row.
 
     Each row takes one outcome, so the summary's `normalised`, `superseded`, `unchanged` and
     skip counts add up to its `recipes`, the rows read at version 1. A row's skip line names
@@ -2944,13 +2946,21 @@ def run_normalise_recipes(
 
     Each rewrite writes its row's pre-image under the run's `run_id`, which the summary names
     and `run_restore_recipes` reads, and a dry run names none."""
+    form = json.dumps(RECIPE_FORM)
     with datasets.transaction() as tx:
-        rows = tx.fetch_all(
+        counted = tx.fetch_one(
+            "SELECT count(*) AS current FROM datasets.frame_recipe "
+            "WHERE recipe -> 'schema_version' = %s::jsonb",
+            (form,),
+        )
+        unswept = tx.fetch_all(
             "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe, "
             "recorded_at FROM datasets.frame_recipe "
-            "ORDER BY recorded_at, subject_id, content_version"
+            "WHERE (recipe -> 'schema_version' = %s::jsonb) IS NOT TRUE "
+            "ORDER BY recorded_at, subject_id, content_version",
+            (form,),
         )
-    unswept = [row for row in rows if _form_of(row["recipe"]) != RECIPE_FORM]
+    current = cast(int, cast(Mapping[str, Any], counted)["current"])
     snapshots = LiveSnapshotReader(store=datasets)
     root_bases = cache(partial(_root_bases, snapshots))
     root_roles = cache(partial(_root_roles, snapshots))
@@ -3010,7 +3020,8 @@ def run_normalise_recipes(
     run = _Run(run_id=uuid4().hex, run_at=now())
     try:
         with datasets.transaction() as tx:
-            swept = _upgrade_rows(tx, plans, run=run, now=now)
+            tables = _dry_copy(tx, plans) if dry_run else _STORED
+            swept = _upgrade_rows(tx, plans, run=run, now=now, tables=tables)
             if dry_run:
                 raise _RolledBack(swept)
     except _RolledBack as rolled:
@@ -3075,7 +3086,7 @@ def run_normalise_recipes(
         # The id `restore-recipes --run` takes; a dry run keeps no pre-image to restore.
         run_id=None if dry_run else run.run_id,
         recipes=len(unswept),
-        current=len(rows) - len(unswept),
+        current=current,
         **outcomes,
         **counts,
         # The card counts are unknown when the Presentation database could not be read.
@@ -3399,10 +3410,92 @@ def _in_passes[T, B](items: Sequence[T], attempt: Callable[[T], B | None]) -> li
         waiting = [item for item, _ in blocked]
 
 
-def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Clock) -> _Swept:
-    """Write each planned row that holds no skip reason in `tx`, as `run_normalise_recipes`
-    describes, with its pre-image under `run` (`_write_upgrade`), and return what it wrote and
-    left.
+@dataclass(frozen=True)
+class _SweepTables:
+    """The recipe table a run writes and the table its pre-images go to."""
+
+    recipes: str
+    preimages: str
+
+
+_STORED = _SweepTables(recipes="datasets.frame_recipe", preimages="datasets.frame_recipe_preimage")
+"""The tables a real run writes."""
+
+_DRY = _SweepTables(recipes="sweep_frame_recipe", preimages="sweep_frame_recipe_preimage")
+"""The temporary tables a dry run writes, which `_dry_copy` creates."""
+
+_RECIPE_ROW = (
+    "subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at, superseded_at"
+)
+
+
+def _dry_copy(tx: Transaction, plans: Sequence[_Plan]) -> _SweepTables:
+    """Create `_DRY`'s temporary tables in `tx`, with the recipe table's primary key and partial
+    unique index on live replay keys, copy into them every row a run of `plans` reads, and
+    return them.
+
+    A run reads the row of each plan it would write and the live holder of each replay key it
+    would give, and moves keys only onto keys of that set, so the copy answers every statement
+    of the run as the stored table would when the copy was taken. Plain reads take no row
+    locks, so a dry run holds none on `datasets.frame_recipe` and keeps no recipe write
+    waiting. The tables are dropped when the dry run's transaction rolls back.
+    """
+    tx.execute(
+        f"CREATE TEMPORARY TABLE {_DRY.recipes} ("
+        "subject_id text NOT NULL, content_version text NOT NULL, "
+        "normal_form_hash text NOT NULL, replay_key text NOT NULL, recipe jsonb NOT NULL, "
+        "recorded_at timestamptz NOT NULL, superseded_at timestamptz, "
+        "PRIMARY KEY (subject_id, content_version))",
+        (),
+    )
+    tx.execute(
+        f"CREATE UNIQUE INDEX {_DRY.recipes}_replay_key_idx "
+        f"ON {_DRY.recipes} (replay_key) WHERE superseded_at IS NULL",
+        (),
+    )
+    tx.execute(
+        f"CREATE TEMPORARY TABLE {_DRY.preimages} ("
+        "run_id text NOT NULL, run_at timestamptz NOT NULL, subject_id text NOT NULL, "
+        "content_version text NOT NULL, schema_version integer, recipe jsonb NOT NULL, "
+        "normal_form_hash text NOT NULL, replay_key text NOT NULL, "
+        "superseded_at timestamptz, swept_recipe jsonb NOT NULL, "
+        "swept_normal_form_hash text NOT NULL, swept_replay_key text NOT NULL, "
+        "swept_superseded_at timestamptz, PRIMARY KEY (run_id, subject_id, content_version))",
+        (),
+    )
+    for plan in plans:
+        if plan.upgraded is None:
+            continue
+        tx.execute(
+            f"INSERT INTO {_DRY.recipes} ({_RECIPE_ROW}) SELECT {_RECIPE_ROW} "
+            f"FROM {_STORED.recipes} WHERE subject_id = %s AND content_version = %s "
+            "ON CONFLICT DO NOTHING",
+            (plan.spec_id, plan.content_version),
+        )
+        _copy_holders(tx, _DRY, plan.upgraded["replay_key"])
+    return _DRY
+
+
+def _copy_holders(tx: Transaction, tables: _SweepTables, replay_key: str) -> None:
+    """Copy into a dry run's `tables` the live stored row holding `replay_key` when the copy
+    has no row of its pair, so a row the analysis route stores while the dry run reads is met
+    as the real run meets it. A real run's `tables` are the stored ones, and need no copy."""
+    if tables == _STORED:
+        return
+    tx.execute(
+        f"INSERT INTO {tables.recipes} ({_RECIPE_ROW}) SELECT {_RECIPE_ROW} "
+        f"FROM {_STORED.recipes} WHERE replay_key = %s AND superseded_at IS NULL "
+        "ON CONFLICT DO NOTHING",
+        (replay_key,),
+    )
+
+
+def _upgrade_rows(
+    tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Clock, tables: _SweepTables
+) -> _Swept:
+    """Write each planned row that holds no skip reason in `tables` through `tx`, as
+    `run_normalise_recipes` describes, with its pre-image under `run` (`_write_upgrade`), and
+    return what it wrote and left.
 
     Raises:
         _SweptElsewhere: A row it would write is no longer at schema version 1.
@@ -3414,7 +3507,7 @@ def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Cl
     for plan in pending:
         # The lock holds the row against a second run until this transaction ends.
         row = tx.fetch_one(
-            "SELECT recipe, superseded_at FROM datasets.frame_recipe "
+            f"SELECT recipe, superseded_at FROM {tables.recipes} "
             "WHERE subject_id = %s AND content_version = %s FOR UPDATE",
             (plan.spec_id, plan.content_version),
         )
@@ -3426,12 +3519,13 @@ def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Cl
 
     def upgrade(plan: _Plan) -> str | None:
         upgraded = cast(dict[str, Any], plan.upgraded)
+        _copy_holders(tx, tables, upgraded["replay_key"])
         # The replay key's unique index covers live rows alone, so a superseded row claims no
         # key and is written beside any holder.
         held = (
             tx.fetch_one(
                 "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
-                "FROM datasets.frame_recipe WHERE replay_key = %s AND superseded_at IS NULL "
+                f"FROM {tables.recipes} WHERE replay_key = %s AND superseded_at IS NULL "
                 "AND NOT (subject_id = %s AND content_version = %s)",
                 (upgraded["replay_key"], plan.spec_id, plan.content_version),
             )
@@ -3444,7 +3538,9 @@ def _upgrade_rows(tx: Transaction, plans: Sequence[_Plan], *, run: _Run, now: Cl
             return holder
         remaining.discard(plan.pair)
         if held is None or _is_current_twin(held, upgraded):
-            taker = _write_upgrade(tx, plan, superseding=held is not None, run=run, now=now)
+            taker = _write_upgrade(
+                tx, plan, superseding=held is not None, run=run, now=now, tables=tables
+            )
             if taker is None:
                 written.append((plan, held is not None))
             else:
@@ -3490,7 +3586,13 @@ class _KeyTaken:
 
 
 def _write_upgrade(
-    tx: Transaction, plan: _Plan, *, superseding: bool, run: _Run, now: Clock
+    tx: Transaction,
+    plan: _Plan,
+    *,
+    superseding: bool,
+    run: _Run,
+    now: Clock,
+    tables: _SweepTables,
 ) -> _KeyTaken | None:
     """Write `plan`'s upgraded body and hashes on its row, retiring it when `superseding`, with
     the row's pre-image under `run`, and return `None`; or, when a live row has taken its new
@@ -3509,17 +3611,18 @@ def _write_upgrade(
     retired_at = now() if superseding else None
     pair = (plan.spec_id, plan.content_version)
     stated = _form_of(plan.stored)
+    _copy_holders(tx, tables, upgraded["replay_key"])
     tx.execute("SAVEPOINT recipe_upgrade", ())
     try:
         tx.execute(
-            "INSERT INTO datasets.frame_recipe_preimage "
+            f"INSERT INTO {tables.preimages} "
             "(run_id, run_at, subject_id, content_version, schema_version, recipe, "
             "normal_form_hash, replay_key, superseded_at, swept_recipe, swept_normal_form_hash, "
             "swept_replay_key, swept_superseded_at) "
             "SELECT %s, %s, subject_id, content_version, CAST(%s AS integer), recipe, "
             "normal_form_hash, replay_key, superseded_at, %s, %s, %s, "
             "COALESCE(superseded_at, %s) "
-            "FROM datasets.frame_recipe WHERE subject_id = %s AND content_version = %s",
+            f"FROM {tables.recipes} WHERE subject_id = %s AND content_version = %s",
             (
                 run.run_id,
                 run.run_at,
@@ -3532,7 +3635,7 @@ def _write_upgrade(
             ),
         )
         tx.execute(
-            "UPDATE datasets.frame_recipe "
+            f"UPDATE {tables.recipes} "
             "SET normal_form_hash = %s, replay_key = %s, recipe = %s, "
             "superseded_at = COALESCE(superseded_at, %s) "
             "WHERE subject_id = %s AND content_version = %s",
@@ -3549,7 +3652,7 @@ def _write_upgrade(
             raise
         tx.execute("ROLLBACK TO SAVEPOINT recipe_upgrade", ())
         taker = tx.fetch_one(
-            "SELECT subject_id, content_version FROM datasets.frame_recipe "
+            f"SELECT subject_id, content_version FROM {tables.recipes} "
             "WHERE replay_key = %s AND superseded_at IS NULL "
             "AND NOT (subject_id = %s AND content_version = %s)",
             (upgraded["replay_key"], plan.spec_id, plan.content_version),
