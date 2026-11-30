@@ -32,8 +32,11 @@ A read of more than `MOVE_FACTS_MAX_CELLS` cells states the facts each column's 
 give, with no check over its rows (`MoveFactsModel.checked` false, `calls.unchecked_move_facts`):
 its periods, units, StatVars, facets, roles and their counts, and the facts read from outside
 the engine. `calls` is empty and each sum's code null. Past the cap the tap holds no cells, only
-each column's distinct values (`_Columns`), and the default enrichment is read for one cell, to
-name the read's roles. A read whose roles the enrichment would add as columns states none.
+the distinct values of the columns those facts read (`_Columns`), and the default enrichment is
+read for one cell, to name the read's roles. A read whose roles the enrichment would add as
+columns states none, and so does a read whose columns hold more than `MOVE_FACTS_MAX_DISTINCT`
+distinct values together, which logs `MOVE_FACTS_SKIPPED_MARKER` and is no deferral: the same
+bytes hold the same values whatever a later read's time.
 
 A root holding two or more StatVars is read summed (`analysis_roots.implied_groupby`, `{"by":
 ["time_period"], "op": "sum"}`), which writes one row per group of the other columns under the
@@ -93,6 +96,7 @@ from dfo_analysis_engine import calls
 from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.engine.common import Units, entity_roles
 from dfo_analysis_engine.engine.move_facts import MoveFacts, SummedRead
+from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
 from materialise.errors import OverCeilingError
 from materialise.groupby_codes import CodesCollapse
 from materialise.reshape import RollupNotSummableError
@@ -100,6 +104,7 @@ from statvar_members import FiveTuple
 
 __all__ = [
     "MOVE_FACTS_MAX_CELLS",
+    "MOVE_FACTS_MAX_DISTINCT",
     "MoveFactsTap",
     "RootViewUnread",
     "facts_stamp",
@@ -126,8 +131,9 @@ the cap."""
 MOVE_FACTS_FAILED_MARKER = "datasets_move_facts_failed"
 
 # Logged, with the subject, when the summed read folds more frame rows than a groupby may, the
-# read's roles are no columns of the file, or the facts cannot end by their deadline
-# (`render.move_facts_deadline`).
+# read's roles are no columns of the file, the columns a read past `MOVE_FACTS_MAX_CELLS`
+# reads hold more than `MOVE_FACTS_MAX_DISTINCT` distinct values, or the facts cannot end by
+# their deadline (`render.move_facts_deadline`).
 MOVE_FACTS_SKIPPED_MARKER = "datasets_move_facts_skipped"
 
 UNCELLED = frozenset({"status"})
@@ -235,25 +241,62 @@ class _Cells:
 _SLICE_ROWS = 25_000
 
 
+MOVE_FACTS_MAX_DISTINCT = 100_000
+"""The most distinct values `_Columns` holds, over every column it reads together. A held
+value takes about 100 bytes as a member of a Python set of strings, so the budget holds
+about 10 MB, as much as a buffer of `MOVE_FACTS_MAX_CELLS` cells (about 11 MB). A CRS family
+over 150 recipients, 30 donors, 20 years and a few hundred StatVars holds about 1,000. A
+read past it states no facts: its distinct values are those of the same bytes whatever a
+later read's time, so a refill would pass the budget again."""
+
+
 class _Columns:
-    """The distinct values of each column but `value` of the tables added, the reads the facts
-    past `MOVE_FACTS_MAX_CELLS` take (`calls.unchecked_move_facts`). A column holds as many
-    values as it has distinct ones, whatever the rows."""
+    """The distinct values of the columns the facts past `MOVE_FACTS_MAX_CELLS` read
+    (`calls.unchecked_move_facts`): `stat_var`, `time_period`, `unit`, each facet axis and each
+    role, every column of a frame-layout file but `value` and the enrichment columns that
+    describe a place or party another column names (`place_type.enrichment_role`). Each
+    column's values are a running set, which a table adds only its own distinct values to.
+    Once the sets would hold more than `MOVE_FACTS_MAX_DISTINCT` values together, the
+    collector holds none (`over`)."""
 
     def __init__(self) -> None:
-        self._held: dict[str, pa.Array | pa.ChunkedArray] = {}
+        self._held: dict[str, set[object]] = {}
+        self._types: dict[str, pa.DataType] = {}
+        self._count = 0
+        self._over = False
 
     def add(self, table: pa.Table) -> None:
-        for name in table.column_names:
-            if name == VALUE_COLUMN:
+        if self._over:
+            return
+        fresh: dict[str, set[object]] = {}
+        count = self._count
+        for field in table.schema:
+            if field.name == VALUE_COLUMN or enrichment_role(field.name, roles=TYPED_ROLES):
                 continue
-            values = table.column(name).unique()
-            held = self._held.get(name)
-            self._held[name] = values if held is None else pa.chunked_array([held, values]).unique()
+            values = set(table.column(field.name).unique().to_pylist())
+            values.difference_update(self._held.get(field.name, ()))
+            count += len(values)
+            if count > MOVE_FACTS_MAX_DISTINCT:
+                self._held, self._types, self._count, self._over = {}, {}, 0, True
+                return
+            fresh[field.name] = values
+            self._types.setdefault(field.name, field.type)
+        for name, values in fresh.items():
+            self._held.setdefault(name, set()).update(values)
+        self._count = count
+
+    @property
+    def over(self) -> bool:
+        """Whether the columns read hold more than `MOVE_FACTS_MAX_DISTINCT` distinct values
+        together, which no later table undoes."""
+        return self._over
 
     def distinct(self) -> dict[str, pa.Array | pa.ChunkedArray]:
         """Each column's distinct values, in no stated order."""
-        return dict(self._held)
+        return {
+            name: pa.array(list(values), type=self._types[name])
+            for name, values in self._held.items()
+        }
 
 
 class RootViewUnread(Exception):
@@ -374,7 +417,15 @@ class MoveFactsTap:
             self._summed_read is None or self._group_cells is None or self._group_cells.over
         )
 
+    def _settled_none(self) -> bool:
+        """Whether every read the facts may describe is past `MOVE_FACTS_MAX_CELLS` cells and
+        its columns past `MOVE_FACTS_MAX_DISTINCT` values, so the file states no facts and the
+        tap reads no more."""
+        return self._capped() and self._columns.over
+
     def _add_cells(self, group: pa.Table) -> None:
+        if self._settled_none():
+            return
         cells = group.drop_columns([name for name in group.column_names if name in UNCELLED])
         if self._schema is None:
             self._schema = cells.schema
@@ -431,6 +482,10 @@ class MoveFactsTap:
             return None
 
     def _facts(self, deadline: float) -> MoveFactsModel | None:
+        if self._settled_none():
+            # Every read the facts may describe is unchecked, so the summed read's fold
+            # would decide nothing.
+            return self._too_distinct()
         summed_read = None
         cells: pa.Table | None = None
         rows: int | None = self._rows
@@ -503,7 +558,10 @@ class MoveFactsTap:
         (`_summed_cells`), so a kept column's distinct values over its groups are those over
         the file's rows, each of which lies in one group; its StatVar is the definition's
         own, and its methods those its fold gives. `None`, logged, when a role of the read is
-        no column of the file, as one the enrichment would add."""
+        no column of the file, as one the enrichment would add, and when the columns hold more
+        than `MOVE_FACTS_MAX_DISTINCT` distinct values (`_Columns`)."""
+        if self._columns.over:
+            return self._too_distinct()
         assert self._sample is not None
         columns = self._columns.distinct()
         sample = self._sample
@@ -621,6 +679,17 @@ class MoveFactsTap:
     def _skipped(self) -> None:
         logger.info(
             "%s subject_id=%s rows=%s", MOVE_FACTS_SKIPPED_MARKER, self._subject_id, self._rows
+        )
+
+    def _too_distinct(self) -> None:
+        logger.info(
+            "%s subject_id=%s rows=%s: the columns of a read past %s cells hold more than %s "
+            "distinct values",
+            MOVE_FACTS_SKIPPED_MARKER,
+            self._subject_id,
+            self._rows,
+            MOVE_FACTS_MAX_CELLS,
+            MOVE_FACTS_MAX_DISTINCT,
         )
 
     def _deferred(self) -> None:

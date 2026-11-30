@@ -413,6 +413,43 @@ def test_a_tap_past_both_caps_holds_no_more_cells(monkeypatch: pytest.MonkeyPatc
     assert (facts.checked, facts.calls, facts.sum_all) == (False, [], None)
 
 
+def test_a_read_past_the_cap_whose_columns_pass_the_distinct_budget_states_no_facts(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Past `MOVE_FACTS_MAX_CELLS` the tap holds each read column's distinct values, never
+    more than `MOVE_FACTS_MAX_DISTINCT` of them together. A file whose columns pass the budget
+    states no facts and is no deferral, since its bytes hold the same values at a later read."""
+    monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", 2)
+    monkeypatch.setattr(move_facts, "_SLICE_ROWS", 1)
+    # One StatVar, two recipients, three years, one unit and one provenance: eight values.
+    monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_DISTINCT", 8)
+    within = pa.table(
+        {name: [row[at] for row in _rows(("SV_A",))] for at, name in enumerate(_COLUMNS)}
+    )
+    past = within.set_column(
+        _COLUMNS.index("recipient"), "recipient", pa.array(["country/UGA"] * within.num_rows)
+    )
+
+    def held(tap: move_facts.MoveFactsTap) -> int:
+        return sum(len(values) for values in tap._columns.distinct().values())
+
+    control = _tap(_index(_A, _B), summed=False)
+    control.add(within)
+    tap = _tap(_index(_A, _B), summed=False)
+    tap.add(within)
+    held_within = held(tap)
+    tap.add(past)
+
+    assert (held_within, held(tap)) == (8, 0)
+    assert control.facts(deadline=time.monotonic() + 60) is not None
+    with caplog.at_level(logging.INFO, logger=move_facts.__name__):
+        assert tap.facts(deadline=time.monotonic() + 60) is None
+    assert not tap.deferred
+    assert [record.getMessage().split()[0] for record in caplog.records] == [
+        move_facts.MOVE_FACTS_SKIPPED_MARKER
+    ]
+
+
 def test_a_tap_whose_reads_took_its_budget_reads_no_later_row_group() -> None:
     """Each read of a row group counts against the tap's reading budget, so once its reads
     have taken it the tap reads no later group and its facts are deferred."""
