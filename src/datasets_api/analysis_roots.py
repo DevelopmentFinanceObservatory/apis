@@ -46,7 +46,8 @@ sum. When the sum refuses
 `datasets_analysis_root_sum_refused` line when it locates the root. A root whose groupby summed
 StatVars names them (`ResolvedRoot.stat_vars_summed`). The first read that folds a refused sum
 records it on the version's records (`VersionLister.record_sum_refused`), keyed by the root's
-mint options and the code index and render format it was folded under, and the first read that
+mint options, the code index and render format it was folded under and the version of the fold
+(`materialise.reshape.SUM_FOLD_VERSION`), and the first read that
 counts the StatVars of a version whose trace counts no observations from its stored frame
 records them (`VersionLister.record_frame_stat_vars`). Every later read, in every mode, takes
 those StatVars from the records, reading no frame, and reads a recorded refusal before any
@@ -121,6 +122,7 @@ from artifact_store.errors import ArtifactNotFoundError
 from code_index.query import CodeIndex
 from code_index.types import CompositeDeclaration, summable_axes
 from dataset_store.snapshot import (
+    ManifestFacts,
     SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
@@ -207,7 +209,7 @@ from dfo_analysis_engine.place_type import (
     enrichment_role,
 )
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise.reshape import RollupNotSummableError
+from materialise.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
@@ -545,6 +547,16 @@ class _Deferred:
 
 
 @dataclass(frozen=True)
+class _RefusalKey:
+    """What a refused sum is recorded under besides its version (`LiveRootSource._refusal_key`):
+    a column of `datasets.version_sum_refusal` each."""
+
+    options_sha256: str
+    rendered_under: str
+    fold_version: int
+
+
+@dataclass(frozen=True)
 class _Resolution:
     """What the records say of a root (`LiveRootSource._resolution`): `named`, the dataset
     version it reads, whose manifest is `stored`, judged for revocation under
@@ -817,9 +829,9 @@ class LiveRootSource:
         self._versions: dict[str, str] = dict(settled or {})
         # The StatVars with rows in each old-trace dataset version, by (spec id, version).
         self._stat_vars: dict[tuple[str, str], list[str]] = {}
-        # Each refused sum this source met or read, by (spec id, version, options key,
-        # rendering stamp) as `_refusal_key` keys its record.
-        self._sum_refused: dict[tuple[str, str, str, str], dict[str, str]] = {}
+        # Each refused sum this source met or read, by (spec id, version, and what
+        # `_refusal_key` keys its record by).
+        self._sum_refused: dict[tuple[str, str, _RefusalKey], dict[str, str]] = {}
         # The `by` of the refused sum each root read unsummed was implied with, by its frame.
         self._refused_by: dict[tuple[str, str], list[str]] = {}
 
@@ -1170,7 +1182,7 @@ class LiveRootSource:
                 raise StatVarsNeeded(
                     spec_id=spec_id,
                     content_version=content_version,
-                    rows=stored.coverage.rows,
+                    rows=self._fewest_rows(resolution),
                     options=resolution.options,
                 )
             self._stat_vars[(spec_id, content_version)] = self._stored_stat_vars(
@@ -1357,31 +1369,37 @@ class LiveRootSource:
             stat_vars=stat_vars,
         )
 
-    def _refusal_key(self, options: Mapping[str, Any]) -> tuple[str, str]:
-        """The `options_key` and `rendered_under` a refused sum of `options` is recorded
-        under: the options' RFC 8785 JSON, and the serving code index and render format
-        (`versions.rendering_stamp`), which the summable axes follow."""
-        return (
-            rfc8785.dumps(dict(options)).decode(),
-            rendering_stamp(self._deps.code_index.stamp.content_hash),
+    def _refusal_key(self, options: Mapping[str, Any]) -> _RefusalKey:
+        """What a refused sum of `options` is recorded under: the SHA-256 of the options'
+        RFC 8785 JSON, the serving code index and render format
+        (`versions.rendering_stamp`), which the summable axes follow, and the version of the
+        sum's fold (`SUM_FOLD_VERSION`), which its preconditions follow."""
+        return _RefusalKey(
+            options_sha256=hashlib.sha256(rfc8785.dumps(dict(options))).hexdigest(),
+            rendered_under=rendering_stamp(self._deps.code_index.stamp.content_hash),
+            fold_version=SUM_FOLD_VERSION,
         )
 
     def _recorded_refusal(
         self, spec_id: str, content_version: str, options: Mapping[str, Any]
     ) -> dict[str, str] | None:
         """The `rollup_not_summable` an earlier read of the version `content_version` with
-        `options` met under the serving stamp: the one this source met, else the one the
-        version's records hold, else `None`. It is read before any rendering is looked up, so
-        a refused sum is never folded again."""
-        key = (spec_id, content_version, *self._refusal_key(options))
+        `options` met under the serving stamp and fold: the one this source met, else the one
+        the version's records hold, else `None`. It is read before any rendering is looked up,
+        so a refused sum is never folded again under the same fold."""
+        refusal = self._refusal_key(options)
+        key = (spec_id, content_version, refusal)
         if key in self._sum_refused:
             return self._sum_refused[key]
         lister = self._deps.version_lister
         if lister is None:
             return None
-        options_key, rendered_under = key[2], key[3]
         refused = lister.read_sum_refused(
-            spec_id, content_version, options_key=options_key, rendered_under=rendered_under
+            spec_id,
+            content_version,
+            options_sha256=refusal.options_sha256,
+            rendered_under=refusal.rendered_under,
+            fold_version=refusal.fold_version,
         )
         if refused is not None:
             self._sum_refused[key] = refused
@@ -1398,8 +1416,8 @@ class LiveRootSource:
         `options` met `refused`, so the next pass and a later root read it unsummed with no
         fold. A verification (`render` false) and a failed write record nothing; the source
         still keeps it."""
-        key = (spec_id, content_version, *self._refusal_key(options))
-        self._sum_refused[key] = dict(refused)
+        refusal = self._refusal_key(options)
+        self._sum_refused[(spec_id, content_version, refusal)] = dict(refused)
         lister = self._deps.version_lister
         if lister is None or not self._render:
             return
@@ -1407,8 +1425,9 @@ class LiveRootSource:
             lister.record_sum_refused(
                 spec_id,
                 content_version,
-                options_key=key[2],
-                rendered_under=key[3],
+                options_sha256=refusal.options_sha256,
+                rendered_under=refusal.rendered_under,
+                fold_version=refusal.fold_version,
                 refused=refused,
                 recorded_at=self._deps.now(),
             )
@@ -1419,6 +1438,41 @@ class LiveRootSource:
                 content_version,
                 exc_info=True,
             )
+
+    def _fewest_rows(self, resolution: _Resolution) -> int:
+        """The fewest rows the root `resolution`, waiting on its version's StatVars (`count`),
+        can be read with once they are known, from records: the fewest any version records
+        that a recorded minting with a groupby made from its version, under the serving code
+        index and render format, leaving party totals out as the root does, or from the base
+        a party-totals cut minted it from, which a sum of it reads (`_cut_base`). The rows the
+        version records when no such version is recorded. A bound taken from it before the
+        column is read refuses no tree the run computes, and the root, once read, is bounded
+        again with what it reads (`analysis._located_again`)."""
+        named, stored = resolution.named, resolution.stored
+        spec_id, content_version = named.spec_id, named.content_version
+        rows = stored.coverage.rows
+        lister = self._deps.version_lister
+        if lister is None:
+            return rows
+        stamp = rendering_stamp(self._deps.code_index.stamp.content_hash)
+        cut = bool(resolution.options.get("without_party_totals"))
+        sources = [(content_version, cut)]
+        if (base := self._cut_base(spec_id, content_version)) is not None:
+            sources.append((base, True))
+        for head, without_party_totals in sources:
+            for version in lister.list_head_versions(spec_id, head_content_version=head):
+                if not any(
+                    minting.groupby is not None
+                    and minting.without_party_totals == without_party_totals
+                    for minting in mintings_rendered_under(
+                        version, head_content_version=head, code_index_stamp=stamp
+                    )
+                ):
+                    continue
+                record = self._deps.snapshot_reader.read_version(spec_id, version.content_version)
+                if record is not None and isinstance(record.facts, ManifestFacts):
+                    rows = min(rows, cast(int, record.facts.coverage["rows"]))
+        return rows
 
     def _cut_base(self, spec_id: str, content_version: str) -> str | None:
         """The base version of `content_version` when a party-totals cut minted it (its record

@@ -9,14 +9,17 @@
 -- version, so a row is written once and never updated.
 --
 -- `version_sum_refusal` holds a sum the datasets door refused (`rollup_not_summable`) for an
--- analysis root that implied it: the version, the root's mint options with that groupby
--- (`options_key`, their RFC 8785 JSON), the code index and render format it was folded under
--- (`rendered_under`, `datasets_api.versions.rendering_stamp`), and the refusal's `axis` and
--- `precondition`. The read that folds the sum records it
--- (`datasets_api.analysis_roots.LiveRootSource._at_version`), and keying a later request under
--- the same stamp, which finds no version recorded for the sum, reads the root unsummed from the
--- row with no fold. A read under another stamp folds again, since the summable axes follow the
--- code index.
+-- analysis root that implied it: the version, the SHA-256 of the root's mint options with that
+-- groupby as RFC 8785 JSON (`options_sha256`, hex), the code index and render format it was
+-- folded under (`rendered_under`, `datasets_api.versions.rendering_stamp`), the version of the
+-- sum's fold (`fold_version`, `materialise.reshape.SUM_FOLD_VERSION`), and the refusal's `axis`
+-- and `precondition`. The read that folds the sum records it
+-- (`datasets_api.analysis_roots.LiveRootSource._record_refusal`), and keying a later request
+-- under the same stamp and fold, which finds no version recorded for the sum, reads the root
+-- unsummed from the row with no fold. A read under another stamp or fold folds again, since the
+-- summable axes follow the code index and the preconditions follow the fold. The key holds the
+-- options' hash, since their JSON grows with the codes a sum keeps and a B-tree index entry
+-- holds at most about 2,700 bytes.
 --
 -- A version read before these tables has no row, so its first read on an analysis thread
 -- after this migration writes it. Nothing backfills them. A verification writes neither.
@@ -43,12 +46,13 @@ CREATE TABLE IF NOT EXISTS datasets.version_stat_vars (
 CREATE TABLE IF NOT EXISTS datasets.version_sum_refusal (
     subject_id text NOT NULL,
     content_version text NOT NULL,
-    options_key text NOT NULL,
+    options_sha256 text NOT NULL,
     rendered_under text NOT NULL,
+    fold_version integer NOT NULL,
     axis text NOT NULL,
     precondition text NOT NULL,
     recorded_at timestamptz NOT NULL,
-    PRIMARY KEY (subject_id, content_version, options_key, rendered_under),
+    PRIMARY KEY (subject_id, content_version, options_sha256, rendered_under, fold_version),
     FOREIGN KEY (subject_id, content_version)
         REFERENCES datasets.version_record (subject_id, content_version)
 );

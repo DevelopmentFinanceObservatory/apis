@@ -1146,19 +1146,25 @@ class LiveVersionLister:
         )
 
     def read_sum_refused(
-        self, subject_id: str, content_version: str, *, options_key: str, rendered_under: str
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
     ) -> dict[str, str] | None:
-        """The version's `datasets.version_sum_refusal` row for `options_key` under
-        `rendered_under`, as `{axis, precondition}`, else `None`."""
+        """The version's `datasets.version_sum_refusal` row for `options_sha256` under
+        `rendered_under` and `fold_version`, as `{axis, precondition}`, else `None`."""
         row = self._root_read_statement(
             "reading a refused sum",
             subject_id,
             content_version,
             lambda tx: tx.fetch_one(
                 "SELECT axis, precondition FROM datasets.version_sum_refusal "
-                "WHERE subject_id = %s AND content_version = %s AND options_key = %s "
-                "AND rendered_under = %s",
-                (subject_id, content_version, options_key, rendered_under),
+                "WHERE subject_id = %s AND content_version = %s AND options_sha256 = %s "
+                "AND rendered_under = %s AND fold_version = %s",
+                (subject_id, content_version, options_sha256, rendered_under, fold_version),
             ),
         )
         if row is None:
@@ -1170,28 +1176,30 @@ class LiveVersionLister:
         subject_id: str,
         content_version: str,
         *,
-        options_key: str,
+        options_sha256: str,
         rendered_under: str,
+        fold_version: int,
         refused: Mapping[str, str],
         recorded_at: datetime,
     ) -> None:
-        """Insert the version's `datasets.version_sum_refusal` row for `options_key` under
-        `rendered_under`, leaving one already there."""
+        """Insert the version's `datasets.version_sum_refusal` row for `options_sha256` under
+        `rendered_under` and `fold_version`, leaving one already there."""
         self._root_read_statement(
             "recording a refused sum",
             subject_id,
             content_version,
             lambda tx: tx.execute(
                 "INSERT INTO datasets.version_sum_refusal "
-                "(subject_id, content_version, options_key, rendered_under, axis, precondition, "
-                "recorded_at) VALUES (%s, %s, %s, %s, %s, %s, %s) "
-                "ON CONFLICT (subject_id, content_version, options_key, rendered_under) "
-                "DO NOTHING",
+                "(subject_id, content_version, options_sha256, rendered_under, fold_version, "
+                "axis, precondition, recorded_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (subject_id, content_version, options_sha256, rendered_under, "
+                "fold_version) DO NOTHING",
                 (
                     subject_id,
                     content_version,
-                    options_key,
+                    options_sha256,
                     rendered_under,
+                    fold_version,
                     refused["axis"],
                     refused["precondition"],
                     recorded_at,

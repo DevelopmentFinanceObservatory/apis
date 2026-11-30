@@ -4,8 +4,12 @@ recipe root it cannot read, and a root under `latest` read in the rendering it r
 
 from __future__ import annotations
 
+import ast
+import copy
 import gc
 import hashlib
+import importlib
+import inspect
 import io
 import json
 import weakref
@@ -60,6 +64,7 @@ from datasets_api.version_store import (
 )
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT
 from dfo_analysis_engine.frame_ref import FrameRef
+from materialise.reshape import SUM_FOLD_VERSION
 
 from ._deps_doubles import Unwired, closable_ledgers, settings_with
 from ._frame_doubles import link_frame1_only
@@ -1559,3 +1564,100 @@ def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_row
     )
 
     assert len(staged) == 2
+
+
+def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
+    """A root that a render under the reservation resolved and that still needs another render
+    when located is a fault of its source, so the verification stops, naming the root."""
+
+    class Rendering:
+        code_index = None
+
+        def locate(self, root: Any) -> Any:
+            raise analysis.RenderNeeded(
+                spec_id=_SPEC, content_version=_CV, rows=1, options={}, read=lambda: root
+            )
+
+    root = DatasetRoot(spec_id=_SPEC, content_version=_CV)
+    needed = analysis.RenderNeeded(
+        spec_id=_SPEC, content_version=_CV, rows=1, options={}, read=lambda: root
+    )
+
+    with pytest.raises(AssertionError, match=_CV):
+        analysis._located_again(
+            [(PlannedRoot(root=root, path_words=None), needed)],
+            source=Rendering(),  # ty: ignore[invalid-argument-type]
+            unavailable=analysis._Unavailable(),
+            cap=10,
+        )
+
+
+# The modules whose functions decide when a groupby sum refuses `rollup_not_summable`.
+_FOLD_MODULES = (
+    "materialise.reshape",
+    "materialise.groupby_columnar",
+    "datasets_api.groupby",
+    "datasets_api.render",
+)
+
+# The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
+_FOLD_FINGERPRINTS = {
+    1: "a74a744a58b7b897051e91eedfe92bde72b76467f1440c0bf5811aff1cd0f41f",
+}
+
+
+def _without_docstrings(node: ast.AST) -> ast.AST:
+    """`node` with the docstring of each function and class in it removed."""
+    node = copy.deepcopy(node)
+    for held in ast.walk(node):
+        if not isinstance(held, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        first = held.body[0]
+        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+            held.body = held.body[1:] or [ast.Pass()]
+    return node
+
+
+def _fold_fingerprint() -> str:
+    """The SHA-256 of the code, docstrings and comments aside, of every top-level function and
+    class of `_FOLD_MODULES` that raises `RollupNotSummableError`, and every function and
+    class of its module it calls, directly or through another."""
+    digest = hashlib.sha256()
+    for name in _FOLD_MODULES:
+        tree = ast.parse(inspect.getsource(importlib.import_module(name)))
+        defined = {
+            node.name: node
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        }
+        called = {
+            key: {
+                held.func.id
+                for held in ast.walk(node)
+                if isinstance(held, ast.Call) and isinstance(held.func, ast.Name)
+            }
+            for key, node in defined.items()
+        }
+        pending = [key for key, calls in called.items() if "RollupNotSummableError" in calls]
+        assert pending, f"{name} raises no RollupNotSummableError"
+        kept: set[str] = set()
+        while pending:
+            key = pending.pop()
+            if key not in kept:
+                kept.add(key)
+                pending.extend(called[key] & defined.keys())
+        for key in sorted(kept):
+            digest.update(f"{name}.{key}\n".encode())
+            digest.update(ast.unparse(_without_docstrings(defined[key])).encode())
+    return digest.hexdigest()
+
+
+def test_the_sum_fold_version_moves_with_the_code_that_refuses_a_sum() -> None:
+    """A refused sum is recorded under `SUM_FOLD_VERSION`, so the code that decides a refusal
+    changes only with it. On a failure, raise `SUM_FOLD_VERSION` beside `groupby_sum` and pin
+    the printed fingerprint under it."""
+    fingerprint = _fold_fingerprint()
+
+    assert _FOLD_FINGERPRINTS.get(SUM_FOLD_VERSION) == fingerprint, (
+        f"pin {SUM_FOLD_VERSION}: {fingerprint!r}"
+    )

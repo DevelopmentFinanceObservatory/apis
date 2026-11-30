@@ -740,7 +740,9 @@ class StatVarsNeeded(RenderNeeded):
     """A root whose options are known only once the `stat_var` column of its version's stored
     frame is read: a version whose trace counts no observations, whose StatVars no read
     recorded, read summed or under path words. `options` are the root's options before any
-    implied sum. `read` reads the column, under the caller's reservation, and resolves the
+    implied sum. `rows` are the fewest the root can be read with as far as records say: those
+    of a recorded sum of its version when one is recorded, else those its version
+    records. `read` reads the column, under the caller's reservation, and resolves the
     root again with renders still deferred, so it returns the root or raises the
     `RenderNeeded` that renders it (`_located_again`)."""
 
@@ -3084,9 +3086,10 @@ def _needed_key(needed: RenderNeeded, planned: PlannedRoot) -> tuple[object, ...
     """What makes two roots a render resolves one root of the run: the request root they were
     planned from and the rendering of the version they render, which makes one record
     (`_merge_key`). Roots whose options wait on their version's StatVars (`StatVarsNeeded`)
-    are keyed by the request root and the version alone, and counted once with the rows the
-    version records, so the bound before any column is read refuses no tree the run computes;
-    `_located_again` counts them again with exact keys once the column is read."""
+    are keyed by the request root and the version alone, and counted once with the fewest rows
+    the records say the root can be read with (`StatVarsNeeded.rows`), so the bound before any
+    column is read refuses no tree the run computes; `_located_again` counts them again with
+    exact keys once the column is read, before any frame is read."""
     if isinstance(needed, StatVarsNeeded):
         return (_root_key(planned.root), needed.spec_id, needed.content_version)
     return (
@@ -3166,6 +3169,8 @@ def _located_again(
     Raises:
         AnalysisTooLarge: The roots will hold more than `cap` rows once their StatVars are
             read.
+        AssertionError: A root the second pass rendered still needs a render, which a source
+            rendering in memory never asks for.
     """
     counted: list[_Staged] = []
     for planned, held in staged:
@@ -3180,7 +3185,11 @@ def _located_again(
     for planned, held in counted:
         if isinstance(held, RenderNeeded):
             rendered = _read_needed(planned, held, source=source, unavailable=unavailable)
-            if isinstance(rendered, LocatedRoot):
+            if isinstance(rendered, RenderNeeded):
+                raise AssertionError(
+                    f"root {held.spec_id} {held.content_version} still needs a render once rendered"
+                )
+            if rendered is not None:
                 located.append((planned, rendered))
         else:
             located.append((planned, held))

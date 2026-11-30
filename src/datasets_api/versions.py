@@ -503,11 +503,18 @@ class VersionLister(Protocol):
         ...
 
     def read_sum_refused(
-        self, subject_id: str, content_version: str, *, options_key: str, rendered_under: str
+        self,
+        subject_id: str,
+        content_version: str,
+        *,
+        options_sha256: str,
+        rendered_under: str,
+        fold_version: int,
     ) -> dict[str, str] | None:
         """Return the `{axis, precondition}` of the `rollup_not_summable` a read of the version
-        with the mint options `options_key` met under `rendered_under` (`rendering_stamp`), or
-        `None` when none is recorded."""
+        with the mint options whose RFC 8785 JSON hashes to `options_sha256` met under
+        `rendered_under` (`rendering_stamp`) and the fold `fold_version`
+        (`materialise.reshape.SUM_FOLD_VERSION`), or `None` when none is recorded."""
         ...
 
     def record_sum_refused(
@@ -515,13 +522,15 @@ class VersionLister(Protocol):
         subject_id: str,
         content_version: str,
         *,
-        options_key: str,
+        options_sha256: str,
         rendered_under: str,
+        fold_version: int,
         refused: Mapping[str, str],
         recorded_at: datetime,
     ) -> None:
         """Record `refused`, the `{axis, precondition}` a read of the version with the mint
-        options `options_key` met under `rendered_under`, unless it is recorded already."""
+        options hashing to `options_sha256` met under `rendered_under` and the fold
+        `fold_version`, unless it is recorded already."""
         ...
 
 

@@ -91,6 +91,7 @@ from dataset_store.snapshot import (
     SnapshotReader,
     StoredArtifactLocation,
     StoredVersion,
+    select_servable_locations,
 )
 from datasets_api.adapter import definition_read_scope, family_basis, identity_composite
 from datasets_api.admission import (
@@ -139,6 +140,7 @@ from datasets_api.operations.head_check import (
     submit_head_check,
 )
 from datasets_api.operations.render_ahead_queue import queue_render_ahead
+from datasets_api.operations.renewal import renew_location
 from datasets_api.operations.submit import OperationSubmitted, submit_over_budget
 from datasets_api.operations.task_client import NullTaskClient, TaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
@@ -160,6 +162,7 @@ from datasets_api.render import (
     render_and_store_series_statistics,
     resolved_rendering_keys,
     servable_frame_location,
+    stored_frame_location,
     stored_frame_sha256,
 )
 from datasets_api.serve import (
@@ -1898,16 +1901,35 @@ def settled_version(
     subject_id: str, content_version: str, *, deps: DefinitionDeps
 ) -> Manifest | None:
     """The record of the version `content_version` of the served definition `subject_id`
-    when a newest analysis root can read it as it stands: its stored frame servable now, else
-    `None`, for which a serve rebuilds the head (`analysis_roots.settle_heads`). It renders
-    nothing and reads no frame.
+    when a newest analysis root can read it from its stored frame: the frame servable now, or
+    aged out of the working tier with its object still present, which renews in place
+    (`operations.renewal.renew_location`, under one ledger reservation) so the root reads it
+    servable. `None` when no linked frame survives, for which a serve rebuilds the head
+    (`doors.definition.settle_head`). It renders nothing.
 
     Raises:
         SnapshotRevoked: The version is taken down under `subject_id`.
+        As `renew_location`.
     """
     manifest = load_stored(
         subject_id=subject_id, content_version=content_version, deps=deps, include_artifacts=False
     )
+    locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
+    servable = select_servable_locations(locations, now=deps.now())
+    if stored_frame_location(servable) is not None:
+        return manifest
+    aged = stored_frame_location([link for link in locations if link not in servable])
+    if aged is None:
+        return None
+    renew_location(
+        subject_id=subject_id,
+        content_version=content_version,
+        digest=aged.artifact_digest,
+        queued_stored_at=aged.stored_at,
+        deps=deps,
+    )
+    # The renewal reports whether it uploaded, and a concurrent renewal it adopted uploads
+    # nothing, so the frame is judged by its links as they stand now.
     locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
     if servable_frame_location(locations, now=deps.now()) is None:
         return None
@@ -1918,9 +1940,9 @@ def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str
     """The version the head of the served definition `stored` serves by its records alone,
     as `serve_current` serves a head inside its recheck window: a head confirmed inside
     `head_recheck_interval` whose import the bound release still carries, whose version's
-    stored frame is servable (`settled_version`) and whose year coverage is counted. `None` for
-    any other head, which only a serve can judge. It reads no graph, renders nothing and waits
-    on nothing.
+    stored frame is servable now and whose year coverage is counted. `None` for any other
+    head, which only a settle can judge (`settled_version`), an aged-out frame included. It
+    reads no graph, no frame, renders nothing and waits on nothing.
 
     Raises:
         SnapshotRevoked: The head's version is taken down under the served id.
@@ -1929,8 +1951,16 @@ def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str
         head = deps.head_store.read_head(stored.spec_id)
     if head is None or not _head_is_fresh(head, now=deps.now(), deps=deps):
         return None
-    manifest = settled_version(stored.spec_id, head.content_version, deps=deps)
-    if manifest is None or _year_coverage_uncounted(manifest):
+    manifest = load_stored(
+        subject_id=stored.spec_id,
+        content_version=head.content_version,
+        deps=deps,
+        include_artifacts=False,
+    )
+    locations = deps.snapshot_reader.read_artifact_locations(stored.spec_id, head.content_version)
+    if servable_frame_location(locations, now=deps.now()) is None:
+        return None
+    if _year_coverage_uncounted(manifest):
         return None
     return head.content_version
 

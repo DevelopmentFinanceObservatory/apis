@@ -35,6 +35,7 @@ from datasets_api.analysis import (
 )
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import analysis as analysis_door
+from datasets_api.doors import definition as definition_door
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
@@ -709,6 +710,32 @@ def test_a_repeat_after_a_first_read_counted_or_refused_a_sum_keys_from_records(
         assert again.json()["fix"] == first.json()["fix"]
 
 
+def test_a_refused_sum_recorded_under_an_earlier_fold_is_folded_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refusal recorded under one version of the sum's fold (`SUM_FOLD_VERSION`) is not read
+    under another, so a fold whose preconditions changed folds the sum again in place of
+    keying the root unsummed from the earlier refusal."""
+    client, _, root = _rig(code_index=_code_index_no_summable_axis())
+    keyed: list[bool] = []
+    key_job = analysis_door._key_job
+
+    def keying(**kwargs: Any) -> Any:
+        result = key_job(**kwargs)
+        keyed.append(result.prepared is not None)
+        return result
+
+    monkeypatch.setattr(analysis_door, "_key_job", keying)
+    tree = _aggregate(root, group_by=["recipient"])
+    assert _post(client, tree).status_code == 422
+    monkeypatch.setattr(analysis_roots, "SUM_FOLD_VERSION", analysis_roots.SUM_FOLD_VERSION + 1)
+
+    again = _post(client, tree)
+
+    assert again.status_code == 422, again.text
+    assert keyed == [False, False]
+
+
 @pytest.mark.parametrize("route", ["analysis", "anchor"])
 def test_a_summed_root_names_the_dataset_version_its_rendering_derives_from(route: str) -> None:
     """A summed rendering answers a version of its own. The answer and the anchor name, beside
@@ -861,6 +888,41 @@ def test_a_later_newest_root_of_a_dataset_whose_frame_expired_is_served(
 
     assert response.status_code == 200, response.text
     assert settles == [root["content_version"]]
+
+
+def test_a_head_whose_stored_frame_aged_out_renews_it_and_builds_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fresh head whose stored frame has aged out of the working tier while its object
+    survives is kept at settle: the frame renews in place from its linked object and the root
+    reads the head's version, with no rebuild from the graph."""
+    client, store, root = _rig()
+    spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
+    assert _post(client, _filter(spec_root)).status_code == 200
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest IN ("
+            "SELECT artifact_digest FROM datasets.version_artifact "
+            "WHERE content_version = %s AND rendering = %s::jsonb)",
+            ("2000-01-01T00:00:00+00:00", root["content_version"], json.dumps({"format": "frame"})),
+        )
+    materialised: list[str] = []
+    serve = definition_door.serve_spec
+
+    def serving(**kwargs: Any) -> Any:
+        kwargs["on_materialised"] = materialised.append
+        return serve(**kwargs)
+
+    monkeypatch.setattr(definition_door, "serve_spec", serving)
+
+    response = _post(client, _aggregate(spec_root, group_by=["recipient", "stat_var"]))
+
+    assert response.status_code == 200, response.text
+    assert materialised == []
+    locations = LiveSnapshotReader(store=store).read_artifact_locations(
+        root["spec_id"], root["content_version"]
+    )
+    assert render_module.servable_frame_location(locations, now=datetime.now(UTC)) is not None
 
 
 @pytest.mark.parametrize(
@@ -1723,6 +1785,32 @@ def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_e
         assert body["refusal_reason"].startswith("analysis_root_rows: ")
     else:
         assert (body["outcome"], body["refusal_code"]) == ("not_stored", None), body
+    assert taken == [1]
+
+
+def test_a_verification_over_an_old_trace_root_counts_its_recorded_sum_before_its_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root of a version whose trace counts no observations and whose StatVars no read
+    recorded, with its implied sum recorded, is bounded before the reservation by the rows of
+    that sum, the rows the run reads, so a bound that holds the sum and not the version
+    computes the tree as the run does."""
+    _old_trace(monkeypatch)
+    client, store, root, taken = _verifying(monkeypatch)
+    tree = _aggregate(root, group_by=["recipient"])
+    assert _post(client, tree).status_code == 200
+    derived = _derived_version(store)
+    summed = _rows(client, {**root, "content_version": derived["content_version"]})
+    assert summed < _rows(client, root)
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.version_stat_vars")
+    taken.clear()
+
+    verified = _verify_capped(monkeypatch, client, tree, max_root_rows=summed)
+
+    assert verified.status_code == 200, verified.text
+    body = verified.json()
+    assert body["refusal_code"] is None, body
     assert taken == [1]
 
 
