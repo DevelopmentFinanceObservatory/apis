@@ -9,6 +9,10 @@ unchanged definition, each member a token that exists today.
   that moves under a newer member's date, or a member added or removed, changes the
   fingerprint where the newest date holds. The revision is `None` while a member's date is
   unknown. A plain table has no entry.
+- `member_sets`: each dispatched declared dataset's id with the digest of its member
+  provenances alone (`member_folds.member_set_digest`). The bound code index always names the
+  members, so the digest is always known, and a member added or removed changes it even
+  while that member's date, and so the revision, is unknown. A plain table has no entry.
 - `conversion_sources`: each rate table provenance with the refresh date its tables were
   admitted under (`ConversionRecord.table_refresh_date`).
 - `recipes`: each conversion recipe with the digest of its deployed body
@@ -109,6 +113,7 @@ class Dependencies:
     composites: tuple[tuple[str, str | None], ...] = ()
     held_back: tuple[tuple[str, str | None], ...] = ()
     revisions: tuple[tuple[str, str | None], ...] = ()
+    member_sets: tuple[tuple[str, str | None], ...] = ()
 
     def as_json(self) -> dict[str, object]:
         """The stored shape, `{"schema", "members", "sources", "conversion_sources",
@@ -117,7 +122,8 @@ class Dependencies:
         `{"stat_var", "elected", "served", "facet_ids", "omitted"}` per member, `omitted` a
         list of `{"role", "entity"}`. A run keyed on an import adds `imported_data`, a composite run `composites`, one
         `{"provenance", "digest"}` per composite, and a run of a declared dataset
-        `revisions`, one `{"ref", "revision"}` per dataset."""
+        `revisions`, one `{"ref", "revision"}` per dataset, and `member_sets`, one
+        `{"ref", "digest"}` per dataset."""
         encoded: dict[str, object] = {"schema": DEPENDENCIES_SCHEMA, "members": self.members}
         for name, key, value in _PAIR_FIELDS:
             encoded[name] = [{key: ref, value: token} for ref, token in getattr(self, name)]
@@ -149,6 +155,10 @@ class Dependencies:
         if self.revisions:
             encoded["revisions"] = [
                 {"ref": ref, "revision": revision} for ref, revision in self.revisions
+            ]
+        if self.member_sets:
+            encoded["member_sets"] = [
+                {"ref": ref, "digest": digest} for ref, digest in self.member_sets
             ]
         return encoded
 
@@ -264,11 +274,13 @@ def build_dependencies(
     records = [record for record in conversion_records if record is not None]
     sources: dict[str, str | None] = {}
     revisions: dict[str, str | None] = {}
+    member_sets: dict[str, str | None] = {}
     for ref in source_refs:
         refresh = provenance_refresh.get(ref)
         sources[ref] = refresh.last_data_refresh_date if refresh is not None else None
         if refresh is not None and refresh.declared_dataset:
             revisions[ref] = refresh.members_revision
+            member_sets[ref] = refresh.member_set
     conversion_sources = {
         record.table_provenance_id: record.table_refresh_date for record in records
     }
@@ -277,6 +289,7 @@ def build_dependencies(
         members=members_digest(request.stat_var for request in requests),
         sources=tuple(sorted(sources.items())),
         revisions=tuple(sorted(revisions.items())),
+        member_sets=tuple(sorted(member_sets.items())),
         conversion_sources=tuple(sorted(conversion_sources.items())),
         recipes=tuple(sorted(recipes.items())),
         window=_clock_window(requests[0].window),
@@ -360,8 +373,9 @@ def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] 
 
 def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
     """The fingerprint `Dependencies.as_json` stored as `encoded`, or `None` when its schema is
-    unknown or its shape malformed. One stored with no `latest_years` holds none, and one
-    with no `imported_data` is keyed on no import."""
+    unknown or its shape malformed. One stored with no `latest_years` holds none, one with no
+    `imported_data` is keyed on no import, and one with no `revisions` or `member_sets` holds
+    none of either."""
     members = encoded.get("members")
     if encoded.get("schema") != DEPENDENCIES_SCHEMA or not isinstance(members, str):
         return None
@@ -394,6 +408,9 @@ def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
     revisions = _decode_pairs(encoded.get("revisions", []), key="ref", value="revision")
     if revisions is None:
         return None
+    member_sets = _decode_pairs(encoded.get("member_sets", []), key="ref", value="digest")
+    if member_sets is None:
+        return None
     return Dependencies(
         members=members,
         sources=pairs["sources"],
@@ -405,6 +422,7 @@ def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
         imported_data=imported_data,
         composites=composites,
         revisions=revisions,
+        member_sets=member_sets,
     )
 
 
@@ -425,7 +443,8 @@ def refreshed_dependencies(
     every member's, as the run's did (`facets._probe_provenance_refresh`), and each stored
     source that is a declared dataset's id takes its members revision from the same read,
     so a member's move, or a member added or removed in the bound code index, differs in
-    `revisions`. Each stored
+    `revisions`, and takes its member set, so a member added or removed differs in
+    `member_sets` even while its date is unknown. Each stored
     recipe takes the digest of its deployed body. `held_back` is the horizon of each stored
     source under the bound catalogue (`applied_horizons`), so a head rebuilds when the
     catalogue's mark for a source moves. `members` and `window` come from `requests` as
@@ -487,6 +506,13 @@ def refreshed_dependencies(
                 if refresh[ref].declared_dataset
             )
         ),
+        member_sets=tuple(
+            sorted(
+                (ref, refresh[ref].member_set)
+                for ref, _ in stored.sources
+                if refresh[ref].declared_dataset
+            )
+        ),
         conversion_sources=tuple((ref, _token(ref)) for ref, _ in stored.conversion_sources),
         recipes=tuple((recipe_id, _recipe_digest(recipe_id)) for recipe_id, _ in stored.recipes),
         window=_clock_window(requests[0].window),
@@ -523,7 +549,7 @@ def _composite_digest_now(provenance: str, *, code_index: CodeIndex) -> str | No
 
 # The pair fields whose tokens are refresh dates, or a digest of them (`revisions`). A current
 # `None` says nothing about the source, so it never differs from a stored one
-# (`dependency_changes`).
+# (`dependency_changes`). `member_sets` is absent: a dataset's member set is always known.
 _DATE_FIELDS = ("sources", "conversion_sources", "revisions")
 
 
@@ -540,6 +566,8 @@ def _pairs_by_name(dependencies: Dependencies) -> dict[str, object]:
         members[f"composites:{provenance}"] = digest
     for ref, revision in dependencies.revisions:
         members[f"revisions:{ref}"] = revision
+    for ref, digest in dependencies.member_sets:
+        members[f"member_sets:{ref}"] = digest
     return members
 
 
@@ -551,10 +579,12 @@ def dependency_changes(
 
     A member is `members`, `window`, `latest_years`, or a pair named `<field>:<ref>`, such as
     `held_back:partial:provenance/OECDDAC2A` (a horizon present on one side only differs), or
-    `sources:provenance/OECDDAC2A`, `revisions:<dataset id>` or `composites:provenance/ONEBilateralAndImputedMultilateral`. A ref present on one side only differs. A source or
+    `sources:provenance/OECDDAC2A`, `revisions:<dataset id>`, `member_sets:<dataset id>` or `composites:provenance/ONEBilateralAndImputedMultilateral`. A ref present on one side only differs. A source or
     conversion source whose current refresh date is `None`, and a declared dataset whose
     current members revision is `None`, is unknown and never differs, so a source with no
-    refresh date, or one whose date the graph stops serving, never rebuilds on its token. A missing, malformed, or other-schema `stored` returns `("schema",)`.
+    refresh date, or one whose date the graph stops serving, never rebuilds on its token. A
+    declared dataset's member set is always known, so a member added or removed differs in
+    `member_sets` whatever its date. A missing, malformed, or other-schema `stored` returns `("schema",)`.
     """
     decoded = decode_dependencies(stored) if stored is not None else None
     if decoded is None:

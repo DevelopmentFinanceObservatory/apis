@@ -56,6 +56,7 @@ from materialise.graph import (
 from materialise.member_folds import (
     dataset_policies,
     is_projection,
+    member_set_digest,
     members_of,
     members_revision,
     newest_refresh,
@@ -1640,7 +1641,10 @@ def _probe_provenance_refresh(
     `member_folds.newest_refresh`), which the same batch reads, and a `members_revision`
     digesting each member with its own date (`member_folds.members_revision`), so a member's
     move under a newer member's date, and a member added or removed, change the revision. The
-    revision is unknown while a member's date is. A plain table carries its date alone."""
+    revision is unknown while a member's date is. The member set
+    (`member_folds.member_set_digest`) digests the members alone and is always known, so a
+    member added or removed changes it whatever date the member carries. A plain table
+    carries its date alone."""
     if not provenance_ids:
         return {}
     nodes = {ref: refresh_nodes(ref) for ref in provenance_ids}
@@ -1656,11 +1660,11 @@ def _probe_provenance_refresh(
         dates = {node: own_date(node) for node in nodes[ref]}
         if nodes[ref] == (ref,):
             return ProvenanceRefresh(last_data_refresh_date=dates[ref])
+        members = members_of(ref)
         return ProvenanceRefresh(
             last_data_refresh_date=newest_refresh(dates.values()),
-            members_revision=members_revision(
-                {member: dates[member] for member in members_of(ref)}
-            ),
+            members_revision=members_revision({member: dates[member] for member in members}),
+            member_set=member_set_digest(members),
             declared_dataset=True,
         )
 

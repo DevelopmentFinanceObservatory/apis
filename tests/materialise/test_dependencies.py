@@ -451,15 +451,29 @@ _EAST = "provenance/LedgerEast"
             LEDGER,
             {NORTH: "2026-01-01", SOUTH: "2026-03-01"},
             {NORTH: "2026-01-01", SOUTH: "2026-03-01", _EAST: "2026-02-01"},
-            (f"revisions:{LEDGER}",),
+            (f"member_sets:{LEDGER}", f"revisions:{LEDGER}"),
             id="a-member-added",
         ),
         pytest.param(
             LEDGER,
             {NORTH: "2026-01-01", SOUTH: "2026-03-01"},
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01", _EAST: None},
+            (f"member_sets:{LEDGER}",),
+            id="a-member-added-with-no-date",
+        ),
+        pytest.param(
+            LEDGER,
+            {NORTH: "2026-01-01", SOUTH: "2026-03-01"},
             {SOUTH: "2026-03-01"},
-            (f"revisions:{LEDGER}",),
+            (f"member_sets:{LEDGER}", f"revisions:{LEDGER}"),
             id="a-member-removed",
+        ),
+        pytest.param(
+            LEDGER,
+            {NORTH: None, SOUTH: "2026-03-01"},
+            {SOUTH: "2026-03-01"},
+            (f"member_sets:{LEDGER}", f"revisions:{LEDGER}"),
+            id="a-member-with-no-date-removed",
         ),
         pytest.param(
             LEDGER,
@@ -476,12 +490,13 @@ _EAST = "provenance/LedgerEast"
 def test_a_declared_dataset_is_stale_when_a_member_moves_or_its_membership_changes(
     source, before, after, changed
 ):
-    """The run records the dataset's newest member date in `sources` and a digest of each
-    member with its own date in `revisions`. A member moving from January to February under
-    another at March, or a member added or removed, leaves the newest date at March and moves
-    the revision. A member whose date the graph stops serving makes the revision unknown, and
-    an unknown revision never differs. A plain table records its date alone and no
-    `revisions` entry."""
+    """The run records the dataset's newest member date in `sources`, a digest of each
+    member with its own date in `revisions` and a digest of the members alone in
+    `member_sets`. A member moving from January to February under another at March leaves
+    the newest date at March and moves the revision. A member added or removed moves the
+    member set, whether or not its date is known. A member whose date the graph stops
+    serving makes the revision unknown, and an unknown revision never differs. A plain table
+    records its date alone and no `revisions` or `member_sets` entry."""
     request = _request(_STAT_VAR, RequestedWindow(kind="all"))
 
     def graph(dates: dict[str, str | None]) -> FakeGraphReader:
@@ -514,7 +529,7 @@ def test_a_declared_dataset_is_stale_when_a_member_moves_or_its_membership_chang
     assert stored.sources == refreshed.sources == ((source, "2026-03-01"),)
     assert dependency_changes(stored.as_json(), refreshed) == changed
     if source == PLAIN:
-        assert "revisions" not in stored.as_json()
+        assert not {"revisions", "member_sets"} & stored.as_json().keys()
         assert stored == refreshed
 
 
