@@ -53,6 +53,7 @@ from search.models import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityShapeDenominatorRef,
     IdentityShapeSchema,
@@ -644,8 +645,9 @@ def basis_label(
     "net disbursements, constant 2024 USD, donor prices", naming whose prices deflate it
     (`deflated_by`, `deflation_phrase`), and one converted to a role's currency "net
     disbursements, current donor currency". Without one, the prices are the shape's price
-    basis (`PRICES_BY_QUALIFIER`) in the conventions' currency (`CONVENTION_CURRENCY`), and
-    the words stand alone when the shape states no price basis."""
+    basis (`PRICES_BY_QUALIFIER`) in the conventions' currency (`CONVENTION_CURRENCY`), or
+    the bound role's own currency for a national-currency unit ("current national
+    currency"), and the words stand alone when the shape states no price basis."""
     shape = identity.shape
     if isinstance(shape, IdentityShapeSchema) and _is_unpriced_quotient(shape):
         return OPTION_LABELS.measure_basis_unpriced.format(words=row.words)
@@ -668,9 +670,12 @@ def basis_label(
     qualified = PRICES_BY_QUALIFIER.get(qualifier) if qualifier is not None else None
     if qualified is None:
         return OPTION_LABELS.measure_basis_unpriced.format(words=row.words)
-    return OPTION_LABELS.measure_basis.format(
-        words=row.words, prices=qualified, currency=CONVENTION_CURRENCY
+    currency = (
+        _ROLE_CURRENCIES[unit.national_currency.role]
+        if isinstance(unit, IdentityFacetValueNationalCurrency)
+        else CONVENTION_CURRENCY
     )
+    return OPTION_LABELS.measure_basis.format(words=row.words, prices=qualified, currency=currency)
 
 
 def _is_unpriced_quotient(shape: IdentityShapeSchema) -> bool:

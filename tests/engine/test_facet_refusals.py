@@ -15,7 +15,9 @@ from search.engine.facet_refusals import (
 from search.models import (
     IdentityBindingSet,
     IdentityBindingValue,
+    IdentityCurrencyRole,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
@@ -334,6 +336,29 @@ def test_inexpressible_unit_request_refuses_facet_binding_unsupported_before_any
     assert result.code == "facet_binding_unsupported"
     assert result.status == 501
     assert result.pointer == "/input/facets/unit"
+
+
+@pytest.mark.parametrize(
+    ("unit", "refused"),
+    [
+        pytest.param("CurrencyKES", False, id="currency"),
+        pytest.param("Count_Person", True, id="no-currency"),
+    ],
+)
+def test_a_national_currency_unit_needs_a_facet_in_a_currency(unit: str, refused: bool):
+    """A national-currency unit is available where a facet's unit names a currency; which
+    one is each place's own is the mint's per-place narrowing."""
+    graph = _graph(
+        [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3, "unit": unit}],
+        currency_units={"CurrencyKES": "KES"},
+    )
+    national = IdentityFacetValueNationalCurrency(
+        national_currency=IdentityCurrencyRole(role="observationAbout")
+    )
+    result = facet_refusal(graph, [_SV], [_ENTITY], {"unit": national}, deadline=None)
+    assert (result is not None) == refused
+    if result is not None:
+        assert (result.code, result.pointer) == ("facet_not_available", "/input/facets/unit")
 
 
 def test_matched_unit_request_form_returns_none():

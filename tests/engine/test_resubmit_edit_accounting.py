@@ -14,6 +14,8 @@ from search.models import (
     IdentityBindingExact,
     IdentityBindingUnbound,
     IdentityBindingValue,
+    IdentityCurrencyRole,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
     ResubmitIdentityPayload,
@@ -133,7 +135,23 @@ _INEXPRESSIBLE_UNIT_FACETS = {
 class TestInexpressibleUnitHoistedBeforeGraphAccess:
     """A currency outside ISO 4217 raises `facet_binding_unsupported` (501) before graph reads."""
 
-    def test_standard_promote_branch_refuses_before_any_graph_read(self):
+    @pytest.mark.parametrize(
+        "facets",
+        [
+            pytest.param(_INEXPRESSIBLE_UNIT_FACETS, id="inexpressible-request"),
+            # The resubmit's facet filter admits a facet by its unit, with no place, so it
+            # cannot serve each place its own currency.
+            pytest.param(
+                {
+                    "unit": IdentityFacetValueNationalCurrency(
+                        national_currency=IdentityCurrencyRole(role="observationAbout")
+                    )
+                },
+                id="national-currency",
+            ),
+        ],
+    )
+    def test_standard_promote_branch_refuses_before_any_graph_read(self, facets):
         entities = [subject_entity(_GDP_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=_edited_identity(
@@ -143,7 +161,7 @@ class TestInexpressibleUnitHoistedBeforeGraphAccess:
                     *where_slots_for(entities),
                 ],
                 entities=entities,
-                facets=_INEXPRESSIBLE_UNIT_FACETS,
+                facets=facets,
             ),
         )
         with pytest.raises(EngineInputError) as exc_info:

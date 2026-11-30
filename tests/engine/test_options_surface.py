@@ -31,7 +31,9 @@ from search.models import (
     IdentityBindingSet,
     IdentityBindingUnbound,
     IdentityBindingValue,
+    IdentityCurrencyRole,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentitySlot,
     IdentityUnitRequest,
@@ -786,6 +788,29 @@ class TestObservationAboutFacetBoundMembership:
         by_dcid = {i.value.ref.ref: i for i in resp.options.items}
         assert set(by_dcid) == {"country/GTM"}
         assert by_dcid["country/GTM"].coverage.observation_count == 5
+
+    def test_a_national_currency_pin_offers_only_places_with_a_facet_in_a_currency(self):
+        """Guatemala carries a quetzal series; the United States only a series in years.
+        Pinning each place's own currency offers Guatemala."""
+        obs = {
+            f"{_LIFE_EXPECTANCY_SV}|country/GTM": [
+                {
+                    "earliestDate": "2010",
+                    "latestDate": "2014",
+                    "obsCount": 5,
+                    "unit": "CurrencyGTQ",
+                },
+            ],
+            f"{_LIFE_EXPECTANCY_SV}|country/USA": [
+                {"earliestDate": "2010", "latestDate": "2014", "obsCount": 5, "unit": "Year"},
+            ],
+        }
+        national = IdentityFacetValueNationalCurrency(
+            national_currency=IdentityCurrencyRole(role="observationAbout")
+        )
+        req = _place_request(entities={}, facets={"unit": national})
+        _target, resp = _options_response(req, graph=_place_graph(obs=obs))
+        assert [i.value.ref.ref for i in resp.options.items] == ["country/GTM"]
 
     def test_a_null_method_pin_offers_only_places_with_a_facet_declaring_no_method(self):
         """Guatemala carries a recorded series with no method; the United States only an
