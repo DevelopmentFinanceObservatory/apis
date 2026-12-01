@@ -135,6 +135,72 @@ def test_a_step_over_an_iso_column_refuses_an_untyped_group_of_several_places(
     assert (fix["parameter"], fix["places"]) == (parameter, ["DACCountriesTotal", "africa"])
 
 
+@pytest.mark.parametrize(
+    ("places", "periods", "values", "entity_by", "outcome"),
+    [
+        # Kosovo's first year and Taiwan's last, both uncoded: one `untyped` series of two.
+        pytest.param(
+            ["country/XKX", "country/TWN"],
+            ["2018", "2022"],
+            [10.0, 30.0],
+            ["recipient_iso3"],
+            ["country/TWN", "country/XKX"],
+            id="merged",
+        ),
+        pytest.param(
+            ["country/XKX", "country/XKX", "country/TWN", "country/TWN"],
+            ["2018", "2022", "2018", "2022"],
+            [10.0, 20.0, 30.0, 60.0],
+            ["recipient", "recipient_iso3"],
+            {"country/TWN": 30.0, "country/XKX": 10.0},
+            id="with_role",
+        ),
+    ],
+)
+def test_growth_over_an_iso_column_keeps_uncoded_places_apart(
+    places: list[str],
+    periods: list[str],
+    values: list[float],
+    entity_by: list[str],
+    outcome: list[str] | dict[str, float],
+) -> None:
+    """Kosovo and Taiwan have no ISO code here, so each reads `untyped`. Growth keyed on the
+    ISO column alone would read Kosovo's 2018 value and Taiwan's 2022 value as one series, so
+    it refuses `role_ambiguous`, naming `entity_by` and both places, as the other keyed verbs
+    do. Keyed with the place identifier too, each place grows on its own."""
+    frame = _iso_frame(places, "dcid:SV_A", values=values, periods=periods)
+    spec = build_op_spec(
+        {
+            "verb": "growth",
+            "frame_ref": _REF,
+            "entity_by": entity_by,
+            "window_start": "2018",
+            "window_end": "2022",
+            "change": "absolute",
+        }
+    )
+
+    def call() -> Frame:
+        return call_verb(spec, {"frame_ref": _admitted(frame)}).frame
+
+    if isinstance(outcome, dict):
+        table = call().table
+        grown = dict(
+            zip(
+                table.column("recipient").to_pylist(),
+                table.column("value").to_pylist(),
+                strict=True,
+            )
+        )
+        assert grown == outcome
+        return
+    with pytest.raises(AnalysisRefused) as raised:
+        call()
+    assert raised.value.code is RefusalCode.ROLE_AMBIGUOUS
+    fix = raised.value.refusal.fix
+    assert (fix["parameter"], fix["places"]) == ("entity_by", outcome)
+
+
 def _paired_spec(verb: str, keys: list[str]) -> tuple[dict[str, object], str]:
     """A two-input call of `verb` keyed on `keys` on both inputs, and its second slot."""
     match verb:

@@ -1586,6 +1586,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             GrowthAmbiguousEntityError,
             GrowthEndpointsMissingError,
             GrowthNonFiniteResultError,
+            UntypedCodeGroupError,
         ),
         entity="entity_by",
     ),
