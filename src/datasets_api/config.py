@@ -143,9 +143,12 @@ DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
 # `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` where the environment sets none: the fold ceiling of
 # the operations worker and the maintenance job, which hold one frame at a time
 # (`ByteLedger.single`) on a 6 GiB instance (the `infra` repository's
-# `infra/stacks/apis/datasets_worker.tf`). It equals the 2,000,000 rows `async_max_rows` admits,
-# so a summing groupby admitted async folds on the worker. Their ledger admits a render of that
-# many rows that folds them all to one group a row (`single_holder_bytes`): 96 MiB, plus
+# `infra/stacks/apis/datasets_worker.tf`). It equals the default `async_max_rows`, 2,000,000, and
+# the settings refuse a lower one, so the worker folds every frame of up to the rows async
+# admission allows an estimate. An estimate does not bound the frame: the raw-fetch guard
+# admits 1.5 times it and uncovered members are unpriced, so a frame that grows past the
+# ceiling still refuses `rows` at the fold, after its fetch. Their ledger admits a render of
+# 2,000,000 rows that folds them all to one group a row (`single_holder_bytes`): 96 MiB, plus
 # 2,000,000 rows at 160 bytes and 2,000,000 folded rows at 1,550, 3,358 MiB. The worker idles at
 # about 1,190 MiB on dev, the median of its hourly fifth-percentile memory over two weeks, so the
 # two come to 4,548 MiB of the instance's 6,144.
@@ -280,7 +283,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     groupby_fold_max_rows: int = Field(default=DEFAULT_GROUPBY_FOLD_MAX_ROWS, ge=1)
 
     # The operations worker's fold ceiling (`operations.worker_app`). The worker holds one frame
-    # at a time, so no ledger class cap bounds it.
+    # at a time, so no ledger class cap bounds it. It must be at least `async_max_rows`.
     worker_groupby_fold_max_rows: int = Field(default=DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS, ge=1)
 
     # The deadline of a definition GET, `/options` call, or frame refresh, taken as a mint's is.
@@ -640,6 +643,19 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
                 "fits DATASETS_MATERIALISE_BUDGET_BYTES less "
                 f"DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES ({outside}), "
                 f"got {self.groupby_fold_max_rows}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_worker_folds_async_admissions(self) -> DatasetsBuildSettings:
+        """Require the worker's fold ceiling to cover `async_max_rows`, so a summing groupby
+        whose estimate async admission allows does not refuse at the fold on its estimated
+        rows."""
+        if self.worker_groupby_fold_max_rows < self.async_max_rows:
+            raise ValueError(
+                "DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS must be >= DATASETS_ASYNC_MAX_ROWS "
+                f"({self.async_max_rows}), so the operations worker folds every summing groupby "
+                f"async admission allows, got {self.worker_groupby_fold_max_rows}"
             )
         return self
 

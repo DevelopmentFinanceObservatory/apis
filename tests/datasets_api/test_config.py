@@ -37,8 +37,8 @@ from datasets_api.ledger import ByteLedger, CallerClass, admitting_as
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
+from datasets_api.operations.worker_app import build_worker_app
 from datasets_api.pricing import class_cap, stored_render_charge
-from datasets_api.render import refuse_past_fold_ceiling
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_platform.config import env_validation_errors
 from graph_release.context import bound_release
@@ -459,26 +459,46 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
     assert _render_outcomes(settings, ledger) == outcomes
 
 
-def test_a_one_holder_ledger_fits_every_render_its_process_prices() -> None:
+_ASYNC_ROWS = "DATASETS_ASYNC_MAX_ROWS"
+_WORKER_FOLD = "DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS"
+
+
+@pytest.mark.parametrize(
+    ("env", "refused"),
+    [
+        pytest.param({}, False, id="defaults"),
+        pytest.param({_ASYNC_ROWS: "3000000"}, True, id="async-rows-raised-alone"),
+        pytest.param({_WORKER_FOLD: "1600000"}, True, id="worker-fold-lowered-alone"),
+        pytest.param({_ASYNC_ROWS: "3000000", _WORKER_FOLD: "3000000"}, False, id="both-raised"),
+    ],
+)
+def test_a_one_holder_ledger_fits_every_render_its_process_prices(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], refused: bool
+) -> None:
     """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows`
     on a one-holder ledger of `single_holder_bytes`, which fits every render up to
-    `async_max_rows` rows, so none refuses on its rows."""
-    settings = DatasetsBuildSettings()
+    `async_max_rows` rows, so none refuses on its rows. The settings refuse a worker fold
+    ceiling below `async_max_rows`, in the API's load and the worker's, so the worker folds
+    every frame of up to the rows async admission allows an estimate. A frame past them, which
+    an estimate does not rule out, still refuses `rows` at the fold after its fetch."""
+    for variable, value in env.items():
+        monkeypatch.setenv(variable, value)
+    if refused:
+        for load in (
+            DatasetsBuildSettings.from_env,
+            lambda: datasets_surface(registry=LiveSpecRegistry(store=FakeDatasetStore())),
+            build_worker_app,
+        ):
+            with pytest.raises(DatasetsConfigError, match=rf"{_WORKER_FOLD}\b.*{_ASYNC_ROWS}"):
+                load()
+        return
+    settings = DatasetsBuildSettings.from_env()
     worker = settings.model_copy(
         update={"groupby_fold_max_rows": settings.worker_groupby_fold_max_rows}
     )
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
     assert _render_outcomes(worker, ledger) == {"fits"}
-
-
-def test_the_worker_folds_every_summing_groupby_admitted_async() -> None:
-    """The worker's default fold ceiling is at least `async_max_rows`, so a summing groupby
-    admission queues cannot pass the fold ceiling of the run that builds it."""
-    settings = DatasetsBuildSettings()
-
-    assert settings.worker_groupby_fold_max_rows >= settings.async_max_rows
-    refuse_past_fold_ceiling(settings.async_max_rows, cap=settings.worker_groupby_fold_max_rows)
 
 
 _REQUIRED_SETTINGS_ENV = {
