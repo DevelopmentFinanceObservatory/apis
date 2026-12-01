@@ -26,10 +26,11 @@ does in service. Set `MALLOC_MMAP_THRESHOLD_` and `MALLOC_TRIM_THRESHOLD_` to 13
 Dockerfile does, for figures that stand for the service: glibc reads them at start, and macOS
 ignores them.
 
-One JSON line per run goes to stdout. `implied_fold_bytes_per_row` is the
-`ARROW_FOLD_BYTES_PER_ROW` at which the charge would equal the measured peak, with the base and
-the render's share a row as they are. It means little below about 100,000 rows, where the base
-dominates.
+One JSON line per run goes to stdout. `arrow_max_bytes` is the most Arrow's memory pool held at
+once, beside the resident peak, which adds what the pool's allocator kept.
+`implied_fold_bytes_per_row` is the `ARROW_FOLD_BYTES_PER_ROW` at which the charge would equal
+the measured peak, with the base and the render's share a row as they are. It means little below
+about 100,000 rows, where the base dominates.
 
 Usage:
     uv run python scripts/measure_fold_rss.py --rows 50000
@@ -366,6 +367,9 @@ def _measure_child(frames: Sequence[tuple[int, Path]], warm_up: Path) -> dict[st
         "grants": grants,
         "idle_bytes": idle,
         "peak_above_idle_bytes": peak - idle,
+        # The most bytes Arrow's pool held at once in the process, which its allocator's
+        # retention leaves out, so a resident peak far above it is the allocator's.
+        "arrow_max_bytes": pa.default_memory_pool().max_memory(),
         "seconds": round(time.monotonic() - started, 2),
     }
 
@@ -398,6 +402,7 @@ def _summary(rows: int, *, grant: int, measured: dict[str, object], renders: int
         "peak_above_idle_bytes": peak,
         "headroom_bytes": grant - peak,
         "implied_fold_bytes_per_row": _implied_per_row(peak, rows, renders=renders),
+        "arrow_max_bytes": measured["arrow_max_bytes"],
         "seconds": measured["seconds"],
     }
 
@@ -420,6 +425,8 @@ def measure(row_counts: Sequence[int]) -> dict[str, object]:
     return {
         "arrow_fold_bytes_per_row": ARROW_FOLD_BYTES_PER_ROW,
         "platform": sys.platform,
+        "cpus": os.cpu_count(),
+        "arrow_pool": pa.default_memory_pool().backend_name,
         "malloc_mmap_threshold": os.environ.get("MALLOC_MMAP_THRESHOLD_"),
         "malloc_trim_threshold": os.environ.get("MALLOC_TRIM_THRESHOLD_"),
         "folds": [
