@@ -1107,8 +1107,8 @@ def _render_stored_rendering(
     request's bound release (`bounded_materialise_slot`).
 
     A `frame` argument is the stored frame the caller read and verified under a reservation it
-    still holds. The render then runs under that reservation and takes none, since a nested
-    ask raises (`ledger.NestedReservation`), and the caller took `coverage_snapshot` under it.
+    still holds. The render then runs under that reservation and takes none, since its charge
+    is already priced there, and the caller took `coverage_snapshot` under it.
 
     Once a servable frame location exists, and before the reservation and the frame read,
     `plan_stored_render` makes every refusal the stored version decides, and

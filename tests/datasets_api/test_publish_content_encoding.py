@@ -49,7 +49,7 @@ from datasets_api.doors.publish import (
     publish_charge,
     publish_decoded_cap,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, Charge, NestedReservation, Reservation
+from datasets_api.ledger import ByteLedger, CallerClass, Charge, Reservation
 from datasets_api.publish_models import PublishFrameRequest, PublishFrameResponse
 from datasets_api.render import CANONICAL_FRAME_RENDERING, stored_frame_read_bytes
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
@@ -1010,12 +1010,12 @@ def test_a_hashless_republish_reserves_the_stored_frame_it_reads_beside_its_own(
     media: str, outcome: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A republish of a pair recording no frame hash reads the stored frame while its own frame
-    is held, and adds what the read holds to its reservation before allocating it
+    is held, in a scope beside its reservation priced before the read allocates
     (`render.stored_frame_read_bytes`): a frame1 document's decode before its object is
-    requested, a canonical frame's object, then its rows once its footer gives them. When the
-    two pass the class's cap it refuses `over_ceiling` (`bytes`), and when the bytes are not
-    free retryable `service_unavailable`, before the read allocates either. Every byte goes
-    back when the publish ends."""
+    requested, a canonical frame's object, then its render once its footer gives its rows, the
+    object included and so priced once. When the two pass the class's cap it refuses
+    `over_ceiling` (`bytes`), and when the bytes are not free retryable `service_unavailable`,
+    before the read allocates either. Every byte goes back when the publish ends."""
     sent = _body_bytes()
     charge = publish_charge(len(sent))
     if outcome == "past-the-cap":
@@ -1034,7 +1034,9 @@ def test_a_hashless_republish_reserves_the_stored_frame_it_reads_beside_its_own(
     digest = _record_hashless_pair(deps, media=media)
     [location] = deps.snapshot_reader.read_artifact_locations("ops_abc123", "ocv_abc123")
     before_read = charge + stored_frame_read_bytes(location, rows=None)
-    before_decode = before_read + stored_frame_read_bytes(location, rows=50)
+    before_decode = charge + max(
+        stored_frame_read_bytes(location, rows=None), stored_frame_read_bytes(location, rows=50)
+    )
     held_at: dict[str, int] = {}
     get, read = LiveArtifactStore.get, render.read_stored_frame
 
@@ -1692,19 +1694,18 @@ async def _asgi_get(app: ASGIApp, path: str) -> int:
 
 
 def test_a_publish_build_marks_its_reservation_held(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The build a publish runs carries its reservation in context, so a nested ledger ask in
-    it raises `NestedReservation` in place of waiting on bytes its own publish holds."""
-    outcomes: list[str] = []
+    """The build a publish runs carries its reservation in context, so a slot entered in it
+    holds its charge beside the publish's reservation in place of waiting on bytes its own
+    publish holds, and the ledger holds one holder's bytes and the slot's."""
+    outcomes: list[tuple[int, int]] = []
 
     ledger = build_ledger(DatasetsBuildSettings.from_env())
 
     def nested_publish(**kwargs):
-        try:
-            with bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=0):
-                outcomes.append("entered")
-        except NestedReservation:
-            outcomes.append("nested")
-        raise RuntimeError("stop after the nested ask")
+        held = ledger.held_by_class()[CallerClass.outside]
+        with bounded_materialise_slot(ledger, charge=Charge.flat, wait_seconds=0):
+            outcomes.append((held, ledger.held_by_class()[CallerClass.outside] - held))
+        raise RuntimeError("stop after the nested slot")
 
     monkeypatch.setattr(publish, "publish_built_frame", nested_publish)
     client = _client(ledger=ledger)
@@ -1713,7 +1714,9 @@ def test_a_publish_build_marks_its_reservation_held(monkeypatch: pytest.MonkeyPa
         _PUBLISH_ROUTE, content=gzip.compress(_body_bytes()), headers={**_GZIP, **_AUTH_HEADERS}
     )
 
-    assert outcomes == ["nested"]
+    [(publish_held, nested)] = outcomes
+    assert publish_held > 0
+    assert nested == ledger.flat_charge
 
 
 def test_a_publish_records_its_ledger_wait_as_permit_wait_ms() -> None:

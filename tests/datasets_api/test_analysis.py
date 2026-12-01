@@ -43,7 +43,7 @@ from datasets_api.analysis import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import build_ledger
 from datasets_api.doors.analysis import classify_analysis_exception
-from datasets_api.ledger import CallerClass, Charge
+from datasets_api.ledger import ByteLedger, CallerClass, Charge
 from datasets_api.manifest_models import ArtifactEntryModel
 from datasets_api.output_digest import output_digest
 from datasets_api.recipe_store import ReplayedFrame
@@ -54,6 +54,7 @@ from dfo_analysis_engine.evaluate import RootFrame, evaluate
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.recipe import derived_nodes, pair
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from materialise.errors import OverCeilingError
 from materialise.frame_build import build_frame
 
 from ._analysis_doubles import (
@@ -487,8 +488,8 @@ def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
 ) -> None:
     """A stored frame recorded before frame hashes is named by reading it
     (`render.linked_stored_frame`). When its only copy is a frame1 document recorded past the
-    decode cap, the document is never requested: the replay key's pair cannot be named, so the
-    run publishes under its own pair, which takes the key."""
+    decode cap, the document is never requested, and the run refuses `over_ceiling`: a read
+    that cannot run compares nothing, so the replay key stays with the stored pair."""
     stores = Stores()
     first = _run(stores, _PER_PERSON)
     stored = first.evaluation.ref
@@ -510,13 +511,94 @@ def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
     requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
     _computed_under(monkeypatch, _ELSEWHERE)
 
-    moved = _run(stores, _PER_PERSON)
+    with pytest.raises(OverCeilingError) as refused:
+        _run(stores, _PER_PERSON)
 
+    assert refused.value.ceiling_kind == "bytes"
     assert requested == []
-    assert moved.created
-    assert moved.evaluation.ref == _ELSEWHERE
     replayed = stores.analysis().recipe_store.read_replay(replay_key=replay_key)
-    assert replayed == ReplayedFrame(**pair(_ELSEWHERE))
+    assert replayed == ReplayedFrame(**pair(stored))
+
+
+def _hashless(stores: Stores, ref: FrameRef) -> None:
+    """Drop the frame hash `ref`'s version records, as a version recorded before frame hashes
+    holds none."""
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET frame_sha256 = NULL "
+            "WHERE subject_id = %s AND content_version = %s",
+            (ref.spec_id, ref.content_version),
+        )
+
+
+def _counted_decodes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The digest of each stored frame copy decoded from here on (`render.read_stored_frame`)."""
+    decoded: list[str] = []
+    read = render.read_stored_frame
+
+    def counted(data: bytes, *, media_type: str, digest: str) -> object:
+        decoded.append(digest)
+        return read(data, media_type=media_type, digest=digest)
+
+    monkeypatch.setattr(render, "read_stored_frame", counted)
+    return decoded
+
+
+def test_a_replayed_pair_recording_no_frame_hash_is_decoded_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run whose replay key names a pair recording no frame hash names that pair's frame and
+    takes its output digest from one read of its stored frame, and answers the pair."""
+    stores = Stores()
+    stored = _run(stores, _PER_PERSON).evaluation.ref
+    _hashless(stores, stored)
+    _computed_under(monkeypatch, _ELSEWHERE)
+    decoded = _counted_decodes(monkeypatch)
+
+    again = _run(stores, _PER_PERSON)
+
+    assert not again.created
+    assert again.evaluation.ref == stored
+    assert len(decoded) == 1
+
+
+@pytest.mark.parametrize("ledger_charge", [1, 0], ids=["past-the-cap", "unpriced"])
+def test_a_replayed_pair_that_cannot_be_read_beside_the_run_keeps_its_replay_key(
+    monkeypatch: pytest.MonkeyPatch, ledger_charge: int
+) -> None:
+    """A run whose replay key names a pair recording no frame hash reads that pair's frame
+    beside its own. On a ledger whose class cap the run's own charge fills, the read refuses
+    `over_ceiling` (`bytes`), the run refuses with it, and the key stays with the stored pair,
+    since the comparison never ran. With no ledger the same run answers the pair."""
+    stores = Stores()
+    first = _run(stores, _PER_PERSON)
+    stored = first.evaluation.ref
+    replay_key = first.ref()["members"][0]["spec"]["recipe"]["replay_key"]
+    _hashless(stores, stored)
+    _computed_under(monkeypatch, _ELSEWHERE)
+    ledger = ByteLedger.single(512 * 1024 * 1024) if ledger_charge else None
+    roots = source(stores)
+    prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
+
+    def run():
+        return run_prepared(
+            prepared,
+            source=roots,
+            stores=dataclasses.replace(stores.analysis(), ledger=ledger),
+            permit=functools.partial(
+                bounded_materialise_slot, ledger, charge=Charge.flat, wait_seconds=0
+            ),
+        )
+
+    if ledger is None:
+        assert run().evaluation.ref == stored
+    else:
+        with pytest.raises(OverCeilingError) as refused:
+            run()
+        assert refused.value.ceiling_kind == "bytes"
+        assert sum(ledger.held_by_class().values()) == 0
+    replayed = stores.analysis().recipe_store.read_replay(replay_key=replay_key)
+    assert replayed == ReplayedFrame(**pair(stored))
 
 
 @pytest.mark.parametrize("frame_file", ["served", "aged-out"])
@@ -526,9 +608,10 @@ def test_a_run_reserves_the_hashless_stored_frame_it_reads_beside_its_own(
     """A rerun over a pair whose record holds no frame hash reads the pair's stored frame
     beside the frame it computed: to name it while its frame file is served
     (`_frame_content_version`), or in `publish_built_frame`'s comparison once the file aged
-    out. The read adds what it holds to the run's reservation before allocating it
-    (`render.stored_frame_read_bytes`): the canonical frame's object, then its rows. Every
-    byte goes back when the run ends."""
+    out. The read runs in a scope beside the run's reservation, priced before it allocates
+    (`render.stored_frame_read_bytes`): the canonical frame's object, then its render once its
+    rows are known, the object included and so priced once. Every byte goes back when the run
+    ends."""
     stores = Stores()
     first = _run(stores, _PER_PERSON)
     stored = first.evaluation.ref
@@ -577,11 +660,14 @@ def test_a_run_reserves_the_hashless_stored_frame_it_reads_beside_its_own(
         ),
     )
 
-    before_read = ledger.flat_charge + stored_frame_read_bytes(canonical, rows=None)
+    object_bytes = stored_frame_read_bytes(canonical, rows=None)
     rows = first.evaluation.frame.num_rows
     assert held_at == [
-        ("get", before_read),
-        ("decode", before_read + stored_frame_read_bytes(canonical, rows=rows)),
+        ("get", ledger.flat_charge + object_bytes),
+        (
+            "decode",
+            ledger.flat_charge + max(object_bytes, stored_frame_read_bytes(canonical, rows=rows)),
+        ),
     ]
     assert not again.created
     assert again.evaluation.ref == stored

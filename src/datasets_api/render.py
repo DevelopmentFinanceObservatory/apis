@@ -658,7 +658,8 @@ def stored_frame_read_bytes(location: StoredArtifactLocation, *, rows: int | Non
     render's `STORED_RENDER_BASE_BYTES` and `FRAME1_DECODE_BYTES_PER_BYTE` a byte. A canonical
     frame is priced in two steps: before its object is requested, with `rows` `None`, its
     recorded size, then once its Parquet footer gives its `rows`, a render of that many
-    (`config.stored_render_bytes`), the object included."""
+    (`config.stored_render_bytes`), the object included, so the second price replaces the
+    first."""
     if location.media_type == FRAME1_MEDIA_TYPE:
         return STORED_RENDER_BASE_BYTES + FRAME1_DECODE_BYTES_PER_BYTE * location.size_bytes
     if rows is None:
@@ -3908,11 +3909,15 @@ def linked_stored_frame(
     object is requested, so a later canonical copy still reads. When no other copy reads, the
     read refuses.
 
-    `reserve` is handed the bytes each copy's read holds before they are allocated
-    (`stored_frame_read_bytes`): before its object is requested, and for a canonical frame
-    again once its Parquet footer gives its rows, before any cell is decoded. Each call adds to
-    the earlier ones, so a copy passed over stays priced. Whatever it raises ends the read. It
-    is required, so every caller states how the read is priced; `None` prices nothing.
+    `reserve` is handed the bytes the read holds in all, before they are allocated
+    (`stored_frame_read_bytes`): a copy's price on its recorded size before its object is
+    requested, and for a canonical frame its render's once its Parquet footer gives its rows,
+    before any cell is decoded, which includes the object, so the object is priced once. A
+    copy that does not decode stays priced under the next, since the error kept for it can
+    hold its bytes; a copy that is missing or fails its digest holds nothing once passed over.
+    The caller's scope (`admission.stored_read_reserver`) holds the most it was handed, and
+    ends once the frame returned is freed. Whatever it raises ends the read. It is required,
+    so every caller states how the read is priced; `None` prices nothing.
 
     Raises:
         OverCeilingError: `bytes`, when a frame1 copy past the cap was passed over and no other
@@ -3924,6 +3929,8 @@ def linked_stored_frame(
     past_cap: OverCeilingError | None = None
     servable = select_servable_locations(locations, now=now)
     aged_out = [link for link in locations if link not in servable]
+    # The bytes the copies that did not decode may still hold through their kept error.
+    undecoded = 0
     for group in (servable, aged_out):
         frames = sorted(
             (
@@ -3940,8 +3947,9 @@ def linked_stored_frame(
             except OverCeilingError as exc:
                 past_cap = exc
                 continue
+            copy_bytes = stored_frame_read_bytes(link, rows=None)
             if reserve is not None:
-                reserve(stored_frame_read_bytes(link, rows=None))
+                reserve(undecoded + copy_bytes)
             try:
                 data = artifact_store.get(
                     artifact_digest=link.artifact_digest, tier=Tier(link.tier)
@@ -3956,13 +3964,15 @@ def linked_stored_frame(
                     rows = stored_frame_row_count(
                         data, media_type=link.media_type, digest=link.artifact_digest
                     )
-                    reserve(stored_frame_read_bytes(link, rows=rows))
+                    copy_bytes = max(copy_bytes, stored_frame_read_bytes(link, rows=rows))
+                    reserve(undecoded + copy_bytes)
                 return read_stored_frame(
                     data, media_type=link.media_type, digest=link.artifact_digest
                 )
             except StoredFrameUnreadable as exc:
                 _log_passed_over(link, reason="undecodable", computed_digest=None)
                 unreadable = exc
+                undecoded += copy_bytes
     if past_cap is not None:
         raise past_cap
     if unreadable is not None:

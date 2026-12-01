@@ -20,9 +20,10 @@ back. An outside waiter that cannot have its bytes blocks only the
 outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since
 any later grant would take from the bytes it waits on. An ask above its class's cap raises
 `AskAboveCap`: no holder may hold more than its class may, so a caller prices its work within the
-cap or refuses it before it asks. A holder may add bytes to its reservation, never waiting for
-them (`ByteLedger.try_extend`), as a publish does for a stored frame it reads beside its own
-(`doors.publish.publish_built_frame`). The settings keep every configured charge within each
+cap or refuses it before it asks. A holder holds the bytes live now. It adds bytes only inside
+a scope that gives them back when it ends and never waits for them (`Reservation.beside`), as a
+publish does for a stored frame it reads beside its own (`doors.publish.publish_built_frame`),
+and it hands back bytes it no longer keeps (`Reservation.shrink_to`). The settings keep every configured charge within each
 class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
 (`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame within the
 outside class's cap (`config.fold_rows_fitting`), and a frame1 document's decode within the flat
@@ -73,7 +74,9 @@ from enum import StrEnum
 from types import TracebackType
 from typing import Self
 
+from datasets_api.doors.mint_errors import MintBackpressure
 from dfo_platform.caller import CONVERSATION_KEY_PREFIX, current_delivery_identity
+from materialise.errors import OverCeilingError
 
 
 class CallerClass(StrEnum):
@@ -134,11 +137,6 @@ def held_reservation() -> Reservation | None:
     return _held.get()
 
 
-class NestedReservation(RuntimeError):
-    """A context that holds a reservation asked for another. The ledger keeps no owner per
-    thread, so the second ask could wait forever on the first one's bytes. It fails at once."""
-
-
 _held: ContextVar[Reservation | None] = ContextVar("datasets_ledger_reservation", default=None)
 
 
@@ -155,13 +153,20 @@ class _Waiter:
 @dataclass(eq=False)
 class Reservation:
     """Bytes the ledger granted one operation. Entering it marks the context as holding it, so
-    a nested ask raises `NestedReservation`. Exiting it gives the bytes back, once, unless they
-    were handed over (`hand_over`)."""
+    a slot entered inside it opens a scope beside it (`admission.bounded_materialise_slot`).
+    Exiting it gives the bytes back, once, unless they were handed over (`hand_over`).
+
+    `ask` is the bytes it holds outside any scope: what it was granted, less what it shrank by
+    (`shrink_to`). The scopes open beside it (`beside`) hold `beside_bytes` more. `kind` names
+    the charge it was taken for (`Charge`, or `bytes` for a priced count), as the slot that
+    took it records it (`admission.bounded_materialise_slot`), for the log."""
 
     ledger: ByteLedger
     ask: int
     caller: CallerClass
     exclusive: bool
+    kind: str = "bytes"
+    beside_bytes: int = field(default=0, init=False)
     _released: bool = field(default=False, init=False)
     _token: Token[Reservation | None] | None = field(default=None, init=False)
     _handed: weakref.finalize | None = field(default=None, init=False)
@@ -187,6 +192,52 @@ class Reservation:
             raise ValueError("reservation released twice")
         self._released = True
         self.ledger._give(self.ask, caller=self.caller, exclusive=self.exclusive)
+
+    @contextmanager
+    def beside(self, extra: int) -> Iterator[None]:
+        """Hold `extra` bytes more for the block, beside the bytes held, and give them back when
+        it ends, however it ends. It never waits: a holder waiting on more bytes could wait on
+        bytes another waiter needs it to give back. It stays one holder, and scopes nest.
+
+        Raises:
+            OverCeilingError: `bytes`, when the reservation with `extra` more passes its class's
+                cap, so the block cannot run beside what is held on this instance.
+            MintBackpressure: The bytes are not free now, or another ask is queued.
+            ValueError: The reservation is exclusive or released, or `extra` is negative.
+        """
+        if self.exclusive or self._released or extra < 0:
+            raise ValueError("only a held, shared reservation opens a scope beside it")
+        cap = self.ledger.cap(self.caller)
+        total = self.ask + self.beside_bytes + extra
+        if total > cap:
+            detail = (
+                f"holding {extra} bytes beside the {total - extra} held takes {total} bytes, "
+                f"more than the {cap} this caller may hold on this instance"
+            )
+            raise OverCeilingError(
+                detail, detail=detail, ceiling_kind="bytes", count=total, cap=cap
+            )
+        if not self.ledger._add(extra, caller=self.caller):
+            raise MintBackpressure()
+        self.beside_bytes += extra
+        try:
+            yield
+        finally:
+            self.beside_bytes -= extra
+            self.ledger._return(extra, caller=self.caller)
+
+    def shrink_to(self, kept: int) -> None:
+        """Keep `kept` of the bytes held outside any scope and give the rest back now, granting
+        the waiters they free, for a holder whose work freed bytes before it ends.
+
+        Raises:
+            ValueError: The reservation is exclusive or released, or `kept` is negative or more
+                than it holds outside any scope.
+        """
+        if self.exclusive or self._released or not 0 <= kept <= self.ask:
+            raise ValueError("a held, shared reservation shrinks to at most what it holds")
+        returned, self.ask = self.ask - kept, kept
+        self.ledger._return(returned, caller=self.caller)
 
     def __enter__(self) -> Self:
         self._token = _held.set(self)
@@ -372,9 +423,35 @@ class ByteLedger:
             finally:
                 self._grant()
 
+    def _add(self, extra: int, *, caller: CallerClass) -> bool:
+        """Add `extra` bytes to `caller`'s held bytes, for a scope beside a held reservation, and
+        return whether it did: only while no ask is queued and the bytes fit beside what is held
+        as an ask of its class would (`Reservation.beside`)."""
+        with self._cond:
+            if self._queue or not self._bytes_fit(extra, caller):
+                return False
+            self._held[caller] += extra
+            return True
+
+    def _return(self, returned: int, *, caller: CallerClass) -> None:
+        """Take `returned` bytes off `caller`'s held bytes, leaving the holder count, and grant
+        the waiters they free (`Reservation.beside`, `Reservation.shrink_to`). A return of more
+        than the class holds raises `ValueError` and changes nothing, and the waiters are
+        granted on that path too."""
+        with self._cond:
+            try:
+                if returned > self._held[caller]:
+                    raise ValueError("the ledger was given back more than it granted")
+                self._held[caller] -= returned
+            finally:
+                self._grant()
+
     def _waiter(self, ask: int, caller: CallerClass) -> _Waiter:
-        if _held.get() is not None:
-            raise NestedReservation("this context already holds a ledger reservation")
+        held = _held.get()
+        if held is not None and held.ledger is self:
+            # The ledger keeps no owner per thread, so this ask could wait forever on the held
+            # one's bytes. A slot opens a scope beside the held reservation in its place.
+            raise RuntimeError("this context already holds a reservation on this ledger")
         if ask > self._caps[caller]:
             raise AskAboveCap(
                 f"an ask of {ask} bytes is above the {caller} class's cap of "
@@ -393,7 +470,7 @@ class ByteLedger:
 
         Raises:
             AskAboveCap: `ask` is above `caller`'s class's cap.
-            NestedReservation: The context already holds a reservation.
+            RuntimeError: The context already holds a reservation on this ledger.
         """
         waiter = self._waiter(ask, caller)
         with self._cond:
@@ -401,38 +478,6 @@ class ByteLedger:
                 return None
             self._take(waiter)
         return self._reservation(waiter)
-
-    def try_extend(self, reservation: Reservation, extra: int) -> bool:
-        """Add `extra` bytes to `reservation`, which this ledger granted and its holder still
-        holds, without waiting, and return whether it did: only while no ask is queued and the
-        bytes fit beside what is held as an ask of its class would. It stays one holder. It
-        never waits, since a holder waiting on more bytes could wait on bytes another waiter
-        needs it to give back (`NestedReservation`).
-
-        Raises:
-            AskAboveCap: `reservation` with `extra` more bytes is above its class's cap.
-            ValueError: `reservation` is another ledger's, exclusive or released, or `extra`
-                is negative.
-        """
-        if (
-            reservation.ledger is not self
-            or reservation.exclusive
-            or reservation.released
-            or extra < 0
-        ):
-            raise ValueError("only a held, shared reservation of this ledger can be extended")
-        caller = reservation.caller
-        if reservation.ask + extra > self._caps[caller]:
-            raise AskAboveCap(
-                f"an ask of {reservation.ask + extra} bytes is above the {caller} class's cap "
-                f"of {self._caps[caller]} bytes"
-            )
-        with self._cond:
-            if self._queue or not self._bytes_fit(extra, caller):
-                return False
-            self._held[caller] += extra
-            reservation.ask += extra
-        return True
 
     def reserve(
         self,
@@ -458,7 +503,7 @@ class ByteLedger:
 
         Raises:
             AskAboveCap: `ask` is above `caller`'s class's cap.
-            NestedReservation: The context already holds a reservation.
+            RuntimeError: The context already holds a reservation on this ledger.
         """
         if caller is CallerClass.background:
             return self.try_reserve(ask, caller=caller)
@@ -593,7 +638,6 @@ __all__ = [
     "ByteLedger",
     "CallerClass",
     "Charge",
-    "NestedReservation",
     "Reservation",
     "admitting_as",
     "caller_class",

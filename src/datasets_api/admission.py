@@ -8,7 +8,9 @@ priced from the frame's recorded rows (`render.stored_render_charge`), and every
 holder its `flat_charge`. A publish reserves a base and a charge per decoded body byte at its
 door (`doors.publish.publish_charge`). A request reads the code index and coverage of the graph release it bound at
 entry. `ByteLedger.exclusive` holds the whole ledger, and a release swap runs under it, so a
-swap never overlaps a frame holder. A request confirms that the service still serves its bound
+swap never overlaps a frame holder. A slot entered while the context holds a reservation opens a
+scope of its price beside it (`ledger.Reservation.beside`), and a stored frame read beside a
+held frame runs in a scope of its own (`stored_read_reserver`). A request confirms that the service still serves its bound
 release (`graph_release.service.Release.served`) before it waits for bytes, while it waits and
 once it holds them, and is refused with retryable `MintBackpressure` when a swap replaced it, so a
 request that holds bytes builds its frame beside the one release the service serves. A request
@@ -57,10 +59,11 @@ rows, columns and cell lengths after fetch.
 from __future__ import annotations
 
 import functools
+import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
@@ -71,6 +74,7 @@ from datasets_api.ledger import (
     ByteLedger,
     CallerClass,
     Charge,
+    Reservation,
     caller_class,
     held_reservation,
     rss_bytes,
@@ -79,6 +83,7 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.timings import count, label, phase
 from dc_sdmx import Among, ContainedIn
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import current_release
 from materialise.errors import OverCeilingError
 from materialise.formats import EXCEL_MAX_ROWS, ExcelLimitError, check_excel_rows
@@ -91,7 +96,13 @@ from materialise.generation import (
 from materialise.pipeline import MaterialisationRequest
 from series_coverage.index import BoundRoles, CoverageIndex, Estimate, Role
 
+logger = logging.getLogger(__name__)
+
 _STAT_VAR_PREFIX = "dcid:"
+
+LEDGER_NESTED_SCOPE = "datasets_ledger_nested_scope"
+"""The event of the line `bounded_materialise_slot` logs for a slot entered inside a held
+reservation, which it prices as a scope beside that reservation."""
 
 # Coverage cannot price uncovered members, so this separate cap bounds their count.
 UNCOVERED_MEMBER_CAP = 700
@@ -157,8 +168,7 @@ def bounded_materialise_slot(
 
     `deadline` is an absolute monotonic timestamp. A past deadline makes one zero-wait attempt.
     Inside `refusing_materialise_waits` the wait is zero. A missing ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
-    (503). A context that already holds a reservation raises `ledger.NestedReservation`. The
-    wait records as the `materialise_wait` phase and adds its whole milliseconds to the
+    (503). The wait records as the `materialise_wait` phase and adds its whole milliseconds to the
     `permit_wait_ms` count. The grant labels the request's `datasets.timings` line with the bytes
     each class holds after it (`ledger_held_studio_bytes`, `ledger_held_outside_bytes`,
     `ledger_held_background_bytes`) and the resident bytes then (`rss_bytes`), and the release
@@ -186,6 +196,14 @@ def bounded_materialise_slot(
     until the slot ends. So the Studio caller's wait on the rebuild is a wait on the Studio
     reserve, and a rebuild no Studio caller waits on any longer asks no Studio bytes.
 
+    A slot entered while the context holds a reservation on `ledger` takes no reservation of
+    its own: it holds its charge beside the held one for the block, without waiting
+    (`ledger.Reservation.beside`), and logs a `datasets_ledger_nested_scope` line naming the
+    held and the nested charge's kinds and bytes. Bytes that are not free, or an ask queued,
+    raise `MintBackpressure`, and a charge that passes the held class's cap beside what is
+    held raises `OverCeilingError` (`bytes`). A background holder declines either way
+    (`MintBackgroundDeclined`).
+
     The reservation covers a frame for as long as the work inside the slot runs. The function
     that enters the slot binds no frame in its own locals, so a slot that ends without an error
     gives its bytes back with the frame freed. An error's traceback can keep the frame until the
@@ -193,6 +211,12 @@ def bounded_materialise_slot(
     """
     if ledger is None:
         yield
+        return
+    kind = charge.value if isinstance(charge, Charge) else "bytes"
+    held = held_reservation()
+    if held is not None and held.ledger is ledger:
+        with _beside_held(held, ask=ledger.bytes_for(charge), kind=kind):
+            yield
         return
     served = bound_release_served()
     caller = caller_class()
@@ -221,6 +245,7 @@ def bounded_materialise_slot(
     count("permit_wait_ms", round((time.perf_counter() - started) * 1000))
     if reservation is None:
         raise refusal()
+    reservation.kind = kind
     with reservation:
         with phase("materialise_wait"):
             still_served = served()
@@ -233,42 +258,97 @@ def bounded_materialise_slot(
             _label_rss("rss_release_bytes")
 
 
-def reserve_beside_held(ledger: ByteLedger, extra: int) -> None:
-    """Add `extra` bytes to the reservation the context holds on `ledger`, for a stored frame
-    read while the frame that reservation covers is still held, without waiting
-    (`ByteLedger.try_extend`). Neither caller knows which stored frame it reads, nor whether it
-    reads one, until its own frame is built: the publish door's subject is in the body it
-    decodes, and an analysis run's pair is named by the frame it computes. A holder that waited
-    for more bytes could wait on bytes another waiter needs it to give back, so the read
-    refuses instead.
+@contextmanager
+def _beside_held(held: Reservation, *, ask: int, kind: str) -> Iterator[None]:
+    """Hold `ask` bytes of a slot of `kind` beside `held` for the block
+    (`bounded_materialise_slot`), logging the nested scope.
 
     Raises:
-        OverCeilingError: `bytes`, when the reservation with `extra` passes its class's cap, so
-            the stored frame cannot be read beside the held one on this instance.
-        MintBackpressure: The bytes are not free now, or another ask is queued.
+        MintBackpressure: As `ledger.Reservation.beside`.
+        OverCeilingError: As `ledger.Reservation.beside`.
+        MintBackgroundDeclined: `held` is a background reservation, where either would raise.
+    """
+    logger.info(
+        "ledger nested scope outer_kind=%s inner_kind=%s",
+        held.kind,
+        kind,
+        extra={
+            JSON_FIELDS_ATTR: {
+                "event": LEDGER_NESTED_SCOPE,
+                "outer_kind": held.kind,
+                "outer_bytes": held.ask + held.beside_bytes,
+                "inner_kind": kind,
+                "inner_bytes": ask,
+                "caller_class": held.caller.value,
+            }
+        },
+    )
+    with ExitStack() as scope:
+        try:
+            scope.enter_context(held.beside(ask))
+        except (MintBackpressure, OverCeilingError):
+            if held.caller is CallerClass.background:
+                raise MintBackgroundDeclined() from None
+            raise
+        yield
+
+
+type StoredReadPrice = Callable[[int], None]
+"""What `render.linked_stored_frame`'s `reserve` takes: the bytes one stored frame read holds
+in all so far, before they are allocated."""
+
+type StoredReads = Callable[[], AbstractContextManager[StoredReadPrice]]
+"""What opens one stored frame read's scope beside a held frame (`stored_read_reserver`)."""
+
+
+@contextmanager
+def stored_read_beside(ledger: ByteLedger) -> Iterator[StoredReadPrice]:
+    """One stored frame read's scope beside the reservation the context holds on `ledger`,
+    yielding what prices the read (`StoredReadPrice`). Each price the read names past the one
+    before grows the scope to it, without waiting (`ledger.Reservation.beside`), and the scope
+    gives every byte back when it ends.
+
+    Raises:
         RuntimeError: The context holds no reservation on `ledger`.
+        OverCeilingError: `bytes`, from a price, when the reservation with the read passes its
+            class's cap, so the stored frame cannot be read beside the held one on this
+            instance.
+        MintBackpressure: From a price, when the bytes are not free now, or another ask is
+            queued.
     """
     reservation = held_reservation()
     if reservation is None or reservation.ledger is not ledger:
         raise RuntimeError("a stored frame read beside a held frame runs inside its reservation")
-    cap = ledger.cap(reservation.caller)
-    total = reservation.ask + extra
-    if total > cap:
-        detail = (
-            "reading the stored frame of this pair, which records no frame hash, beside the "
-            f"frame held takes {total} bytes, more than the {cap} this caller may hold on this "
-            "instance"
-        )
-        raise OverCeilingError(detail, detail=detail, ceiling_kind="bytes", count=total, cap=cap)
-    if not ledger.try_extend(reservation, extra):
-        raise MintBackpressure()
+    priced = 0
+    with ExitStack() as scopes:
+
+        def price(total: int) -> None:
+            nonlocal priced
+            if total > priced:
+                scopes.enter_context(reservation.beside(total - priced))
+                priced = total
+
+        yield price
 
 
-def stored_read_reserver(ledger: ByteLedger | None) -> Callable[[int], None] | None:
-    """What prices a stored frame read beside a held frame on `ledger`
-    (`reserve_beside_held`), as `render.linked_stored_frame`'s `reserve` takes it: `None` where
-    no ledger bounds the process."""
-    return None if ledger is None else functools.partial(reserve_beside_held, ledger)
+def stored_read_reserver(ledger: ByteLedger | None) -> StoredReads | None:
+    """What opens one stored frame read's scope beside a held frame on `ledger`: `None` where
+    no ledger bounds the process. Neither caller knows which stored frame it reads, nor whether
+    it reads one, until its own frame is built: the publish door's subject is in the body it
+    decodes, and an analysis run's pair is named by the frame it computes. So each read is
+    priced once its links are known, in a scope that the caller ends once the read's frame is
+    freed, and that never waits, since a holder that waited for more bytes could wait on bytes
+    another waiter needs it to give back."""
+    return None if ledger is None else functools.partial(stored_read_beside, ledger)
+
+
+def stored_read_scope(
+    reads: StoredReads | None,
+) -> AbstractContextManager[StoredReadPrice | None]:
+    """One stored frame read's scope from `reads` (`stored_read_reserver`), yielding the
+    `reserve` that `render.linked_stored_frame` takes: `None`, pricing nothing, where `reads`
+    is `None`."""
+    return nullcontext() if reads is None else reads()
 
 
 def _label_grant(ledger: ByteLedger) -> None:
@@ -750,15 +830,21 @@ def refuse_async_over_ceiling(
 
 
 __all__ = [
+    "LEDGER_NESTED_SCOPE",
     "STALE_CHECK_SECONDS",
     "UNCOVERED_MEMBER_CAP",
     "RebuildFlights",
+    "StoredReadPrice",
+    "StoredReads",
     "bound_release_served",
     "bounded_materialise_slot",
     "refuse_async_over_ceiling",
     "refuse_excel_over_estimate",
     "refuse_inline_over_ceiling",
     "refusing_materialise_waits",
+    "stored_read_beside",
+    "stored_read_reserver",
+    "stored_read_scope",
     "sync_estimate",
     "within_sync_budget",
 ]

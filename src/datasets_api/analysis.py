@@ -170,7 +170,7 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     read_servable_version,
 )
-from datasets_api.admission import stored_read_reserver
+from datasets_api.admission import StoredReads, stored_read_reserver, stored_read_scope
 from datasets_api.description_record import MAX_SUMMED_NAMED
 from datasets_api.doors.publish import (
     PUBLISH_MAX_ROWS,
@@ -929,9 +929,9 @@ class AnalysisStores:
     enrichment: EnrichmentLookup
     site: PublicSiteSettings
     now: Clock
-    # The ledger a run's reservation is held on, which prices a stored frame read beside the
-    # frame the run computed (`admission.stored_read_reserver`); `None` where none bounds the
-    # process.
+    # The ledger a run's reservation is held on, beside which each stored frame read next to
+    # the frame the run computed runs in a scope of its own (`admission.stored_read_reserver`);
+    # `None` where none bounds the process.
     ledger: ByteLedger | None
 
 
@@ -2197,24 +2197,29 @@ def _frame_content_version(
     ref: FrameRef,
     held: _HeldFile,
     *,
-    reserve: Callable[[int], None] | None,
+    reads: StoredReads | None,
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> str | None:
     """The frame-grammar `cv_` of the frame hash of the pair `ref` (`render.stored_frame_sha256`)
-    over every link it holds (`render.linked_stored_frame`, whose read `reserve` prices), as
-    the publish door names it, or `None` when it has no hash to name its frame by. The links
-    are read only when its record holds no hash, and then inside `permit`, which a caller
-    holding no ledger reservation passes so the frame is read and hashed under one. A frame1
-    copy past the decode cap is never requested.
+    over every link it holds (`render.linked_stored_frame`), as the publish door names it, or
+    `None` when it has no hash to name its frame by. The links are read only when its record
+    holds no hash, and then inside `permit`, which a caller holding no ledger reservation
+    passes so the frame is read and hashed under one, and in a scope `reads` opens, which
+    prices the read beside a frame the caller holds and ends once the frame is hashed and
+    freed. A frame1 copy past the decode cap is never requested.
 
     Raises:
         OverCeilingError: `bytes`, the pair's only readable copy is a frame1 document past
-            `frame1_decode_max_bytes` (`render.linked_stored_frame`).
+            `frame1_decode_max_bytes` (`render.linked_stored_frame`), or the read passes the
+            class cap beside what is held (`admission.stored_read_reserver`).
+        MintBackpressure: The read's bytes are not free beside what is held.
     """
     recorded = held.recorded_frame_sha256
     if recorded is None:
         links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
-        with permit():
+        # The frame read lives only inside `stored_frame_sha256`, so it is freed before its
+        # scope gives its bytes back.
+        with permit(), stored_read_scope(reads) as reserve:
             recorded = stored_frame_sha256(
                 lambda: linked_stored_frame(
                     links, artifact_store=stores.artifact_store, now=stores.now(), reserve=reserve
@@ -2251,22 +2256,26 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
             or a servable frame whose `cv_` differs from the evaluated frame's.
         SnapshotRevoked: The pair answered is taken down.
         StoredFrameUnreadable: A pair recording no frame hash holds a copy of its stored frame
-            that does not decode, read to name it (`_frame_content_version`,
+            that does not decode, read to name it (`_frame_content_version`, `_replayed`,
             `publish_built_frame`), and no other copy reads (`render.linked_stored_frame`).
-        OverCeilingError: `bytes`, the run's own pair records no frame hash and its only copy
-            is a frame1 document past the decode cap, so the stored frame cannot be named.
+        OverCeilingError: `bytes`, a pair read records no frame hash and its only copy is a
+            frame1 document past the decode cap, so the stored frame cannot be named, or a
+            stored frame read passes the class cap beside the evaluated frame.
+        MintBackpressure: A stored frame read's bytes are not free beside the evaluated frame.
     """
     evaluation, roots = computed.evaluation, computed.roots
     recipe = _recipe(evaluation, roots)
     ref = evaluation.ref
     frame_content_version = str(evaluation.summary["frame_content_version"])
     # Every stored frame read here runs beside the evaluated frame, inside the run's
-    # reservation, and adds what it holds to it.
-    reserve = stored_read_reserver(stores.ledger)
+    # reservation, each in a scope of its own that ends once its frame is freed. A pair is read
+    # at most once: its own pair here or in `publish_built_frame`, the replayed one in
+    # `_replayed`.
+    reads = stored_read_reserver(stores.ledger)
     held = _held_file(stores, ref)
     if (
         held is not None
-        and (stored_cv := _frame_content_version(stores, ref, held, reserve=reserve))
+        and (stored_cv := _frame_content_version(stores, ref, held, reads=reads))
         != frame_content_version
     ):
         logger.error(
@@ -2280,7 +2289,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
         )
         raise AnalysisStoreDiverges(spec_id=ref.spec_id, content_version=ref.content_version)
     artifact_digest = None if held is None else held.artifact_digest
-    if held is None and (replayed := _replayed(computed, recipe, stores, reserve)) is not None:
+    if held is None and (replayed := _replayed(computed, recipe, stores, reads)) is not None:
         ref, artifact_digest, frame_content_version = replayed
     try:
         if artifact_digest is not None:
@@ -2314,7 +2323,7 @@ def _store(computed: Computed, stores: AnalysisStores, *, trace_id: str | None) 
             file_enrichment=stores.enrichment,
             site=stores.site,
             prepared_at=stores.now(),
-            reserve_stored_read=reserve,
+            reserve_stored_read=reads,
         )
     except Refusal as refused:
         if refused.code != _CONFLICT:
@@ -2366,7 +2375,7 @@ def _replayed(
     computed: Computed,
     recipe: Recipe,
     stores: AnalysisStores,
-    reserve: Callable[[int], None] | None,
+    reads: StoredReads | None,
 ) -> tuple[FrameRef, str, str] | None:
     """The pair a recipe of `recipe`'s replay key is stored under, its servable frame file's
     digest and its frame's `cv_`, for a run whose own pair holds no frame file. The replay key
@@ -2374,18 +2383,22 @@ def _replayed(
     pairs, which differ for one computation when a stored run named a root's pair under an
     earlier derivation of `analysis_roots.frame_ref_for`, as dfo-ai's data-mcp does.
 
-    A pair that serves no frame file, has no frame hash to name its frame by
-    (`_frame_content_version`), or holds a frame whose output digest differs from the run's
-    (`_stored_output_digest`), as a frame computed from root frames of another render format
-    does (`versions.RENDER_FORMAT`) under a replay key that names the same root versions, gives
-    up the key (`RecipeStore.supersede_replay`) and answers `None`, so the run publishes at its
-    own pair, whose recipe then takes the key. The output digest compares the frames, since
-    their bytes differ where a minting step's rows name its own pair. A pair whose only copy is
-    a frame1 document past the decode cap cannot be named either, and gives up the key alike,
-    as does one whose read `reserve` prices past the caller's class cap.
+    A pair that serves no frame file, has no frame hash to name its frame by, or holds a frame
+    whose output digest differs from the run's, as a frame computed from root frames of another
+    render format does (`versions.RENDER_FORMAT`) under a replay key that names the same root
+    versions, gives up the key (`RecipeStore.supersede_replay`) and answers `None`, so the run
+    publishes at its own pair, whose recipe then takes the key. The output digest compares the
+    frames, since their bytes differ where a minting step's rows name its own pair. Both facts
+    come from one read of the pair's stored frame (`_stored_facts`). A read that cannot run
+    compares nothing, so it gives up no key: a frame1 document past the decode cap, a read past
+    the caller's class cap and bytes not free raise as they do, and the key stays.
 
     Raises:
         SnapshotRevoked: The replayed pair is taken down.
+        OverCeilingError: `bytes`, the pair's stored frame cannot be read on this instance
+            (`_stored_facts`).
+        MintBackpressure: The read's bytes are not free beside the evaluated frame.
+        StoredFrameUnreadable: As `_stored_facts`.
     """
     replayed = stores.recipe_store.read_replay(replay_key=recipe.replay_key)
     if replayed is None:
@@ -2394,18 +2407,10 @@ def _replayed(
     if ref == computed.evaluation.ref:
         return None
     held = _held_file(stores, ref)
-    try:
-        if (
-            held is not None
-            and (
-                frame_content_version := _frame_content_version(stores, ref, held, reserve=reserve)
-            )
-            and _stored_output_digest(stores, ref, computed, reserve=reserve)
-            == computed.output_digest
-        ):
+    if held is not None:
+        frame_content_version, digest = _stored_facts(stores, ref, held, computed, reads=reads)
+        if frame_content_version is not None and digest == computed.output_digest:
             return ref, held.artifact_digest, frame_content_version
-    except OverCeilingError:
-        pass
     stores.recipe_store.supersede_replay(
         replay_key=recipe.replay_key, spec_id=ref.spec_id, content_version=ref.content_version
     )
@@ -3260,8 +3265,8 @@ class VerificationCharge:
     """How a verification prices its one reservation (`verify_analysis`). `base` is the bytes
     its computed output and every root read from a file hold, priced as a run's are
     (`doors.analysis.analysis_permit`), and it also prices a stored frame read with no
-    computed frame held. A stored frame read beside the computed frame adds what it holds to
-    the reservation (`admission.stored_read_reserver`). `cap` is the most its caller's class
+    computed frame held. A stored frame read beside the computed frame runs in a scope of its
+    own beside the reservation (`admission.stored_read_reserver`). `cap` is the most its caller's class
     may hold, `None` where no ledger bounds it. `reserve` takes a reservation of the bytes it
     is given."""
 
@@ -3469,24 +3474,13 @@ def _matched_root_variables(
     return variables
 
 
-def _stored_output_digest(
-    stores: AnalysisStores,
-    ref: FrameRef,
-    computed: Computed,
-    *,
-    reserve: Callable[[int], None] | None,
-) -> str | None:
-    """The output digest of the frame stored under the pair `ref`, its minted variables named
-    by its stored recipe's tree over the variables of the roots `computed` read
-    (`output_digest.minted_variable_names`), or `None` when the pair holds no recipe, a recipe
-    root matches no root read, or no copy of its frame is held. Reads only, the frame's read
-    priced by `reserve` (`render.linked_stored_frame`).
-
-    Raises:
-        StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
-        OverCeilingError: `bytes`, its only copy is a frame1 document past the decode cap
-            (`render.linked_stored_frame`).
-    """
+def _stored_minted_names(
+    stores: AnalysisStores, ref: FrameRef, computed: Computed
+) -> Mapping[str, str] | None:
+    """The minted variables of the frame stored under the pair `ref`, named by its stored
+    recipe's tree over the variables of the roots `computed` read
+    (`output_digest.minted_variable_names`), or `None` when the pair holds no recipe or a
+    recipe root matches no root read. Reads records only."""
     recipe = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
     )
@@ -3496,37 +3490,102 @@ def _stored_output_digest(
     variables = _matched_root_variables(body["roots"], computed)
     if variables is None:
         return None
-    frame = linked_stored_frame(
-        stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version),
-        artifact_store=stores.artifact_store,
-        now=stores.now(),
-        reserve=reserve,
-    )
-    if frame is None:
+    return minted_variable_names(body["tree"], variables)
+
+
+def _stored_output_digest(
+    stores: AnalysisStores,
+    ref: FrameRef,
+    computed: Computed,
+    *,
+    reads: StoredReads | None,
+) -> str | None:
+    """The output digest of the frame stored under the pair `ref`, its minted variables named
+    as `_stored_minted_names` names them, or `None` when they cannot be named or no copy of its
+    frame is held. Reads only, in a scope `reads` opens, which prices the read beside a frame
+    the caller holds and ends once the frame is freed (`render.linked_stored_frame`).
+
+    Raises:
+        StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
+        OverCeilingError: `bytes`, its only copy is a frame1 document past the decode cap
+            (`render.linked_stored_frame`), or the read passes the class cap beside what is
+            held.
+        MintBackpressure: The read's bytes are not free beside what is held.
+    """
+    names = _stored_minted_names(stores, ref, computed)
+    if names is None:
         return None
-    return output_digest(frame, minted_variable_names(body["tree"], variables))
+    links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
+    with stored_read_scope(reads) as reserve:
+        frame = linked_stored_frame(
+            links, artifact_store=stores.artifact_store, now=stores.now(), reserve=reserve
+        )
+        digest = None if frame is None else output_digest(frame, names)
+        # The frame is freed before its scope gives its bytes back.
+        del frame
+    return digest
+
+
+def _stored_facts(
+    stores: AnalysisStores,
+    ref: FrameRef,
+    held: _HeldFile,
+    computed: Computed,
+    *,
+    reads: StoredReads | None,
+) -> tuple[str | None, str | None]:
+    """The frame-grammar `cv_` of the frame the pair `ref` serves (`_frame_content_version`)
+    and its output digest (`_stored_output_digest`), from at most one read of its stored
+    frame, in one scope `reads` opens, which ends once the frame is freed. The frame is read
+    when its record holds no frame hash or its minted variables can be named, and not at all
+    otherwise.
+
+    Raises:
+        StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
+        OverCeilingError: `bytes`, as `_stored_output_digest`.
+        MintBackpressure: As `_stored_output_digest`.
+    """
+    recorded = held.recorded_frame_sha256
+    names = _stored_minted_names(stores, ref, computed)
+    if names is None and recorded is not None:
+        return mint_content_version(frame_sha256=recorded), None
+    links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
+    with stored_read_scope(reads) as reserve:
+        frame = linked_stored_frame(
+            links, artifact_store=stores.artifact_store, now=stores.now(), reserve=reserve
+        )
+        sha256 = (
+            recorded
+            if recorded is not None
+            else stored_frame_sha256(lambda read=frame: read, recorded=None, locations=links)
+        )
+        digest = None if frame is None or names is None else output_digest(frame, names)
+        # The frame is freed before its scope gives its bytes back.
+        del frame
+    return (None if sha256 is None else mint_content_version(frame_sha256=sha256)), digest
 
 
 def _stored_frame(
     stores: AnalysisStores,
     ref: FrameRef,
     *,
-    reserve: Callable[[int], None] | None,
+    reads: StoredReads | None,
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
 ) -> tuple[str | None, str | None]:
     """The `cv_` of the frame whose file the pair `ref` serves, and the execution identity its
     recipe records, each `None` when it has none. Reads only, a frame read to name it inside
-    `permit` and priced by `reserve` (`_frame_content_version`).
+    `permit` and in a scope `reads` opens (`_frame_content_version`).
 
     Raises:
         SnapshotRevoked: The pair is taken down.
         OverCeilingError: `bytes`, as `_frame_content_version`.
+        MintBackpressure: As `_frame_content_version`.
     """
     held = _held_file(stores, ref)
     frame_content_version = (
         None
         if held is None
-        else _frame_content_version(stores, ref, held, reserve=reserve, permit=permit)
+        else _frame_content_version(stores, ref, held, reads=reads, permit=permit)
     )
     recipe = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
@@ -3573,9 +3632,10 @@ def verify_analysis(
     (`_located_again`), the roots are read, the tree is computed and the stored frame it is
     compared with is read. The roots are dropped before the stored frame is read, so the
     reservation holds the roots, or the computed frame and the stored one, and the computed
-    frame is dropped before the reservation is given back. A stored frame read beside the
-    computed frame adds what it holds to the reservation without waiting
-    (`admission.stored_read_reserver`), and one read with no computed frame held is priced by
+    frame is dropped before the reservation is given back. Each stored frame read beside the
+    computed frame runs in a scope of its own beside the reservation, which never waits and
+    ends once that read's frame is freed (`admission.stored_read_reserver`), so sequential
+    reads hold one read's bytes at a time, and one read with no computed frame held is priced by
     `charge.base`. A verification that reads no root takes a reservation only to read a stored
     frame recording no hash, of `charge.base`. A reservation that cannot be taken raises as it
     does, so a verification answers no outcome without the reservation its reads need.
@@ -3639,7 +3699,7 @@ def verify_analysis(
             (None, None)
             if named is None
             else _stored_frame(
-                stores, named, reserve=None, permit=lambda: charge.reserve(charge.base)
+                stores, named, reads=None, permit=lambda: charge.reserve(charge.base)
             )
         )
     else:
@@ -3664,7 +3724,7 @@ def verify_analysis(
                 del computed
                 return verification
             stored_cv, stored_identity = (
-                (None, None) if named is None else _stored_frame(stores, named, reserve=None)
+                (None, None) if named is None else _stored_frame(stores, named, reads=None)
             )
     if unavailable:
         outcome: VerifyOutcome = "roots_unavailable"
@@ -3743,31 +3803,32 @@ def _compared(
     """The verification of `computed` against the frame stored under `named`, else the pair the
     computation names, else the pair a recipe of its replay key is stored under
     (`verify_analysis`). The caller holds the ledger reservation the computed frame is held
-    under, and the stored frame read to compare it (`_stored_frame`, `_stored_output_digest`)
-    is read under it too, adding what it holds to it (`admission.stored_read_reserver`).
+    under, and each read of the stored frame to compare it (`_stored_frame`,
+    `_stored_output_digest`) runs in a scope of its own beside it, which ends once that read's
+    frame is freed (`admission.stored_read_reserver`).
 
     Raises:
         SnapshotRevoked: The pair compared with is taken down.
         StoredFrameUnreadable: As `_stored_output_digest` says.
-        OverCeilingError, MintBackpressure: The stored frame's read cannot be added to the
-            reservation (`admission.reserve_beside_held`).
+        OverCeilingError, MintBackpressure: The stored frame's read cannot run beside the
+            reservation (`ledger.Reservation.beside`).
     """
     evaluation = computed.evaluation
     compared = named if named is not None else evaluation.ref
     # Every stored frame read here runs beside the computed frame, inside the verification's
-    # reservation, and adds what it holds to it.
-    reserve = stored_read_reserver(stores.ledger)
-    stored_cv, stored_identity = _stored_frame(stores, compared, reserve=reserve)
+    # reservation, each in a scope of its own.
+    reads = stored_read_reserver(stores.ledger)
+    stored_cv, stored_identity = _stored_frame(stores, compared, reads=reads)
     if named is None and stored_cv is None:
         replayed = stores.recipe_store.read_replay(
             replay_key=_recipe_hashes(evaluation, computed.roots)["replay_key"]
         )
         if replayed is not None:
             compared = FrameRef(spec_id=replayed.spec_id, content_version=replayed.content_version)
-            stored_cv, stored_identity = _stored_frame(stores, compared, reserve=reserve)
+            stored_cv, stored_identity = _stored_frame(stores, compared, reads=reads)
     frame_content_version = str(evaluation.summary["frame_content_version"])
     stored_digest = (
-        _stored_output_digest(stores, compared, computed, reserve=reserve)
+        _stored_output_digest(stores, compared, computed, reads=reads)
         if stored_cv is not None and stored_cv != frame_content_version
         else None
     )

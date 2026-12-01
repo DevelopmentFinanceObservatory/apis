@@ -36,12 +36,14 @@ publish (`StoredVersion.frame_sha256`), so the same rows match whatever PyArrow
 version encoded either Parquet file, and the comparison reads no stored object.
 A pair recorded without the hash is compared by the hash of its stored frame, read while the
 published frame is held, or else by the digest of its frame1 document, the same hash. A pair
-holding neither refuses as a different frame. Through the door the read adds what it holds to
-the publish's reservation before it allocates it (`render.stored_frame_read_bytes`): a frame1
-document's decode before its object is requested, and a canonical frame's object, then its
-rows once its Parquet footer gives them. It never waits for those bytes: when they are not free
-it refuses retryable `service_unavailable` (503), and when the two frames together pass the
-caller's class cap it refuses `over_ceiling` (`bytes`).
+holding neither refuses as a different frame. Through the door the read runs in a scope beside
+the publish's reservation, priced before it allocates (`render.stored_frame_read_bytes`): a
+frame1 document's decode before its object is requested, and a canonical frame's object, then
+its render once its Parquet footer gives its rows, the object included. The scope gives the
+bytes back once the frame is hashed and freed (`admission.stored_read_reserver`). It never
+waits for those bytes: when they are not free it refuses retryable `service_unavailable` (503),
+and when the two frames together pass the caller's class cap it refuses `over_ceiling`
+(`bytes`).
 A matching repeat links this call's canonical frame and frame file to the pair where the one
 linked there has no servable location (`LiveVersionRecordWriter.record_artifact`), so republishing
 a frame past working-tier retention makes it servable again, and a pair published before it stored
@@ -166,7 +168,7 @@ import logging
 import re
 import traceback
 import zlib
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -202,7 +204,13 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     StoredVersion,
 )
-from datasets_api.admission import bounded_materialise_slot, reserve_beside_held
+from datasets_api.admission import (
+    StoredReadPrice,
+    StoredReads,
+    bounded_materialise_slot,
+    stored_read_beside,
+    stored_read_scope,
+)
 from datasets_api.backpressure import Backpressure
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import Deps, DepsCell
@@ -581,7 +589,7 @@ def publish_frame(
     file_enrichment: EnrichmentLookup,
     site: PublicSiteSettings,
     prepared_at: datetime,
-    reserve_stored_read: Callable[[int], None] | None,
+    reserve_stored_read: StoredReads | None,
 ) -> PublishResult:
     """Publish one frame synchronously and verify the stored version.
 
@@ -670,18 +678,19 @@ def publish_built_frame(
     file_enrichment: EnrichmentLookup,
     site: PublicSiteSettings,
     prepared_at: datetime,
-    reserve_stored_read: Callable[[int], None] | None,
+    reserve_stored_read: StoredReads | None,
 ) -> PublishResult:
     """`publish_frame` for a frame already built, as the analysis runner holds one
     (`datasets_api.analysis`). Every check after the build is `publish_frame`'s: the row
     ceiling, the shared unit key, the recipe store, then the store, record and verify steps.
 
     A pair that records no frame hash is compared by reading its stored frame while `frame` is
-    held. `reserve_stored_read` is handed the bytes that read holds before they are allocated
-    (`render.linked_stored_frame`'s `reserve`), and may refuse it. It is required, so every
-    caller says how the read is priced: the caller holding `frame` under a ledger reservation
-    passes `admission.stored_read_reserver` of that ledger, and `None` is for a process no
-    ledger bounds.
+    held. `reserve_stored_read` opens that read's scope beside the reservation `frame` is held
+    under, which prices the read before its bytes are allocated (`render.linked_stored_frame`'s
+    `reserve`), may refuse it, and gives the bytes back once the frame read is hashed and freed.
+    It is required, so every caller says how the read is priced: the caller holding `frame`
+    under a ledger reservation passes `admission.stored_read_reserver` of that ledger, and
+    `None` is for a process no ledger bounds.
 
     Raises:
         StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
@@ -773,16 +782,21 @@ def publish_built_frame(
         with no hash to name its frame by does not match. `locations` are the pair's when the
         caller holds them, else they are read. The read refuses `over_ceiling` when the pair's
         only copy is a frame1 document past the frame1 decode cap."""
-        if stored.frame_sha256 is None and locations is None:
+        if stored.frame_sha256 is not None:
+            return stored.frame_sha256 == published_frame_sha256
+        if locations is None:
             locations = snapshot_reader.read_artifact_locations(spec_id, content_version)
-        links = locations or ()
-        recorded = stored_frame_sha256(
-            lambda: linked_stored_frame(
-                links, artifact_store=artifact_store, now=prepared_at, reserve=reserve_stored_read
-            ),
-            recorded=stored.frame_sha256,
-            locations=links,
-        )
+        links = locations
+        # The frame read lives only inside `stored_frame_sha256`, so it is freed before its
+        # scope gives its bytes back.
+        with stored_read_scope(reserve_stored_read) as reserve:
+            recorded = stored_frame_sha256(
+                lambda: linked_stored_frame(
+                    links, artifact_store=artifact_store, now=prepared_at, reserve=reserve
+                ),
+                recorded=None,
+                locations=links,
+            )
         return recorded == published_frame_sha256
 
     def _raise_if_diverges(stored: StoredVersion) -> None:
@@ -992,19 +1006,25 @@ def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeili
     )
 
 
-def _reserve_stored_read(ledger: ByteLedger, extra: int) -> None:
-    """Add `extra` bytes to the reservation the publish job holds on `ledger`, for a stored
-    frame read beside the published one (`admission.reserve_beside_held`).
+@contextlib.contextmanager
+def _publish_stored_read(ledger: ByteLedger) -> Iterator[StoredReadPrice]:
+    """One stored frame read's scope beside the reservation the publish job holds on `ledger`
+    (`admission.stored_read_beside`), refusing as a publish refuses.
 
     Raises:
-        OverCeilingError: `bytes`, when the reservation with `extra` passes its class's cap,
+        OverCeilingError: `bytes`, when the reservation with the read passes its class's cap,
             so the stored frame cannot be compared on this instance.
         PublishBackpressure: The bytes are not free now, or another ask is queued.
     """
-    try:
-        reserve_beside_held(ledger, extra)
-    except MintBackpressure:
-        raise PublishBackpressure() from None
+    with stored_read_beside(ledger) as reserve:
+
+        def price(total: int) -> None:
+            try:
+                reserve(total)
+            except MintBackpressure:
+                raise PublishBackpressure() from None
+
+        yield price
 
 
 def _publish_members_too_long(chars: int) -> OverCeilingError:
@@ -1415,7 +1435,7 @@ def _publish_reserved(
         reserve_stored_read=(
             None
             if deps.materialise_ledger is None
-            else functools.partial(_reserve_stored_read, deps.materialise_ledger)
+            else functools.partial(_publish_stored_read, deps.materialise_ledger)
         ),
     )
 

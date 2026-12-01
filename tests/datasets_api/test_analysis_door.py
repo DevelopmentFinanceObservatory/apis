@@ -1037,6 +1037,70 @@ class _RenamingSource(FakeRootSource):
         )
 
 
+class _ServeRenderSource(_RenamingSource):
+    """`_RenamingSource` whose root reads, once `ledger` is set, each enter a slot of the flat
+    charge, as a root read that reaches a head render or a serve does
+    (`current.head_rendering`), recording the bytes held inside it."""
+
+    def __init__(self, base: FakeRootSource) -> None:
+        super().__init__(base)
+        self.ledger: Any = None
+        self.held_inside: list[int] = []
+
+    def read(self, root: LocatedRoot) -> Frame:
+        if self.ledger is None:
+            return super().read(root)
+        with bounded_materialise_slot(self.ledger, charge=Charge.flat, wait_seconds=5.0):
+            self.held_inside.append(self.ledger.held_by_class()[CallerClass.outside])
+            return super().read(root)
+
+
+@pytest.mark.parametrize("room", [True, False], ids=["room-beside", "outside-cap-full"])
+def test_a_slot_a_verification_reaches_inside_its_reservation_answers_200_or_503(
+    monkeypatch: pytest.MonkeyPatch, room: bool
+) -> None:
+    """A verification's root read that reaches a serve render's slot while the verification
+    holds its reservation holds that slot's charge beside the reservation
+    (`ledger.Reservation.beside`). With room beside it the verification answers 200; with the
+    outside cap otherwise held it refuses retryable 503 at once. It never answers 500."""
+    stores = Stores()
+    roots = _ServeRenderSource(source(stores))
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
+    ) as client:
+        stored = _stored_pair(client)
+        ledger = shared[0].get().materialise_ledger
+        roots.renamed = True
+        roots.ledger = ledger
+        flat = ledger.flat_charge
+        other = None
+        if not room:
+            # Leaves the verification its own charge and less than another beside it.
+            other = ledger.try_reserve(
+                ledger.cap(CallerClass.outside) - flat - flat // 2, caller=CallerClass.outside
+            )
+            assert other is not None
+        try:
+            started = time.monotonic()
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+            waited = time.monotonic() - started
+        finally:
+            if other is not None:
+                other.release()
+
+    if room:
+        assert response.status_code == 200, response.text
+        assert response.json()["outcome"] == "same"
+        assert roots.held_inside and all(held == 2 * flat for held in roots.held_inside)
+    else:
+        assert response.status_code == 503, response.text
+        assert response.json()["code"] == "service_unavailable"
+        assert roots.held_inside == []
+        assert waited < 2.0
+    assert sum(ledger.held_by_class().values()) == 0
+
+
 def _stored_pair(client: TestClient) -> dict[str, str]:
     first = client.post(_PATH, json={"tree": _TREE})
     assert first.status_code == 200, first.text
@@ -1353,16 +1417,22 @@ def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
     assert alive_at_release == [0]
 
 
-@pytest.mark.parametrize("computed", [True, False], ids=["computed", "refused"])
+@pytest.mark.parametrize(
+    ("computed", "hashed"),
+    [(True, True), (True, False), (False, False)],
+    ids=["computed", "computed-hashless", "refused"],
+)
 def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
-    monkeypatch: pytest.MonkeyPatch, computed: bool
+    monkeypatch: pytest.MonkeyPatch, computed: bool, hashed: bool
 ) -> None:
     """Every read of the stored frame a verification compares with is made while it holds a
-    ledger reservation, and is priced: the output digest a computed frame is compared by is
-    read beside the computed frame, so the read adds what it holds to the reservation before
-    allocating it (`render.stored_frame_read_bytes`), its object and then its rows. The frame
-    hash of a pair recording none, read for a refused computation with no computed frame held,
-    is priced by the reservation's own charge and adds nothing."""
+    ledger reservation, and is priced: a read beside the computed frame, of its frame hash
+    where the pair records none and of its output digest, runs in a scope of its own priced
+    before it allocates (`render.stored_frame_read_bytes`), its object and then its render,
+    the object included, and gives its bytes back when its frame is freed, so each read starts
+    from the reservation alone. The frame hash of a pair recording none, read for a refused
+    computation with no computed frame held, is priced by the reservation's own charge and adds
+    nothing."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
@@ -1392,6 +1462,7 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
             roots.renamed = True
         else:
             roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
+        if not hashed:
             held_file = analysis._held_file
             monkeypatch.setattr(
                 analysis,
@@ -1410,13 +1481,16 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
 
     assert response.status_code == 200, response.text
     assert response.json()["outcome"] == ("same" if computed else "different")
-    assert reads
+    assert len(reads) == (2 if computed and not hashed else 1)
+    assert len({at_start for at_start, *_ in reads}) == 1
     for at_start, digest, rows, at_decode in reads:
         assert at_start > 0
         location = locations[digest]
         priced = (
-            stored_frame_read_bytes(location, rows=None)
-            + stored_frame_read_bytes(location, rows=rows)
+            max(
+                stored_frame_read_bytes(location, rows=None),
+                stored_frame_read_bytes(location, rows=rows),
+            )
             if computed
             else 0
         )
