@@ -129,7 +129,7 @@ _DATASET_STORE = {
         "1ed11e731b38dcb53ea578b2140b2024d70a2040a8d06ced4170b3dea0decdaf"
     ),
     "0052_frame_run_warning.sql": (
-        "e857908270fa8e6955b1a807d7aa60629ed0c4bea92779b9d1b7431a72d49ee2"
+        "7dac98dc9007a9916ad5f66abec5ad4f960b82f8d27d92347dd2602ff399b5cc"
     ),
 }
 

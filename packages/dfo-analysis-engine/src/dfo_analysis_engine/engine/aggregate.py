@@ -74,6 +74,7 @@ from dfo_analysis_engine.engine.columnar import (
     group_rows,
     repeated,
     reporters_of,
+    summed_pair_of,
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
@@ -281,6 +282,8 @@ class AggregateResult:
     (`run_aggregate`'s `overlapping_reporters`) whose rows one total adds
     together (`columnar.reporters_summed`), and 0 under any other aggregation:
     a mean, maximum or minimum of two accounts of one flow counts it once.
+    `summed_reporters` names two of them that one value adds together
+    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
     """
 
     frame: Frame
@@ -300,6 +303,7 @@ class AggregateResult:
     pooled_parties: tuple[PooledParties, ...] = ()
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
+    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
@@ -492,4 +496,5 @@ def run_aggregate(
         pooled_parties=summed_parties,
         floor_grid=relaxed,
         reporters_summed=reporters_of(cells),
+        summed_reporters=summed_pair_of(cells),
     )

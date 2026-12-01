@@ -10,6 +10,7 @@ and `provenance/LedgerSouth`, one member per donor.
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -283,6 +284,7 @@ def test_a_sum_over_two_overlapping_members_counts_both() -> None:
 
     assert result.frame.table.column("value").to_pylist() == [180.0]
     assert result.reporters_summed == 2
+    assert result.summed_reporters == _OVERLAPPING
 
 
 @pytest.mark.parametrize(
@@ -307,6 +309,7 @@ def test_a_total_adding_fewer_than_two_overlapping_members_counts_none(
     )
 
     assert result.reporters_summed == 0
+    assert result.summed_reporters == frozenset()
 
 
 def test_a_sum_kept_within_each_member_counts_none() -> None:
@@ -331,6 +334,7 @@ def test_sum_of_across_two_roots_of_different_members_counts_both() -> None:
 
     assert [entry.value for entry in result.period_sums] == [200.0]
     assert result.reporters_summed == 2
+    assert result.summed_reporters == _OVERLAPPING
     same = run_sum_of(
         north,
         north,
@@ -343,54 +347,50 @@ def test_sum_of_across_two_roots_of_different_members_counts_both() -> None:
 
 
 # Each other adding verb over the overlap root, adding both donors' rows into one value.
-_ADDING: dict[str, Callable[[Frame, frozenset[str]], int]] = {
-    "rank under sum": lambda f, o: (
-        run_rank(
-            _overlap_root(over_years=True),
-            rank_by=["donor"],
-            aggregation="sum",
-            window_start=None,
-            window_end=None,
-            ascending=False,
-            overlapping_reporters=o,
-        ).reporters_summed
+_ADDING: dict[str, Callable[[Frame, frozenset[str]], Any]] = {
+    "rank under sum": lambda f, o: run_rank(
+        _overlap_root(over_years=True),
+        rank_by=["donor"],
+        aggregation="sum",
+        window_start=None,
+        window_end=None,
+        ascending=False,
+        overlapping_reporters=o,
     ),
-    "paired sum_of": lambda f, o: (
-        run_paired_sum_of(
-            f,
-            _overlap_root({"dcid:A": _SOUTH, "dcid:B": _NORTH}),
-            stat_var="dcid:X",
-            on={"donor": "donor"},
-            left_entity={},
-            right_entity={},
-            overlapping_reporters=o,
-        ).reporters_summed
+    "paired sum_of": lambda f, o: run_paired_sum_of(
+        f,
+        _overlap_root({"dcid:A": _SOUTH, "dcid:B": _NORTH}),
+        stat_var="dcid:X",
+        on={"donor": "donor"},
+        left_entity={},
+        right_entity={},
+        overlapping_reporters=o,
     ),
-    "share_of over every member": lambda f, o: (
-        run_share_of(
-            f,
-            f,
-            stat_var="dcid:X",
-            numerator_entity=_A,
-            denominator_entity={},
-            overlapping_reporters=o,
-        ).reporters_summed
+    "share_of over every member": lambda f, o: run_share_of(
+        f,
+        f,
+        stat_var="dcid:X",
+        numerator_entity=_A,
+        denominator_entity={},
+        overlapping_reporters=o,
     ),
-    "quotient_of over every member": lambda f, o: (
-        run_quotient_of(
-            f,
-            f,
-            stat_var="dcid:X",
-            numerator_entity={},
-            denominator_entity={},
-            overlapping_reporters=o,
-        ).reporters_summed
+    "quotient_of over every member": lambda f, o: run_quotient_of(
+        f,
+        f,
+        stat_var="dcid:X",
+        numerator_entity={},
+        denominator_entity={},
+        overlapping_reporters=o,
     ),
 }
 
 
 @pytest.mark.parametrize("verb", list(_ADDING))
 def test_every_adding_verb_counts_the_overlapping_members_it_adds(verb: str) -> None:
+    """Each counts North and South on the value adding both, and names them as the pair the
+    count rests on."""
     run = _ADDING[verb]
+    declared, undeclared = run(_overlap_root(), _OVERLAPPING), run(_overlap_root(), frozenset())
 
-    assert (run(_overlap_root(), _OVERLAPPING), run(_overlap_root(), frozenset())) == (2, 0)
+    assert (declared.reporters_summed, undeclared.reporters_summed) == (2, 0)
+    assert (declared.summed_reporters, undeclared.summed_reporters) == (_OVERLAPPING, frozenset())

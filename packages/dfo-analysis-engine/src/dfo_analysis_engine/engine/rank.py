@@ -112,6 +112,7 @@ from dfo_analysis_engine.engine.columnar import (
     in_periods,
     repeated,
     reporters_of,
+    summed_pair_of,
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
@@ -210,6 +211,8 @@ class RankResult:
     `reporters_summed` is, under `sum`, the most overlapping reporters
     (`run_rank`'s `overlapping_reporters`) whose rows one kept entity's value
     adds together (`columnar.reporters_summed`), and 0 otherwise.
+    `summed_reporters` names two of them that one value adds together
+    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
     """
 
     frame: Frame
@@ -231,6 +234,7 @@ class RankResult:
     private_parties: tuple[tuple[str, str], ...] = ()
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
+    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
 
     @property
     def kept_ranks(self) -> tuple[EntityRank, ...]:
@@ -278,7 +282,7 @@ def _kept_members(
         key = tuple(named[column] for column in entity_columns)
         wanted.append(position[(*key, er.time_period) if per_period else key])
     rows = pa.array(wanted, type=pa.int64())
-    return GroupCells(cells=cells.cells.take(rows), reporters=cells.reporters.take(rows))
+    return cells.take(rows)
 
 
 def _within_limit(entity_ranks: Sequence[EntityRank], limit: int | None) -> tuple[EntityRank, ...]:
@@ -831,4 +835,5 @@ def run_rank(
         private_parties=private_parties(table, entity_columns),
         floor_grid=relaxed,
         reporters_summed=reporters_of(kept_cells),
+        summed_reporters=summed_pair_of(kept_cells),
     )

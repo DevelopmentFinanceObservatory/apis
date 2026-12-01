@@ -53,12 +53,14 @@ from dfo_analysis_engine.engine.columnar import (
     distinct,
     frame_from_columns,
     paired_reporters,
+    paired_summed_pair,
     repeated,
     reporters_summed,
     row_cells,
 )
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
+    NOT_A_FACT,
     Exclusions,
     FacetSelection,
     agreed_facets,
@@ -97,7 +99,9 @@ class SumOfResult:
     digest. `facet_selections` are the axes both sides agree on, the ones
     the result carries; each side's own selections are kept for the trace.
     `reporters_summed` is 2 where some period adds rows of two different
-    overlapping reporters (`run_sum_of`'s `overlapping_reporters`), else 0."""
+    overlapping reporters (`run_sum_of`'s `overlapping_reporters`), else 0.
+    `summed_reporters` names two of them that one value adds together
+    (`columnar.summed_pair_of`), none when `reporters_summed` is 0."""
 
     frame: Frame
     stat_var: str
@@ -117,6 +121,7 @@ class SumOfResult:
     left_out: tuple[PeriodLeftOut, ...] = ()
     exclusions: Exclusions = field(default_factory=Exclusions)
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
+    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
 
 
 def run_sum_of(
@@ -214,6 +219,9 @@ def run_sum_of(
         exclusions=alignment.exclusions,
         reporters_summed=reporters_summed(
             paired_reporters(left_cells, right_cells, overlapping=overlapping_reporters)
+        ),
+        summed_reporters=paired_summed_pair(
+            left_cells, right_cells, overlapping=overlapping_reporters
         ),
     )
 

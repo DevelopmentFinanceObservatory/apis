@@ -1218,6 +1218,7 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
     warned = RunWarnings(
         policy_key="a" * 64,
         overlapping_reporters=frozenset({"provenance/North", "provenance/South"}),
+        summed_reporters=frozenset({"provenance/North", "provenance/South"}),
         warnings=(_SUMMED_WARNING,),
     )
 
@@ -1287,7 +1288,10 @@ def test_a_run_warning_row_past_a_check_is_refused_and_stores_nothing(
         recipes.write_recipe(
             record,
             run_warnings=RunWarnings(
-                policy_key="b" * 64, overlapping_reporters=frozenset(), warnings=warnings
+                policy_key="b" * 64,
+                overlapping_reporters=frozenset(),
+                summed_reporters=frozenset(),
+                warnings=warnings,
             ),
         )
 
@@ -1336,7 +1340,10 @@ def test_the_runner_and_the_check_measure_a_run_warning_row_alike(live_store, si
         body={"replay_key": replay_key},
     )
     run_warnings = RunWarnings(
-        policy_key="c" * 64, overlapping_reporters=frozenset(), warnings=warnings
+        policy_key="c" * 64,
+        overlapping_reporters=frozenset(),
+        summed_reporters=frozenset(),
+        warnings=warnings,
     )
     breach = run_warnings_breach(warnings)
 

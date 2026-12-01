@@ -30,6 +30,7 @@ from datasets_api.analysis import (
     ResolvedRoot,
     overlap_policy_key,
     overlapping_reporters,
+    prepare_analysis,
     run_analysis,
 )
 from datasets_api.analysis_roots import LiveRootSource, root_reporters_summed
@@ -48,9 +49,18 @@ from datasets_api.recipe_store import LiveRecipeStore, RunWarnings, RunWarningsR
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_summed_message
 from description.facts import CaveatFact
-from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
+from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, ledger_index
 
-from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, source, step
+from ._analysis_doubles import (
+    AID,
+    AID_V1,
+    FakeRootSource,
+    Stores,
+    aid_frame,
+    dataset,
+    source,
+    step,
+)
 from ._release_doubles import IndexServingRelease
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .conftest import FakeDatasetStore
@@ -73,6 +83,7 @@ from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _LEDGER_SPEC = "spec_" + "c" * 32
 _LEDGER_V1 = "cv_" + "4" * 32
+_THIRD = "provenance/LedgerThird"
 
 
 _WARNED = [{"code": "reporters_summed", "severity": "warn", "message": reporters_summed_message()}]
@@ -156,6 +167,7 @@ def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_run_warning_row(
         RunWarnings(
             policy_key=overlap_policy_key(policy),
             overlapping_reporters=policy,
+            summed_reporters=frozenset({NORTH, SOUTH}),
             warnings=tuple(_WARNED),
         )
     ]
@@ -214,8 +226,11 @@ def test_a_published_sum_of_two_publishers_rows_describes_the_caveat_on_its_step
     )
 
 
-def _manifest_warnings(stores: Stores, ref: Any) -> list[dict[str, Any]]:
-    """The derived manifest's `warnings` of `ref` under the Ledger's overlap policy."""
+def _manifest_warnings(
+    stores: Stores, ref: Any, *, serving: frozenset[str] | None = None
+) -> list[dict[str, Any]]:
+    """The derived manifest's `warnings` of `ref` under `serving`, by default the Ledger's
+    overlap policy."""
     reads = DerivedReads(
         snapshot_reader=stores.snapshot_reader,
         version_writer=stores.version_writer,
@@ -229,9 +244,68 @@ def _manifest_warnings(stores: Stores, ref: Any) -> list[dict[str, Any]]:
         spec_id=ref.spec_id,
         content_version=ref.content_version,
         reads=reads,
-        serving_policy=overlapping_reporters(ledger_index()),
+        serving_policy=overlapping_reporters(ledger_index()) if serving is None else serving,
     )
     return manifest_body(facts)["warnings"]
+
+
+def test_a_stored_warning_outlives_a_release_dropping_a_reporter_its_sum_never_read() -> None:
+    """A run under a policy naming North, South and a third publisher sums North's and
+    South's rows. A later release drops the third publisher: the frame still adds North's and
+    South's accounts, so its manifest still warns. Dropping South leaves no two of the summed
+    reporters, and the warning goes."""
+    stores = Stores()
+    roots = source(
+        stores,
+        frames={(_LEDGER_SPEC, _LEDGER_V1): _ledger_frame()},
+        newest={_LEDGER_SPEC: _LEDGER_V1},
+        code_index=ledger_index((NORTH, SOUTH, _THIRD)),
+    )
+    stored = _run(stores, _SUMMED, roots).evaluation.ref
+    without_third = overlapping_reporters(ledger_index())
+
+    assert _THIRD not in without_third
+    assert _manifest_warnings(stores, stored, serving=without_third) == _WARNED
+    assert _manifest_warnings(stores, stored, serving=without_third - {SOUTH}) == []
+
+
+@pytest.mark.parametrize(
+    ("spec_id", "content_version", "datasets", "rekeyed"),
+    [
+        pytest.param(AID, AID_V1, {AID: (PLAIN,)}, False, id="plain-root"),
+        pytest.param(_LEDGER_SPEC, _LEDGER_V1, {_LEDGER_SPEC: (LEDGER,)}, True, id="ledger-root"),
+        pytest.param(AID, AID_V1, None, True, id="datasets-unknown"),
+    ],
+)
+def test_a_new_ledger_publisher_rekeys_only_a_request_reading_the_ledger(
+    spec_id: str,
+    content_version: str,
+    datasets: dict[str, tuple[str, ...]] | None,
+    rekeyed: bool,
+) -> None:
+    """A release adding a third Ledger publisher keys a request reading the Ledger anew, and
+    keeps the key of a request reading only a dataset declaring no overlap, so its stored
+    answer still serves. A root that does not name its datasets keys the whole policy."""
+    stores = Stores()
+    tree = step(
+        "aggregate", dataset(spec_id, content_version), aggregation="sum", group_by=["destination"]
+    )
+    request = AnalysisRequest.model_validate({"tree": tree})
+
+    def key(members: tuple[str, ...]) -> str:
+        roots = source(
+            stores,
+            frames={
+                (AID, AID_V1): aid_frame(),
+                (_LEDGER_SPEC, _LEDGER_V1): _ledger_frame(),
+            },
+            newest={AID: AID_V1, _LEDGER_SPEC: _LEDGER_V1},
+            code_index=ledger_index(members),
+            datasets=datasets,
+        )
+        return prepare_analysis(request, source=roots).key
+
+    assert (key((NORTH, SOUTH)) != key((NORTH, SOUTH, _THIRD))) is rekeyed
 
 
 def test_a_derived_root_of_a_warned_run_carries_the_warning_on_its_manifest_and_onward() -> None:
@@ -658,20 +732,25 @@ _A, _B, _C = "provenance/A", "provenance/B", "provenance/C"
 
 
 @pytest.mark.parametrize(
-    ("serving", "warned"),
+    ("summed", "serving", "warned"),
     [
-        pytest.param(frozenset({_A, _B, _C}), True, id="superset"),
-        pytest.param(frozenset({_A, _B}), True, id="equal"),
-        pytest.param(frozenset({_A}), False, id="subset"),
-        pytest.param(frozenset(), False, id="empty"),
+        pytest.param({_A, _B}, frozenset({_A, _B, _C}), True, id="superset"),
+        pytest.param({_A, _B}, frozenset({_A, _B}), True, id="unsummed-reporter-dropped"),
+        pytest.param({_A, _B}, frozenset({_A, _C}), False, id="summed-reporter-dropped"),
+        pytest.param({_A, _B}, frozenset(), False, id="empty"),
+        pytest.param(set(), frozenset(), True, id="root-raised"),
     ],
 )
-def test_a_run_warning_row_warns_under_a_serving_policy_holding_its_reporters(
-    serving: frozenset[str], warned: bool
+def test_a_run_warning_row_warns_under_a_serving_policy_holding_its_summed_reporters(
+    summed: set[str], serving: frozenset[str], warned: bool
 ) -> None:
+    """A row stored under a policy of A, B and C whose frame adds A's and B's accounts warns
+    under any policy naming A and B, and a row a root version's own warning raised warns under
+    every policy."""
     row = RunWarnings(
-        policy_key=overlap_policy_key({_A, _B}),
-        overlapping_reporters=frozenset({_A, _B}),
+        policy_key=overlap_policy_key({_A, _B, _C}),
+        overlapping_reporters=frozenset({_A, _B, _C}),
+        summed_reporters=frozenset(summed),
         warnings=tuple(_WARNED),
     )
 
@@ -688,11 +767,13 @@ def test_a_manifest_lists_a_code_once_from_the_row_of_its_own_policy(own_first: 
     older = RunWarnings(
         policy_key=overlap_policy_key({_A, _B}),
         overlapping_reporters=frozenset({_A, _B}),
+        summed_reporters=frozenset({_A, _B}),
         warnings=({**_WARNED[0], "message": "An earlier wording."},),
     )
     own = RunWarnings(
         policy_key=overlap_policy_key({_A, _B, _C}),
         overlapping_reporters=frozenset({_A, _B, _C}),
+        summed_reporters=frozenset({_A, _B}),
         warnings=tuple(_WARNED),
     )
     rows = [own, older] if own_first else [older, own]
@@ -705,6 +786,7 @@ def test_a_manifest_under_no_row_of_its_own_policy_reads_the_newest_qualifying_r
         return RunWarnings(
             policy_key=overlap_policy_key(reporters),
             overlapping_reporters=frozenset(reporters),
+            summed_reporters=frozenset(reporters),
             warnings=({**_WARNED[0], "message": message},),
         )
 

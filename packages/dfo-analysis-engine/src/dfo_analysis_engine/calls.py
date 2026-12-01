@@ -521,6 +521,7 @@ class _Outcome:
     ranked_before_limit: int | None = None
     sides: Mapping[str, str] | None = None
     reporters_summed: int = 0
+    summed_reporters: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -549,7 +550,9 @@ class VerbCall:
     `reporters_summed` is the most of `call_verb`'s `overlapping_reporters` whose rows one
     value of the result adds together, and 0 where no value adds two or more: a sum under
     `aggregate` or `rank`, a `sum_of`, and either side's sums of a `share_of` or `quotient_of`
-    count, and a mean, maximum, minimum, difference or growth rate counts none."""
+    count, and a mean, maximum, minimum, difference or growth rate counts none.
+    `summed_reporters` names two of them that one value adds together, the evidence the
+    count rests on, and none when `reporters_summed` is 0."""
 
     ref: FrameRef
     frame: Frame
@@ -564,6 +567,7 @@ class VerbCall:
     dropped: tuple[DroppedSeries, ...] = field(default=(), repr=False)
     step: Step | None = field(repr=False)
     reporters_summed: int = 0
+    summed_reporters: frozenset[str] = frozenset()
 
     def as_input(self) -> Input:
         """This result, admitted as the input of a next call.
@@ -713,6 +717,7 @@ def _finished(
         summary=summary,
         dropped=_dropped(outcome.result.exclusions),
         reporters_summed=outcome.reporters_summed,
+        summed_reporters=outcome.summed_reporters,
         step=_step(
             op_spec,
             outcome,
@@ -838,6 +843,7 @@ def _aggregate(
         if collapses
         else None,
         reporters_summed=result.reporters_summed,
+        summed_reporters=result.summed_reporters,
     )
 
 
@@ -917,6 +923,7 @@ def _rank(
         else None,
         ranked_before_limit=len(result.entity_ranks) if result.limit is not None else None,
         reporters_summed=result.reporters_summed,
+        summed_reporters=result.summed_reporters,
     )
 
 
@@ -981,6 +988,9 @@ def _slice_pair(
         reporters_summed=result.reporters_summed
         if isinstance(result, SumOfResult | PairedResult)
         else 0,
+        summed_reporters=result.summed_reporters
+        if isinstance(result, SumOfResult | PairedResult)
+        else frozenset(),
     )
 
 
@@ -1016,6 +1026,7 @@ def _share_of(
         marker=_merged_marker([numerator.marker, denominator.marker], dimensionless=True),
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
+        summed_reporters=result.summed_reporters,
     )
 
 
@@ -1067,6 +1078,7 @@ def _quotient_of(
         marker=_merged_marker([numerator.marker, denominator.marker]),
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
+        summed_reporters=result.summed_reporters,
     )
 
 

@@ -214,7 +214,7 @@ def test_a_spec_root_is_one_serve_of_the_default_enrichment_of_its_version(
     def serve(*, options: object, **_: object) -> object:
         served.append(options.model_dump(exclude_defaults=True))  # ty: ignore[unresolved-attribute]
         return SimpleNamespace(
-            content_version=_CV, coverage=_coverage(*roles), artifacts=[], warnings=[]
+            content_version=_CV, coverage=_coverage(*roles), artifacts=[], warnings=[], trace={}
         )
 
     monkeypatch.setattr(
@@ -247,7 +247,11 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
         analysis_roots,
         "serve_spec",
         lambda **_: SimpleNamespace(
-            content_version=_CV, coverage=_coverage("recipient"), artifacts=[], warnings=[]
+            content_version=_CV,
+            coverage=_coverage("recipient"),
+            artifacts=[],
+            warnings=[],
+            trace={},
         ),
     )
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
@@ -271,7 +275,7 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
     def stored(*, content_version: str, **_: object) -> object:
         coverage = CoverageModel(rows=rows[content_version], dimensions=[])
         return SimpleNamespace(
-            content_version=content_version, coverage=coverage, artifacts=[], warnings=[]
+            content_version=content_version, coverage=coverage, artifacts=[], warnings=[], trace={}
         )
 
     def render(*, content_version: str, **_: object) -> None:
@@ -642,7 +646,11 @@ def test_a_spec_root_that_selects_columns_is_one_serve_of_the_posted_list(
     def serve(*, options: Any, **_: object) -> SimpleNamespace:
         served.append(options.columns)
         return SimpleNamespace(
-            content_version=_CV, coverage=_coverage(*_LEDGER_ROLES), artifacts=[], warnings=[]
+            content_version=_CV,
+            coverage=_coverage(*_LEDGER_ROLES),
+            artifacts=[],
+            warnings=[],
+            trace={},
         )
 
     monkeypatch.setattr(
