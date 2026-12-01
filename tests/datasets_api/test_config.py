@@ -556,16 +556,18 @@ _V1_UNLIMITED = "9223372036854771712\n"
         pytest.param(
             {"memory.limit_in_bytes": _V1_UNLIMITED, "meminfo": "MemTotal:  4008864 kB\n"},
             None,
-            False,
-            id="v1-unlimited-is-unknown-whatever-memtotal",
+            True,
+            id="linux-v1-unlimited-refuses",
         ),
         pytest.param(
             {"memory.max": "max\n", "meminfo": "MemTotal:  4008864 kB\nMemFree:  1 kB\n"},
             None,
-            False,
-            id="v2-unlimited-is-unknown-whatever-memtotal",
+            True,
+            id="linux-v2-max-refuses",
         ),
-        pytest.param({"meminfo": "MemTotal:  4008864 kB\n"}, None, False, id="memtotal-only"),
+        pytest.param(
+            {"meminfo": "MemTotal:  4008864 kB\n"}, None, True, id="linux-without-cgroup-refuses"
+        ),
         pytest.param(
             {"memory.limit_in_bytes": "6442450944\n", "meminfo": "MemTotal:  4008864 kB\n"},
             4_008_864 * 1024,
@@ -578,7 +580,7 @@ _V1_UNLIMITED = "9223372036854771712\n"
             False,
             id="a-6-gib-job-as-measured-loads",
         ),
-        pytest.param({}, None, False, id="nothing-readable-is-unknown"),
+        pytest.param({}, None, False, id="no-proc-is-unknown-and-starts"),
     ],
 )
 def test_a_one_holder_ledger_past_the_container_memory_refuses(
@@ -587,8 +589,9 @@ def test_a_one_holder_ledger_past_the_container_memory_refuses(
     """The limit is the cgroup limit, v2 then v1, lowered to `MemTotal` where that is smaller.
     At the 2,000,000-row default the one-holder ledger, 3,358 MiB, and the idle process,
     1,190 MiB, pass a 4 GiB container and fit a 6 GiB one. With no cgroup limit readable the
-    limit is unknown, whatever `MemTotal` says, and the check passes it to the caller to log.
-    The override starts a process the check would refuse."""
+    limit is unknown, whatever `MemTotal` says: a Linux host, where meminfo exists, refuses
+    with no limit carried, and a host without `/proc` passes the unknown limit to the caller to
+    log. The override starts a process the check would refuse."""
     for name, text in files.items():
         (tmp_path / name).write_text(text)
     paths = (tmp_path / "memory.max", tmp_path / "memory.limit_in_bytes")

@@ -173,16 +173,24 @@ class WorkerFoldBelowAsyncRows(DatasetsConfigError):
 
 
 class LedgerPastMemory(DatasetsConfigError):
-    """A one-holder ledger that, beside the idle process, passes the container's memory limit
+    """A one-holder ledger that, beside the idle process, passes the container's memory limit,
+    or, with `limit_bytes` `None`, a Linux host that reads no cgroup limit to check it against
     (`refuse_ledger_past_memory`)."""
 
-    def __init__(self, *, ledger_bytes: int, idle_bytes: int, limit_bytes: int) -> None:
-        super().__init__(
+    def __init__(self, *, ledger_bytes: int, idle_bytes: int, limit_bytes: int | None) -> None:
+        held = (
             f"the one-holder ledger ({ledger_bytes} bytes, DatasetsBuildSettings."
             f"single_holder_bytes) and the idle process ({idle_bytes} bytes, "
-            f"DATASETS_PROCESS_IDLE_BYTES) pass the container's memory limit ({limit_bytes} "
-            "bytes). Give the instance more memory, lower DATASETS_ASYNC_MAX_ROWS, or set "
-            "DATASETS_ALLOW_LEDGER_PAST_MEMORY=1 to start anyway"
+            "DATASETS_PROCESS_IDLE_BYTES)"
+        )
+        found = (
+            f"pass the container's memory limit ({limit_bytes} bytes)"
+            if limit_bytes is not None
+            else "cannot be checked: this Linux host reads no cgroup memory limit"
+        )
+        super().__init__(
+            f"{held} {found}. Give the instance more memory, lower DATASETS_ASYNC_MAX_ROWS, or "
+            "set DATASETS_ALLOW_LEDGER_PAST_MEMORY=1 to start anyway"
         )
         self.ledger_bytes = ledger_bytes
         self.idle_bytes = idle_bytes
@@ -818,7 +826,8 @@ CGROUP_MEMORY_LIMITS = (
 """The container memory limit under cgroup v2, then under cgroup v1."""
 
 MEMINFO = Path("/proc/meminfo")
-"""The kernel's memory report, whose `MemTotal` bounds a process where no cgroup limit does."""
+"""The kernel's memory report, whose `MemTotal` lowers a cgroup limit where it is smaller. Its
+presence marks a Linux host (`refuse_ledger_past_memory`)."""
 
 _CGROUP_UNLIMITED = 2**62
 """A cgroup limit at or above this is none: cgroup v1 reports no limit as the largest
@@ -885,19 +894,26 @@ def refuse_ledger_past_memory(
 ) -> int | None:
     """Refuse to start a process holding one frame at a time, the operations worker or a
     maintenance task, whose one-holder ledger (`single_holder_bytes`) and idle process
-    (`process_idle_bytes`) pass the container's memory limit, where it would otherwise run out
-    of memory at its largest render. Return the limit, `None` when it is unknown
-    (`container_memory_limit`), which the caller logs and starts on.
+    (`process_idle_bytes`) pass the container's memory limit (`container_memory_limit`), where
+    it would otherwise run out of memory at its largest render. Return the limit, or `None`
+    where it is unknown, which the caller logs and starts on.
+
+    A Linux host, where `meminfo` (`MEMINFO` when `None`) exists, that reads no cgroup limit
+    refuses, since `MemTotal` alone can be a whole host whose limit sits on a parent cgroup.
+    Cloud Run exposes the exact cgroup v1 limit, so this refuses nothing there. Only a host
+    without `/proc`, such as macOS, starts on an unknown limit.
 
     Raises:
-        LedgerPastMemory: The two pass the limit and `allow_ledger_past_memory` is off.
+        LedgerPastMemory: The two pass the limit, or a Linux host reads none (`limit_bytes`
+            `None`), and `allow_ledger_past_memory` is off.
         WorkerFoldBelowAsyncRows: `single_holder_bytes` refuses."""
     ledger = settings.single_holder_bytes
     limit = container_memory_limit(paths, meminfo)
-    if (
-        limit is not None
-        and ledger + settings.process_idle_bytes > limit
-        and not settings.allow_ledger_past_memory
+    if settings.allow_ledger_past_memory:
+        return limit
+    linux = (MEMINFO if meminfo is None else meminfo).exists()
+    if (limit is None and linux) or (
+        limit is not None and ledger + settings.process_idle_bytes > limit
     ):
         raise LedgerPastMemory(
             ledger_bytes=ledger, idle_bytes=settings.process_idle_bytes, limit_bytes=limit
