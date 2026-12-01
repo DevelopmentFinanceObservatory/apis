@@ -3545,22 +3545,29 @@ def answer_prepared(
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
     permit: Callable[[], AbstractContextManager[object]] = nullcontext,
     trace_id: str | None = None,
+    recorded: Callable[[FrameRef, list[list[object]]], None] | None = None,
 ) -> dict[str, Any]:
     """The body `run_prepared`'s result answers (`AnalysisResult.body`), made under `permit`,
-    so every frame the run read or computed is freed before `permit` is given back.
+    so every frame the run read or computed is freed before `permit` is given back. Once the
+    body is built and `permit` given back, `recorded`, when given, is called with the pair the
+    run computed and what it read of its roots' facts (`roots_read`), the read its record
+    states.
 
     Raises:
         As `run_prepared`.
     """
-    return _run_prepared(
+    body, ref, reads = _run_prepared(
         prepared,
         source=source,
         stores=stores,
         bounds=bounds,
         permit=permit,
         trace_id=trace_id,
-        then=lambda _result, body: body,
+        then=lambda result, body: (body, result.evaluation.ref, roots_read(result.roots)),
     )
+    if recorded is not None:
+        recorded(ref, reads)
+    return body
 
 
 def _run_prepared[T](

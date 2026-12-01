@@ -84,6 +84,7 @@ from datasets_api.doors.refresh import (
 )
 from datasets_api.exports import resolve_endpoint
 from datasets_api.operation_store import OperationBacklogFull
+from datasets_api.operations.derived_facts_reconcile import queue_pair_if_reads_behind
 from datasets_api.operations.renewal import renew_on_hit
 from dfo_platform import ProblemSpec, refused
 from dfo_platform.codes import bound_registry_endpoint
@@ -249,6 +250,7 @@ class DatasetsNewestFrames:
                 bounds=bounds,
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
+                recorded=lambda ref, reads: queue_pair_if_reads_behind(deps, ref=ref, reads=reads),
             )
 
 

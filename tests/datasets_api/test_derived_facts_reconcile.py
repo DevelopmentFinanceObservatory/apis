@@ -5,9 +5,11 @@ deferred."""
 
 from __future__ import annotations
 
+import contextvars
 import dataclasses
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -318,6 +320,46 @@ def test_a_write_landing_while_the_pair_computes_is_reconciled_by_its_final_chec
     )
 
     assert outcome is reconcile.PairOutcome.RECONCILED
+    assert _derived(rig, member).json()["move_facts"]["dimensionless"] is False
+
+
+def test_a_write_landing_between_a_requests_read_and_its_record_is_reconciled(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The root gains its facts after a request's run read them deferred and before it writes
+    its record, which is the first read of the root on record, so the refill finds no reader
+    to reconcile. The request reads its roots' links once its body is built, finds a fact its
+    run did not read, and queues the pair's reconcile, which leaves the record stating the
+    facts the root carries."""
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+    rig = _Rig(monkeypatch)
+    seen = _captured(monkeypatch)
+    root = _deferred_root(rig)
+    write = LiveVersionRecordWriter.store_derived_facts
+    # The refill runs in the test's context, outside the request's ledger reservation.
+    outside = contextvars.copy_context()
+
+    def refilled_then_written(self: LiveVersionRecordWriter, **kwargs: Any) -> Any:
+        monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", write)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            refilled = pool.submit(outside.run, _refill, rig, seen[-1], root).result()
+        assert refilled is RefillOutcome.STORED
+        return write(self, **kwargs)
+
+    monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", refilled_then_written)
+
+    response = _post(rig)
+
+    assert _states_one_record(rig, response)["dimensionless"] is None
+    assert _readers(rig) == []
+    (pair,) = _operations(rig, reconcile.PAIR_MARKER)
+    member = response.json()["ref"]["members"][0]
+    deps = dataclasses.replace(seen[-1], recipe_reader=LiveRecipeStore(store=rig.store))
+    assert dict(pair.request_identity) == reconcile.pair_identity(
+        **_pair(member), stamp=derived_facts_stamp(deps.code_index)
+    )
+    _run(rig, deps, pair)
+    assert _outcomes(caplog) == ["outcome=queued", "outcome=reconciled"]
     assert _derived(rig, member).json()["move_facts"]["dimensionless"] is False
 
 

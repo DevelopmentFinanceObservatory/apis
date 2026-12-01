@@ -29,6 +29,14 @@ with none, a root link stating a fact the record's run did not read. A pair past
 for its next analysis request or a later write to a root it read. Once the operation completes,
 a root version whose links moved since the run read them queues the operation again.
 
+A request that computes a pair (`analysis.answer_prepared`, from the analysis door and a live
+share slot's newest frame) reads its roots' links once its body is built, one read of each root
+version, and queues the pair's `reconcile_pair` when a link states a fact the run did not read
+(`queue_pair_if_reads_behind`). A write that lands between the run's read and its record write
+finds no reader on record when it is the root's first read, so queues no reconcile of the
+readers; this check catches it, and a failure to queue is logged and leaves the answer as it is.
+A request answered from a stored answer reads nothing.
+
 The worker runs each `reconcile_pair` (`reconcile_pair`): a pair whose record is no longer behind
 is `current`. Otherwise it reads its roots' links, computes the pair's stored recipe again over
 the root versions the recipe names, as a request naming the derived root alone does, under the
@@ -276,8 +284,14 @@ def record_behind(
     stored = record.get(ROOTS_HELD)
     if stored is not None:
         return stored != current
-    reads = cast("list[list[Any]]", record[ROOTS_READ])
-    for read, (_spec_id, _content_version, links) in zip(reads, current, strict=True):
+    return reads_behind(cast("list[list[object]]", record[ROOTS_READ]), current)
+
+
+def reads_behind(reads: Sequence[Sequence[object]], held: RootsHeld) -> bool:
+    """Whether a root link in `held`, what `roots_held` reads of the root versions `reads`
+    names in the same order, states a fact a root carries that `reads`, a run's read of its
+    roots' facts (`analysis.roots_read`), lacks or states otherwise."""
+    for read, (_spec_id, _content_version, links) in zip(reads, held, strict=True):
         facts = read[2] if isinstance(read[2], Mapping) else {}
         for _key, carried in cast("list[list[Any]]", links):
             if carried is not None and any(
@@ -285,6 +299,42 @@ def record_behind(
             ):
                 return True
     return False
+
+
+def queue_pair_if_reads_behind(
+    deps: RefillQueueDeps, *, ref: FrameRef, reads: Sequence[Sequence[object]]
+) -> None:
+    """Queue the reconcile of the derived pair `ref` a request computed when its roots' links
+    state a fact its run did not read (`reads_behind` over `reads`, what the run read of its
+    roots' facts, `analysis.roots_read`), unless one is queued. Run once the request's record
+    is written and its body built, so a write to a root link that lands between the run's
+    read and its record write, which may find no reader on record and queue no reconcile of
+    the root's readers (`queue_reconcile_readers`), is caught. One read of each root version's
+    links. Every failure is logged and swallowed: the answer stands."""
+    try:
+        roots = [(str(read[0]), str(read[1])) for read in reads]
+        if not roots or not reads_behind(reads, roots_held(deps, roots)):
+            return
+        queued = queue_operation(
+            deps,
+            identity=pair_identity(
+                subject_id=ref.spec_id,
+                content_version=ref.content_version,
+                stamp=derived_facts_stamp(deps.code_index),
+            ),
+        )
+        _log(
+            "queued" if queued else "live",
+            subject_id=ref.spec_id,
+            content_version=ref.content_version,
+        )
+    except Exception:
+        logger.warning(
+            "Datasets derived facts reconcile of %s %s not queued after its run",
+            ref.spec_id,
+            ref.content_version,
+            exc_info=True,
+        )
 
 
 def _pair_record(
@@ -578,8 +628,10 @@ __all__ = [
     "PairOutcome",
     "ReadersOutcome",
     "pair_identity",
+    "queue_pair_if_reads_behind",
     "queue_reconcile_readers",
     "readers_identity",
+    "reads_behind",
     "reconcile_pair",
     "reconcile_readers",
     "reconcile_target",
