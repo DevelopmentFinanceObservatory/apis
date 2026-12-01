@@ -327,7 +327,7 @@ def run_operation(
             row_progress.raise_if_cancelled()
             refuse_async_over_ceiling(
                 estimate,
-                async_max_rows=deps.settings.async_max_rows,
+                async_max_rows=deps.settings.async_rows_bound(options),
                 async_max_requests=deps.settings.async_max_requests,
             )
             with (

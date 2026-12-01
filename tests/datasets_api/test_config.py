@@ -14,7 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from dataset_store.snapshot import StoredArtifactLocation
-from datasets_api.admission import bounded_materialise_slot
+from datasets_api.admission import bounded_materialise_slot, refuse_async_over_ceiling
 from datasets_api.app import datasets_surface
 from datasets_api.config import (
     FRAME1_DECODE_BYTES_PER_BYTE,
@@ -34,16 +34,18 @@ from datasets_api.doors.publish import (
     publish_decoded_cap,
 )
 from datasets_api.ledger import ByteLedger, CallerClass, admitting_as
-from datasets_api.mint_models import MintOptions
+from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.pricing import class_cap, stored_render_charge
+from datasets_api.render import refuse_past_fold_ceiling
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_platform.config import env_validation_errors
 from graph_release.context import bound_release
 from graph_release.service import Release
 from materialise.errors import OverCeilingError
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
+from series_coverage.index import Estimate
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 
@@ -469,6 +471,45 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices() -> None:
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
     assert _render_outcomes(worker, ledger) == {"fits"}
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param({}, id="defaults"),
+        pytest.param({"DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS": "3000000"}, id="worker-above-async"),
+        pytest.param({"DATASETS_ASYNC_MAX_ROWS": "1000000"}, id="async-below-worker"),
+        pytest.param({"DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS": "500000"}, id="worker-lowered"),
+    ],
+)
+def test_an_async_groupby_admitted_at_its_bound_folds_on_the_worker(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
+) -> None:
+    """An async groupby admitted at its row bound (`async_rows_bound`) folds on the worker
+    without `FoldPastCeiling`, and one row more refuses at admission, whichever of
+    `async_max_rows` and `worker_groupby_fold_max_rows` is fewer. A mint with no groupby keeps
+    `async_max_rows`."""
+    for variable, value in env.items():
+        monkeypatch.setenv(variable, value)
+    settings = DatasetsBuildSettings.from_env()
+    groupby = MintOptions(groupby=GroupbyOptions(by=["recipient"], op="sum"))
+    bound = settings.async_rows_bound(groupby)
+
+    refuse_async_over_ceiling(
+        Estimate(rows=bound, requests=1),
+        async_max_rows=bound,
+        async_max_requests=settings.async_max_requests,
+    )
+    refuse_past_fold_ceiling(bound, cap=settings.worker_groupby_fold_max_rows)
+    with pytest.raises(OverCeilingError) as refused:
+        refuse_async_over_ceiling(
+            Estimate(rows=bound + 1, requests=1),
+            async_max_rows=bound,
+            async_max_requests=settings.async_max_requests,
+        )
+    assert refused.value.ceiling_kind == "operation_rows"
+    assert bound == min(settings.async_max_rows, settings.worker_groupby_fold_max_rows)
+    assert settings.async_rows_bound(MintOptions()) == settings.async_max_rows
 
 
 _REQUIRED_SETTINGS_ENV = {

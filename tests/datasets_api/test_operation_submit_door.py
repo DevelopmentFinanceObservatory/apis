@@ -158,6 +158,46 @@ def test_over_budget_role_bearing_mint_with_no_bound_entity_is_submitted(
     assert task_client.enqueued == [(resp.json()["operation"]["operation_id"], 0)]
 
 
+@pytest.mark.parametrize(
+    ("options", "status"),
+    [
+        pytest.param(
+            {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}, 422, id="groupby"
+        ),
+        pytest.param({"bundle": False}, 202, id="no-groupby"),
+    ],
+)
+def test_an_async_groupby_past_the_worker_fold_ceiling_refuses_at_admission(
+    monkeypatch: pytest.MonkeyPatch, options: dict, status: int
+):
+    """A groupby's async row bound is the worker's fold ceiling where that is fewer than
+    `async_max_rows` (`DatasetsBuildSettings.async_rows_bound`), so a groupby estimated at
+    1,800,000 rows refuses `operation_rows` before an operation exists, where the worker would
+    have built it and refused it at the fold. The same mint without a groupby is queued."""
+    _force_mint_over_budget(monkeypatch)
+    monkeypatch.setattr(
+        kinds.spec_id, "sync_estimate", lambda *_, **__: Estimate(rows=1_800_000, requests=1)
+    )
+    operation_store = _operation_store()
+    task_client = FakeTaskClient()
+    client = _client(operation_store=operation_store, task_client=task_client)
+
+    resp = client.post("/api/datasets", json={**_HAPPY_PATH_BODY, "options": options})
+
+    assert resp.status_code == status, resp.text
+    if status == 422:
+        body = resp.json()
+        assert (body["code"], body["ceiling_kind"], body["count"], body["cap"]) == (
+            "over_ceiling",
+            "operation_rows",
+            1_800_000,
+            _SETTINGS.worker_groupby_fold_max_rows,
+        )
+        assert task_client.enqueued == []
+    else:
+        assert task_client.enqueued == [(resp.json()["operation"]["operation_id"], 0)]
+
+
 def test_repeat_submit_returns_the_same_operation_and_does_not_enqueue_a_second_task(
     monkeypatch: pytest.MonkeyPatch,
 ):

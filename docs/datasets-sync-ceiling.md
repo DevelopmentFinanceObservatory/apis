@@ -42,8 +42,9 @@ ceiling an inline run works under. The options route, which cannot submit an ope
 A request over budget reaches `datasets_api.operations.submit.submit_over_budget`, called from the
 mint path in `datasets_api.kinds.spec_id` and from the definition door's admission in
 `datasets_api.current` once `within_sync_budget` says no. An estimate over `DATASETS_ASYNC_MAX_ROWS`
-(2,000,000) or `DATASETS_ASYNC_MAX_REQUESTS` (800) refuses `over_ceiling` (`ceiling_kind`
-`operation_rows` or `operation_requests`) before any row is written. Otherwise the call computes the
+(2,000,000), or for a groupby over `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` (1,600,000) when that is
+fewer (`DatasetsBuildSettings.async_rows_bound`), or over `DATASETS_ASYNC_MAX_REQUESTS` (800) refuses
+`over_ceiling` (`ceiling_kind` `operation_rows` or `operation_requests`) before any row is written. Otherwise the call computes the
 operation id from the request's own `subject_id` (a `spec_` identifier a registry write or read has
 already resolved), the origin catalogue build bound to the request, and the rendering key of the
 options, so a mint of `spec_x` and a later `GET /api/datasets/spec_x` asking for the same rendering
