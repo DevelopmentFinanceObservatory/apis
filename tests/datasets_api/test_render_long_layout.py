@@ -29,7 +29,7 @@ from datasets_api.default_enrichment import with_default_enrichment
 from datasets_api.manifest_models import CitationSource
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.output_options import movable_totals_roles
-from datasets_api.render import RenderedDefinition, render_and_store
+from datasets_api.render import RenderedDefinition, reads_graph_names, render_and_store
 from dc_graph import GraphDeadlineExceededError, GraphReadError
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import ParquetFrameChunks
@@ -818,15 +818,18 @@ def test_a_frame_layout_render_reads_no_names():
     assert graph.deadlines == []
     assert rendered.labels_complete
     assert _unavailable(rendered) == []
-    # A read that found none: the link stores it under the index, for good.
+    # The refill reads the same flag from the rendering (`file_move_facts`).
+    assert not reads_graph_names(None, entity_columns=_ENTITY_COLUMNS)
+    # A read that found none: its row is stored under the key, for good.
     assert rendered.artifact.move_facts is None
-    assert rendered.artifact.move_facts_stamp is not None
-    assert not rendered.artifact.move_facts_deferred
+    assert (rendered.artifact.stored_move_facts() or {}).get("facts", "absent") is None
 
 
-def test_a_failed_type_read_defers_the_move_facts():
-    """A type read that fails before the facts' deadline leaves the file with no facts and a
-    deferred read, which its link stores for the refill."""
+def test_a_failed_type_read_leaves_the_move_facts_unread():
+    """A type read that fails before the facts' deadline leaves the file's facts unread: the
+    render stores no row for them, and carries the judged digest the refill reads under. The
+    file's columns name a graph field, so the render read names, as the refill reads from its
+    rendering."""
     graph = _FailingGraph(GraphReadError("graph unavailable"), answers=1)
 
     rendered, _body = _render(
@@ -838,12 +841,70 @@ def test_a_failed_type_read_defers_the_move_facts():
     )
 
     assert len(graph.deadlines) == 2
+    assert reads_graph_names(["financingRecipient_type"], entity_columns=_ENTITY_COLUMNS)
     assert rendered.artifact.move_facts is None
-    assert (rendered.artifact.move_facts_deferred, rendered.artifact.move_facts_graph) == (
-        True,
-        True,
+    assert rendered.artifact.move_facts_stamp is None
+    assert rendered.artifact.move_facts_judged is not None
+    assert rendered.artifact.stored_move_facts() is None
+
+
+class _CountingGraph(FakeMintGraphReader):
+    """A graph that answers every batched arc read and counts them."""
+
+    def __init__(self) -> None:
+        super().__init__(arcs=_ARCS)
+        self.reads = 0
+
+    def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
+        self.reads += 1
+        return super().node_arcs_many(
+            dcids,
+            properties=properties,
+            individual_probe_budget=individual_probe_budget,
+            deadline=deadline,
+        )
+
+
+@pytest.mark.parametrize(
+    "columns", [None, ["financingRecipient_type"]], ids=["no-enrichment", "a-graph-field"]
+)
+def test_the_refill_reads_the_graph_for_the_facts_as_the_render_did(
+    columns: list[str] | None,
+) -> None:
+    """Whether a file's move facts read the graph comes from its rendering: a file whose
+    columns name a graph field reads it, one whose columns name none reads none
+    (`render.reads_graph_names`). The refill's read of the rendered file
+    (`render.file_move_facts`) takes the flag from the same columns, whichever read queued it,
+    so it states the facts the render stated and reads the graph exactly when the render
+    did."""
+    options = MintOptions(format="parquet", bundle=False, layout="frame", columns=columns)
+    rendered, body = _render(options, graph=_CountingGraph())
+    graph = _CountingGraph()
+
+    refilled = render_module.file_move_facts(
+        body,
+        frame=next(iter(_frame_chunks((_ROWS,), source="arrow")())),
+        frame_mode=render_module.FrameMode.RAW,
+        options=options,
+        code_index=_with_parties(_INDEX, _PARTIES),
+        enrichment=EnrichmentLookup(graph),
+        resolved_stat_var_refs=tuple(str(row[0]) for row in _ROWS),
+        provenance_refs=["p1"],
+        partial_years=None,
+        subject_id="family",
+        identity=None,
+        stated_five_tuples={},
+        version_roles=_ENTITY_COLUMNS,
+        groupby_fold_max_rows=2_000_000,
+        deadline=time.monotonic() + 60.0,
     )
-    assert "facts" not in (rendered.artifact.stored_move_facts() or {"facts": None})
+
+    reads_graph = reads_graph_names(columns, entity_columns=_ENTITY_COLUMNS)
+    assert reads_graph is (columns is not None)
+    assert not refilled.deferred
+    assert refilled.facts == rendered.artifact.move_facts
+    assert (refilled.facts is not None) is reads_graph
+    assert (graph.reads > 0) is reads_graph
 
 
 def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_its_cells(

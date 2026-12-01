@@ -811,7 +811,7 @@ class _NamedRootSource(FakeRootSource):
             move_facts=self.move_facts,
             rendering={"layout": "frame", "format": "parquet", "bundle": False},
             move_facts_stamp=None if self.move_facts is None else _STAMP,
-            move_facts_deferred=False,
+            move_facts_judged=_STAMP,
         )
         named = analysis_roots._root(
             spec_id=resolved.dataset.spec_id,

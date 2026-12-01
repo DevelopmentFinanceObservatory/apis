@@ -1,77 +1,70 @@
-"""Reads the move facts a render deferred, for the worker, with no render of the file.
+"""Reads the move facts of a file no render read, for the worker, with no render of the file.
 
-A render that skips a frame-layout file's move facts for want of time, of a price that holds
-their summed read (`pricing.render_with_facts`) or of a graph read
-(`move_facts.MoveFactsTap.deferred`) links the file with a deferred read
-(`manifest_models.deferred_move_facts`): the stamp of the code index it ran under, the refill
-attempts made, none yet, and whether the render read a name. Once the link is recorded the
-render's caller queues one refill operation for it (`queue_move_facts_refill`) when the link as
-written stores that deferral: a link that kept other bytes, or kept a read of the same bytes,
-queues nothing. No request waits on the facts.
+A file's move facts are stored under their key, beside the file's digest
+(`datasets.move_facts`, `manifest_models.facts_row`): the facts stamp of the code index they
+were read under and the digest of the version's judged inputs they read
+(`move_facts.judged_digest`). A row is final for its key, and no row means the facts are unread
+under it. The refill operation row is the only work state.
 
-The operation is an ordinary row, one per link, file and stamp: its `request_identity` is
+A render that leaves a frame-layout file's move facts unread, for want of time, of a price that
+holds their summed read (`pricing.render_with_facts`), of a fold within the process's ceiling or
+of a graph read (`move_facts.MoveFactsTap.deferred`), stores nothing for them, and its caller
+queues the refill once the link is recorded (`queue_move_facts_refill`) when the link as written
+links the file and no row of its key is stored. A read of an analysis root that lists a bare
+frame-layout Parquet file with no row under the serving key (`refill_due`), a render that left
+it unread, a failed queue, a file read under another code index or a re-judged version, queues
+the refill too (`queue_served_refills`, which `analysis_roots.LiveRootSource` hands to the
+surface's task create pool, off the request). The serve states no facts for the file until the
+refill stores them. No request waits on the facts.
+
+The operation is an ordinary row, one per link, file and key: its `request_identity` is
 `{subject_id, content_version, refill_move_facts: <rendering_key>, artifact_digest, stamp:
-<facts stamp>}`, so a link re-rendered to new bytes queues a refill of its own, with no members, `HEAD_CHECK_OPTIONS` as its rendering and a zero estimate, as a renewal's is
-(`operations.renewal`), so no request can name it and nobody polls it. A live row on record for
-the link, file and stamp queues nothing more. A retryable failed row, and a completed one, since
-the link stores the deferred read again, `create_or_get` resets under a new submission; a
-`pending` row whose task create was lost a later queue claims once it has waited
-`ENQUEUE_RECOVERY_SECONDS`. A new row leaves half of
-`DATASETS_OPERATION_BACKLOG_MAX` free, and the task create waits at most
-`HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A full backlog, a store error or a failed create is
-logged and fails nothing. The deferred read is the refill's record, written with the link: a
-read of an analysis root that lists the file from a link storing it queues the refill again
-(`queue_served_refills`, which `analysis_roots.LiveRootSource` hands to the surface's task
-create pool, off the request), so a failed queue or a row
-failed retryable is recovered by the next read while the link keeps serving the file. The same
-read queues the refill of a stale link, a bare frame-layout Parquet file whose link stores no
-read of its bytes under the serving index's facts stamp, as every link does after a change of
-the facts format or the code index: it first stores a deferred read of the bytes under that
-stamp with the link while the link still stores what the read found
-(`VersionRecordWriter.settle_move_facts`), so a link a render under another index wrote since
-is left as it is, and then queues the refill of that deferred read, the row a render's
-deferral queues. The serve states no facts for the link until the refill stores them.
+<facts stamp>, judged: <judged digest>}`, with no members, `HEAD_CHECK_OPTIONS` as its rendering
+and a zero estimate, as a renewal's is (`operations.renewal`), so no request can name it and
+nobody polls it. Its id hashes the identity with the origin catalogue build the queue ran
+under (`operation_store.compute_operation_id`). `ensure_refill` creates a missing row, resets a
+retryable failed one, and claims a `pending` row whose task create was lost once it has waited
+`ENQUEUE_RECOVERY_SECONDS`; a live row or a `done` one queues nothing. A `done` row is terminal
+for its id, so a refill that completed with nothing stored is tried once more under the next
+catalogue build, whose id is another. A new row leaves half of `DATASETS_OPERATION_BACKLOG_MAX`
+free, and the task create waits at most `HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS`. A full backlog, a
+store error or a failed create is logged and fails nothing.
 
 The worker reads the facts (`refill_move_facts`) under a ledger reservation, taken as the
 background class (`ledger.admitting_as`) with no wait, and priced before it reads a byte from
-the records it reads first (`pricing.facts_refill`): the file, the stored frame at the rows
-its version records and the summed read's fold. A reservation the ledger declines raises
+the records it reads first (`pricing.facts_refill`): the file, the stored frame at the rows its
+version records and the summed read's fold. A reservation the ledger declines raises
 `MintBackgroundDeclined`, which releases the operation for a later delivery. The worker's
 one-holder ledger holds `DatasetsBuildSettings.single_holder_bytes`, sized to hold a refill of
 `DATASETS_ASYNC_MAX_ROWS` rows whose file holds at most `config.REFILL_FILE_BYTES_PER_ROW` a
-row, so a price past its class's cap fits no worker of these settings. A frame priced past
-it is passed over for the next serving frame; when every frame not found gone is, the refill
-reads nothing, settles a stamped null recording the ledger it passed
-(`manifest_models.over_ledger_move_facts`) and returns `RefillOutcome.OVER_LEDGER`, which the
-worker logs and completes as a settled read. Once the environment sizes a larger one-holder
-ledger, as a larger `DATASETS_ASYNC_MAX_ROWS` does, a root read treats that null as unread
-(`manifest_models.move_facts_read`) and queues the refill again. The graph is never read under the reservation: a first pass
-answers no name and ends at the first ref the facts ask for, the names are read holding
-nothing, and a second pass under a new reservation reads the facts with them (`_ReadNames`);
-a pass that asks a ref the names lack, or a name read that fails for any reason, defers the
-read. It reads within `REFILL_BUDGET_S` of its first reservation: the first stored frame a
-tier holds of those that serve the version (`recorded_rendering.serving_frames`), a derived
-version's own and then its base version's (`render.linked_stored_frame`), each priced and
-reserved alone just before it is read, so a frame it never reads refuses nothing, a frame
-whose only copy left is a frame1 document past the decode bound counting as gone, and the linked
-file's bytes from any tier that holds them intact, whose row groups go through the
-tap the render's writer feeds (`render.file_move_facts`), with the version's trace, coverage
-and judged record as the render read them. It stores the read with the link only while the
-link stores the deferred read it refilled, the same digest, stamp and attempts
-(`VersionRecordWriter.settle_move_facts`). A read deferred again counts one more attempt on
-the link and hands the operation back to Cloud Tasks, which delivers it again after its
-backoff; the `MAX_REFILL_ATTEMPTS`th deferred attempt, or one on the operation's last
-delivery, settles a stamped null, so the link states none for good under that index. A stored
-frame or file no tier holds any more settles a null too. A link that now links other bytes,
-or stores anything but that deferred read, as one a later render or another refill wrote, is
-left as it is. A worker serving another code index than the one whose stamp the operation
-names, as during a deploy, reads nothing and fails the row retryable, so the next analysis
-root read that lists the file unread queues it again; no other serve of the file does.
+row. The graph is never read under the reservation: a first pass answers no name and ends at
+the first ref the facts ask for, the names are read holding nothing, and a second pass under a
+new reservation reads the facts with them (`_ReadNames`). Whether the facts read the graph at
+all comes from the link's rendering (`render.reads_graph_names`), as it does for the render. It
+reads within `REFILL_BUDGET_S` of its first reservation: the first stored frame a tier holds of
+those that serve the version (`recorded_rendering.serving_frames`), a derived version's own and
+then its base version's (`render.linked_stored_frame`), each priced and reserved alone just
+before it is read, so a frame it never reads refuses nothing, and the linked file's bytes from
+any tier that holds them intact, whose row groups go through the tap the render's writer feeds
+(`render.file_move_facts`), with the version's trace, coverage and judged record as it stands.
+The key of the row it inserts is the serving stamp and the judged digest of that record, so the
+row names every input its facts read.
 
-A derived version's links (an `ops_` subject) are never refilled: the record its frame file's
-link holds was written by the run that computed the frame, from facts its roots carried, which
-no read of the file can state. Every queue and the worker leave such a link as it is; its
-record moves only through an analysis run of the pair (`analysis._recorded_facts`).
+A read of facts or of none inserts its row (`VersionRecordWriter.record_move_facts`) and the
+operation completes. Three reads end for good and raise `FactsUnreadable`, which the worker logs
+and completes with nothing stored: every serving frame not found gone priced past the cap of
+the worker's ledger (`over_ledger`), the frame or the file gone from every tier (`gone`), and
+the summed read's fold past the worker's fold ceiling (`fold_ceiling`). Every other read that
+ends without facts, as one past its time or a failed name read, raises `FactsUnread`, and the
+worker hands the operation back to Cloud Tasks, which delivers it again after its backoff; on
+the last delivery the worker completes it with nothing stored. A worker serving another code
+index than the one whose stamp the operation names, as during a deploy, reads nothing and fails
+the row retryable, so the next analysis root read that lists the file unread queues it again.
+
+A derived version's links (an `ops_` subject) are never refilled: the record of its frame file
+was written by the run that computed the frame, from facts its roots carried, which no read of
+the file can state. Every queue and the worker leave such a link as it is; its record moves
+only through an analysis run of the pair (`analysis._recorded_facts`).
 """
 
 from __future__ import annotations
@@ -97,12 +90,11 @@ from datasets_api.manifest import provenance_refs_of, stored_manifest
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CoverageModel,
-    deferred_move_facts,
-    move_facts_deferral,
-    move_facts_read,
-    over_ledger_move_facts,
+    FactsKey,
+    facts_row,
+    facts_row_under,
 )
-from datasets_api.move_facts import facts_stamp, served_partial_years
+from datasets_api.move_facts import facts_stamp, judged_digest, served_partial_years
 from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
@@ -119,8 +111,6 @@ from datasets_api.operations.task_client import TaskClient
 from datasets_api.origin import catalogue_build_id
 from datasets_api.recorded_rendering import serving_frames
 from datasets_api.render import (
-    FRAME_LAYOUT,
-    LAYOUT_KEY,
     FileMoveFacts,
     Frame1PastDecodeBound,
     FrameMode,
@@ -130,14 +120,16 @@ from datasets_api.render import (
     refuse_frame1_past_decode_bound,
     rendering_options,
     states_move_facts,
+    states_rendered_move_facts,
 )
 from datasets_api.version_store import enriched_rendering_key
-from datasets_api.versions import ArtifactRecord, VersionRecordWriter
+from datasets_api.versions import ArtifactRecord
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.trace import stated_five_tuples
 from series_coverage.index import Estimate
 
 if TYPE_CHECKING:
+    from code_index.query import CodeIndex
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
     from datasets_api.current import DefinitionDeps
     from materialise.enrichment import EnrichmentLookup
@@ -147,9 +139,6 @@ logger = logging.getLogger(__name__)
 # The `request_identity` key that marks an operation as a move facts refill, holding the
 # rendering key of the link it refills.
 REFILL_MARKER = "refill_move_facts"
-
-MAX_REFILL_ATTEMPTS = 3
-"""The refill attempts a deferred read takes before the link settles a stamped null."""
 
 REFILL_BUDGET_S = 30.0
 """The longest one refill's facts may take from its first reservation, both passes, the reads
@@ -169,23 +158,27 @@ def refill_identity(
     content_version: str,
     rendering_key: str,
     artifact_digest: str,
-    stamp: str,
+    key: FactsKey,
 ) -> dict[str, object]:
     """The `request_identity` of the refill of the link `rendering_key` of `{subject_id,
-    content_version}` to the file of `artifact_digest` under the facts stamp `stamp`, whichever
-    read queued it. A link replaced by other bytes is a refill of its own."""
+    content_version}` to the file of `artifact_digest` under `key`, whichever read queued it. A
+    link replaced by other bytes, another code index and a re-judged version each name a
+    refill of their own."""
     return {
         "subject_id": subject_id,
         "content_version": content_version,
         REFILL_MARKER: rendering_key,
         "artifact_digest": artifact_digest,
-        "stamp": stamp,
+        "stamp": key.stamp,
+        "judged": key.judged,
     }
 
 
 @dataclass(frozen=True)
 class RefillTarget:
-    """The link, the file and the facts stamp a refill operation names (`refill_identity`)."""
+    """The link, the file and the facts stamp a refill operation names (`refill_identity`).
+    The worker reads under the judged digest of the version record as it stands, so the
+    target holds none."""
 
     rendering_key: str
     artifact_digest: str
@@ -205,59 +198,19 @@ def refill_target(request_identity: object) -> RefillTarget | None:
     return RefillTarget(rendering_key=key, artifact_digest=digest, stamp=stamp)
 
 
-def _stored_stamp(stored: Mapping[str, object] | None) -> str:
-    """The stamp of the move facts a link stores, `""` when it stores none or none stamped."""
-    stamp = stored.get("stamp") if stored is not None else None
-    return stamp if isinstance(stamp, str) else ""
-
-
-def _stale(
-    location: StoredArtifactLocation,
-    *,
-    stamp: str,
-    enrichment_digest: str | None,
-    site: PublicSiteSettings,
-) -> bool:
-    """Whether the link `location` is a stale one the refill reads: a bare frame-layout
-    Parquet file (`render.states_move_facts`) keyed under `enrichment_digest`, the serving
-    index's, that stores no read of its bytes under `stamp`, the serving index's facts stamp,
-    and no deferred read of them under it. A link of another key is one a later render
-    replaces."""
-    if move_facts_read(
-        location.move_facts, artifact_digest=location.artifact_digest, stamp=stamp
-    ) or move_facts_deferral(
-        location.move_facts, artifact_digest=location.artifact_digest, stamp=stamp
-    ):
-        return False
-    if enriched_rendering_key(location.rendering, enrichment_digest) != location.rendering_key:
-        return False
-    return _states_move_facts(location.rendering, site=site)
-
-
-def _states_move_facts(rendering: Mapping[str, object], *, site: PublicSiteSettings) -> bool:
-    options = rendering_options(rendering, site=site)
-    return options is not None and states_move_facts(options)
-
-
 def refill_due(artifact: ArtifactEntryModel) -> bool:
-    """Whether the listed file `artifact` may be due a refill (`queue_served_refills`): it
-    states no read under the serving index (`ArtifactEntryModel.move_facts_stamp`) and its
-    link stores a deferred read, or it is named as a bare frame-layout Parquet file, which its
-    link confirms (`_stale`)."""
-    rendering = artifact.rendering
-    return artifact.move_facts_stamp is None and (
-        artifact.move_facts_deferred
-        or (
-            rendering.get(LAYOUT_KEY) == FRAME_LAYOUT
-            and rendering.get("format") == "parquet"
-            and not rendering.get("bundle")
-        )
+    """Whether the listed file `artifact` may be due a refill (`queue_served_refills`): a bare
+    frame-layout Parquet file of a version whose judged digest is known that states no read
+    under the serving key (`ArtifactEntryModel.move_facts_stamp`)."""
+    return (
+        artifact.move_facts_stamp is None
+        and artifact.move_facts_judged is not None
+        and states_rendered_move_facts(artifact.rendering)
     )
 
 
 class RefillQueueDeps(Protocol):
-    """What a render's caller that queues a refill holds: a request's `DefinitionDeps` or
-    `serve.ServeDeps`."""
+    """What a caller that queues a refill holds: a request's `DefinitionDeps`."""
 
     @property
     def settings(self) -> DatasetsBuildSettings: ...
@@ -272,7 +225,7 @@ class RefillQueueDeps(Protocol):
     def snapshot_reader(self) -> SnapshotReader | None: ...
 
     @property
-    def version_writer(self) -> VersionRecordWriter: ...
+    def code_index(self) -> CodeIndex: ...
 
 
 def queue_move_facts_refill(
@@ -281,48 +234,46 @@ def queue_move_facts_refill(
     subject_id: str,
     content_version: str,
     artifact: ArtifactRecord,
+    judged: str | None,
 ) -> None:
     """Queue the refill of `artifact`'s link under `{subject_id, content_version}`, once it is
-    recorded, when the link as written stores `artifact`'s deferred read
-    (`manifest_models.deferred_move_facts`), unless a live row for the link, the file and the
-    stamp is on record. A link that kept other bytes, or kept a stored read over the deferred
-    one (`version_store._keeps_stored_facts`), queues nothing. See the module docstring.
+    recorded, when its render left the facts of a bare frame-layout Parquet file unread
+    (`artifact.move_facts` `None`) under `judged`, the judged digest it read, and the link as
+    written links `artifact`'s file with no row stored under the serving key
+    (`ensure_refill`). A link that kept other bytes queues nothing. See the module docstring.
     Every failure is logged and swallowed."""
-    stored = artifact.move_facts
-    stamp = stored.get("stamp") if stored is not None else None
     if (
         subject_id.startswith(_DERIVED_SUBJECT_PREFIX)
+        or artifact.move_facts is not None
+        or judged is None
+        or not states_rendered_move_facts(artifact.rendering)
         or not _queues(deps)
-        or not isinstance(stamp, str)
-        or move_facts_deferral(stored, artifact_digest=artifact.artifact_digest, stamp=stamp)
-        is None
     ):
         return
-    key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
+    key = FactsKey(stamp=facts_stamp(deps.code_index), judged=judged)
+    rendering_key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
     with _logged_failure(subject_id):
         reader = cast("SnapshotReader", deps.snapshot_reader)
         written = next(
             (
                 location
                 for location in reader.read_artifact_locations(subject_id, content_version)
-                if location.rendering_key == key
+                if location.rendering_key == rendering_key
             ),
             None,
         )
         if (
             written is not None
             and written.artifact_digest == artifact.artifact_digest
-            and move_facts_deferral(
-                written.move_facts, artifact_digest=written.artifact_digest, stamp=stamp
-            )
-            is not None
+            and facts_row_under(written.move_facts, key) is None
         ):
-            _queue_link(
+            ensure_refill(
                 deps,
                 subject_id=subject_id,
                 content_version=content_version,
-                written=written,
-                stamp=stamp,
+                rendering_key=written.rendering_key,
+                artifact_digest=written.artifact_digest,
+                key=key,
             )
 
 
@@ -336,21 +287,21 @@ def queue_served_refills(
     enrichment_digest: str | None,
 ) -> None:
     """Queue the refill of each link of `{subject_id, content_version}` that serves one of
-    `artifacts`, a stored version's listed files, and stores no read of it under `stamp`, the
-    serving index's facts stamp, unless a live row for the link, the file and the stamp is on
-    record. A link storing a deferred read of the file under `stamp`
-    (`ArtifactEntryModel.move_facts_deferred`) queues its refill. So does a stale link
-    (`_stale`), a bare frame-layout Parquet file keyed under `enrichment_digest` whose facts
-    were read under another stamp, an older facts format or code index, or not read, once
-    the link stores a deferred read under `stamp` in place of what this read found
-    (`_defer_stale`); a link written since is left as it is. The serve states no facts for
-    either until the refill stores them. The queue reads the links only when a listed file
-    states no read under `stamp`, so a version whose files all do reads nothing. Every
-    failure is logged and swallowed."""
+    `artifacts`, a stored version's listed files, that `refill_due` names: a bare frame-layout
+    Parquet file keyed under `enrichment_digest`, the serving index's, with no row stored under
+    `stamp`, the serving index's facts stamp, and the judged digest the listing read
+    (`ensure_refill`). A link of another key is one a later render replaces. The serve states
+    no facts for the file until the refill stores them. The queue reads the links only when a
+    listed file is due, so a version whose files all state a read reads nothing. Every failure
+    is logged and swallowed."""
     if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
         return
-    unread = {artifact.artifact_digest for artifact in artifacts if refill_due(artifact)}
-    if not unread or not _queues(deps):
+    due = {
+        artifact.artifact_digest: cast(str, artifact.move_facts_judged)
+        for artifact in artifacts
+        if refill_due(artifact)
+    }
+    if not due or not _queues(deps):
         return
     site = deps.settings.site
     with _logged_failure(subject_id):
@@ -358,63 +309,30 @@ def queue_served_refills(
         links = {
             location.rendering_key: location
             for location in reader.read_artifact_locations(subject_id, content_version)
-            if location.artifact_digest in unread
+            if location.artifact_digest in due
         }
         for written in links.values():
-            if move_facts_deferral(
-                written.move_facts, artifact_digest=written.artifact_digest, stamp=stamp
-            ) is None and not (
-                _stale(written, stamp=stamp, enrichment_digest=enrichment_digest, site=site)
-                and _defer_stale(
-                    deps,
-                    subject_id=subject_id,
-                    content_version=content_version,
-                    written=written,
-                    stamp=stamp,
-                )
+            key = FactsKey(stamp=stamp, judged=due[written.artifact_digest])
+            if (
+                enriched_rendering_key(written.rendering, enrichment_digest)
+                != written.rendering_key
+                or not _states_move_facts(written.rendering, site=site)
+                or facts_row_under(written.move_facts, key) is not None
             ):
                 continue
-            _queue_link(
+            ensure_refill(
                 deps,
                 subject_id=subject_id,
                 content_version=content_version,
-                written=written,
-                stamp=stamp,
+                rendering_key=written.rendering_key,
+                artifact_digest=written.artifact_digest,
+                key=key,
             )
 
 
-def _defer_stale(
-    deps: RefillQueueDeps,
-    *,
-    subject_id: str,
-    content_version: str,
-    written: StoredArtifactLocation,
-    stamp: str,
-) -> bool:
-    """Store a deferred read of the stale link `written`'s bytes under `stamp` while the link
-    still stores the move facts `written` holds, and say whether it did. A stale link says
-    whether its render read a name only in a deferred read of its bytes under the stamp it
-    stores. Otherwise the refill reads the default enrichment the cells lack from the graph,
-    as the root reading the file would, so a file whose render read no name states facts
-    where its render stated none."""
-    earlier = move_facts_deferral(
-        written.move_facts,
-        artifact_digest=written.artifact_digest,
-        stamp=_stored_stamp(written.move_facts),
-    )
-    return deps.version_writer.settle_move_facts(
-        subject_id=subject_id,
-        content_version=content_version,
-        rendering_key=written.rendering_key,
-        artifact_digest=written.artifact_digest,
-        expected=written.move_facts,
-        move_facts=deferred_move_facts(
-            artifact_digest=written.artifact_digest,
-            stamp=stamp,
-            attempts=0,
-            graph=earlier is None or earlier.get("graph") is True,
-        ),
-    )
+def _states_move_facts(rendering: Mapping[str, object], *, site: PublicSiteSettings) -> bool:
+    options = rendering_options(rendering, site=site)
+    return options is not None and states_move_facts(options)
 
 
 def _queues(deps: RefillQueueDeps) -> bool:
@@ -435,25 +353,26 @@ def _logged_failure(subject_id: str) -> Iterator[None]:
         )
 
 
-def _queue_link(
+def ensure_refill(
     deps: RefillQueueDeps,
     *,
     subject_id: str,
     content_version: str,
-    written: StoredArtifactLocation,
-    stamp: str,
+    rendering_key: str,
+    artifact_digest: str,
+    key: FactsKey,
 ) -> None:
-    """Queue the refill of `written`, a link that stores a deferred read of its bytes under
-    `stamp`, when no row for it is live: create a missing row, reset a retryable failed or a
-    completed one, or claim a `pending` row whose task create was lost once it has waited
-    `ENQUEUE_RECOVERY_SECONDS`. A completed row left the deferred read on the link, as one
-    that found the link storing another read while it ran, so the deferral is due again."""
+    """Queue the refill of the link `rendering_key` of `{subject_id, content_version}` to the
+    file of `artifact_digest` under `key` when its row under the bound catalogue build is
+    neither live nor done: create a missing row, reset a retryable failed one, or claim a
+    `pending` row whose task create was lost once it has waited `ENQUEUE_RECOVERY_SECONDS`. A
+    `done` row is terminal for its id, which the next catalogue build moves."""
     identity = refill_identity(
         subject_id=subject_id,
         content_version=content_version,
-        rendering_key=written.rendering_key,
-        artifact_digest=written.artifact_digest,
-        stamp=stamp,
+        rendering_key=rendering_key,
+        artifact_digest=artifact_digest,
+        key=key,
     )
     options = HEAD_CHECK_OPTIONS.model_dump(mode="json")
     operation_store = deps.operation_store
@@ -463,7 +382,7 @@ def _queue_link(
             request_identity=identity, origin_catalogue_build_id=build_id, options=options
         )
     )
-    if before is None or before.state == "done" or (before.state == "failed" and before.retryable):
+    if before is None or (before.state == "failed" and before.retryable):
         operation = operation_store.create_or_get(
             request_identity=identity,
             options=options,
@@ -493,59 +412,50 @@ def _queue_link(
 
 
 class RefillOutcome(StrEnum):
-    """What a refill did: stored facts, settled a stamped null, counted a deferred attempt,
-    found nothing to refill, or read nothing because the worker serves another code index
-    than the one whose facts stamp the operation names, or settled a stamped null because its
-    price passes the cap of the worker's ledger (`OVER_LEDGER`)."""
+    """What a refill did: stored a read of facts or of none (`STORED`), found nothing to
+    refill (`NOTHING`), or read nothing because the worker serves another code index than the
+    one whose facts stamp the operation names (`OTHER_INDEX`)."""
 
     STORED = "stored"
-    SETTLED = "settled"
-    DEFERRED = "deferred"
     NOTHING = "nothing"
     OTHER_INDEX = "other_index"
-    OVER_LEDGER = "over_ledger"
 
 
-@dataclass(frozen=True)
-class _Link:
-    location: StoredArtifactLocation
-    enrichment_digest: str | None
-    attempts: int
-    graph: bool
+class FactsUnreadable(Exception):
+    """Raised by a refill whose facts no later delivery reads: `reason` is `over_ledger`,
+    `gone` or `fold_ceiling` (see the module docstring). The worker logs it and completes the
+    operation with nothing stored."""
+
+    def __init__(self, reason: str, detail: str = "") -> None:
+        super().__init__(f"{reason}: {detail}" if detail else reason)
+        self.reason = reason
+
+
+class FactsUnread(Exception):
+    """Raised by a refill whose read ended without facts for a reason a later delivery may not
+    meet, as its time or a failed name read. The worker hands the operation back to Cloud
+    Tasks."""
 
 
 def _refill_link(
-    deps: DefinitionDeps,
-    locations: list[StoredArtifactLocation],
-    *,
-    target: RefillTarget,
-) -> _Link | None:
+    deps: DefinitionDeps, locations: list[StoredArtifactLocation], *, target: RefillTarget
+) -> StoredArtifactLocation | None:
     """The link `target` names among `locations` when it still links the file `target` names,
-    keyed under the serving index's enrichment digest, and stores a deferred read of the file
-    under `target`'s stamp, which the caller checked is the serving index's. A link a render
-    or another refill wrote since is left to that write."""
-    key, stamp = target.rendering_key, target.stamp
-    location = next((link for link in locations if link.rendering_key == key), None)
+    keyed under the serving index's enrichment digest. A link of another file or key is one a
+    later render replaces."""
+    location = next(
+        (link for link in locations if link.rendering_key == target.rendering_key), None
+    )
     if location is None or location.artifact_digest != target.artifact_digest:
         return None
     # A link rendered under the serving index is keyed under its digest, which salts only a
-    # rendering that carries a party kind (`enriched_rendering_key`); a link of another digest
-    # is one a later render replaces.
-    enrichment_digest = deps.code_index.enrichment_digest
-    if enriched_rendering_key(location.rendering, enrichment_digest) != key:
+    # rendering that carries a party kind (`enriched_rendering_key`).
+    if (
+        enriched_rendering_key(location.rendering, deps.code_index.enrichment_digest)
+        != target.rendering_key
+    ):
         return None
-    deferral = move_facts_deferral(
-        location.move_facts, artifact_digest=location.artifact_digest, stamp=stamp
-    )
-    if deferral is None:
-        return None
-    attempts = deferral.get("attempts")
-    return _Link(
-        location=location,
-        enrichment_digest=enrichment_digest,
-        attempts=attempts if isinstance(attempts, int) else 0,
-        graph=deferral.get("graph") is True,
-    )
+    return location
 
 
 def refill_move_facts(
@@ -554,16 +464,17 @@ def refill_move_facts(
     content_version: str,
     target: RefillTarget,
     deps: DefinitionDeps,
-    final: bool,
 ) -> RefillOutcome:
     """Read and store the move facts of the link of `{subject_id, content_version}` that
-    `target` names, whose render deferred them, with no render of its file. See the module
-    docstring. `final` says the operation has no further delivery, so a deferred read settles.
-    `OTHER_INDEX`, reading nothing, when `target`'s stamp is not the facts stamp of the code
-    index the worker serves, as during a deploy: only a worker of that index reads the facts
-    the stamp names.
+    `target` names, with no render of its file, under the serving stamp and the judged digest
+    of the version record as it stands. See the module docstring. `NOTHING` when the link
+    links other bytes, states no move facts, or a row of the key is stored. `OTHER_INDEX`,
+    reading nothing, when `target`'s stamp is not the facts stamp of the code index the worker
+    serves, as during a deploy: only a worker of that index reads the facts the stamp names.
 
     Raises:
+        FactsUnreadable: No later delivery reads the facts.
+        FactsUnread: The read ended without facts; a later delivery may read them.
         DatasetsStoreUnavailable: A store read or write failed.
         MintBackpressure: No ledger reservation of the refill's price came free at once
             (`MintBackgroundDeclined`), so the operation is released for a later delivery.
@@ -573,19 +484,25 @@ def refill_move_facts(
     if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
         return RefillOutcome.NOTHING
     locations = list(deps.snapshot_reader.read_artifact_locations(subject_id, content_version))
-    link = _refill_link(deps, locations, target=target)
-    stamp = target.stamp
-    if link is None:
+    location = _refill_link(deps, locations, target=target)
+    if location is None:
         return RefillOutcome.NOTHING
-    location = link.location
     options = rendering_options(location.rendering, site=deps.settings.site)
+    if options is None or not states_move_facts(options):
+        return RefillOutcome.NOTHING
     stored = deps.snapshot_reader.read_version(subject_id, content_version)
-    facts = stored.facts if stored is not None else None
-    if options is None or stored is None or not isinstance(facts, ManifestFacts):
-        return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
+    if stored is None:
+        raise FactsUnreadable("gone", "the version is no longer recorded")
+    facts = stored.facts
+    if not isinstance(facts, ManifestFacts):
+        return RefillOutcome.NOTHING
     trace = facts.trace
     resolved = cast("list[dict[str, object]]", trace.get("resolved_stat_vars") or [])
     coverage = CoverageModel.model_validate(facts.coverage)
+    partial_years = served_partial_years(coverage, incomplete_after=facts.incomplete_after)
+    key = FactsKey(stamp=target.stamp, judged=judged_digest(partial_years))
+    if facts_row_under(location.move_facts, key) is not None:
+        return RefillOutcome.NOTHING
     # Every record the refill reads is read here, before its reservation.
     frames = [
         (links, copies, mode, rows)
@@ -600,12 +517,13 @@ def refill_move_facts(
     def read_with(names: _ReadNames) -> FileMoveFacts | None:
         """The facts of the file read with the first stored frame of `frames` a tier still
         holds and the worker's ledger holds, each priced and reserved alone before it is read,
-        so a frame it never reads refuses nothing, their names answered by `names`. Deferred when
-        the read asks a ref `names` lacks, which ends it (`_NamesUnread`). `None` when the
+        so a frame it never reads refuses nothing, their names answered by `names`. Unread
+        when the read asks a ref `names` lacks, which ends it (`_NamesUnread`). `None` when the
         frames or the file left every tier.
 
         Raises:
-            _PastLedger: Every frame not found gone prices past the ledger's cap.
+            FactsUnreadable: Every frame not found gone prices past the ledger's cap
+                (`over_ledger`).
         """
         past: CapacityOverCeiling | None = None
         for links, copies, mode, rows in frames:
@@ -657,14 +575,11 @@ def refill_move_facts(
                             provenance_refs=provenance_refs_of(
                                 cast("list[dict[str, object]]", trace.get("facets") or [])
                             ),
-                            partial_years=served_partial_years(
-                                coverage, incomplete_after=facts.incomplete_after
-                            ),
+                            partial_years=partial_years,
                             subject_id=subject_id,
                             identity=facts.definition.get("identity"),
                             stated_five_tuples=stated_five_tuples(resolved),
                             version_roles=coverage_roles(coverage),
-                            graph=link.graph,
                             groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
                             deadline=deadline,
                         )
@@ -675,87 +590,47 @@ def refill_move_facts(
                 del frame, data
             return read
         if past is not None:
-            raise _PastLedger(str(past)) from past
-        return None
-
-    with admitting_as(CallerClass.background):
-        try:
-            # The graph is never read under the reservation (`pricing`, rule 3). A first
-            # pass answers no name and ends at the first ref the facts ask for; the names
-            # are read holding nothing, and a second pass reads the facts with them.
-            names = _ReadNames({})
-            read = read_with(names)
-            if names.unread:
-                fetched = _read_names(deps, names.unread, subject_id=subject_id, deadline=deadline)
-                read = (
-                    FileMoveFacts(facts=None, deferred=True)
-                    if fetched is None
-                    else read_with(_ReadNames(fetched))
-                )
-        except _PastLedger as over:
             # The worker's settings decide it (`CapacityOverCeiling`): its one-holder ledger
-            # holds `single_holder_bytes`, so no worker of these settings reads these bytes,
-            # and the link states none for good under this index. A reservation the ledger
-            # declines while another holds it raises `MintBackgroundDeclined` instead.
+            # holds `single_holder_bytes`, so no worker of these settings reads these bytes.
+            # A reservation the ledger declines while another holds it raises
+            # `MintBackgroundDeclined` instead.
             logger.warning(
                 "Datasets move facts refill of %r %r: %s (over_ledger)",
                 subject_id,
                 content_version,
-                over,
+                past,
             )
-            read = None
-            over_ledger = True
-        else:
-            over_ledger = False
+            raise FactsUnreadable("over_ledger", str(past)) from past
+        return None
+
+    with admitting_as(CallerClass.background):
+        # The graph is never read under the reservation (`pricing`, rule 3). A first pass
+        # answers no name and ends at the first ref the facts ask for; the names are read
+        # holding nothing, and a second pass reads the facts with them.
+        names = _ReadNames({})
+        read = read_with(names)
+        if names.unread:
+            fetched = _read_names(deps, names.unread, subject_id=subject_id, deadline=deadline)
+            if fetched is None:
+                raise FactsUnread("reading the names the facts ask failed")
+            read = read_with(_ReadNames(fetched))
     # The reservation is given back before any record is written.
-    if over_ledger:
-        if not _record(
-            deps,
-            subject_id,
-            content_version,
-            link,
-            over_ledger_move_facts(
-                artifact_digest=location.artifact_digest,
-                stamp=stamp,
-                ledger_bytes=deps.settings.single_holder_bytes,
-            ),
-        ):
-            return RefillOutcome.NOTHING
-        return RefillOutcome.OVER_LEDGER
     if read is None:
-        # No stored frame serving the version, or not the file, is left on any tier, so no
-        # read of these bytes is due.
-        return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
-    if not read.deferred:
-        return _store(
-            deps,
-            subject_id,
-            content_version,
-            link,
-            stamp=stamp,
-            envelope_facts=None if read.facts is None else read.facts.model_dump(mode="json"),
-        )
-    if final or link.attempts + 1 >= MAX_REFILL_ATTEMPTS:
-        return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
-    if not _record(
-        deps,
-        subject_id,
-        content_version,
-        link,
-        deferred_move_facts(
+        raise FactsUnreadable("gone", "no stored frame serving the version, or the file, is left")
+    if read.deferred:
+        if read.past_fold_ceiling:
+            raise FactsUnreadable("fold_ceiling", "the summed read folds past the worker's ceiling")
+        raise FactsUnread("the facts ended unread, past their time or a name read")
+    deps.version_writer.record_move_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        move_facts=facts_row(
             artifact_digest=location.artifact_digest,
-            stamp=stamp,
-            attempts=link.attempts + 1,
-            graph=link.graph,
+            key=key,
+            facts=None if read.facts is None else read.facts.model_dump(mode="json"),
         ),
-    ):
-        return RefillOutcome.NOTHING
-    return RefillOutcome.DEFERRED
-
-
-class _PastLedger(Exception):
-    """Raised by a refill's pass when every serving frame it did not find gone prices past
-    the worker's ledger (`pricing.facts_refill`)."""
+    )
+    return RefillOutcome.STORED
 
 
 class _NamesUnread(BaseException):
@@ -793,12 +668,12 @@ def _read_names(
     deps: DefinitionDeps, refs: Collection[str], *, subject_id: str, deadline: float
 ) -> Mapping[str, Mapping[str, str]] | None:
     """The names of `refs`, read holding no reservation, or `None` when the read fails, which
-    is logged and defers the facts."""
+    is logged and leaves the facts unread."""
     try:
         return deps.enrichment.lookup(sorted(refs), deadline=deadline)
     except Exception:
         # A failed read, a response past its byte cap (`GraphCapExceededError`) among them,
-        # counts one deferred attempt, so the link settles after `MAX_REFILL_ATTEMPTS`.
+        # leaves the facts unread, so Cloud Tasks delivers the refill again.
         logger.warning(
             "Datasets move facts refill of %r: reading %d names failed",
             subject_id,
@@ -894,57 +769,13 @@ def _file_bytes(
     return None
 
 
-def _store(
-    deps: DefinitionDeps,
-    subject_id: str,
-    content_version: str,
-    link: _Link,
-    *,
-    stamp: str,
-    envelope_facts: object,
-) -> RefillOutcome:
-    """Store a read of the link's bytes under `stamp`: `envelope_facts`, null when the file
-    states none. `NOTHING` when the link no longer stores the deferred read refilled."""
-    if not _record(
-        deps,
-        subject_id,
-        content_version,
-        link,
-        {
-            "artifact_digest": link.location.artifact_digest,
-            "stamp": stamp,
-            "facts": envelope_facts,
-        },
-    ):
-        return RefillOutcome.NOTHING
-    return RefillOutcome.STORED if envelope_facts is not None else RefillOutcome.SETTLED
-
-
-def _record(
-    deps: DefinitionDeps,
-    subject_id: str,
-    content_version: str,
-    link: _Link,
-    move_facts: Mapping[str, object],
-) -> bool:
-    """Store `move_facts` with the link while it stores the deferred read the refill read with
-    it (`VersionRecordWriter.settle_move_facts`), and say whether it did."""
-    location = link.location
-    return deps.version_writer.settle_move_facts(
-        subject_id=subject_id,
-        content_version=content_version,
-        rendering_key=location.rendering_key,
-        artifact_digest=location.artifact_digest,
-        expected=location.move_facts,
-        move_facts=move_facts,
-    )
-
-
 __all__ = [
-    "MAX_REFILL_ATTEMPTS",
     "REFILL_MARKER",
+    "FactsUnread",
+    "FactsUnreadable",
     "RefillOutcome",
     "RefillTarget",
+    "ensure_refill",
     "queue_move_facts_refill",
     "queue_served_refills",
     "refill_due",

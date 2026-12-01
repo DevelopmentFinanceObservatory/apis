@@ -590,8 +590,8 @@ def test_a_file_whose_render_price_holds_no_summed_read_defers_its_facts(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A render whose reservation was priced without the summed read's fold
-    (`pricing.render_with_facts`) runs no summed read: a file of two StatVars states no facts
-    and a deferred read, logged as skipped with no traceback, though the deadline leaves them
+    (`pricing.render_with_facts`) runs no summed read: a file of two StatVars leaves its facts
+    unread, with no stamp and so no row stored, logged as skipped with no traceback, though the deadline leaves them
     time. A file of one StatVar, which no root reads summed, states its facts."""
     caplog.set_level(logging.INFO, logger=move_facts.__name__)
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
@@ -600,7 +600,7 @@ def test_a_file_whose_render_price_holds_no_summed_read_defers_its_facts(
     sole = _render(index, stat_vars[:1], provenance_refs, options=_FRAME_FILE, sum_priced=False)
 
     assert unpriced.artifact.move_facts is None
-    assert unpriced.artifact.move_facts_deferred
+    assert unpriced.artifact.move_facts_stamp is None
     assert sole.artifact.move_facts is not None
     assert sole.artifact.move_facts.summed_read is None
     assert [(record.getMessage(), record.exc_info) for record in caplog.records] == [
@@ -614,14 +614,14 @@ def test_a_file_whose_render_price_holds_no_summed_read_defers_its_facts(
 
 def test_a_render_whose_summed_read_passes_the_fold_ceiling_defers_its_facts() -> None:
     """A render priced for the summed read whose fold then passes the fold ceiling it runs
-    under states no facts and a deferred read, which the worker's refill reads under its own
-    larger ceiling, and no settled none."""
+    under leaves its facts unread, with no row stored, which the worker's refill reads under
+    its own larger ceiling."""
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
 
     past = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE, groupby_fold_max_rows=2)
 
     assert past.artifact.move_facts is None
-    assert past.artifact.move_facts_deferred
+    assert past.artifact.move_facts_stamp is None
 
 
 @pytest.mark.parametrize(
@@ -684,7 +684,7 @@ def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
 ) -> None:
     """A summed read whose fold takes 3 s on the render's fake clock, past the 2 s budget
     the facts once had and within `_MOVE_FACTS_BUDGET_S`, states its facts in the file and
-    leaves nothing deferred for the worker."""
+    leaves nothing unread for the worker."""
     clock = [1_000.0]
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
     stage = groupby_codes._fold_stage
@@ -702,7 +702,7 @@ def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
     assert 2.0 < clock[0] - 1_000.0 < render._MOVE_FACTS_BUDGET_S
     facts = rendered.artifact.move_facts
     assert facts is not None and facts.summed_read is not None
-    assert not rendered.artifact.move_facts_deferred
+    assert rendered.artifact.move_facts_stamp is not None
 
 
 def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts(
@@ -711,7 +711,7 @@ def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts
     """The tap reads the writer's row groups by the render's deadline less
     `_MOVE_FACTS_MARGIN_S`, though its own budget is not spent: each group's read takes 0.5 s
     on the render's fake clock and the margin leaves 1 s, so it reads two groups, the render
-    ends before its deadline, and the file states a deferred read."""
+    ends before its deadline, and the file's facts are unread."""
     clock = [1_000.0]
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
     monkeypatch.setattr(formats, "_PARQUET_ROW_GROUP_ROWS", 1)
@@ -732,7 +732,7 @@ def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts
     assert reads == [1_000.5, 1_001.0]
     assert clock[0] < deadline
     assert rendered.artifact.move_facts is None
-    assert rendered.artifact.move_facts_deferred
+    assert rendered.artifact.move_facts_stamp is None
 
 
 @pytest.mark.parametrize("read_by_roots", [True, False], ids=["states_facts", "states_none"])
@@ -740,7 +740,7 @@ def test_a_render_near_its_deadline_defers_only_facts_its_file_can_state(
     monkeypatch: pytest.MonkeyPatch, read_by_roots: bool
 ) -> None:
     """A render left less than `_MOVE_FACTS_MARGIN_S` skips the facts. A file whose columns a
-    root reads defers them; a file no root reads states none for good."""
+    root reads leaves them unread; a file no root reads states none for good."""
     monkeypatch.setattr(
         render, "requests_default_enrichment_alone", lambda *_args, **_kwargs: read_by_roots
     )
@@ -755,7 +755,7 @@ def test_a_render_near_its_deadline_defers_only_facts_its_file_can_state(
     )
 
     assert rendered.artifact.move_facts is None
-    assert rendered.artifact.move_facts_deferred is read_by_roots
+    assert (rendered.artifact.move_facts_stamp is None) is read_by_roots
 
 
 # The facts of a file of two StatVars describe the summed read an analysis root makes of
@@ -1148,7 +1148,7 @@ def test_a_read_of_more_cells_than_the_cap_states_the_facts_its_columns_give(
         }
     )
     assert rendered.move_facts.model_dump(mode="json") == expected
-    assert not rendered.move_facts_deferred
+    assert rendered.move_facts_stamp is not None
 
 
 def _overlapping_rows() -> list[tuple[object, ...]]:
@@ -1291,20 +1291,21 @@ _STORED_FACTS = manifest_models.MoveFactsModel.model_validate(
 
 
 @pytest.mark.parametrize(
-    ("digest", "stamp", "stated"),
+    ("digest", "stamp", "judged", "stated"),
     [
-        pytest.param("sha256:aaa", "index+1", True, id="same_bytes_and_index"),
-        pytest.param("sha256:bbb", "index+1", False, id="link_replaced"),
-        pytest.param("sha256:aaa", "index+2", False, id="index_exported"),
-        pytest.param("sha256:aaa", None, False, id="no_stamp"),
+        pytest.param("sha256:aaa", "index+1", "judged1", True, id="same_bytes_and_key"),
+        pytest.param("sha256:bbb", "index+1", "judged1", False, id="link_replaced"),
+        pytest.param("sha256:aaa", "index+2", "judged1", False, id="index_exported"),
+        pytest.param("sha256:aaa", "index+1", "judged2", False, id="version_re_judged"),
+        pytest.param("sha256:aaa", None, None, False, id="no_key"),
     ],
 )
-def test_a_link_states_its_stored_facts_only_for_its_bytes_and_index(
-    digest: str, stamp: str | None, stated: bool
+def test_a_link_states_stored_facts_only_for_its_bytes_and_key(
+    digest: str, stamp: str | None, judged: str | None, stated: bool
 ) -> None:
-    """A link stores its facts beside the digest of the file they describe and the stamp of
-    the index they were read under. A link the previous image replaced keeps the old file's
-    facts beside new bytes, and an index export changes what they read."""
+    """A row stores a file's facts beside its digest and the key they were read under: the
+    index's stamp and the version's judged digest. A link replaced by other bytes, an index
+    export and a re-judged version each find no row, and so state none."""
     written = manifest_models.ArtifactEntryModel(
         artifact_digest="sha256:aaa",
         rendering={},
@@ -1315,19 +1316,30 @@ def test_a_link_states_its_stored_facts_only_for_its_bytes_and_index(
         url="/x",
         move_facts=_STORED_FACTS,
         move_facts_stamp="index+1",
+        move_facts_judged="judged1",
     ).stored_move_facts()
-    location = _location(digest=digest, move_facts=written)
+    assert written is not None
+    rendering = {"format": "parquet", "bundle": False, "layout": "frame"}
+    location = _location(
+        digest=digest,
+        rendering=rendering,
+        move_facts=(written,) if digest == "sha256:aaa" else (),
+    )
 
     entry = render.stored_artifact_entry(
         location,
         subject_id="spec_move_facts",
         content_version="cv_aaaaaaaaaaaaaaaa",
         enrichment_digest=None,
-        move_facts_stamp=stamp,
+        facts_key=None
+        if stamp is None or judged is None
+        else manifest_models.FactsKey(stamp=stamp, judged=judged),
     )
 
     assert (entry.move_facts == _STORED_FACTS) is stated
     assert (entry.move_facts is None) is not stated
+    assert (entry.move_facts_stamp is not None) is stated
+    assert entry.move_facts_judged == judged
 
 
 _FRAME = {"format": "parquet", "bundle": False, "layout": "frame", "enrichment": "default"}
@@ -1398,15 +1410,26 @@ def test_a_link_storing_that_its_file_states_no_facts_is_served_without_a_render
     assert renders == []
 
 
-def _facts_envelope(digest: str, stamp: str, *, stated: bool = True) -> dict[str, object]:
-    return {"artifact_digest": digest, "stamp": stamp, "facts": {"rows": 1} if stated else None}
+def _facts_envelope(
+    digest: str, stamp: str, *, judged: str = "judged1", stated: bool = True
+) -> dict[str, object]:
+    return manifest_models.facts_row(
+        artifact_digest=digest,
+        key=manifest_models.FactsKey(stamp=stamp, judged=judged),
+        facts={"rows": 1} if stated else None,
+    )
 
 
 def _link(
-    store: FakeVersionRecordDatasetStore, digest: str, stamp: str | None, *, stated: bool = True
+    store: FakeVersionRecordDatasetStore,
+    digest: str,
+    stamp: str | None,
+    *,
+    judged: str = "judged1",
+    stated: bool = True,
 ) -> None:
-    """Link `digest` with the facts an index of `stamp` read, none when not `stated`, or with
-    no read of them when `stamp` is `None`."""
+    """Link `digest` with the facts an index of `stamp` read under `judged`, none when not
+    `stated`, or with no read of them when `stamp` is `None`."""
     with store.transaction() as tx:
         version_store._insert_artifact(
             tx,
@@ -1416,23 +1439,27 @@ def _link(
                 artifact_digest=digest,
                 rendering=dict(_FRAME),
                 media_type="application/vnd.apache.parquet",
-                move_facts=None if stamp is None else _facts_envelope(digest, stamp, stated=stated),
+                move_facts=None
+                if stamp is None
+                else _facts_envelope(digest, stamp, judged=judged, stated=stated),
             ),
             now=datetime.now(UTC),
         )
 
 
-def _stored_facts(store: FakeVersionRecordDatasetStore) -> object:
+def _stored_rows(store: FakeVersionRecordDatasetStore) -> list[object]:
+    """Every move facts row the version stores, by digest, stamp and judged digest."""
     with store.transaction() as tx:
-        row = tx.fetch_one("SELECT move_facts FROM datasets.version_artifact")
-    assert row is not None
-    return row["move_facts"]
+        rows = tx.fetch_all(
+            "SELECT move_facts FROM datasets.move_facts ORDER BY artifact_digest, stamp, judged"
+        )
+    return [row["move_facts"] for row in rows]
 
 
-def test_a_kept_link_takes_the_facts_a_later_render_of_its_bytes_reads() -> None:
-    """A link of servable bytes is kept. A render of the same bytes under a new index writes
-    its facts in place of the old ones; a render of other bytes leaves the facts of the kept
-    bytes."""
+def test_two_stamps_of_one_file_each_keep_their_row() -> None:
+    """While a graph-index reload rolls out, renders under two code indexes write the facts of
+    one link's bytes: each keeps its own row, so neither stamp's serve finds the other's
+    facts in place of its own. A render of other bytes adds their row beside them."""
     store = FakeVersionRecordDatasetStore()
     with store.transaction() as tx:
         tx.execute(
@@ -1441,81 +1468,50 @@ def test_a_kept_link_takes_the_facts_a_later_render_of_its_bytes_reads() -> None
         )
     _link(store, "sha256:aaa", "index+1")
     _link(store, "sha256:aaa", "index+2")
+    _link(store, "sha256:aaa", "index+1")
     _link(store, "sha256:bbb", "index+3")
 
-    assert _stored_facts(store) == _facts_envelope("sha256:aaa", "index+2")
+    assert _stored_rows(store) == [
+        _facts_envelope("sha256:aaa", "index+1"),
+        _facts_envelope("sha256:aaa", "index+2"),
+        _facts_envelope("sha256:bbb", "index+3"),
+    ]
 
 
 @pytest.mark.parametrize(
-    ("stamp", "kept"),
+    ("judged", "rows"),
     [
-        pytest.param("index+1", True, id="same_index"),
-        pytest.param("index+2", False, id="new_index"),
+        pytest.param("judged1", 1, id="same_key"),
+        pytest.param("judged2", 2, id="version_re_judged"),
     ],
 )
-def test_a_read_finding_no_facts_replaces_stored_facts_only_under_a_new_index(
-    stamp: str, kept: bool
-) -> None:
-    """A render that read the facts of the same bytes and found the file states none, as one
-    whose type read failed, keeps facts stored under its index; under a new index it states
-    its own none."""
+def test_a_row_is_final_for_its_key(judged: str, rows: int) -> None:
+    """A row is final for its key: a later render of the same bytes under the same key that
+    finds the file states none keeps the stored row. A render under a re-judged version's
+    digest writes a row of its own beside it."""
     store = FakeVersionRecordDatasetStore()
     _link(store, "sha256:aaa", "index+1")
-    _link(store, "sha256:aaa", stamp, stated=False)
+    _link(store, "sha256:aaa", "index+1", judged=judged, stated=False)
 
-    assert _stored_facts(store) == (
-        _facts_envelope("sha256:aaa", "index+1")
-        if kept
-        else _facts_envelope("sha256:aaa", stamp, stated=False)
-    )
-
-
-def _link_envelope(store: FakeVersionRecordDatasetStore, move_facts: dict[str, object]) -> None:
-    """Link `sha256:aaa` storing `move_facts`."""
-    with store.transaction() as tx:
-        version_store._insert_artifact(
-            tx,
-            subject_id="spec_move_facts",
-            content_version="cv_aaaaaaaaaaaaaaaa",
-            artifact=ArtifactRecord(
-                artifact_digest="sha256:aaa",
-                rendering=dict(_FRAME),
-                media_type="application/vnd.apache.parquet",
-                move_facts=move_facts,
-            ),
-            now=datetime.now(UTC),
-        )
+    stored = _stored_rows(store)
+    assert len(stored) == rows
+    assert stored[0] == _facts_envelope("sha256:aaa", "index+1")
+    if rows == 2:
+        assert stored[1] == _facts_envelope("sha256:aaa", "index+1", judged=judged, stated=False)
 
 
-def test_a_render_stating_no_facts_keeps_a_deferred_read_of_its_bytes() -> None:
-    """A link stores a deferred read of its bytes, which the worker's refill reads. A render
-    of the same bytes under the same index that states none keeps the deferral, so the refill
-    still runs; a render that reads the facts stores them."""
-    store = FakeVersionRecordDatasetStore()
-    deferred = manifest_models.deferred_move_facts(
-        artifact_digest="sha256:aaa", stamp="index+1", attempts=1, graph=True
-    )
-    _link_envelope(store, deferred)
-    _link(store, "sha256:aaa", "index+1", stated=False)
-    kept = _stored_facts(store)
-    _link(store, "sha256:aaa", "index+1")
-
-    assert kept == deferred
-    assert _stored_facts(store) == _facts_envelope("sha256:aaa", "index+1")
-
-
-def test_a_replacing_link_of_the_same_bytes_that_read_no_facts_keeps_the_stored_ones() -> None:
-    """A link whose bytes left the working tier is replaced. A render of the same bytes that
-    read no facts, as one whose facts' fold failed, keeps the stored facts; a render of other
-    bytes stores its own, none."""
+def test_a_render_that_left_its_facts_unread_stores_no_row() -> None:
+    """A render that left its facts unread stores no row, whether the link held a row of its
+    bytes or not: a replacing link of the same bytes keeps the stored row, and a link of other
+    bytes has none."""
     store = FakeVersionRecordDatasetStore()
     _link(store, "sha256:aaa", "index+1")
     _link(store, "sha256:aaa", None)
-    kept = _stored_facts(store)
+    kept = _stored_rows(store)
     _link(store, "sha256:bbb", None)
 
-    assert kept == _facts_envelope("sha256:aaa", "index+1")
-    assert _stored_facts(store) is None
+    assert kept == [_facts_envelope("sha256:aaa", "index+1")]
+    assert _stored_rows(store) == kept
 
 
 def _route_code(client: Any, tree: dict[str, Any]) -> str | None:
@@ -1642,8 +1638,10 @@ def test_a_family_root_states_the_codes_the_route_gives_over_its_summed_read(
     Those shapes are compared only where that read sums.
 
     The version states that it serves no partial year, so its last year is complete and the
-    facts state a rank and a growth ending there."""
-    for module in (current,):
+    facts state a rank and a growth ending there. The render and the read of the version both
+    take that judgement, so the read finds the facts under the judged digest the render
+    stored them under."""
+    for module in (current, move_facts):
         monkeypatch.setattr(
             module, "served_partial_years", lambda _coverage, *, incomplete_after: frozenset()
         )

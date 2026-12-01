@@ -1056,15 +1056,3 @@ if DOWNLOAD_SIGNED_URL_TTL <= SIGNED_URL_REUSE_WINDOW:
         f"DOWNLOAD_SIGNED_URL_TTL {DOWNLOAD_SIGNED_URL_TTL!r} does not outlast artifact_store."
         f"signing's {SIGNED_URL_REUSE_WINDOW!r} reuse window"
     )
-
-
-def configured_single_holder_bytes() -> int | None:
-    """The one-holder ledger the environment sizes for the operations worker
-    (`DatasetsBuildSettings.single_holder_bytes`), read from it on each call, as a link storing
-    a move facts refill's `over_ledger` null is read (`manifest_models.move_facts_read`).
-    `None` when the environment sizes none, as when the worker's fold ceiling is set below
-    `DATASETS_ASYNC_MAX_ROWS`, which only the worker refuses."""
-    try:
-        return DatasetsBuildSettings.from_env().single_holder_bytes
-    except DatasetsConfigError:
-        return None

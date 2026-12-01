@@ -20,7 +20,7 @@ stored under an `ops_` id and an `ocv_` content version.
 - `citation`: the sources of every root, the root versions' own citations merged, each source
   once;
 - `move_facts`: the record of the frame's move facts stored for its frame file under the
-  serving stamp (`datasets.derived_move_facts`, `VersionRecordWriter.read_derived_facts`),
+  serving stamp (`datasets.move_facts`, `VersionRecordWriter.read_derived_facts`),
   written by the last analysis run under that stamp that computed the frame
   (`manifest_models.derived_frame_facts`, `analysis.derived_facts_stamp`). The read takes the
   frame file the version's servable listing already holds and reads that one record, so it
@@ -355,7 +355,6 @@ def _recorded_facts(
             ),
             subject_id=spec_id,
             artifact_digest=location.artifact_digest,
-            stamp=reads.facts_stamp,
         )
     )
 

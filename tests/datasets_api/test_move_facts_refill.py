@@ -1,7 +1,9 @@
-"""The refill of deferred move facts (`datasets_api.operations.move_facts_refill`): a render left
-too little time links its file with a deferred read and queues one refill; the worker reads the
-facts from the stored frame and the file, with no render, and stores them with the link, so a
-later analysis states them; a read deferred on every attempt settles a stamped null."""
+"""The refill of unread move facts (`datasets_api.operations.move_facts_refill`): a render left
+too little time stores no row for its file's facts and queues one refill; the worker reads the
+facts from the stored frame and the file, with no render, and inserts their row under the
+serving key, so a later analysis states them. A refill that ends unread goes back to Cloud
+Tasks, one that no delivery reads completes with nothing stored, and a completed refill is
+tried once more under the next catalogue build."""
 
 from __future__ import annotations
 
@@ -20,12 +22,12 @@ import pytest
 
 from artifact_store import Tier
 from datasets_api import analysis, current, ledger, move_facts, pricing, render
-from datasets_api.manifest_models import deferred_move_facts
+from datasets_api.manifest_models import FactsKey, facts_row
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
 from datasets_api.operations import move_facts_refill
 from datasets_api.operations.move_facts_refill import (
-    MAX_REFILL_ATTEMPTS,
     REFILL_MARKER,
+    FactsUnread,
     RefillOutcome,
     queue_move_facts_refill,
     refill_move_facts,
@@ -92,16 +94,92 @@ def _claim(operations: LiveOperationStore, tasks: FakeTaskClient, *, final: bool
     return operation
 
 
-def _stored_envelopes(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
-    """The move facts each link of the root's summed file stores: the file of a `groupby`,
-    which the analysis rendered, apart from the mint's own file."""
+def _facts_rows(store: FakeVersionRecordDatasetStore, *, summed: bool) -> list[Any]:
+    """The digest and the move facts row of each file of a dataset version linked under a
+    rendering that names a `groupby` (`summed`) or none, in the order the rows were stored."""
     with store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT rendering, move_facts FROM datasets.version_artifact "
-            "WHERE move_facts IS NOT NULL",
+        links = tx.fetch_all(
+            "SELECT subject_id, content_version, artifact_digest, rendering "
+            "FROM datasets.version_artifact WHERE subject_id NOT LIKE 'ops_%'",
             (),
         )
-    return [row["move_facts"] for row in rows if "groupby" in row["rendering"]]
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version, artifact_digest, move_facts "
+            "FROM datasets.move_facts ORDER BY written_at, stamp, judged",
+            (),
+        )
+    files = {
+        (link["subject_id"], link["content_version"], link["artifact_digest"])
+        for link in links
+        if ("groupby" in link["rendering"]) is summed
+    }
+    return [
+        (row["artifact_digest"], row["move_facts"])
+        for row in rows
+        if (row["subject_id"], row["content_version"], row["artifact_digest"]) in files
+    ]
+
+
+def _summed_links(store: FakeVersionRecordDatasetStore) -> list[tuple[str, dict[str, Any]]]:
+    """The digest and the move facts row of the root's summed file, one per key stored."""
+    return _facts_rows(store, summed=True)
+
+
+def _stored_envelopes(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
+    """The move facts rows of the root's summed file: the file of a `groupby`, which the
+    analysis rendered, apart from the mint's own file."""
+    return [row for _digest, row in _summed_links(store)]
+
+
+def _mint_links(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
+    """The move facts rows of the mint's own frame file, apart from the root's summed file and
+    the record the analysis wrote for its derived frame's file."""
+    return [row for _digest, row in _facts_rows(store, summed=False)]
+
+
+def _summed_digest(store: FakeVersionRecordDatasetStore) -> str:
+    """The digest of the root's summed frame-layout file, stored with facts or not."""
+    with store.transaction() as tx:
+        links = tx.fetch_all(
+            "SELECT artifact_digest, rendering FROM datasets.version_artifact "
+            "WHERE subject_id NOT LIKE 'ops_%'",
+            (),
+        )
+    (digest,) = {
+        link["artifact_digest"]
+        for link in links
+        if "groupby" in link["rendering"] and link["rendering"].get("layout") == "frame"
+    }
+    return digest
+
+
+def _store_link_facts(
+    store: FakeVersionRecordDatasetStore, digest: str, move_facts: dict[str, Any] | None
+) -> None:
+    """Make `move_facts` the one move facts row of the file of `digest`; `None` leaves it
+    with none."""
+    with store.transaction() as tx:
+        (link, *_) = tx.fetch_all(
+            "SELECT subject_id, content_version FROM datasets.version_artifact "
+            "WHERE artifact_digest = %s",
+            (digest,),
+        )
+        tx.execute("DELETE FROM datasets.move_facts WHERE artifact_digest = %s", (digest,))
+        if move_facts is None:
+            return
+        tx.execute(
+            "INSERT INTO datasets.move_facts (subject_id, content_version, artifact_digest, "
+            "stamp, judged, move_facts, written_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (
+                link["subject_id"],
+                link["content_version"],
+                digest,
+                move_facts["stamp"],
+                move_facts["judged"],
+                move_facts,
+                "2026-01-01T00:00:00+00:00",
+            ),
+        )
 
 
 def _counting_evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
@@ -133,17 +211,15 @@ def _counting_renders(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     return renders
 
 
-def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
+def test_an_unread_file_gains_its_facts_through_the_refill_with_no_file_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The deferred read queues one refill. The worker stores the facts with the link from the
-    stored frame and the file, rendering nothing, and the next analysis over the root, whose
-    stored record no longer stands against them, computes again and states the facts its root
-    now carries."""
+    """A render that left the facts unread stores no row and queues one refill. The worker
+    inserts the facts' row from the stored frame and the file, rendering nothing, and the next
+    analysis over the root, whose stored record no longer stands against them, computes again
+    and states the facts its root now carries."""
     client, store, tree, first, deps, operations, tasks = _deferred_rig(monkeypatch)
-    assert [envelope.get("deferred") for envelope in _stored_envelopes(store)] == [
-        {"attempts": 0, "graph": False}
-    ]
+    assert _stored_envelopes(store) == []
     # The root's file stated no facts, so the answer carries none of its measure.
     assert first["summary"]["move_facts"]["dimensionless"] is None
     claimed = _claim(operations, tasks, final=False)
@@ -154,6 +230,10 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     assert renders == []
     (envelope,) = _stored_envelopes(store)
     assert envelope["facts"] is not None
+    assert (envelope["stamp"], envelope["judged"]) == (
+        claimed.request_identity["stamp"],
+        claimed.request_identity["judged"],
+    )
     done = operations.get(claimed.id)
     assert done is not None and done.state == "done"
     evaluations = _counting_evaluations(monkeypatch)
@@ -187,51 +267,39 @@ def test_the_refill_reads_the_facts_the_render_would_have_read(
     assert refilled["facts"] == rendered["facts"]
 
 
-def test_a_read_deferred_on_every_attempt_settles_a_stamped_null(
+def test_a_read_left_unread_stores_nothing_on_any_attempt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each deferred attempt counts on the link and hands the row back to Cloud Tasks; the
-    last one allowed settles a stamped null, so the link states none for good under its
-    index and no further refill is due."""
+    """A read that ends unread, as one past its time, raises `FactsUnread` and stores nothing
+    on every attempt, so no attempt count or null is kept for the file; the operation row is
+    the only work state."""
     _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
     monkeypatch.setattr(
         move_facts_refill,
         "file_move_facts",
         lambda *_args, **_kwargs: FileMoveFacts(facts=None, deferred=True),
     )
-    (identity,) = [
-        operation.request_identity
-        for operation_id, _ in tasks.enqueued
-        if (operation := operations.get(operation_id)) is not None
-        and REFILL_MARKER in operation.request_identity
-    ]
-
+    (identity,) = _refill_identities(operations, tasks)
     target = refill_target(identity)
     assert target is not None
 
-    def attempt() -> RefillOutcome:
-        return refill_move_facts(
-            subject_id=identity["subject_id"],
-            content_version=identity["content_version"],
-            target=target,
-            deps=deps,
-            final=False,
-        )
+    for _attempt in range(4):
+        with pytest.raises(FactsUnread):
+            refill_move_facts(
+                subject_id=identity["subject_id"],
+                content_version=identity["content_version"],
+                target=target,
+                deps=deps,
+            )
 
-    outcomes = [attempt() for _ in range(MAX_REFILL_ATTEMPTS + 1)]
-
-    assert outcomes == [
-        *[RefillOutcome.DEFERRED] * (MAX_REFILL_ATTEMPTS - 1),
-        RefillOutcome.SETTLED,
-        RefillOutcome.NOTHING,
-    ]
-    (envelope,) = _stored_envelopes(store)
-    assert ("facts" in envelope, envelope.get("facts")) == (True, None)
+    assert _stored_envelopes(store) == []
 
 
-def test_a_deferred_attempt_hands_the_row_back_and_the_last_delivery_settles(
+def test_an_unread_attempt_hands_the_row_back_and_the_last_delivery_completes_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A delivery whose read ends unread hands the row back to Cloud Tasks; the last delivery
+    completes it with nothing stored."""
     _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
     monkeypatch.setattr(
         move_facts_refill,
@@ -243,13 +311,11 @@ def test_a_deferred_attempt_hands_the_row_back_and_the_last_delivery_settles(
         run_operation(
             operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
         )
-    (envelope,) = _stored_envelopes(store)
-    assert envelope["deferred"]["attempts"] == 1
+    assert _stored_envelopes(store) == []
     final = _claim(operations, tasks, final=True)
     run_operation(operation=final, deps=deps, operation_store=operations, is_final_attempt=True)
 
-    (envelope,) = _stored_envelopes(store)
-    assert ("facts" in envelope, envelope.get("facts")) == (True, None)
+    assert _stored_envelopes(store) == []
     done = operations.get(final.id)
     assert done is not None and done.state == "done"
 
@@ -259,8 +325,8 @@ def test_a_refill_taken_by_a_worker_of_another_index_runs_again_once_queued(
 ) -> None:
     """During a deploy a worker may serve another code index than the render that queued the
     refill, so its facts stamp is not the row's. The worker reads nothing and fails the row
-    retryable, leaving the deferred read on the link, so the next serve of the file queues the
-    refill again and a worker of the row's index stores the facts."""
+    retryable, so the next serve of the file queues the refill again and a worker of the row's
+    index stores the facts."""
     client, store, tree, _first, deps, operations, tasks = _deferred_rig(monkeypatch)
     claimed = _claim(operations, tasks, final=False)
 
@@ -270,8 +336,7 @@ def test_a_refill_taken_by_a_worker_of_another_index_runs_again_once_queued(
 
     failed = operations.get(claimed.id)
     assert failed is not None and (failed.state, failed.retryable) == ("failed", True)
-    (envelope,) = _stored_envelopes(store)
-    assert envelope.get("deferred") == {"attempts": 0, "graph": False}
+    assert _stored_envelopes(store) == []
     assert _post(client, tree).status_code == 200
     operation_id, submission = _refills(operations, tasks)[-1]
     assert (operation_id, submission) == (claimed.id, claimed.submission_count + 1)
@@ -284,18 +349,34 @@ def test_a_refill_taken_by_a_worker_of_another_index_runs_again_once_queued(
     assert envelope["facts"] is not None
 
 
-def test_a_refill_whose_frame_left_every_tier_settles_a_stamped_null(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("reason", ["gone", "over_ledger", "fold_ceiling"])
+def test_a_refill_no_delivery_reads_completes_on_its_first_delivery_with_nothing_stored(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, reason: str
 ) -> None:
-    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
-    monkeypatch.setattr(move_facts_refill, "linked_stored_frame", lambda *_a, **_k: None)
+    """Three reads end for good, and each completes the row on its first delivery with no row
+    stored for the file, logged with its reason: every stored frame left every tier (`gone`),
+    every serving frame priced past the worker's ledger (`over_ledger`), and the summed read
+    folding past the worker's own fold ceiling (`fold_ceiling`)."""
+    _store, deps, operations, refill = _deferred_mint(monkeypatch)
+    store = _store
+    if reason == "gone":
+        monkeypatch.setattr(move_facts_refill, "linked_stored_frame", lambda *_a, **_k: None)
+    elif reason == "over_ledger":
+        monkeypatch.setattr(pricing, "facts_fold_bytes", lambda _rows, **_kwargs: sys.maxsize)
+    else:
+        deps = dataclasses.replace(
+            deps, settings=deps.settings.model_copy(update={"groupby_fold_max_rows": 1})
+        )
+    caplog.set_level(logging.WARNING)
 
-    run_operation(
-        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    run_operation(operation=refill, deps=deps, operation_store=operations)
+
+    assert _mint_links(store) == []
+    done = operations.get(refill.id)
+    assert done is not None and done.state == "done"
+    assert any(
+        f"move facts unreadable ({reason})" in record.getMessage() for record in caplog.records
     )
-
-    (envelope,) = _stored_envelopes(store)
-    assert ("facts" in envelope, envelope.get("facts")) == (True, None)
 
 
 def test_a_refill_whose_own_frame_left_every_tier_reads_the_base_frame(
@@ -438,18 +519,6 @@ def test_a_refill_whose_own_frame_is_left_as_a_frame1_past_the_decode_bound_read
     _states_the_rendered_facts(store)
 
 
-def _mint_links(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
-    """The move facts the mint's own frame file's link stores, apart from the record the
-    analysis wrote on its derived frame's file."""
-    with store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT rendering, move_facts FROM datasets.version_artifact "
-            "WHERE move_facts IS NOT NULL AND subject_id NOT LIKE 'ops_%'",
-            (),
-        )
-    return [row["move_facts"] for row in rows if "groupby" not in row["rendering"]]
-
-
 def _deferred_mint(monkeypatch: pytest.MonkeyPatch, *, by: str = "time") -> tuple[Any, ...]:
     """`_deferred_mint_rig`'s version store, deps, operation store and claimed refill."""
     return _deferred_mint_rig(monkeypatch, by=by)[:4]
@@ -457,7 +526,7 @@ def _deferred_mint(monkeypatch: pytest.MonkeyPatch, *, by: str = "time") -> tupl
 
 def _deferred_mint_rig(monkeypatch: pytest.MonkeyPatch, *, by: str = "time") -> tuple[Any, ...]:
     """The version store, the deps, the operation store and the claimed refill of a rig whose
-    mint deferred the facts of its file of two StatVars: left too little time (`by="time"`),
+    mint left the facts of its file of two StatVars unread: left too little time (`by="time"`),
     or priced without the summed read's fold (`by="price"`), the fold priced past any class
     cap so the render's price with it passes the ledger's cap and the render alone fits
     (`pricing.render_with_facts`). The refill is priced as the worker prices it."""
@@ -478,8 +547,7 @@ def _deferred_mint_rig(monkeypatch: pytest.MonkeyPatch, *, by: str = "time") -> 
             operation_store=operation_store, task_client=tasks, task_creates=InlineTaskCreates()
         )
         assert _post(client, _aggregate(root, group_by=["recipient"])).status_code == 200
-    (deferred,) = _mint_links(store)
-    assert "facts" not in deferred
+    assert _mint_links(store) == []
     deps = dataclasses.replace(captured[-1], deadline=None)
     operations = stores[0]
     # The mint's file is linked to the version the root names; the root's sum to its own.
@@ -529,8 +597,9 @@ def test_a_link_re_rendered_to_new_bytes_queues_a_refill_of_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Once the refill has read the facts of the summed file, its file ages out and a render
-    links new bytes with a deferred read: those bytes queue a refill of their own, which the
-    refill of the old bytes does not answer. A write the link did not keep queues nothing."""
+    links new bytes, leaving their facts unread: those bytes queue a refill of their own,
+    which the refill of the old bytes does not answer. A write the link did not keep queues
+    nothing."""
     _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
     run_operation(
         operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
@@ -550,21 +619,22 @@ def test_a_link_re_rendered_to_new_bytes_queues_a_refill_of_its_own(
             rendering=location.rendering,
             media_type=location.media_type,
             enrichment_digest=deps.code_index.enrichment_digest,
-            move_facts=deferred_move_facts(
-                artifact_digest=digest, stamp=identity["stamp"], attempts=0, graph=False
-            ),
         )
         deps.version_writer.record_artifact(
             subject_id=subject_id, content_version=content_version, artifact=link
         )
         queue_move_facts_refill(
-            deps, subject_id=subject_id, content_version=content_version, artifact=link
+            deps,
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact=link,
+            judged=identity["judged"],
         )
 
     def stored(data: bytes) -> str:
         return deps.artifact_store.put(data, tier=Tier.working).digest
 
-    # The old bytes are servable, so the link keeps them and the stored facts.
+    # The old bytes are servable, so the link keeps them and their stored facts.
     write(stored(b"other bytes"))
     assert len(_refill_identities(operations, tasks)) == 1
     with store.transaction() as tx:
@@ -585,31 +655,17 @@ def test_a_link_re_rendered_to_new_bytes_queues_a_refill_of_its_own(
             content_version=content_version,
             target=old_target,
             deps=deps,
-            final=False,
         )
         is RefillOutcome.NOTHING
     )
 
 
-def _summed_links(store: FakeVersionRecordDatasetStore) -> list[tuple[str, dict[str, Any]]]:
-    """The digest and the stored move facts of each link of the root's summed file."""
-    with store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT artifact_digest, rendering, move_facts FROM datasets.version_artifact "
-            "WHERE move_facts IS NOT NULL",
-            (),
-        )
-    return [
-        (row["artifact_digest"], row["move_facts"]) for row in rows if "groupby" in row["rendering"]
-    ]
-
-
 def test_a_refill_whose_first_queue_failed_is_queued_by_the_next_serve_of_the_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The render's queue finds the backlog full, so no refill row is written and the link
-    keeps its deferred read. The next analysis serves the same linked file, which queues the
-    refill, and the worker stores the facts with that link, whose bytes stay the ones served."""
+    """The render's queue finds the backlog full, so no refill row is written and no move
+    facts row is stored. The next analysis serves the same linked file, which queues the
+    refill, and the worker stores the facts for that file, whose bytes stay the ones served."""
 
     def full(*_args: object, **_kwargs: object) -> object:
         raise OperationBacklogFull(in_flight=20, limit=20)
@@ -618,8 +674,8 @@ def test_a_refill_whose_first_queue_failed_is_queued_by_the_next_serve_of_the_fi
         admission.setattr(LiveOperationStore, "create_or_get", full)
         client, store, tree, _first, deps, operations, tasks = _deferred_rig(admission)
     assert _refill_identities(operations, tasks) == []
-    ((digest, deferred),) = _summed_links(store)
-    assert deferred.get("deferred") == {"attempts": 0, "graph": False}
+    assert _summed_links(store) == []
+    digest = _summed_digest(store)
     renders = _counting_renders(monkeypatch)
 
     served = _post(client, tree)
@@ -634,7 +690,7 @@ def test_a_refill_whose_first_queue_failed_is_queued_by_the_next_serve_of_the_fi
     ((refilled_digest, refilled),) = _summed_links(store)
     assert refilled_digest == digest
     assert refilled["facts"] is not None
-    # A served link storing a read queues nothing more.
+    # A served file whose row is stored queues nothing more.
     assert _post(client, tree).status_code == 200
     assert len(_refill_identities(operations, tasks)) == 1
 
@@ -654,7 +710,7 @@ class _HeldCreates:
 def test_a_stored_answer_queues_its_refill_off_the_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The render's queue finds the backlog full, so the link keeps its deferred read. The next
+    """The render's queue finds the backlog full, so the file's facts stay unread. The next
     analysis answers from its stored answer having read no link and written no refill row,
     and hands the queue to the task create pool, whose run, in an empty context, queues the
     refill of the served file."""
@@ -669,7 +725,7 @@ def test_a_stored_answer_queues_its_refill_off_the_request(
             admission, task_creates=creates
         )
     creates.held.clear()
-    ((digest, _deferred),) = _summed_links(store)
+    digest = _summed_digest(store)
     evaluations = _counting_evaluations(monkeypatch)
 
     served = _post(client, tree)
@@ -696,7 +752,7 @@ def test_a_refill_whose_deadline_passes_mid_file_reads_no_later_row_group(
 ) -> None:
     """The refill reads the file's row groups with the columns the facts keep, and checks its
     deadline before each: once it passes after the first group, no later group is decoded and
-    the read is deferred."""
+    the read ends unread."""
     monkeypatch.setattr(formats, "_PARQUET_ROW_GROUP_ROWS", 1)
     _store, deps, _operations, refill = _deferred_mint(monkeypatch)
     identity = refill.request_identity
@@ -713,15 +769,14 @@ def test_a_refill_whose_deadline_passes_mid_file_reads_no_later_row_group(
 
     monkeypatch.setattr(pq.ParquetFile, "read_row_group", timed_out_after)
 
-    outcome = refill_move_facts(
-        subject_id=identity["subject_id"],
-        content_version=identity["content_version"],
-        target=target,
-        deps=deps,
-        final=False,
-    )
+    with pytest.raises(FactsUnread):
+        refill_move_facts(
+            subject_id=identity["subject_id"],
+            content_version=identity["content_version"],
+            target=target,
+            deps=deps,
+        )
 
-    assert outcome is RefillOutcome.DEFERRED
     ((groups, columns),) = read
     assert groups > 1
     # The facts' growth reads the values; `status` no root reads.
@@ -734,7 +789,7 @@ def test_a_refill_whose_pinned_copy_is_gone_reads_the_working_copy(
     """The link's pinned location names an object its tier no longer holds, while the working
     tier holds the bytes intact: the refill reads them there and stores the facts."""
     _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
-    ((digest, _deferred),) = _summed_links(store)
+    digest = _summed_digest(store)
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name) "
@@ -750,14 +805,14 @@ def test_a_refill_whose_pinned_copy_is_gone_reads_the_working_copy(
     assert refilled["facts"] is not None
 
 
-def test_a_refill_stores_nothing_over_a_link_written_while_it_read(
+def test_a_row_a_render_wrote_while_the_refill_read_stands(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """While the refill reads, a render under a later code index stores its own read with the
-    link. The refill's facts, read under the earlier stamp, leave that read in place."""
+    """While the refill reads, a render of the same bytes under the same key inserts its row.
+    A row is final for its key, so the refill's insert keeps it, and the refill completes."""
     _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
     identity, target = _refill_target(operations, tasks)
-    ((digest, _deferred),) = _summed_links(store)
+    digest = _summed_digest(store)
     (location,) = [
         location
         for location in deps.snapshot_reader.read_artifact_locations(
@@ -765,7 +820,11 @@ def test_a_refill_stores_nothing_over_a_link_written_while_it_read(
         )
         if location.rendering_key == target.rendering_key
     ]
-    later = {"artifact_digest": digest, "stamp": "stamp-later", "facts": None}
+    rendered = facts_row(
+        artifact_digest=digest,
+        key=FactsKey(stamp=identity["stamp"], judged=identity["judged"]),
+        facts=None,
+    )
     file_move_facts = move_facts_refill.file_move_facts
 
     def raced(*args: Any, **kwargs: Any) -> FileMoveFacts:
@@ -781,7 +840,7 @@ def test_a_refill_stores_nothing_over_a_link_written_while_it_read(
                     rendering=location.rendering,
                     media_type=location.media_type,
                     enrichment_digest=deps.code_index.enrichment_digest,
-                    move_facts=later,
+                    move_facts=rendered,
                 ),
             },
         )
@@ -796,30 +855,34 @@ def test_a_refill_stores_nothing_over_a_link_written_while_it_read(
         content_version=identity["content_version"],
         target=target,
         deps=deps,
-        final=False,
     )
 
-    assert outcome is RefillOutcome.NOTHING
-    assert _summed_links(store) == [(digest, later)]
+    assert outcome is RefillOutcome.STORED
+    assert _summed_links(store) == [(digest, rendered)]
 
 
 def _stale(envelope: dict[str, Any], kind: str) -> dict[str, Any] | None:
-    """`envelope`, a link's read under the serving index, as a link written earlier stores
-    it: read under the facts' previous format or another code index, or not read at all."""
+    """`envelope`, a file's row under the serving key, as a row an earlier read stored: read
+    under the facts' previous format, another code index or another judged record, or not
+    read at all; `fresh` keeps it as it is."""
     stamp = envelope["stamp"]
     if kind == "previous_format":
         index_hash, _format = stamp.rsplit(".", 1)
         return {**envelope, "stamp": f"{index_hash}.3"}
     if kind == "other_index":
         return {**envelope, "stamp": "earlier-index-hash+" + stamp.split("+", 1)[1]}
+    if kind == "other_judged":
+        return {**envelope, "judged": "an-earlier-judgement"}
+    if kind == "fresh":
+        return envelope
     return None
 
 
 def _stale_rig(monkeypatch: pytest.MonkeyPatch, kind: str) -> tuple[Any, ...]:
     """A summed root's client whose first analysis read the facts of the root's file, with
-    its link then made stale (`_stale`): the client, the version store, the tree, the deps
-    the analysis ran with, its operation store and task client, the file's digest and the
-    read its link stored."""
+    its row then made stale (`_stale`): the client, the version store, the tree, the deps the
+    analysis ran with, its operation store and task client, the file's digest and the row
+    under the serving key."""
     stores: list[LiveOperationStore] = []
 
     def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
@@ -840,24 +903,16 @@ def _stale_rig(monkeypatch: pytest.MonkeyPatch, kind: str) -> tuple[Any, ...]:
     return client, store, tree, deps, stores[0], tasks, digest, current_read
 
 
-def _store_link_facts(
-    store: FakeVersionRecordDatasetStore, digest: str, move_facts: dict[str, Any] | None
-) -> None:
-    with store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.version_artifact SET move_facts = %s WHERE artifact_digest = %s",
-            (move_facts, digest),
-        )
-
-
-@pytest.mark.parametrize("kind", ["previous_format", "other_index", "unread"])
-def test_a_served_link_whose_facts_are_stale_queues_one_refill_and_gains_them(
+@pytest.mark.parametrize("kind", ["previous_format", "other_index", "other_judged", "unread"])
+def test_a_served_file_whose_facts_are_stale_queues_one_refill_and_gains_them(
     monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    """A link that stores facts read under the facts' previous format or another code index,
-    or none, and no deferred read, states none on serve and queues one refill, which stores
-    the facts under the serving index with no render. A serve while the row is live, and a
-    serve after the refill, queue nothing more."""
+    """A file whose only row was read under the facts' previous format, another code index or
+    another judged record, or that has none, states none on serve and queues one refill,
+    which inserts the facts under the serving key with no render, beside the stale row. The
+    refill's identity names the key and no graph flag: the refill reads whether the facts read
+    the graph from the link's rendering, so it stores the facts the render stored. A serve
+    while the row is live, and a serve after the refill, queue nothing more."""
     client, store, tree, deps, operations, tasks, digest, current_read = _stale_rig(
         monkeypatch, kind
     )
@@ -869,31 +924,39 @@ def test_a_served_link_whose_facts_are_stale_queues_one_refill_and_gains_them(
 
     assert served.status_code == again.status_code == 200, served.text
     assert renders == []
-    # Facts read under another stamp state none, so the answer carries none of its measure.
+    # Facts read under another key state none, so the answer carries none of its measure.
     assert served.json()["summary"]["move_facts"]["dimensionless"] is None
     (identity,) = _refill_identities(operations, tasks)
     assert identity["artifact_digest"] == digest
-    assert identity["stamp"] == current_read["stamp"]
+    assert (identity["stamp"], identity["judged"]) == (
+        current_read["stamp"],
+        current_read["judged"],
+    )
+    assert "graph" not in identity
     run_operation(
         operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
     )
-    assert _summed_links(store) == [(digest, current_read)]
+    stale = _stale(current_read, kind)
+    assert [row for _digest, row in _summed_links(store)] == [
+        *([] if stale is None else [stale]),
+        current_read,
+    ]
     assert _post(client, tree).status_code == 200
     assert len(_refill_identities(operations, tasks)) == 1
 
 
-def test_a_stale_link_refill_leaves_a_read_written_under_another_index_since(
+def test_a_row_under_another_stamp_written_since_leaves_the_refill_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Between the serve that queued a stale link's refill and the refill, a render under
-    another code index stores its read with the link. The refill, whose row names the stamp
-    the link stored when served, leaves that read in place."""
-    client, store, tree, deps, operations, tasks, digest, _read = _stale_rig(
+    """Between the serve that queued a stale file's refill and the refill, a render under
+    another code index stores its row. Each stamp keeps its own row: the refill inserts the
+    row of the serving key beside it."""
+    client, store, tree, deps, operations, tasks, digest, current_read = _stale_rig(
         monkeypatch, "previous_format"
     )
     assert _post(client, tree).status_code == 200
     identity, target = _refill_target(operations, tasks)
-    later = {"artifact_digest": digest, "stamp": "stamp-later", "facts": None}
+    later = {**current_read, "stamp": "stamp-later", "facts": None}
     _store_link_facts(store, digest, later)
 
     outcome = refill_move_facts(
@@ -901,18 +964,83 @@ def test_a_stale_link_refill_leaves_a_read_written_under_another_index_since(
         content_version=identity["content_version"],
         target=target,
         deps=deps,
-        final=False,
     )
 
-    assert outcome is RefillOutcome.NOTHING
-    assert _summed_links(store) == [(digest, later)]
+    assert outcome is RefillOutcome.STORED
+    assert _summed_links(store) == [(digest, later), (digest, current_read)]
+
+
+def test_a_re_judged_version_reads_its_files_facts_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A newer judgement of the version states the runs it holds back, none served, where the
+    version stated none and its partial years were unknown: its row stored under the earlier
+    judgement no longer answers, so the next serve queues the refill under the new judged
+    digest, which reads `complete_through` from the version as it now stands, its last year
+    complete, beside the earlier row."""
+    client, store, tree, deps, operations, tasks, digest, current_read = _stale_rig(
+        monkeypatch, "fresh"
+    )
+    identity_version = _summed_version(store, digest)
+    last = current_read["facts"]["periods"]["last"]
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT coverage FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            identity_version,
+        )
+        assert row is not None
+        coverage = {
+            **row["coverage"],
+            "held_back": [
+                {
+                    "kind": "partial",
+                    "served": False,
+                    "source": "OECD_DAC2A",
+                    "start_year": int(last[:4]),
+                    "end_year": int(last[:4]),
+                }
+            ],
+        }
+        tx.execute(
+            "UPDATE datasets.version_record SET coverage = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (coverage, *identity_version),
+        )
+
+    assert _post(client, tree).status_code == 200
+
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["stamp"] == current_read["stamp"]
+    assert identity["judged"] != current_read["judged"]
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+    (earlier, rejudged) = [row for _digest, row in _summed_links(store)]
+    assert earlier == current_read
+    assert rejudged["judged"] == identity["judged"]
+    assert (
+        rejudged["facts"]["periods"]["complete_through"]
+        != (current_read["facts"]["periods"]["complete_through"])
+    )
+
+
+def _summed_version(store: FakeVersionRecordDatasetStore, digest: str) -> tuple[str, str]:
+    """The subject and version that link the root's summed file of `digest`."""
+    with store.transaction() as tx:
+        (link, *_) = tx.fetch_all(
+            "SELECT subject_id, content_version FROM datasets.version_artifact "
+            "WHERE artifact_digest = %s",
+            (digest,),
+        )
+    return link["subject_id"], link["content_version"]
 
 
 def test_a_mint_whose_price_cannot_hold_the_summed_read_defers_it_to_the_refill(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A mint whose render priced with the summed read's fold passes its class's cap renders
-    priced alone and runs no summed read: its file of two StatVars links a deferred read,
+    priced alone and runs no summed read: its file of two StatVars leaves its facts unread,
     logged as skipped, and queues the refill. The worker, under a reservation of its own
     priced for the fold (`pricing.facts_refill`), states the facts a mint whose price holds
     the fold states at once."""
@@ -947,8 +1075,8 @@ def test_a_refill_the_ledger_declines_is_released_for_a_later_delivery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The refill reserves as the background class with no wait. While other holders leave it
-    no room, the ledger declines it, the row goes back to Cloud Tasks and the link keeps its
-    deferred read; a later delivery, once the bytes are free, states the facts."""
+    no room, the ledger declines it, the row goes back to Cloud Tasks and nothing is stored; a
+    later delivery, once the bytes are free, states the facts."""
     store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
     held_ledger = deps.materialise_ledger
     holding = held_ledger.reserve(
@@ -960,8 +1088,7 @@ def test_a_refill_the_ledger_declines_is_released_for_a_later_delivery(
             run_operation(operation=refill, deps=deps, operation_store=operations)
     finally:
         holding.release()
-    (still,) = _mint_links(store)
-    assert "facts" not in still
+    assert _mint_links(store) == []
 
     again = operations.claim(
         refill.id,
@@ -1030,12 +1157,12 @@ def test_a_refill_reads_the_names_its_facts_need_holding_no_reservation(
     assert refilled["facts"] is not None
 
 
-def test_a_refill_whose_name_read_passes_its_byte_cap_counts_a_deferred_attempt(
+def test_a_refill_whose_name_read_passes_its_byte_cap_goes_back_to_cloud_tasks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A name read that raises anything, here a response past its byte cap, defers the read:
-    the link counts one attempt and the row goes back to Cloud Tasks, so the link settles
-    after `MAX_REFILL_ATTEMPTS` as any deferred read does."""
+    """A name read that raises anything, here a response past its byte cap, ends the read
+    unread: nothing is stored and the row goes back to Cloud Tasks, whose last delivery
+    completes it."""
     store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
 
     def capped(refs: Any, **_kwargs: Any) -> Any:
@@ -1047,17 +1174,16 @@ def test_a_refill_whose_name_read_passes_its_byte_cap_counts_a_deferred_attempt(
     with pytest.raises(OperationTransientFailure):
         run_operation(operation=refill, deps=deps, operation_store=operations)
 
-    (still,) = _mint_links(store)
-    assert "facts" not in still and still["deferred"]["attempts"] == 1
+    assert _mint_links(store) == []
 
 
-def test_a_refill_priced_past_the_ledger_settles_a_stamped_null(
+def test_a_refill_priced_past_the_ledger_completes_with_nothing_stored(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A refill whose price passes the cap of the worker's one-holder ledger fits no worker of
-    these settings: it reads nothing, logs `over_ledger`, settles a stamped null and completes
-    the row on its first delivery. A price within the cap that the ledger declines while
-    another holder takes its room is released instead
+    these settings: it reads nothing, logs `over_ledger`, stores no row and completes the row
+    on its first delivery. A price within the cap that the ledger declines while another
+    holder takes its room is released instead
     (`test_a_refill_the_ledger_declines_is_released_for_a_later_delivery`)."""
     store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
     monkeypatch.setattr(pricing, "facts_fold_bytes", lambda _rows, **_kwargs: sys.maxsize)
@@ -1065,36 +1191,54 @@ def test_a_refill_priced_past_the_ledger_settles_a_stamped_null(
 
     run_operation(operation=refill, deps=deps, operation_store=operations)
 
-    (settled,) = _mint_links(store)
-    assert ("facts" in settled, settled.get("facts")) == (True, None)
-    assert settled["stamp"] == refill.request_identity["stamp"]
+    assert _mint_links(store) == []
     done = operations.get(refill.id)
     assert done is not None and done.state == "done"
-    assert [record.getMessage().endswith("(over_ledger)") for record in caplog.records] == [True]
+    assert [
+        record.getMessage().endswith("(over_ledger)")
+        for record in caplog.records
+        if record.name == move_facts_refill.__name__
+    ] == [True]
 
 
-def test_a_deferral_after_a_refill_that_found_nothing_is_queued_again(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("ended", ["last_delivery", "over_ledger"])
+def test_a_completed_refill_is_terminal_until_the_next_catalogue_build(
+    monkeypatch: pytest.MonkeyPatch, ended: str
 ) -> None:
-    """The refill runs while the link stores another read, finds nothing to refill and
-    completes. A later render links the same bytes with a deferred read under the same
-    stamp, so the next serve of the file queues the completed row again and the worker
-    stores the facts."""
+    """A refill that completed with nothing stored, on its last delivery or for good
+    (`over_ledger`), is terminal for its id, which hashes the catalogue build it was queued
+    under: serves under that build queue nothing more, even once the worker's ledger is
+    larger. The first serve under the next build queues one fresh operation, which stores the
+    facts."""
     client, store, tree, _first, deps, operations, tasks = _deferred_rig(monkeypatch)
-    ((digest, deferred),) = _summed_links(store)
-    _store_link_facts(
-        store, digest, {"artifact_digest": digest, "stamp": "stamp-later", "facts": None}
-    )
-    claimed = _claim(operations, tasks, final=False)
-    run_operation(operation=claimed, deps=deps, operation_store=operations)
+    claimed = _claim(operations, tasks, final=ended == "last_delivery")
+    with monkeypatch.context() as failing:
+        if ended == "over_ledger":
+            failing.setattr(pricing, "facts_fold_bytes", lambda _rows, **_kwargs: sys.maxsize)
+        else:
+            failing.setattr(
+                move_facts_refill,
+                "file_move_facts",
+                lambda *_args, **_kwargs: FileMoveFacts(facts=None, deferred=True),
+            )
+        run_operation(
+            operation=claimed,
+            deps=deps,
+            operation_store=operations,
+            is_final_attempt=ended == "last_delivery",
+        )
     done = operations.get(claimed.id)
     assert done is not None and done.state == "done"
-    _store_link_facts(store, digest, deferred)
+    assert _stored_envelopes(store) == []
 
     assert _post(client, tree).status_code == 200
+    assert _refills(operations, tasks) == []
 
-    *_, (operation_id, submission) = _refills(operations, tasks)
-    assert (operation_id, submission) == (claimed.id, claimed.submission_count + 1)
+    build = move_facts_refill.catalogue_build_id()
+    monkeypatch.setattr(move_facts_refill, "catalogue_build_id", lambda: f"{build}-next")
+    assert _post(client, tree).status_code == 200
+    ((operation_id, submission),) = _refills(operations, tasks)
+    assert operation_id != claimed.id
     again = operations.claim(
         operation_id, submission_count=submission, lease_seconds=60, final_delivery=False
     )
@@ -1104,70 +1248,69 @@ def test_a_deferral_after_a_refill_that_found_nothing_is_queued_again(
     assert refilled["facts"] is not None
 
 
-def test_a_stale_link_refill_deferred_again_stays_one_operation(
+def test_a_stale_file_refill_handed_back_stays_one_operation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A stale link's refill defers and leaves a deferred read on the link. The next serve of
-    the file finds the row for the link, the file and the stamp live and queues no second
+    """A stale file's refill ends unread and goes back to Cloud Tasks. The next serve of the
+    file finds the row for the link, the file and the key live and queues no second
     operation."""
     client, _store, tree, deps, operations, tasks, _digest, _read = _stale_rig(
         monkeypatch, "previous_format"
     )
     assert _post(client, tree).status_code == 200
-    identity, target = _refill_target(operations, tasks)
+    identity, _target = _refill_target(operations, tasks)
     monkeypatch.setattr(
         move_facts_refill,
         "file_move_facts",
         lambda *_args, **_kwargs: FileMoveFacts(facts=None, deferred=True),
     )
-    assert (
-        refill_move_facts(
-            subject_id=identity["subject_id"],
-            content_version=identity["content_version"],
-            target=target,
-            deps=deps,
-            final=False,
+    with pytest.raises(OperationTransientFailure):
+        run_operation(
+            operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
         )
-        is RefillOutcome.DEFERRED
-    )
 
     assert _post(client, tree).status_code == 200
 
     assert _refill_identities(operations, tasks) == [identity]
 
 
-def test_an_over_ledger_null_is_read_again_once_the_worker_ledger_grows(
+def test_a_render_that_relinks_the_file_leaves_the_queued_refill_to_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A refill priced past the worker's ledger settles a null that records the ledger it
-    passed (`single_holder_bytes`). A root read under the same ledger queues nothing more;
-    once the deployment's one-holder ledger is larger, here by a larger
-    `DATASETS_ASYNC_MAX_ROWS`, the next root read treats the null as unread and queues the
-    refill, which states the facts."""
-    client, store, tree, _first, deps, operations, tasks = _deferred_rig(monkeypatch)
-    with monkeypatch.context() as past:
-        past.setattr(pricing, "facts_fold_bytes", lambda _rows, **_kwargs: sys.maxsize)
-        run_operation(
-            operation=_claim(operations, tasks, final=False),
-            deps=deps,
-            operation_store=operations,
-        )
-    ((digest, settled),) = _summed_links(store)
-    assert settled["facts"] is None
-    assert settled["over_ledger"] == {"ledger_bytes": deps.settings.single_holder_bytes}
-
-    assert _post(client, tree).status_code == 200
-    assert _refills(operations, tasks) == []
-
-    monkeypatch.setenv("DATASETS_ASYNC_MAX_ROWS", str(deps.settings.async_max_rows * 2))
-    assert _post(client, tree).status_code == 200
-    *_, (operation_id, submission) = _refills(operations, tasks)
-    again = operations.claim(
-        operation_id, submission_count=submission, lease_seconds=60, final_delivery=False
+    """While the refill is queued, a render of the same bytes, as a Studio render past the
+    serving fold ceiling, leaves the facts unread and relinks the file: it stores no row and
+    queues no second operation, so nothing it writes stands between the refill and the
+    facts, which the refill then stores."""
+    _client, store, _tree, _first, deps, operations, tasks = _deferred_rig(monkeypatch)
+    (identity,) = _refill_identities(operations, tasks)
+    subject_id, content_version = identity["subject_id"], identity["content_version"]
+    (location,) = [
+        location
+        for location in deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
+        if location.rendering_key == identity[REFILL_MARKER]
+    ]
+    link = ArtifactRecord(
+        artifact_digest=location.artifact_digest,
+        rendering=location.rendering,
+        media_type=location.media_type,
+        enrichment_digest=deps.code_index.enrichment_digest,
     )
-    assert again is not None
-    run_operation(operation=again, deps=deps, operation_store=operations)
+    deps.version_writer.record_artifact(
+        subject_id=subject_id, content_version=content_version, artifact=link
+    )
+    queue_move_facts_refill(
+        deps,
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact=link,
+        judged=identity["judged"],
+    )
+    assert _refill_identities(operations, tasks) == [identity]
+    assert _stored_envelopes(store) == []
 
-    ((same, refilled),) = _summed_links(store)
-    assert same == digest
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+
+    (refilled,) = _stored_envelopes(store)
     assert refilled["facts"] is not None
