@@ -989,7 +989,9 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     Until the first run seats a menu, the events it sends wait (`_HeldEvents`) and the
     reads it swallows go to a record of its own: both reach the part when the run stands,
     and neither does when the phase runs again. A second run that seats no menu leaves the
-    part with the first run's refusal, its events and its reads. The derivation's record
+    part with the first run's refusal, its events and its reads, and hands on its own lost
+    and cut reads (`degraded_reads.carry`), so the refusal is marked degraded and stored
+    nowhere when the second run lost one. The derivation's record
     reaches the part only where a shape it derived takes a seat on the second run's menu. The second run reuses the first run's quantity read where
     its request is unchanged, and the part's usage counts each read once
     (`_read_stated_quantity`).
@@ -1043,12 +1045,14 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
         raise
     if not state.capped_shapes:
         # The derived shapes seated no menu either, so the part answers as the first run
-        # did: its state, refusal, events and swallowed reads, with the usage of both runs.
+        # did: its state, refusal, events and swallowed reads, with the usage of both runs
+        # and the lost and cut reads of the second, a reading the answer passed over.
         again.drop()
         usage = state.var_usage
         _rewind(state, first_state)
         state.var_usage = usage
         carry(first)
+        carry(second, consulted=False)
         await _send_held(state.emit, first_events)
         return refused if refused is None else replace(refused, llm_usage=usage)
     carry(second)
@@ -1141,21 +1145,192 @@ _SHARED_FIELDS = frozenset(
     }
 )
 """The fields of `ResolveState` a snapshot (`_saved`) shares with the state it was taken
-of. Every other field is copied whole."""
+of."""
+
+# The fields of `ResolveState` a snapshot copies whole: what the part has read and decided,
+# which a run may change in place. Every field is one of these, a shared one or the
+# timings (`test_two_ended_menu.test_every_state_field_is_copied_or_shared`).
+_COPIED_FIELDS = frozenset(
+    [
+        "variable",
+        "entities",
+        "date_request",
+        "detect_query",
+        "role_query",
+        "entity_roles",
+        "member_entities",
+        "dropped_qualifier_phrases",
+        "operations",
+        "open_axes",
+        "query_text",
+        "unclaimed",
+        "qualifiers",
+        "pac",
+        "deadline",
+        "entity_surfaces",
+        "entity_words",
+        "party_alias_spans",
+        "variable_index",
+        "include_option_coverage",
+        "stream_slot_options",
+        "include_observations",
+        "stream_observations",
+        "unit_text",
+        "unit_text_best_effort",
+        "door",
+        "pool",
+        "frame",
+        "scope_selection",
+        "reading",
+        "minted",
+        "warnings",
+        "departure_facts",
+        "family_total_absent",
+        "var_usage",
+        "walked",
+        "force_single_shape_path",
+        "bound_unit_outcome",
+        "unit_facet_filter",
+        "unit_request",
+        "bound_facet_axes",
+        "unit_request_basis",
+        "unit_elected_selections",
+        "recall_only_place_dcids",
+        "place_sets",
+        "party_sets",
+        "party_words_off",
+        "whole_sets",
+        "whole_named",
+        "whole_listed",
+        "whole_listed_parties",
+        "whole_misdirected",
+        "shape_t0",
+        "shapes_found",
+        "role_bearing_outranks",
+        "quantity_requirement",
+        "share_spans_variable",
+        "denominator_reads",
+        "denominator_read_failure",
+        "denominator_kinds",
+        "stated_form",
+        "named_denominator",
+        "declared_names",
+        "named_measures",
+        "measure_verdicts",
+        "eligible_shapes",
+        "ranked_shapes",
+        "capped_shapes",
+        "basis_siblings",
+        "bind_menu_size",
+        "interpretations",
+        "declined",
+        "query_qualifier_matches",
+        "pinned_part_matches",
+        "variable_spans_by_vocabulary",
+        "variable_spans_in_every_system",
+        "variable_matched_qualifier_phrases",
+        "scope",
+        "source_code",
+        "code_pinned",
+        "scope_removed_readings",
+        "scope_settled",
+        "pin_served_provenance",
+        "query_qualifier_ties",
+        "query_qualifier_readings",
+        "unread_price_basis",
+        "default_reading",
+        "admitted_ties",
+        "elected_tie_phrases",
+        "measure_query_matches",
+        "measure_qualifier_conflict_phrases",
+        "satisfied_measure_phrases",
+        "applied_dropped_qualifier_phrases",
+        "admitted_qualifiers",
+        "menu_choices",
+        "bind_result",
+        "bind_decision",
+        "shape_draft",
+        "menu_availability",
+        "elected_index",
+        "bindings",
+        "stray_requirements",
+        "breakdown",
+        "breakdown_shape",
+        "measure_dropped_axes",
+        "measure_elected_partition",
+        "measure_family",
+        "text_recognized_properties",
+        "grouped_properties",
+        "measure_elected_properties",
+        "defaulted_properties",
+        "slot_defaults",
+        "query_qualifiers",
+        "would_refuse",
+        "word_verdicts",
+        "stated_word_ratings",
+        "coverage_judged",
+        "requirements",
+        "exclusions",
+        "judgement",
+        "pinned_entity_dcids",
+        "place",
+        "places_bound",
+        "unsettled_place",
+        "node_admissions",
+        "default_presence",
+        "query_place_roles",
+        "elected_place_roles",
+        "alternate_place_roles",
+        "unbindable_alternates",
+        "status_plan",
+        "open_measure_axes",
+        "offer_bases",
+        "direction_rivals",
+        "undirected",
+        "breakdown_rivals",
+        "breakdown_truncated",
+        "inferred_facts",
+        "reelection_siblings",
+        "reelection_warning",
+        "alternate_walk_plans",
+        "alternates_presence_failure",
+        "unevaluated_alternates",
+        "taker_stat_vars",
+        "sibling_candidates",
+        "mat_result",
+        "quantity_refusal",
+        "elected_has_data",
+        "elected_coverage",
+        "elected_headline",
+        "elected_plan",
+        "unit_coverage",
+        "unit_gate_plan",
+        "slots",
+        "source_refs",
+        "answer_facets",
+        "slot_options",
+        "inapplicable_slots",
+        "unresolved_slots",
+        "shape_model",
+        "stat_vars",
+        "entity_objects",
+        "identity_entities",
+    ]
+)
 
 
 def _saved(state: ResolveState) -> dict[str, object]:
     """Each field of `state` but its timings (`ResolveState.timing`), for `_rewind`, so the
     state it is rewound to holds what it held when the snapshot was taken, however a run
     changed it in place, as a region record written on the part's scope selection
-    (`place_roles._with_region_residuals`) changes it. The fields in `_SHARED_FIELDS` are
-    shared, a list or dict among them a copy, and every other field is a deep copy in which
-    the objects of the shared fields stay shared. An unset field is `_UNSET`."""
+    (`place_roles._with_region_residuals`) changes it. The fields in `_COPIED_FIELDS` are
+    deep copies in which the objects of every other field stay shared, and every other field
+    is shared, a list or dict among them a copy. An unset field is `_UNSET`."""
     values = {f.name: getattr(state, f.name, _UNSET) for f in fields(state) if f.name != "timing"}
-    memo = {id(values[name]): values[name] for name in _SHARED_FIELDS if name in values}
+    memo = {id(value): value for name, value in values.items() if name not in _COPIED_FIELDS}
     saved: dict[str, object] = {}
     for name, value in values.items():
-        if name not in _SHARED_FIELDS:
+        if name in _COPIED_FIELDS:
             saved[name] = value if value is _UNSET else copy.deepcopy(value, memo)
         elif isinstance(value, list | dict):
             saved[name] = copy.copy(value)
@@ -7010,9 +7185,8 @@ async def _judge_move(
     `jev_request.move_questions`): of Jev on a part Jev bound (`JevBinder.judge`), else of
     the decision model `SearchSettings.move_decision_model` (`gemini_decision.decide`),
     each within the time left before the part's deadline (`ResolveState.deadline`). A
-    question asked over the query notes the read of its words (`note_words_read`), so
-    layer 2 of the response cache, keyed on the extraction, stores nothing of the
-    request.
+    question asked over the query notes the text it read (`note_words_read`), so layer 2
+    of the response cache stores nothing of the request where its key lacks that text.
 
     Three outcomes: None when no such slot exists, so nothing needs asking; the answers;
     or the questions unanswered (`_MoveJudgement.nouls` empty), which keeps S. They go
@@ -7031,9 +7205,9 @@ async def _judge_move(
     asked: dict[str, str] = {"variable_phrase": variable}
     if query is not None:
         asked["query"] = query
-        # The questions read the query's own words, which the extraction layer 2 keys on
-        # does not hold (`degraded_reads.note_words_read`).
-        note_words_read("house_move_questions")
+        # The response cache keeps layer 2 only where its key holds this text
+        # (`degraded_reads.note_words_read`).
+        note_words_read(query)
     questions = move_questions(
         slots,
         field="query" if query is not None else "variable_phrase",

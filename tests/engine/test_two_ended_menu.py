@@ -55,6 +55,7 @@ from search.engine.degraded_reads import DegradedReads, note_degraded_read
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_rank_bind
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.state import ResolveState
 from search.engine.source_scope import SourceScope
 from search.models import Operation, RoleAxis
 from search.scope.state import AxisRecord
@@ -2902,3 +2903,54 @@ def test_a_second_run_that_seats_no_menu_counts_both_runs_usage(
     assert len(runs) == 2
     assert result.status == "no_data"
     assert result.llm_usage == sum_usage(runs[1], {"input_tokens": 7, "output_tokens": 0})
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+def test_a_second_run_that_seats_no_menu_hands_on_its_lost_reads(
+    monkeypatch: pytest.MonkeyPatch, binder: str
+) -> None:
+    """ "ODA to Kenya excluding the CRS" runs the phase again with DAC2a's derived shapes.
+    Where the second run seats no menu and lost a read, the part refuses as the first run
+    did, marked degraded, so no cache stores the refusal. The second run is stubbed to lose
+    a read and seat nothing."""
+    real = phase_rank_bind._prune_and_rank
+    runs: list[int] = []
+
+    async def second_loses_a_read(state, **kwargs):
+        result = await real(state, **kwargs)
+        runs.append(len(runs))
+        if len(runs) == 2:
+            note_degraded_read("menu availability")
+            state.capped_shapes = []
+        return result
+
+    monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", second_loses_a_read)
+    query = "ODA to Kenya excluding the CRS"
+
+    result, _menu = _resolve(
+        query,
+        ["Kenya"],
+        variable="ODA",
+        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        query_text=query,
+        source_scope=part_scope(excluded=[_CRS]),
+        binder=_JevDouble() if binder == "jev" else _PickingBinder(),
+        binds=0,
+    )
+
+    assert len(runs) == 2
+    assert result.status == "no_data"
+    assert result.degraded is True
+
+
+def test_every_state_field_is_copied_or_shared() -> None:
+    """Every field of `ResolveState` is one a snapshot copies whole
+    (`phase_rank_bind._COPIED_FIELDS`), one it shares (`_SHARED_FIELDS`), or the timings,
+    and none is two of these. A field added to the state fails here until it is
+    classified, so a run that starts again never shares a field it should have copied."""
+    copied, shared = phase_rank_bind._COPIED_FIELDS, phase_rank_bind._SHARED_FIELDS
+    names = {f.name for f in dataclasses.fields(ResolveState)}
+
+    assert copied | shared | {"timing"} == names
+    assert not copied & shared
+    assert "timing" not in copied | shared

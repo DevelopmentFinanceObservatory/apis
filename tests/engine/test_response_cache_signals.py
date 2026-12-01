@@ -25,8 +25,9 @@ _RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
 #   (`Layer2Signals.role_contradictions`).
 # - "jev": a request field only Jev reads, and a binder that reads the query's text looks
 #   up nothing on layer 2 (`Binder.reads_query_text`).
-# - "words read": the house move's questions, whose request notes the read
-#   (`degraded_reads.note_words_read`), so layer 2 stores none of its answer.
+# - "words read": the house move's questions, which note the text they read
+#   (`degraded_reads.note_words_read`), so layer 2 stores none of the answer where its key
+#   lacks that text (`CacheScope._unkeyed_words`).
 # - "request": building a binder request (`BindRequest.query_text`,
 #   `QuantityRequest.query_text`), each of whose readers is listed here.
 _COVERED = {

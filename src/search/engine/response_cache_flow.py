@@ -251,10 +251,15 @@ class CacheScope:
     any query with the same extraction, which holds only while the bind reads the
     extraction alone. A binder that reads the query's own text
     (`Binder.reads_query_text`) skips the extraction-keyed lookup (`lookup_parsed`),
-    and layer 1, which keys on the query, serves its repeats. A request on any binder whose
-    answer asked a model about the query's own words (`degraded_reads.note_words_read`, the
-    house move's questions) abandons its layer-2 lease, so neither the key nor a follower
-    waiting on it takes an answer another wording would not give (`_publish`).
+    and layer 1, which keys on the query, serves its repeats. Each key records the request
+    text it holds as it is built: a single-variable raw-text request's whole text
+    (`Layer2Signals.query_text_value_source`), a parsed request's whole input, and no text
+    for a raw-text request of several parts. A request whose answer asked a model about a
+    text of its own the key does not hold (`degraded_reads.note_words_read`, the house
+    move's questions over a part's `role_query`) abandons its layer-2 lease, so neither the
+    key nor a follower of another wording takes an answer that wording would not give
+    (`_publish`). A follower of the same wording joined the leader on layer 1, which a
+    raw-text request looks up first.
     `fallbacks` is the request's record of calls its binder served from a fallback
     (`binders.recording_fallbacks`). A request that holds any stores nothing, since its
     answer is not the one its key names. `request_reads` is the request's record of the
@@ -357,6 +362,10 @@ class CacheScope:
         self._layer1_lease: Lease | None = None
         self._layer2_lease: Lease | None = None
         self._layer2_key: str | None = None
+        # The request text the layer-2 key holds whole, whitespace folded, and whether it
+        # holds the whole input, set as the key is built (`_unkeyed_words`).
+        self._keyed_text: str | None = None
+        self._keys_input = False
         # The second samples of this request's reads, closed by `release`.
         self._samples = SecondSamples()
         self._agreements: tuple[AnyAgreement, ...] = ()
@@ -533,6 +542,8 @@ class CacheScope:
             stated_scopes=[intake_key_document(intake) for intake in stated_scopes],
         )
         self._layer2_key = key
+        if signals.query_text_value_source is not None:
+            self._keyed_text = " ".join(signals.query_text_value_source.split())
         value, self._layer2_lease = await self._acquire(key)
         if value is None:
             return None
@@ -550,6 +561,8 @@ class CacheScope:
         if not self.active:
             return None
         assert self._scope is not None
+        # The key holds the whole input, so every text a part reads from it.
+        self._keys_input = True
         value, self._layer2_lease = await self._acquire(
             parsed_key(
                 parsed=parsed,
@@ -744,9 +757,9 @@ class CacheScope:
 
         Cache errors are logged and never reach the pipeline. Both layers publish the one
         entry and verdict (`_finalise`), and layer 1 also needs an agreed reading
-        (`note_extraction`). Layer 2 abandons its lease when the request read the query's
-        own words (`DegradedReads.words`). Entry lifetime comes from the generation stamp
-        captured before lookup.
+        (`note_extraction`). Layer 2 abandons its lease when the request read a text of
+        its own its key does not hold (`_unkeyed_words`). Entry lifetime comes from the
+        generation stamp captured before lookup.
         """
         if not self.active:
             return
@@ -756,10 +769,9 @@ class CacheScope:
             # No lease means this request cannot publish a cache entry on this layer.
             return
         try:
-            if layer == 2 and self._request_reads.words:
-                # The answer read the query's own words, which the layer-2 key holds only
-                # on a single-variable request, so it stores nothing there and its
-                # followers run again under their own words.
+            if layer == 2 and self._unkeyed_words():
+                # The answer read words the layer-2 key does not hold, so it stores nothing
+                # there and its followers run again under their own words.
                 self._layer2_lease = None
                 await self._cache.abandon(lease)
                 return
@@ -780,6 +792,17 @@ class CacheScope:
                 self._layer2_lease = None
         except Exception:
             logger.exception("response cache store failed; serving the fresh answer uncached")
+
+    def _unkeyed_words(self) -> list[str]:
+        """The texts of the request a model call read (`DegradedReads.words`) that the
+        layer-2 key does not hold: none on a parsed request, whose key holds its whole
+        input, and on a raw-text request each but the whole text a single-variable key
+        holds."""
+        if self._keys_input:
+            return []
+        return [
+            text for text in self._request_reads.words if " ".join(text.split()) != self._keyed_text
+        ]
 
     def _reading_agreed(self) -> bool:
         """Whether layer 1 may store under the query: no agreement was noted, or all

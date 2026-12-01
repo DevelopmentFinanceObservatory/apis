@@ -47,6 +47,7 @@ from search.engine.unit.conversion_catalogue import (
 )
 from search.models import (
     DatasetResubmitInput,
+    ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveOptions,
@@ -2231,11 +2232,12 @@ def test_the_default_route_keys_on_the_gemini_binder_and_the_engine_model():
     }
 
 
-def test_an_answer_that_read_the_query_s_words_serves_no_other_wording():
-    """A request whose answer asked a model about the query's own words, as the house move's
-    questions do (`degraded_reads.note_words_read`), abandons its layer-2 lease: a follower
-    of another wording waiting on it gets no answer and leads its own run, and a later
-    wording finds nothing on layer 2. Layer 1 stores the answer under its own wording."""
+def test_an_answer_that_read_words_its_key_lacks_serves_no_other_wording():
+    """A raw-text request of several parts keys layer 2 on its extraction alone. One whose
+    answer asked a model about a part's own text (`degraded_reads.note_words_read`, the
+    house move's questions) abandons its layer-2 lease: a follower of another wording
+    waiting on it gets no answer and leads its own run, and a later wording finds nothing
+    on layer 2. Layer 1 stores the answer under its own wording."""
 
     base = _base_response()
 
@@ -2243,7 +2245,7 @@ def test_an_answer_that_read_the_query_s_words_serves_no_other_wording():
         cache = _new_cache()
         extraction = _population_india_extraction()
         query_1, query_2 = "total population india", "how many people live in india"
-        leader = _make_scope(cache, request_reads=DegradedReads(words=["house_move_questions"]))
+        leader = _make_scope(cache, request_reads=DegradedReads(words=[query_1]))
         assert await leader.lookup_raw(query_1) is None
         assert await leader.lookup_parsed(query=query_1, **extraction) is None
         follower = _make_scope(cache)
@@ -2263,3 +2265,95 @@ def test_an_answer_that_read_the_query_s_words_serves_no_other_wording():
         assert await _new_scope_hits_layer1(cache, query_1) is True
 
     asyncio.run(run())
+
+
+_PARSED_GDP = ParsedInput(parts=[ParsedPart(variable_text="gdp of india")])
+
+
+async def _parsed_lookup(scope: CacheScope) -> ResolveResponse | None:
+    return await scope.lookup_parsed_input(_PARSED_GDP)
+
+
+@pytest.mark.parametrize(
+    ("door", "read", "kept"),
+    [
+        pytest.param("raw", "total population india", True, id="a-single-part-s-whole-text"),
+        pytest.param("raw", "population india", False, id="a-text-the-single-part-key-lacks"),
+        pytest.param("several", "total population india", False, id="a-part-of-several"),
+        pytest.param("parsed", "gdp of india", True, id="a-parsed-request"),
+    ],
+)
+def test_layer_2_keeps_an_answer_that_read_only_words_its_key_holds(
+    door: str, read: str, kept: bool
+) -> None:
+    """Each layer-2 key records the request text it holds as it is built: a single-part
+    raw-text request's whole text, a parsed request's whole input, and no text for a
+    raw-text request of several parts (`CacheScope._unkeyed_words`). An answer whose model
+    calls read only words its key holds is stored, so an exact repeat hits layer 2; one
+    that read a text its key lacks is not."""
+    base = _base_response()
+    query = "total population india"
+    extraction = {**_population_india_extraction(), "query_text": query if door == "raw" else None}
+    request = (
+        ResolveRequest(input=_PARSED_GDP)
+        if door == "parsed"
+        else ResolveRequest(input=RawTextInput(query=query))
+    )
+
+    async def lookup(scope: CacheScope) -> ResolveResponse | None:
+        if door == "parsed":
+            return await _parsed_lookup(scope)
+        return await scope.lookup_parsed(query=query, **extraction)
+
+    async def run() -> ResolveResponse | None:
+        cache = _new_cache()
+        leader = _make_scope(cache, request=request, request_reads=DegradedReads(words=[read]))
+        assert await lookup(leader) is None
+        await observe_answer(leader, base)
+        repeat = _make_scope(cache, request=request)
+        hit = await lookup(repeat)
+        await repeat.release()
+        return hit
+
+    assert (asyncio.run(run()) is not None) is kept
+
+
+@pytest.mark.parametrize("door", ["several", "parsed"])
+def test_identical_requests_that_read_their_words_run_the_pipeline_once(door: str) -> None:
+    """Three identical requests arrive together, and the answer reads the request's own
+    words. A raw-text request of several parts, whose layer-2 key lacks them, joins its
+    leader on layer 1, which it looks up first. A parsed request's key holds its whole
+    input, so its followers take the leader's layer-2 answer. Either way the pipeline runs
+    once."""
+    base = _base_response()
+    query = "total population india"
+    extraction = _population_india_extraction()
+    request = (
+        ResolveRequest(input=_PARSED_GDP)
+        if door == "parsed"
+        else ResolveRequest(input=RawTextInput(query=query))
+    )
+
+    async def run() -> int:
+        cache = _new_cache()
+        runs = 0
+
+        async def one() -> None:
+            nonlocal runs
+            scope = _make_scope(cache, request=request, request_reads=DegradedReads(words=[query]))
+            if door == "parsed":
+                hit = await _parsed_lookup(scope)
+            else:
+                hit = await scope.lookup_raw(query)
+                if hit is None:
+                    hit = await scope.lookup_parsed(query=query, **extraction)
+            if hit is None:
+                runs += 1
+                await asyncio.sleep(0.01)
+                await observe_answer(scope, base)
+            await scope.release()
+
+        await asyncio.gather(one(), one(), one())
+        return runs
+
+    assert asyncio.run(run()) == 1

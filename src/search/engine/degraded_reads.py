@@ -40,14 +40,13 @@ of a request whose record holds a cut read (`response_cache_flow.CacheScope`,
 `PartMemoScope`). A cut read follows a lost read's rule: a detached record keeps it, and
 `carry` always hands it on.
 
-A model call that reads the request's own words past what its extraction holds, the house
-move's questions over the query (`phase_rank_bind._judge_move`), is noted with
-`note_words_read` (`DegradedReads.words`). It leaves `degraded` and `storable` unchanged.
-Layer 2 of the response cache keys an answer on the extraction, so it neither stores nor
-serves to a follower an answer whose request's record holds one
-(`response_cache_flow.CacheScope`), and layer 1, keyed on the query, stores it as usual. A
-noted words read follows a cut read's rule: a detached record keeps it, and `carry` always
-hands it on.
+A model call that reads the request's own words, the house move's questions over the query
+(`phase_rank_bind._judge_move`), notes the text it read with `note_words_read`
+(`DegradedReads.words`). It leaves `degraded` and `storable` unchanged. The response cache
+compares each noted text with the text its layer-2 key holds
+(`response_cache_flow.CacheScope`), and stores nothing on layer 2 for a request that read a
+text its key lacks. A noted words read follows a cut read's rule: a detached record keeps
+it, and `carry` always hands it on.
 
 Only a read that was made and lost is noted. A fact left unknown because no read was made for
 it is not: a one-shape bind menu skips the availability read over a named set's places
@@ -76,7 +75,7 @@ logger = logging.getLogger(__name__)
 class DegradedReads:
     """The reads a resolution lost, by name, in the order they were noted, the StatVars whose
     unsettled default scope one of its decisions consulted, the reads their own fail-open
-    budget cut, and the model calls that read the request's own words past its extraction.
+    budget cut, and the texts of the request a model call read.
     `outer` is the record each note passes on to, `None` for a detached record and the
     outermost one."""
 
@@ -152,12 +151,12 @@ def _note_cut_read(read: str) -> None:
         record.cut.append(read)
 
 
-def note_words_read(read: str) -> None:
-    """Note that `read`, a model call, read the request's own words past what its
-    extraction holds, so layer 2 of the response cache stores nothing of the request.
-    Outside a record it notes nothing."""
+def note_words_read(text: str) -> None:
+    """Note that a model call read `text`, the request's own words, which the response
+    cache compares with the text its layer-2 key holds. Outside a record it notes
+    nothing."""
     for record in _bound_chain():
-        record.words.append(read)
+        record.words.append(text)
 
 
 def note_unsettled_scope(stat_var: str) -> None:

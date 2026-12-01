@@ -1616,7 +1616,7 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
     answer is marked degraded, since a run with more time may move. Either way the
     questions read the query's words, which the request's record notes."""
     settings = search_settings(move_decision_model="gemini-decision-1")
-    # The ceiling each call went out under: Jev's call settings, None for the decision model.
+    # The ceiling each call went out under: Jev's, None for the decision model.
     sent: list[float | None] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -1630,8 +1630,8 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
             },
         )
 
-    async def ask(state, questions, *, settings, model=None, lane=None) -> JevResponse:
-        sent.append(settings.jev_ceiling_s)
+    async def ask(state, questions, *, settings, ceiling=None) -> JevResponse:
+        sent.append(ceiling)
         return JevResponse(
             nouls=dict.fromkeys(questions, 0.1),
             choices={},
@@ -1661,9 +1661,9 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
     assert len(sent) == requests
     assert [line["verdict"] for line in _seat_lines(caplog)] == [verdict]
     assert bool(lost.reads) is (requests == 0)
-    # The questions read the query's words, so layer 2 of the response cache stores nothing
-    # of the request (`degraded_reads.note_words_read`).
-    assert lost.words == ["house_move_questions"]
+    # The questions read the part's text, which the request's record notes for the
+    # response cache to compare with its layer-2 key (`degraded_reads.note_words_read`).
+    assert lost.words == [state.query_text or state.role_query]
     if route == "jev" and sent:
         (ceiling,) = sent
         if left is None or left > settings.jev_ceiling_s:
