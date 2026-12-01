@@ -43,7 +43,7 @@ from datasets_api.doors.publish import (
     comparable_frame_copies,
 )
 from datasets_api.ledger import CallerClass, Reservation, holding
-from datasets_api.pricing import Price, PriceKind, stored_frame_read_bytes
+from datasets_api.pricing import Price, PriceKind
 from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
@@ -1241,8 +1241,13 @@ def test_a_slot_a_verification_reaches_inside_its_reservation_answers_200_or_503
     if beside == "room":
         assert response.status_code == 200, response.text
         assert response.json()["outcome"] == "same"
-        [verification] = priced
-        assert verification.kind is PriceKind.verification
+        # The computation's reservation, then the stored frame's read, compared by its output
+        # digest, under one of its own.
+        verification, compared = priced
+        assert (verification.kind, compared.kind) == (
+            PriceKind.verification,
+            PriceKind.stored_read,
+        )
         assert roots.held_inside and all(
             held == verification.bytes + flat for held in roots.held_inside
         )
@@ -1257,39 +1262,6 @@ def test_a_slot_a_verification_reaches_inside_its_reservation_answers_200_or_503
         assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
         assert "outcome" not in body
         assert roots.held_inside == []
-    assert sum(ledger.held_by_class().values()) == 0
-
-
-def test_a_verification_whose_exact_price_passes_what_it_reserved_refuses_422(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A verification whose roots, once located under its reservation, price above the bytes
-    it reserved from records refuses 422 `over_ceiling` (`bytes`) with no outcome, since a
-    capacity refusal says nothing about the computation, and gives every byte back."""
-    stores = Stores()
-    roots = source(stores)
-    shared = (DepsCell(), RunningAnalyses())
-    priced = analysis._verification_ask
-    asked: list[Price] = []
-
-    def short_first(*args: Any, **kwargs: Any) -> Price:
-        price = priced(*args, **kwargs)
-        asked.append(price)
-        return pricing.build(price.bytes - 1) if len(asked) == 1 else price
-
-    monkeypatch.setattr(analysis, "_verification_ask", short_first)
-    with _client(
-        stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
-    ) as client:
-        stored = _stored_pair(client)
-        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
-        ledger = shared[0].get().materialise_ledger
-
-    assert response.status_code == 422, response.text
-    body = response.json()
-    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
-    assert "outcome" not in body
-    assert len(asked) == 2
     assert sum(ledger.held_by_class().values()) == 0
 
 
@@ -1565,7 +1537,8 @@ def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The computed frame a verification compares with the stored one is unreachable when the
-    reservation that prices it is given back."""
+    reservation that prices it is given back, before the stored frame is read under a
+    reservation of its own."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     computed: list[weakref.ref[object]] = []
@@ -1593,7 +1566,8 @@ def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
     assert response.status_code == 200, response.text
     assert response.json()["outcome"] == "same"
     assert computed
-    assert alive_at_release == [0]
+    # The computation's reservation, then the stored frame's read.
+    assert alive_at_release == [0, 0]
 
 
 @pytest.mark.parametrize(
@@ -1604,14 +1578,12 @@ def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
 def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     monkeypatch: pytest.MonkeyPatch, computed: bool, hashed: bool
 ) -> None:
-    """Every read of the stored frame a verification compares with is made while it holds a
-    ledger reservation, and is priced: the read beside the computed frame runs in a scope of
-    its own priced before it allocates (`pricing.stored_frame_read_bytes`), its object and then
-    its render, the object included, and gives its bytes back when its frame is freed. A pair
+    """Every read of the stored frame a verification compares with is made under a ledger
+    reservation of its own, once the computation's has ended, priced on the pair's links
+    before any is read (`pricing.stored_frame_compare`), and nothing else is held then. A pair
     recording no frame hash is decoded once, its frame hash and its output digest taken from
-    that one read. The frame hash of a pair recording none, read for a refused computation with
-    no computed frame held, is read under a reservation of its own, priced on the pair's links
-    before any is read (`pricing.stored_frame_compare`)."""
+    that one read, and so is the pair a refused computation compares with, with no computed
+    frame."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
@@ -1665,18 +1637,9 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     assert response.json()["outcome"] == ("same" if computed else "different")
     assert len(reads) == 1
     assert len(decodes) == 1
-    for at_start, digest, rows, at_decode in reads:
-        assert at_start > 0
-        location = locations[digest]
-        if not computed:
-            # Read under a reservation of its own, priced on the pair's links before any read.
-            assert at_start == at_decode == _compare_price(list(locations.values())).bytes
-            continue
-        priced = max(
-            stored_frame_read_bytes(location, rows=None),
-            stored_frame_read_bytes(location, rows=rows),
-        )
-        assert at_decode - at_start == priced
+    for at_start, digest, _rows, at_decode in reads:
+        assert digest in locations
+        assert at_start == at_decode == _compare_price(list(locations.values())).bytes
 
 
 def _compare_price(locations: list[StoredArtifactLocation]) -> Price:
@@ -1746,7 +1709,9 @@ def test_a_door_frees_every_frame_it_read_or_computed_before_it_gives_its_bytes_
 
     assert response.status_code == 200, response.text
     assert alive
-    assert alive_at_release == [0]
+    # A verification's stored frame is read, compared by its output digest, under a reservation
+    # of its own once the computation's has ended.
+    assert alive_at_release == ([0, 0] if call == "verify" else [0])
 
 
 @pytest.mark.parametrize("refusal", ["output-cap", "engine"])

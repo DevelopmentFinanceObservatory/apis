@@ -171,7 +171,6 @@ from dataset_store.snapshot import (
     read_servable_version,
 )
 from datasets_api import pricing
-from datasets_api.admission import StoredReads, stored_read_reserver, stored_read_scope
 from datasets_api.config import Frame1DecodeSettings
 from datasets_api.description_record import MAX_SUMMED_NAMED
 from datasets_api.doors.publish import (
@@ -743,17 +742,18 @@ class RenderNeeded(Exception):
     rendering is made: a sum or party-totals cut no record names, or whose newest recorded
     version is not served so its render may make another. A verification's source raises it
     for every rendering it makes in memory. A source resolving with renders deferred raises it
-    after the refusals the records decide, and `read` resolves the root again rendering what
-    it needs, for a caller that holds the reservation the render is charged to
-    (`verify_analysis`). `rows` is the most rows the render leaves the root holding: the rows
-    the version it renders from records. `options` are the mint options it renders from
-    `{spec_id, content_version}`, so two roots needing one rendering are known to read one
-    frame. `charge` is, from a verification's source, the ledger bytes the rendering holds when
-    made in memory (`current.plan_unstored`), which the verification reserves
-    (`_verification_ask`), and 0 from any other source. `priced_rows` are the rows the
-    verification prices the engine over the root by, the most the root can be read with:
-    `rows` unless the source names more (`StatVarsNeeded`). A door keys such a request on its
-    analysis thread."""
+    after the refusals the records decide. `rows` is the most rows the render leaves the root
+    holding: the rows the version it renders from records. `options` are the mint options it
+    renders from `{spec_id, content_version}`, so two roots needing one rendering are known to
+    read one frame. A door keys such a request on its analysis thread.
+
+    `read` resolves the root again making the rendering. From a verification's source it
+    makes the rendering in memory from the plan its records gave (`current.plan_unstored`),
+    reading no record, for a caller that holds the reservation the rendering is charged to
+    (`verify_analysis`), and answers `None` when the fold refuses the sum the planner implied,
+    which the source keeps, so the root resolves again reading it unsummed. `charge` is, from
+    a verification's source, the ledger bytes the rendering holds (`UnstoredPlan.charge`),
+    which the verification reserves (`_verification_ask`), and 0 from any other source."""
 
     def __init__(
         self,
@@ -762,9 +762,8 @@ class RenderNeeded(Exception):
         content_version: str,
         rows: int,
         options: Mapping[str, Any],
-        read: Callable[[], ResolvedRoot] | None = None,
+        read: Callable[[], ResolvedRoot | None] | None = None,
         charge: int = 0,
-        priced_rows: int | None = None,
     ) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
@@ -772,7 +771,6 @@ class RenderNeeded(Exception):
         self.options = dict(options)
         self.read = read
         self.charge = charge
-        self.priced_rows = rows if priced_rows is None else priced_rows
         super().__init__(
             f"the rendering of {spec_id} {content_version} the root reads is not recorded"
         )
@@ -785,14 +783,10 @@ class StatVarsNeeded(RenderNeeded):
     implied sum. `rows` are, from a verification's source, the fewest the root can be read
     with as far as records say: those of a recorded sum of its version when one is recorded,
     else those its version records. From any other source, which bounds nothing by them, they
-    are those its version records. `read` reads the column, under the caller's reservation,
-    and resolves the root again with renders still deferred, so it returns the root or raises
-    the `RenderNeeded` that renders it (`_located_again`). Which rendering it needs, if any, is
-    known only then, so a verification's source sets `charge` to the most any rendering of its
-    version holds: a render that folds the rows the version records
-    (`pricing.stored_render_charge`), and `priced_rows` to those rows. `_located_again` checks
-    the exact price against the reservation once the column is read, before anything
-    renders."""
+    are those its version records. `read` reads the column under a reservation of its own
+    (`pricing.stat_var_read`) and resolves the root again from records with renders still
+    deferred, so it returns the root or raises the `RenderNeeded` that renders it
+    (`_stat_vars_read`)."""
 
 
 ROOT_UNAVAILABLE = (FrameUnavailable, SnapshotRevoked)
@@ -2253,61 +2247,152 @@ def _held_file(stores: AnalysisStores, ref: FrameRef) -> _HeldFile | None:
     )
 
 
-def _stored_frame_read(
+@dataclass(frozen=True, kw_only=True)
+class _StoredRead:
+    """One read of a pair's stored frame to compare it, planned from records holding nothing:
+    the pair's links, the frame hash its record holds, the minted variables its output digest
+    is taken over (`None` takes none), the `cv_` the caller matches first, the process's
+    frame1 decode bound, and the read's price, on the links before any is read
+    (`pricing.stored_frame_compare`) at the most rows a published frame holds, since a computed
+    pair records none."""
+
+    links: Sequence[StoredArtifactLocation]
+    recorded: str | None
+    names: Mapping[str, str] | None
+    same_as: str | None
+    frame1_max_bytes: int
+    price: Price
+
+
+def _stored_read(
     stores: AnalysisStores,
     links: Sequence[StoredArtifactLocation],
     *,
-    permit: Permit,
     recorded: str | None,
     names: Mapping[str, str] | None,
     same_as: str | None,
-) -> tuple[str | None, str | None]:
-    """The frame hash of the stored frame `links` hold, `recorded` when given
-    (`render.stored_frame_sha256`), and its output digest over `names`, taken from one read
-    of the frame (`render.linked_stored_frame`) under `permit` of the read's price, priced on
-    the links before any is read (`pricing.stored_frame_compare`) at the most rows a
-    published frame holds, since a computed pair records none. The digest is `None` when
-    `names` is, when there is no hash, when the hash names `same_as`, a `cv_`, or when no
-    copy of the frame is held. A frame1 copy past the process's decode bound is passed over
-    unread and priced at nothing. The frame is freed before `permit` gives its bytes back.
+) -> _StoredRead:
+    """The read of the stored frame `links` hold, priced before any is read. A frame1 copy past
+    the process's decode bound is passed over unread and priced at nothing.
+
+    Raises:
+        CapacityOverCeiling: `bytes`, the read's price passes the caller's class cap.
+    """
+    frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+    return _StoredRead(
+        links=links,
+        recorded=recorded,
+        names=names,
+        same_as=same_as,
+        frame1_max_bytes=frame1_max_bytes,
+        price=pricing.stored_frame_compare(
+            comparable_frame_copies(links, frame1_max_bytes=frame1_max_bytes),
+            rows=PUBLISH_MAX_ROWS,
+            ledger=stores.ledger,
+        ),
+    )
+
+
+def _read_stored(stores: AnalysisStores, read: _StoredRead) -> tuple[str | None, str | None]:
+    """The frame hash of the stored frame `read` plans, its recorded one when it holds one
+    (`render.stored_frame_sha256`), and its output digest over `read.names`, from one read of
+    the frame (`render.linked_stored_frame`). The caller holds a reservation of at least
+    `read.price`, and nothing here reads a record. The digest is `None` when `read.names` is,
+    when there is no hash, when the hash names `read.same_as`, or when no copy of the frame is
+    held. The frame is freed before this returns.
 
     Raises:
         StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
         Frame1PastDecodeBound: `bytes`, its only readable copy is a frame1 document past the
             decode bound.
-        CapacityOverCeiling: `bytes`, the read's price passes the caller's class cap.
-        MintBackpressure: The read's bytes are not free.
     """
-    frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
-    price = pricing.stored_frame_compare(
-        comparable_frame_copies(links, frame1_max_bytes=frame1_max_bytes),
-        rows=PUBLISH_MAX_ROWS,
-        ledger=stores.ledger,
+    links = read.links
+    frame = linked_stored_frame(
+        links,
+        artifact_store=stores.artifact_store,
+        now=stores.now(),
+        reserve=None,
+        frame1_max_bytes=read.frame1_max_bytes,
     )
-    with permit(price):
-        frame = linked_stored_frame(
-            links,
-            artifact_store=stores.artifact_store,
-            now=stores.now(),
-            reserve=None,
-            frame1_max_bytes=frame1_max_bytes,
-        )
-        sha256 = (
-            recorded
-            if recorded is not None
-            else stored_frame_sha256(lambda read=frame: read, recorded=None, locations=links)
-        )
-        digest = (
-            None
-            if frame is None
-            or names is None
-            or sha256 is None
-            or mint_content_version(frame_sha256=sha256) == same_as
-            else output_digest(frame, names)
-        )
-        # The frame is freed before `permit` gives its bytes back.
-        del frame
-    return sha256, digest
+    sha256 = (
+        read.recorded
+        if read.recorded is not None
+        else stored_frame_sha256(lambda: frame, recorded=None, locations=links)
+    )
+    if (
+        frame is None
+        or read.names is None
+        or sha256 is None
+        or mint_content_version(frame_sha256=sha256) == read.same_as
+    ):
+        return sha256, None
+    return sha256, output_digest(frame, read.names)
+
+
+def _content_version_of(sha256: str | None) -> str | None:
+    return None if sha256 is None else mint_content_version(frame_sha256=sha256)
+
+
+def _stored_frame_read(
+    stores: AnalysisStores, links: Sequence[StoredArtifactLocation], *, permit: Permit
+) -> str | None:
+    """The frame hash of the stored frame `links` hold, read under `permit` of the read's own
+    price (`_stored_read`, `_read_stored`), as `doors.publish.record_published_frame` compares
+    a pair recording none.
+
+    Raises:
+        As `_stored_read` and `_read_stored`, and `MintBackpressure` when the read's bytes are
+        not free.
+    """
+    read = _stored_read(stores, links, recorded=None, names=None, same_as=None)
+    with permit(read.price):
+        return _read_stored(stores, read)[0]
+
+
+type _Compared = tuple[str | None, str | None] | _StoredRead
+"""A pair's frame `cv_` and output digest decided from records, or the read that decides them
+(`_compared_from_records`)."""
+
+
+def _compared_from_records(
+    stores: AnalysisStores,
+    ref: FrameRef,
+    *,
+    recorded: str | None,
+    facts: ComputedFacts | None = None,
+    same_as: str | None = None,
+) -> _Compared:
+    """The frame-grammar `cv_` of the frame the pair `ref` stores, by its frame hash as the
+    publish door names it, `recorded` when its record holds one, and, given the `facts` of a
+    computation, its output digest, its minted variables named over the roots that
+    computation read (`_stored_minted_names`), when records decide them, else the one read of
+    its stored frame that does (`_StoredRead`). Reads records only.
+
+    The `cv_` is `None` when the pair has no hash to name its frame by. The output digest is
+    `None` when the `cv_` is, when it is `same_as`, a `cv_` the caller matches first, or when
+    the minted variables cannot be named or no copy of the frame is held. The frame is read
+    only when one of the two needs it: the record holds no frame hash, or the digest is taken.
+
+    Raises:
+        CapacityOverCeiling: As `_stored_read`.
+    """
+    recorded_cv = _content_version_of(recorded)
+    if recorded_cv is not None and recorded_cv == same_as:
+        return recorded_cv, None
+    names = None if facts is None else _stored_minted_names(stores, ref, facts)
+    if recorded_cv is not None and names is None:
+        return recorded_cv, None
+    links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
+    return _stored_read(stores, links, recorded=recorded, names=names, same_as=same_as)
+
+
+def _decided(stores: AnalysisStores, compared: _Compared) -> tuple[str | None, str | None]:
+    """The `cv_` and output digest `compared` gives, reading the stored frame it plans under
+    the reservation the caller holds."""
+    if not isinstance(compared, _StoredRead):
+        return compared
+    sha256, digest = _read_stored(stores, compared)
+    return _content_version_of(sha256), digest
 
 
 def _stored_frame_facts(
@@ -2316,31 +2401,21 @@ def _stored_frame_facts(
     *,
     permit: Permit,
     recorded: str | None,
-    names: Mapping[str, str] | None = None,
+    facts: ComputedFacts | None = None,
     same_as: str | None = None,
 ) -> tuple[str | None, str | None]:
-    """The frame-grammar `cv_` of the frame the pair `ref` stores, by its frame hash as the
-    publish door names it, `recorded` when its record holds one, and its output digest over
-    `names`, its minted variables (`_stored_minted_names`), from at most one read of its
-    stored frame over its links, under a reservation of its own (`_stored_frame_read`). The
-    caller holds nothing, and the links are read holding nothing.
-
-    The `cv_` is `None` when the pair has no hash to name its frame by. The output digest is
-    `None` when the `cv_` is, when it is `same_as`, a `cv_` the caller matches first, or when
-    `names` is `None` or no copy of the frame is held. The frame is read only when one of the
-    two needs it: the record holds no frame hash, or the digest is taken.
+    """`_compared_from_records` decided, its read under `permit` of the read's own price. The
+    caller holds nothing.
 
     Raises:
-        As `_stored_frame_read`.
+        As `_stored_read` and `_read_stored`, and `MintBackpressure` when the read's bytes are
+        not free.
     """
-    recorded_cv = None if recorded is None else mint_content_version(frame_sha256=recorded)
-    if recorded_cv is not None and (recorded_cv == same_as or names is None):
-        return recorded_cv, None
-    links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
-    sha256, digest = _stored_frame_read(
-        stores, links, permit=permit, recorded=recorded, names=names, same_as=same_as
-    )
-    return None if sha256 is None else mint_content_version(frame_sha256=sha256), digest
+    compared = _compared_from_records(stores, ref, recorded=recorded, facts=facts, same_as=same_as)
+    if not isinstance(compared, _StoredRead):
+        return compared
+    with permit(compared.price):
+        return _decided(stores, compared)
 
 
 @dataclass(frozen=True)
@@ -2432,9 +2507,7 @@ def _record_run(
         )
 
     def hashed(links: Sequence[StoredArtifactLocation]) -> str | None:
-        return _stored_frame_read(
-            stores, links, permit=permit, recorded=None, names=None, same_as=None
-        )[0]
+        return _stored_frame_read(stores, links, permit=permit)
 
     # The pair whose recipe the run writes: the one answered, else its own.
     target = ref if answered is None else answered[0]
@@ -2578,7 +2651,7 @@ def _replayed(
             only stored frame copy is a frame1 document past the decode bound
             (`render.Frame1PastDecodeBound`).
         MintBackpressure: The read's bytes are not free.
-        StoredFrameUnreadable: As `_stored_frame_read`.
+        StoredFrameUnreadable: As `_read_stored`.
     """
     replayed = stores.recipe_store.read_replay(replay_key=recipe.replay_key)
     if replayed is None:
@@ -2596,7 +2669,7 @@ def _replayed(
             ref,
             permit=permit,
             recorded=held.recorded_frame_sha256,
-            names=_stored_minted_names(stores, ref, facts),
+            facts=facts,
             same_as=run_cv,
         )
         if frame_content_version is not None and (
@@ -3574,7 +3647,7 @@ def _needed_key(needed: RenderNeeded, planned: PlannedRoot) -> tuple[object, ...
     (`_merge_key`). Roots whose options wait on their version's StatVars (`StatVarsNeeded`)
     are keyed by the request root and the version alone, and counted once with the fewest rows
     the records say the root can be read with (`StatVarsNeeded.rows`), so the bound before any
-    column is read refuses no tree the run computes; `_located_again` counts them again with
+    column is read refuses no tree the run computes; `_computed_again` counts them again with
     exact keys once the column is read, before any frame is read."""
     if isinstance(needed, StatVarsNeeded):
         return (_root_key(planned.root), needed.spec_id, needed.content_version)
@@ -3583,23 +3656,6 @@ def _needed_key(needed: RenderNeeded, planned: PlannedRoot) -> tuple[object, ...
         needed.spec_id,
         needed.content_version,
         rfc8785.dumps(needed.options),
-    )
-
-
-def _priced_key(needed: RenderNeeded, planned: PlannedRoot) -> tuple[object, ...]:
-    """What makes two roots a render resolves one term of a verification's price
-    (`_verification_ask`): `_needed_key`, and for a root waiting on its version's StatVars
-    (`StatVarsNeeded`) its options and the path words and codes it was planned under too,
-    since each set of words can imply a sum of its own once the column is read, and each such
-    sum is a rendering held beside the others."""
-    if not isinstance(needed, StatVarsNeeded):
-        return _needed_key(needed, planned)
-    codes = {axis: sorted(kept) for axis, kept in (planned.codes or {}).items()}
-    words = None if planned.path_words is None else sorted(planned.path_words)
-    return (
-        *_needed_key(needed, planned),
-        rfc8785.dumps(needed.options),
-        rfc8785.dumps({"path_words": words, "codes": codes}),
     )
 
 
@@ -3625,7 +3681,7 @@ def _bounded(staged: Sequence[_Staged], *, cap: int) -> None:
 
 @dataclass(frozen=True, kw_only=True)
 class VerificationCharge:
-    """How a verification prices its one reservation (`verify_analysis`). `cap` is the most its
+    """How a verification prices its reservations (`verify_analysis`). `cap` is the most its
     caller's class may hold (`pricing.class_cap`), `None` where no ledger bounds it. `reserve`
     takes a reservation of the price it is given."""
 
@@ -3644,12 +3700,12 @@ def _verification_ask(
     bounds: AnalysisBounds,
     charge: VerificationCharge,
 ) -> Price:
-    """The price of a verification of `working` over `staged`, priced as a run's
-    (`pricing.analysis`): each located root's read, once per root the run reads
-    (`_merge_key`), and each in-memory rendering at its own charge (`RenderNeeded.charge`)
-    once per rendering (`_priced_key`), the most when two roots share one, since every root
-    is alive while the tree computes, with the engine term over their rows
-    (`RenderNeeded.priced_rows`).
+    """The price of a verification's computation of `working` over `staged`, its roots
+    located or planned once their StatVars are read, priced as a run's (`pricing.analysis`):
+    each located root's read, once per root the run reads (`_merge_key`), and each in-memory
+    rendering at its own charge (`RenderNeeded.charge`) once per rendering (`_needed_key`),
+    the most when two roots share one, since every root is alive while the tree computes,
+    with the engine term over their rows (`RenderNeeded.rows`).
 
     Raises:
         CapacityOverCeiling: `bytes`, when the price passes `charge.cap`.
@@ -3657,8 +3713,9 @@ def _verification_ask(
     reads: dict[tuple[object, ...], pricing.RootRead] = {}
     for planned, held in staged:
         if isinstance(held, RenderNeeded):
-            key = _priced_key(held, planned)
-            read = pricing.RootRead(rows=held.priced_rows, held=held.charge)
+            assert not isinstance(held, StatVarsNeeded), "StatVars are read before pricing"
+            key = _needed_key(held, planned)
+            read = pricing.RootRead(rows=held.rows, held=held.charge)
             known = reads.get(key)
             if known is None or (known.held, known.rows) < (read.held, read.rows):
                 reads[key] = read
@@ -3675,13 +3732,13 @@ def _verification_ask(
 
 def _staged_rows(working: Mapping[str, Any], staged: Sequence[_Staged]) -> list[int | None] | None:
     """The most rows each root of `working` is read with, by its index: a root a render
-    resolves at its `RenderNeeded.priced_rows`, a located root at its recorded rows. `None`
+    resolves at its `RenderNeeded.rows`, a located root at its recorded rows. `None`
     when `staged` leaves a root of `working` out, as it does a root found unavailable, since
     its entries then no longer line up with the tree's root indices."""
     roots = set(_roots_under(working)) if working else set()
     if len(staged) != len(roots):
         return None
-    return [held.priced_rows if isinstance(held, RenderNeeded) else held.rows for _, held in staged]
+    return [held.rows for _, held in staged]
 
 
 def _staged_roots(
@@ -3695,7 +3752,8 @@ def _staged_roots(
     """Each root resolved at the version it names with renders deferred and located, reading
     no frame, in `roots`' order, beside the root it was planned as: a root whose options or
     version are known only once a column is read or a rendering made stays as the
-    `RenderNeeded` that resolves it (`_located_again`). A root that cannot be read
+    `RenderNeeded` that resolves it (`_stat_vars_read`, `_made_in_memory`). A root that
+    cannot be read
     (`ROOT_UNAVAILABLE`) is added to `unavailable` and the rest are still resolved. The
     refusals the records decide come here, before any reservation: the source's (a
     rendering's stored render plan, a frame1 document past its decode bound) and the root-row
@@ -3720,33 +3778,19 @@ def _staged_roots(
     return staged
 
 
-def _located_again(
-    working: Mapping[str, Any],
-    staged: Sequence[_Staged],
-    *,
-    source: RootSource,
-    unavailable: _Unavailable,
-    bounds: AnalysisBounds,
-    charge: VerificationCharge,
-    reserved: Price,
-) -> list[tuple[PlannedRoot, LocatedRoot]]:
-    """`staged` with each root a column read or render resolves resolved now and located,
-    under the verification's reservation, each beside the root it was planned as, in two
-    passes. The first reads the `stat_var` column of each root waiting on it
-    (`StatVarsNeeded.read`), which resolves the root or names the render it needs, and the
-    roots are bounded again with exact keys (`_bounded`) and priced again with the exact
-    charge of each rendering (`_verification_ask`) before the second pass renders any.
-    `reserved` is the price the caller reserved, with each root waiting on its StatVars priced
-    at the most a rendering of its version holds. A root that cannot be read is added to
-    `unavailable`.
+def _stat_vars_read(
+    staged: Sequence[_Staged], *, source: RootSource, unavailable: _Unavailable
+) -> list[_Staged]:
+    """`staged` with each root waiting on its version's StatVars resolved, in order: its
+    `stat_var` column read under a reservation of its own (`StatVarsNeeded.read`,
+    `pricing.stat_var_read`), and the root resolved again from records holding nothing, then
+    located, or left as the `RenderNeeded` its StatVars name, whose plan its records gave. A
+    root that cannot be read is added to `unavailable`.
 
     Raises:
-        AnalysisTooLarge: The roots will hold more than `bounds.max_root_rows` rows once their
-            StatVars are read.
-        CapacityOverCeiling: `bytes`, when the renderings the StatVars name hold more than
-            `reserved`, as one made from another version than the root's (`_cut_base`) can.
-        AssertionError: A root the second pass rendered still needs a render, which a source
-            rendering in memory never asks for.
+        CapacityOverCeiling: `bytes`, a column read's price passes the caller's class cap.
+        MintBackpressure: A column read's reservation cannot be taken now.
+        OverCeilingError: As the column read's bounds and a deferred rendering's.
     """
     counted: list[_Staged] = []
     for planned, held in staged:
@@ -3756,39 +3800,60 @@ def _located_again(
                 counted.append((planned, again))
         else:
             counted.append((planned, held))
-    _bounded(counted, cap=bounds.max_root_rows)
-    exact = _verification_ask(working, counted, bounds=bounds, charge=charge)
-    if exact.bytes > reserved.bytes:
-        raise CapacityOverCeiling(
-            f"the renderings the roots' StatVars name hold {exact.bytes} bytes with the output, "
-            f"more than the {reserved.bytes} this verification reserved from records.",
-            ceiling_kind="bytes",
-            count=exact.bytes,
-            cap=reserved.bytes,
-        )
+    return counted
+
+
+class _ResolveAgain(Exception):
+    """An in-memory rendering's fold refused the sum the planner implied for its root, which
+    its source keeps (`RenderNeeded.read`), so the verification resolves its roots again from
+    records, reading that root unsummed. Each time one source keeps one more refused sum, and
+    a root whose sum is refused implies none, so a verification resolves again at most once
+    per implied sum."""
+
+
+def _made_in_memory(
+    staged: Sequence[_Staged], *, source: RootSource, unavailable: _Unavailable
+) -> list[tuple[PlannedRoot, LocatedRoot]]:
+    """`staged`, each root a rendering resolves made in memory from the plan its records gave
+    (`RenderNeeded.read`) and located, reading no record, each beside the root it was planned
+    as, in order. The caller holds the verification's reservation, which prices each
+    rendering. A root that cannot be read is added to `unavailable`.
+
+    Raises:
+        _ResolveAgain: A rendering's fold refused the sum the planner implied.
+        AssertionError: A rendering made still needs a render, which a source rendering in
+            memory never asks for.
+    """
     located: list[tuple[PlannedRoot, LocatedRoot]] = []
-    for planned, held in counted:
-        if isinstance(held, RenderNeeded):
-            rendered = _read_needed(planned, held, source=source, unavailable=unavailable)
-            if isinstance(rendered, RenderNeeded):
-                raise AssertionError(
-                    f"root {held.spec_id} {held.content_version} still needs a render once rendered"
-                )
-            if rendered is not None:
-                located.append((planned, rendered))
-        else:
+    for planned, held in staged:
+        if not isinstance(held, RenderNeeded):
             located.append((planned, held))
+            continue
+        assert held.read is not None, "a source that defers a rendering says how to make it"
+        try:
+            made = held.read()
+            if made is None:
+                raise _ResolveAgain()
+            located.append((planned, source.locate(_marked(planned, made))))
+        except RenderNeeded:
+            raise AssertionError(
+                f"root {held.spec_id} {held.content_version} still needs a render once rendered"
+            ) from None
+        except ROOT_UNAVAILABLE as refused:
+            unavailable.add(refused)
     return located
 
 
 def _read_needed(
-    planned: PlannedRoot, needed: RenderNeeded, *, source: RootSource, unavailable: _Unavailable
+    planned: PlannedRoot, needed: StatVarsNeeded, *, source: RootSource, unavailable: _Unavailable
 ) -> LocatedRoot | RenderNeeded | None:
     """`needed` resolved through its `read` and located, the `RenderNeeded` that read names in
     its place, or `None` once the root is added to `unavailable`."""
     assert needed.read is not None, "a source that defers a read says how to resolve it"
     try:
-        return source.locate(_marked(planned, needed.read()))
+        resolved = needed.read()
+        assert resolved is not None, "a StatVars read resolves its root or names its rendering"
+        return source.locate(_marked(planned, resolved))
     except RenderNeeded as rendering:
         return rendering
     except ROOT_UNAVAILABLE as refused:
@@ -3873,91 +3938,6 @@ def _stored_minted_names(
     return minted_variable_names(body["tree"], variables)
 
 
-def _stored_facts(
-    stores: AnalysisStores,
-    ref: FrameRef,
-    held: _HeldFile,
-    computed: Computed,
-    *,
-    reads: StoredReads | None,
-    same_as: str | None = None,
-    links: Sequence[StoredArtifactLocation] | None = None,
-) -> tuple[str | None, str | None]:
-    """The frame-grammar `cv_` of the frame the pair `ref` serves, by its frame hash
-    (`render.stored_frame_sha256`) as the publish door names it, and its output digest, its
-    minted variables named as `_stored_minted_names` names them, from at most one read of its
-    stored frame over its links (`links`, read when not given). The read runs in one scope
-    `reads` opens, which prices it beside a frame the caller holds and ends once the frame is
-    freed (`render.linked_stored_frame`).
-
-    The `cv_` is `None` when the pair has no hash to name its frame by. The output digest is
-    `None` when the `cv_` is, when it is `same_as`, a `cv_` the caller matches first, or when
-    the minted variables cannot be named or no copy of the frame is held. The frame is read
-    only when one of the two needs it: the record holds no frame hash, or the digest is taken.
-
-    Raises:
-        StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
-        Frame1PastDecodeBound: `bytes`, its only readable copy is a frame1 document past the
-            decode cap (`render.linked_stored_frame`).
-        CapacityOverCeiling: `bytes`, the read passes the class cap beside what is held.
-        MintBackpressure: The read's bytes are not free beside what is held.
-    """
-    recorded = held.recorded_frame_sha256
-    recorded_cv = held.recorded_content_version
-    if recorded_cv is not None and recorded_cv == same_as:
-        return recorded_cv, None
-    names = _stored_minted_names(stores, ref, computed)
-    if recorded_cv is not None and names is None:
-        return recorded_cv, None
-    if links is None:
-        links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
-    with stored_read_scope(reads) as reserve:
-        frame = linked_stored_frame(
-            links, artifact_store=stores.artifact_store, now=stores.now(), reserve=reserve
-        )
-        sha256 = (
-            recorded
-            if recorded is not None
-            else stored_frame_sha256(lambda read=frame: read, recorded=None, locations=links)
-        )
-        frame_content_version = (
-            None if sha256 is None else mint_content_version(frame_sha256=sha256)
-        )
-        digest = (
-            None
-            if frame is None
-            or names is None
-            or frame_content_version is None
-            or frame_content_version == same_as
-            else output_digest(frame, names)
-        )
-        # The frame is freed before its scope gives its bytes back.
-        del frame
-    return frame_content_version, digest
-
-
-def _stored_frame(
-    stores: AnalysisStores, ref: FrameRef, *, permit: Permit
-) -> tuple[str | None, str | None]:
-    """The `cv_` of the frame whose file the pair `ref` serves, and the execution identity its
-    recipe records, each `None` when it has none, for a caller holding nothing. Reads only, a
-    frame recording no hash read to name it under `permit` of the read's own price
-    (`_stored_frame_facts`).
-
-    Raises:
-        SnapshotRevoked: The pair is taken down.
-        OverCeilingError: `bytes`, as `_stored_frame_read`.
-        MintBackpressure: As `_stored_frame_read`.
-    """
-    held = _held_file(stores, ref)
-    frame_content_version = (
-        None
-        if held is None
-        else _stored_frame_facts(stores, ref, permit=permit, recorded=held.recorded_frame_sha256)[0]
-    )
-    return frame_content_version, _recorded_execution_identity(stores, ref)
-
-
 def _recorded_execution_identity(stores: AnalysisStores, ref: FrameRef) -> str | None:
     """The execution identity the recipe stored under the pair `ref` records, `None` when it
     records none."""
@@ -3991,38 +3971,48 @@ def verify_analysis(
     the tree is a derived root, else the pair the computation names, or failing a frame there
     the pair a recipe of its replay key is stored under. Writes nothing: no frame, recipe,
     answer, version record or rendering (`analysis_roots.LiveRootSource` with `render` false).
-    It runs as a plan, then one reservation. The roots resolve with renders deferred and are
-    located from records (`_staged_roots`), so every refusal the records decide comes first: a
-    rendering's stored render plan, a frame1 document past its decode bound, and the rows the
-    roots record past `bounds.max_root_rows`, a root whose options wait on its version's
-    StatVars counted once per request root and version. Then one reservation is taken if any
-    root will be read (`charge.reserve`), and held to the end. It reserves what the frames
-    alive together hold, priced as a run's from records before any frame is read
-    (`_verification_ask`): the base, each root read from a file, each rendering made in
-    memory at its own charge (`current.plan_unstored`), a root waiting on its StatVars at the
-    most a rendering of its version holds, and the engine and join terms over their rows. A
-    price past `charge.cap` raises `over_ceiling` (`bytes`) before any read. Inside it the `stat_var` column of each such version is read
-    and the roots bounded again with exact keys, then each rendering is made in memory
-    (`_located_again`), the roots are read, the tree is computed and the stored frame it is
-    compared with is read. The roots are dropped before the stored frame is read, so the
-    reservation holds the roots, or the computed frame and the stored one, and the computed
-    frame is dropped before the reservation is given back. Each stored frame read beside the
-    computed frame runs in a scope of its own beside the reservation, which never waits and
-    ends once that read's frame is freed (`admission.stored_read_reserver`), so sequential
-    reads hold one read's bytes at a time. A verification that reads no root, or whose
-    computation gives no frame, reads the records of the pair it compares with holding nothing,
-    once any reservation of its own has ended, and takes a reservation priced on the pair's
-    links (`pricing.stored_frame_compare`) only to read a stored frame recording no hash
-    (`_stored_frame_facts`). A reservation that cannot be taken
-    raises as it does, so a verification answers no outcome without the reservation its reads
-    need.
+
+    It runs in phases, and holds at most one reservation at a time, each priced from records
+    for one phase's peak, and nothing between them (`_computed_again`):
+
+    1. Holding nothing, the tree is planned and its roots resolve with renders deferred and are
+       located from records (`_staged_roots`), so every refusal the records decide comes first:
+       a rendering's stored render plan, a frame1 document past its decode bound, and the rows
+       the roots record past `bounds.max_root_rows`, a root whose options wait on its version's
+       StatVars counted once per request root and version.
+    2. The `stat_var` column of each such version is read, each under a reservation of its own
+       (`pricing.stat_var_read`), and the root resolved again from records holding nothing,
+       its rendering planned (`_stat_vars_read`). The roots are bounded again with exact keys.
+    3. Holding nothing, the computation is priced as a run's (`_verification_ask`): the base,
+       each root read from a file, each rendering made in memory at its own charge
+       (`current.plan_unstored`), and the engine and join terms over their rows. A price past
+       `charge.cap` raises `over_ceiling` (`bytes`) before any read.
+    4. Under one reservation of that price (`charge.reserve`), taken only if any root will be
+       read, each rendering is made in memory from its plan, reading no record
+       (`_made_in_memory`), the roots are read and the tree is computed. The reservation hands
+       on the computation's facts and no frame. A rendering whose fold refuses the sum the
+       planner implied ends the reservation, and the roots resolve again from phase 1, that
+       root unsummed (`_ResolveAgain`).
+    5. Holding nothing, every root is resolved again from records (`_still_served`). A root
+       taken down or aged out since it was staged makes the verification `roots_unavailable`,
+       and the computed facts are dropped.
+    6. Holding nothing, the records of the pair compared with are read, and the stored frames
+       to compare with are planned: the pair's own, read only for a pair recording no frame
+       hash or when the `cv_`s differ and the output digest decides, and the replayed pair's
+       when the computation's own pair may serve no frame. They are read one after the other
+       under one reservation priced on their links for the larger
+       (`pricing.stored_frame_compare`) (`_verified`).
+
+    Records can change between phases, as a root's frame ages out after its plan, and the later
+    phase finds what it reads then: the root is unavailable, or the read refuses. Phase 5 finds
+    a root taken down while the roots were read. A reservation that cannot be taken raises as
+    it does, so a verification answers no outcome without the reservation its reads need, and
+    one refused between phases discards only its own computation, since it writes nothing.
 
     A refusal for capacity is no verdict on the computation, so it raises and the verification
-    answers no outcome: a price past the class cap, renderings whose exact price passes the
-    bytes reserved from records (`_located_again`), a scope beside the reservation that
-    cannot open (`ledger.Reservation.beside`), and a frame1 document past the decode bound,
+    answers no outcome: a price past the class cap and a frame1 document past the decode bound,
     which the process derives from its flat charge (`render.Frame1PastDecodeBound`), each a
-    `ledger.CapacityOverCeiling` or a `MintBackpressure`. Only a refusal the computation's
+    `ledger.CapacityOverCeiling`, or a `MintBackpressure`. Only a refusal the computation's
     content decides becomes an outcome: the engine's, and the bounds the settings fix alike
     for every instance, never from its memory: `bounds.max_nodes`, `bounds.max_root_rows` and
     the rows the publish door stores.
@@ -4052,7 +4042,7 @@ def verify_analysis(
         SnapshotRevoked: The pair compared with is taken down.
         CapacityOverCeiling: `bytes` or `rows`, a refusal for capacity, as above, a
             `render.Frame1PastDecodeBound` among them.
-        MintBackpressure: A reservation or a scope beside it cannot be taken now.
+        MintBackpressure: A reservation cannot be taken now.
     """
     identity = asdict(current_execution_identity())
     named = (
@@ -4062,9 +4052,7 @@ def verify_analysis(
     )
     unavailable = _Unavailable()
     refusal: tuple[str, str] | None = None
-    staged: list[_Staged] = []
-    working: dict[str, Any] = {}
-    roots: list[PlannedRoot] = []
+    facts: ComputedFacts | None = None
     try:
         # Planning resolves filter values, so a label naming several codes refuses here
         # (`breakdown_label_ambiguous`).
@@ -4072,97 +4060,116 @@ def verify_analysis(
     except AnalysisRefused as refused:
         refusal = _refusal_of(refused)
     else:
-        try:
-            staged = _staged_roots(
-                roots,
-                source=source,
-                trace_id=trace_id,
-                unavailable=unavailable,
-                cap=bounds.max_root_rows,
-            )
-            ask = _verification_ask(working, staged, bounds=bounds, charge=charge)
-        except CapacityOverCeiling:
-            raise
-        except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
-            refusal = _refusal_of(refused)
-            staged = []
-    if staged:
-        with charge.reserve(ask):
+        while True:
+            unavailable = _Unavailable()
             try:
-                computed = _computed_again(
+                facts = _computed_again(
                     working,
-                    staged,
+                    roots,
                     source=source,
                     bounds=bounds,
-                    unavailable=unavailable,
                     charge=charge,
-                    reserved=ask,
+                    unavailable=unavailable,
+                    trace_id=trace_id,
                 )
+            except _ResolveAgain:
+                continue
             except CapacityOverCeiling:
                 raise
             except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
                 refusal = _refusal_of(refused)
-                computed = None
-            if computed is not None:
-                verification = _compared(computed, named=named, stores=stores)
-                # The computed frame is freed before the reservation that prices it is given
-                # back on the way out.
-                del computed
-                return verification
-    # The pair's records are read holding nothing, and a frame it records no hash for is read
-    # under a reservation of its own (`pricing`, rules 2 and 3).
-    stored_cv, stored_identity = (
-        (None, None) if named is None else _stored_frame(stores, named, permit=charge.reserve)
-    )
-    if unavailable:
-        outcome: VerifyOutcome = "roots_unavailable"
-    else:
-        outcome = "not_stored" if stored_cv is None else "different"
-    return Verification(
-        outcome=outcome,
-        frame=None,
-        frame_content_version=None,
-        output_digest=None,
-        stored=named,
-        stored_frame_content_version=stored_cv,
-        stored_output_digest=None,
-        stored_execution_identity=stored_identity,
-        execution_identity=identity,
-        refusal_code=None if refusal is None else refusal[0],
-        refusal_reason=None if refusal is None else refusal[1],
-        unavailable_roots=unavailable.roots(),
+            break
+    return _verified(
+        facts,
+        named=named,
+        stores=stores,
+        permit=charge.reserve,
+        unavailable=unavailable,
+        refusal=refusal,
+        identity=identity,
     )
 
 
 def _computed_again(
+    working: dict[str, Any],
+    roots: Sequence[PlannedRoot],
+    *,
+    source: RootSource,
+    bounds: AnalysisBounds,
+    charge: VerificationCharge,
+    unavailable: _Unavailable,
+    trace_id: str | None,
+) -> ComputedFacts | None:
+    """The facts of the tree `working` computed again over `roots`, or `None` when a root
+    cannot be read, by phases 1 to 5 of `verify_analysis`: the roots staged from records
+    holding nothing (`_staged_roots`), their StatVars read each under a reservation of its own
+    (`_stat_vars_read`), the computation priced from records holding nothing
+    (`_verification_ask`), computed under one reservation of that price (`_computed_under`),
+    and every root resolved again from records holding nothing (`_still_served`).
+
+    Raises:
+        _ResolveAgain: As `_made_in_memory`.
+        As `_staged_roots`, `_stat_vars_read`, `_verification_ask`, `_computed_under` and
+        `RootSource.resolve`.
+    """
+    staged = _staged_roots(
+        roots, source=source, trace_id=trace_id, unavailable=unavailable, cap=bounds.max_root_rows
+    )
+    staged = _stat_vars_read(staged, source=source, unavailable=unavailable)
+    _bounded(staged, cap=bounds.max_root_rows)
+    if not staged:
+        return None
+    with charge.reserve(_verification_ask(working, staged, bounds=bounds, charge=charge)):
+        facts = _computed_under(
+            working, staged, source=source, bounds=bounds, unavailable=unavailable
+        )
+    if facts is None:
+        return None
+    _still_served(roots, source=source, trace_id=trace_id, unavailable=unavailable)
+    return None if unavailable else facts
+
+
+def _still_served(
+    roots: Sequence[PlannedRoot],
+    *,
+    source: RootSource,
+    trace_id: str | None,
+    unavailable: _Unavailable,
+) -> None:
+    """Add to `unavailable` each of `roots` that no longer resolves from records at the
+    version it names, read holding nothing once the computation's reservation is given back.
+    A root's version taken down or its file aged out while the roots were read (`ROOT_UNAVAILABLE`)
+    is found here whether it was read from a file or made in memory, so a verdict never
+    reports data its roots no longer serve. A root that resolves with a render deferred is
+    still served, and nothing is read or rendered.
+    """
+    for root in roots:
+        try:
+            source.locate(_resolve(root, source=source, latest=False, trace_id=trace_id))
+        except RenderNeeded:
+            continue
+        except ROOT_UNAVAILABLE as refused:
+            unavailable.add(refused)
+
+
+def _computed_under(
     working: dict[str, Any],
     staged: Sequence[_Staged],
     *,
     source: RootSource,
     bounds: AnalysisBounds,
     unavailable: _Unavailable,
-    charge: VerificationCharge,
-    reserved: Price,
-) -> Computed | None:
-    """The tree `working` computed again over its roots, staged from records
-    (`_staged_roots`), or `None` when a root cannot be read. The caller holds the
-    verification's reservation: the roots a frame read or render resolves are resolved here
-    (`_located_again`) and every frame is read under it. The located roots, with any rendering
-    made in memory, and the root frames live only in this call, so a caller comparing the
-    computed frame with a stored one holds none of them.
+) -> ComputedFacts | None:
+    """The facts of the tree `working` computed over `staged`, or `None` when a root cannot
+    be read. The caller holds the verification's reservation: each rendering is made in memory
+    from its plan (`_made_in_memory`) and every frame is read under it, reading no record. The
+    located roots, with any rendering made in memory, the root frames and the computed frame
+    live only in this call, so what it returns holds none of them.
 
     Raises:
-        As `_located_again`, `_read_every_root` and `_evaluated_frames`.
+        As `_made_in_memory`, `_read_every_root` and `_evaluated_frames`.
     """
-    located = _located_again(
-        working,
-        staged,
-        source=source,
-        unavailable=unavailable,
-        bounds=bounds,
-        charge=charge,
-        reserved=reserved,
-    )
+    located = _made_in_memory(staged, source=source, unavailable=unavailable)
     if unavailable:
         # Nothing is computed, so the roots are read only to name every one that cannot be,
         # each merged root once, as the run reads it.
@@ -4181,70 +4188,120 @@ def _computed_again(
     )
     if unavailable:
         return None
-    return _evaluated_frames(
-        working, merged, frames, bounds=bounds, latest=False, codes=source.code_index
+    return ComputedFacts.of(
+        _evaluated_frames(
+            working, merged, frames, bounds=bounds, latest=False, codes=source.code_index
+        )
     )
 
 
-def _compared(
-    computed: Computed, *, named: FrameRef | None, stores: AnalysisStores
+def _verified(
+    facts: ComputedFacts | None,
+    *,
+    named: FrameRef | None,
+    stores: AnalysisStores,
+    permit: Permit,
+    unavailable: _Unavailable,
+    refusal: tuple[str, str] | None,
+    identity: dict[str, str],
 ) -> Verification:
-    """The verification of `computed` against the frame stored under `named`, else the pair the
-    computation names, else the pair a recipe of its replay key is stored under
-    (`verify_analysis`). The caller holds the ledger reservation the computed frame is held
-    under. Each pair compared with is read at most once, its frame hash and its output digest
-    taken from that one read (`_stored_facts`), in a scope of its own beside the reservation,
-    which ends once that read's frame is freed (`admission.stored_read_reserver`). The output
-    digest is taken only when the `cv_`s differ.
+    """The verification of the computation whose `facts` are given, or of none, against the
+    frame stored under `named`, else the pair the computation names, else the pair a recipe
+    of its replay key is stored under (`verify_analysis`). It holds nothing: its records are
+    read holding nothing, and each pair compared with is read at most once, its frame hash and
+    its output digest taken from that one read (`_compared_from_records`, `_decided`). The
+    reads are planned from records before any is made and made one after the other under one
+    reservation priced for the larger, so a computed pair recording no frame hash and the
+    replayed pair read in its place hold no more than either would alone. The output digest is
+    taken only when the `cv_`s differ. With no computation, only `named` is compared with, by
+    its frame `cv_` alone.
 
     Raises:
         SnapshotRevoked: The pair compared with is taken down.
-        StoredFrameUnreadable: As `_stored_facts` says.
-        OverCeilingError, MintBackpressure: The stored frame's read cannot run beside the
-            reservation (`ledger.Reservation.beside`), or its only readable copy is a frame1
-            document past the decode cap (`render.Frame1PastDecodeBound`).
+        StoredFrameUnreadable: As `_read_stored`.
+        OverCeilingError, MintBackpressure: The stored frame's read cannot be reserved, or its
+            only readable copy is a frame1 document past the decode cap
+            (`render.Frame1PastDecodeBound`).
     """
-    evaluation = computed.evaluation
-    frame_content_version = str(evaluation.summary["frame_content_version"])
-    # Every stored frame read here runs beside the computed frame, inside the verification's
-    # reservation, each in a scope of its own.
-    reads = stored_read_reserver(stores.ledger)
+    frame_content_version = None if facts is None else facts.frame_content_version
 
-    def facts(ref: FrameRef) -> tuple[str | None, str | None]:
+    def compared_from_records(ref: FrameRef) -> _Compared:
         held = _held_file(stores, ref)
         if held is None:
             return None, None
-        return _stored_facts(
-            stores, ref, held, computed, reads=reads, same_as=frame_content_version
+        return _compared_from_records(
+            stores,
+            ref,
+            recorded=held.recorded_frame_sha256,
+            facts=facts,
+            same_as=frame_content_version,
         )
 
-    compared = named if named is not None else evaluation.ref
-    stored_cv, stored_digest = facts(compared)
-    if named is None and stored_cv is None:
-        replayed = stores.recipe_store.read_replay(
-            replay_key=_recipe_hashes(evaluation, computed.roots)["replay_key"]
+    compared = named if named is not None or facts is None else facts.evaluation.ref
+    own: _Compared = (None, None) if compared is None else compared_from_records(compared)
+    replayed: tuple[FrameRef, _Compared] | None = None
+    if facts is not None and named is None and (isinstance(own, _StoredRead) or own[0] is None):
+        record = stores.recipe_store.read_replay(
+            replay_key=_recipe_hashes(facts.evaluation, facts.roots)["replay_key"]
         )
-        if replayed is not None:
-            compared = FrameRef(spec_id=replayed.spec_id, content_version=replayed.content_version)
-            stored_cv, stored_digest = facts(compared)
-    stored_identity = _recorded_execution_identity(stores, compared)
+        ref = (
+            None
+            if record is None
+            else FrameRef(spec_id=record.spec_id, content_version=record.content_version)
+        )
+        if ref is not None and ref != compared:
+            replayed = ref, compared_from_records(ref)
+    reads = [
+        planned
+        for planned in (own, None if replayed is None else replayed[1])
+        if isinstance(planned, _StoredRead)
+    ]
+    with (
+        nullcontext()
+        if not reads
+        else permit(max((read.price for read in reads), key=lambda price: price.bytes))
+    ):
+        stored_cv, stored_digest = _decided(stores, own)
+        if stored_cv is None and replayed is not None:
+            compared = replayed[0]
+            stored_cv, stored_digest = _decided(stores, replayed[1])
+    stored_identity = None if compared is None else _recorded_execution_identity(stores, compared)
     outcome: VerifyOutcome
+    if facts is None:
+        if unavailable:
+            outcome = "roots_unavailable"
+        else:
+            outcome = "not_stored" if stored_cv is None else "different"
+        return Verification(
+            outcome=outcome,
+            frame=None,
+            frame_content_version=None,
+            output_digest=None,
+            stored=named,
+            stored_frame_content_version=stored_cv,
+            stored_output_digest=None,
+            stored_execution_identity=stored_identity,
+            execution_identity=identity,
+            refusal_code=None if refusal is None else refusal[0],
+            refusal_reason=None if refusal is None else refusal[1],
+            unavailable_roots=unavailable.roots(),
+        )
     if stored_cv is None:
         outcome = "not_stored"
-    elif stored_cv == frame_content_version or stored_digest == computed.output_digest:
+    elif stored_cv == frame_content_version or stored_digest == facts.output_digest:
         outcome = "same"
     else:
         outcome = "different"
     return Verification(
         outcome=outcome,
-        frame=evaluation.ref,
+        frame=facts.evaluation.ref,
         frame_content_version=frame_content_version,
-        output_digest=computed.output_digest,
+        output_digest=facts.output_digest,
         stored=compared,
         stored_frame_content_version=stored_cv,
         stored_output_digest=stored_digest,
         stored_execution_identity=stored_identity,
-        execution_identity=dict(evaluation.summary["execution_identity"]),
+        execution_identity=dict(facts.evaluation.summary["execution_identity"]),
         refusal_code=None,
         refusal_reason=None,
         unavailable_roots=(),

@@ -92,7 +92,8 @@ stamp a render now writes, or under `latest: "stored"` a recorded sum or cut who
 served, renders when the root is located (`_Deferred`). With `defer_renders` a sum or cut whose
 version its render makes raises `RenderNeeded` and StatVars only the frame names raise
 `StatVarsNeeded`, so the root is keyed where it may render or read a frame. A verification
-makes every rendering in memory where it resolves a `RenderNeeded` (`analysis._located_again`).
+plans every rendering it makes in memory from records, and makes it from that plan where it
+resolves the `RenderNeeded`, under its reservation (`analysis._made_in_memory`).
 """
 
 from __future__ import annotations
@@ -101,7 +102,6 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -163,6 +163,7 @@ from datasets_api.analysis import (
 from datasets_api.current import (
     DefinitionDeps,
     UnstoredFile,
+    UnstoredPlan,
     UnstoredRendering,
     fresh_head_version,
     head_rendering,
@@ -866,10 +867,10 @@ class LiveRootSource:
     stored frame gone (`_settle_unreadable_head`). Either way a request reads one version of a
     dataset, recorded in `versions`.
 
-    `reserved` says the caller holds the ledger reservation every frame this source reads is
-    charged to (`analysis.verify_analysis`): the read of a stored frame for its StatVars then
-    takes none of its own. An in-memory rendering (`current.render_unstored`) takes none in
-    any case, so a source that is not `reserved` refuses to make one."""
+    The read of a stored frame for its StatVars takes a reservation of its own
+    (`_stored_stat_vars`). An in-memory rendering (`current.render_unstored`) takes none, so
+    it is made only under the reservation of the verification that priced it
+    (`analysis.verify_analysis`)."""
 
     def __init__(
         self,
@@ -878,11 +879,9 @@ class LiveRootSource:
         recipes: RecipeReader,
         render: bool = True,
         defer_renders: bool = False,
-        reserved: bool = False,
         settled: Mapping[str, str] | None = None,
     ) -> None:
         self._deps = deps
-        self._reserved = reserved
         self._recipes = recipes
         self._render = render
         self._defer_renders = defer_renders
@@ -990,7 +989,9 @@ class LiveRootSource:
             needed.read = partial(again, defer=defer, count=True)
             raise
         except RenderNeeded as needed:
-            needed.read = partial(again, defer=False)
+            # A verification's in-memory rendering says how it is made from its plan.
+            if needed.read is None:
+                needed.read = partial(again, defer=False)
             raise
 
     def _resolution(
@@ -1270,9 +1271,10 @@ class LiveRootSource:
         - `none`: the root the records serve, in every mode.
         - `count`: with `defer` and no `count`, raises `StatVarsNeeded`; otherwise reads the
           version's `stat_var` column (`_stored_stat_vars`) and asks for another pass.
-        - A verification (`render` false) makes the refusals the records decide for an
-          in-memory rendering (`_refuse_unstored`) and, with `defer`, raises `RenderNeeded`;
-          without, renders in memory (`_in_memory`).
+        - A verification (`render` false) plans an in-memory rendering from records, making
+          the refusals they decide (`_planned_unstored`), and, with `defer`, raises
+          `RenderNeeded` whose `read` makes it from that plan, reading no record; without,
+          renders in memory now (`_in_memory`).
         - `same_version`: resolves from records and renders when the root is located
           (`_deferred`), in every mode.
         - `new_version`: with `defer`, raises `RenderNeeded`; without, renders now (`_made`).
@@ -1291,8 +1293,6 @@ class LiveRootSource:
                     # Only a verification bounds by the rows (`analysis._bounded`).
                     rows=stored.coverage.rows if self._render else self._fewest_rows(resolution),
                     options=resolution.options,
-                    charge=0 if self._render else self._most_render_charge(spec_id, stored),
-                    priced_rows=stored.coverage.rows,
                 )
             self._stat_vars[(spec_id, content_version)] = self._stored_stat_vars(
                 spec_id, content_version, stored.trace, rows=stored.coverage.rows
@@ -1313,18 +1313,19 @@ class LiveRootSource:
                 ),
             )
         if not self._render:
+            planned = self._planned_unstored(
+                spec_id, content_version, MintOptions.model_validate(resolution.options), stored
+            )
             if defer:
-                charge = self._refuse_unstored(
-                    spec_id, content_version, MintOptions.model_validate(resolution.options), stored
-                )
                 raise RenderNeeded(
                     spec_id=spec_id,
                     content_version=content_version,
                     rows=stored.coverage.rows,
                     options=resolution.options,
-                    charge=charge,
+                    read=partial(self._in_memory, resolution, planned),
+                    charge=planned.charge.bytes,
                 )
-            return self._in_memory(resolution)
+            return self._in_memory(resolution, planned)
         if resolution.render == "same_version":
             assert resolution.version is not None, "a record names the version it renders"
             return self._finished(
@@ -1376,27 +1377,25 @@ class LiveRootSource:
             self._refused_by[_frame_key(root)] = list(resolution.implied["by"])
         return replace(root, sum_refused=resolution.sum_refused, head=resolution.head)
 
-    def _in_memory(self, resolution: _Resolution) -> ResolvedRoot | None:
-        """The root `resolution` reads with its rendering made in memory from the version's
-        stored frame (`current.render_unstored`), storing nothing, for a verification. A fold
-        refusing the implied sum is kept on the source, so the next pass reads it unsummed.
-
-        The source must be `reserved`: the rendering's bytes outlive `render_unstored`, so
-        they are priced by the verification's reservation, which its caller holds.
+    def _in_memory(self, resolution: _Resolution, planned: UnstoredPlan) -> ResolvedRoot | None:
+        """The root `resolution` reads with its rendering made in memory by the plan `planned`
+        from the version's stored frame (`current.render_unstored`), storing nothing and reading
+        no record, for a verification, which holds the reservation that prices it. A fold
+        refusing the implied sum is kept on the source and answers `None`, so the next
+        resolution reads the root unsummed.
 
         Raises:
             RootExpired: The version's stored frame cannot make the rendering.
-            RuntimeError: The source is not `reserved`.
+            RuntimeError: The process has a ledger and the context holds no reservation of it
+                (`current.render_unstored`).
         """
-        if not self._reserved:
-            raise RuntimeError("a root source rendered in memory outside a verification")
         named, stored = resolution.named, resolution.stored
         spec_id, content_version = named.spec_id, named.content_version
         try:
             unstored = render_unstored(
                 subject_id=spec_id,
                 content_version=content_version,
-                options=MintOptions.model_validate(resolution.options),
+                planned=planned,
                 manifest=stored,
                 deps=self._deps,
                 coverage_snapshot=self._deps.coverage.snapshot(),
@@ -1421,6 +1420,7 @@ class LiveRootSource:
                 content_version=content_version,
                 options=resolution.options,
                 unstored=unstored,
+                location=planned.location,
                 stored=stored,
                 stat_vars=resolution.stat_vars,
             ),
@@ -1581,7 +1581,7 @@ class LiveRootSource:
         a party-totals cut minted it from, which a sum of it reads (`_cut_base`). The rows the
         version records when no such version is recorded. A bound taken from it before the
         column is read refuses no tree the run computes, and the root, once read, is bounded
-        again with what it reads (`analysis._located_again`)."""
+        again with what it reads (`analysis._computed_again`)."""
         named, stored = resolution.named, resolution.stored
         spec_id, content_version = named.spec_id, named.content_version
         rows = stored.coverage.rows
@@ -1670,8 +1670,8 @@ class LiveRootSource:
         refuses on its recorded size (`_stat_vars_frame`), and a canonical frame of more rows
         than `groupby_fold_max_rows` refuses on its Parquet row count
         (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
-        frame is fetched and read inside a ledger reservation, the caller's when `reserved`,
-        else one priced from its `rows` recorded rows (`pricing.stat_var_read`), and a
+        frame is fetched and read inside a ledger reservation of its own, priced from its
+        `rows` recorded rows (`pricing.stat_var_read`) and taken holding nothing, and a
         canonical frame is read for its `stat_var` column alone (`_distinct_stat_vars`). The
         cells read are recorded on the version's records (`VersionLister.record_frame_stat_vars`),
         except by a verification (`render` false).
@@ -1683,7 +1683,7 @@ class LiveRootSource:
             OverCeilingError: `bytes`, for a frame1 document past its bound, or `rows`, for a
                 canonical frame past the fold's.
             CapacityOverCeiling: `bytes`, the read's price passes the caller's class cap
-                (`pricing.stat_var_read`), or the cap beside the reservation held.
+                (`pricing.stat_var_read`).
             MintBackpressure, MintBackgroundDeclined: The reservation could not be taken
                 (`admission.bounded_materialise_slot`).
         """
@@ -1693,17 +1693,12 @@ class LiveRootSource:
             return resolved
         deps = self._deps
         fold_max_rows = deps.settings.groupby_fold_max_rows
-        slot = (
-            nullcontext()
-            if self._reserved
-            else bounded_materialise_slot(
-                deps.materialise_ledger,
-                charge=pricing.stat_var_read(location, rows=rows, ledger=deps.materialise_ledger),
-                wait_seconds=deps.settings.materialise_wait_seconds,
-                deadline=deps.deadline,
-            )
-        )
-        with slot:
+        with bounded_materialise_slot(
+            deps.materialise_ledger,
+            charge=pricing.stat_var_read(location, rows=rows, ledger=deps.materialise_ledger),
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        ):
             cells = _distinct_stat_vars(
                 location, artifact_store=deps.artifact_store, fold_max_rows=fold_max_rows
             )
@@ -1747,33 +1742,15 @@ class LiveRootSource:
         self._versions[served.spec_id] = version
         return version
 
-    def _most_render_charge(self, spec_id: str, stored: Manifest) -> int:
-        """The most ledger bytes an in-memory rendering of the version `stored` can hold,
-        priced from records before its StatVars are read (`analysis.StatVarsNeeded`): a render
-        from its servable stored frame that folds the rows it records
-        (`pricing.stored_render_charge`), 0 when it has no servable stored frame.
-
-        Raises:
-            OverCeilingError: `bytes`, for a frame1 document past its decode bound.
-        """
-        location = self._stat_vars_frame(spec_id, stored.content_version)
-        if location is None:
-            return 0
-        return pricing.stored_render_charge(
-            location,
-            rows=stored.coverage.rows,
-            folds=True,
-            fold_max_rows=self._deps.settings.groupby_fold_max_rows,
-        )
-
-    def _refuse_unstored(
+    def _planned_unstored(
         self, spec_id: str, content_version: str, options: MintOptions, stored: Manifest
-    ) -> int:
-        """Make the refusals the records decide for an in-memory rendering of `options` from
-        the version `content_version`, whose manifest is `stored`, before it is deferred: the
-        render plan's, the decode bound and a charge past the caller's class cap
-        (`current.plan_unstored`), and an expired stored frame, and return the ledger bytes the
-        rendering holds. The root-row bound is the caller's (`analysis._bounded`).
+    ) -> UnstoredPlan:
+        """The plan of an in-memory rendering of `options` from the version
+        `content_version`, whose manifest is `stored` (`current.plan_unstored`), read from
+        records holding nothing, with the refusals they decide made: the render plan's, the
+        decode bound, a charge past the caller's class cap and an expired stored frame. The
+        plan holds the stored frame the rendering reads and the ledger bytes it holds. The
+        root-row bound is the caller's (`analysis._bounded`).
 
         Raises:
             RootExpired: The version's stored frame cannot make the rendering.
@@ -1792,7 +1769,7 @@ class LiveRootSource:
                 content_version=content_version,
                 reason="its stored frame has expired, so its rendering cannot be made",
             )
-        return planned.charge.bytes
+        return planned
 
     def _deferred(
         self,
@@ -2110,22 +2087,24 @@ class LiveRootSource:
         content_version: str,
         options: Mapping[str, Any],
         unstored: UnstoredRendering,
+        location: StoredArtifactLocation,
         stored: Manifest,
         stat_vars: Sequence[str] | None,
     ) -> ResolvedRoot:
         """The root `unstored`, a rendering of the version `content_version` whose manifest is
         `stored`, renders: read from its frame-layout bytes when the root names `columns`, else
         from the derived version's canonical frame it made, else, when the rendering answers
-        the version read, from that version's stored frame (`locate`). A groupby names the
-        StatVars it summed as a stored rendering does (`stat_vars_summed`)."""
+        the version read, from that version's stored frame at `location`, the one the
+        rendering's plan located, so `locate` reads no record. A groupby names the StatVars it
+        summed as a stored rendering does (`stat_vars_summed`)."""
         columns = bool(options.get("columns"))
-        source: _Handle | None
+        source: _Handle
         if columns:
             source = _UnstoredFrameLayout(unstored.data)
         elif unstored.frame is not None:
             source = _UnstoredFrame(unstored.frame)
         else:
-            source = None
+            source = _LocatedFrame(location)
         root = _root(
             spec_id=spec_id,
             content_version=unstored.content_version,

@@ -37,8 +37,9 @@ frame is stored under the pair compared with. `unavailable_roots` names every ro
 be read at its version, up to the root-row bound (`over_ceiling` then), with its code:
 `artifact_expired` once its stored frame has aged out, `snapshot_revoked` once its version is
 taken down. A root whose rendering's file has aged out is rendered in memory from its stored
-frame. One ledger reservation covers the roots' resolution, any such rendering, their read, the
-computation and the stored frame it is compared with (`analysis.verify_analysis`). A
+frame. A verification holds at most one ledger reservation at a time and nothing between them:
+one per `stat_var` column it reads, one for its in-memory renderings, root reads and
+computation, and one for a stored frame it reads to compare with (`analysis.verify_analysis`). A
 verification reads no stored answer and writes nothing: no frame, recipe, answer, version
 record or rendering, and it pins nothing. It admits the caller holding the `verify`
 grant (`datasets_api.principals`, `VERIFY_PRINCIPAL`) alone and refuses any other
@@ -638,7 +639,6 @@ def _verify_job(
                     recipes=current.recipe_store,
                     render=False,
                     defer_renders=True,
-                    reserved=True,
                     settled={},
                 ),
                 stores=analysis_stores(current),

@@ -1491,11 +1491,11 @@ def plan_unstored(
     manifest: Manifest,
     deps: DefinitionDeps,
 ) -> UnstoredPlan | None:
-    """The records half of `render_unstored`: the version's servable stored frame, the
-    render plan of `options` over it and the render's ledger charge, with every refusal they
-    decide made, before any reservation or frame read. `None` where `render_unstored` answers
-    `None` from records: no servable stored frame, or the version's own frame does not serve
-    the rendering.
+    """The records half of an in-memory rendering (`render_unstored`): the version's servable
+    stored frame, the render plan of `options` over it and the render's ledger charge, with
+    every refusal they decide made, before any reservation or frame read. `None` where no
+    rendering can be made from records: no servable stored frame, or the version's own frame
+    does not serve the rendering.
 
     Raises:
         As `plan_stored_render`, `refuse_located_frame_past_decode_bound` and
@@ -1530,23 +1530,23 @@ def render_unstored(
     *,
     subject_id: str,
     content_version: str,
-    options: MintOptions,
+    planned: UnstoredPlan,
     manifest: Manifest,
     deps: DefinitionDeps,
     coverage_snapshot: CoverageSnapshot,
 ) -> UnstoredRendering | None:
-    """The rendering `options` names of the stored version `manifest`, rendered in memory from
-    its servable stored frame as `_render_stored_rendering` renders it. It stores and records
-    nothing: no artifact, link or derived version. Its reads move no object between tiers
-    (`ArtifactStore.get`). The rendering's bytes outlive this call, so it takes no reservation
-    of its own: its caller holds the one they are priced under until it has read them
-    (`analysis.verify_analysis`), and with a ledger and no reservation held in context it
-    raises `RuntimeError` before it reads anything.
+    """The rendering `planned` names of the stored version `manifest`, rendered in memory from
+    the stored frame it located as `_render_stored_rendering` renders it. `planned` is what
+    `plan_unstored` decided from records, taken before the caller's reservation, so this reads
+    no record. It stores and records nothing: no artifact, link or derived version. Its reads
+    move no object between tiers (`ArtifactStore.get`). The rendering's bytes outlive this
+    call, so it takes no reservation of its own: its caller holds the one they are priced
+    under, `planned.charge`, until it has read them (`analysis.verify_analysis`), and with a
+    ledger and no reservation held in context it raises `RuntimeError` before it reads
+    anything.
 
-    Returns `None` when the version has no servable stored frame, the frame's bytes are gone or
-    corrupt, the version's own frame does not serve the rendering, or a derived version's own
-    frame renders another version (`_render_frame` falls back to the base frame then). It
-    refuses what its records decide (`plan_unstored`).
+    Returns `None` when the stored frame's bytes are gone or corrupt, or a derived version's
+    own frame renders another version (`_render_frame` falls back to the base frame then).
 
     Raises:
         RuntimeError: `deps` has a ledger and the context holds no reservation of it.
@@ -1554,15 +1554,6 @@ def render_unstored(
     """
     if deps.materialise_ledger is not None and not holding():
         raise RuntimeError("an in-memory rendering was asked outside a ledger reservation")
-    planned = plan_unstored(
-        subject_id=subject_id,
-        content_version=content_version,
-        options=options,
-        manifest=manifest,
-        deps=deps,
-    )
-    if planned is None:
-        return None
     options, location, plan = planned.options, planned.location, planned.plan
 
     def read() -> bytes | None:

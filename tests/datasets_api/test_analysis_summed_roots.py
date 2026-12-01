@@ -2317,11 +2317,12 @@ def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_e
     monkeypatch: pytest.MonkeyPatch, shape: str
 ) -> None:
     """A root of a version whose trace counts no observations, reached under two word sets,
-    is bounded by the reads its StatVars decide once its `stat_var` column is read, before
-    anything renders: two sums of it count twice and refuse past the bound with nothing
-    rendered, and a version of one StatVar, read unsummed under both, counts once. Within the
-    bound, the two sums are priced once each before the reservation, so the verification
-    renders both under it and refuses nothing."""
+    is bounded by the reads its StatVars decide once its `stat_var` column is read, each under
+    a reservation of its own, before the computation's reservation is taken: two sums of it
+    count twice and refuse past the bound with nothing rendered and no such reservation, and a
+    version of one StatVar, read unsummed under both, counts once. Within the bound, the two
+    sums are priced once each, so the verification renders both under its reservation and
+    refuses nothing."""
     _old_trace(monkeypatch)
     two_sums = shape.startswith("two_sums")
     client, _, root, taken = _verifying(
@@ -2350,7 +2351,7 @@ def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_e
         assert body["refusal_reason"].startswith("analysis_root_rows: ")
     else:
         assert (body["outcome"], body["refusal_code"]) == ("not_stored", None), body
-    assert taken == [1]
+    assert taken == ([] if shape == "two_sums" else [1])
 
 
 def test_a_verification_over_an_old_trace_root_counts_its_recorded_sum_before_its_reservation(
@@ -2491,6 +2492,42 @@ def test_a_root_revoked_between_staging_and_its_read_is_named_unavailable(
     assert verified.status_code == 200, verified.text
     body = verified.json()
     assert body["outcome"] == "roots_unavailable", body
+    assert [
+        (unread["content_version"], unread["code"]) for unread in body["unavailable_roots"]
+    ] == [(root["content_version"], "snapshot_revoked")]
+
+
+def test_a_root_read_from_a_file_and_revoked_as_it_is_read_is_named_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root read from its stored file whose version is taken down once the verification's
+    reservation is taken, after it was located from records, makes the verification
+    `roots_unavailable`, the computed facts dropped, since the verdict would report data the
+    root no longer serves."""
+    client, store, root, _ = _verifying(monkeypatch)
+    permit = analysis_door.analysis_permit
+    work = _count_work(monkeypatch)
+
+    def revoking(current: Any, deps: Any) -> Callable[..., Any]:
+        inner = permit(current, deps)
+
+        def taking(price: Price) -> Any:
+            _revoke(store, root["spec_id"], root["content_version"])
+            return inner(price)
+
+        return taking
+
+    monkeypatch.setattr(analysis_door, "analysis_permit", revoking)
+
+    verified = client.post(
+        "/api/datasets/analysis", json={"tree": _filter(root), "verify": True}, headers=_PROBE
+    )
+
+    assert verified.status_code == 200, verified.text
+    body = verified.json()
+    assert work["_render_stored_rendering"] == 0
+    assert body["outcome"] == "roots_unavailable", body
+    assert body["frame_content_version"] is None
     assert [
         (unread["content_version"], unread["code"]) for unread in body["unavailable_roots"]
     ] == [(root["content_version"], "snapshot_revoked")]

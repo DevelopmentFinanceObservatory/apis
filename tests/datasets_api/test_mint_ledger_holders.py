@@ -31,7 +31,7 @@ from pydantic import BaseModel
 from artifact_store import LiveArtifactInventory, StoredArtifact, Tier
 from artifact_store.inventory import InventoryBatch
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api import analysis, current, render, serve, version_descriptions
+from datasets_api import analysis, analysis_roots, current, render, serve, version_descriptions
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_record import PublishedFrameFacts
 from datasets_api.doors import analysis as analysis_door_module
@@ -46,6 +46,7 @@ from materialise.frame_build import ParquetFrameChunks
 from materialise.pipeline import ConcatenatedFrameChunks, MaterialisationResult
 
 from . import _analysis_doubles as analysis_doubles
+from . import test_analysis_summed_roots as summed_fixture
 from . import test_serve_groupby_collapse as groupby_fixture
 from ._app_factories import RunningClient
 from ._deps_doubles import settings_with
@@ -62,7 +63,10 @@ from ._graph_doubles import FakeMintGraphReader
 from ._held_io import refuse_held_transactions
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis import _ELSEWHERE, _computed_apart, _computed_under, _hashless
+from .test_analysis_door import _PROBE as _VERIFY
+from .test_analysis_door import _PROBE_PRINCIPAL as _VERIFY_PRINCIPAL
 from .test_analysis_door import _client as analysis_door_client
+from .test_analysis_door import _RenamingSource
 from .test_definition_door import _client as definition_door_client
 from .test_description_record_writers import _summing_steps
 from .test_remint_returns_persisted_version import (
@@ -742,20 +746,25 @@ class _Asks:
 
 
 def _record_asks(monkeypatch: pytest.MonkeyPatch) -> _Asks:
+    """Record the asks of the analysis door's permit (`doors.analysis.analysis_permit`) and of
+    a root source's own slots (`analysis_roots`), and every scope beside a reservation."""
     asks = _Asks()
-    slot, beside = analysis_door_module.bounded_materialise_slot, Reservation.beside
+    beside = Reservation.beside
+    for module in (analysis_door_module, analysis_roots):
+        slot = module.bounded_materialise_slot
 
-    @contextmanager
-    def recorded_slot(ledger, *, charge, **kwargs) -> Iterator[object]:
-        asks.made.append((charge.kind.value, holding()))
-        with slot(ledger, charge=charge, **kwargs) as reservation:
-            yield reservation
+        @contextmanager
+        def recorded_slot(ledger, *, charge, slot=slot, **kwargs) -> Iterator[object]:
+            asks.made.append((charge.kind.value, holding()))
+            with slot(ledger, charge=charge, **kwargs) as reservation:
+                yield reservation
+
+        monkeypatch.setattr(module, "bounded_materialise_slot", recorded_slot)
 
     def recorded_beside(self: Reservation, ask: int):
         asks.beside.append(ask)
         return beside(self, ask)
 
-    monkeypatch.setattr(analysis_door_module, "bounded_materialise_slot", recorded_slot)
     monkeypatch.setattr(Reservation, "beside", recorded_beside)
     return asks
 
@@ -771,6 +780,7 @@ class _AnalysisScenario:
 
     client: RunningClient
     stores: analysis_doubles.Stores
+    roots: analysis_doubles.FakeRootSource
     patched: pytest.MonkeyPatch
     stored: FrameRef
 
@@ -796,14 +806,21 @@ class _AnalysisScenarios:
         self._monkeypatch = monkeypatch
 
     @contextmanager
-    def __call__(self, name: str, **settings) -> Iterator[_AnalysisScenario]:
+    def __call__(
+        self,
+        name: str,
+        roots_of: Callable[
+            [analysis_doubles.FakeRootSource], analysis_doubles.FakeRootSource
+        ] = lambda roots: roots,
+        **settings,
+    ) -> Iterator[_AnalysisScenario]:
         stores = analysis_doubles.Stores()
         artifacts = _DeferringStore(inventory=LiveArtifactInventory(store=stores.store))
         stores.artifact_store = artifacts  # ty: ignore[invalid-assignment] -- a store double
         self.artifacts.append(artifacts)
         graph = _RecordingGraph(self.reads.setdefault(name, []), labels={})
         with self._monkeypatch.context() as patched:
-            roots = analysis_doubles.source(stores)
+            roots = roots_of(analysis_doubles.source(stores))
             with analysis_door_client(stores, roots, patched, graph=graph, **settings) as client:
                 first = client.post(_ANALYSIS_PATH, json={"tree": _ANALYSIS_TREE})
                 assert first.status_code == 200, first.text
@@ -815,7 +832,7 @@ class _AnalysisScenarios:
                     tx.execute("DELETE FROM datasets.analysis_answer", ())
                 self.asks.made.clear()
                 yield _AnalysisScenario(
-                    client=client, stores=stores, patched=patched, stored=stored
+                    client=client, stores=stores, roots=roots, patched=patched, stored=stored
                 )
                 self.made[name] = list(self.asks.made)
 
@@ -998,3 +1015,184 @@ def test_what_an_analysis_run_hands_on_from_its_slot_holds_no_frame():
         held = _held_types(handed, seen=set()) - {handed}
         assert set(_FRAME_HOLDERS) & held == set(), handed
     assert Frame in computed
+
+
+def _counted_frame_reads(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
+    """Each stored frame read to compare it from here on, `"frame"` for one that finds a copy
+    and `None` for one that finds none."""
+    reads: list[str | None] = []
+    linked = analysis.linked_stored_frame
+
+    def counted(*args, **kwargs):
+        frame = linked(*args, **kwargs)
+        reads.append(None if frame is None else "frame")
+        return frame
+
+    monkeypatch.setattr(analysis, "linked_stored_frame", counted)
+    return reads
+
+
+def _replayed_under_a_renamed_pair(at: _AnalysisScenario, asks: _Asks) -> None:
+    """Make `at.stored` keep its frame file while it records no frame hash and links no stored
+    frame, so a comparison reads no frame from it, and make its replay key name the pair a run
+    stores once its roots are renamed, the asks of that run forgotten."""
+    replays = at.stores.analysis().recipe_store
+    recipe = replays.read_recipe(**pair(at.stored))
+    assert recipe is not None
+    replays.supersede_replay(replay_key=recipe.replay_key, **pair(at.stored))
+    at.roots.renamed = True
+    renamed = at.client.post(_ANALYSIS_PATH, json={"tree": _ANALYSIS_TREE})
+    assert renamed.status_code == 200, renamed.text
+    assert replays.read_replay(replay_key=recipe.replay_key) != pair(at.stored)
+    at.roots.renamed = False
+    _hashless(at.stores, at.stored)
+    with at.stores.store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.analysis_answer", ())
+        tx.execute(
+            "DELETE FROM datasets.version_artifact WHERE content_version = %s "
+            'AND rendering LIKE \'%%"format": "frame"%%\'',
+            (at.stored.content_version,),
+        )
+    asks.made.clear()
+
+
+def _verdict(response) -> tuple[int, object, object]:
+    """A verification's status, outcome and refusal code, or its error's code."""
+    body = response.json()
+    if response.status_code != 200:
+        return response.status_code, body["code"], None
+    return 200, body["outcome"], body["refusal_code"]
+
+
+def test_a_verification_reads_and_writes_no_record_and_reads_no_graph_under_any_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A verification holds at most one reservation at a time, nothing between them, and reads
+    and writes no record and reads no graph under any. Over roots located from records, roots
+    named under other pairs so the stored frame matches only by its output digest, a stored
+    pair recording no frame hash, an unavailable root, a refused computation with a stored
+    frame, a hashless one and none, and a computed pair recording no frame hash and holding no
+    stored frame whose replayed pair is read in its place, each verification opens no database
+    transaction under a reservation (`refuse_held_transactions`), reads the graph under none,
+    and stores nothing (`_DeferringStore`). The ledger sees one `verification` ask while a root
+    will be read, then one `stored_read` ask for the stored frames read to compare it, the
+    computed pair's and the replayed pair's under the one, each taken holding nothing, and no
+    scope beside a held reservation."""
+    scenario = _AnalysisScenarios(monkeypatch)
+    verdicts: dict[str, tuple[int, object, object]] = {}
+    held = (analysis_doubles.POPULATION, analysis_doubles.POPULATION_V1)
+
+    def verify(name: str, at: _AnalysisScenario, tree: dict | None = None) -> None:
+        objects = len(at.stores.artifact_store._objects)
+        response = at.client.post(
+            _ANALYSIS_PATH,
+            json={"tree": pair(at.stored) if tree is None else tree, "verify": True},
+            headers=_VERIFY,
+        )
+        verdicts[name] = _verdict(response)
+        assert len(at.stores.artifact_store._objects) == objects, name
+
+    def refused(at: _AnalysisScenario) -> None:
+        # A population root holding aid rows, which the quotient refuses.
+        at.roots.frames[held] = analysis_doubles.aid_frame()
+
+    principal = {"verify_principal": _VERIFY_PRINCIPAL}
+    with scenario("located_from_records", _RenamingSource, **principal) as at:
+        verify("located_from_records", at)
+    with scenario("matched_by_output_digest", _RenamingSource, **principal) as at:
+        at.roots.renamed = True
+        verify("matched_by_output_digest", at)
+    with scenario("hashless_stored_pair", **principal) as at:
+        _hashless(at.stores, at.stored)
+        verify("hashless_stored_pair", at)
+    with scenario("unavailable_root", **principal) as at:
+        del at.roots.frames[held]
+        verify("unavailable_root", at)
+    with scenario("refused_with_a_stored_frame", **principal) as at:
+        refused(at)
+        verify("refused_with_a_stored_frame", at)
+    with scenario("refused_with_a_hashless_stored_frame", **principal) as at:
+        _hashless(at.stores, at.stored)
+        refused(at)
+        verify("refused_with_a_hashless_stored_frame", at)
+    with scenario("refused_with_no_stored_frame", **principal) as at:
+        refused(at)
+        verify("refused_with_no_stored_frame", at, tree=_ANALYSIS_TREE)
+    with scenario("hashless_unread_then_replayed", _RenamingSource, **principal) as at:
+        _replayed_under_a_renamed_pair(at, scenario.asks)
+        frames = _counted_frame_reads(at.patched)
+        verify("hashless_unread_then_replayed", at, tree=_ANALYSIS_TREE)
+        assert frames == [None, "frame"]
+
+    engine = verdicts["refused_with_a_stored_frame"][2]
+    assert engine is not None
+    assert verdicts == {
+        "located_from_records": (200, "same", None),
+        "matched_by_output_digest": (200, "same", None),
+        "hashless_stored_pair": (200, "same", None),
+        "unavailable_root": (200, "roots_unavailable", None),
+        "refused_with_a_stored_frame": (200, "different", engine),
+        "refused_with_a_hashless_stored_frame": (200, "different", engine),
+        "refused_with_no_stored_frame": (200, "not_stored", engine),
+        "hashless_unread_then_replayed": (200, "same", None),
+    }
+    assert scenario.unexpected() == {}
+    compared = {
+        "matched_by_output_digest",
+        "hashless_stored_pair",
+        "refused_with_a_hashless_stored_frame",
+        "hashless_unread_then_replayed",
+    }
+    assert scenario.made == {
+        name: [("verification", False), *([("stored_read", False)] if name in compared else [])]
+        for name in verdicts
+    }
+
+
+@pytest.mark.parametrize("trace", ["counted", "old"])
+def test_a_verification_rendering_in_memory_reserves_one_phase_at_a_time(
+    monkeypatch: pytest.MonkeyPatch, trace: str
+):
+    """A verification over a root whose implied sum no file stores renders it in memory under
+    the computation's reservation, from the plan its records gave, reading no record. A root of
+    a version whose trace counts no observations first has its `stat_var` column read under a
+    reservation of its own. Neither opens a database transaction under a reservation, reads the
+    graph under one, nor holds two reservations at once, and the ledger sees a `stat_var_read`
+    ask for the column read, then one `verification` ask."""
+    if trace == "old":
+        summed_fixture._old_trace(monkeypatch)
+    client, _, root, _ = summed_fixture._verifying(monkeypatch)
+    held = refuse_held_transactions(monkeypatch)
+    asks = _record_asks(monkeypatch)
+    graph_reads: list[_Read] = []
+    for name in _GRAPH_READS:
+        read = getattr(FakeMintGraphReader, name)
+
+        def recorded(self, *args, read=read, name=name, **kwargs):
+            graph_reads.append(_Read(name, holding(), None))
+            return read(self, *args, **kwargs)
+
+        monkeypatch.setattr(FakeMintGraphReader, name, recorded)
+    rendered: list[bool] = []
+    render_unstored = analysis_roots.render_unstored
+
+    def watched(**kwargs):
+        rendered.append(holding())
+        return render_unstored(**kwargs)
+
+    monkeypatch.setattr(analysis_roots, "render_unstored", watched)
+
+    verified = client.post(
+        _ANALYSIS_PATH,
+        json={"tree": summed_fixture._aggregate(root, group_by=["recipient"]), "verify": True},
+        headers=summed_fixture._PROBE,
+    )
+
+    assert verified.status_code == 200, verified.text
+    assert (verified.json()["outcome"], verified.json()["refusal_code"]) == ("not_stored", None)
+    assert rendered == [True]
+    assert held == []
+    assert [read for read in graph_reads if read.held] == []
+    column = [("stat_var_read", False)] if trace == "old" else []
+    assert asks.made == [*column, ("verification", False)]
+    assert asks.beside == []
