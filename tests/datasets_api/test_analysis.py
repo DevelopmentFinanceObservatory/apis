@@ -607,6 +607,33 @@ def test_a_replayed_pair_recording_no_frame_hash_is_decoded_once(
     assert len(decoded) == 1
 
 
+def test_a_replayed_pair_recording_the_runs_frame_hash_answers_from_its_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run whose replay key names a pair whose record holds the hash of the very frame the run
+    computed, under a pair of its own that holds no frame, answers the stored pair from that
+    record and decodes no stored frame."""
+    stores = Stores()
+    first = _run(stores, _PER_PERSON)
+    stored = first.evaluation.ref
+    evaluated = analysis._evaluated
+
+    def renamed(*args, **kwargs):
+        computed = evaluated(*args, **kwargs)
+        moved = dataclasses.replace(computed.evaluation, ref=_ELSEWHERE)
+        return dataclasses.replace(computed, evaluation=moved)
+
+    monkeypatch.setattr(analysis, "_evaluated", renamed)
+    decoded = _counted_decodes(monkeypatch)
+
+    again = _run(stores, _PER_PERSON)
+
+    assert not again.created
+    assert again.evaluation.ref == stored
+    assert again.frame_content_version == first.frame_content_version
+    assert decoded == []
+
+
 @pytest.mark.parametrize("ledger_charge", [1, 0], ids=["past-the-cap", "unpriced"])
 def test_a_replayed_pair_that_cannot_be_read_beside_the_run_keeps_its_replay_key(
     monkeypatch: pytest.MonkeyPatch, ledger_charge: int

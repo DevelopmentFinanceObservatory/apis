@@ -2193,6 +2193,12 @@ class _HeldFile:
     recorded_frame_sha256: str | None
     location: StoredArtifactLocation
 
+    @property
+    def recorded_content_version(self) -> str | None:
+        """The frame-grammar `cv_` its recorded frame hash names, `None` with no hash."""
+        recorded = self.recorded_frame_sha256
+        return None if recorded is None else mint_content_version(frame_sha256=recorded)
+
 
 def _held_file(stores: AnalysisStores, ref: FrameRef) -> _HeldFile | None:
     """The servable frame file (`render.frame_file_location`) of the recorded pair `ref`, or
@@ -2423,7 +2429,8 @@ def _replayed(
     (`render.frame1_only_past_decode_bound`), or when the read finds every other copy gone
     (`render.Frame1PastDecodeBound`). A read refused for capacity compares nothing, so it gives
     up no key: a read past the caller's class cap or bytes not free raise as they do, and the
-    key stays.
+    key stays. A pair whose recorded frame hash names the run's own `cv_` serves the same frame,
+    so it answers from that record and reads no frame (`_stored_facts`' `same_as`).
 
     Raises:
         SnapshotRevoked: The replayed pair is taken down.
@@ -2439,6 +2446,9 @@ def _replayed(
     if ref == computed.evaluation.ref:
         return None
     held = _held_file(stores, ref)
+    run_cv = str(computed.evaluation.summary["frame_content_version"])
+    if held is not None and held.recorded_content_version == run_cv:
+        return ref, held.artifact_digest, run_cv
     links = (
         ()
         if held is None
@@ -2447,9 +2457,11 @@ def _replayed(
     if held is not None and not frame1_only_past_decode_bound(links):
         with suppress(Frame1PastDecodeBound):
             frame_content_version, digest = _stored_facts(
-                stores, ref, held, computed, reads=reads, links=links
+                stores, ref, held, computed, reads=reads, links=links, same_as=run_cv
             )
-            if frame_content_version is not None and digest == computed.output_digest:
+            if frame_content_version is not None and (
+                frame_content_version == run_cv or digest == computed.output_digest
+            ):
                 return ref, held.artifact_digest, frame_content_version
     stores.recipe_store.supersede_replay(
         replay_key=recipe.replay_key, spec_id=ref.spec_id, content_version=ref.content_version
@@ -3692,7 +3704,7 @@ def _stored_facts(
         MintBackpressure: The read's bytes are not free beside what is held.
     """
     recorded = held.recorded_frame_sha256
-    recorded_cv = None if recorded is None else mint_content_version(frame_sha256=recorded)
+    recorded_cv = held.recorded_content_version
     if recorded_cv is not None and recorded_cv == same_as:
         return recorded_cv, None
     names = _stored_minted_names(stores, ref, computed)
