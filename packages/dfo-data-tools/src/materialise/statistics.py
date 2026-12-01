@@ -23,7 +23,7 @@ import io
 import json
 import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import cast
@@ -607,6 +607,23 @@ class SeriesStatisticsFile:
     data: bytes
     series_count: int
     figures: SeriesFigures
+
+
+def fold_series_figures(
+    tables: Iterable[pa.Table],
+    *,
+    continuing: Sequence[ContinuedSeries],
+    component_of: Mapping[str, str] | None = None,
+) -> SeriesFigures:
+    """The `SeriesFigures` of consecutive statistics tables, folded without the Parquet file
+    `SeriesStatisticsSink` writes; the figures equal those of a sink given the same tables.
+    `continuing` and `component_of` are the sink's."""
+    fold = _FiguresFold(continuing=continuing, component_of=component_of or {})
+    for table in tables:
+        fold.add(table)
+        # The loop name would keep this table alive while the next slice computes.
+        del table
+    return fold.figures()
 
 
 class SeriesStatisticsSink:

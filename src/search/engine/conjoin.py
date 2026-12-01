@@ -581,22 +581,6 @@ def _unit_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption |
     return options
 
 
-def _later_dataset_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
-    """The one option of a `no_observations` refusal past the last year of the elected
-    shape's datasets whose pass within the datasets declaring `default_after_others`
-    answered on another measure (`RegionResult.later_dataset`): the part with one mention
-    of each such dataset by its ref added to its sources, labelled with the datasets and
-    the measure they show. Its mentions are the part's variable text, the words it asks
-    again. Empty for every other `no_observations` refusal."""
-    later = region.later_dataset
-    if later is None:
-        return []
-    sources = [*part.sources, *(SourceMention(ref=ref) for ref in later.refs)]
-    return [
-        _option([part.variable_text], later.label, part.model_copy(update={"sources": sources}))
-    ]
-
-
 _OPTION_BUILDERS: dict[
     NoDataReason, Callable[[RegionResult, ParsedPart], list[NoDataOption | None]]
 ] = {
@@ -604,7 +588,6 @@ _OPTION_BUILDERS: dict[
     "source_code_ambiguous": _source_code_options,
     "role_not_resolved": _role_options,
     "unit_not_resolved": _unit_options,
-    "no_observations": _later_dataset_options,
 }
 
 

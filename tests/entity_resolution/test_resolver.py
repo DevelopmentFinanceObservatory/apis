@@ -49,6 +49,8 @@ from graph_generation.config import (
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
 )
 from graph_generation.stamp import UNKNOWN_KEY
+from graph_release.context import bound_release, current_release, current_views
+from graph_release.entities import ReleaseEntities
 
 from .conftest import FakeGraphLookup
 
@@ -376,6 +378,36 @@ def test_a_resolution_is_cached_under_the_code_index_it_was_classed_by(shared_re
     assert len(graph.node_arcs_many_calls) == 2
 
 
+def test_a_resolution_is_cached_under_the_entity_records_of_the_bound_release(shared_resolver):
+    """Two releases can share the code index and the generation stamp and still hold other
+    entity records. A text cached as unknown under the release without a record resolves
+    under the release that adds it."""
+    release = current_release()
+    without = dataclasses.replace(
+        release,
+        views=dataclasses.replace(
+            release.views,
+            entities=ReleaseEntities(
+                records=tuple(
+                    r for r in release.views.entities.records if r.dcid != "SwedishPostcodeLottery"
+                ),
+                digest="without-postcode-lottery",
+            ),
+        ),
+    )
+    graph = FakeGraphLookup(
+        nodes={"SwedishPostcodeLottery": {"typeOf": ("Organization",), "name": _UNUSED_GRAPH_NAME}}
+    )
+    resolver = EntityResolver(graph=graph, shared=shared_resolver, code_index=get_index)
+
+    with bound_release(without):
+        (before,) = _run(resolver.resolve(["Swedish Postcode Lottery"]))
+    (after,) = _run(resolver.resolve(["Swedish Postcode Lottery"]))
+
+    assert isinstance(before, NotFound)
+    assert isinstance(after, Resolved) and after.entity.dcid == "SwedishPostcodeLottery"
+
+
 def test_official_donors_requires_its_graph_node(shared_resolver):
     graph = FakeGraphLookup()
     resolver = EntityResolver(graph=graph, shared=shared_resolver, code_index=get_index)
@@ -596,17 +628,13 @@ def test_gate_invariant_near_match_reported_but_never_wins(
 
 
 def test_every_stored_name_keeps_its_owner_past_the_gate(shared_resolver):
-    """Each name and alias in the committed records and curated map yields its own row as a survivor."""
-    records = json.loads(pack.records_path().read_text(encoding="utf-8"))
-    curated = json.loads(pack.curated_path().read_text(encoding="utf-8"))
+    """Each name and alias in the bound release's records and the curated map yields its own row
+    as a survivor."""
+    curated = pack.curated_aliases()
     pairs = [
-        (name, f"{pack.NAMESPACE_PREFIX}{record['dcid']}")
-        for record in records
-        for name in [
-            record["name"],
-            *(record.get("aliases") or []),
-            *curated.get(record["dcid"], []),
-        ]
+        (name, f"{pack.NAMESPACE_PREFIX}{record.dcid}")
+        for record in current_views().entities.records
+        for name in [record.name, *record.aliases, *curated.get(record.dcid, ())]
     ]
     assert pairs
 

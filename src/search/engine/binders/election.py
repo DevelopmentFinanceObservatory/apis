@@ -1,19 +1,20 @@
 """The checks every binder runs to move an election: whether a shape holds the values a
-reply drafted on another (`holds_mentioned_values`), and the reply re-drafted onto the shape
-the house policies elect (`reelect`)."""
+reply drafted on another (`holds_mentioned_values`), whether it states the other's reading
+(`same_reading`), and the reply re-drafted onto the shape the house policies elect
+(`reelect`)."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from code_index.declarations import CONCEPT_GROUPS
 from search.engine.bind import (
     SlotBindingDraft,
     _UniversalBindOutput,
     covered_leaves,
     grounded_drafts,
     reads_bound_values_alike,
+    stated_reading,
 )
 from search.engine.bind_repair import _label_named_in_text
 from search.engine.binders.base import PolicyContractError
@@ -23,6 +24,25 @@ if TYPE_CHECKING:
     from search.engine.binders.house_policy import PolicyChoice
     from search.engine.qualifier_match import QualifierMatch
     from search.engine.shape import ShapeDraft
+
+
+def same_reading(a: ShapeDraft, b: ShapeDraft) -> bool:
+    """Whether `a` and `b` state one population, measured property, statistic type,
+    qualifier and denominator (`stated_reading`)."""
+    return _reading(a) == _reading(b)
+
+
+def _reading(shape: ShapeDraft) -> tuple[object, ...]:
+    """The population, measured property, statistic type, qualifier and denominator
+    `shape` states (`stated_reading`)."""
+    stated = stated_reading(shape)
+    return (
+        stated.population_type,
+        stated.measured_property,
+        stated.stat_type,
+        stated.qualifier,
+        stated.denominator,
+    )
 
 
 def holds_mentioned_values(
@@ -37,47 +57,34 @@ def holds_mentioned_values(
     )
 
 
-def holds_named_values(
+def holds_values_on_its_slots(
     chosen: ShapeDraft, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> bool:
-    """Whether `shape` holds each value of `bindings` the phrase names as
-    `holds_mentioned_values` reads it, a value on a property `shape` has no slot for held
-    through a declared equivalent code (`holds_by_concept`). "ODA" drafted on the CRS type
-    of flow is held by a DAC2a shape whose aid type slot holds DAC2a 206."""
-    slots = _slot_property_dcids(shape)
-    mentioned = mentioned_drafts(bindings)
-    return (
-        holds_drafted_values(chosen, shape, [d for d in mentioned if d.property_dcid in slots])
-        and all(holds_by_concept(d, shape) for d in mentioned if d.property_dcid not in slots)
-        and holds_requested_slots(chosen, shape, bindings)
-    )
+    """Whether `shape` holds what `bindings`, drafted on `chosen`, take from the phrase on
+    the properties `shape` keys by: `holds_mentioned_values` over the drafts a move to it
+    holds (`held_on_move`). So DAC2a, which has no CRS flow type, can answer the "ODA" the
+    CRS flow type names, and a value named on a property neither shape keys by keeps the
+    election where it is."""
+    return holds_mentioned_values(chosen, shape, held_on_move(chosen, shape, bindings))
 
 
-def holds_an_equivalent(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> bool:
-    """Whether `shape` holds, through a declared equivalent code (`holds_by_concept`), a
-    value the phrase names that `bindings` bind on a property it has no slot for."""
-    slots = _slot_property_dcids(shape)
-    return any(
-        holds_by_concept(draft, shape)
-        for draft in mentioned_drafts(bindings)
-        if draft.property_dcid not in slots
-    )
-
-
-def holds_by_concept(draft: SlotBindingDraft, shape: ShapeDraft) -> bool:
-    """Whether `shape`'s slots hold, for each value `draft` binds, a code of another code
-    system that `code_index.declarations.CONCEPT_GROUPS` declares as naming the same
-    concept at the same scope."""
-    taxonomy = shape.slot_taxonomy or {}
-    held = {(key.rsplit(":", 1)[-1], code) for key, codes in taxonomy.items() for code in codes}
-    return bool(draft.value_dcids) and all(
-        any(
-            (draft.property_dcid, value) in group
-            and any(member in held for member in group if member[0] != draft.property_dcid)
-            for group in CONCEPT_GROUPS
-        )
-        for value in draft.value_dcids
-    )
+def held_on_move(
+    chosen: ShapeDraft, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
+) -> list[SlotBindingDraft]:
+    """`bindings`, drafted on `chosen`, less each value the phrase names on a property
+    `chosen` keys by and `shape` lacks. Whether the query narrows the measure by such a
+    property is the house move's question, asked of the binder or the decision model
+    (`phase_rank_bind._judge_move`), so a move to `shape` drops those values: DAC2a answers
+    "ODA" with its aid type 206 and drops the CRS flow type. A value named on a property
+    `chosen` lacks too is no slot the move asks about, so it stays for the qualifier check
+    to refuse, as it does on `chosen`."""
+    own, held = _slot_property_dcids(chosen), _slot_property_dcids(shape)
+    judged = [
+        d
+        for d in mentioned_drafts(bindings)
+        if d.property_dcid in own and d.property_dcid not in held
+    ]
+    return [d for d in bindings if d not in judged]
 
 
 def holds_requested_slots(
@@ -126,12 +133,10 @@ def reelect(
     grounded on the new shape (`bind.grounded_drafts`) as the reply wrote them
     (`_UniversalBindOutput.drafted`), so a set the old shape narrowed is narrowed on the new
     shape's values alone. The pool admitted the new shape only if it
-    holds each value the phrase names (`holds_named_values`), and a move to one that does
+    holds each value the phrase names (`holds_mentioned_values`), and a move to one that does
     not raises `PolicyContractError`. The check reads `output`'s drafts on its elected
-    shape, or the shape and drafts `judged` names, the ones the pool admitted the new
-    shape on. A draft on a property the new shape has no slot for leaves when the new
-    shape holds a declared equivalent of its values (`holds_by_concept`), since the new
-    shape measures them already. An unplaced phrase leaves `unplaced` when the
+    shape, or the shape and drafts `judged` names, the ones the pool admitted the new shape
+    on. An unplaced phrase leaves `unplaced` when the
     new shape admits a qualifier read from its words (`admitted_qualifiers`, each menu
     shape's own, as the bind request carries them), since that shape's vocabulary reads it.
     An output the policies leave as it was is returned as it is."""
@@ -150,7 +155,7 @@ def reelect(
     if moved:
         shape = shapes[elected]
         chosen, drafts = judged or (shapes[old], output.bindings)
-        if not holds_named_values(chosen, shape, drafts):
+        if not holds_mentioned_values(chosen, shape, drafts):
             raise PolicyContractError(
                 f"house policies moved the election to {shape.shape_id!r}, which does not "
                 "hold a value the phrase names"
@@ -161,23 +166,27 @@ def reelect(
         kept = [
             draft
             for draft in written
-            if (
-                draft.evidence != "sole_option"
-                or (
-                    draft.property_dcid in slots
-                    and reads_bound_values_alike(shapes[old], shape, [draft])
-                )
+            if draft.evidence != "sole_option"
+            or (
+                draft.property_dcid in slots
+                and reads_bound_values_alike(shapes[old], shape, [draft])
             )
-            and (draft.property_dcid in slots or not holds_by_concept(draft, shape))
         ]
         update["bindings"] = grounded_drafts(kept, shape)
         admitted = admitted_qualifiers[elected] if admitted_qualifiers else ()
-        update["unplaced"] = [
-            phrase
-            for phrase in output.unplaced
-            if not any(_label_named_in_text(match.matched_text, phrase) for match in admitted)
-        ]
+        update["unplaced"] = still_unplaced(output.unplaced, admitted)
     return output.model_copy(update=update)
+
+
+def still_unplaced(unplaced: Sequence[str], admitted: Sequence[QualifierMatch]) -> list[str]:
+    """The phrases of `unplaced`, judged unplaced on the shape a reply elected, that no
+    qualifier `admitted` on the shape the election moved to reads (`matched_text`), since
+    that shape's vocabulary places them."""
+    return [
+        phrase
+        for phrase in unplaced
+        if not any(_label_named_in_text(match.matched_text, phrase) for match in admitted)
+    ]
 
 
 def mentioned_drafts(bindings: Sequence[SlotBindingDraft]) -> list[SlotBindingDraft]:

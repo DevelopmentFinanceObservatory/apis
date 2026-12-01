@@ -129,6 +129,7 @@ def _skill_entry(
         statvar_count=1,
         statvar_count_truncated=False,
         files=manifest,
+        frontmatter_end=text.index("---\n", 4) + 4,
     )
 
 

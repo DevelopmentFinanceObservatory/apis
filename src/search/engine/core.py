@@ -934,7 +934,7 @@ async def _resolve_pipeline_events(
                 route_record=record.studio_route,
             )
         else:
-            # A parsed request looks up layer 2 by its whole input before any work.
+            # A parsed request looks up layer 2 by its input (`parsed_key`) before any work.
             assert isinstance(inp, ParsedInput)
             events = parsed.handle(
                 inp,

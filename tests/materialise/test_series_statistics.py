@@ -5,8 +5,10 @@ Frame-level fixtures cover shapes that facet selection cannot produce in the mat
 
 from __future__ import annotations
 
+import gc
 import json
 import math
+import weakref
 from typing import get_args
 
 import pytest
@@ -23,6 +25,7 @@ from materialise.statistics import (
     StatusFigures,
     compute_series_statistics_table,
     count_statuses,
+    fold_series_figures,
     method_status_classes,
 )
 
@@ -892,3 +895,27 @@ def test_each_roles_entities_count_the_distinct_variables_holding_them_across_ch
             ),
         ),
     )
+
+
+def test_fold_frees_each_table_before_the_next_slice_is_read():
+    chunks = [[_row("dcid:A", "2020")], [_row("dcid:B", "2020")], [_row("dcid:C", "2020")]]
+    folded: list[weakref.ref] = []
+    alive_when_read: list[bool] = []
+
+    def slices():
+        for rows in chunks:
+            # The previous slice is already folded, so nothing should still hold it.
+            gc.collect()
+            alive_when_read.extend(ref() is not None for ref in folded)
+            table = compute_series_statistics_table(
+                build_frame(role_keys=("recipient",), rows=rows)
+            )
+            folded.append(weakref.ref(table))
+            yield table
+            del table
+
+    figures = fold_series_figures(slices(), continuing=())
+
+    assert figures.series == 3
+    assert len(folded) == 3
+    assert alive_when_read == [False, False, False]

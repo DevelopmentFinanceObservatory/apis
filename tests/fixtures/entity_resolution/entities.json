@@ -1,0 +1,2355 @@
+[
+ {
+  "aliases": [],
+  "dac_code": "1012",
+  "dcid": "AdaptationFund",
+  "kind": "organisation",
+  "name": "Adaptation Fund"
+ },
+ {
+  "aliases": [
+   "AFC"
+  ],
+  "dac_code": null,
+  "dcid": "Africa_Finance_Corporation",
+  "kind": "organisation",
+  "name": "Africa Finance Corporation"
+ },
+ {
+  "aliases": [
+   "AfDB",
+   "African Dev. Bank"
+  ],
+  "dac_code": "913",
+  "dcid": "AfricanDevelopmentBank",
+  "kind": "organisation",
+  "name": "African Development Bank"
+ },
+ {
+  "aliases": [
+   "African Development Bank, Total"
+  ],
+  "dac_code": "20016",
+  "dcid": "AfricanDevelopmentBankGroup",
+  "kind": "organisation",
+  "name": "African Development Bank Group"
+ },
+ {
+  "aliases": [
+   "AfDF"
+  ],
+  "dac_code": "914",
+  "dcid": "AfricanDevelopmentFund",
+  "kind": "organisation",
+  "name": "African Development Fund"
+ },
+ {
+  "aliases": [
+   "Afreximbank",
+   "African Export–Import Bank"
+  ],
+  "dac_code": null,
+  "dcid": "AfricanExportImportBank",
+  "kind": "organisation",
+  "name": "African Export-Import Bank"
+ },
+ {
+  "aliases": [
+   "Carnegie Corporation of New York"
+  ],
+  "dac_code": "1620",
+  "dcid": "AndrewCarnegieFoundation",
+  "kind": "organisation",
+  "name": "Andrew Carnegie Foundation"
+ },
+ {
+  "aliases": [
+   "AAIB"
+  ],
+  "dac_code": null,
+  "dcid": "ArabAfricanInternationalBank",
+  "kind": "organisation",
+  "name": "Arab African International Bank"
+ },
+ {
+  "aliases": [
+   "Arab Bank for Economic Dev. in Africa",
+   "BADEA"
+  ],
+  "dac_code": "953",
+  "dcid": "ArabBankForEconomicDevelopmentInAfrica",
+  "kind": "organisation",
+  "name": "Arab Bank for Economic Development in Africa"
+ },
+ {
+  "aliases": [
+   "AFESD",
+   "Arab Fund",
+   "Arab Fund for Economic & Social Development",
+   "FADES"
+  ],
+  "dac_code": "921",
+  "dcid": "ArabFundForEconomicAndSocialDevelopment",
+  "kind": "organisation",
+  "name": "Arab Fund for Economic and Social Development"
+ },
+ {
+  "aliases": [
+   "AFTAAC",
+   "Arab Fund for Tech. Assist. to African Countries"
+  ],
+  "dac_code": null,
+  "dcid": "ArabFundForTechnicalAssistanceToAfricanCountries",
+  "kind": "organisation",
+  "name": "Arab Fund for Technical Assistance to African Countries"
+ },
+ {
+  "aliases": [
+   "AIB"
+  ],
+  "dac_code": null,
+  "dcid": "ArabInternationalBank",
+  "kind": "organisation",
+  "name": "Arab International Bank"
+ },
+ {
+  "aliases": [
+   "AMF"
+  ],
+  "dac_code": "1059",
+  "dcid": "ArabMonetaryFund",
+  "kind": "organisation",
+  "name": "Arab Monetary Fund"
+ },
+ {
+  "aliases": [
+   "ATO",
+   "Arab Towns Organisation"
+  ],
+  "dac_code": null,
+  "dcid": "ArabTownsOrganization",
+  "kind": "organisation",
+  "name": "Arab Towns Organization"
+ },
+ {
+  "aliases": [
+   "Arcadia Fund"
+  ],
+  "dac_code": "1637",
+  "dcid": "Arcadia",
+  "kind": "organisation",
+  "name": "Arcadia"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1625",
+  "dcid": "ArcusFoundation",
+  "kind": "organisation",
+  "name": "Arcus Foundation"
+ },
+ {
+  "aliases": [
+   "ADB",
+   "AsDB",
+   "Asian Dev. Bank",
+   "Asian Development Bank, Total",
+   "20015"
+  ],
+  "dac_code": "915",
+  "dcid": "AsianDevelopmentBank",
+  "kind": "organisation",
+  "name": "Asian Development Bank"
+ },
+ {
+  "aliases": [
+   "ADB Special Funds",
+   "AsDB Special Funds"
+  ],
+  "dac_code": "916",
+  "dcid": "AsianDevelopmentBankSpecialFunds",
+  "kind": "organisation",
+  "name": "Asian Development Bank Special Funds"
+ },
+ {
+  "aliases": [
+   "AFoCO",
+   "Asian Forest Cooperation Organisation"
+  ],
+  "dac_code": "1053",
+  "dcid": "AsianForestCooperationOrganization",
+  "kind": "organisation",
+  "name": "Asian Forest Cooperation Organization"
+ },
+ {
+  "aliases": [
+   "AIIB"
+  ],
+  "dac_code": "1024",
+  "dcid": "AsianInfrastructureInvestmentBank",
+  "kind": "organisation",
+  "name": "Asian Infrastructure Investment Bank"
+ },
+ {
+  "aliases": [
+   "BLADEX",
+   "Banco Latinoamericano de Exportaciones",
+   "Bladex",
+   "Foreign Trade Bank of Latin America"
+  ],
+  "dac_code": null,
+  "dcid": "BancoLatinoamericanoDeComercioExterior",
+  "kind": "organisation",
+  "name": "Banco Latinoamericano de Comercio Exterior"
+ },
+ {
+  "aliases": [
+   "BIS"
+  ],
+  "dac_code": null,
+  "dcid": "BankForInternationalSettlements",
+  "kind": "organisation",
+  "name": "Bank for International Settlements"
+ },
+ {
+  "aliases": [],
+  "dac_code": null,
+  "dcid": "BelgianDevelopmentCooperation",
+  "kind": "organisation",
+  "name": "Belgian Development Cooperation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1646",
+  "dcid": "BezosEarthFund",
+  "kind": "organisation",
+  "name": "Bezos Earth Fund"
+ },
+ {
+  "aliases": [
+   "BSTDB",
+   "Black Sea Trade & Development Bank"
+  ],
+  "dac_code": "981",
+  "dcid": "BlackSeaTradeAndDevelopmentBank",
+  "kind": "organisation",
+  "name": "Black Sea Trade and Development Bank"
+ },
+ {
+  "aliases": [
+   "Bloomberg Family Foundation"
+  ],
+  "dac_code": "1640",
+  "dcid": "BloombergPhilanthropies",
+  "kind": "organisation",
+  "name": "Bloomberg Philanthropies"
+ },
+ {
+  "aliases": [
+   "ALBA",
+   "ALBA-TCP",
+   "Bolivarian Alliance for the Americas"
+  ],
+  "dac_code": null,
+  "dcid": "BolivarianAllianceForThePeoplesOfOurAmerica",
+  "kind": "organisation",
+  "name": "Bolivarian Alliance for the Peoples of Our America"
+ },
+ {
+  "aliases": [
+   "Consultative Group on International Agricultural Research"
+  ],
+  "dac_code": "1055",
+  "dcid": "CGIAR",
+  "kind": "organisation",
+  "name": "CGIAR"
+ },
+ {
+  "aliases": [
+   "CARICOM"
+  ],
+  "dac_code": null,
+  "dcid": "CaribbeanCommunity",
+  "kind": "organisation",
+  "name": "Caribbean Community"
+ },
+ {
+  "aliases": [
+   "CDB",
+   "CarDB",
+   "Caribbean Dev. Bank"
+  ],
+  "dac_code": "906",
+  "dcid": "CaribbeanDevelopmentBank",
+  "kind": "organisation",
+  "name": "Caribbean Development Bank"
+ },
+ {
+  "aliases": [
+   "CEMLA",
+   "Center for Latin American Monetary Studies (CEMLA)",
+   "Centro de Estudios Monetarios Latinoamericanos"
+  ],
+  "dac_code": null,
+  "dcid": "CenterForLatinAmericanMonetaryStudies",
+  "kind": "organisation",
+  "name": "Center for Latin American Monetary Studies"
+ },
+ {
+  "aliases": [
+   "CEF"
+  ],
+  "dac_code": "1025",
+  "dcid": "CenterOfExcellenceInFinance",
+  "kind": "organisation",
+  "name": "Center of Excellence in Finance"
+ },
+ {
+  "aliases": [
+   "BCIE",
+   "CABEI",
+   "Central American Bank for Econ. Integration"
+  ],
+  "dac_code": "910",
+  "dcid": "CentralAmericanBankForEconomicIntegration",
+  "kind": "organisation",
+  "name": "Central American Bank for Economic Integration"
+ },
+ {
+  "aliases": [
+   "BCEAO",
+   "Banque Centrale des États de l'Afrique de l'Ouest"
+  ],
+  "dac_code": null,
+  "dcid": "CentralBankOfWestAfricanStates",
+  "kind": "organisation",
+  "name": "Central Bank of West African States"
+ },
+ {
+  "aliases": [
+   "CERF"
+  ],
+  "dac_code": "1020",
+  "dcid": "CentralEmergencyResponseFund",
+  "kind": "organisation",
+  "name": "Central Emergency Response Fund"
+ },
+ {
+  "aliases": [
+   "CIFF"
+  ],
+  "dac_code": "1615",
+  "dcid": "ChildrensInvestmentFundFoundation",
+  "kind": "organisation",
+  "name": "Children's Investment Fund Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1632",
+  "dcid": "CitiFoundation",
+  "kind": "organisation",
+  "name": "Citi Foundation"
+ },
+ {
+  "aliases": [
+   "CIF"
+  ],
+  "dac_code": "1011",
+  "dcid": "ClimateInvestmentFunds",
+  "kind": "organisation",
+  "name": "Climate Investment Funds"
+ },
+ {
+  "aliases": [
+   "Colombo Plan for Cooperative Economic and Social Development in Asia and the Pacific"
+  ],
+  "dac_code": null,
+  "dcid": "ColomboPlan",
+  "kind": "organisation",
+  "name": "Colombo Plan"
+ },
+ {
+  "aliases": [
+   "Charity Projects",
+   "Charity Projects Ltd"
+  ],
+  "dac_code": "1614",
+  "dcid": "ComicRelief",
+  "kind": "organisation",
+  "name": "Comic Relief"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1617",
+  "dcid": "ConradNHiltonFoundation",
+  "kind": "organisation",
+  "name": "Conrad N. Hilton Foundation"
+ },
+ {
+  "aliases": [
+   "CoE"
+  ],
+  "dac_code": "926",
+  "dcid": "CouncilOfEurope",
+  "kind": "organisation",
+  "name": "Council of Europe"
+ },
+ {
+  "aliases": [
+   "CEB"
+  ],
+  "dac_code": "1013",
+  "dcid": "CouncilOfEuropeDevelopmentBank",
+  "kind": "organisation",
+  "name": "Council of Europe Development Bank"
+ },
+ {
+  "aliases": [
+   "Conseil de l'Entente",
+   "Entente Council"
+  ],
+  "dac_code": null,
+  "dcid": "CouncilOfTheEntente",
+  "kind": "organisation",
+  "name": "Council of the Entente"
+ },
+ {
+  "aliases": [
+   "CGIF"
+  ],
+  "dac_code": "1017",
+  "dcid": "CreditGuaranteeAndInvestmentFacility",
+  "kind": "organisation",
+  "name": "Credit Guarantee and Investment Facility"
+ },
+ {
+  "aliases": [
+   "Africa unspecified",
+   "Africa, regional"
+  ],
+  "dac_code": "298",
+  "dcid": "DACAfricaUnallocated",
+  "kind": "aggregate",
+  "name": "Africa, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "All Recipients, Total"
+  ],
+  "dac_code": "10200",
+  "dcid": "DACAllRecipients",
+  "kind": "aggregate",
+  "name": "all recipients (DAC)"
+ },
+ {
+  "aliases": [
+   "America unspecified",
+   "America, regional"
+  ],
+  "dac_code": "498",
+  "dcid": "DACAmericaUnallocated",
+  "kind": "aggregate",
+  "name": "America, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Asia unspecified",
+   "Asia, regional"
+  ],
+  "dac_code": "798",
+  "dcid": "DACAsiaUnallocated",
+  "kind": "aggregate",
+  "name": "Asia, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Bilateral, unspecified",
+   "Developing countries unspecified"
+  ],
+  "dac_code": "9998",
+  "dcid": "DACBilateralUnallocated",
+  "kind": "aggregate",
+  "name": "Bilateral, unallocated (DAC)"
+ },
+ {
+  "aliases": [
+   "Caribbean & Central America, regional",
+   "Central America and the Caribbean unspecified"
+  ],
+  "dac_code": "389",
+  "dcid": "DACCaribbeanAndCentralAmericaUnallocated",
+  "kind": "aggregate",
+  "name": "Caribbean and Central America, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Caribbean unspecified",
+   "Caribbean, regional"
+  ],
+  "dac_code": "1031",
+  "dcid": "DACCaribbeanUnallocated",
+  "kind": "aggregate",
+  "name": "Caribbean, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Central America unspecified",
+   "Central America, regional"
+  ],
+  "dac_code": "1032",
+  "dcid": "DACCentralAmericaUnallocated",
+  "kind": "aggregate",
+  "name": "Central America, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "CEEC/NIS Unspecified"
+  ],
+  "dac_code": "79",
+  "dcid": "DACCentralAndEasternEuropeanCountriesAndNewIndependentStatesUnallocated",
+  "kind": "aggregate",
+  "name": "Central and Eastern European countries and New Independent States, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "CEEC Unspecified"
+  ],
+  "dac_code": "101",
+  "dcid": "DACCentralAndEasternEuropeanCountriesUnallocated",
+  "kind": "aggregate",
+  "name": "Central and Eastern European countries, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Central Asia unspecified",
+   "Central Asia, regional"
+  ],
+  "dac_code": "619",
+  "dcid": "DACCentralAsiaUnallocated",
+  "kind": "aggregate",
+  "name": "Central Asia, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [],
+  "dac_code": "20001",
+  "dcid": "DACCountriesTotal",
+  "kind": "aggregate",
+  "name": "DACCountriesTotal"
+ },
+ {
+  "aliases": [
+   "Developing Countries, Total"
+  ],
+  "dac_code": "10100",
+  "dcid": "DACDevelopingCountries",
+  "kind": "aggregate",
+  "name": "developing countries (DAC)"
+ },
+ {
+  "aliases": [
+   "DAC EU Members, Total"
+  ],
+  "dac_code": "20011",
+  "dcid": "DACEUMembers",
+  "kind": "aggregate",
+  "name": "DAC EU members"
+ },
+ {
+  "aliases": [
+   "DAC EU Members + EC, Total"
+  ],
+  "dac_code": "20004",
+  "dcid": "DACEUMembersAndEUInstitutions",
+  "kind": "aggregate",
+  "name": "DAC EU members and EU institutions"
+ },
+ {
+  "aliases": [
+   "Eastern Africa unspecified",
+   "Eastern Africa, regional"
+  ],
+  "dac_code": "1027",
+  "dcid": "DACEasternAfricaUnallocated",
+  "kind": "aggregate",
+  "name": "Eastern Africa, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Europe unspecified",
+   "Europe, regional"
+  ],
+  "dac_code": "89",
+  "dcid": "DACEuropeUnallocated",
+  "kind": "aggregate",
+  "name": "Europe, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "States Ex-Yugoslavia unspecified"
+  ],
+  "dac_code": "88",
+  "dcid": "DACExYugoslaviaUnallocated",
+  "kind": "aggregate",
+  "name": "States of the former Yugoslavia, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Far East Asia unspecified",
+   "Far East Asia, regional"
+  ],
+  "dac_code": "789",
+  "dcid": "DACFarEastAsiaUnallocated",
+  "kind": "aggregate",
+  "name": "Far East Asia, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Mekong Delta Project"
+  ],
+  "dac_code": "752",
+  "dcid": "DACMekongDeltaProject",
+  "kind": "aggregate",
+  "name": "Mekong Delta Project (DAC)"
+ },
+ {
+  "aliases": [
+   "Melanesia unspecified",
+   "Melanesia, regional"
+  ],
+  "dac_code": "1033",
+  "dcid": "DACMelanesiaUnallocated",
+  "kind": "aggregate",
+  "name": "Melanesia, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Micronesia unspecified",
+   "Micronesia, regional"
+  ],
+  "dac_code": "1034",
+  "dcid": "DACMicronesiaUnallocated",
+  "kind": "aggregate",
+  "name": "Micronesia, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Middle Africa unspecified",
+   "Middle Africa, regional"
+  ],
+  "dac_code": "1028",
+  "dcid": "DACMiddleAfricaUnallocated",
+  "kind": "aggregate",
+  "name": "Middle Africa, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Middle East unspecified",
+   "Middle East, regional"
+  ],
+  "dac_code": "589",
+  "dcid": "DACMiddleEastUnallocated",
+  "kind": "aggregate",
+  "name": "Middle East, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "MADCT Unspecified"
+  ],
+  "dac_code": "105",
+  "dcid": "DACMoreAdvancedDevelopingCountriesAndTerritoriesUnallocated",
+  "kind": "aggregate",
+  "name": "more advanced developing countries and territories, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Multilaterals, Total"
+  ],
+  "dac_code": "20002",
+  "dcid": "DACMultilaterals",
+  "kind": "aggregate",
+  "name": "multilaterals (DAC)"
+ },
+ {
+  "aliases": [
+   "NIS Unspecified"
+  ],
+  "dac_code": "102",
+  "dcid": "DACNewIndependentStatesUnallocated",
+  "kind": "aggregate",
+  "name": "New Independent States of the former Soviet Union, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [],
+  "dac_code": "20006",
+  "dcid": "DACNonDACCountries",
+  "kind": "aggregate",
+  "name": "DACNonDACCountries"
+ },
+ {
+  "aliases": [
+   "North of Sahara, regional",
+   "Northern Africa unspecified"
+  ],
+  "dac_code": "189",
+  "dcid": "DACNorthOfSaharaUnallocated",
+  "kind": "aggregate",
+  "name": "North of Sahara, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Oceania unspecified",
+   "Oceania, regional"
+  ],
+  "dac_code": "889",
+  "dcid": "DACOceaniaUnallocated",
+  "kind": "aggregate",
+  "name": "Oceania, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Official Donors, Total"
+  ],
+  "dac_code": "20005",
+  "dcid": "DACOfficialDonors",
+  "kind": "aggregate",
+  "name": "official donors (DAC)"
+ },
+ {
+  "aliases": [
+   "Other donor countries"
+  ],
+  "dac_code": "20007",
+  "dcid": "DACOtherDonorCountries",
+  "kind": "aggregate",
+  "name": "other donor countries (DAC)"
+ },
+ {
+  "aliases": [
+   "Other EU institutions"
+  ],
+  "dac_code": "927",
+  "dcid": "DACOtherEUInstitutions",
+  "kind": "aggregate",
+  "name": "other EU institutions (DAC)"
+ },
+ {
+  "aliases": [
+   "Other Multilateral, Total"
+  ],
+  "dac_code": "20034",
+  "dcid": "DACOtherMultilateralOrganisations",
+  "kind": "aggregate",
+  "name": "other multilateral organisations (DAC)"
+ },
+ {
+  "aliases": [
+   "Other Multilateral (Part II)"
+  ],
+  "dac_code": "98",
+  "dcid": "DACOtherMultilateralPartII",
+  "kind": "aggregate",
+  "name": "other multilateral, Part II (DAC)"
+ },
+ {
+  "aliases": [
+   "Other Multilateral"
+  ],
+  "dac_code": "989",
+  "dcid": "DACOtherMultilateralRecipient",
+  "kind": "aggregate",
+  "name": "other multilateral recipient (DAC)"
+ },
+ {
+  "aliases": [
+   "Other Multilaterals"
+  ],
+  "dac_code": "20018",
+  "dcid": "DACOtherMultilaterals",
+  "kind": "aggregate",
+  "name": "other multilaterals (DAC)"
+ },
+ {
+  "aliases": [
+   "Other Regional Banks"
+  ],
+  "dac_code": "816",
+  "dcid": "DACOtherRegionalDevelopmentBanks",
+  "kind": "aggregate",
+  "name": "other regional development banks (DAC)"
+ },
+ {
+  "aliases": [
+   "Other UN"
+  ],
+  "dac_code": "975",
+  "dcid": "DACOtherUnitedNations",
+  "kind": "aggregate",
+  "name": "other United Nations entities (DAC)"
+ },
+ {
+  "aliases": [
+   "Other World Bank (AMCs)"
+  ],
+  "dac_code": "900",
+  "dcid": "DACOtherWorldBank",
+  "kind": "aggregate",
+  "name": "other World Bank (DAC)"
+ },
+ {
+  "aliases": [
+   "Polynesia unspecified",
+   "Polynesia, regional"
+  ],
+  "dac_code": "1035",
+  "dcid": "DACPolynesiaUnallocated",
+  "kind": "aggregate",
+  "name": "Polynesia, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Private Donors, Total"
+  ],
+  "dac_code": "21600",
+  "dcid": "DACPrivateDonors",
+  "kind": "aggregate",
+  "name": "private donors (DAC)"
+ },
+ {
+  "aliases": [
+   "Regional Development Banks, Total"
+  ],
+  "dac_code": "20022",
+  "dcid": "DACRegionalDevelopmentBanks",
+  "kind": "aggregate",
+  "name": "regional development banks (DAC)"
+ },
+ {
+  "aliases": [
+   "South America unspecified",
+   "South America, regional"
+  ],
+  "dac_code": "489",
+  "dcid": "DACSouthAmericaUnallocated",
+  "kind": "aggregate",
+  "name": "South America, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "South & Central Asia, regional",
+   "Southern and Central Asia unspecified"
+  ],
+  "dac_code": "689",
+  "dcid": "DACSouthAndCentralAsiaUnallocated",
+  "kind": "aggregate",
+  "name": "South and Central Asia, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "South Asia, regional",
+   "Southern Asia unspecified"
+  ],
+  "dac_code": "679",
+  "dcid": "DACSouthAsiaUnallocated",
+  "kind": "aggregate",
+  "name": "South Asia, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "South of Sahara, regional",
+   "Sub-Saharan Africa unspecified"
+  ],
+  "dac_code": "289",
+  "dcid": "DACSouthOfSaharaUnallocated",
+  "kind": "aggregate",
+  "name": "South of Sahara, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "Southern Africa unspecified",
+   "Southern Africa, regional"
+  ],
+  "dac_code": "1029",
+  "dcid": "DACSouthernAfricaUnallocated",
+  "kind": "aggregate",
+  "name": "Southern Africa, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "United Nations, Total"
+  ],
+  "dac_code": "20021",
+  "dcid": "DACUnitedNations",
+  "kind": "aggregate",
+  "name": "United Nations entities (DAC)"
+ },
+ {
+  "aliases": [
+   "Western Africa unspecified",
+   "Western Africa, regional"
+  ],
+  "dac_code": "1030",
+  "dcid": "DACWesternAfricaUnallocated",
+  "kind": "aggregate",
+  "name": "Western Africa, unallocated by country (DAC)"
+ },
+ {
+  "aliases": [
+   "World Bank, Total"
+  ],
+  "dac_code": "20033",
+  "dcid": "DACWorldBank",
+  "kind": "aggregate",
+  "name": "World Bank (DAC)"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1618",
+  "dcid": "DavidAndLucilePackardFoundation",
+  "kind": "organisation",
+  "name": "David and Lucile Packard Foundation"
+ },
+ {
+  "aliases": [
+   "CAF",
+   "Corporacion Andina de Fomento",
+   "Development Bank of Latin America"
+  ],
+  "dac_code": "1015",
+  "dcid": "DevelopmentBankOfLatinAmericaAndTheCaribbean",
+  "kind": "organisation",
+  "name": "Development Bank of Latin America and the Caribbean"
+ },
+ {
+  "aliases": [
+   "BDEAC",
+   "Banque de Développement des États de l'Afrique Centrale",
+   "Dev. Bank of the Central African States"
+  ],
+  "dac_code": null,
+  "dcid": "DevelopmentBankOfTheCentralAfricanStates",
+  "kind": "organisation",
+  "name": "Development Bank of the Central African States"
+ },
+ {
+  "aliases": [
+   "Nationale Postcode Loterij"
+  ],
+  "dac_code": "1602",
+  "dcid": "DutchPostcodeLottery",
+  "kind": "organisation",
+  "name": "Dutch Postcode Lottery"
+ },
+ {
+  "aliases": [
+   "ECO Trade and Dev. Bank",
+   "ETDB"
+  ],
+  "dac_code": null,
+  "dcid": "ECOTradeAndDevelopmentBank",
+  "kind": "organisation",
+  "name": "ECO Trade and Development Bank"
+ },
+ {
+  "aliases": [
+   "European Company for the Financing of Railroad Rolling Stock"
+  ],
+  "dac_code": null,
+  "dcid": "EUROFIMA",
+  "kind": "organisation",
+  "name": "EUROFIMA"
+ },
+ {
+  "aliases": [
+   "EAC"
+  ],
+  "dac_code": "237",
+  "dcid": "EastAfricanCommunity",
+  "kind": "organisation",
+  "name": "East African Community"
+ },
+ {
+  "aliases": [
+   "Eastern & Southern African Trade & Dev. Bank (TDB)",
+   "PTA Bank",
+   "TDB",
+   "TDB Group",
+   "Trade and Development Bank"
+  ],
+  "dac_code": null,
+  "dcid": "EasternAndSouthernAfricanTradeAndDevelopmentBank",
+  "kind": "organisation",
+  "name": "Eastern and Southern African Trade and Development Bank"
+ },
+ {
+  "aliases": [
+   "CEPGL",
+   "ECGLC",
+   "Econ. Comm. of the Great Lakes Countries"
+  ],
+  "dac_code": null,
+  "dcid": "EconomicCommunityOfTheGreatLakesCountries",
+  "kind": "organisation",
+  "name": "Economic Community of the Great Lakes Countries"
+ },
+ {
+  "aliases": [
+   "CEDEAO",
+   "ECOWAS"
+  ],
+  "dac_code": null,
+  "dcid": "EconomicCommunityOfWestAfricanStates",
+  "kind": "organisation",
+  "name": "Economic Community of West African States"
+ },
+ {
+  "aliases": [
+   "EDB"
+  ],
+  "dac_code": null,
+  "dcid": "EurasianDevelopmentBank",
+  "kind": "organisation",
+  "name": "Eurasian Development Bank"
+ },
+ {
+  "aliases": [
+   "EFSD"
+  ],
+  "dac_code": "1041",
+  "dcid": "EurasianFundForStabilizationAndDevelopment",
+  "kind": "organisation",
+  "name": "Eurasian Fund for Stabilization and Development"
+ },
+ {
+  "aliases": [
+   "EBRD",
+   "European Bank for Reconstruction and Dev."
+  ],
+  "dac_code": "990",
+  "dcid": "EuropeanBankForReconstructionAndDevelopment",
+  "kind": "organisation",
+  "name": "European Bank for Reconstruction and Development"
+ },
+ {
+  "aliases": [
+   "ECSC"
+  ],
+  "dac_code": null,
+  "dcid": "EuropeanCoalAndSteelCommunity",
+  "kind": "organisation",
+  "name": "European Coal and Steel Community"
+ },
+ {
+  "aliases": [
+   "Commission of the European Communities",
+   "EC"
+  ],
+  "dac_code": "917",
+  "dcid": "EuropeanCommission",
+  "kind": "organisation",
+  "name": "European Commission"
+ },
+ {
+  "aliases": [
+   "EDF"
+  ],
+  "dac_code": null,
+  "dcid": "EuropeanDevelopmentFund",
+  "kind": "organisation",
+  "name": "European Development Fund"
+ },
+ {
+  "aliases": [
+   "EEC",
+   "European Common Market"
+  ],
+  "dac_code": null,
+  "dcid": "EuropeanEconomicCommunity",
+  "kind": "organisation",
+  "name": "European Economic Community"
+ },
+ {
+  "aliases": [
+   "EFTA"
+  ],
+  "dac_code": null,
+  "dcid": "EuropeanFreeTradeAssociation",
+  "kind": "organisation",
+  "name": "European Free Trade Association"
+ },
+ {
+  "aliases": [
+   "EIB"
+  ],
+  "dac_code": "919",
+  "dcid": "EuropeanInvestmentBank",
+  "kind": "organisation",
+  "name": "European Investment Bank"
+ },
+ {
+  "aliases": [],
+  "dac_code": null,
+  "dcid": "EuropeanReliefFund",
+  "kind": "organisation",
+  "name": "European Relief Fund"
+ },
+ {
+  "aliases": [
+   "ESF"
+  ],
+  "dac_code": null,
+  "dcid": "EuropeanSocialFund",
+  "kind": "organisation",
+  "name": "European Social Fund"
+ },
+ {
+  "aliases": [
+   "CEC FOR CEEC/NIS",
+   "EU Institutions",
+   "European Union",
+   "996"
+  ],
+  "dac_code": "918",
+  "dcid": "EuropeanUnionInstitutions",
+  "kind": "organisation",
+  "name": "European Union institutions"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1644",
+  "dcid": "FondationBotnar",
+  "kind": "organisation",
+  "name": "Fondation Botnar"
+ },
+ {
+  "aliases": [
+   "FAO",
+   "Food and Agriculture Organisation",
+   "Food and Agriculture Organization"
+  ],
+  "dac_code": "932",
+  "dcid": "FoodAndAgricultureOrganization",
+  "kind": "organisation",
+  "name": "Food and Agriculture Organization of the United Nations"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1627",
+  "dcid": "FordFoundation",
+  "kind": "organisation",
+  "name": "Ford Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": null,
+  "dcid": "ForeignCommonwealthAndDevelopmentOffice",
+  "kind": "organisation",
+  "name": "Foreign, Commonwealth and Development Office"
+ },
+ {
+  "aliases": [
+   "BMGF",
+   "Bill & Melinda Gates Foundation"
+  ],
+  "dac_code": "1601",
+  "dcid": "GatesFoundation",
+  "kind": "organisation",
+  "name": "Gates Foundation"
+ },
+ {
+  "aliases": [
+   "Gatsby Charitable Foundation"
+  ],
+  "dac_code": "1616",
+  "dcid": "GatsbyFoundation",
+  "kind": "organisation",
+  "name": "Gatsby Foundation"
+ },
+ {
+  "aliases": [
+   "GAVI",
+   "Global Alliance for Vaccines and Immunization"
+  ],
+  "dac_code": "1311",
+  "dcid": "Gavi",
+  "kind": "organisation",
+  "name": "Gavi, the Vaccine Alliance"
+ },
+ {
+  "aliases": [
+   "Deutsche Postcode Lotterie"
+  ],
+  "dac_code": "1647",
+  "dcid": "GermanPostcodeLottery",
+  "kind": "organisation",
+  "name": "German Postcode Lottery"
+ },
+ {
+  "aliases": [],
+  "dac_code": null,
+  "dcid": "GlobalAffairsCanada",
+  "kind": "organisation",
+  "name": "Global Affairs Canada"
+ },
+ {
+  "aliases": [
+   "GEF"
+  ],
+  "dac_code": "811",
+  "dcid": "GlobalEnvironmentFacility",
+  "kind": "organisation",
+  "name": "Global Environment Facility"
+ },
+ {
+  "aliases": [
+   "GFATM",
+   "The Global Fund to Fight AIDS, Tuberculosis and Malaria"
+  ],
+  "dac_code": "1312",
+  "dcid": "GlobalFund",
+  "kind": "organisation",
+  "name": "Global Fund"
+ },
+ {
+  "aliases": [
+   "GGGI"
+  ],
+  "dac_code": "1313",
+  "dcid": "GlobalGreenGrowthInstitute",
+  "kind": "organisation",
+  "name": "Global Green Growth Institute"
+ },
+ {
+  "aliases": [
+   "GPE"
+  ],
+  "dac_code": "997",
+  "dcid": "GlobalPartnershipForEducation",
+  "kind": "organisation",
+  "name": "Global Partnership for Education"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1650",
+  "dcid": "GoodVenturesFoundation",
+  "kind": "organisation",
+  "name": "Good Ventures Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1626",
+  "dcid": "GordonAndBettyMooreFoundation",
+  "kind": "organisation",
+  "name": "Gordon and Betty Moore Foundation"
+ },
+ {
+  "aliases": [
+   "GCF"
+  ],
+  "dac_code": "1016",
+  "dcid": "GreenClimateFund",
+  "kind": "organisation",
+  "name": "Green Climate Fund"
+ },
+ {
+  "aliases": [],
+  "dac_code": "20003",
+  "dcid": "GroupOfSeven",
+  "kind": "aggregate",
+  "name": "GroupOfSeven"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1612",
+  "dcid": "HAndMFoundation",
+  "kind": "organisation",
+  "name": "H&M Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1642",
+  "dcid": "HowardGBuffettFoundation",
+  "kind": "organisation",
+  "name": "Howard G. Buffett Foundation"
+ },
+ {
+  "aliases": [
+   "IIC",
+   "Inter-American Investment Corporation"
+  ],
+  "dac_code": "1019",
+  "dcid": "IDBInvest",
+  "kind": "organisation",
+  "name": "IDB Invest"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1608",
+  "dcid": "IKEAFoundation",
+  "kind": "organisation",
+  "name": "IKEA Foundation"
+ },
+ {
+  "aliases": [
+   "IMF (Concessional Trust Funds)"
+  ],
+  "dac_code": "958",
+  "dcid": "IMFConcessionalTrustFunds",
+  "kind": "organisation",
+  "name": "IMF Concessional Trust Funds"
+ },
+ {
+  "aliases": [
+   "IMF-RST"
+  ],
+  "dac_code": "1058",
+  "dcid": "IMFResilienceAndSustainabilityTrust",
+  "kind": "organisation",
+  "name": "IMF Resilience and Sustainability Trust"
+ },
+ {
+  "aliases": [
+   "Indus Basin"
+  ],
+  "dac_code": "650",
+  "dcid": "IndusBasinDevelopmentFund",
+  "kind": "organisation",
+  "name": "Indus Basin Development Fund"
+ },
+ {
+  "aliases": [
+   "IADB",
+   "IDB",
+   "Inter-American Dev. Bank"
+  ],
+  "dac_code": "909",
+  "dcid": "InterAmericanDevelopmentBank",
+  "kind": "organisation",
+  "name": "Inter-American Development Bank"
+ },
+ {
+  "aliases": [
+   "FSO",
+   "IDB Fund for Special Operations",
+   "IDB Special Oper. Fund"
+  ],
+  "dac_code": "912",
+  "dcid": "InterAmericanDevelopmentBankFundForSpecialOperations",
+  "kind": "organisation",
+  "name": "Inter-American Development Bank Fund for Special Operations"
+ },
+ {
+  "aliases": [
+   "IDB Group",
+   "Inter-American Development Bank, Total"
+  ],
+  "dac_code": "20014",
+  "dcid": "InterAmericanDevelopmentBankGroup",
+  "kind": "organisation",
+  "name": "Inter-American Development Bank Group"
+ },
+ {
+  "aliases": [
+   "IAEA"
+  ],
+  "dac_code": "944",
+  "dcid": "InternationalAtomicEnergyAgency",
+  "kind": "organisation",
+  "name": "International Atomic Energy Agency"
+ },
+ {
+  "aliases": [
+   "IBEC",
+   "International Bank for Economic Co-operation"
+  ],
+  "dac_code": null,
+  "dcid": "InternationalBankForEconomicCooperation",
+  "kind": "organisation",
+  "name": "International Bank for Economic Cooperation"
+ },
+ {
+  "aliases": [
+   "IBRD",
+   "World Bank-IBRD"
+  ],
+  "dac_code": "901",
+  "dcid": "InternationalBankForReconstructionAndDevelopment",
+  "kind": "organisation",
+  "name": "International Bank for Reconstruction and Development"
+ },
+ {
+  "aliases": [
+   "ICGEB"
+  ],
+  "dac_code": "1052",
+  "dcid": "InternationalCentreForGeneticEngineeringAndBiotechnology",
+  "kind": "organisation",
+  "name": "International Centre for Genetic Engineering and Biotechnology"
+ },
+ {
+  "aliases": [
+   "ICO"
+  ],
+  "dac_code": null,
+  "dcid": "InternationalCoffeeOrganization",
+  "kind": "organisation",
+  "name": "International Coffee Organization"
+ },
+ {
+  "aliases": [
+   "ICMP"
+  ],
+  "dac_code": "1049",
+  "dcid": "InternationalCommissionOnMissingPersons",
+  "kind": "organisation",
+  "name": "International Commission on Missing Persons"
+ },
+ {
+  "aliases": [
+   "ICPO",
+   "INTERPOL"
+  ],
+  "dac_code": "1043",
+  "dcid": "InternationalCriminalPoliceOrganization",
+  "kind": "organisation",
+  "name": "International Criminal Police Organization"
+ },
+ {
+  "aliases": [
+   "IDA",
+   "IDA-MDRI",
+   "World Bank-IDA",
+   "905"
+  ],
+  "dac_code": "904",
+  "dcid": "InternationalDevelopmentAssociation",
+  "kind": "organisation",
+  "name": "International Development Association"
+ },
+ {
+  "aliases": [
+   "IFC"
+  ],
+  "dac_code": "903",
+  "dcid": "InternationalFinanceCorporation",
+  "kind": "organisation",
+  "name": "International Finance Corporation"
+ },
+ {
+  "aliases": [
+   "IFAD",
+   "International Fund for Agricultural Dev."
+  ],
+  "dac_code": "988",
+  "dcid": "InternationalFundForAgriculturalDevelopment",
+  "kind": "organisation",
+  "name": "International Fund for Agricultural Development"
+ },
+ {
+  "aliases": [
+   "IIB"
+  ],
+  "dac_code": "1037",
+  "dcid": "InternationalInvestmentBank",
+  "kind": "organisation",
+  "name": "International Investment Bank"
+ },
+ {
+  "aliases": [
+   "ILO",
+   "International Labour Organisation"
+  ],
+  "dac_code": "940",
+  "dcid": "InternationalLabourOrganization",
+  "kind": "organisation",
+  "name": "International Labour Organization"
+ },
+ {
+  "aliases": [
+   "IMF",
+   "International Monetary Fund, Total",
+   "20013"
+  ],
+  "dac_code": "907",
+  "dcid": "InternationalMonetaryFund",
+  "kind": "organisation",
+  "name": "International Monetary Fund"
+ },
+ {
+  "aliases": [
+   "ITC",
+   "WTO - International Trade Centre"
+  ],
+  "dac_code": "1401",
+  "dcid": "InternationalTradeCentre",
+  "kind": "organisation",
+  "name": "International Trade Centre"
+ },
+ {
+  "aliases": [],
+  "dac_code": null,
+  "dcid": "IrelandDepartmentOfForeignAffairs",
+  "kind": "organisation",
+  "name": "Irish Department of Foreign Affairs"
+ },
+ {
+  "aliases": [
+   "IsDB",
+   "Islamic Dev. Bank"
+  ],
+  "dac_code": "976",
+  "dcid": "IslamicDevelopmentBank",
+  "kind": "organisation",
+  "name": "Islamic Development Bank"
+ },
+ {
+  "aliases": [
+   "ISFD",
+   "Islamic Solidarity Fund for Dev."
+  ],
+  "dac_code": null,
+  "dcid": "IslamicSolidarityFundForDevelopment",
+  "kind": "organisation",
+  "name": "Islamic Solidarity Fund for Development"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1636",
+  "dcid": "JacobsFoundation",
+  "kind": "organisation",
+  "name": "Jacobs Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1619",
+  "dcid": "JohnDAndCatherineTMacArthurFoundation",
+  "kind": "organisation",
+  "name": "John D. and Catherine T. MacArthur Foundation"
+ },
+ {
+  "aliases": [
+   "Joint Sustainable Development Goals Fund"
+  ],
+  "dac_code": "1048",
+  "dcid": "JointSDGFund",
+  "kind": "organisation",
+  "name": "Joint SDG Fund"
+ },
+ {
+  "aliases": [
+   "UNAIDS"
+  ],
+  "dac_code": "971",
+  "dcid": "JointUnitedNationsProgrammeOnHIVAIDS",
+  "kind": "organisation",
+  "name": "Joint United Nations Programme on HIV/AIDS"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1633",
+  "dcid": "LEGOFoundation",
+  "kind": "organisation",
+  "name": "LEGO Foundation"
+ },
+ {
+  "aliases": [
+   "La Caixa Banking Foundation"
+  ],
+  "dac_code": "1639",
+  "dcid": "LaCaixaFoundation",
+  "kind": "organisation",
+  "name": "la Caixa Foundation"
+ },
+ {
+  "aliases": [
+   "LAAD",
+   "Latin American Agribusiness Dev. Corp."
+  ],
+  "dac_code": null,
+  "dcid": "LatinAmericanAgribusinessDevelopmentCorporation",
+  "kind": "organisation",
+  "name": "Latin American Agribusiness Development Corporation"
+ },
+ {
+  "aliases": [
+   "COLAC",
+   "Confederación Latinoamericana de Cooperativas de Ahorro y Crédito",
+   "Latin Amer. Conf. of Saving & Credit Coop."
+  ],
+  "dac_code": null,
+  "dcid": "LatinAmericanConfederationOfSavingsAndCreditCooperatives",
+  "kind": "organisation",
+  "name": "Latin American Confederation of Savings and Credit Cooperatives"
+ },
+ {
+  "aliases": [
+   "Andean Reserve Fund",
+   "FLAR",
+   "Fondo Latinoamericano de Reservas"
+  ],
+  "dac_code": null,
+  "dcid": "LatinAmericanReserveFund",
+  "kind": "organisation",
+  "name": "Latin American Reserve Fund"
+ },
+ {
+  "aliases": [
+   "C&A Foundation"
+  ],
+  "dac_code": "1613",
+  "dcid": "LaudesFoundation",
+  "kind": "organisation",
+  "name": "Laudes Foundation"
+ },
+ {
+  "aliases": [
+   "Arab League",
+   "LAS"
+  ],
+  "dac_code": null,
+  "dcid": "LeagueOfArabStates",
+  "kind": "organisation",
+  "name": "League of Arab States"
+ },
+ {
+  "aliases": [
+   "Helmsley Charitable Trust"
+  ],
+  "dac_code": "1648",
+  "dcid": "LeonaMAndHarryBHelmsleyCharitableTrust",
+  "kind": "organisation",
+  "name": "Leona M. and Harry B. Helmsley Charitable Trust"
+ },
+ {
+  "aliases": [
+   "Fondation MAVA"
+  ],
+  "dac_code": "1610",
+  "dcid": "MAVAFoundation",
+  "kind": "organisation",
+  "name": "MAVA Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1638",
+  "dcid": "MargaretACargillFoundation",
+  "kind": "organisation",
+  "name": "Margaret A. Cargill Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1606",
+  "dcid": "MastercardFoundation",
+  "kind": "organisation",
+  "name": "Mastercard Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1631",
+  "dcid": "McKnightFoundation",
+  "kind": "organisation",
+  "name": "McKnight Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1605",
+  "dcid": "MetLifeFoundation",
+  "kind": "organisation",
+  "name": "MetLife Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1621",
+  "dcid": "MichaelAndSusanDellFoundation",
+  "kind": "organisation",
+  "name": "Michael & Susan Dell Foundation"
+ },
+ {
+  "aliases": [
+   "MLF",
+   "Montreal Protocol Fund",
+   "Multilateral Fund"
+  ],
+  "dac_code": "812",
+  "dcid": "MultilateralFundMontrealProtocol",
+  "kind": "organisation",
+  "name": "Multilateral Fund for the Implementation of the Montreal Protocol"
+ },
+ {
+  "aliases": [
+   "MIGA",
+   "World Bank-MIGA"
+  ],
+  "dac_code": "902",
+  "dcid": "MultilateralInvestmentGuaranteeAgency",
+  "kind": "organisation",
+  "name": "Multilateral Investment Guarantee Agency"
+ },
+ {
+  "aliases": [
+   "NDB"
+  ],
+  "dac_code": "1044",
+  "dcid": "NewDevelopmentBank",
+  "kind": "organisation",
+  "name": "New Development Bank"
+ },
+ {
+  "aliases": [
+   "NDF"
+  ],
+  "dac_code": "104",
+  "dcid": "NordicDevelopmentFund",
+  "kind": "organisation",
+  "name": "Nordic Development Fund"
+ },
+ {
+  "aliases": [
+   "NEFCO",
+   "Nefco",
+   "Nordic Green Bank"
+  ],
+  "dac_code": null,
+  "dcid": "NordicEnvironmentFinanceCorporation",
+  "kind": "organisation",
+  "name": "Nordic Environment Finance Corporation"
+ },
+ {
+  "aliases": [
+   "NIB"
+  ],
+  "dac_code": null,
+  "dcid": "NordicInvestmentBank",
+  "kind": "organisation",
+  "name": "Nordic Investment Bank"
+ },
+ {
+  "aliases": [
+   "NADB",
+   "NADBank"
+  ],
+  "dac_code": "1045",
+  "dcid": "NorthAmericanDevelopmentBank",
+  "kind": "organisation",
+  "name": "North American Development Bank"
+ },
+ {
+  "aliases": [
+   "Norsk Postkodelotteri"
+  ],
+  "dac_code": "1634",
+  "dcid": "NorwegianPostcodeLottery",
+  "kind": "organisation",
+  "name": "Norwegian Postcode Lottery"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1649",
+  "dcid": "NovoNordiskFoundation",
+  "kind": "organisation",
+  "name": "Novo Nordisk Foundation"
+ },
+ {
+  "aliases": [
+   "OFID",
+   "OPEC Fund",
+   "OPEC Fund for International Dev."
+  ],
+  "dac_code": "951",
+  "dcid": "OPECFundForInternationalDevelopment",
+  "kind": "organisation",
+  "name": "The OPEC Fund for International Development"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1611",
+  "dcid": "OakFoundation",
+  "kind": "organisation",
+  "name": "Oak Foundation"
+ },
+ {
+  "aliases": [
+   "Omidyar Network Fund, Inc."
+  ],
+  "dac_code": "1622",
+  "dcid": "OmidyarNetwork",
+  "kind": "organisation",
+  "name": "Omidyar Network"
+ },
+ {
+  "aliases": [
+   "OSF"
+  ],
+  "dac_code": "1643",
+  "dcid": "OpenSocietyFoundations",
+  "kind": "organisation",
+  "name": "Open Society Foundations"
+ },
+ {
+  "aliases": [
+   "OSCE"
+  ],
+  "dac_code": "978",
+  "dcid": "OrganizationForSecurityAndCoOperationInEurope",
+  "kind": "organisation",
+  "name": "Organization for Security and Co-operation in Europe"
+ },
+ {
+  "aliases": [
+   "OAS",
+   "OEA"
+  ],
+  "dac_code": "1056",
+  "dcid": "OrganizationOfAmericanStates",
+  "kind": "organisation",
+  "name": "Organization of American States"
+ },
+ {
+  "aliases": [
+   "OAPEC",
+   "Org. of Arab Petroleum Exporting Countries"
+  ],
+  "dac_code": null,
+  "dcid": "OrganizationOfArabPetroleumExportingCountries",
+  "kind": "organisation",
+  "name": "Organization of Arab Petroleum Exporting Countries"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1604",
+  "dcid": "PeoplesPostcodeLottery",
+  "kind": "organisation",
+  "name": "People's Postcode Lottery"
+ },
+ {
+  "aliases": [
+   "FONPLATA",
+   "FONPLATA Development Bank",
+   "Plata Basin Financial Dev. Fund",
+   "Río de la Plata Basin Financial Development Fund"
+  ],
+  "dac_code": null,
+  "dcid": "PlataBasinFinancialDevelopmentFund",
+  "kind": "organisation",
+  "name": "Plata Basin Financial Development Fund"
+ },
+ {
+  "aliases": [
+   "Postcode Lottery Group, Total"
+  ],
+  "dac_code": "20035",
+  "dcid": "PostcodeLotteryGroup",
+  "kind": "organisation",
+  "name": "Postcode Lottery Group"
+ },
+ {
+  "aliases": [
+   "PIDG"
+  ],
+  "dac_code": "1014",
+  "dcid": "PrivateInfrastructureDevelopmentGroup",
+  "kind": "organisation",
+  "name": "Private Infrastructure Development Group"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1623",
+  "dcid": "RockefellerFoundation",
+  "kind": "organisation",
+  "name": "Rockefeller Foundation"
+ },
+ {
+  "aliases": [
+   "SESRIC"
+  ],
+  "dac_code": "1026",
+  "dcid": "SESRIC",
+  "kind": "organisation",
+  "name": "Statistical, Economic and Social Research and Training Centre for Islamic Countries"
+ },
+ {
+  "aliases": [
+   "SADF"
+  ],
+  "dac_code": null,
+  "dcid": "SouthAsianDevelopmentFund",
+  "kind": "organisation",
+  "name": "South Asian Development Fund"
+ },
+ {
+  "aliases": [
+   "Susan T. Buffett Foundation"
+  ],
+  "dac_code": "1641",
+  "dcid": "SusanThompsonBuffettFoundation",
+  "kind": "organisation",
+  "name": "Susan Thompson Buffett Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": null,
+  "dcid": "SwedishInternationalDevelopmentCooperationAgency",
+  "kind": "organisation",
+  "name": "Swedish International Development Cooperation Agency"
+ },
+ {
+  "aliases": [
+   "Svenska Postkodlotteriet"
+  ],
+  "dac_code": "1603",
+  "dcid": "SwedishPostcodeLottery",
+  "kind": "organisation",
+  "name": "Swedish Postcode Lottery"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1629",
+  "dcid": "UBSOptimusFoundation",
+  "kind": "organisation",
+  "name": "UBS Optimus Foundation"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1022",
+  "dcid": "UNInterAgencyPooledFunds",
+  "kind": "organisation",
+  "name": "UN inter-agency pooled funds"
+ },
+ {
+  "aliases": [
+   "UN-Relief and Works Agency",
+   "UNRWA"
+  ],
+  "dac_code": "964",
+  "dcid": "UNRWA",
+  "kind": "organisation",
+  "name": "United Nations Relief and Works Agency for Palestine Refugees in the Near East"
+ },
+ {
+  "aliases": [
+   "UN Women",
+   "UN-Women"
+  ],
+  "dac_code": "1046",
+  "dcid": "UNWomen",
+  "kind": "organisation",
+  "name": "United Nations Entity for Gender Equality and the Empowerment of Women"
+ },
+ {
+  "aliases": [
+   "COVID-19 Response and Recovery Multi-Partner Trust Fund",
+   "UN COVID-19 MPTF"
+  ],
+  "dac_code": "1047",
+  "dcid": "UnitedNationsCOVID19ResponseAndRecoveryFund",
+  "kind": "organisation",
+  "name": "United Nations COVID-19 Response and Recovery Fund"
+ },
+ {
+  "aliases": [
+   "UNCDF"
+  ],
+  "dac_code": "1039",
+  "dcid": "UnitedNationsCapitalDevelopmentFund",
+  "kind": "organisation",
+  "name": "United Nations Capital Development Fund"
+ },
+ {
+  "aliases": [
+   "UN-Children's Fund",
+   "UNICEF"
+  ],
+  "dac_code": "963",
+  "dcid": "UnitedNationsChildrensFund",
+  "kind": "organisation",
+  "name": "United Nations Children's Fund"
+ },
+ {
+  "aliases": [
+   "UN Trade and Development",
+   "UNCTAD"
+  ],
+  "dac_code": "962",
+  "dcid": "UnitedNationsConferenceOnTradeAndDevelopment",
+  "kind": "organisation",
+  "name": "United Nations Conference on Trade and Development"
+ },
+ {
+  "aliases": [
+   "DCO",
+   "UN DCO"
+  ],
+  "dac_code": "1057",
+  "dcid": "UnitedNationsDevelopmentCoordinationOffice",
+  "kind": "organisation",
+  "name": "United Nations Development Coordination Office"
+ },
+ {
+  "aliases": [
+   "UN-Development Fund for Women",
+   "UNIFEM"
+  ],
+  "dac_code": null,
+  "dcid": "UnitedNationsDevelopmentFundForWomen",
+  "kind": "organisation",
+  "name": "United Nations Development Fund for Women"
+ },
+ {
+  "aliases": [
+   "UN-Development Programme",
+   "UNDP"
+  ],
+  "dac_code": "959",
+  "dcid": "UnitedNationsDevelopmentProgramme",
+  "kind": "organisation",
+  "name": "United Nations Development Programme"
+ },
+ {
+  "aliases": [
+   "ESCWA",
+   "UNESCWA"
+  ],
+  "dac_code": "1403",
+  "dcid": "UnitedNationsEconomicAndSocialCommissionForWesternAsia",
+  "kind": "organisation",
+  "name": "United Nations Economic and Social Commission for Western Asia"
+ },
+ {
+  "aliases": [
+   "ECE",
+   "UNECE"
+  ],
+  "dac_code": "948",
+  "dcid": "UnitedNationsEconomicCommissionForEurope",
+  "kind": "organisation",
+  "name": "United Nations Economic Commission for Europe"
+ },
+ {
+  "aliases": [
+   "UN-UNETPSA",
+   "UNETPSA"
+  ],
+  "dac_code": null,
+  "dcid": "UnitedNationsEducationalAndTrainingProgrammeForSouthernAfrica",
+  "kind": "organisation",
+  "name": "United Nations Educational and Training Programme for Southern Africa"
+ },
+ {
+  "aliases": [
+   "UN-Educ., Scientific and Cultural Org.",
+   "UNESCO"
+  ],
+  "dac_code": null,
+  "dcid": "UnitedNationsEducationalScientificAndCulturalOrganization",
+  "kind": "organisation",
+  "name": "United Nations Educational, Scientific and Cultural Organization"
+ },
+ {
+  "aliases": [
+   "UN-Environment Programme",
+   "UNEP"
+  ],
+  "dac_code": "807",
+  "dcid": "UnitedNationsEnvironmentProgramme",
+  "kind": "organisation",
+  "name": "United Nations Environment Programme"
+ },
+ {
+  "aliases": [
+   "UN-Fund for Drug Abuse Control",
+   "UNFDAC"
+  ],
+  "dac_code": null,
+  "dcid": "UnitedNationsFundForDrugAbuseControl",
+  "kind": "organisation",
+  "name": "United Nations Fund for Drug Abuse Control"
+ },
+ {
+  "aliases": [
+   "UN-Fund for Human Rights"
+  ],
+  "dac_code": null,
+  "dcid": "UnitedNationsFundForHumanRights",
+  "kind": "organisation",
+  "name": "United Nations Fund for Human Rights"
+ },
+ {
+  "aliases": [
+   "UN-General Assembly",
+   "UNGA"
+  ],
+  "dac_code": null,
+  "dcid": "UnitedNationsGeneralAssembly",
+  "kind": "organisation",
+  "name": "United Nations General Assembly"
+ },
+ {
+  "aliases": [
+   "UN-High Commissioner for Refugees",
+   "UNHCR"
+  ],
+  "dac_code": "967",
+  "dcid": "UnitedNationsHighCommissionerForRefugees",
+  "kind": "organisation",
+  "name": "Office of the United Nations High Commissioner for Refugees"
+ },
+ {
+  "aliases": [
+   "UN-Industrial Development Organization",
+   "UNIDO"
+  ],
+  "dac_code": "1406",
+  "dcid": "UnitedNationsIndustrialDevelopmentOrganization",
+  "kind": "organisation",
+  "name": "United Nations Industrial Development Organization"
+ },
+ {
+  "aliases": [
+   "UNIDIR"
+  ],
+  "dac_code": "1038",
+  "dcid": "UnitedNationsInstituteForDisarmamentResearch",
+  "kind": "organisation",
+  "name": "United Nations Institute for Disarmament Research"
+ },
+ {
+  "aliases": [
+   "INSTRAW",
+   "UN-INSTRAW"
+  ],
+  "dac_code": null,
+  "dcid": "UnitedNationsInternationalResearchAndTrainingInstituteForTheAdvancementOfWomen",
+  "kind": "organisation",
+  "name": "United Nations International Research and Training Institute for the Advancement of Women"
+ },
+ {
+  "aliases": [
+   "UNODA"
+  ],
+  "dac_code": "1051",
+  "dcid": "UnitedNationsOfficeForDisarmamentAffairs",
+  "kind": "organisation",
+  "name": "United Nations Office for Disarmament Affairs"
+ },
+ {
+  "aliases": [
+   "UNOCT"
+  ],
+  "dac_code": "1042",
+  "dcid": "UnitedNationsOfficeOfCounterTerrorism",
+  "kind": "organisation",
+  "name": "United Nations Office of Counter-Terrorism"
+ },
+ {
+  "aliases": [
+   "UN-Office on Drugs and Crime",
+   "UNDCP",
+   "UNODC"
+  ],
+  "dac_code": "1040",
+  "dcid": "UnitedNationsOfficeOnDrugsAndCrime",
+  "kind": "organisation",
+  "name": "United Nations Office on Drugs and Crime"
+ },
+ {
+  "aliases": [
+   "PBF",
+   "Peacebuilding Fund",
+   "UN Peacebuilding Fund",
+   "UNPBF"
+  ],
+  "dac_code": "923",
+  "dcid": "UnitedNationsPeacebuildingFund",
+  "kind": "organisation",
+  "name": "United Nations Peacebuilding Fund"
+ },
+ {
+  "aliases": [
+   "UN-Population Fund",
+   "UNFPA"
+  ],
+  "dac_code": "974",
+  "dcid": "UnitedNationsPopulationFund",
+  "kind": "organisation",
+  "name": "United Nations Population Fund"
+ },
+ {
+  "aliases": [
+   "UN-Regular Programme of Technical Assistance",
+   "UNTA"
+  ],
+  "dac_code": "960",
+  "dcid": "UnitedNationsRegularProgrammeOfTechnicalAssistance",
+  "kind": "organisation",
+  "name": "United Nations Regular Programme of Technical Assistance"
+ },
+ {
+  "aliases": [
+   "RPTC",
+   "UN-Regular Programme of Technical Coop."
+  ],
+  "dac_code": null,
+  "dcid": "UnitedNationsRegularProgrammeOfTechnicalCooperation",
+  "kind": "organisation",
+  "name": "United Nations Regular Programme of Technical Cooperation"
+ },
+ {
+  "aliases": [
+   "UN Secretariat"
+  ],
+  "dac_code": "1036",
+  "dcid": "UnitedNationsSecretariat",
+  "kind": "organisation",
+  "name": "Secretariat of the United Nations"
+ },
+ {
+  "aliases": [
+   "Bernard van Leer Foundation"
+  ],
+  "dac_code": "1609",
+  "dcid": "VanLeerFoundation",
+  "kind": "organisation",
+  "name": "Van Leer Foundation"
+ },
+ {
+  "aliases": [
+   "SPRP",
+   "WHO-Strategic Preparedness and Response Plan"
+  ],
+  "dac_code": "1050",
+  "dcid": "WHOStrategicPreparednessAndResponsePlan",
+  "kind": "organisation",
+  "name": "WHO Strategic Preparedness and Response Plan"
+ },
+ {
+  "aliases": [
+   "Wellcome"
+  ],
+  "dac_code": "1628",
+  "dcid": "WellcomeTrust",
+  "kind": "organisation",
+  "name": "Wellcome Trust"
+ },
+ {
+  "aliases": [
+   "BOAD",
+   "Banque Ouest Africaine de Développement",
+   "WADB",
+   "West African Development Bank - BOAD"
+  ],
+  "dac_code": null,
+  "dcid": "WestAfricanDevelopmentBank",
+  "kind": "organisation",
+  "name": "West African Development Bank"
+ },
+ {
+  "aliases": [
+   "UEMOA",
+   "UMOA",
+   "Union Monétaire Ouest Africaine",
+   "Union Économique et Monétaire Ouest Africaine",
+   "WAEMU",
+   "WAMU",
+   "West African Economic and Monetary Union"
+  ],
+  "dac_code": null,
+  "dcid": "WestAfricanMonetaryUnion",
+  "kind": "organisation",
+  "name": "West African Monetary Union"
+ },
+ {
+  "aliases": [],
+  "dac_code": "1624",
+  "dcid": "WilliamAndFloraHewlettFoundation",
+  "kind": "organisation",
+  "name": "William and Flora Hewlett Foundation"
+ },
+ {
+  "aliases": [
+   "World Bank Group, Total"
+  ],
+  "dac_code": "20012",
+  "dcid": "WorldBankGroup",
+  "kind": "organisation",
+  "name": "World Bank Group"
+ },
+ {
+  "aliases": [
+   "WDF"
+  ],
+  "dac_code": "1630",
+  "dcid": "WorldDiabetesFoundation",
+  "kind": "organisation",
+  "name": "World Diabetes Foundation"
+ },
+ {
+  "aliases": [
+   "UN-World Food Programme",
+   "WFP"
+  ],
+  "dac_code": "966",
+  "dcid": "WorldFoodProgramme",
+  "kind": "organisation",
+  "name": "World Food Programme"
+ },
+ {
+  "aliases": [
+   "WHO",
+   "World Health Organisation"
+  ],
+  "dac_code": "928",
+  "dcid": "WorldHealthOrganization",
+  "kind": "organisation",
+  "name": "World Health Organization"
+ },
+ {
+  "aliases": [
+   "UN-World Intellectual Property Organization",
+   "WIPO"
+  ],
+  "dac_code": null,
+  "dcid": "WorldIntellectualPropertyOrganization",
+  "kind": "organisation",
+  "name": "World Intellectual Property Organization"
+ },
+ {
+  "aliases": [
+   "UN-World Meteorological Organization",
+   "WMO",
+   "World Meteorological Organisation"
+  ],
+  "dac_code": null,
+  "dcid": "WorldMeteorologicalOrganization",
+  "kind": "organisation",
+  "name": "World Meteorological Organization"
+ },
+ {
+  "aliases": [
+   "OIE",
+   "WOAH"
+  ],
+  "dac_code": "1054",
+  "dcid": "WorldOrganisationForAnimalHealth",
+  "kind": "organisation",
+  "name": "World Organisation for Animal Health"
+ },
+ {
+  "aliases": [
+   "UN Tourism",
+   "UNWTO",
+   "World Tourism Organisation"
+  ],
+  "dac_code": "1023",
+  "dcid": "WorldTourismOrganization",
+  "kind": "organisation",
+  "name": "World Tourism Organization"
+ },
+ {
+  "aliases": [
+   "WTO",
+   "World Trade Organisation"
+  ],
+  "dac_code": "1404",
+  "dcid": "WorldTradeOrganization",
+  "kind": "organisation",
+  "name": "World Trade Organization"
+ }
+]

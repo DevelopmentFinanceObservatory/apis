@@ -132,7 +132,8 @@ def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_
     other dropped phrase is the user's own words, quoted; one that asked to leave something
     out (`DepartureFact.left_out`) says the search did not apply it. With no words (`asked`
     `None`: a resubmit, or a value no name exists for) it names what was left out
-    (`DepartureFact.values`)."""
+    (`DepartureFact.values`), or with `shown` the measure the answer shows in place of the
+    default's (`departures.measure_shown_instead`)."""
     if fact.binding_ref == UNIT_REF:
         if fact.shown is None:
             raise ValueError("a price basis departure needs the price basis shown")
@@ -142,6 +143,9 @@ def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_
         if not fact.values:
             raise ValueError("measure_not_applied with nothing asked needs the values left out")
         values = join_labels(list(fact.values))
+        if fact.shown is not None:
+            verb = "shows" if shows_data else "checked"
+            return f"This {verb} {fact.shown}, not {values}."
         if shows_data:
             return f"This shows the measure without {values}."
         return f"This check left out {values}."

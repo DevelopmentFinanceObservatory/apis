@@ -22,7 +22,8 @@ The seven policies run in order, each over the survivors of the one before:
    when the window starts before grant-equivalent reporting does (`GE_STARTS`) or names no
    start year, so the years before it stay in the answer. A part with no basis because a
    place is named without a direction keeps both where its wanted dataset publishes one of
-   them, so `default_dataset` decides.
+   them, so the step after the election takes the one its wanted dataset publishes
+   (`phase_rank_bind._house_dataset_step`).
 3. `net_vs_gross`: among shapes with a `nettingBasis` slot, one that offers the basis's
    netting basis, Gross for a basis that carries none and with no basis.
 4. `commit_vs_disb`: among FinancialObligation shapes and FinancialFlow shapes with a
@@ -38,7 +39,10 @@ The seven policies run in order, each over the survivors of the one before:
    house default for the kind of question. An opt-in table is its own dataset, so the
    imputed multilateral sectors family fits no house default. A basis the wanted dataset
    does not publish leaves none of its shapes standing, so the policy keeps the shapes of
-   the dataset that does. A recipient's grant equivalents are the CRS's.
+   the dataset that does. A recipient's grant equivalents are the CRS's. The bind's own
+   step runs every policy but this one: the move to the wanted dataset is decided once,
+   after the election, by the step that keeps this policy's shapes
+   (`phase_rank_bind._house_dataset_step`).
 7. `data_at_places`: a shape with data at the named places.
 
 The five convention policies (`CONVENTION_POLICIES`) run first, so a dataset default
@@ -271,6 +275,7 @@ def context_of(
     basis_entries: Sequence[Entry] = (),
     undirected_axis: RoleAxis | None = None,
     named_values: Collection[str] = (),
+    breakdown_systems: Collection[str] = (),
 ) -> Context:
     """The part's context over the pool before any policy narrows it.
 
@@ -280,7 +285,9 @@ def context_of(
     to that kind (`CodeIndex.house_case_systems`). A code of such a system admitted on a
     pool shape makes the part that kind of question (`sector` for a sector or purpose).
     Otherwise a place on the destination axis, on both axes or on none makes it a
-    `recipient` question, and places that are all donors make it a `donor` question.
+    `recipient` question, and places that are all donors make it a `donor` question. An
+    axis the part asks member by member or an operation runs over reads as a place on it
+    (`Frame.asked_directions`).
     The part's shape (read from the same places and admitted codes) and its window elect
     its basis (`scope.basis.elect_part_basis`), as the part's basis record reads it, from the
     datasets the pool's shapes are answered from (`pool_datasets`, in pool order): the
@@ -289,7 +296,9 @@ def context_of(
     (`ScopeState.entries_on`), win over the convention. A place named without a direction
     is read on `undirected_axis` where one is given (`undirected.settle_undirected_axis`), so the
     part is the question its directed twin asks. `named_values` are the measure values the
-    part's phrase names.
+    part's phrase names. `breakdown_systems` are the code systems the part's words name as a
+    breakdown of a pool shape ("by sector"), which make it that kind of question and that
+    shape of part as an admitted code of the system does.
     """
     window = frame.window.value
     if window == "all":
@@ -298,12 +307,12 @@ def context_of(
         pre_ge = False
     else:
         pre_ge = window.start_year is None or window.start_year < GE_STARTS
-    directions = frame.directions(undirected_axis)
+    directions = frame.asked_directions(undirected_axis)
     systems = {
         match.code_system
         for i in pool
         for match in (admitted_qualifiers[i] if admitted_qualifiers else ())
-    }
+    } | set(breakdown_systems)
     admitted = {case_systems[system] for system in systems if system in case_systems}
     case: HouseDefaultCase | None
     if admitted:
@@ -410,7 +419,10 @@ def _declared_basis(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
     return [s.index for s in shapes if not outranked(s)]
 
 
-def _default_dataset(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
+def default_dataset(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
+    """The shapes answered from the dataset the house rule names for the part
+    (`Context.wanted_dataset`), none when it names none, which the ``default_dataset``
+    policy keeps."""
     if ctx.wanted_dataset is None:
         return []
     return [s.index for s in shapes if ctx.wanted_dataset in s.datasets]
@@ -467,7 +479,7 @@ _POLICIES: Mapping[
     "net_vs_gross": (_netted, _netting),
     "commit_vs_disb": (_flow_or_obligation, _disbursed),
     "declared_basis": (_any_shape, _declared_basis),
-    "default_dataset": (_any_shape, _default_dataset),
+    "default_dataset": (_any_shape, default_dataset),
     "data_at_places": (_any_shape, _with_data),
 }
 
@@ -498,8 +510,10 @@ def apply_house_policies(
     ratings: Mapping[int, float] | None = None,
     holds: Mapping[int, bool] | None = None,
     reported: Collection[int] | None = None,
+    policies: Sequence[PolicyName] = POLICY_ORDER,
 ) -> PolicyChoice:
-    """The pool shape the house policies and the tie-break elect.
+    """The pool shape the house policies, `policies` in their order, and the tie-break
+    elect.
 
     `facts` covers every pool shape (`shape_facts`), `chosen` is the binder's pick, and
     `ratings` the binder's per-index rating of the pool when it gives no election
@@ -523,7 +537,7 @@ def apply_house_policies(
     ]
     context = _servable(context, candidates)
     fired: list[PolicyName] = []
-    for policy in POLICY_ORDER:
+    for policy in policies:
         kept = apply_policy(policy, candidates, context)
         set_aside = {s.index for s in candidates} - {s.index for s in kept}
         if set_aside if reported is None else not set_aside.isdisjoint(reported):

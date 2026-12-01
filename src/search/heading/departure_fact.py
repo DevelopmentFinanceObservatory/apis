@@ -176,7 +176,8 @@ class DepartureFact:
     - `values` (`measure_not_applied`): when `asked` is `None`, what the answer does not
       apply: on a door that holds no words (a resubmit) the names of the posted values, and
       for a dropped value no name exists for its slot's words ("a requested gender
-      value").
+      value"); on an answer from a dataset defaulted to after the default's last year, the
+      measure the default datasets read, with `shown` the measure the answer shows.
     - `left_out` (`measure_not_applied`): `asked` is the request's words for something it
       asked to leave out ("excluding humanitarian aid"), which the answer does not.
     - `recipient` (`core_contribution_read`): what the multilateral recipient `shown` names

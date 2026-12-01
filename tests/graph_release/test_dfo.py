@@ -32,7 +32,7 @@ from code_index.export import (
     check_member_series,
 )
 from code_index.loader import content_hash, parse_index
-from dc_graph import GraphClient, parse_arcs
+from dc_graph import GraphClient, SubjectPage, parse_arcs
 from graph_release import declarations as release_declarations
 from graph_release.declarations import DECLARATIONS, Declarations
 from graph_release.dfo import (
@@ -48,6 +48,7 @@ from graph_release.dfo import (
     read_base_parties,
     stage_dfo_parts,
 )
+from graph_release.entities import EntityRecord, parse_entities
 from graph_release.format import conform_part
 from graph_release.platform import PlatformParts, PlatformRefusal
 from tests.graph_release.recorded import (
@@ -57,6 +58,7 @@ from tests.graph_release.recorded import (
     SLICE_BASE_PARTIES,
     SLICE_DECLARATIONS,
     UNHELD_PARTY,
+    NoEntityPopulation,
     RecordedMixer,
     platform_parts,
     slice_platform_parts,
@@ -191,7 +193,7 @@ def test_base_parties_are_the_parties_the_release_does_not_answer() -> None:
 
 
 def test_base_parties_refuse_a_party_the_mixer_answers_with_no_node() -> None:
-    class Empty:
+    class Empty(NoEntityPopulation):
         def node_arcs_many(self, dcids, *, properties):
             return dict.fromkeys(dcids)
 
@@ -199,8 +201,54 @@ def test_base_parties_refuse_a_party_the_mixer_answers_with_no_node() -> None:
         read_base_parties(["country/KGZ"], graph=Empty())
 
 
+class _PopulationMixer(RecordedMixer):
+    """`RecordedMixer` with one organisation no dataset holds, typed `Organization`."""
+
+    def __init__(self, *, truncated: bool = False) -> None:
+        super().__init__()
+        self.truncated = truncated
+
+    def node_subjects(self, dcid, *, property, filters=None, max_results):
+        dcids = ("ExampleFoundation",) if dcid == "Organization" else ()
+        return SubjectPage(dcids=dcids, truncated=self.truncated and bool(dcids))
+
+    def node_arcs_many(self, dcids, *, properties):
+        found = super().node_arcs_many(
+            [dcid for dcid in dcids if dcid != "ExampleFoundation"], properties=properties
+        )
+        if "ExampleFoundation" in dcids:
+            found["ExampleFoundation"] = {
+                "alternateName": ("EF",),
+                "dacCode": ("1700",),
+                "name": ("Example Foundation",),
+                "typeOf": ("Organization",),
+            }
+        return found
+
+
+def test_entities_hold_an_organisation_no_dataset_holds() -> None:
+    """The base-party read takes the graph's entity populations, so the `entities` part names an
+    organisation whether or not a dataset carries it, and the DFO parts rebuild from the stored
+    answer alone."""
+    inputs = dfo_inputs(slice_platform_parts(), SLICE_DECLARATIONS)
+    base = read_base_parties(base_party_ids(inputs), graph=_PopulationMixer())
+
+    built = build_dfo_parts(inputs, base)
+
+    assert EntityRecord(
+        "ExampleFoundation", "Example Foundation", "organisation", ("EF",), "1700"
+    ) in (parse_entities(built.entities))
+    assert build_dfo_parts(inputs, built.base_parties) == built
+
+
+def test_a_truncated_entity_population_refuses_the_build() -> None:
+    with pytest.raises(PlatformRefusal) as refused:
+        read_base_parties(["country/KGZ"], graph=_PopulationMixer(truncated=True))
+    assert refused.value.code == "entities_refused"
+
+
 def test_base_parties_let_a_mixer_error_propagate() -> None:
-    class Failing:
+    class Failing(NoEntityPopulation):
         def node_arcs_many(self, dcids, *, properties):
             raise TimeoutError("mixer read timed out")
 
@@ -328,7 +376,7 @@ def test_dfo_parts_read_a_base_partys_donor_code_from_the_mixer() -> None:
         PLACEHOLDER_PARTY: {**MIXER_PARTIES[PLACEHOLDER_PARTY], "dacCode": ("1601",)},
     }
 
-    class Mixer:
+    class Mixer(NoEntityPopulation):
         def node_arcs_many(self, dcids, *, properties):
             return {
                 dcid: {prop: answers[dcid].get(prop, ()) for prop in properties} for dcid in dcids
@@ -355,10 +403,18 @@ def test_dfo_parts_give_a_base_party_its_parent_through_an_unpublished_mixer_nod
     answers = {
         **MIXER_PARTIES,
         UNHELD_PARTY: {**MIXER_PARTIES[UNHELD_PARTY], "parentEntity": ("Ministry",)},
-        "Ministry": {"typeOf": ("Organization",), "parentEntity": (PLACEHOLDER_PARTY,)},
+        "Ministry": {
+            "typeOf": ("Organization",),
+            "name": ("Ministry",),
+            "parentEntity": (PLACEHOLDER_PARTY,),
+        },
     }
 
     class Mixer:
+        def node_subjects(self, dcid, *, property, filters=None, max_results):
+            dcids = ("Ministry",) if dcid == "Organization" else ()
+            return SubjectPage(dcids=dcids, truncated=False)
+
         def node_arcs_many(self, dcids, *, properties):
             return {
                 dcid: {prop: answers[dcid].get(prop, ()) for prop in properties} for dcid in dcids
