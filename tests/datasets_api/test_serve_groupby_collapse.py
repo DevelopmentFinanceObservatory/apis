@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import timedelta
 from typing import cast
 
 import httpx
@@ -16,20 +17,42 @@ import pytest
 from dfo_frame_grammar import Frame
 
 import datasets_api.current as current_module
+import datasets_api.kinds as kinds
 import datasets_api.serve as serve_module
+import dc_sdmx.client as dc_sdmx_client
 import materialise.generation as generation_module
+from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
+from dataset_store.snapshot import LiveSnapshotReader
+from datasets_api.config import DatasetsBuildSettings
+from datasets_api.doors.definition import DefinitionDeps
+from datasets_api.operation_store import LiveOperationStore
+from datasets_api.operations import worker as worker_module
+from datasets_api.operations.task_client import FakeTaskClient
+from datasets_api.operations.worker import run_operation
+from datasets_api.version_store import LiveVersionRecordWriter
+from dc_sdmx import SdmxClient
+from materialise import EnrichmentLookup
+from materialise.rate_tables import RateTableCache
 from origin_catalogue import Catalogue
+from series_coverage.index import Estimate
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
+from spec_registry.reader import LiveSpecReader
+from statvar_members import MemberEnumerator
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 
+from ._deps_doubles import settings_with
 from ._frame_doubles import _canonical_frame_row, _version_artifact_rows
 from ._graph_doubles import FakeMintGraphReader
+from ._operation_store import FakeOperationDatasetStore
 from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door import _client
+from .conftest import FakeDatasetStore
+from .test_definition_door import _BASE_URL, _client
+from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _MEMBER_A = "FamilyMemberA"
 _MEMBER_B = "FamilyMemberB"
@@ -640,3 +663,134 @@ def test_a_summed_version_stores_the_raw_judgement_of_its_rows(
     assert summed["frame_summed"]
     assert raw["incomplete_after"] == _partial([f"dcid:{_MEMBER_A}", f"dcid:{_MEMBER_B}"], "2020")
     assert summed["incomplete_after"] == _partial([f"dcid:{spec_id}"], "2020")
+
+
+_PADDING_ROWS = 20_000
+_PADDED_CSV_BODY = (
+    _CSV_BODY
+    + "".join(
+        f"dataflow,DC:DF_OBS(1.0.0),I,UnrequestedVar,{_RECIPIENT},USD,GrantEquivalent,"
+        f"NotApplicable,OECD_DAC2A,{1000 + row % 2000},1,,facet1\r\n"
+        for row in range(_PADDING_ROWS)
+    )
+).encode()
+"""`_CSV_BODY` and rows of a StatVar no member names, which the fetch reads and drops."""
+
+_PIECE_BYTES = 16_384
+
+
+def _piecewise_sdmx_transport(pieces_read: list[int]) -> httpx.MockTransport:
+    """Serves `_PADDED_CSV_BODY` as a stream of `_PIECE_BYTES` pieces, noting each piece in
+    `pieces_read` as the reader asks for it."""
+
+    def pieces():
+        for start in range(0, len(_PADDED_CSV_BODY), _PIECE_BYTES):
+            pieces_read.append(start)
+            yield _PADDED_CSV_BODY[start : start + _PIECE_BYTES]
+
+    return httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            content=pieces(),
+            headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("by", "folds"),
+    [
+        pytest.param(["recipient"], True, id="folds"),
+        pytest.param(["recipient", "testAxis", "stat_var"], False, id="keeps-every-stat-var"),
+    ],
+)
+def test_an_async_groupby_past_the_worker_fold_ceiling_stops_its_fetch_only_where_it_folds(
+    monkeypatch: pytest.MonkeyPatch, by: list[str], folds: bool
+):
+    """An async groupby estimated past the worker's fold ceiling and within `async_max_rows`
+    is queued. Its run caps the build's raw-fetch guard at the fold ceiling where the render
+    folds (`current._build_fold_ceiling`), so a groupby that sums its StatVars stops reading
+    the SDMX body a few pieces in and refuses `over_ceiling` (`rows`, cap the fold ceiling)
+    before the frame is built. A groupby that keeps every StatVar reads the whole body and
+    completes. The run's settings hold the worker's ceiling as the operations worker gives it
+    (`worker_app._live_deps_factory`), at one row, under a 2-row frame."""
+    # A small block keeps pyarrow's read-ahead to a few pieces of the body.
+    monkeypatch.setattr(dc_sdmx_client, "_STREAM_BATCH_BLOCK_SIZE", 4_096)
+    settings = settings_with(DatasetsBuildSettings(), {"groupby_fold_max_rows": 1})
+    estimate = Estimate(rows=settings.worker_groupby_fold_max_rows + 200_000, requests=1)
+    assert estimate.rows <= settings.async_max_rows
+    monkeypatch.setattr(kinds.spec_id, "within_sync_budget", lambda estimate, **_: False)
+    monkeypatch.setattr(kinds.spec_id, "sync_estimate", lambda *_, **__: estimate)
+    monkeypatch.setattr(worker_module, "sync_estimate", lambda *_, **__: estimate)
+    spec_store = FakeDatasetStore()
+    version_store = FakeVersionRecordDatasetStore()
+    operation_store = LiveOperationStore(store=FakeOperationDatasetStore())
+    client = _client(
+        graph=_graph(),
+        store=spec_store,
+        version_store=version_store,
+        code_index=_code_index(),
+        coverage=_coverage_service(),
+        settings=settings,
+        operation_store=operation_store,
+        task_client=FakeTaskClient(),
+    )
+    spec_id, sidecar = _spec_id_and_sidecar()
+    queued = client.post(
+        "/api/datasets",
+        json={
+            "schema_version": 1,
+            "input": {"kind": "spec_id", "spec_id": spec_id, "definition": sidecar},
+            "options": {"bundle": False, "groupby": {"by": by, "op": "sum"}},
+        },
+    )
+    assert queued.status_code == 202, queued.text
+    operation_id = queued.json()["operation"]["operation_id"]
+    claimed = operation_store.claim(
+        operation_id, submission_count=0, lease_seconds=60, final_delivery=False
+    )
+    assert claimed is not None
+    pieces_read: list[int] = []
+    graph = _graph()
+    deps = DefinitionDeps(
+        registry=LiveSpecRegistry(store=spec_store),
+        spec_reader=LiveSpecReader(store=spec_store),
+        graph=graph,
+        sdmx=SdmxClient(base_url=_BASE_URL, transport=_piecewise_sdmx_transport(pieces_read)),
+        artifact_store=_InventoryRecordingArtifactStore(
+            inventory=LiveArtifactInventory(store=version_store)
+        ),
+        materialiser_build="test-build",
+        capability_version="dset_test",
+        ceiling=1_000_000,
+        member_concurrency=1,
+        enumerator=MemberEnumerator(),
+        enrichment=EnrichmentLookup(graph),
+        code_index=_code_index(),
+        rate_cache=RateTableCache(),
+        coverage=_coverage_service(),
+        version_writer=LiveVersionRecordWriter(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store),
+        head_recheck_interval=timedelta(seconds=settings.head_recheck_seconds),
+        head_max_age=timedelta(seconds=settings.head_max_age_seconds),
+        settings=settings,
+    )
+
+    run_operation(operation=claimed, deps=deps, operation_store=operation_store)
+
+    ran = operation_store.get(operation_id)
+    assert ran is not None
+    body_pieces = -(-len(_PADDED_CSV_BODY) // _PIECE_BYTES)
+    if folds:
+        assert ran.state == "failed"
+        assert ran.refusal is not None
+        assert (ran.refusal.code, ran.refusal.ceiling_kind, ran.refusal.cap) == (
+            "over_ceiling",
+            "rows",
+            1,
+        )
+        assert len(pieces_read) < body_pieces / 4
+        assert _records(version_store) == {}
+    else:
+        assert ran.state == "done"
+        assert len(pieces_read) == body_pieces

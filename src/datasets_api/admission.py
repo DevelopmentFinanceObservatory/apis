@@ -794,9 +794,7 @@ def refuse_inline_over_ceiling(estimate: Estimate, *, ceiling: int) -> None:
 def refuse_async_over_ceiling(
     estimate: Estimate, *, async_max_rows: int, async_max_requests: int
 ) -> None:
-    """Raise `OverCeilingError` (422) when async row or request limits are exceeded:
-    `async_max_rows`, the bound the caller takes for its options
-    (`DatasetsBuildSettings.async_rows_bound`), or `async_max_requests`.
+    """Raise `OverCeilingError` (422) when async row or request limits are exceeded.
 
     Rows are checked first, so a request over both reports `operation_rows`.
     """

@@ -10,7 +10,7 @@ startup when live clients are built. Tests can inject fakes without constructing
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Self
+from typing import Self
 
 from pydantic import Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -34,9 +34,6 @@ from origin_catalogue.graph import (
     GraphClientOptions,
 )
 from statvar_members import DEFAULT_SUBJECT_CEILING
-
-if TYPE_CHECKING:
-    from datasets_api.mint_models import MintOptions
 
 # `DATASETS_OPERATION_DEADLINE_SECONDS` where the environment sets none, derived at
 # `DatasetsBuildSettings.operation_deadline_seconds`.
@@ -235,8 +232,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     sync_budget_rows: int = Field(default=100_000, ge=1)
     sync_budget_requests: int = Field(default=40, ge=1)
 
-    # Async row/request ceilings keep worker time below roughly 300 seconds on 2 vCPU. A groupby
-    # is held to `async_rows_bound` instead.
+    # Async row/request ceilings keep worker time below roughly 300 seconds on 2 vCPU.
     async_max_rows: int = Field(default=2_000_000, ge=1)
     async_max_requests: int = Field(default=800, ge=1)
 
@@ -645,17 +641,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
                 f"got {self.groupby_fold_max_rows}"
             )
         return self
-
-    def async_rows_bound(self, options: MintOptions | None) -> int:
-        """The most rows an async mint of `options` may estimate
-        (`admission.refuse_async_over_ceiling`): `async_max_rows`, and for a groupby, whose
-        render may fold the whole frame (`current.render_folds`), no more than
-        `worker_groupby_fold_max_rows`, the frame rows the operations worker folds, so the
-        mint refuses before it is queued and built where its fold would refuse
-        (`render.FoldPastCeiling`)."""
-        if options is not None and options.groupby is not None:
-            return min(self.async_max_rows, self.worker_groupby_fold_max_rows)
-        return self.async_max_rows
 
     @property
     def single_holder_bytes(self) -> int:

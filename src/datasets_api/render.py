@@ -2854,6 +2854,33 @@ def _probe_groupby_collapse(
     return sums, decode_plan
 
 
+def build_folds(
+    options: MintOptions | None,
+    *,
+    code_index: CodeIndex,
+    stat_var_refs: Sequence[str],
+    provenance_refs: Sequence[str],
+) -> bool:
+    """Whether a render of `options` folds the frame a build of `stat_var_refs` gives, before
+    the build fetches a row: `_probe_groupby_collapse`'s test on a first chunk of the frame's
+    StatVars and its provenances, `provenance_refs`, the build's elected datasets'. A build that
+    elects none passes none, so its composite's component axes count as decoded and a groupby
+    on them reads as folding."""
+    if options is None:
+        return False
+    sums, _plan = _probe_groupby_collapse(
+        ReshapeTable(
+            columns=(PROVENANCE_COLUMN,),
+            rows=tuple((provenance,) for provenance in provenance_refs),
+        ),
+        options=options,
+        code_index=code_index,
+        resolved_stat_var_refs=stat_var_refs,
+        provenance_refs=provenance_refs,
+    )
+    return sums
+
+
 def _frame_composite(
     code_index: CodeIndex, provenance_refs: Sequence[str]
 ) -> CompositeDeclaration | None:

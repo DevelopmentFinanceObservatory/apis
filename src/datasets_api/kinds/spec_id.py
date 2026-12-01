@@ -703,7 +703,7 @@ def serve_mint(
                 sync_budget_rows=deps.settings.sync_budget_rows,
                 sync_budget_requests=deps.settings.sync_budget_requests,
             ),
-            async_max_rows=deps.settings.async_rows_bound(options),
+            async_max_rows=deps.settings.async_max_rows,
             async_max_requests=deps.settings.async_max_requests,
             members=[request.stat_var for request in requests],
         )

@@ -42,9 +42,8 @@ ceiling an inline run works under. The options route, which cannot submit an ope
 A request over budget reaches `datasets_api.operations.submit.submit_over_budget`, called from the
 mint path in `datasets_api.kinds.spec_id` and from the definition door's admission in
 `datasets_api.current` once `within_sync_budget` says no. An estimate over `DATASETS_ASYNC_MAX_ROWS`
-(2,000,000), or for a groupby over `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` (1,600,000) when that is
-fewer (`DatasetsBuildSettings.async_rows_bound`), or over `DATASETS_ASYNC_MAX_REQUESTS` (800) refuses
-`over_ceiling` (`ceiling_kind` `operation_rows` or `operation_requests`) before any row is written. Otherwise the call computes the
+(2,000,000) or `DATASETS_ASYNC_MAX_REQUESTS` (800) refuses `over_ceiling` (`ceiling_kind`
+`operation_rows` or `operation_requests`) before any row is written. Otherwise the call computes the
 operation id from the request's own `subject_id` (a `spec_` identifier a registry write or read has
 already resolved), the origin catalogue build bound to the request, and the rendering key of the
 options, so a mint of `spec_x` and a later `GET /api/datasets/spec_x` asking for the same rendering
@@ -214,7 +213,11 @@ view throughout. The process swaps to a newer published release in the backgroun
 (`deploy/graph-release.md`). The run then resolves the stored subject and estimates it against
 that coverage with `sync_estimate`, the same estimator admission uses. It records the fresh estimate on the row,
 checks the async ceilings again (a breach fails the operation `over_ceiling`, not retryable), and
-sizes the raw-fetch guard from the fresh estimate. A release published between submission and
+sizes the raw-fetch guard from the fresh estimate. Where the request's groupby folds the frame
+(`render.build_folds`), the guard is held to the worker's fold ceiling,
+`DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` (1,600,000), so a build past it stops fetching and
+refuses `over_ceiling` (`rows`) before the frame is built. An inline build of a folding groupby
+is held to `DATASETS_GROUPBY_FOLD_MAX_ROWS` the same way. A release published between submission and
 execution is therefore enforced against the data the run fetches once the worker serves it. The run then serves through
 `current.serve_current`, so a current head that holds the request's rendering answers with no fetch,
 and a rebuild advances the head.
