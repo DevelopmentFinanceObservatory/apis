@@ -600,6 +600,19 @@ class CompositeMint:
         return [recipe.dataset for recipe in self.declaration.components]
 
     @cached_property
+    def _role_names(self) -> dict[str, str]:
+        """The roles the components' StatVars declare by axis, as the coverage snapshot
+        names them (`CoverageIndex.role_names`), from the first served StatVar it names.
+        Empty where it names none."""
+        names = self.facts.coverage.index.role_names
+        for item in self.served:
+            for sv in sorted(item.members or ()):
+                if (held := names.get(sv)) is not None:
+                    by_axis = {"origin": held.donor, "destination": held.recipient}
+                    return {axis: role for axis, role in by_axis.items() if role is not None}
+        return {}
+
+    @cached_property
     def _held_parties(self) -> dict[Role, frozenset[str]] | None:
         coverage = self.facts.coverage.index
         with self._reading():
@@ -717,7 +730,8 @@ class CompositeMint:
         and the Spec agree where the snapshot cannot list the parties and the fact keeps the
         table's count. A warning is about `spec` where it is keyed to `spec` or to no Spec.
         One keyed to another reading, such as a flagged match or a suggestion beside the
-        answer, counts that reading's parties and keeps its words. An axis on which `spec`
+        answer, counts that reading's parties and keeps its words. Each axis is named by the
+        noun of the role the components declare on it (`_role_names`). An axis on which `spec`
         has no counted role axis fact keeps its warning, as does every other warning."""
         # Deferred: grounding imports this module while it loads.
         from search.engine.region.codes import ROLE_SCOPE_DEFAULTED
@@ -747,6 +761,7 @@ class CompositeMint:
                 residual_count=residual_count,
                 bound_dcids=list(dict.fromkeys(self.identity.entities.get(opposite, ()))),
                 label_of=lambda dcids: [labels.get(dcid, dcid) for dcid in dcids],
+                role_names=self._role_names,
             )
             return warning.model_copy(update={"message": message})
 
