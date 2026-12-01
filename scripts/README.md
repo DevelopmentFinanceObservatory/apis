@@ -167,6 +167,19 @@ Needs `GEMINI_API_KEY` and `GRAPH_RELEASE_URI` (the engine serves the code index
 
 By hand, when re-checking the corpus's timing claims against a live deployment.
 
+## `measure_fold_rss.py`
+
+Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. Prints one JSON line with each fold's grant and peak above idle, the pair's summed grant and joint peak, and the `ARROW_FOLD_BYTES_PER_ROW` each peak implies.
+
+```bash
+MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 488979
+MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 700000 --rows 352793
+```
+
+No live credentials needed. Figures that price the ledger come from Linux in the Dockerfile's base image with its allocator settings; macOS ignores them.
+
+By hand, when `ARROW_FOLD_BYTES_PER_ROW` or the fold path changes. `tests/scripts/test_measure_fold_rss.py` runs it at 20,000 rows to keep it working.
+
 ## `measure_writer_rss.py`
 
 Measures `materialise.formats`' three streaming writers' peak RSS against synthetic CRS-shaped frames.
