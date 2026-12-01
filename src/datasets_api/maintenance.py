@@ -33,20 +33,34 @@ lands on the UTC day that spent the unit.
 the three counts. It reads the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is
 the API's own.
 
-`backfill-frame1 [--dry-run]` runs once per environment, before the serving frame1 decode cap
-(`DATASETS_FRAME1_DECODE_MAX_BYTES`) takes effect there. For every version whose servable stored
-frame is a frame1 document, pinned or working within retention, it reads the document's frame
-(`store_errors.read_stored_frame`), stores it as the canonical frame, checks the stored frame
-reads back as the same frame, copies it to the pinned tier when the document is pinned, and, in
-one transaction, links it under `render.CANONICAL_FRAME_RENDERING` and copies every
+`backfill-frame1 [--dry-run | --verify]` runs once per environment, before the serving frame1
+decode cap (`DATASETS_FRAME1_DECODE_MAX_BYTES`) takes effect there. It selects every version with
+a frame1 copy that no canonical copy outlives (`_exposed_frame1`): a pinned copy with no pinned
+canonical copy, or a working copy, within retention or past it with its object still in the
+bucket, with no pinned canonical copy and no working one stored at or after it. A read prefers a
+canonical frame only while one serves, so each such copy would serve its frame1 document, and
+meet the cap, once the canonical copies beside it expire. For each version it reads the frame
+from the most durable such copy (`store_errors.read_stored_frame`), stores it as the canonical
+frame, checks the stored frame reads back as the same frame, and copies it to the pinned tier
+when that copy is pinned, or renews a working canonical copy stored before it. In one
+transaction it links the canonical frame under `render.CANONICAL_FRAME_RENDERING`, copies every
 `artifact_reference` row the frame1 held under the version to it, so the sweep counts the
-canonical frame referenced exactly as the frame1 was. Each version commits on its own, so a run
-cut short resumes where it stopped, and a second run finds nothing to convert. It writes one
-`datasets_frame1_backfill_failed` line per version it cannot convert and one
-`datasets_frame1_backfilled` line with the converted and failed counts, exits 1 when any version
-failed, and reads the settings `sweep` reads. `--dry-run` converts nothing and writes one
-`datasets_frame1_backfill_planned` line with the count of those versions and the total, median,
-90th-percentile and largest size of their frame1 documents.
+canonical frame referenced exactly as the frame1 was, and records the frame's hash as the
+version's `frame_sha256` when it holds none. It then records the frame hash of every other
+version recording none whose canonical frame a read could serve, such as one an earlier run
+converted, reading the frame only when its Parquet footer counts no more rows than a decode
+within the flat charge holds (`DATASETS_MATERIALISE_FLAT_CHARGE_BYTES`). Each version commits on
+its own, so a run cut short resumes where it stopped, and a second run finds nothing to do. It
+writes one `datasets_frame1_backfill_failed` line, with `step` `convert` or `hash`, per version it
+cannot convert or hash and one `datasets_frame1_backfilled` line with the converted, hashed and
+failed counts, exits 1 when any version failed, and reads the settings `sweep` reads.
+`--dry-run` changes nothing and writes one `datasets_frame1_backfill_planned` line with the count
+of the versions it would convert, in all and per exposure (`pinned`, `working`, `aged`), the
+total, median, 90th-percentile and largest size of their frame1 copies, and the count of the
+others it would hash (`hashless`). `--verify` changes nothing, writes one `ERROR`
+`datasets_frame1_backfill_unconverted` or `datasets_frame1_backfill_hashless` line per version
+still selected and one `datasets_frame1_backfill_verified` line with the same counts, and exits 1
+when any version remains.
 
 `settle` runs on every deploy, after the services move to the new image. Between the migration
 job and the service move the previous image can still write a pin reference holding the raw
@@ -268,7 +282,10 @@ against its stored frames. It computes every recipe in `datasets.frame_recipe` a
 the analysis runner (`recipe_replay.replay_recipe`) and compares the result frame's `cv_` and
 output digest with the stored frame's. It writes nothing to any store: roots are read only where
 their version already holds the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
-and nothing is published, pinned or recorded. It writes one JSON line per recipe that is not
+and nothing is published, pinned or recorded. Each recipe's stored frame, roots and computed
+frame are held under one reservation of `DATASETS_MATERIALISE_FLAT_CHARGE_BYTES`, the charge
+the analysis door reserves for a run, and `record-recipe-golden` reads each case under one too.
+It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 read_options_roots, stored, computed, detail}`, and one `datasets_recipes_diffed` line holding
 the count of each outcome (`equal`, `rendering_unproven`, `differs`, `roots_unreadable`,
@@ -645,6 +662,7 @@ import pg8000.exceptions
 import pyarrow as pa
 import pyarrow.parquet as pq
 import rfc8785
+from dfo_frame_grammar import frame_sha256
 from dfo_frame_grammar.grammar import (
     ComposedUnit,
     DeflationBasis,
@@ -667,8 +685,10 @@ from artifact_store import (
     ArtifactStoreError,
     LiveArtifactInventory,
     LiveArtifactStore,
+    RenewingArtifactStore,
     Tier,
 )
+from artifact_store.errors import ArtifactIntegrityError
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import PartyRow
@@ -689,6 +709,7 @@ from dataset_store.snapshot import (
     VersionState,
     read_servable_version,
     select_servable_locations,
+    working_tier_expired,
 )
 from dataset_store.store import LiveDatasetStore
 from dataset_store.warning_formats import rewrite_old_formats
@@ -708,6 +729,7 @@ from datasets_api.config import (
     DatasetsSettings,
     Frame1DecodeSettings,
     check_pool_covers_holders,
+    stored_render_rows_fitting,
 )
 from datasets_api.current import DefinitionDeps
 from datasets_api.default_enrichment import KIND_COLUMNS, coverage_roles
@@ -723,7 +745,7 @@ from datasets_api.description_store import (
     read_description,
     validated_record,
 )
-from datasets_api.ledger import ByteLedger
+from datasets_api.ledger import ByteLedger, CallerClass, Reservation
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.manifest import provenance_refs_of, stored_series_conversions
 from datasets_api.manifest_models import CoverageModel
@@ -773,9 +795,9 @@ from datasets_api.render import (
     FrameMode,
     entity_roles,
     groupby_collapse_sha256,
+    is_canonical_frame_rendering,
     is_statistics_rendering,
     render_and_store_canonical_frame,
-    servable_frame_location,
     stored_frame_location,
 )
 from datasets_api.render_ahead import RenderedAhead, heads_read_since, render_ahead
@@ -797,6 +819,7 @@ from datasets_api.store_errors import (
     DatasetsStoreUnavailable,
     StoredFrameUnreadable,
     read_stored_frame,
+    stored_frame_row_count,
 )
 from datasets_api.subject_ids import served_subject_ids
 from datasets_api.surgery import apply_scope_surgery
@@ -1123,8 +1146,8 @@ def _rewrite_warnings() -> int:
 
 def _frame1_only_versions(store: DatasetStore) -> list[tuple[str, str]]:
     """`(subject_id, content_version)` of every version linking a frame1 document and no
-    canonical frame with a pinned location, in order. The caller reads each one's locations
-    to keep those whose servable stored frame is the frame1 document."""
+    canonical frame with a pinned location, in order. A pinned canonical frame outlives every
+    copy, so these are the versions `_exposed_frame1` reads the locations of."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT DISTINCT va.subject_id AS subject_id, va.content_version AS content_version "
@@ -1142,20 +1165,207 @@ def _frame1_only_versions(store: DatasetStore) -> list[tuple[str, str]]:
     return [(str(row["subject_id"]), str(row["content_version"])) for row in rows]
 
 
-def _frame1_only_locations(
-    store: DatasetStore, *, now: datetime
-) -> Iterator[tuple[str, str, StoredArtifactLocation]]:
-    """`(subject_id, content_version, location)` of every version whose servable stored frame
-    (`render.servable_frame_location`) is a frame1 document: its pinned copy, else its working
-    copy within retention. A version a canonical frame already serves, or with no servable
-    stored frame, is left out, so a rerun after a conversion selects nothing for it."""
+class Frame1Exposure(StrEnum):
+    """Which copy of a version's frame1 document could serve once no canonical copy does
+    (`_exposed_frame1`), the most durable first."""
+
+    pinned = "pinned"
+    """A pinned copy, which serves for good."""
+    working = "working"
+    """A working copy within retention."""
+    aged = "aged"
+    """A working copy past retention whose object is still in the bucket, which a read renews
+    (`doors.files._reupload`) and then serves for another retention period."""
+
+
+def _outlives(canonical: StoredArtifactLocation, frame1: StoredArtifactLocation) -> bool:
+    """Whether the canonical copy `canonical` stays servable at least as long as the frame1 copy
+    `frame1`. A pinned copy serves for good. A working copy serves until its retention ends, so
+    it outlives only a working frame1 copy stored no later than it."""
+    if canonical.tier == Tier.pinned:
+        return True
+    return frame1.tier == Tier.working and canonical.stored_at >= frame1.stored_at
+
+
+def _exposed_frame1(
+    locations: Sequence[StoredArtifactLocation],
+    *,
+    now: datetime,
+    working_objects: Callable[[], frozenset[str]],
+) -> tuple[Frame1Exposure, StoredArtifactLocation] | None:
+    """The most durable frame1 copy among a version's `locations` that no canonical copy
+    outlives (`_outlives`), and its `Frame1Exposure`, or `None` when every frame1 copy that
+    could serve has such a canonical copy. A read prefers a canonical frame to a frame1
+    document only while both serve, so an exposed copy serves a frame1 document, and meets the
+    decode cap, once the canonical copies beside it expire. A working copy past retention counts
+    only while `working_objects`, the working bucket's object names, holds its object."""
+    canonical = [
+        location for location in locations if is_canonical_frame_rendering(location.rendering)
+    ]
+    exposed = [
+        location
+        for location in locations
+        if location.media_type == FRAME1_MEDIA_TYPE
+        and not any(_outlives(copy, location) for copy in canonical)
+    ]
+    pinned = next((location for location in exposed if location.tier == Tier.pinned), None)
+    if pinned is not None:
+        return Frame1Exposure.pinned, pinned
+    working = [location for location in exposed if location.tier == Tier.working]
+    live = next(
+        (location for location in working if not working_tier_expired(location.stored_at, now=now)),
+        None,
+    )
+    if live is not None:
+        return Frame1Exposure.working, live
+    aged = next(
+        (
+            location
+            for location in working
+            if _could_serve(location, now=now, working_objects=working_objects)
+        ),
+        None,
+    )
+    return None if aged is None else (Frame1Exposure.aged, aged)
+
+
+def _could_serve(
+    location: StoredArtifactLocation,
+    *,
+    now: datetime,
+    working_objects: Callable[[], frozenset[str]],
+) -> bool:
+    """Whether a read could still serve the copy at `location`: a pinned copy, a working copy
+    within retention, or one past it whose object `working_objects`, the working bucket's
+    object names, still holds, which a read renews (`doors.files._reupload`)."""
+    if location.tier == Tier.pinned or not working_tier_expired(location.stored_at, now=now):
+        return True
+    return location.object_name in working_objects()
+
+
+def _frame1_exposures(
+    store: DatasetStore, *, artifact_store: ArtifactStore, now: datetime
+) -> Iterator[tuple[str, str, Frame1Exposure, StoredArtifactLocation]]:
+    """`(subject_id, content_version, exposure, location)` of every version with a frame1 copy
+    no canonical copy outlives (`_exposed_frame1`), in order. The working bucket is listed once,
+    and only when a version's sole exposed copies are past retention. A version a run has
+    converted is left out, so a rerun selects nothing for it."""
     reader = LiveSnapshotReader(store=store)
+    working_objects = cache(partial(artifact_store.list, tier=Tier.working))
     for subject_id, content_version in _frame1_only_versions(store):
-        location = servable_frame_location(
-            reader.read_artifact_locations(subject_id, content_version), now=now
+        exposed = _exposed_frame1(
+            reader.read_artifact_locations(subject_id, content_version),
+            now=now,
+            working_objects=working_objects,
         )
-        if location is not None and location.media_type == FRAME1_MEDIA_TYPE:
-            yield subject_id, content_version, location
+        if exposed is not None:
+            yield subject_id, content_version, *exposed
+
+
+def _hashless_versions(store: DatasetStore) -> list[tuple[str, str]]:
+    """`(subject_id, content_version)` of every version recording no `frame_sha256` that links
+    a canonical frame, in order."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT v.subject_id AS subject_id, v.content_version AS content_version "
+            "FROM datasets.version_record v "
+            "WHERE v.frame_sha256 IS NULL AND EXISTS ("
+            "SELECT 1 FROM datasets.version_artifact frame "
+            "WHERE frame.subject_id = v.subject_id "
+            "AND frame.content_version = v.content_version "
+            "AND frame.rendering_key = %s) "
+            "ORDER BY v.subject_id, v.content_version",
+            (rendering_key(CANONICAL_FRAME_RENDERING),),
+        )
+    return [(str(row["subject_id"]), str(row["content_version"])) for row in rows]
+
+
+def _hashless_frames(
+    store: DatasetStore,
+    *,
+    artifact_store: ArtifactStore,
+    now: datetime,
+    leaving: frozenset[tuple[str, str]] = frozenset(),
+) -> Iterator[tuple[str, str, list[StoredArtifactLocation]]]:
+    """`(subject_id, content_version, copies)` of every version recording no `frame_sha256`
+    with a canonical copy a read could still serve (`_could_serve`), in order, but those in
+    `leaving`. `copies` are those canonical copies, pinned first, then the newest working copy
+    first. A version whose canonical copies are all gone holds no frame a read decodes, so it
+    is left out. The working bucket is listed once, and only when a version's copies are all
+    past retention."""
+    reader = LiveSnapshotReader(store=store)
+    working_objects = cache(partial(artifact_store.list, tier=Tier.working))
+    for subject_id, content_version in _hashless_versions(store):
+        if (subject_id, content_version) in leaving:
+            continue
+        canonical = sorted(
+            (
+                location
+                for location in reader.read_artifact_locations(subject_id, content_version)
+                if is_canonical_frame_rendering(location.rendering)
+            ),
+            key=lambda location: (location.tier != Tier.pinned, -location.stored_at.timestamp()),
+        )
+        live = [
+            location
+            for location in canonical
+            if location.tier == Tier.pinned or not working_tier_expired(location.stored_at, now=now)
+        ]
+        copies = live or [
+            location
+            for location in canonical
+            if _could_serve(location, now=now, working_objects=working_objects)
+        ]
+        if copies:
+            yield subject_id, content_version, copies
+
+
+def _canonical_frame_sha256(
+    copies: Sequence[StoredArtifactLocation], *, artifact_store: ArtifactStore, max_rows: int
+) -> str:
+    """The frame hash (`dfo_frame_grammar.frame_sha256`, as a publish computes it) of the
+    canonical frame the first of `copies` whose object reads holds. The frame's rows are read
+    from its Parquet footer first, and a frame past `max_rows`, the most rows a decode within
+    the flat charge holds, is refused before any cell is decoded.
+
+    Raises:
+        ArtifactNotFoundError, ArtifactIntegrityError: No copy's object reads, as the last
+            copy's read raised.
+        OverCeilingError: `rows`, past `max_rows`.
+        StoredFrameUnreadable: The bytes do not decode as a canonical frame.
+    """
+    unread: ArtifactStoreError | None = None
+    for copy in copies:
+        try:
+            data = artifact_store.get(artifact_digest=copy.artifact_digest, tier=Tier(copy.tier))
+        except (ArtifactNotFoundError, ArtifactIntegrityError) as exc:
+            unread = exc
+            continue
+        rows = stored_frame_row_count(data, media_type=copy.media_type, digest=copy.artifact_digest)
+        if rows is not None and rows > max_rows:
+            raise OverCeilingError(
+                f"canonical frame {copy.artifact_digest} holds {rows} rows, past the "
+                f"{max_rows} a decode within the flat charge holds",
+                ceiling_kind="rows",
+                count=rows,
+                cap=max_rows,
+            )
+        frame = read_stored_frame(data, media_type=copy.media_type, digest=copy.artifact_digest)
+        del data
+        return frame_sha256(frame)
+    assert unread is not None, "no canonical copy to read"
+    raise unread
+
+
+def _flat_decode_rows() -> int:
+    """The most rows of a canonical frame whose decode fits the process's flat charge
+    (`Frame1DecodeSettings.materialise_flat_charge_bytes`), as a render that folds none holds
+    them (`config.stored_render_rows_fitting`)."""
+    return stored_render_rows_fitting(
+        Frame1DecodeSettings.from_env().materialise_flat_charge_bytes,
+        folds=False,
+        fold_max_rows=0,
+    )
 
 
 def _nearest_rank(sizes: Sequence[int], percent: int) -> int:
@@ -1163,17 +1373,72 @@ def _nearest_rank(sizes: Sequence[int], percent: int) -> int:
     return sizes[-(-len(sizes) * percent // 100) - 1]
 
 
-def _emit_frame1_sizes(sizes: list[int]) -> None:
-    """Emit the count and size distribution of the frame1 documents a run would convert."""
-    sizes.sort()
+def _exposure_counts(exposures: Iterable[Frame1Exposure]) -> dict[str, int]:
+    """How many of `exposures` each `Frame1Exposure` is, zeros included."""
+    tally = Counter(exposures)
+    return {exposure.value: tally[exposure] for exposure in Frame1Exposure}
+
+
+def _emit_frame1_plan(planned: list[tuple[Frame1Exposure, int]], *, hashless: int) -> None:
+    """Emit the count, the count per `Frame1Exposure` and the size distribution of the frame1
+    copies a run would convert, `planned` holding each one's exposure and recorded size, and
+    the count of `hashless` versions it would hash and not convert."""
+    sizes = sorted(size for _, size in planned)
     emit(
         "datasets_frame1_backfill_planned",
         versions=len(sizes),
+        **_exposure_counts(exposure for exposure, _ in planned),
+        hashless=hashless,
         total_bytes=sum(sizes),
         p50_bytes=_nearest_rank(sizes, 50) if sizes else None,
         p90_bytes=_nearest_rank(sizes, 90) if sizes else None,
         max_bytes=sizes[-1] if sizes else None,
     )
+
+
+def _verify_frame1(store: DatasetStore, *, artifact_store: ArtifactStore, now: datetime) -> int:
+    """Emit one `datasets_frame1_backfill_unconverted` `ERROR` line per version with a frame1
+    copy no canonical copy outlives, one `datasets_frame1_backfill_hashless` `ERROR` line per
+    other version a run would hash (`_hashless_frames`), and one
+    `datasets_frame1_backfill_verified` line with the count of the first in all and per
+    `Frame1Exposure` and of the second as `hashless`, and return the sum."""
+    exposures: list[Frame1Exposure] = []
+    exposed: set[tuple[str, str]] = set()
+    for subject_id, content_version, exposure, location in _frame1_exposures(
+        store, artifact_store=artifact_store, now=now
+    ):
+        exposures.append(exposure)
+        exposed.add((subject_id, content_version))
+        emit(
+            "datasets_frame1_backfill_unconverted",
+            severity="ERROR",
+            subject_id=subject_id,
+            content_version=content_version,
+            exposure=exposure.value,
+            artifact_digest=location.artifact_digest,
+            size_bytes=location.size_bytes,
+        )
+    hashless = 0
+    for subject_id, content_version, copies in _hashless_frames(
+        store, artifact_store=artifact_store, now=now, leaving=frozenset(exposed)
+    ):
+        hashless += 1
+        emit(
+            "datasets_frame1_backfill_hashless",
+            severity="ERROR",
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_digest=copies[0].artifact_digest,
+        )
+    remaining = len(exposures) + hashless
+    emit(
+        "datasets_frame1_backfill_verified",
+        severity="ERROR" if remaining else "INFO",
+        versions=len(exposures),
+        **_exposure_counts(exposures),
+        hashless=hashless,
+    )
+    return remaining
 
 
 def _stored_canonical_frame(
@@ -1203,32 +1468,75 @@ def _stored_canonical_frame(
     return record
 
 
+def _working_writer(
+    artifact_store: ArtifactStore, *, frame1: StoredArtifactLocation, now: datetime
+) -> ArtifactStore:
+    """The store a working canonical copy outliving the working frame1 copy `frame1` is
+    written through. Bytes already in the working tier deduplicate and keep their `stored_at`,
+    so a renewing view (`RenewingArtifactStore.renewing`) judges retention as far ahead as
+    `frame1` has left, and renews a canonical copy stored before `frame1`."""
+    if not isinstance(artifact_store, RenewingArtifactStore):
+        return artifact_store
+    left = frame1.stored_at + WORKING_TIER_RETENTION - now
+    return artifact_store.renewing(within=max(left, timedelta(0)))
+
+
 def run_backfill_frame1(
     *,
     store: DatasetStore,
     artifact_store: ArtifactStore,
     dry_run: bool = False,
+    verify: bool = False,
+    max_rows: int | None = None,
     now: Clock = utc_now,
 ) -> int:
-    """Link a canonical frame, holding the frame1's references, under every version whose
-    servable stored frame is a frame1 document (`_frame1_only_locations`), emit the counts, and
-    return the number of versions it could not convert. The canonical frame is stored in the
-    working tier and copied to the pinned tier when the frame1 document is pinned. A version
-    that fails, its document unreadable included, emits `datasets_frame1_backfill_failed`
-    naming it, and the run goes on to the next. Each version commits on its own, so a run cut
-    short resumes from the versions still unconverted.
+    """Give every version with a frame1 copy no canonical copy outlives (`_frame1_exposures`)
+    a canonical frame that does, emit the counts, and return the number of versions it could
+    not convert. The frame is read from that frame1 copy and its canonical frame is stored in
+    the working tier, then copied to the pinned tier when the copy is pinned, or written
+    through `_working_writer` when it is not, so the new copy outlives it. In one transaction
+    the canonical frame is linked, given the references of the frame1 document it replaces,
+    and its hash (`dfo_frame_grammar.frame_sha256`, as a publish computes it) recorded as the
+    version's `frame_sha256` when the version holds none. A version that fails, its document
+    unreadable included, emits `datasets_frame1_backfill_failed` naming it, and the run goes on
+    to the next. Each version commits on its own, so a run cut short resumes from the versions
+    still unconverted.
 
-    With `dry_run` it converts nothing and emits `datasets_frame1_backfill_planned`: the count
-    of those versions and the total, median, 90th-percentile and largest recorded size of
-    their frame1 documents."""
+    It then records the frame hash of every version still recording none whose canonical frame
+    a read could serve (`_hashless_frames`), a version converted before conversions recorded
+    it among them, read from its canonical frame within `max_rows`, `_flat_decode_rows` unless
+    given (`_canonical_frame_sha256`), with the same guard. A version that fails emits
+    `datasets_frame1_backfill_failed` with `step` `hash`, those of the conversion carrying
+    `convert`, and `datasets_frame1_backfilled` counts the `hashed` versions beside the
+    `converted` ones.
+
+    With `dry_run` it writes nothing and emits `datasets_frame1_backfill_planned`: the count of
+    the versions it would convert, in all and per `Frame1Exposure`, the total, median,
+    90th-percentile and largest recorded size of their frame1 copies, and the count of the
+    other versions it would hash (`hashless`). With `verify` it writes nothing and returns the
+    count of both (`_verify_frame1`), so the job fails while any remain."""
+    if verify:
+        return _verify_frame1(store, artifact_store=artifact_store, now=now())
     if dry_run:
-        _emit_frame1_sizes(
-            [location.size_bytes for _, _, location in _frame1_only_locations(store, now=now())]
+        planned = list(_frame1_exposures(store, artifact_store=artifact_store, now=now()))
+        hashless = _hashless_frames(
+            store,
+            artifact_store=artifact_store,
+            now=now(),
+            leaving=frozenset(
+                (subject_id, content_version) for subject_id, content_version, *_ in planned
+            ),
+        )
+        _emit_frame1_plan(
+            [(exposure, location.size_bytes) for _, _, exposure, location in planned],
+            hashless=sum(1 for _ in hashless),
         )
         return 0
     writer = LiveVersionRecordWriter(store=store)
     converted = failed = 0
-    for subject_id, content_version, location in _frame1_only_locations(store, now=now()):
+    for subject_id, content_version, exposure, location in _frame1_exposures(
+        store, artifact_store=artifact_store, now=now()
+    ):
         digest = location.artifact_digest
         try:
             frame = read_stored_frame(
@@ -1240,9 +1548,13 @@ def run_backfill_frame1(
                 frame,
                 subject_id=subject_id,
                 content_version=content_version,
-                artifact_store=artifact_store,
+                artifact_store=(
+                    artifact_store
+                    if exposure == Frame1Exposure.pinned
+                    else _working_writer(artifact_store, frame1=location, now=now())
+                ),
             )
-            if location.tier == Tier.pinned:
+            if exposure == Frame1Exposure.pinned:
                 artifact_store.copy(
                     record.artifact_digest, from_tier=Tier.working, to_tier=Tier.pinned
                 )
@@ -1255,6 +1567,7 @@ def run_backfill_frame1(
                     media_type=record.media_type,
                 ),
                 replaces=digest,
+                frame_sha256=frame_sha256(frame),
             )
         except (
             ArtifactStoreError,
@@ -1266,6 +1579,7 @@ def run_backfill_frame1(
             emit(
                 "datasets_frame1_backfill_failed",
                 severity="ERROR",
+                step="convert",
                 subject_id=subject_id,
                 content_version=content_version,
                 artifact_digest=digest,
@@ -1273,12 +1587,45 @@ def run_backfill_frame1(
             )
             continue
         converted += 1
-    emit("datasets_frame1_backfilled", converted=converted, failed=failed)
+    rows = _flat_decode_rows() if max_rows is None else max_rows
+    hashed = 0
+    for subject_id, content_version, copies in _hashless_frames(
+        store, artifact_store=artifact_store, now=now()
+    ):
+        try:
+            writer.record_frame_sha256(
+                subject_id=subject_id,
+                content_version=content_version,
+                frame_sha256=_canonical_frame_sha256(
+                    copies, artifact_store=artifact_store, max_rows=rows
+                ),
+            )
+        except (
+            ArtifactStoreError,
+            DatasetsStoreUnavailable,
+            OverCeilingError,
+            StoredFrameUnreadable,
+        ) as exc:
+            failed += 1
+            emit(
+                "datasets_frame1_backfill_failed",
+                severity="ERROR",
+                step="hash",
+                subject_id=subject_id,
+                content_version=content_version,
+                artifact_digest=copies[0].artifact_digest,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            continue
+        hashed += 1
+    emit("datasets_frame1_backfilled", converted=converted, hashed=hashed, failed=failed)
     return failed
 
 
-def _backfill_frame1(dry_run: bool) -> int:
-    return _run_over_artifacts("backfill-frame1", partial(run_backfill_frame1, dry_run=dry_run))
+def _backfill_frame1(dry_run: bool, verify: bool) -> int:
+    return _run_over_artifacts(
+        "backfill-frame1", partial(run_backfill_frame1, dry_run=dry_run, verify=verify)
+    )
 
 
 # The datasets maintenance Job's timeout is 3600 seconds. A backfill starts no version after
@@ -2481,14 +2828,32 @@ def _replay_source(
     )
 
 
+def _frame_permit(settings: Frame1DecodeSettings) -> Callable[[], Reservation]:
+    """The reservation a maintenance run holds while it reads and computes one recipe's
+    frames: the flat charge, which the analysis door reserves for a run and a verification
+    (`doors.analysis.analysis_permit`), on a ledger that admits one holder, as the run holds
+    one recipe's frames at a time."""
+    ledger = ByteLedger.single(settings.materialise_flat_charge_bytes)
+
+    def permit() -> Reservation:
+        reservation = ledger.reserve(ledger.flat_charge, caller=CallerClass.outside, timeout=None)
+        if reservation is None:
+            raise RuntimeError("a wait with no timeout ended with no reservation")
+        return reservation
+
+    return permit
+
+
 def run_diff_recipes(
     *, store: DatasetStore, artifact_store: ArtifactStore, report: TextIO, now: Clock = utc_now
 ) -> int:
-    """Replay every stored recipe, write each one that is not equal to `report` and emit the
-    counts. Return how many differ."""
+    """Replay every stored recipe, each under the flat charge (`_frame_permit`), write each one
+    that is not equal to `report` and emit the counts. Return how many differ."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
     relocated = dict.fromkeys(ReplayOutcome, 0)
-    frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+    settings = Frame1DecodeSettings.from_env()
+    frame1_max_bytes = settings.frame1_decode_max_bytes
+    permit = _frame_permit(settings)
     recipes = LiveRecipeStore(store=store)
     for spec_id, content_version in stored_recipe_pairs(store):
         record = recipes.read_recipe(spec_id=spec_id, content_version=content_version)
@@ -2501,6 +2866,7 @@ def run_diff_recipes(
             source=_replay_source(
                 store, artifact_store=artifact_store, now=now, frame1_max_bytes=frame1_max_bytes
             ),
+            permit=permit,
         )
         counts[replay.family][replay.outcome] += 1
         relocated[replay.outcome] += replay.read_options_roots > 0
@@ -2537,9 +2903,11 @@ def run_record_recipe_golden(
     now: Clock = utc_now,
 ) -> None:
     """Write up to `limit` readable recipes with their frames under `out`, one case each,
-    labelled `origin`."""
+    labelled `origin`, each under the flat charge (`_frame_permit`)."""
     outcomes = dict.fromkeys(CaseOutcome, 0)
-    frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+    settings = Frame1DecodeSettings.from_env()
+    frame1_max_bytes = settings.frame1_decode_max_bytes
+    permit = _frame_permit(settings)
     for spec_id, content_version in stored_recipe_pairs(store):
         if outcomes[CaseOutcome.WRITTEN] >= limit:
             break
@@ -2553,6 +2921,7 @@ def run_record_recipe_golden(
                 out=out / f"{spec_id}-{content_version}",
                 origin=origin,
                 max_bytes=max_bytes,
+                permit=permit,
             )
         except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated):
             # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
@@ -5781,9 +6150,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).set_defaults(run=_age_operations)
     frame1 = tasks.add_parser(
         "backfill-frame1",
-        help="link a canonical frame for every version a frame1 document alone serves",
+        help="link a canonical frame for every version a frame1 copy could serve once its "
+        "canonical copies expire",
     )
-    frame1.add_argument("--dry-run", action="store_true")
+    frame1_mode = frame1.add_mutually_exclusive_group()
+    frame1_mode.add_argument("--dry-run", action="store_true")
+    frame1_mode.add_argument("--verify", action="store_true")
     frame1.set_defaults(run=_backfill_frame1)
     tasks.add_parser(
         "settle", help="label raw pin principals and count version rows holding no facts"

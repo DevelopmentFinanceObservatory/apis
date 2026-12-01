@@ -206,3 +206,20 @@ def test_every_migration_file_matches_its_pinned_checksum(directory: Path, pinne
     }
 
     assert on_disk == pinned
+
+
+@pytest.mark.parametrize(
+    "directory",
+    [
+        pytest.param(dataset_migrate.MIGRATIONS_DIR, id="dataset_store"),
+        pytest.param(presentation_migrate.MIGRATIONS_DIR, id="presentation_store"),
+    ],
+)
+def test_no_two_migrations_share_a_number(directory: Path):
+    """Migrations apply in filename order, so two branches that each add the next number would
+    apply in an order neither was written against. Each number prefix names one file."""
+    by_number: dict[str, list[str]] = {}
+    for path in dataset_migrate.discover_migrations(directory):
+        by_number.setdefault(path.name.split("_", 1)[0], []).append(path.name)
+
+    assert {number: names for number, names in by_number.items() if len(names) > 1} == {}
