@@ -15,7 +15,9 @@ from search.engine.facet_refusals import (
 from search.models import (
     IdentityBindingSet,
     IdentityBindingValue,
+    IdentityCurrencyRole,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
@@ -336,6 +338,32 @@ def test_inexpressible_unit_request_refuses_facet_binding_unsupported_before_any
     assert result.pointer == "/input/facets/unit"
 
 
+@pytest.mark.parametrize(
+    ("unit", "refused"),
+    [
+        pytest.param("CurrencyKES", False, id="currency"),
+        pytest.param("Count_Person", True, id="no-currency"),
+        pytest.param("ConstantPriceUSDollar2015", True, id="constant-price-currency"),
+    ],
+)
+def test_a_national_currency_unit_needs_a_facet_in_a_currency(unit: str, refused: bool):
+    """A national-currency unit is available where a facet's unit holds nominal amounts in
+    a currency, the units the answer serves a place in its own currency; a constant-price
+    unit is not one. Which currency is each place's own is the answer's per-place
+    narrowing."""
+    graph = _graph(
+        [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3, "unit": unit}],
+        currency_units={"CurrencyKES": "KES"},
+    )
+    national = IdentityFacetValueNationalCurrency(
+        national_currency=IdentityCurrencyRole(role="observationAbout")
+    )
+    result = facet_refusal(graph, [_SV], [_ENTITY], {"unit": national}, deadline=None)
+    assert (result is not None) == refused
+    if result is not None:
+        assert (result.code, result.pointer) == ("facet_not_available", "/input/facets/unit")
+
+
 def test_matched_unit_request_form_returns_none():
     graph = _graph(
         [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3, "unit": "CurrencyUSD"}],
@@ -484,6 +512,27 @@ def test_facet_satisfies_bindings_with_elected_units_counts_only_the_elected_uni
         )
     ]
     assert sum(f.obs_count for f in counted) == 100
+
+
+@pytest.mark.parametrize(
+    ("unit", "counted"),
+    [
+        pytest.param("CurrencyKES", True, id="currency"),
+        pytest.param("Count_Person", False, id="no-currency"),
+        pytest.param("ConstantPriceUSDollar2015", False, id="constant-price-currency"),
+    ],
+)
+def test_facet_satisfies_a_national_currency_binding_only_in_nominal_money(unit, counted):
+    """A facet counts toward a national-currency pin's coverage only in a unit the answer
+    can serve a place in its own currency: nominal money."""
+    facet = Facet(earliest_date="2015", latest_date="2020", obs_count=5, unit=unit)
+    national = IdentityFacetValueNationalCurrency(
+        national_currency=IdentityCurrencyRole(role="observationAbout")
+    )
+    assert (
+        facet_satisfies_bindings(_graph([]), facet, {"unit": national}, sv=_SV, deadline=None)
+        is counted
+    )
 
 
 def test_no_candidate_facets_at_all_returns_none():

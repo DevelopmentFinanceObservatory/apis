@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 
@@ -19,7 +19,12 @@ from entity_resolution.membership import Membership, MembershipPolicy, UnknownMe
 from entity_resolution.regions import replacing_group_id
 from entity_resolution.shared import shared_memberships
 from materialise import facet_axis_value
-from origin_catalogue import scoped_reads
+from origin_catalogue import (
+    UnitEmptied,
+    scoped_reads,
+    unit_emptied_record,
+    unit_held_reads,
+)
 from search.engine.axis import classify_axis
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
 from search.engine.config import settings
@@ -28,7 +33,12 @@ from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.named_group import NamedGroup
 from search.engine.place import expand_places
-from search.engine.region.facets import _facet_source_dcid, binding_admits_value
+from search.engine.region.facets import (
+    _facet_source_dcid,
+    binding_admits_value,
+    identity_unit_hold,
+    unit_binding_unheld,
+)
 from search.engine.region.grounding import (
     reject_reversed_window,
     requested_window_from_date_request,
@@ -191,6 +201,46 @@ def pinned_provenance_scope(
     return scoped_reads(read_provenances(pinned, code_index=code_index) or None)
 
 
+def identity_unit_held_reads(
+    facets: dict[str, IdentityFacetBinding] | None, *, members: Iterable[str]
+) -> AbstractContextManager[UnitEmptied | None]:
+    """Bind a resubmit's reads of its elected `members` to the identity's literal unit, set
+    of units or national-currency form, held at facet admission
+    (`facets.identity_unit_hold`, `origin_catalogue.unit_held_reads`), as a Datasets mint
+    of the identity serves them: availability, window gaps, year spans and the election of
+    `members` see only the bound unit's facets, and any other StatVar read under it, a
+    related measure's among them, keeps every unit. Yields the record of the (StatVar,
+    place) pairs the hold emptied, `None` with no hold. The provenance refs bind for the
+    whole resubmit (`pinned_provenance_scope`)."""
+    return unit_held_reads(identity_unit_hold((facets or {}).get("unit"), stat_vars=members))
+
+
+def unit_hold_emptied() -> bool:
+    """Whether the resubmit's unit hold (`identity_unit_held_reads`) has so far emptied a
+    (StatVar, place) pair, that is a place holding data with none of it in the bound unit."""
+    record = unit_emptied_record()
+    return record is not None and bool(record.pairs())
+
+
+def emptied_unit_refusal(
+    places: Iterable[str], members: Iterable[str], emptied: UnitEmptied | None
+) -> EngineInputError | None:
+    """The `facet_not_available` refusal of a resubmit whose unit hold
+    (`identity_unit_held_reads`) emptied every place in `places`, the ones its read resolved,
+    for its elected `members`, so each holds data and none of it is in the bound unit, which
+    for the national-currency form is each place's own currency. None while any place kept
+    a facet of a member, or for a read over no place or under no hold."""
+    wanted = list(dict.fromkeys(places))
+    if emptied is None or not wanted or not set(wanted) <= emptied.entities(members):
+        return None
+    return EngineInputError(
+        "facet axis 'unit' binds a unit no place holds a facet in: " + ", ".join(sorted(wanted)),
+        code="facet_not_available",
+        status=422,
+        pointer="/input/facets/unit",
+    )
+
+
 def _accounting_slots_with_translated_provenance(
     slots: list[Slot],
     facets: dict[str, IdentityFacetBinding] | None,
@@ -261,9 +311,13 @@ def _facet_binding_admits(
     """The matching rule for one facet binding over an axis value, `None` for a facet that
     carries no value on the axis.
 
-    Ref, set and null-ref bindings apply `binding_admits_value`. Request-form units use
-    `satisfies`, and a facet without a unit fails them. With `elected_units`, unit admission
-    is handled per StatVar elsewhere, so return `None`. Unbound bindings also return `None`.
+    Ref, set and null-ref bindings apply `binding_admits_value`. A literal unit ref or set
+    has already narrowed the reads of the elected members (`identity_unit_held_reads`), so
+    its predicate admits every facet they return. Request-form units use `satisfies`, and a
+    facet without a unit fails them. With `elected_units`, unit admission is handled per
+    StatVar elsewhere, so return `None`.
+    Unbound bindings also return `None`, as does a national-currency unit, which the reads
+    hold to each place's own currency (`identity_unit_held_reads`).
     """
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return lambda value, binding=binding: binding_admits_value(binding, value)
@@ -297,12 +351,22 @@ def _unit_request_basis_from_facets(
 
 
 def _reject_inexpressible_unit(facets: dict[str, IdentityFacetBinding] | None) -> None:
-    """Reject an inexpressible request-form unit before other graph reads.
+    """Reject an inexpressible request-form unit, and a national-currency form on a role
+    other than `observationAbout`, before other graph reads.
 
-    The refusal is `facet_binding_unsupported` (501), the same as the later facet check.
-    The check reads nothing from the graph. Ref and set bindings need no check.
+    The first refusal is `facet_binding_unsupported` (501), the same as the later facet
+    check. The second is `facet_binding_unsupported` (422), as a Datasets mint refuses it
+    (`facets.unit_binding_unheld`), before the conversion catalogue the hold reads is
+    consulted. The check reads nothing from the graph. Ref and set bindings need no check.
     """
     unit_binding = (facets or {}).get("unit")
+    if (unheld := unit_binding_unheld(unit_binding)) is not None:
+        raise EngineInputError(
+            unheld.detail or str(unheld),
+            code="facet_binding_unsupported",
+            status=422,
+            pointer="/input/identity/facets/unit",
+        )
     if isinstance(unit_binding, IdentityFacetValueRequest) and not _unit_request_expressible(
         unit_binding.request
     ):

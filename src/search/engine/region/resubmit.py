@@ -99,10 +99,13 @@ def resolve_spec_resubmit(
 
     Elect the identity's members as the Datasets mint does, re-read their arcs and
     rebuild the shape. Graph labels replace posted labels. A bound `facets.provenance`
-    scopes every read to its refs before DFO precedence (`pinned_provenance_scope`), as the
-    Datasets mint reads it. `full_read_deadline` bounds a
-    member walk's full read of a deep-root family and every phase after it
-    (`_resolve_standard_promote`).
+    scopes every read to its refs before DFO precedence (`pinned_provenance_scope`), and a
+    literal unit, a set of them or the national-currency form holds every read of the
+    elected members to that unit (`resubmit_request.identity_unit_held_reads`), as the
+    Datasets mint reads them. A unit hold that empties every place the read resolved raises
+    `facet_not_available` (422) (`resubmit_request.emptied_unit_refusal`).
+    `full_read_deadline` bounds a member walk's full read of a deep-root family and every
+    phase after it (`_resolve_standard_promote`).
 
     A role `inp.populations` lists is read as the open role the caller posted, within the
     population's members (`identity_edit.open_within`): the identity the promote reads opens

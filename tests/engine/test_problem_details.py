@@ -831,17 +831,63 @@ class TestIdentityFacetBindingUnion:
         assert isinstance(binding, IdentityFacetValueRequest)
         assert binding.request.currency == "USD"
 
-    def test_both_ref_and_request_present_reports_union_tag_not_found(self):
-        """Both `ref` and `request` present reports the same tag-not-found
-        shape a completely unrecognised binding gets."""
+    def test_national_currency_form_resolves_to_identity_facet_value_national_currency(self):
+        from pydantic import TypeAdapter
+
+        from search.models import IdentityFacetBinding, IdentityFacetValueNationalCurrency
+
+        binding = TypeAdapter(IdentityFacetBinding).validate_python(
+            {"state": "value", "national_currency": {"role": "destination"}}
+        )
+        assert isinstance(binding, IdentityFacetValueNationalCurrency)
+        assert binding.national_currency.role == "destination"
+
+    @pytest.mark.parametrize("axis", ["provenance", "measurementMethod"])
+    def test_national_currency_form_off_the_unit_axis_is_refused(self, axis):
+        from pydantic import ValidationError
+
+        from search.models import BaseIdentity
+
+        with pytest.raises(ValidationError, match="national-currency form is only valid"):
+            BaseIdentity.model_validate(
+                {
+                    "shape": {"kind": "statvar_schema", "population_type": "some_shape"},
+                    "slots": [],
+                    "entities": {},
+                    "requested_window": {"kind": "all"},
+                    "facets": {axis: {"state": "value", "national_currency": {"role": "origin"}}},
+                }
+            )
+
+    @pytest.mark.parametrize(
+        "members",
+        [
+            pytest.param(
+                {"ref": "x", "request": {"currency": "USD", "prices": "current"}},
+                id="ref-and-request",
+            ),
+            pytest.param(
+                {"ref": "x", "national_currency": {"role": "observationAbout"}},
+                id="ref-and-national-currency",
+            ),
+            pytest.param(
+                {
+                    "request": {"currency": "USD", "prices": "current"},
+                    "national_currency": {"role": "observationAbout"},
+                },
+                id="request-and-national-currency",
+            ),
+        ],
+    )
+    def test_two_value_members_present_reports_union_tag_not_found(self, members):
+        """Two of `ref`, `request` and `national_currency` present report the same
+        tag-not-found shape a completely unrecognised binding gets."""
         from pydantic import TypeAdapter, ValidationError
 
         from search.models import IdentityFacetBinding
 
         with pytest.raises(ValidationError) as exc_info:
-            TypeAdapter(IdentityFacetBinding).validate_python(
-                {"state": "value", "ref": "x", "request": {"currency": "USD", "prices": "current"}}
-            )
+            TypeAdapter(IdentityFacetBinding).validate_python({"state": "value", **members})
         errors = exc_info.value.errors()
         assert len(errors) == 1
         assert errors[0]["type"] == "union_tag_not_found"

@@ -95,6 +95,7 @@ SLICE_DECLARATIONS = dataclasses.replace(
         if dataset.id in (_CRS, _IMPUTED)
     ),
     listed_datasets=(),
+    source_code_units={},
     party_kind_overrides={},
     total_groups={},
     private_providers={},
@@ -175,6 +176,7 @@ class NoEntityPopulation:
         property: str,
         filters: Mapping[str, str] | None = None,
         max_results: int,
+        deadline: float | None = None,
     ) -> SubjectPage:
         assert property == "typeOf" and filters is None
         return SubjectPage(dcids=(), truncated=False)
@@ -188,7 +190,7 @@ class RecordedMixer(NoEntityPopulation):
         self.calls: list[tuple[str, ...]] = []
 
     def node_arcs_many(
-        self, dcids: Sequence[str], *, properties: Sequence[str]
+        self, dcids: Sequence[str], *, properties: Sequence[str], deadline: float | None = None
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
         self.calls.append(tuple(dcids))
         return {

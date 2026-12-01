@@ -161,7 +161,7 @@ class _WiderMixer(RecordedMixer):
     """`RecordedMixer` answering one more arc, as a tree reading another base-party property
     gets from the graph."""
 
-    def node_arcs_many(self, dcids, *, properties):
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
         found = super().node_arcs_many(dcids, properties=properties)
         return {
             dcid: None if arcs is None else {**arcs, "dacCode": ("1",)}
@@ -185,11 +185,17 @@ def test_the_base_parties_are_read_from_the_graph_not_the_stored_part(source: Pa
 
 
 # `None` answers no node for any party, so `read_base_parties` raises `MissingBaseParties`; a
-# truncated population raises `EntityPopulationOverCeiling`.
+# truncated population raises `EntityPopulationOverCeiling`, and a truncated listing of currency
+# units `UpstreamResponseError`.
 @pytest.mark.parametrize(
     ("failure", "truncated"),
-    [(GraphReadError("mixer down"), False), (None, False), (GraphReadError("unread"), True)],
-    ids=["read_error", "missing_party", "population_over_ceiling"],
+    [
+        (GraphReadError("mixer down"), False),
+        (None, False),
+        (GraphReadError("unread"), True),
+        (None, "CurrencyUnit"),
+    ],
+    ids=["read_error", "missing_party", "population_over_ceiling", "currency_units_truncated"],
 )
 def test_a_graph_that_cannot_answer_the_base_parties_exits_unavailable(
     source: Path, tmp_path: Path, monkeypatch, failure, truncated
@@ -198,11 +204,11 @@ def test_a_graph_that_cannot_answer_the_base_parties_exits_unavailable(
         def __init__(self, **_kwargs):
             pass
 
-        def node_subjects(self, dcid, *, property, filters=None, max_results):
+        def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
             page = super().node_subjects(
                 dcid, property=property, filters=filters, max_results=max_results
             )
-            return dataclasses.replace(page, truncated=truncated)
+            return dataclasses.replace(page, truncated=truncated in (True, dcid))
 
         def __enter__(self):
             return self
@@ -210,9 +216,11 @@ def test_a_graph_that_cannot_answer_the_base_parties_exits_unavailable(
         def __exit__(self, *_exc):
             return None
 
-        def node_arcs_many(self, dcids, *, properties):
+        def node_arcs_many(self, dcids, *, properties, deadline=None):
             if failure is not None:
                 raise failure
+            if truncated == "CurrencyUnit":
+                return RecordedMixer().node_arcs_many(dcids, properties=properties)
             return dict.fromkeys(dcids)
 
     monkeypatch.setattr(rebuild, "GraphClient", Graph)

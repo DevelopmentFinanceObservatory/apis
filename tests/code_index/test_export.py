@@ -44,6 +44,7 @@ from code_index.export import (
     PARTY_KIND_UNRESOLVED,
     PARTY_PARENT_CYCLE,
     PARTY_PARENT_NOT_ONE,
+    SOURCE_CODE_UNIT_CONFLICT,
     WHOLE_MARKER_IN_COMPOSITE,
     CoverageJoin,
     ExportRefused,
@@ -70,6 +71,7 @@ from code_index.export import (
     stamp_counts,
     strip_system_suffix,
     unkinded_reads,
+    verify_one_unit_per_dataset_code,
 )
 from code_index.loader import IndexFormatError, parse_index, parse_measure_axes
 from code_index.query import CodeIndex
@@ -82,6 +84,7 @@ from code_index.types import (
     IndexStamp,
     MeasureAxis,
     MeasurePartitionLabel,
+    NationalCurrency,
     PartlyStatedValue,
     PartyClass,
     PartyKind,
@@ -2812,6 +2815,45 @@ def test_an_export_holds_at_most_one_dataset_whose_members_report_overlapping_ac
         } == set(overlapping)
 
 
+_NATIONAL_PIN = {"national_currency": {"role": "observationAbout"}}
+
+
+@pytest.mark.parametrize(
+    ("south_unit", "members", "refused"),
+    [
+        pytest.param("CurrencyUSD", {"Ledger": ("p/North", "p/South")}, False, id="same-unit"),
+        pytest.param(None, {"Ledger": ("p/North", "p/South")}, False, id="one-member-pins"),
+        pytest.param("CurrencyEUR", {}, False, id="two-plain-tables"),
+        pytest.param(_NATIONAL_PIN, {"Ledger": ("p/North", "p/South")}, True, id="two-units"),
+    ],
+)
+def test_an_export_pins_a_code_of_one_dataset_to_one_unit(
+    south_unit: str | dict | None, members: dict[str, tuple[str, ...]], refused: bool
+):
+    rows = [
+        {"provenance": "p/North", "code": "LEDGER.CD", "dcids": ["sv/n"], "unit": "CurrencyUSD"},
+        {"provenance": "p/South", "code": "LEDGER.CD", "dcids": ["sv/s"]}
+        | ({"unit": south_unit} if south_unit is not None else {}),
+    ]
+
+    if not refused:
+        verify_one_unit_per_dataset_code(rows, members)
+        return
+    with pytest.raises(ExportRefused, match="Ledger") as refusal:
+        verify_one_unit_per_dataset_code(rows, members)
+    assert (refusal.value.code, refusal.value.rows) == (
+        SOURCE_CODE_UNIT_CONFLICT,
+        (
+            (
+                "Ledger",
+                "LEDGER.CD",
+                "CurrencyUSD",
+                '{"national_currency": {"role": "observationAbout"}}',
+            ),
+        ),
+    )
+
+
 def test_export_index_writes_the_declared_slot_defaults_and_broad_readings_and_they_round_trip():
     document = _export_two_system_graph(_covered(_two_system_graph()))
 
@@ -3066,12 +3108,20 @@ def _export_with_listed(graph: _FakeGraph, provenances: dict[str, tuple[str, ...
     )
 
 
-def test_export_index_lists_the_statvars_of_a_dataset_no_code_system_enumerates():
+def test_export_index_lists_the_statvars_of_a_dataset_no_code_system_enumerates(monkeypatch):
     """No code read reaches a StatVar that declares no code system, so the coverage build
-    lists it, as a listed row apart from the index rows."""
+    lists it, as a listed row apart from the index rows. Its series codes pass the one-unit
+    check (`verify_one_unit_per_dataset_code`)."""
+    checked: list[list[dict]] = []
+    monkeypatch.setattr(
+        "code_index.export.verify_one_unit_per_dataset_code",
+        lambda source_codes, _members: checked.append(source_codes),
+    )
     document = _export_with_listed(
         _graph_with_listed(), {"SV_Listed_Disbursement": (_LISTED_PROVENANCE,)}
     )
+
+    assert checked == [document["source_codes"]]
 
     index = parse_index(document)
     assert [row.dcid for row in index.listed_statvars] == ["SV_Listed_Disbursement"]
@@ -3146,6 +3196,175 @@ def test_export_source_codes_keys_a_recorded_ids_read_on_its_arc_provenance():
             "dcids": sorted(recorded),
         }
     ]
+
+
+_WEO = "provenance/IMFWorldEconomicOutlook"
+_NATIONAL = NationalCurrency(role="observationAbout")
+
+
+def _weo_graph() -> _FakeGraph:
+    """A WEO GDP StatVar with two codes and an IDS pair with two unpinned codes."""
+    ids = "provenance/WorldBankInternationalDebtStatistics"
+    return _FakeGraph(
+        forward_arcs={},
+        wire_arcs={
+            "Weo_Gdp": _code_arcs((_WEO, "NGDP"), (_WEO, "NGDPD")),
+            "Weo_GdpPc": _code_arcs((_WEO, "NGDPPC")),
+            "Ids_Net": _code_arcs((ids, "DT.NFL.IMFC.CD"), (ids, "DT.NFL.MIDA.CD")),
+        },
+    )
+
+
+_WEO_UNITS = {"Weo_Gdp": {_WEO: {"CurrencyUSD", "CurrencyKES"}}, "Weo_GdpPc": {_WEO: {"Percent"}}}
+_WEO_PINS = {(_WEO, "NGDP"): _NATIONAL, (_WEO, "NGDPD"): "CurrencyUSD"}
+# Shaped like the dev release: Kenya publishes in its own currency, Liberia publishes US
+# dollars against its Liberian dollar.
+_WEO_PLACE_UNITS = {
+    "Weo_Gdp": {
+        _WEO: {
+            ("country/KEN", "CurrencyKES"),
+            ("country/KEN", "CurrencyUSD"),
+            ("country/LBR", "CurrencyUSD"),
+        }
+    }
+}
+_NATIONAL_CURRENCIES = {"country/KEN": ["KES"], "country/LBR": ["LRD"]}
+# The observation properties each StatVar declares: WEO's GDP is subject-only.
+_WEO_ROLES = {"Weo_Gdp": (), "Weo_GdpPc": (), "Ids_Net": ("creditor", "debtor")}
+
+
+def test_export_source_codes_writes_each_pin_and_passes_an_unpinned_pair():
+    rows = export_source_codes(
+        _weo_graph(),
+        ["Weo_Gdp", "Ids_Net"],
+        pins=_WEO_PINS,
+        units=_WEO_UNITS,
+        roles=_WEO_ROLES,
+        place_units=_WEO_PLACE_UNITS,
+        national_currencies=_NATIONAL_CURRENCIES,
+    )
+
+    assert {row["code"]: row.get("unit") for row in rows} == {
+        "NGDP": {"national_currency": {"role": "observationAbout"}},
+        "NGDPD": "CurrencyUSD",
+        "DT.NFL.IMFC.CD": None,
+        "DT.NFL.MIDA.CD": None,
+    }
+    assert not any("unit" in row for row in rows if row["provenance"] != _WEO)
+
+
+@pytest.mark.parametrize(
+    ("pins", "units", "roles", "code"),
+    [
+        (
+            {**_WEO_PINS, (_WEO, "NOT_HELD"): "CurrencyUSD"},
+            _WEO_UNITS,
+            _WEO_ROLES,
+            "source_code_unit_drift",
+        ),
+        (
+            {**_WEO_PINS, (_WEO, "NGDPD"): "CurrencyEUR"},
+            _WEO_UNITS,
+            _WEO_ROLES,
+            "source_code_unit_drift",
+        ),
+        (
+            {(_WEO, "NGDPD"): "CurrencyUSD"},
+            _WEO_UNITS,
+            _WEO_ROLES,
+            "source_code_unit_pins_incomplete",
+        ),
+        (
+            {(_WEO, "NGDP"): "CurrencyUSD", (_WEO, "NGDPD"): "CurrencyUSD"},
+            _WEO_UNITS,
+            _WEO_ROLES,
+            "source_code_unit_pins_incomplete",
+        ),
+        (
+            _WEO_PINS,
+            {"Weo_Gdp": {_WEO: {"CurrencyUSD", "ConstantPriceUSDollar2015", "Percent"}}},
+            _WEO_ROLES,
+            "source_code_unit_drift",
+        ),
+        (
+            _WEO_PINS,
+            {"Weo_Gdp": {_WEO: {"CurrencyUSD"}, "provenance/Other": {"CurrencyKES"}}},
+            _WEO_ROLES,
+            "source_code_unit_drift",
+        ),
+        (
+            _WEO_PINS,
+            _WEO_UNITS,
+            {**_WEO_ROLES, "Weo_Gdp": ("observationAbout", "donorSector")},
+            "source_code_unit_drift",
+        ),
+        (_WEO_PINS, _WEO_UNITS, {}, "source_code_unit_drift"),
+    ],
+    ids=[
+        "code-not-held",
+        "unit-without-facet",
+        "sibling-unpinned",
+        "pins-equal",
+        "national-without-another-currency",
+        "national-currency-under-another-provenance",
+        "national-on-a-role-bearing-statvar",
+        "national-with-roles-unread",
+    ],
+)
+def test_export_source_codes_refuses_a_pin_the_graph_contradicts(pins, units, roles, code):
+    with pytest.raises(ExportRefused) as refused:
+        export_source_codes(_weo_graph(), ["Weo_Gdp"], pins=pins, units=units, roles=roles)
+
+    assert refused.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("place_units", "national_currencies"),
+    [
+        (
+            {"Weo_Gdp": {_WEO: {("country/KEN", "CurrencyUSD"), ("country/KEN", "CurrencyEUR")}}},
+            _NATIONAL_CURRENCIES,
+        ),
+        (
+            {"Weo_Gdp": {_WEO: {("country/LBR", "CurrencyUSD"), ("country/KEN", "CurrencyUSD")}}},
+            {"country/KEN": ["KES"], "country/LBR": ["LRD"]},
+        ),
+        (_WEO_PLACE_UNITS, {}),
+        (
+            {"Weo_Gdp": {"provenance/Other": {("country/KEN", "CurrencyKES")}}},
+            _NATIONAL_CURRENCIES,
+        ),
+        # A place naming several currencies has no own currency, as Search and a mint read it.
+        (
+            {"Weo_Gdp": {_WEO: {("country/ZWE", "CurrencyUSD")}}},
+            {"country/ZWE": ["USD", "ZWL"]},
+        ),
+    ],
+    ids=[
+        "kenya-only-usd-and-eur",
+        "places-publish-usd-against-their-own-currency",
+        "no-national-currency-read",
+        "matching-facet-under-another-provenance",
+        "matching-place-names-several-currencies",
+    ],
+)
+def test_export_source_codes_refuses_a_national_pin_no_place_publishes_in_its_currency(
+    place_units, national_currencies
+):
+    units = {"Weo_Gdp": {_WEO: {"CurrencyUSD", "CurrencyEUR"}}}
+    with pytest.raises(ExportRefused) as refused:
+        export_source_codes(
+            _weo_graph(),
+            ["Weo_Gdp"],
+            pins=_WEO_PINS,
+            units=units,
+            roles=_WEO_ROLES,
+            place_units=place_units,
+            national_currencies=national_currencies,
+        )
+
+    assert refused.value.code == "source_code_unit_drift"
+    assert refused.value.rows == ((_WEO, "NGDP"),)
 
 
 def test_export_index_writes_the_parent_of_each_listed_constraint_value_that_has_one():

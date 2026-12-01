@@ -86,7 +86,7 @@ from artifact_publication.uri import (
     read_uri_bytes_and_generation,
     write_uri_bytes_if_unchanged,
 )
-from dc_graph import GraphClient
+from dc_graph import GraphClient, SubjectPage
 from dc_graph.errors import GraphCapExceededError, GraphReadError
 from dc_sdmx.client import SdmxClient
 from graph_release.declarations import DECLARATIONS, Declarations
@@ -96,6 +96,7 @@ from graph_release.dfo import (
     build_dfo_parts,
     dfo_inputs,
     read_base_parties,
+    read_national_currency_blob,
     stage_dfo_parts,
 )
 from graph_release.format import (
@@ -122,7 +123,7 @@ from graph_release.platform import PlatformRefusal, build_platform_parts, stage_
 from graph_release.publish import PublishStatus, prune_releases, publish_release
 from graph_release.reads import Snapshot, read_ingested_imports, read_inputs, snapshot_at
 from graph_release.serving_revision import CloudRunAdmin, ServingRevision, ServingRevisionError
-from statvar_members import SubjectPage
+from materialise.errors import UpstreamResponseError
 
 logger = logging.getLogger(__name__)
 
@@ -199,8 +200,15 @@ _BUCKET_ERRORS: Final = (
     StateConflict,
 )
 """What a read or write under the release root raises when it fails."""
-_MIXER_ERRORS: Final = (GraphReadError, GraphCapExceededError, MissingBaseParties)
-"""What reading the base parties raises when the mixer cannot answer them."""
+_MIXER_ERRORS: Final = (
+    GraphReadError,
+    GraphCapExceededError,
+    MissingBaseParties,
+    UpstreamResponseError,
+)
+"""What reading the base parties (`read_base_parties`) or each place's national currency
+(`read_national_currency_blob`) raises when the mixer cannot answer them, a truncated listing
+of currency units among them."""
 
 
 @cache
@@ -281,10 +289,11 @@ class Mixer(Protocol):
         property: str,
         filters: Mapping[str, str] | None = None,
         max_results: int,
+        deadline: float | None = None,
     ) -> SubjectPage: ...
 
     def node_arcs_many(
-        self, dcids: Sequence[str], *, properties: Sequence[str]
+        self, dcids: Sequence[str], *, properties: Sequence[str], deadline: float | None = None
     ) -> dict[str, dict[str, tuple[str, ...]] | None]: ...
 
     def node_arcs_batch(self, dcids: list[str]) -> Mapping[str, Mapping[str, object] | None]: ...
@@ -665,7 +674,8 @@ def _build_phases(
                     party_ids = base_party_ids(release)
                     with _needs(Dependency.MIXER, *_MIXER_ERRORS):
                         base_parties = read_base_parties(party_ids, graph=graph)
-                    dfo = build_dfo_parts(release, base_parties)
+                        national_currencies = read_national_currency_blob(graph)
+                    dfo = build_dfo_parts(release, base_parties, national_currencies)
                     del release
                     staged.extend(stage_dfo_parts(dfo, staging_dir=staging, execution_id=execution))
             except PlatformRefusal as refusal:

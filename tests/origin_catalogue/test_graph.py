@@ -39,9 +39,13 @@ from origin_catalogue import (
     CatalogueSnapshot,
     ProvenanceRow,
     SourceRef,
+    UnitRefHold,
     bound_catalogue,
     frozen_arcs,
+    pinned_reads,
     recording_un_blocked_places,
+    unit_held_reads,
+    unit_lifted_reads,
 )
 from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables
 from origin_catalogue.graph import (
@@ -199,13 +203,15 @@ class _Graph:
     """Both deployments behind one mock transport, told apart by host.
 
     `labels` answers node reads; `facets` maps `(variable, entity)` to provenance ids, one facet
-    each. Our mixer honours `filter.domains` as the real one does, by hostname suffix. A GET
-    naming a place in `refused` gets the UN front door's 403 refusal page, as the real one does
-    for some places.
+    each, whose unit `units` gives by provenance, none by default. Our mixer honours
+    `filter.domains` as the real one does, by hostname suffix. A GET naming a place in
+    `refused` gets the UN front door's 403 refusal page, as the real one does for some
+    places.
     """
 
     labels: dict[str, str] = field(default_factory=dict)
     facets: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    units: dict[str, str] = field(default_factory=dict)
     requests: list[httpx.Request] = field(default_factory=list)
     threads: list[tuple[str, str]] = field(default_factory=list)
     refused: set[str] = field(default_factory=set)
@@ -292,7 +298,9 @@ class _Graph:
                     continue
                 blocks = []
                 for pid in held:
-                    facet_map[pid] = {"provenanceId": pid}
+                    facet_map[pid] = {"provenanceId": pid} | (
+                        {"unit": self.units[pid]} if pid in self.units else {}
+                    )
                     blocks.append({"facetId": pid, "obsCount": 1})
                 by_entity[entity] = {"orderedFacets": blocks}
             if by_entity:
@@ -1212,19 +1220,85 @@ def test_base_presence_answers_scan_places_from_the_table_and_reads_the_rest(
     assert payload["filter"] == {"domains": ["data-explorer.oecd.org", "datatopics.worldbank.org"]}
 
 
-def test_presence_under_a_scope_reads_scan_places_live(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+def _usd_hold(*stat_vars: str) -> UnitRefHold:
+    return UnitRefHold(units=frozenset({"CurrencyUSD"}), stat_vars=frozenset(stat_vars))
+
+
+@pytest.mark.parametrize(
+    ("narrow", "present", "read"),
+    [
+        (
+            lambda catalogue: catalogue.scoped(frozenset({_CRS})),
+            [],
+            ["country/KEN", "geoId/06"],
+        ),
+        (
+            lambda catalogue: catalogue.holding_unit(_usd_hold(_GDP)),
+            [],
+            ["country/KEN", "geoId/06"],
+        ),
+        (
+            lambda catalogue: catalogue.holding_unit(_usd_hold(_POPULATION)),
+            ["country/KEN", "geoId/06"],
+            ["geoId/06"],
+        ),
+    ],
+    ids=["scope", "unit-hold", "unit-hold-on-another-variable"],
+)
+def test_presence_under_a_scope_or_unit_hold_reads_scan_places_live(
+    graph: _Graph,
+    client: OriginGraphClient,
+    bind_catalogue,
+    narrow: Callable[[CatalogueSnapshot], Catalogue],
+    present: list[str],
+    read: list[str],
 ) -> None:
-    """The table places `_GDP` at Kenya under WDI. A scope holding only CRS leaves that row
-    out, so Kenya is read live, where `_GDP` holds no CRS facet."""
-    bind_catalogue(_catalogue().scoped(frozenset({_CRS})))
+    """The table places `_GDP` at Kenya under WDI, which knows no unit. A scope holding only
+    CRS leaves that row out, as a hold of `_GDP` to US dollars does for WDI's facet in
+    shillings, so Kenya is read live, where `_GDP` holds no facet either admits. A hold of
+    another variable leaves `_GDP`'s presence to the table at Kenya."""
+    graph.units = {_WDI: "CurrencyKES"}
+    bind_catalogue(narrow(_catalogue()))
     places = ["country/KEN", "geoId/06"]
 
-    assert client.entities_with_data([_GDP], places) == []
-    assert client.entities_with_data_by_variable([_GDP], places) == {_GDP: []}
+    assert client.entities_with_data([_GDP], places) == present
+    assert client.entities_with_data_by_variable([_GDP], places) == {_GDP: present}
     assert [
         json.loads(r.content)["entity"]["dcids"] for r in graph.observation_requests(_OURS_HOST)
-    ] == [places, places]
+    ] == [read, read]
+
+
+def test_a_unit_hold_narrows_admission_and_leaves_unheld_reads_and_the_cache_whole(
+    graph: _Graph, client: OriginGraphClient, bind_catalogue
+) -> None:
+    """A hold to US dollars keeps CRS's dollar facet at Kenya and empties the United States,
+    whose one admitted facet is WDI's in shillings, and records that pair. `geoId/06` holds
+    only Census, which admission drops before the hold, so the hold records nothing there. A
+    read under `pinned_reads` (a composite's or provider's) or `unit_lifted_reads` (the
+    options') sees every admitted facet, and so does one after the block, all served by the
+    backend cache the held read filled."""
+    graph.units = {_CRS: "CurrencyUSD", _WDI: "CurrencyKES", _CENSUS: "CurrencyUSD"}
+    bind_catalogue(_catalogue())
+    places = ["country/KEN", "country/USA", "geoId/06"]
+    whole = {"country/KEN": [_CRS, _WDI], "country/USA": [_WDI], "geoId/06": []}
+
+    with unit_held_reads(_usd_hold(_POPULATION, _GDP)) as emptied:
+        held = client.observation_facets_batch([_POPULATION], places)
+        with pinned_reads(None):
+            pinned = client.observation_facets_batch([_POPULATION], places)
+        with unit_lifted_reads():
+            lifted = client.observation_facets_batch([_POPULATION], places)
+    after = client.observation_facets_batch([_POPULATION], places)
+
+    assert _providers(held[_POPULATION]) == {
+        "country/KEN": [_CRS],
+        "country/USA": [],
+        "geoId/06": [],
+    }
+    assert emptied is not None
+    assert emptied.pairs() == ((_POPULATION, "country/USA"),)
+    assert [_providers(read[_POPULATION]) for read in (pinned, lifted, after)] == [whole] * 3
+    assert len(graph.observation_requests(_OURS_HOST)) == 1
 
 
 def test_a_scope_excluding_dfo_lets_a_base_facet_serve_at_a_dfo_place(

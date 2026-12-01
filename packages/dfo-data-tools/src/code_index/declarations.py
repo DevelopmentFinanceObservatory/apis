@@ -24,6 +24,7 @@ from code_index.types import (
     MeasureAxis,
     MeasureClassDeclaration,
     MeasurePartitionLabel,
+    NationalCurrency,
     NotedWord,
     PartlyStatedValue,
     PartyClass,
@@ -32,6 +33,7 @@ from code_index.types import (
     ShapeSlotDefault,
     StatedWord,
     StatTypeWordDeclaration,
+    UnitPin,
     WholeTotalSet,
     YearPeriod,
 )
@@ -126,6 +128,7 @@ DAC1 = "provenance/OECDDAC1"
 DAC2A = "provenance/OECDDAC2A"
 _DAC2B = "provenance/OECDDAC2B"
 _IDS = "provenance/WorldBankInternationalDebtStatistics"
+_WEO = "provenance/IMFWorldEconomicOutlook"
 _ONE_CLIMATE_FINANCE = "provenance/ONEClimateFinance"
 _OECD_CRDF = "provenance/OECDClimateRelatedDevelopmentFinance"
 _UNFCCC_BTR = "provenance/UNFCCCBiennialTransparencyReports"
@@ -168,8 +171,22 @@ DAC2A_BILATERAL = "provenance/ONEDAC2aBilateral"
 DAC_MULTILATERALS = "DACMultilaterals"
 
 # Datasets whose StatVars declare no code system, so no code read reaches them. The export lists
-# their StatVars from the coverage build into `listed_statvars` (`listed_dcids`).
-LISTED_DATASETS: tuple[str, ...] = (_IDS,)
+# every StatVar a series of theirs measures into `listed_statvars` (`listed_dcids`), each with
+# its series codes (`export_source_codes`).
+LISTED_DATASETS: tuple[str, ...] = (_IDS, _WEO)
+
+# The unit a publisher's series code names, where the code pins one. The graph holds a StatVar's
+# codes as an unordered set and its units on facets, so it cannot say which code names which
+# unit; `export_source_codes` checks each row against the graph. The WEO rows copy the `unit`
+# column of dfo-pipelines `dbt/seeds/imf/weo/weo_indicator_mapping.csv`: `NGDPD` and `NGDPDPC`
+# name `CurrencyUSD`, and `NGDP` and `NGDPPC` leave it empty, which the pipeline fills with each
+# country's national currency (identity v1's national-currency binding on the place observed).
+SOURCE_CODE_UNITS: Mapping[tuple[str, str], UnitPin] = {
+    (_WEO, "NGDP"): NationalCurrency(role="observationAbout"),
+    (_WEO, "NGDPD"): "CurrencyUSD",
+    (_WEO, "NGDPPC"): NationalCurrency(role="observationAbout"),
+    (_WEO, "NGDPDPC"): "CurrencyUSD",
+}
 
 # IATI StatVars declare these codes for a transaction that states no purpose, flow, finance type
 # or modality. The CRS has no such code, so none carries a `classificationCode`.

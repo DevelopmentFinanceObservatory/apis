@@ -205,6 +205,7 @@ JSON_PARTS: Final[Mapping[str, JsonPart]] = {
         JsonPart(name="code_index_blocks", layer=DFO, suffix=".json.gz"),
         JsonPart(name="base_parties", layer=DFO, suffix=".json"),
         JsonPart(name="entities", layer=DFO, suffix=".json"),
+        JsonPart(name="national_currencies", layer=DFO, suffix=".json"),
     )
 }
 

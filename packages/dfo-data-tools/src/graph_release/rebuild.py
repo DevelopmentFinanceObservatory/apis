@@ -4,11 +4,13 @@ with the running code's declarations, base-party read and code-index export.
 It opens the release `DIR/format-<FORMAT>/current.json` names under `--source`, or, where
 `--source` holds no release of `FORMAT` and the running code declares `UPGRADES_FROM`, the
 release of that earlier format, whose platform parts this format reads unchanged. It reads the base
-parties its platform parts and `DECLARATIONS` name (`base_party_ids`) from the graph
-(`read_base_parties`), as the builder does, builds the DFO parts (`build_dfo_parts`), and writes
+parties its platform parts and `DECLARATIONS` name (`base_party_ids`) and each place's national
+currency (`read_national_currency_blob`) from the graph, as the builder does, builds the DFO
+parts (`build_dfo_parts`), and writes
 under `--dest` a release root whose pointer names a manifest with the stored platform parts and
-the new DFO parts, as a release of `FORMAT`. The stored `base_parties` part is never read, so a tree that reads other arcs
-for its base parties builds its code index from its own read. It reads no bucket. Every part
+the new DFO parts, as a release of `FORMAT`. The stored `base_parties` and `national_currencies`
+parts are never read, so a tree that reads other arcs for its base parties builds its code index
+from its own read. It reads no bucket. Every part
 file under `--dest` is a hard link into `--source` except the DFO parts the build changed, which
 are new files, so `--source` is never written. The manifest keeps the stored fields, `gates` and
 `builder_code_hash` included, apart from `format`, `parts` and `declarations_hash`. With unchanged
@@ -20,16 +22,16 @@ with `DATASETS_GRAPH_TOKEN` as its optional token, as the apps read them; a `*.r
 gets a Cloud Run ID token from Application Default Credentials.
 
 It prints the rebuilt release id. It exits `GRAPH_UNAVAILABLE_EXIT` (3) when the graph read
-fails, answers no node for a base party, or holds an entity population past its ceiling
-(`GraphReadError`, `GraphCapExceededError`, `MissingBaseParties`,
-`EntityPopulationOverCeiling`). Otherwise a release the running code cannot open or rebuild raises:
+fails, answers no node for a base party, holds an entity population past its ceiling, or
+truncates its listing of currency units (`GraphReadError`, `GraphCapExceededError`,
+`MissingBaseParties`, `EntityPopulationOverCeiling`, `UpstreamResponseError`). Otherwise a release the running code cannot open or rebuild raises:
 `ReleaseFormatError` when `--source` holds no release of `FORMAT` or of a declared
 `UPGRADES_FROM`, and for a release this reader refuses, and `PlatformRefusal` where the
 declarations refuse the release.
 
 The eval gate copies this file outside its checkouts and runs it as a script in each tree's own
-environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions and
-`dc_graph`, and each app serves the code index its own tree builds.
+environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions,
+`dc_graph` and `materialise.errors`, and each app serves the code index its own tree builds.
 """
 
 from __future__ import annotations
@@ -41,15 +43,14 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final, Protocol
 
-from dc_graph import GraphClient
+from dc_graph import GraphClient, SubjectPage
 from dc_graph.errors import GraphCapExceededError, GraphReadError
 from graph_release import dfo as dfo_module
 from graph_release import format as format_module
 from graph_release.declarations import DECLARATIONS, Declarations
 from graph_release.dfo import (
-    ArcReader,
     MissingBaseParties,
     base_party_ids,
     build_dfo_parts,
@@ -69,6 +70,10 @@ from graph_release.format import (
     pointer_path,
 )
 from graph_release.platform import PlatformParts
+from materialise.errors import UpstreamResponseError
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 GRAPH_UNAVAILABLE_EXIT: Final = 3
 """The exit status when the graph cannot answer the base parties."""
@@ -80,24 +85,45 @@ _GRAPH_ERRORS: Final = (
     GraphReadError,
     GraphCapExceededError,
     MissingBaseParties,
+    UpstreamResponseError,
     # Read where it exists: a tree whose code predates it runs this file too.
     *filter(None, [getattr(dfo_module, "EntityPopulationOverCeiling", None)]),
 )
+
+
+class RebuildGraph(Protocol):
+    """The graph reads a rebuild makes: the base parties (`graph_release.dfo.ArcReader`) and each place's
+    national currency (`read_national_currency_blob`). `dc_graph.GraphClient` implements them."""
+
+    def node_subjects(
+        self,
+        dcid: str,
+        *,
+        property: str,
+        filters: Mapping[str, str] | None = None,
+        max_results: int,
+        deadline: float | None = None,
+    ) -> SubjectPage: ...
+
+    def node_arcs_many(
+        self, dcids: Sequence[str], *, properties: Sequence[str], deadline: float | None = None
+    ) -> dict[str, dict[str, tuple[str, ...]] | None]: ...
 
 
 def rebuild_dfo_layer(
     source: Path,
     dest: Path,
     *,
-    graph: ArcReader,
+    graph: RebuildGraph,
     declarations: Declarations = DECLARATIONS,
 ) -> Manifest:
     """Writes under `dest` the release `source`'s pointer names, its DFO layer rebuilt under
-    `declarations` with the base parties `graph` answers, and returns its manifest. See the
-    module docstring.
+    `declarations` with the base parties and national currencies `graph` answers, and returns
+    its manifest. See the module docstring.
 
     Raises `FileExistsError` when `dest` exists and is not empty, and what `open_release`,
-    `dfo_inputs`, `read_base_parties` and `build_dfo_parts` raise.
+    `dfo_inputs`, `read_base_parties`, `read_national_currency_blob` and `build_dfo_parts`
+    raise.
     """
     if dest.exists() and any(dest.iterdir()):
         raise FileExistsError(f"{dest} is not empty")
@@ -125,7 +151,13 @@ def rebuild_dfo_layer(
     )
     del loaded
     inputs = dfo_inputs(platform, declarations)
-    built = build_dfo_parts(inputs, read_base_parties(base_party_ids(inputs), graph=graph))
+    base_parties = read_base_parties(base_party_ids(inputs), graph=graph)
+    # Read where it exists: a tree whose code predates it runs this file too.
+    read_currencies = getattr(dfo_module, "read_national_currency_blob", None)
+    if read_currencies is None:
+        built = build_dfo_parts(inputs, base_parties)
+    else:
+        built = build_dfo_parts(inputs, base_parties, read_currencies(graph))
     del platform, inputs
 
     with tempfile.TemporaryDirectory(dir=dest, prefix=".staging-") as scratch:
@@ -196,7 +228,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         except _GRAPH_ERRORS as exc:
             print(
-                f"graph_release.rebuild: the graph could not answer the base parties: {exc!r}",
+                "graph_release.rebuild: the graph could not answer the base parties or "
+                f"national currencies: {exc!r}",
                 file=sys.stderr,
             )
             return GRAPH_UNAVAILABLE_EXIT
