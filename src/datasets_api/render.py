@@ -635,10 +635,8 @@ class Frame1PastDecodeBound(CapacityOverCeiling):
     (`refuse_frame1_past_decode_bound`). The bound is the process's
     `Frame1DecodeSettings.frame1_decode_max_bytes`, derived from its flat charge, so another
     instance can read what this one refuses: it is a refusal for capacity, and a comparison
-    records no verdict from it (`ledger.CapacityOverCeiling`). Whether a version's every copy
-    is past it is still known from records before any read
-    (`frame1_only_past_decode_bound`), which a caller that gives up a replay key acts on. It
-    answers as every `OverCeilingError` does."""
+    records no verdict from it (`ledger.CapacityOverCeiling`) and moves no replay key
+    (`analysis._replayed`). It answers as every `OverCeilingError` does."""
 
 
 def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_bytes: int) -> None:
@@ -3861,25 +3859,6 @@ def _configured_frame1_max_bytes() -> int:
     """The process's `Frame1DecodeSettings.frame1_decode_max_bytes`, read from the environment
     on each call, since a read reaches it only for a version recording no frame hash."""
     return Frame1DecodeSettings.from_env().frame1_decode_max_bytes
-
-
-def frame1_only_past_decode_bound(
-    locations: Sequence[StoredArtifactLocation], *, frame1_max_bytes: int | None = None
-) -> bool:
-    """Whether every stored frame copy among a version's links `locations` is a frame1 document
-    recorded past `frame1_max_bytes`, the process's
-    `Frame1DecodeSettings.frame1_decode_max_bytes` unless given, so the records alone say that
-    `linked_stored_frame` would request no copy and refuse (`Frame1PastDecodeBound`). False
-    when the links hold no stored frame copy."""
-    max_bytes = _configured_frame1_max_bytes() if frame1_max_bytes is None else frame1_max_bytes
-    copies = [
-        link
-        for link in locations
-        if is_canonical_frame_rendering(link.rendering) or link.media_type == FRAME1_MEDIA_TYPE
-    ]
-    return bool(copies) and all(
-        link.media_type == FRAME1_MEDIA_TYPE and link.size_bytes > max_bytes for link in copies
-    )
 
 
 def linked_stored_frame(

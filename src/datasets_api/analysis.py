@@ -131,7 +131,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext, suppress
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Annotated, Any, Literal, Protocol, Self
 
@@ -201,8 +201,6 @@ from datasets_api.publish_models import (
 )
 from datasets_api.recipe_store import AnswerRecord, RecipeStore
 from datasets_api.render import (
-    Frame1PastDecodeBound,
-    frame1_only_past_decode_bound,
     frame_file_location,
     linked_stored_frame,
     stored_frame_sha256,
@@ -2423,21 +2421,22 @@ def _replayed(
     versions, gives up the key (`RecipeStore.supersede_replay`) and answers `None`, so the run
     publishes at its own pair, whose recipe then takes the key. The output digest compares the
     frames, since their bytes differ where a minting step's rows name its own pair. Both facts
-    come from one read of the pair's stored frame (`_stored_facts`). A pair whose only stored
-    frame copy is a frame1 document past this process's decode bound gives up the key too:
-    decided from its links before any read (`render.frame1_only_past_decode_bound`), or when
-    the read finds every other copy gone (`render.Frame1PastDecodeBound`). That refusal is for
-    capacity, since another instance's bound may admit the document, so a comparison records
-    no verdict from it (`verify_analysis`). Giving up a key records no verdict either: the run
-    publishes the frame it computed at its own pair, so the key moves to a pair this process
-    can read. Any other read refused for capacity compares nothing and gives up no key: a read
-    past the caller's class cap or bytes not free raise as they do, and the key stays. A pair whose recorded frame hash names the run's own `cv_` serves the same frame,
-    so it answers from that record and reads no frame (`_stored_facts`' `same_as`).
+    come from one read of the pair's stored frame (`_stored_facts`). A pair holding a frame
+    file gives up its key only after that comparison completes. A read refused for capacity
+    compares nothing, raises as it does and leaves the key with its pair: a read past the
+    caller's class cap, bytes not free, or a pair whose only stored frame copy is a frame1
+    document past this process's decode bound (`render.Frame1PastDecodeBound`), which
+    `backfill-frame1` converts. The run then
+    publishes nothing, since its own pair cannot take a key another pair holds
+    (`recipe_store.ReplayKeyHeld`). A pair whose recorded frame hash names the run's own `cv_`
+    serves the same frame, so it answers from that record and reads no frame (`_stored_facts`'
+    `same_as`).
 
     Raises:
         SnapshotRevoked: The replayed pair is taken down.
         CapacityOverCeiling: `bytes`, the read passes the caller's class cap beside the
-            evaluated frame (`ledger.Reservation.beside`).
+            evaluated frame (`ledger.Reservation.beside`), or the pair's only stored frame copy
+            is a frame1 document past the decode bound (`render.Frame1PastDecodeBound`).
         MintBackpressure: The read's bytes are not free beside the evaluated frame.
         StoredFrameUnreadable: As `_stored_facts`.
     """
@@ -2456,15 +2455,14 @@ def _replayed(
         if held is None
         else stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
     )
-    if held is not None and not frame1_only_past_decode_bound(links):
-        with suppress(Frame1PastDecodeBound):
-            frame_content_version, digest = _stored_facts(
-                stores, ref, held, computed, reads=reads, links=links, same_as=run_cv
-            )
-            if frame_content_version is not None and (
-                frame_content_version == run_cv or digest == computed.output_digest
-            ):
-                return ref, held.artifact_digest, frame_content_version
+    if held is not None:
+        frame_content_version, digest = _stored_facts(
+            stores, ref, held, computed, reads=reads, links=links, same_as=run_cv
+        )
+        if frame_content_version is not None and (
+            frame_content_version == run_cv or digest == computed.output_digest
+        ):
+            return ref, held.artifact_digest, frame_content_version
     stores.recipe_store.supersede_replay(
         replay_key=recipe.replay_key, spec_id=ref.spec_id, content_version=ref.content_version
     )
