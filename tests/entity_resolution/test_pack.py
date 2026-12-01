@@ -1,10 +1,12 @@
-"""Offline tests for the committed pack, its builder, and raw resolvekit rankings.
+"""Offline tests for the pack of the bound release's entity records, its builder, and raw
+resolvekit rankings.
 
 The session resolver combines the dfo_graph pack with bundled geo packs.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -15,6 +17,8 @@ from resolvekit.core.api import RoutingMode
 from resolvekit.core.module_registry import register_module
 
 from entity_resolution import pack
+from graph_release.context import bound_release, current_release, current_views
+from graph_release.entities import EntityRecord, ReleaseEntities
 
 _MODULE_IDS = (
     "geo.countries",
@@ -37,6 +41,11 @@ _FULL_CONTEXT = ResolutionContext(
 )
 
 
+def _records() -> tuple[EntityRecord, ...]:
+    """The bound release's entity records (the session release's recorded part)."""
+    return current_views().entities.records
+
+
 def _pack_id(dcid: str) -> str:
     return f"{pack.NAMESPACE_PREFIX}{dcid}"
 
@@ -48,7 +57,7 @@ def composed_resolver(tmp_path_factory: pytest.TempPathFactory):
     os.environ["RESOLVEKIT_CACHE_DIR"] = str(cache_dir)
 
     pack_dir = pack.build_pack(
-        records_path=pack.records_path(), curated_path=pack.curated_path(), out_dir=cache_dir
+        records=_records(), curated=pack.curated_aliases(), out_dir=cache_dir
     )
     register_module(pack.MODULE_ID, pack_dir)
     resolver = Resolver.lite(
@@ -58,28 +67,13 @@ def composed_resolver(tmp_path_factory: pytest.TempPathFactory):
     resolver.close()
 
 
-def test_committed_records_have_expected_population():
-    records = json.loads(pack.records_path().read_text())
-    organisations = [r for r in records if r["kind"] == "organisation"]
-    aggregates = [r for r in records if r["kind"] == "aggregate"]
-    assert len(organisations) == 200
-    assert len(aggregates) == 52
-
-    dcids = [r["dcid"] for r in records]
-    assert len(dcids) == len(set(dcids)), "committed records carry a duplicate dcid"
-    dcids_by_name: dict[str, set[str]] = {}
-    for r in records:
-        dcids_by_name.setdefault(r["name"], set()).add(r["dcid"])
-    duplicates = {name: ids for name, ids in dcids_by_name.items() if len(ids) > 1}
-    assert not duplicates, f"committed records carry a duplicate name: {duplicates}"
+def test_curated_aliases_name_only_dcids_the_release_holds():
+    assert pack.dangling_curated(_records()) == []
 
 
-def test_curated_aliases_name_only_known_dcids():
-    records = json.loads(pack.records_path().read_text())
-    known_dcids = {r["dcid"] for r in records}
-    curated = json.loads(pack.curated_path().read_text())
-    unknown = set(curated) - known_dcids
-    assert not unknown, f"curated_aliases.json names dcid(s) absent from the records: {unknown}"
+def test_dangling_curated_names_each_curated_dcid_no_record_holds():
+    records = [r for r in _records() if r.dcid != "InternationalMonetaryFund"]
+    assert pack.dangling_curated(records) == ["InternationalMonetaryFund"]
 
 
 @pytest.mark.parametrize(
@@ -91,52 +85,48 @@ def test_an_organisation_name_is_one_the_pack_stores_for_an_organisation(text, o
 
 
 def test_build_pack_returns_directory_with_module_metadata(tmp_path: Path):
-    pack_dir = pack.build_pack(
-        records_path=pack.records_path(), curated_path=pack.curated_path(), out_dir=tmp_path
-    )
+    pack_dir = pack.build_pack(records=_records(), curated=pack.curated_aliases(), out_dir=tmp_path)
     metadata = json.loads((pack_dir / "metadata.json").read_text())
     assert metadata["module_id"] == pack.MODULE_ID
 
 
 def test_build_pack_returns_the_pack_it_built_beside_a_stale_one(tmp_path: Path):
     """A cache directory can hold packs other inputs built; the one returned is ours."""
-    built = pack.build_pack(
-        records_path=pack.records_path(), curated_path=pack.curated_path(), out_dir=tmp_path
-    )
+    built = pack.build_pack(records=_records(), curated=pack.curated_aliases(), out_dir=tmp_path)
     stale = tmp_path / "byod" / "0000-stale"
     stale.mkdir()
     (stale / "metadata.json").write_text((built / "metadata.json").read_text())
 
-    again = pack.build_pack(
-        records_path=pack.records_path(), curated_path=pack.curated_path(), out_dir=tmp_path
-    )
+    again = pack.build_pack(records=_records(), curated=pack.curated_aliases(), out_dir=tmp_path)
 
     assert again == built
     assert built.parent == tmp_path / "byod"
 
 
-def test_build_pack_refuses_a_curated_alias_naming_an_unknown_dcid(tmp_path: Path):
-    records_path = tmp_path / "records.json"
-    records_path.write_text(
-        json.dumps(
-            [
-                {
-                    "dcid": "KnownOrg",
-                    "name": "Known Org",
-                    "kind": "organisation",
-                    "aliases": [],
-                    "dac_code": None,
-                }
-            ]
-        )
+def test_a_curated_alias_of_a_dcid_no_record_holds_is_left_out():
+    records = [EntityRecord("KnownOrg", "Known Org", "organisation")]
+    index = pack.build_alias_index(
+        records=records, curated={"KnownOrg": ["Known"], "UnknownOrg": ["Alias"]}
     )
-    curated_path = tmp_path / "curated.json"
-    curated_path.write_text(json.dumps({"UnknownOrg": ["Alias"]}))
+    assert {c.entity_id for c in index.owners_of("Known")} == {_pack_id("KnownOrg")}
+    assert index.owners_of("Alias") == ()
 
-    with pytest.raises(pack.CuratedAliasError):
-        pack.build_pack(
-            records_path=records_path, curated_path=curated_path, out_dir=tmp_path / "out"
-        )
+
+def test_name_reads_follow_the_bound_releases_records(monkeypatch: pytest.MonkeyPatch):
+    """The name reads index the records of the release bound to the request, once per
+    `entities` part: a release whose records lack the IMF stores none of its names."""
+    assert pack.is_organisation_name("IMF")
+    release = current_release()
+    without_imf = ReleaseEntities(
+        records=tuple(r for r in _records() if r.dcid != "InternationalMonetaryFund"),
+        digest="without-imf",
+    )
+    monkeypatch.setattr(pack, "curated_aliases", lambda: {})
+    views = dataclasses.replace(release.views, entities=without_imf)
+    with bound_release(dataclasses.replace(release, views=views)):
+        assert not pack.is_organisation_name("IMF")
+        assert not pack.is_stored_name("International Monetary Fund")
+    assert pack.is_organisation_name("IMF")
 
 
 @pytest.mark.parametrize(

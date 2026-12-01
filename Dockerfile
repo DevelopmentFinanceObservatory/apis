@@ -36,12 +36,12 @@ COPY . ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --extra engine --extra datasets --extra graph --no-default-groups --frozen --no-editable
 
-# Builds the dfo_graph pack from this repo's own committed graph export,
-# composes it with resolvekit's bundled geo packs into one store, and
-# converts every affected SQLite file to rollback-journal mode (see the
-# script's own docstring for why: Cloud Run's read-only filesystem cannot
-# open a WAL pack). Baking this in means entity_resolution.acquire_shared()
-# hits the cache on every cold start. The venv interpreter is called
+# Composes resolvekit's bundled geo packs into one store and converts every
+# affected SQLite file to rollback-journal mode (see the script's own
+# docstring for why: Cloud Run's read-only filesystem cannot open a WAL pack).
+# Baking this in means entity_resolution.acquire_shared() hits the cache on
+# every cold start. The dfo_graph pack holds the served graph release's entity
+# records, so the process builds it at startup under resolvekit-cache/byod. The venv interpreter is called
 # directly, not `uv run`, so nothing can re-resolve the locked environment.
 ENV RESOLVEKIT_CACHE_DIR=/app/resolvekit-cache
 RUN /app/.venv/bin/python scripts/warm_resolvekit_cache.py
@@ -67,7 +67,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PORT=8080 \
     RESOLVEKIT_CACHE_DIR=/app/resolvekit-cache
 
-RUN useradd --create-home --uid 1000 app
+# The runtime user builds the dfo_graph pack here (scripts/warm_resolvekit_cache.py).
+RUN useradd --create-home --uid 1000 app \
+    && chown app /app/resolvekit-cache/byod
 USER app
 
 # The deploy workflow supplies this build argument as github.sha. It is

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
+import gc
+import logging
 import threading
 import time
 
@@ -12,10 +15,14 @@ from entity_resolution.groups import build_group_registry
 from entity_resolution.membership import Projection, build_policy
 from entity_resolution.shared import (
     acquire_shared,
+    follow_swaps,
     release_shared,
     shared_membership_policy,
     shared_memberships,
 )
+from graph_release.context import bound_release, current_release
+from graph_release.entities import ReleaseEntities
+from graph_release.service import Release
 
 
 @pytest.fixture(autouse=True)
@@ -105,6 +112,90 @@ def test_close_drains_the_worker_before_closing_the_resolver(tmp_path):
         closer.join(timeout=5)
 
     assert shared.resolver._closed
+
+
+def _without_imf(release: Release) -> Release:
+    """`release` with entity records that lack the IMF, under a digest of their own."""
+    entities = ReleaseEntities(
+        records=tuple(
+            r for r in release.views.entities.records if r.dcid != "InternationalMonetaryFund"
+        ),
+        digest="without-imf",
+    )
+    return dataclasses.replace(release, views=dataclasses.replace(release.views, entities=entities))
+
+
+def test_a_request_resolves_with_the_pack_of_the_release_bound_to_it(tmp_path):
+    """Two releases with other entity records each read their own pack: a request bound to the
+    release without the IMF stores none of its names, while one bound to the served release
+    still does. Preparing a release whose records the served one shares builds nothing."""
+    release = current_release()
+    shared = acquire_shared(cache_dir=tmp_path)
+    try:
+        served = shared.pack()
+        shared.prepare(release)
+        assert shared.pack() is served
+
+        other = _without_imf(release)
+        shared.prepare(other)
+        with bound_release(other):
+            assert shared.pack().digest == "without-imf"
+            assert not shared.alias_index.owners_of("International Monetary Fund")
+        assert shared.pack() is served
+        assert shared.alias_index.owners_of("International Monetary Fund")
+        assert shared.run(served.resolver.resolve, "France").result(timeout=30) is not None
+    finally:
+        release_shared(shared)
+
+
+def test_a_release_no_service_prepared_builds_its_pack_on_first_request(tmp_path):
+    shared = acquire_shared(cache_dir=tmp_path)
+    try:
+        with bound_release(_without_imf(current_release())):
+            assert shared.pack().digest == "without-imf"
+    finally:
+        release_shared(shared)
+
+
+def test_an_evicted_pack_closes_its_resolver_once_no_request_holds_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(shared_module, "PACKS_KEPT", 1)
+    shared = acquire_shared(cache_dir=tmp_path)
+    try:
+        held = shared.pack()
+        shared.prepare(_without_imf(current_release()))
+        shared.run(lambda: None).result(timeout=30)
+        assert not held.resolver._closed
+        resolver = held.resolver
+        del held
+        gc.collect()
+        shared.run(lambda: None).result(timeout=30)
+        assert resolver._closed
+    finally:
+        release_shared(shared)
+
+
+def test_follow_swaps_prepares_each_release_before_the_service_serves_it(tmp_path, caplog):
+    release = current_release()
+    callbacks = []
+
+    class _Service:
+        def before_serve(self, callback):
+            callbacks.append(callback)
+            return lambda: callbacks.remove(callback)
+
+    shared = acquire_shared(cache_dir=tmp_path)
+    try:
+        stop = follow_swaps(shared, _Service())
+        (callback,) = callbacks
+        other = _without_imf(release)
+        callback(other)
+        with bound_release(other), caplog.at_level(logging.WARNING):
+            assert shared.pack().digest == "without-imf"
+        assert "entity_pack_built_on_request" not in caplog.text
+        stop()
+        assert callbacks == []
+    finally:
+        release_shared(shared)
 
 
 def _refuse_to_build(*_args: object) -> None:

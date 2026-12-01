@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import scripts.stage_eval_data as m
-from graph_release.format import FORMAT, open_release, pointer_path
+from graph_release.format import FORMAT, UPGRADES_FROM, open_release, pointer_path
 from origin_catalogue.schema import FORMAT_ROOT as CATALOGUE_ROOT
 from tests.graph_release.support import build_fixture_index_release
 
@@ -78,6 +78,7 @@ def test_stages_the_current_build_of_every_root_the_checkouts_read(catalogue, re
         dest=dest,
         root_of=lambda _checkout: "format-1",
         format_of=lambda _checkout: FORMAT,
+        upgrade_of=lambda _checkout: None,
         rebuild=_rebuilds(calls),
     )
 
@@ -123,6 +124,7 @@ def test_stages_the_release_pointer_of_every_format_the_checkouts_read(
         dest=dest,
         root_of=lambda _checkout: "format-1",
         format_of=lambda checkout: formats[checkout.name],
+        upgrade_of=lambda _checkout: None,
         rebuild=_rebuilds([]),
     )
 
@@ -132,6 +134,65 @@ def test_stages_the_release_pointer_of_every_format_the_checkouts_read(
     # A part both pointers name is copied once.
     assert len([name for name in staged if name.startswith("parts/")]) == len(
         [name for name in _files(bucket) if name.startswith("parts/")]
+    )
+
+
+def _only_earlier_format(release_uri: str, earlier: int) -> None:
+    """Leave the deployed root with a pointer of `earlier` alone, as before a format bump
+    reaches it."""
+    bucket = Path(release_uri.removeprefix("file://"))
+    earlier_pointer = bucket / pointer_path(format_version=earlier)
+    earlier_pointer.parent.mkdir(parents=True)
+    (bucket / pointer_path()).rename(earlier_pointer)
+
+
+@pytest.mark.parametrize(
+    ("declared", "staged_format"),
+    [
+        pytest.param(FORMAT - 1, FORMAT - 1, id="declared"),
+        pytest.param(None, None, id="undeclared"),
+    ],
+)
+def test_a_format_with_no_deployed_release_stages_the_format_its_tree_upgrades(
+    catalogue, release, tmp_path, capsys, declared, staged_format
+):
+    """Head reads a format no release is deployed in. Where head declares it upgrades the
+    deployed earlier format, that release stages and every tree rebuilds from it, and the log
+    says so; with no declaration the staging refuses."""
+    release_uri, release_id = release
+    _only_earlier_format(release_uri, FORMAT - 1)
+    dest = tmp_path / "staged"
+    formats = {"head": FORMAT, "base": FORMAT - 1}
+    calls: list[tuple[str, Path, Path]] = []
+
+    def run() -> dict[str, str]:
+        return m.stage(
+            head=Path("head"),
+            base=Path("base"),
+            release_uri=release_uri,
+            catalogue_uri=catalogue,
+            dest=dest,
+            root_of=lambda _checkout: "format-1",
+            format_of=lambda checkout: formats[checkout.name],
+            upgrade_of=lambda checkout: declared if checkout.name == "head" else None,
+            rebuild=_rebuilds(calls),
+        )
+
+    if staged_format is None:
+        with pytest.raises(m.MissingRootError, match=f"format-{FORMAT}/current.json"):
+            run()
+        assert calls == []
+        return
+    run()
+
+    staged = _files(dest / "graph-release")
+    assert pointer_path() not in staged
+    assert json.loads(staged[pointer_path(format_version=staged_format)])["release_id"] == (
+        release_id
+    )
+    assert [tree for tree, _, _ in calls] == ["head", "base"]
+    assert f"staged format {staged_format} release {release_id}, which head upgrade" in (
+        capsys.readouterr().err
     )
 
 
@@ -170,6 +231,7 @@ def test_a_root_or_release_without_a_build_exits_3(
     monkeypatch.setenv(m.rebuild_module.GRAPH_BASE_URL_ENV, "https://graph.invalid/core/api")
     monkeypatch.setattr(m, "checkout_catalogue_root", lambda _checkout: catalogue_root)
     monkeypatch.setattr(m, "checkout_release_format", lambda _checkout: release_format)
+    monkeypatch.setattr(m, "checkout_release_upgrade", lambda _checkout: None)
 
     code = m.main(
         [
@@ -282,3 +344,7 @@ def test_checkout_catalogue_root_reads_the_checkout_environment():
 
 def test_checkout_release_format_reads_the_checkout_environment():
     assert m.checkout_release_format(REPO) == FORMAT
+
+
+def test_checkout_release_upgrade_reads_the_checkout_environment():
+    assert m.checkout_release_upgrade(REPO) == UPGRADES_FROM

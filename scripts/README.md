@@ -69,18 +69,18 @@ By hand, when comparing a candidate flow-direction scanner against the frozen ba
 
 ## `export_graph_entities.py`
 
-Regenerates `entity_resolution`'s committed graph-derived pack data: every `Organization`, `DACRecipientUnallocatedByCountry` and `DACUnspecifiedParty` node (`graph_entities.json`) and the resolvekit region-to-dcid mapping (`region_ids.json`). A record's `dac_code` is the node's numerically lowest `dacCode`; its other codes join its aliases, since a resolvekit entity holds one code per system and every code must resolve.
+Regenerates `entity_resolution`'s committed graph-derived region data: the resolvekit region-to-dcid mapping (`region_ids.json`) and the place types (`place_types.json`). The organisations and DAC aggregates the resolver names come from the served graph release's `entities` part (`graph_release.entities`).
 
 ```bash
-uv run --env-file .env python scripts/export_graph_entities.py entities \
-    --out packages/dfo-data-tools/src/entity_resolution/data/graph_entities.json
 uv run --env-file .env python scripts/export_graph_entities.py regions \
     --out packages/dfo-data-tools/src/entity_resolution/data/region_ids.json
+uv run --env-file .env python scripts/export_graph_entities.py place-types \
+    --out packages/dfo-data-tools/src/entity_resolution/data/place_types.json
 ```
 
-Needs `SEARCH_GRAPH_BASE` and `GRAPH_RELEASE_URI` set to a published graph release, whose code index it reads (`code_index.shared.get_index`), with Google credentials that can read a `gs://` release.
+Needs `SEARCH_GRAPH_BASE`.
 
-By hand, when the graph's organisation, unallocated-recipient or unspecified-party population or the resolvekit region mapping changes.
+By hand, when the resolvekit region mapping or the graph's place classes change.
 
 ## `generate_sample_bundle.py`
 

@@ -9,11 +9,14 @@ the root and release format they read. For every distinct root it reads the depl
 ``current.json``, copies the one build that pointer names, and writes the pointer beside it.
 For every distinct release format it copies the release ``format-<FORMAT>/current.json``
 names, with its manifest and parts, and writes that pointer beside them; a part two formats
-name is copied once.
+name is copied once. Where no release of a format is deployed and a tree reading it declares
+``graph_release.format.UPGRADES_FROM``, it copies the deployed release of that earlier format
+instead, says so on stderr, and that tree's rebuild upgrades it to its own format; a format
+no tree declares an upgrade for exits 3.
 
 Each tree then rebuilds the staged release's DFO layer, writing ``graph-release-head`` and
 ``graph-release-base`` beside it: the deployed platform parts, hard-linked, and the DFO parts
-(declarations, code index, base parties) that tree's declarations, base-party read and
+(declarations, code index, base parties, entity records) that tree's declarations, base-party read and
 code-index export build. Each tree reads its base parties from the graph at
 ``DATASETS_GRAPH_BASE_URL``, with ``DATASETS_GRAPH_TOKEN`` if set, as its builder does, so a
 tree that reads other arcs for its base parties is measured on its own read. The rebuild runs
@@ -71,6 +74,9 @@ BASE_RELEASE_ENV = f"BASE_{RELEASE_ENV}"
 
 _ROOT_PROGRAM = "from origin_catalogue.schema import FORMAT_ROOT\nprint(FORMAT_ROOT)\n"
 _FORMAT_PROGRAM = "from graph_release.format import FORMAT\nprint(FORMAT)\n"
+_UPGRADE_PROGRAM = (
+    "from graph_release import format\nprint(getattr(format, 'UPGRADES_FROM', None) or '')\n"
+)
 
 
 class MissingRootError(Exception):
@@ -118,6 +124,24 @@ def checkout_release_format(checkout: Path) -> int:
             text=True,
         ).stdout.strip()
     )
+
+
+def checkout_release_upgrade(checkout: Path) -> int | None:
+    """Ask ``checkout``'s own environment which earlier release format its rebuild upgrades
+    (``graph_release.format.UPGRADES_FROM``), ``None`` where it declares none or its code
+    predates the declaration.
+
+    Raises:
+        subprocess.CalledProcessError: the checkout's environment cannot import the format.
+    """
+    declared = subprocess.run(
+        ["uv", "run", "--no-sync", "python", "-c", _UPGRADE_PROGRAM],
+        cwd=checkout,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    return int(declared) if declared else None
 
 
 RUNNER_FILE = "graph_release_rebuild.py"
@@ -251,6 +275,7 @@ def stage(
     dest: Path,
     root_of: Callable[[Path], str],
     format_of: Callable[[Path], int],
+    upgrade_of: Callable[[Path], int | None],
     rebuild: Callable[[Path, Path, Path], str],
 ) -> dict[str, str]:
     """Stage the graph release of every format and every catalogue root the trees read,
@@ -258,16 +283,35 @@ def stage(
 
     The deployed releases stage under ``dest/graph-release``, each tree's rebuild under
     ``dest/graph-release-<tree>``, and the catalogue under ``dest/origin-catalogue``. A
-    format or root two trees share is copied once.
+    format or root two trees share is copied once. Where no release of a tree's format is
+    deployed, the deployed release of the earlier format the tree declares it upgrades
+    (``upgrade_of``) stages in its place.
 
     Raises:
-        MissingRootError: see ``stage_root`` and ``stage_release``.
+        MissingRootError: see ``stage_root`` and ``stage_release``, and a format with no
+            deployed release that no tree reading it declares an upgrade for.
         RebuildFailedError: a tree's ``rebuild`` failed.
     """
     trees = {"head": head, "base": base}
     release_dir = dest / "graph-release"
-    for format_version in sorted({format_of(checkout) for checkout in trees.values()}):
-        release_id = stage_release(release_uri, release_dir, format_version=format_version)
+    formats = {tree: format_of(checkout) for tree, checkout in trees.items()}
+    for format_version in sorted(set(formats.values())):
+        try:
+            release_id = stage_release(release_uri, release_dir, format_version=format_version)
+        except MissingRootError:
+            readers = [tree for tree, read in formats.items() if read == format_version]
+            declared = {upgrade_of(trees[tree]) for tree in readers} - {None}
+            if len(declared) != 1:
+                raise
+            (earlier,) = declared
+            release_id = stage_release(release_uri, release_dir, format_version=earlier)
+            print(
+                f"no format {format_version} release is deployed at {release_uri}: staged format "
+                f"{earlier} release {release_id}, which {' and '.join(readers)} upgrade "
+                f"(UPGRADES_FROM = {earlier})",
+                file=sys.stderr,
+            )
+            continue
         print(f"staged {release_uri} format {format_version} release {release_id}", file=sys.stderr)
 
     catalogue_dir = dest / "origin-catalogue"
@@ -326,6 +370,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             dest=args.dest,
             root_of=checkout_catalogue_root,
             format_of=checkout_release_format,
+            upgrade_of=checkout_release_upgrade,
             rebuild=partial(
                 checkout_rebuild, runner=copy_rebuild_runner(args.dest / "rebuild-runner")
             ),

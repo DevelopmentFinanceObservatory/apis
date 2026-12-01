@@ -709,6 +709,21 @@ def test_a_code_index_the_service_cannot_load_fails_the_gate(tmp_path, break_ind
     assert _codes(check_views(parts, staged=staged)) == [code]
 
 
+@pytest.mark.parametrize(
+    "entities",
+    [pytest.param(b"{}", id="malformed"), pytest.param(None, id="missing")],
+)
+def test_entity_records_the_service_cannot_read_fail_the_gate(tmp_path, entities):
+    parts, staged = _staged_release(tmp_path)
+    part = next(part for part in staged if part.ref.name == "entities")
+    if entities is None:
+        staged.remove(part)
+    else:
+        part.path.write_bytes(entities)
+
+    assert _codes(check_views(parts, staged=staged)) == ["entities_refused"]
+
+
 def test_coverage_rows_the_service_cannot_index_fail_the_gate(tmp_path):
     parts, staged = _staged_release(tmp_path)
     broken = _plus_one_observation(parts)

@@ -63,7 +63,7 @@ from entity_resolution.group_wordings import normalize_key as _normalize_key
 from entity_resolution.kinds import classify
 from entity_resolution.membership import MembershipPolicy, NotRecorded, UnknownMembership
 from entity_resolution.regions import identity_to_dcid
-from entity_resolution.shared import SharedResolver
+from entity_resolution.shared import ResolverPack, SharedResolver
 from entity_resolution.types import (
     ADMITTED_TYPES,
     Ambiguous,
@@ -225,7 +225,7 @@ def _listed(text: str, survivors: Sequence[tuple[CandidateSummary, MatchedAs]]) 
 
 
 def _resolve_text_survivors(
-    shared: SharedResolver, text: str, context: ResolutionContext
+    shared: ResolverPack, text: str, context: ResolutionContext
 ) -> tuple[_Listed, tuple[CandidateSummary, ...], Reading]:
     """Apply query aliases, resolve, add alias owners, and gate candidates.
 
@@ -252,7 +252,7 @@ def _resolve_text_survivors(
     return _listed(text, survivors), candidates, "entity"
 
 
-def _group_hit(shared: SharedResolver, candidate: CandidateSummary) -> _GroupHit | None:
+def _group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | None:
     """The registry group `candidate` names, or `None` when the registry holds no such group."""
     try:
         membership = shared.groups.by_entity_id(candidate.entity_id)
@@ -276,7 +276,7 @@ def _group_hit(shared: SharedResolver, candidate: CandidateSummary) -> _GroupHit
 
 
 def _resolve_batch_job(
-    shared: SharedResolver, code_index: KindIndex | None, texts: Sequence[str]
+    shared: ResolverPack, code_index: KindIndex | None, texts: Sequence[str]
 ) -> list[_GateOutcome]:
     """Resolve and gate the batch on the shared resolver's single worker.
 
@@ -324,7 +324,7 @@ class _GroupNodes:
     names: Mapping[str, str]
 
 
-def _group_nodes_job(shared: SharedResolver) -> _GroupNodes:
+def _group_nodes_job(shared: ResolverPack) -> _GroupNodes:
     """The dcids `Group.entity` can hold, for every group resolvekit knows: the group's own
     id as a dcid, and each organisation that survives the gate beside it
     (`EntityResolver._assemble_group`). A region the membership policy holds is left out,
@@ -474,7 +474,7 @@ class EntityResolver:
         self._cache: TLRUCache[_CacheKey, Resolution] = TLRUCache(maxsize=cache_size, ttu=_ttu)
         self._hits = 0
         self._misses = 0
-        self._group_nodes: _GroupNodes | None = None
+        self._group_nodes: dict[str, _GroupNodes] = {}
 
     @property
     def membership(self) -> MembershipPolicy:
@@ -493,7 +493,7 @@ class EntityResolver:
         memberships = (*self.membership, *self._shared.groups)
         if any(_normalize_key(membership.label) == normalized for membership in memberships):
             return True
-        return bool(self._shared.alias_index.owners_of(text))
+        return bool(self._shared.pack().alias_index.owners_of(text))
 
     def stats(self) -> Mapping[str, int]:
         with self._cache_lock:
@@ -506,23 +506,26 @@ class EntityResolver:
 
     async def group_node_dcids(self) -> frozenset[str]:
         """The dcids that are the node of a group the resolver knows, such as
-        `EuropeanUnion`: every dcid a `Group.entity` can hold. The packs fix the set, so it is
-        computed once and no graph is read."""
+        `EuropeanUnion`: every dcid a `Group.entity` can hold. The pack of the bound release fixes
+        the set, so it is computed once per pack and no graph is read."""
         return (await self._group_node_lookup()).dcids
 
     async def group_node_names(self) -> Mapping[str, str]:
         """Each dcid of `group_node_dcids` with a registered group name that resolves to its
         group alone, such as `EuropeanUnion` to "European Union": the text that asks for the
         group's members, which a pin on the node cannot. A dcid whose group has no such name
-        is left out. Computed once from the packs, with no graph read."""
+        is left out. Computed once per pack, with no graph read."""
         return (await self._group_node_lookup()).names
 
     async def _group_node_lookup(self) -> _GroupNodes:
-        if self._group_nodes is None:
-            self._group_nodes = await asyncio.get_running_loop().run_in_executor(
-                self._shared.executor, _group_nodes_job, self._shared
+        pack = self._shared.pack()
+        found = self._group_nodes.get(pack.digest)
+        if found is None:
+            found = await asyncio.get_running_loop().run_in_executor(
+                self._shared.executor, _group_nodes_job, pack
             )
-        return self._group_nodes
+            self._group_nodes = {pack.digest: found}
+        return found
 
     async def resolve(
         self,
@@ -641,7 +644,7 @@ class EntityResolver:
                 _unless_expired,
                 deadline,
                 _resolve_batch_job,
-                self._shared,
+                self._shared.pack(),
                 code_index,
                 ordered_texts,
             )
@@ -782,7 +785,7 @@ class EntityResolver:
         )
 
     def _normalize(self, text: str) -> str:
-        return self._shared.resolver.pack_normalizers["geo"].normalize(text)
+        return self._shared.pack().resolver.pack_normalizers["geo"].normalize(text)
 
     def _assemble_hit(
         self,

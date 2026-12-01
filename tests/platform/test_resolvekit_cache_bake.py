@@ -11,8 +11,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _WARM_SCRIPT = _REPO_ROOT / "scripts" / "warm_resolvekit_cache.py"
 
@@ -162,39 +160,22 @@ def test_stray_artifact_sweep_passes_on_a_clean_cache(tmp_path):
     assert warm._stray_sqlite_artifacts(tmp_path) == []
 
 
-def test_warm_script_composes_over_entity_resolutions_own_module_list():
-    """The bake script must compose the same module set the runtime
-    resolver does -- `entity_resolution.shared.MODULE_IDS` -- not a
-    hand-duplicated list, so the two can never drift apart.
+def test_warm_script_composes_over_entity_resolutions_own_geo_module_list():
+    """The bake script must compose the geo modules the runtime resolver loads --
+    `entity_resolution.shared.GEO_MODULE_IDS` -- not a hand-duplicated list, so the two can
+    never drift apart.
     """
     warm = _warm_module()
     source = inspect.getsource(warm.main)
-    assert "from entity_resolution.shared import MODULE_IDS" in source
-    assert "list(MODULE_IDS)" in source
+    assert "from entity_resolution.shared import GEO_MODULE_IDS" in source
+    assert "list(GEO_MODULE_IDS)" in source
 
 
-def test_convert_byod_pack_leaves_entities_sqlite_rollback_journal_with_no_sidecars(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-):
-    """Runs `_convert_byod_pack` over a real `dfo_graph` pack built by
-    `entity_resolution.pack.build_pack` into `tmp_path`, and asserts the
-    conversion actually flips the on-disk journal-mode header and leaves no
-    WAL sidecar behind -- the property the runtime image depends on to open
-    this file on Cloud Run's read-only filesystem.
-    """
-    monkeypatch.setenv("RESOLVEKIT_OFFLINE", "1")
-    from entity_resolution import pack
-
-    warm = _warm_module()
-    pack_dir = pack.build_pack(
-        records_path=pack.records_path(), curated_path=pack.curated_path(), out_dir=tmp_path
-    )
-    db_path = pack_dir / "entities.sqlite"
-    assert warm._header_journal_mode(db_path) != warm._ROLLBACK_JOURNAL_HEADER_BYTE, (
-        "a freshly built BYOD pack is expected to start in WAL mode"
-    )
-
-    warm._convert_byod_pack(tmp_path)
-
-    assert warm._header_journal_mode(db_path) == warm._ROLLBACK_JOURNAL_HEADER_BYTE
-    assert warm._stray_sqlite_artifacts(pack_dir) == []
+def test_runtime_user_owns_the_directory_the_dfo_graph_pack_builds_in():
+    """A serving process builds the `dfo_graph` pack from its release at startup, under
+    `RESOLVEKIT_CACHE_DIR/byod`, so the runtime stage hands that directory to the user it runs
+    as, which the warm script creates."""
+    runtime = _dockerfile_stages(_dockerfile_text())["runtime"]
+    cache_dir = _ENV_CACHE_DIR_RE.findall(runtime)[0]
+    chown = runtime.index(f"chown app {cache_dir}/{_warm_module().BYOD_SUBDIR}")
+    assert runtime.index("useradd") < chown < runtime.index("USER app")

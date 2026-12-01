@@ -30,6 +30,7 @@ from graph_release.views import (
     read_document,
     release_code_indexes,
     release_coverage_index,
+    release_entities,
     staged_code_indexes,
 )
 from origin_catalogue.arc_tables import ArcTablesBuilder
@@ -206,6 +207,8 @@ def test_a_release_without_a_view_part_refuses_the_view(tmp_path: Path) -> None:
     stripped = dataclasses.replace(release, blobs={})
     with pytest.raises(ViewRefused, match="no code_index_blocks part"):
         release_code_indexes(stripped)
+    with pytest.raises(ViewRefused, match="no entities part"):
+        release_entities(release)
 
 
 def test_an_origin_release_answers_its_variables_arcs_as_the_arc_tables_hold_them() -> None:

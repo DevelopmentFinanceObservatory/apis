@@ -17,7 +17,13 @@ its `typeOf` and `name` arcs, and its donor codes are then the `dacCode` edges i
 The builder reads every other party (`base_party_ids`) from the mixer once, with its `typeOf`,
 `name` and `dacCode` arcs (`read_base_parties`), and stores the answer as the `base_parties`
 part. `export_parties` reads the release first and `base_parties` for the rest; every other
-block reads the release alone.
+block reads the release alone. The base-party read also reads the graph's whole entity
+populations (`graph_release.entities.ENTITY_TYPES`, by `<-typeOf`) and takes every node's
+`alternateName`, which `entities` reads.
+
+`entities` lists the organisations and DAC aggregates the `dfo_graph` resolver pack names
+(`graph_release.entities`), from the code index's parties and their arcs, read as
+`export_parties` reads them.
 Every part serialises deterministically, so a rebuild from the stored parts gives the same
 bytes with no mixer call.
 """
@@ -44,9 +50,11 @@ from code_index.export import (
     index_bytes,
     resolve_dataset_members,
 )
+from code_index.loader import parse_index
 from dc_graph.visible_arcs import mixer_target, visible_mask
 from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations
+from graph_release.entities import ENTITY_TYPES, EntityRefused, entities_json, entity_records
 from graph_release.format import StagedPart, write_blob_part
 from graph_release.platform import PlatformParts, PlatformRefusal
 from series_coverage.schema import (
@@ -71,7 +79,7 @@ _NAME: Final[str] = "name"
 _DAC_CODE: Final[str] = "dacCode"
 _PARTY_PROPERTIES: Final[tuple[str, ...]] = (_NAME, _TYPE_OF)
 """The arcs that make a party release-held (`_release_held`)."""
-_BASE_PARTY_PROPERTIES: Final[tuple[str, ...]] = (_DAC_CODE, _NAME, _TYPE_OF)
+_BASE_PARTY_PROPERTIES: Final[tuple[str, ...]] = ("alternateName", _DAC_CODE, _NAME, _TYPE_OF)
 """The arcs `read_base_parties` reads for a party the release does not hold."""
 _PARTY_AXES: Final[Mapping[str, RoleAxis]] = {
     DONOR_COLUMN: "origin",
@@ -88,11 +96,31 @@ _SOURCES: Final[Mapping[str, str]] = {
     "declarations": "graph_release.dfo.declarations",
     "code_index_blocks": "graph_release.dfo.code_index_blocks",
     "base_parties": "mixer.node",
+    "entities": "graph_release.dfo.entities",
 }
 
 
+class Page(Protocol):
+    """A page of subjects, as `dc_graph.SubjectPage` and `statvar_members.SubjectPage` give it."""
+
+    @property
+    def dcids(self) -> tuple[str, ...]: ...
+
+    @property
+    def truncated(self) -> bool: ...
+
+
 class ArcReader(Protocol):
-    """The one read `read_base_parties` makes; `dc_graph.GraphClient` implements it."""
+    """The reads `read_base_parties` makes; `dc_graph.GraphClient` implements them."""
+
+    def node_subjects(
+        self,
+        dcid: str,
+        *,
+        property: str,
+        filters: Mapping[str, str] | None = None,
+        max_results: int,
+    ) -> Page: ...
 
     def node_arcs_many(
         self, dcids: Sequence[str], *, properties: Sequence[str]
@@ -106,6 +134,7 @@ class DfoParts:
     declarations: bytes
     code_index_blocks: bytes
     base_parties: bytes
+    entities: bytes
 
     def blobs(self) -> Mapping[str, bytes]:
         """Each part's bytes by part name, as `graph_release.format.JSON_PARTS` names them."""
@@ -113,6 +142,7 @@ class DfoParts:
             "declarations": self.declarations,
             "code_index_blocks": self.code_index_blocks,
             "base_parties": self.base_parties,
+            "entities": self.entities,
         }
 
 
@@ -193,11 +223,28 @@ class MissingBaseParties(LookupError):
     graph, so an empty answer is a fault of the mixer."""
 
 
+ENTITY_POPULATION_CEILING: Final[int] = 5000
+"""The most nodes `read_base_parties` reads of one entity population (`ENTITY_TYPES`)."""
+
+
 def read_base_parties(party_ids: Sequence[str], *, graph: ArcReader) -> bytes:
-    """Each party's `typeOf`, `name` and `dacCode` as `graph` answers them, as JSON with sorted
-    keys and sorted values. Raises `MissingBaseParties` when `graph` holds no node for a party. A
-    read error propagates."""
-    ids = sorted(set(party_ids))
+    """The `alternateName`, `dacCode`, `name` and `typeOf` of each party and of each node of the
+    graph's entity populations (`ENTITY_TYPES`, read by `<-typeOf`) as `graph` answers them, as
+    JSON with sorted keys and sorted values. Raises `MissingBaseParties` when `graph` holds no
+    node for one of them, and `PlatformRefusal` with code `entities_refused` when a population
+    has more than `ENTITY_POPULATION_CEILING` nodes. A read error propagates."""
+    population: set[str] = set()
+    for graph_type in ENTITY_TYPES:
+        page = graph.node_subjects(
+            graph_type, property=_TYPE_OF, max_results=ENTITY_POPULATION_CEILING
+        )
+        if page.truncated:
+            raise PlatformRefusal(
+                "entities_refused",
+                f"the {graph_type} population has more than {ENTITY_POPULATION_CEILING} nodes",
+            )
+        population.update(page.dcids)
+    ids = sorted(set(party_ids) | population)
     found = graph.node_arcs_many(ids, properties=list(_BASE_PARTY_PROPERTIES))
     answered = {party: arcs for party in ids if (arcs := found.get(party)) is not None}
     if missing := [party for party in ids if party not in answered]:
@@ -219,10 +266,14 @@ def build_dfo_parts(inputs: DfoInputs, base_parties: bytes) -> DfoParts:
 
     Raises `PlatformRefusal` with code `code_index_export_refused` where the code-index export
     refuses the graph, as for a party neither the release nor `base_parties` answers, carrying
-    the export's own code and rows where it gives them (`ExportRefused.code`, `.rows`).
+    the export's own code and rows where it gives them (`ExportRefused.code`, `.rows`), with
+    code `code_index_unloadable` where the exported document does not load, and with code
+    `entities_refused` where an entity record does not build (`entity_records`).
     """
+    base = json.loads(base_parties)
+    party_reader = _PartyReader(inputs.reader, base=base)
     try:
-        document = _code_index_document(inputs, json.loads(base_parties))
+        document = _code_index_document(inputs, party_reader)
     except ExportRefused as exc:
         raise PlatformRefusal(
             "code_index_export_refused",
@@ -231,17 +282,34 @@ def build_dfo_parts(inputs: DfoInputs, base_parties: bytes) -> DfoParts:
             rows=exc.rows,
             omitted=exc.omitted,
         ) from exc
+    try:
+        index = parse_index(document, source="code_index_blocks")
+    except ValueError as exc:
+        raise PlatformRefusal("code_index_unloadable", str(exc)) from exc
+    try:
+        entities = entity_records(
+            index,
+            party_reader,
+            population=[
+                dcid
+                for dcid, arcs in base.items()
+                if arcs is not None and set(arcs.get(_TYPE_OF, ())) & set(ENTITY_TYPES)
+            ],
+        )
+    except EntityRefused as exc:
+        raise PlatformRefusal("entities_refused", str(exc)) from exc
     return DfoParts(
         declarations=inputs.declarations.declarations_json(),
         code_index_blocks=index_bytes(document),
         base_parties=base_parties,
+        entities=entities_json(entities),
     )
 
 
-def _code_index_document(inputs: DfoInputs, base_parties: Mapping[str, dict | None]) -> dict:
+def _code_index_document(inputs: DfoInputs, party_reader: _PartyReader) -> dict:
     """The code index document (`code_index.export.export_index`) over the release, provenances
-    and parties from the coverage view, party types and names from the release or
-    `base_parties`, and `GRAPH_ENDPOINT` as its source."""
+    and parties from the coverage view, party types and names from `party_reader`, and
+    `GRAPH_ENDPOINT` as its source."""
     declarations = inputs.declarations
     return export_index(
         inputs.reader,
@@ -251,7 +319,7 @@ def _code_index_document(inputs: DfoInputs, base_parties: Mapping[str, dict | No
             parties=_parties(inputs, _party_datasets(declarations)),
             members=inputs.datasets.members,
         ),
-        party_reader=_PartyReader(inputs.reader, base=base_parties),
+        party_reader=party_reader,
         code_systems=declarations.code_systems,
         measure_axes=declarations.measure_axes,
         measure_partition_labels=declarations.measure_partition_labels,

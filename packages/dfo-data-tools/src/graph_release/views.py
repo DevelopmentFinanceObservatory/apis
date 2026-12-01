@@ -7,7 +7,8 @@ these functions, so a release the gate passes is one a serving process can open.
 `coverage_index` builds the coverage rows of `series` under the role map `edges` and the
 declared role axes give (`graph_release.coverage`), takes each covered facet's metadata from
 `facets`, and checks the rows as `series_coverage.loader` checks a published coverage build.
-`code_indexes` parses the `code_index_blocks` document with `code_index.loader`. The gate
+`code_indexes` parses the `code_index_blocks` document with `code_index.loader`.
+`release_entities` parses the `entities` part (`graph_release.entities`). The gate
 reads a staged document through `staged_code_indexes`, which first checks that its blocks hash
 to the `content_hash` its stamp states, so an exporter that stamps the wrong hash fails the
 gate. A serving process skips that check: `graph_release.format` already checks each part it
@@ -39,6 +40,7 @@ from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
 from dfo_platform.roles import RoleAxis
 from graph_release.coverage import HORIZON, coverage_rows, role_map
+from graph_release.entities import ENTITIES_PART, EntityRefused, ReleaseEntities, parse_entities
 from graph_release.format import PLATFORM, LoadedRelease, Manifest
 from graph_release.platform import PlatformRefusal
 from series_coverage.index import CoverageIndex
@@ -182,6 +184,20 @@ def release_code_indexes(loaded: LoadedRelease) -> tuple[CodeIndex, MeasureIndex
     return code_indexes(document)
 
 
+def release_entities(loaded: LoadedRelease) -> ReleaseEntities:
+    """The records of a published release's `entities` part, named by the part's SHA-256.
+    Raises `ViewRefused` for a release that lacks the part or whose part does not parse."""
+    data = loaded.blobs.get(ENTITIES_PART)
+    refs = [ref for ref in loaded.manifest.parts if ref.name == ENTITIES_PART]
+    if data is None or not refs:
+        raise ViewRefused(f"the release holds no {ENTITIES_PART} part")
+    try:
+        records = parse_entities(data)
+    except EntityRefused as exc:
+        raise ViewRefused(str(exc)) from exc
+    return ReleaseEntities(records=records, digest=refs[0].sha256)
+
+
 def imported_data_digest(loaded: LoadedRelease) -> str:
     """`sha256:` and the hex digest of what a mint reads from `loaded` that only an import or a
     serving-view change moves: the import execution id, the hashes of the platform parts (the
@@ -224,5 +240,6 @@ __all__ = [
     "read_document",
     "release_code_indexes",
     "release_coverage_index",
+    "release_entities",
     "staged_code_indexes",
 ]

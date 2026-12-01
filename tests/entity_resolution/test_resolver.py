@@ -49,6 +49,7 @@ from graph_generation.config import (
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
 )
 from graph_generation.stamp import UNKNOWN_KEY
+from graph_release.context import current_views
 
 from .conftest import FakeGraphLookup
 
@@ -596,17 +597,13 @@ def test_gate_invariant_near_match_reported_but_never_wins(
 
 
 def test_every_stored_name_keeps_its_owner_past_the_gate(shared_resolver):
-    """Each name and alias in the committed records and curated map yields its own row as a survivor."""
-    records = json.loads(pack.records_path().read_text(encoding="utf-8"))
-    curated = json.loads(pack.curated_path().read_text(encoding="utf-8"))
+    """Each name and alias in the bound release's records and the curated map yields its own row
+    as a survivor."""
+    curated = pack.curated_aliases()
     pairs = [
-        (name, f"{pack.NAMESPACE_PREFIX}{record['dcid']}")
-        for record in records
-        for name in [
-            record["name"],
-            *(record.get("aliases") or []),
-            *curated.get(record["dcid"], []),
-        ]
+        (name, f"{pack.NAMESPACE_PREFIX}{record.dcid}")
+        for record in current_views().entities.records
+        for name in [record.name, *record.aliases, *curated.get(record.dcid, ())]
     ]
     assert pairs
 

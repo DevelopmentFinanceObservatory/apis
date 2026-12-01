@@ -47,6 +47,9 @@ class IndexServingRelease:
     def on_swap(self, callback: Callable[[Release], None]) -> Callable[[], None]:
         return self._service.on_swap(callback)
 
+    def before_serve(self, callback: Callable[[Release], None]) -> Callable[[], None]:
+        return self._service.before_serve(callback)
+
 
 @contextmanager
 def bound_index(code_index: CodeIndex) -> Iterator[CodeIndex]:

@@ -5,15 +5,17 @@ journal mode, so runtime reads use the main SQLite file alone.
 Domains with multiple modules use a composed cache. Single-module domains
 open `entities.sqlite` directly. Convert files after resolver connections
 close. Bundled packs validate SHA-256 from `metadata.json` on load, so update
-the checksum after conversion. The `dfo_graph` BYOD metadata sets `checksums` to `null`.
+the checksum after conversion.
 
 OCI images retain mtimes at whole-second precision, and the composed-store
 cache key includes source mtimes. Floor bundled pack mtimes before composing.
 Floor converted single-pack files again because conversion updates mtime.
 
-Build the same module set as `acquire_shared()` with `warm=False`. The
+Build the geo modules `acquire_shared()` loads (`GEO_MODULE_IDS`) with `warm=False`. The
 resolver's default starts an unjoined daemon thread that could outlive the
-Docker build. Geo alone warms the compiled fuzzy-index cache. This module set loads other domains.
+Docker build. Geo alone warms the compiled fuzzy-index cache. The `dfo_graph` pack holds a graph
+release's entity records, so a serving process builds it at startup under
+`RESOLVEKIT_CACHE_DIR/byod` (`BYOD_SUBDIR`), which the image leaves writable for the runtime user.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ _HEADER_OFFSET_JOURNAL_MODE = 18
 _ROLLBACK_JOURNAL_HEADER_BYTE = 1
 
 _COMPOSED_SUBDIR = "composed"
+BYOD_SUBDIR = "byod"
 
 
 def _cache_dir() -> Path:
@@ -132,10 +135,7 @@ def _floor_pack_mtimes(package_dir: Path) -> None:
 
 
 def _single_pack_domain_modules(module_ids: list[str]) -> list[str]:
-    """Return bundled modules in single-module domains, based on resolvekit's manifest.
-
-    The BYOD `dfo_graph` pack is absent from that manifest and is converted separately.
-    """
+    """Return bundled modules in single-module domains, based on resolvekit's manifest."""
     from resolvekit.core.module_registry import iter_manifest_entries
 
     domain_by_module: dict[str, str] = {}
@@ -204,32 +204,6 @@ def _convert_single_pack_modules(module_ids: list[str]) -> None:
         _floor_mtime(db_path)
 
 
-def _convert_byod_pack(cache_dir: Path) -> None:
-    """Convert the BYOD pack's SQLite file. Its cached builder returns the pack directory."""
-    from entity_resolution import pack
-
-    pack_dir = pack.build_pack(
-        records_path=pack.records_path(), curated_path=pack.curated_path(), out_dir=cache_dir
-    )
-    db_path = pack_dir / "entities.sqlite"
-
-    # The BYOD builder creates mode 0700. Runtime uid 1000 needs execute permission.
-    # Bundled module directories retain the wheel's 0755 permissions.
-    pack_dir.chmod(pack_dir.stat().st_mode | 0o755)
-
-    if _header_journal_mode(db_path) == _ROLLBACK_JOURNAL_HEADER_BYTE:
-        return
-
-    _refuse_if_hardlinked(db_path)
-    _convert_to_rollback_journal(db_path)
-    _assert_rollback_journal(db_path)
-    _assert_no_stray_artifacts(pack_dir)
-    _assert_world_readable(db_path)
-    _assert_world_traversable(pack_dir)
-    _assert_world_traversable(pack_dir.parent)  # <cache_dir>/byod
-    _floor_mtime(db_path)
-
-
 def _convert_composed_store(cache_dir: Path) -> None:
     composed_dir = cache_dir / _COMPOSED_SUBDIR
     composed_files = sorted(composed_dir.glob("*.sqlite"))
@@ -258,19 +232,14 @@ def main() -> None:
 
     import resolvekit
     from resolvekit.core.api import RoutingMode
-    from resolvekit.core.module_registry import register_module
 
     from entity_resolution import pack
-    from entity_resolution.shared import MODULE_IDS
+    from entity_resolution.shared import GEO_MODULE_IDS
 
-    module_ids = list(MODULE_IDS)
+    module_ids = list(GEO_MODULE_IDS)
 
     _floor_pack_mtimes(Path(resolvekit.__file__).parent)
 
-    pack_dir = pack.build_pack(
-        records_path=pack.records_path(), curated_path=pack.curated_path(), out_dir=cache_dir
-    )
-    register_module(pack.MODULE_ID, pack_dir)
     resolver = resolvekit.Resolver.lite(
         module_ids=module_ids,
         routing_mode=RoutingMode.EXPLICIT,
@@ -280,8 +249,8 @@ def main() -> None:
     resolver.close()
 
     _convert_single_pack_modules(module_ids)
-    _convert_byod_pack(cache_dir)
     _convert_composed_store(cache_dir)
+    (cache_dir / BYOD_SUBDIR).mkdir(exist_ok=True)
 
     # Search reads each bound party's names from the installed export at intake, so an image
     # without it would fail every part at intake.

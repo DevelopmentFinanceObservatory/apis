@@ -25,6 +25,7 @@ from typing import Final
 import pyarrow as pa
 
 from artifact_publication.jobs import ImportKey
+from dc_graph import SubjectPage
 from graph_release import reads
 from graph_release.authored import AUTHORED, literal_id
 from graph_release.declarations import DECLARATIONS
@@ -121,10 +122,25 @@ UNHELD_PARTY: Final[str] = "country/TJK"
 """A country with no `Node` row, which therefore no kept edge names."""
 
 MIXER_PARTIES: Final[Mapping[str, dict[str, tuple[str, ...]]]] = {
-    "country/KGZ": {"typeOf": ("Country",), "name": ("Kyrgyzstan",), "dacCode": ()},
-    "country/TJK": {"typeOf": ("Country",), "name": ("Tajikistan",), "dacCode": ()},
+    "country/KGZ": {
+        "typeOf": ("Country",),
+        "name": ("Kyrgyzstan",),
+        "alternateName": (),
+        "dacCode": (),
+    },
+    "country/TJK": {
+        "typeOf": ("Country",),
+        "name": ("Tajikistan",),
+        "alternateName": (),
+        "dacCode": (),
+    },
     **{
-        f"country/{iso3}": {"typeOf": ("Country",), "name": (name,), "dacCode": ()}
+        f"country/{iso3}": {
+            "typeOf": ("Country",),
+            "name": (name,),
+            "alternateName": (),
+            "dacCode": (),
+        }
         for iso3, name in (
             ("ARE", "United Arab Emirates"),
             ("CIV", "Côte d'Ivoire"),
@@ -145,8 +161,25 @@ MIXER_PARTIES: Final[Mapping[str, dict[str, tuple[str, ...]]]] = {
 dataset's donors."""
 
 
-class RecordedMixer:
-    """Answers `node_arcs_many` from `MIXER_PARTIES`, `None` for any other dcid."""
+class NoEntityPopulation:
+    """A graph double's `node_subjects` that types no node as an entity population, for a
+    double that answers `read_base_parties` otherwise."""
+
+    def node_subjects(
+        self,
+        dcid: str,
+        *,
+        property: str,
+        filters: Mapping[str, str] | None = None,
+        max_results: int,
+    ) -> SubjectPage:
+        assert property == "typeOf" and filters is None
+        return SubjectPage(dcids=(), truncated=False)
+
+
+class RecordedMixer(NoEntityPopulation):
+    """Answers `node_arcs_many` from `MIXER_PARTIES`, `None` for any other dcid, and each entity
+    population with no node."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
