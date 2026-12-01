@@ -1255,3 +1255,21 @@ def test_every_recorded_version_holds_the_hash_of_its_canonical_frame(door: str)
             artifact_store.get(artifact_digest=cast(str, row["artifact_digest"]), tier=Tier.working)
         )
         assert row["frame_sha256"] == frame_sha256(frame)
+
+
+def test_a_minted_version_records_its_frame_s_stat_vars_within_its_trace():
+    """A mint labels its frame's output profile with whether every StatVar of the frame is one
+    its trace resolved, which a later groupby's price reads (`groupby.recorded_fold_groups`)."""
+    client, version_store, _ = _collapse_client()
+    spec_id, sidecar = _spec_id_and_sidecar()
+    base = _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
+
+    with version_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT output_profile FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (spec_id, base["content_version"]),
+        )
+
+    assert row is not None
+    assert cast(dict, row["output_profile"])["stat_vars_within_trace"] is True

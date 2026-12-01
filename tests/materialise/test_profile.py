@@ -29,6 +29,7 @@ from materialise.profile import (
     ColumnProfile,
     OutputProfile,
     compute_output_profile,
+    measure_output_profile_from_chunks,
     with_party_kind_coverage,
 )
 from materialise.reshape import (
@@ -427,6 +428,36 @@ class TestOutputProfileJson:
         assert profile.pivots == ()
         assert profile.enrichments == ()
         assert isinstance(profile.enrichments, tuple)
+
+
+@pytest.mark.parametrize(
+    ("resolved", "within"),
+    [
+        pytest.param(("dcid:A", "dcid:B", "dcid:C"), True, id="every-stat-var-traced"),
+        pytest.param(("dcid:A",), False, id="a-stat-var-outside-the-trace"),
+        pytest.param(None, None, id="no-trace-given"),
+    ],
+)
+def test_a_profile_states_whether_its_frame_s_stat_vars_are_within_the_trace(resolved, within):
+    """Labelled or not, a profile given the trace's StatVars says whether every `stat_var` cell
+    of its frame is one of them, and a profile that says nothing stores no key."""
+    columns = ("stat_var", "financingProvider", "time_period", "value")
+    table = Table(
+        columns=columns,
+        rows=(("dcid:A", "country/X", "2015", 1.0), ("dcid:B", "country/X", "2015", 2.0)),
+    )
+    measured = measure_output_profile_from_chunks(
+        lambda: iter((table,)), role_columns=("financingProvider",), parties={}
+    )
+
+    labelled = measured.labelled(EnrichmentLookup(FakeGraphReader()), resolved_stat_vars=resolved)
+    unlabelled = measured.unlabelled(resolved_stat_vars=resolved)
+
+    assert labelled.stat_vars_within_trace is within
+    assert unlabelled.stat_vars_within_trace is within
+    stored = labelled.to_json()
+    assert ("stat_vars_within_trace" in stored) is (within is not None)
+    assert OutputProfile.from_json(json.loads(json.dumps(stored))) == labelled
 
 
 def test_classify_columns_still_agrees_with_profile_droppable_derivation():

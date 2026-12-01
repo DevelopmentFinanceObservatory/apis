@@ -507,15 +507,19 @@ def recorded_fold_groups(
     axes and the axes no declaration lets it sum (`unsummed_axes`). Facets and units pass
     through, one value a group. So the groups are at most the profile's distinct count of each
     of those frame columns, multiplied, times the distinct code tuples the kept code columns
-    can hold: one for each resolved StatVar's decoded codes after the roll-up, and one for a
-    StatVar the decode does not read, which reads empty cells, at most the frame's StatVars.
-    The decode is the render's (`decode.build_decode_plan`) over the resolved StatVars alone,
-    so it leaves no composite's component axes out, which only adds tuples.
+    hold. Each StatVar decodes to one tuple, so the tuples are at most the frame's StatVars.
 
-    The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var`,
-    when the profile counts more StatVars on the frame than the trace resolved, so the frame
-    holds StatVars whose codes the records do not name, when a counted column has no distinct
-    count, and when the resolved StatVars decode no code system."""
+    Where the build recorded every StatVar of the frame among the trace's
+    (`OutputProfile.stat_vars_within_trace`), the tuples are also at most those the resolved
+    StatVars decode to after the roll-up, and one of empty cells for a StatVar the decode does
+    not read. The decode is the render's (`decode.build_decode_plan`) over the resolved
+    StatVars, so it leaves no composite's component axes out, which only adds tuples. A
+    profile that records a StatVar outside the trace, or records nothing, as one stored before
+    profiles did, is bounded by its StatVars alone.
+
+    The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var`, when
+    a counted column has no distinct count, and when the trace's StatVars bound the tuples and
+    decode no code system."""
     if _STAT_VAR_COLUMN in by:
         return rows
     distinct = {
@@ -523,14 +527,35 @@ def recorded_fold_groups(
         for column in profile.columns
         if column.kind in ("grain", "role")
     }
-    stat_vars = distinct.pop(_STAT_VAR_COLUMN, None)
-    if stat_vars is None or stat_vars > len(set(resolved_stat_var_refs)):
+    tuples = distinct.pop(_STAT_VAR_COLUMN, None)
+    if tuples is None:
         return rows
-    plan = build_decode_plan(
-        Table(columns=(), rows=()), index=index, extra_refs=resolved_stat_var_refs
-    )
+    if profile.stat_vars_within_trace:
+        traced = _traced_code_tuples(by, levels=levels, refs=resolved_stat_var_refs, index=index)
+        if traced is None:
+            return rows
+        tuples = min(tuples, traced)
+    groups = tuples
+    for count in distinct.values():
+        if count is None:
+            return rows
+        groups *= count
+    return min(rows, groups)
+
+
+def _traced_code_tuples(
+    by: Sequence[str],
+    *,
+    levels: Mapping[str, int] | None,
+    refs: Sequence[str],
+    index: CodeIndex,
+) -> int | None:
+    """The distinct code tuples the columns a groupby keeping `by` keeps decode to over the
+    StatVars `refs`, after the roll-up to `levels`, with one of empty cells for a StatVar the
+    decode does not read, `None` when `refs` decode no code system."""
+    plan = build_decode_plan(Table(columns=(), rows=()), index=index, extra_refs=refs)
     if plan is None:
-        return rows
+        return None
     decoded = tuple(code_system for _column, code_system in plan.requests)
     lookup: Mapping[str, Mapping[str, str]] = plan.lookup
     rolled = levels_in_frame(levels=levels, decoded_code_systems=decoded)
@@ -542,12 +567,7 @@ def recorded_fold_groups(
     kept = tuple(code_system for code_system in decoded if code_system not in summed)
     tuples = {tuple(cells.get(code_system) for code_system in kept) for cells in lookup.values()}
     tuples.add((None,) * len(kept))
-    groups = min(len(tuples), stat_vars)
-    for count in distinct.values():
-        if count is None:
-            return rows
-        groups *= count
-    return min(rows, groups)
+    return len(tuples)
 
 
 def contributing_dcids(table: TableLike) -> frozenset[str]:

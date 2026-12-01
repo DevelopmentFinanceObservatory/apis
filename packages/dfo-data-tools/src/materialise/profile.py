@@ -12,7 +12,7 @@ grouping runs over those codes. State follows distinct values and pivot keys.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, cast
 
@@ -43,6 +43,8 @@ _SCHEMA_VERSION = 1
 _VALUE_COLUMN = "value"
 _STATUS_COLUMN = "status"
 _UNIT_COLUMN = "unit"
+_STAT_VAR_COLUMN = "stat_var"
+_DCID_PREFIX = "dcid:"
 
 _MAX_NAMED_MISSING_REFS = 10
 """Cap on how many refs an `EnrichmentCoverage.missing` list names, the same
@@ -121,6 +123,12 @@ class OutputProfile:
     (`MeasuredProfile.unlabelled`), which lists each such pair at zero. A
     zero-row frame reports its columns with `rows: 0` and empty `pivots`
     and `enrichments`.
+
+    `stat_vars_within_trace` says whether every `stat_var` cell of the frame is a StatVar its
+    trace resolved, as the build that measured it saw (`MeasuredProfile.labelled`). `None`
+    where the build was not given the trace's StatVars, on a frame with no `stat_var` column,
+    and on a profile stored before profiles recorded it, which `to_json` leaves without the
+    key.
     """
 
     schema_version: int
@@ -128,9 +136,13 @@ class OutputProfile:
     columns: tuple[ColumnProfile, ...]
     pivots: tuple[PivotFeasibility, ...]
     enrichments: tuple[EnrichmentCoverage, ...]
+    stat_vars_within_trace: bool | None = None
 
     def to_json(self) -> dict[str, Any]:
-        return asdict(self)
+        body = asdict(self)
+        if self.stat_vars_within_trace is None:
+            del body["stat_vars_within_trace"]
+        return body
 
     @classmethod
     def from_json(cls, body: Mapping[str, Any]) -> OutputProfile:
@@ -145,6 +157,7 @@ class OutputProfile:
             ),
             pivots=tuple(_pivot_feasibility_from_json(p) for p in body["pivots"]),
             enrichments=tuple(_enrichment_coverage_from_json(e) for e in body["enrichments"]),
+            stat_vars_within_trace=body.get("stat_vars_within_trace"),
         )
 
 
@@ -188,33 +201,51 @@ class MeasuredProfile:
     """An output profile whose frame was read and whose role columns' graph fields were not
     (`OutputProfileFold.measure`). It holds no frame byte, only the facts `OutputProfile` states
     and each role column's distinct refs, so a holder that read the frame ends before the graph
-    read (`labelled`)."""
+    read (`labelled`). `stat_vars` holds the frame's distinct `stat_var` cells, bare of their
+    `dcid:` prefix, `None` for a frame with no `stat_var` column."""
 
     rows: int
     columns: tuple[ColumnProfile, ...]
     pivots: tuple[PivotFeasibility, ...]
     role_refs: tuple[RoleRefs, ...]
     parties: Mapping[str, PartyRow]
+    stat_vars: frozenset[str] | None = None
 
     def labelled(
-        self, enrichment: EnrichmentLookup, *, deadline: float | None = None
+        self,
+        enrichment: EnrichmentLookup,
+        *,
+        deadline: float | None = None,
+        resolved_stat_vars: Iterable[str] | None = None,
     ) -> OutputProfile:
         """The profile, its role columns' graph fields read through `enrichment` in one lookup
-        bounded by `deadline` (`EnrichmentLookup.lookup`) and their party kinds from `parties`.
-        It reads the graph and no frame."""
+        bounded by `deadline` (`EnrichmentLookup.lookup`) and their party kinds from `parties`,
+        stating whether every StatVar of the frame is one of `resolved_stat_vars`, the trace's,
+        when they are given (`OutputProfile.stat_vars_within_trace`). It reads the graph and no
+        frame."""
         refs = sorted({ref for role in self.role_refs for ref in role.refs})
         resolved = enrichment.lookup(refs, deadline=deadline) if refs else {}
-        return self._profile(resolved, unresolved=False)
+        return self._profile(resolved, unresolved=False, resolved_stat_vars=resolved_stat_vars)
 
-    def unlabelled(self) -> OutputProfile:
+    def unlabelled(self, *, resolved_stat_vars: Iterable[str] | None = None) -> OutputProfile:
         """The profile when the graph read of `labelled` failed: every ref of every role column
         counts as missing each graph field that qualifies the column, so each such pair is
         listed with nothing covered, and the party kinds come from `parties` as `labelled`
-        reads them. It reads no graph and no frame."""
-        return self._profile({}, unresolved=True)
+        reads them, with `stat_vars_within_trace` as `labelled` states it. It reads no graph
+        and no frame."""
+        return self._profile({}, unresolved=True, resolved_stat_vars=resolved_stat_vars)
+
+    def _within_trace(self, resolved_stat_vars: Iterable[str] | None) -> bool | None:
+        if resolved_stat_vars is None or self.stat_vars is None:
+            return None
+        return self.stat_vars <= {ref.removeprefix(_DCID_PREFIX) for ref in resolved_stat_vars}
 
     def _profile(
-        self, resolved: Mapping[str, Mapping[str, str]], *, unresolved: bool
+        self,
+        resolved: Mapping[str, Mapping[str, str]],
+        *,
+        unresolved: bool,
+        resolved_stat_vars: Iterable[str] | None,
     ) -> OutputProfile:
         return OutputProfile(
             schema_version=_SCHEMA_VERSION,
@@ -234,6 +265,7 @@ class MeasuredProfile:
                     unresolved=unresolved,
                 )
             ),
+            stat_vars_within_trace=self._within_trace(resolved_stat_vars),
         )
 
 
@@ -511,6 +543,11 @@ class OutputProfileFold:
                 for role_column in role_columns
             ),
             parties=self._parties,
+            stat_vars=(
+                frozenset(str(cell).removeprefix(_DCID_PREFIX) for cell in books[_STAT_VAR_COLUMN])
+                if _STAT_VAR_COLUMN in books
+                else None
+            ),
         )
 
     def party_kind_coverage(

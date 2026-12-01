@@ -418,9 +418,11 @@ _MALARIA_GRANT = _statvar(
 _RESOLVED = ("dcid:HealthGrant", "dcid:MalariaGrant")
 
 
-def _profile(*, stat_vars: int = 2, periods: int | None = 5) -> OutputProfile:
+def _profile(
+    *, stat_vars: int = 2, periods: int | None = 5, within: bool | None = True
+) -> OutputProfile:
     """A stored profile of a frame of `stat_vars` StatVars, 3 providers, 4 recipients and
-    `periods` periods."""
+    `periods` periods, its StatVars all within the trace when `within`."""
     return OutputProfile(
         schema_version=1,
         rows=1_000,
@@ -434,6 +436,7 @@ def _profile(*, stat_vars: int = 2, periods: int | None = 5) -> OutputProfile:
         ),
         pivots=(),
         enrichments=(),
+        stat_vars_within_trace=within,
     )
 
 
@@ -470,9 +473,6 @@ class TestRecordedFoldGroups:
         ("by", "profile", "resolved"),
         [
             pytest.param(["crsPurpose"], _profile(periods=None), _RESOLVED, id="no-period-count"),
-            pytest.param(
-                ["crsPurpose"], _profile(stat_vars=3), _RESOLVED, id="stat-vars-past-the-trace"
-            ),
             pytest.param(["stat_var"], _profile(), _RESOLVED, id="by-keeps-stat-var"),
             pytest.param(
                 ["crsPurpose"], _profile(stat_vars=1), ("dcid:Unindexed",), id="nothing-decoded"
@@ -492,3 +492,36 @@ class TestRecordedFoldGroups:
         )
 
         assert bounded == 10_000
+
+    @pytest.mark.parametrize(
+        ("within", "groups"),
+        [
+            # The three traced StatVars decode to one purpose, or to an empty cell: 2 tuples.
+            pytest.param(True, 120, id="within-the-trace-at-the-traced-tuples"),
+            # The frame's 3 StatVars, some outside the trace, may decode to 3 purposes.
+            pytest.param(False, 180, id="outside-the-trace-at-the-frame-s-stat-vars"),
+            pytest.param(None, 180, id="recorded-before-the-flag-at-the-frame-s-stat-vars"),
+        ],
+    )
+    def test_a_frame_whose_stat_vars_leave_the_trace_is_bounded_by_its_stat_vars(
+        self, within, groups
+    ):
+        """A trace of three health StatVars decodes to fewer tuples than the frame's three
+        StatVars, which, outside the trace, can each name another purpose. Only a profile that
+        records its StatVars within the trace takes the trace's tuples."""
+        traced = tuple(
+            _statvar(f"Health{i}", constraint_properties={"crsPurpose": _PURPOSE_HEALTH.dcid})
+            for i in range(3)
+        )
+        index = _index(statvars=(*traced, _MALARIA_GRANT))
+
+        bounded = recorded_fold_groups(
+            by=["crsPurpose"],
+            levels=None,
+            rows=10_000,
+            profile=_profile(stat_vars=3, within=within),
+            resolved_stat_var_refs=tuple(f"dcid:{row.dcid}" for row in traced),
+            index=index,
+        )
+
+        assert bounded == groups
