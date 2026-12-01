@@ -334,6 +334,22 @@ def hand_over_held(owner: object, *, keep: int) -> HandedBytes:
     return reservation.hand_over(owner, keep=keep)
 
 
+def shrink_held(kept: int) -> None:
+    """`Reservation.shrink_to` of the reservation the context holds, to `kept` bytes when it
+    holds more outside any scope, for a holder about to wait on what it does not price, a
+    graph read or a client, keeping only the bytes that outlive the wait. Nothing where it
+    holds none, as on a process with no ledger, or holds no more than `kept`.
+
+    Raises:
+        ValueError: `kept` is negative.
+    """
+    if kept < 0:
+        raise ValueError("a reservation shrinks to a count of bytes")
+    reservation = _held.get()
+    if reservation is not None and not reservation.exclusive and kept < reservation.ask:
+        reservation.shrink_to(kept)
+
+
 def holding() -> bool:
     """Whether the context holds a ledger reservation."""
     return _held.get() is not None
@@ -751,4 +767,5 @@ __all__ = [
     "hand_over_held",
     "holding",
     "rss_bytes",
+    "shrink_held",
 ]

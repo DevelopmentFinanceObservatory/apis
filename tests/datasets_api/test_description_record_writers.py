@@ -25,6 +25,8 @@ import pytest
 from datasets_api import version_descriptions
 from datasets_api.description_record import publish_record
 from datasets_api.description_store import DESCRIPTION_RECORD_INVALID_MARKER
+from datasets_api.doors.publish import publish_charge
+from datasets_api.ledger import held_reservation
 from datasets_api.version_descriptions import MintDescriber, PublishDescriber
 from datasets_api.versions import DESCRIPTION_BUILD_FAILED_MARKER
 from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
@@ -440,6 +442,34 @@ def test_a_publish_label_read_is_bounded_and_a_failed_one_still_stores_the_recor
     assert record is not None
     assert served_steps(record) == steps
     assert record.evidence.labels == []
+
+
+def test_a_publish_label_read_holds_only_the_frame_it_describes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The publish's label read waits on the graph, so its reservation shrinks first to the
+    bytes the frame it describes holds, below the publish's base charge, and the record is
+    stored with the labels read."""
+    asks: list[int | None] = []
+    lookup = EnrichmentLookup.lookup
+
+    def watched(self: EnrichmentLookup, refs, *, deadline: float | None = None):
+        held = held_reservation()
+        asks.append(None if held is None else held.ask)
+        return lookup(self, refs, deadline=deadline)
+
+    monkeypatch.setattr(EnrichmentLookup, "lookup", watched)
+    store = FakeVersionRecordDatasetStore()
+
+    response = publish(datasets_client(store), publish_body(steps=_summing_steps()))
+
+    assert response.status_code == 200, response.text
+    (ask,) = asks
+    assert ask is not None
+    assert 0 < ask < publish_charge(0)
+    record = read_record(store, subject_id=OPS_ID, content_version=OCV)
+    assert record is not None
+    assert served_steps(record) == _summing_steps()
 
 
 def test_a_publish_reads_its_labels_under_the_requests_graph_release() -> None:
