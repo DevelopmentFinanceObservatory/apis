@@ -540,7 +540,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
 
     # Coverage, the headline and the preview's read plan take the same filter once, before
     # any election (`filter_answer`): per-StatVar unit elections for a unit request, else the
-    # literal unit filter, else the twin cluster's currency. A series code's pin held the
+    # literal unit filter, else the twin cluster's currency. A series code's pin holds the
     # reads to its unit (`pipeline._unit_hold`), and a national-currency pin refuses a plan
     # it cannot serve place by place (`phase_shared.code_unit_unservable`).
     if state.unit_request is not None:

@@ -288,7 +288,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     # The candidate's per-StatVar unit elections for a request-form unit, else the literal
     # unit filter, else its twin's currency.
     _cand_twin_unit_filters = _twin_unit_filters(state, candidates)
-    # A series code's pin held every read to its unit (`pipeline._unit_hold`). A candidate
+    # A series code's pin holds every read to its unit (`pipeline._unit_hold`). A candidate
     # whose plan a national-currency pin cannot serve, or whose filtering refuses, is
     # dropped, and when it is the elected one the part refuses with its refusal.
     _cand_filtered: list[FilteredAnswer] = []

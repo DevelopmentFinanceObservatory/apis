@@ -203,9 +203,10 @@ class _Graph:
     """Both deployments behind one mock transport, told apart by host.
 
     `labels` answers node reads; `facets` maps `(variable, entity)` to provenance ids, one facet
-    each, whose unit `units` gives by provenance, none by default. Our mixer honours `filter.domains` as the real one does, by hostname suffix. A GET
-    naming a place in `refused` gets the UN front door's 403 refusal page, as the real one does
-    for some places.
+    each, whose unit `units` gives by provenance, none by default. Our mixer honours
+    `filter.domains` as the real one does, by hostname suffix. A GET naming a place in
+    `refused` gets the UN front door's 403 refusal page, as the real one does for some
+    places.
     """
 
     labels: dict[str, str] = field(default_factory=dict)

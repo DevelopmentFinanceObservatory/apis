@@ -213,7 +213,7 @@ def identity_unit_held_reads(
 
 def unit_hold_emptied() -> bool:
     """Whether the resubmit's unit hold (`identity_unit_held_reads`) has so far emptied a
-    (StatVar, place) pair: a place holding data, none of it in the bound unit."""
+    (StatVar, place) pair, that is a place holding data with none of it in the bound unit."""
     record = unit_emptied_record()
     return record is not None and bool(record.pairs())
 
@@ -223,9 +223,9 @@ def emptied_unit_refusal(
 ) -> EngineInputError | None:
     """The `facet_not_available` refusal of a resubmit whose unit hold
     (`identity_unit_held_reads`) emptied every place in `places`, the ones its read resolved,
-    for its elected `members`: each holds data, none in the bound unit, which for the
-    national-currency form is each place's own currency. None while any place kept a facet
-    of a member, or for a read over no place or under no hold."""
+    for its elected `members`, so each holds data and none of it is in the bound unit, which
+    for the national-currency form is each place's own currency. None while any place kept
+    a facet of a member, or for a read over no place or under no hold."""
     wanted = list(dict.fromkeys(places))
     if emptied is None or not wanted or not set(wanted) <= emptied.entities(members):
         return None
@@ -303,10 +303,11 @@ def _facet_binding_admits(
     """The matching rule for one facet binding over an axis value, `None` for a facet that
     carries no value on the axis.
 
-    Ref, set and null-ref bindings apply `binding_admits_value`; a literal unit ref or set
+    Ref, set and null-ref bindings apply `binding_admits_value`. A literal unit ref or set
     has already narrowed the reads of the elected members (`identity_unit_held_reads`), so
-    its predicate admits every facet they return. Request-form units use `satisfies`, and a facet without a unit fails them.
-    With `elected_units`, unit admission is handled per StatVar elsewhere, so return `None`.
+    its predicate admits every facet they return. Request-form units use `satisfies`, and a
+    facet without a unit fails them. With `elected_units`, unit admission is handled per
+    StatVar elsewhere, so return `None`.
     Unbound bindings also return `None`, as does a national-currency unit, which the reads
     hold to each place's own currency (`identity_unit_held_reads`).
     """

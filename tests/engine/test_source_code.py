@@ -2592,7 +2592,7 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
     """NGDP's pin holds Search's facet reads to each place's national currency
     (`pipeline._unit_hold`, `admit_facets`), and a Datasets mint of the identity's
     national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
-    United States and World both keep the same facets, none at World."""
+    United States and World the two keep the same facets, which are none at World."""
     from materialise.facets import NationalCurrency as MintNationalCurrency
     from materialise.facets import subject_probe
     from materialise.national_currency import narrow_to_currencies

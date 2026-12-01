@@ -947,10 +947,10 @@ class CodeIndex:
         """Whether an answer served in `unit` is the series `provenance` files under `code`
         and no other, so a search naming the code accepts it.
 
-        A code that pins a unit stands alone only when `unit` is its pin. One that shares no
-        StatVar with another code of `provenance` then stands alone, and so does one, pinned
-        or not, in any unit. A code that shares one stands alone only when it pins a unit,
-        every code sharing its StatVars pins a different one, and `unit` is the code's pin:
+        A code that pins a unit stands alone only in that unit. A code that pins none and
+        shares no StatVar with another code of `provenance` stands alone in any unit. A code
+        that shares one stands alone only when it pins a unit, every code sharing its
+        StatVars pins a different one, and `unit` is the code's pin:
         WEO's `NGDPD` stands alone in US dollars and `NGDP` in national currency, though both
         name one GDP StatVar. IDS's `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD` pin none, so
         neither ever stands alone. `unit` is the unit the answer serves unconverted (a unit

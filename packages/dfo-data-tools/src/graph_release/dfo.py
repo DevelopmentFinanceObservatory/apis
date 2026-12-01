@@ -21,8 +21,8 @@ part. `export_parties` reads the release first and `base_parties` for the rest; 
 block reads the release alone.
 The export also checks each national-currency series-code pin against the place each facet is
 at (`DfoInputs.place_units`) and the currency the graph's `nationalCurrencyOf` arcs name for
-that place. The builder reads those arcs once (`read_national_currency_blob`) and stores them as the
-`national_currencies` part.
+that place. The builder reads those arcs once (`read_national_currency_blob`) and stores
+them as the `national_currencies` part.
 Every part serialises deterministically, so a rebuild from the stored parts gives the same
 bytes with no mixer call.
 """

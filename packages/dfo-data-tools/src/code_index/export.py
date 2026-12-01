@@ -1576,8 +1576,9 @@ def _check_source_code_units(
     prices other than the currencies its sibling codes' unit-dcid pins name, some place of
     its code's StatVars to hold under the provenance a facet in the currency
     `national_currencies` names for the place (`place_units`, by variable and provenance), and
-    every StatVar of its code to declare no observation property besides `observationAbout` (`roles`, by
-    variable; a variable `roles` does not name refuses), since Search serves a national
+    every StatVar of its code to declare no observation property besides
+    `observationAbout` (`roles`, by variable; a variable `roles` does not name refuses),
+    since Search serves a national
     currency only at the places a subject-only series is about. With code
     `SOURCE_CODE_UNIT_PINS_INCOMPLETE`: a StatVar with one pinned code under a provenance and
     another that is unpinned or pinned to the same unit. A StatVar none of whose codes is pinned
@@ -2448,9 +2449,10 @@ def export_graph_blocks(
     `listed` names the StatVars of the datasets no code system enumerates (`listed_dcids`),
     read into `listed_statvars` and checked by `_verify_listed_five_tuples`, their series
     codes into `source_codes` (`export_source_codes`, with `source_code_units`, the facet
-    `units` and `place_units` of each variable by provenance, and `national_currencies`), and the parents of their constraint
-    values into `value_parents` (`export_value_parents`). Each of `broad_readings` is checked
-    against the rows of both blocks (`_verify_broad_readings`).
+    `units` and `place_units` of each variable by provenance, and `national_currencies`),
+    and the parents of their constraint values into `value_parents`
+    (`export_value_parents`). Each of `broad_readings` is checked against the rows of both
+    blocks (`_verify_broad_readings`).
 
     StatVar rows carry no `provenances` and the result has no stamp, so it does not load as an
     index. `export_index` completes it.
