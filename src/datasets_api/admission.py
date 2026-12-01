@@ -141,6 +141,26 @@ def bound_release_served() -> Callable[[], bool]:
 
 _no_wait: ContextVar[bool] = ContextVar("datasets_materialise_no_wait", default=False)
 
+_keying: ContextVar[bool] = ContextVar("datasets_materialise_keying", default=False)
+
+
+class SlotWhileKeying(Exception):
+    """A `bounded_materialise_slot` entered while keying (`keying_holds_no_bytes`), raised at
+    once in place of any reservation or wait. A key thread waits on no ledger, so a key that
+    reaches a slot is keyed again where the slot may wait, as a key that needs a render is."""
+
+
+@contextmanager
+def keying_holds_no_bytes() -> Iterator[None]:
+    """Make every `bounded_materialise_slot` entered in the block raise `SlotWhileKeying` at
+    once, for keying on the analysis key executor (`doors.analysis._key_job`), whose few
+    threads also answer stored answers, so a full ledger never holds one."""
+    token = _keying.set(True)
+    try:
+        yield
+    finally:
+        _keying.reset(token)
+
 
 @contextmanager
 def refusing_materialise_waits() -> Iterator[None]:
@@ -167,7 +187,9 @@ def bounded_materialise_slot(
     bytes for a holder whose peak an estimator measured (`ByteLedger.bytes_for`).
 
     `deadline` is an absolute monotonic timestamp. A past deadline makes one zero-wait attempt.
-    Inside `refusing_materialise_waits` the wait is zero. A missing ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
+    Inside `refusing_materialise_waits` the wait is zero. Inside `keying_holds_no_bytes` the
+    slot raises `SlotWhileKeying` before anything else, a missing ledger included. A missing
+    ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
     (503). The wait records as the `materialise_wait` phase and adds its whole milliseconds to the
     `permit_wait_ms` count. The grant labels the request's `datasets.timings` line with the bytes
     each class holds after it (`ledger_held_studio_bytes`, `ledger_held_outside_bytes`,
@@ -209,6 +231,8 @@ def bounded_materialise_slot(
     gives its bytes back with the frame freed. An error's traceback can keep the frame until the
     door has answered the error, after the bytes are given back.
     """
+    if _keying.get():
+        raise SlotWhileKeying()
     if ledger is None:
         yield
         return
@@ -834,10 +858,12 @@ __all__ = [
     "STALE_CHECK_SECONDS",
     "UNCOVERED_MEMBER_CAP",
     "RebuildFlights",
+    "SlotWhileKeying",
     "StoredReadPrice",
     "StoredReads",
     "bound_release_served",
     "bounded_materialise_slot",
+    "keying_holds_no_bytes",
     "refuse_async_over_ceiling",
     "refuse_excel_over_estimate",
     "refuse_inline_over_ceiling",
