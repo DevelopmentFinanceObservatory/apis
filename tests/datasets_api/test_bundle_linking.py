@@ -21,6 +21,7 @@ from datasets_api import current, serve
 from datasets_api import deps as deps_module
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.snapshot import rendering_servable
+from datasets_api.ledger import holding
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import (
     METADATA_INCOMPLETE,
@@ -550,6 +551,45 @@ def test_a_head_hit_bundle_whose_label_read_failed_is_linked_incomplete_until_a_
     assert not _is_incomplete(second["artifacts"][0])
     assert _bundle_digest(second) != _bundle_digest(first.json())
     assert _bundle_digest(second) in _linked_digests(client, minted)
+
+
+def test_a_head_hit_bundle_reads_its_documentation_before_its_ledger_reservation(
+    version_store, monkeypatch: pytest.MonkeyPatch
+):
+    """A head hit that renders a bundle from the stored frame fills its stored citation's empty
+    documentation from a live graph read before it reserves the bytes of the frame it reads,
+    so the reservation never waits on the graph."""
+    stat_vars = ["dcid:LinkingHeadHitDocumentation"]
+    arcs = _arcs(stat_vars)
+    graph = _graph(stat_vars, arcs, _FlakyGraph)
+    held_at_read: list[bool] = []
+    read_documentation = graph.node_subjects
+
+    def node_subjects(dcid: str, **kwargs):
+        held_at_read.append(holding())
+        return read_documentation(dcid, **kwargs)
+
+    monkeypatch.setattr(graph, "node_subjects", node_subjects)
+    client, _artifact_store = _client(
+        version_store=version_store,
+        stat_vars=stat_vars,
+        arcs=arcs,
+        graph=graph,
+        artifact_store=_ReadableArtifactStore(inventory=LiveArtifactInventory(store=version_store)),
+        head_writer=LiveHeadStore(store=version_store),
+    )
+    graph.fail_documentation = True
+    minted = client.post("/api/datasets", json=_bundled(stat_vars)).json()
+    graph.fail_documentation = False
+    held_at_read.clear()
+
+    hit = client.get(f"/api/datasets/{minted['definition']['spec_id']}?bundle=true&format=parquet")
+
+    assert hit.status_code == 200, hit.text
+    assert hit.json()["trace"]["served_from"] == "head"
+    assert not _is_incomplete(hit.json()["artifacts"][0])
+    assert held_at_read
+    assert not any(held_at_read)
 
 
 class _RivalLinksAfterTheCollapsedInsert:

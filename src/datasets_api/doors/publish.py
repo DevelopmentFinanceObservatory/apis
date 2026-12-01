@@ -746,10 +746,16 @@ def publish_built_frame(
         artifacts=(canonical, frame_file),
         frame_sha256=published_frame_sha256,
     )
-    described = replace(
-        version,
-        describer=publish_describer(version, steps=steps, frame=frame, enrichment=enrichment),
-    )
+
+    def _described() -> VersionRecord:
+        """`version` with its describer, whose label read waits on the graph and shrinks the
+        reservation the frame is held under to the frame first
+        (`version_descriptions.publish_describer`). It is built only once every stored frame
+        read beside the frame is done, so those reads run beside the publish's whole price."""
+        return replace(
+            version,
+            describer=publish_describer(version, steps=steps, frame=frame, enrichment=enrichment),
+        )
 
     def _record_described(record: VersionRecord) -> bool:
         """Record `record` with its description, refusing steps the stored record
@@ -819,7 +825,7 @@ def publish_built_frame(
             _raise_if_diverges(existing_version)
             # The version row stands; this writes or settles its description record only.
             with phase("record"):
-                _record_described(replace(described, artifacts=()))
+                _record_described(replace(_described(), artifacts=()))
             # Each link is kept while its file has a servable location.
             with phase("record"):
                 linked = [
@@ -841,7 +847,7 @@ def publish_built_frame(
             )
 
     with phase("record"):
-        created = _record_described(described)
+        created = _record_described(_described())
 
     with phase("verify"):
         recorded = snapshot_reader.read_version_state(spec_id, content_version)

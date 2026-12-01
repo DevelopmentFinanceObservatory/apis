@@ -1123,6 +1123,41 @@ def _flat_decode_rows() -> int:
     )
 
 
+def _flat_charge_bytes() -> int:
+    """The budget of the one-holder ledger a maintenance task holds while it reads frames
+    (`_frame_permit`): `Frame1DecodeSettings.materialise_flat_charge_bytes`."""
+    return Frame1DecodeSettings.from_env().materialise_flat_charge_bytes
+
+
+def _unconvertible(location: StoredArtifactLocation, *, budget: int) -> bool:
+    """Whether the decode of the frame1 document at `location` (`pricing.frame1_decode_bytes`)
+    passes `budget`, the job's one-holder ledger, so no run converts it."""
+    return pricing.frame1_decode_bytes(location) > budget
+
+
+def _warn_unconvertible(
+    subject_id: str,
+    content_version: str,
+    exposure: Frame1Exposure,
+    location: StoredArtifactLocation,
+    *,
+    budget: int,
+) -> None:
+    """Emit one `WARNING` `datasets_frame1_backfill_unconvertible` line naming a version whose
+    frame1 document no run decodes within `budget`."""
+    emit(
+        "datasets_frame1_backfill_unconvertible",
+        severity="WARNING",
+        subject_id=subject_id,
+        content_version=content_version,
+        exposure=exposure.value,
+        artifact_digest=location.artifact_digest,
+        size_bytes=location.size_bytes,
+        decode_bytes=pricing.frame1_decode_bytes(location),
+        budget_bytes=budget,
+    )
+
+
 def _nearest_rank(sizes: Sequence[int], percent: int) -> int:
     """The nearest-rank `percent` percentile of the sorted, non-empty `sizes`."""
     return sizes[-(-len(sizes) * percent // 100) - 1]
@@ -1137,6 +1172,7 @@ def _exposure_counts(exposures: Iterable[Frame1Exposure]) -> dict[str, int]:
 def _emit_frame1_plan(
     planned: list[tuple[Frame1Exposure, int]],
     *,
+    unconvertible: int,
     hashless: int,
     unhashable: int,
     stat_vars_unrecorded: int,
@@ -1144,7 +1180,7 @@ def _emit_frame1_plan(
 ) -> None:
     """Emit the count, the count per `Frame1Exposure` and the size distribution of the frame1
     copies a run would convert, `planned` holding each one's exposure and recorded size, the
-    count of `hashless` versions it would hash and not convert and of `unhashable` ones it would
+    count of `unconvertible` versions it would leave unconverted, of `hashless` versions it would hash and not convert and of `unhashable` ones it would
     leave unread, and the count of versions whose StatVars it would read and record
     (`stat_vars_unrecorded`) and would leave unread (`stat_vars_unreadable`)."""
     sizes = sorted(size for _, size in planned)
@@ -1152,6 +1188,7 @@ def _emit_frame1_plan(
         "datasets_frame1_backfill_planned",
         versions=len(sizes),
         **_exposure_counts(exposure for exposure, _ in planned),
+        unconvertible=unconvertible,
         hashless=hashless,
         unhashable=unhashable,
         stat_vars_unrecorded=stat_vars_unrecorded,
@@ -1226,25 +1263,37 @@ def _warn_unreadable(
 
 
 def _verify_frame1(
-    store: DatasetStore, *, artifact_store: ArtifactStore, now: datetime, max_rows: int
+    store: DatasetStore,
+    *,
+    artifact_store: ArtifactStore,
+    now: datetime,
+    max_rows: int,
+    budget: int,
 ) -> int:
     """Emit one `datasets_frame1_backfill_unconverted` `ERROR` line per version with a frame1
-    copy no canonical copy outlives, one `datasets_frame1_backfill_hashless` `ERROR` line per
+    copy no canonical copy outlives whose decode fits `budget`, one
+    `datasets_frame1_backfill_unconvertible` `WARNING` line per such version whose decode does
+    not (`_unconvertible`), one `datasets_frame1_backfill_hashless` `ERROR` line per
     other version a run would hash (`_hashless_frames`) and can, one
     `datasets_frame1_backfill_unhashable` `WARNING` line per such version it cannot, naming why
     (`_unhashable`), the StatVars lines (`_verify_stat_vars`), and one
     `datasets_frame1_backfill_verified` line with the count of the first in all and per
-    `Frame1Exposure`, of the second as `hashless`, of the third as `unhashable`, and of the
-    versions whose StatVars a run can and cannot record as `stat_vars_unrecorded` and
-    `stat_vars_unreadable`. Return the count of the versions a run can convert, hash or record
-    StatVars for: no run changes the unhashable and unreadable ones, so they never fail the
-    verify."""
+    `Frame1Exposure`, of the unconvertible ones as `unconvertible`, of the second as
+    `hashless`, of the third as `unhashable`, and of the versions whose StatVars a run can and
+    cannot record as `stat_vars_unrecorded` and `stat_vars_unreadable`. Return the count of the
+    versions a run can convert, hash or record StatVars for: no run changes the unconvertible,
+    unhashable and unreadable ones, so they never fail the verify."""
     exposures: list[Frame1Exposure] = []
     exposed: set[tuple[str, str]] = set()
+    unconvertible = 0
     objects = _bucket_listings(artifact_store)
     for subject_id, content_version, exposure, location in _frame1_exposures(
         store, now=now, objects=objects
     ):
+        if _unconvertible(location, budget=budget):
+            unconvertible += 1
+            _warn_unconvertible(subject_id, content_version, exposure, location, budget=budget)
+            continue
         exposures.append(exposure)
         exposed.add((subject_id, content_version))
         emit(
@@ -1290,6 +1339,7 @@ def _verify_frame1(
         severity="ERROR" if remaining else "INFO",
         versions=len(exposures),
         **_exposure_counts(exposures),
+        unconvertible=unconvertible,
         hashless=hashless,
         unhashable=unhashable,
         stat_vars_unrecorded=unrecorded,
@@ -1383,13 +1433,20 @@ def _stored_canonical_frame(
 
 
 def _plan_frame1(
-    store: DatasetStore, *, artifact_store: ArtifactStore, now: datetime, max_rows: int
+    store: DatasetStore,
+    *,
+    artifact_store: ArtifactStore,
+    now: datetime,
+    max_rows: int,
+    budget: int,
 ) -> None:
-    """Emit what a run would do (`_emit_frame1_plan`), counting the versions a run would hash
-    or leave unhashable (`_unhashable`), and record StatVars for or leave unreadable
-    (`_stat_vars_unreadable`), as the verify does, on one listing of each bucket."""
+    """Emit what a run would do (`_emit_frame1_plan`), counting the versions a run would
+    convert or leave unconvertible (`_unconvertible`), hash or leave unhashable
+    (`_unhashable`), and record StatVars for or leave unreadable (`_stat_vars_unreadable`), as
+    the verify does, on one listing of each bucket."""
     objects = _bucket_listings(artifact_store)
-    planned = list(_frame1_exposures(store, now=now, objects=objects))
+    exposures = list(_frame1_exposures(store, now=now, objects=objects))
+    planned = [exposed for exposed in exposures if not _unconvertible(exposed[3], budget=budget)]
     reader = LiveSnapshotReader(store=store)
     hashless = unhashable = 0
     for subject_id, content_version, copies in _hashless_frames(
@@ -1413,6 +1470,7 @@ def _plan_frame1(
             unreadable += 1
     _emit_frame1_plan(
         [(exposure, location.size_bytes) for _, _, exposure, location in planned],
+        unconvertible=len(exposures) - len(planned),
         hashless=hashless,
         unhashable=unhashable,
         stat_vars_unrecorded=unrecorded,
@@ -1440,6 +1498,7 @@ def run_backfill_frame1(
     dry_run: bool = False,
     verify: bool = False,
     max_rows: int | None = None,
+    budget_bytes: int | None = None,
     now: Clock = utc_now,
 ) -> int:
     """Give every version with a frame1 copy no canonical copy outlives (`_frame1_exposures`)
@@ -1452,7 +1511,11 @@ def run_backfill_frame1(
     version's `frame_sha256` when the version holds none. A version that fails, its document
     unreadable included, emits `datasets_frame1_backfill_failed` naming it, and the run goes on
     to the next. Each version commits on its own, so a run cut short resumes from the versions
-    still unconverted.
+    still unconverted. Each document's decode is priced from its recorded size
+    (`pricing.frame1_decode_bytes`) before it is read, against `budget_bytes`, the budget of
+    the job's one-holder ledger (`_flat_charge_bytes` unless given). A document past it is
+    left unread with the verify's `WARNING` `datasets_frame1_backfill_unconvertible` line,
+    counted `unconvertible`, since no run converts it.
 
     It then records the frame hash of every version still recording none whose canonical frame
     a read could serve (`_hashless_frames`), a version converted before conversions recorded
@@ -1462,7 +1525,7 @@ def run_backfill_frame1(
     `datasets_frame1_backfill_unhashable` line, since no run changes it. A version that fails
     emits `datasets_frame1_backfill_failed` with `step` `hash`, those of the conversion
     carrying `convert`, and `datasets_frame1_backfilled` counts the `hashed` and `unhashable`
-    versions beside the `converted` ones.
+    versions beside the `converted` and `unconvertible` ones.
 
     Last it records the StatVars of every version whose analysis read would count them from
     its stored frame (`_stat_vars_unrecorded`): a version whose trace counts no observations,
@@ -1488,17 +1551,24 @@ def run_backfill_frame1(
     the versions a run can still convert, hash or record StatVars for (`_verify_frame1`),
     within `max_rows` as the run reads, so the job fails while any remain."""
     rows = _flat_decode_rows() if max_rows is None else max_rows
+    budget = _flat_charge_bytes() if budget_bytes is None else budget_bytes
     if verify:
-        return _verify_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows)
+        return _verify_frame1(
+            store, artifact_store=artifact_store, now=now(), max_rows=rows, budget=budget
+        )
     if dry_run:
-        _plan_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows)
+        _plan_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows, budget=budget)
         return 0
     writer = LiveVersionRecordWriter(store=store)
-    converted = failed = 0
+    converted = unconvertible = failed = 0
     for subject_id, content_version, exposure, location in _frame1_exposures(
         store, now=now(), objects=_bucket_listings(artifact_store)
     ):
         digest = location.artifact_digest
+        if _unconvertible(location, budget=budget):
+            unconvertible += 1
+            _warn_unconvertible(subject_id, content_version, exposure, location, budget=budget)
+            continue
         try:
             frame = read_stored_frame(
                 artifact_store.get(artifact_digest=digest, tier=Tier(location.tier)),
@@ -1600,6 +1670,7 @@ def run_backfill_frame1(
     emit(
         "datasets_frame1_backfilled",
         converted=converted,
+        unconvertible=unconvertible,
         hashed=hashed,
         stat_vars_recorded=recorded,
         unhashable=unhashable,

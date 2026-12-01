@@ -516,6 +516,72 @@ def test_a_handed_over_reservation_is_held_past_its_block_until_its_bytes_go(end
     assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
 
 
+def test_a_swap_cuts_off_sends_handed_over_and_waits_on_holders_alone() -> None:
+    """A release swap waits on holders alone. When it queues it cuts off every send handed
+    over before, which gives its bytes back as it stops, so a client that reads nothing for
+    30 seconds stalls neither the swap nor the asks queued behind it: they wait as long as a
+    holder granted before the swap takes to end. A hand-over while the swap waits refuses
+    retryably and gives its bytes back with its block."""
+    ledger = _small_ledger()
+    slow_client = 30.0
+    cut = threading.Event()
+    stopped = threading.Event()
+
+    def send(bytes_handed) -> None:
+        # A client that reads nothing: the send stops only when it is cut off.
+        cut.wait(slow_client)
+        bytes_handed()
+        stopped.set()
+
+    file = _Owner()
+    sending = ledger.try_reserve(4 * _UNIT, caller=_OUTSIDE)
+    assert sending is not None
+    with sending:
+        handed = hand_over_held(file, keep=2 * _UNIT)
+    handed.on_cut_off(cut.set)
+    threading.Thread(target=send, args=(handed,), daemon=True).start()
+
+    holder = ledger.try_reserve(_UNIT, caller=_OUTSIDE)
+    late = ledger.try_reserve(_UNIT, caller=_STUDIO)
+    assert holder is not None and late is not None
+    held_in_swap: list[dict[CallerClass, int]] = []
+    swapped_at: list[float] = []
+
+    def swap() -> None:
+        with ledger.exclusive():
+            swapped_at.append(time.monotonic())
+            held_in_swap.append(ledger.held_by_class())
+
+    started = time.monotonic()
+    swapping = threading.Thread(target=swap)
+    swapping.start()
+    assert _within(lambda: ledger.queued() == 1)
+    behind: list[Reservation | None] = []
+    asking = threading.Thread(
+        target=lambda: behind.append(ledger.reserve(_UNIT, caller=_OUTSIDE, timeout=10))
+    )
+    asking.start()
+    assert _within(lambda: ledger.queued() == 2)
+    assert stopped.wait(5)
+    # A holder granted before the swap hands over while it waits: refused, its bytes back.
+    with pytest.raises(MintBackpressure), late:
+        hand_over_held(_Owner(), keep=_UNIT)
+    assert late.released
+    time.sleep(0.2)
+    holder.release()
+    swapping.join(5)
+    asking.join(5)
+
+    assert held_in_swap == [{**dict.fromkeys(CallerClass, 0), _STUDIO: 10 * _UNIT}]
+    assert swapped_at[0] - started < 5 < slow_client
+    (granted,) = behind
+    assert granted is not None
+    granted.release()
+    assert handed.cut
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+    assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
+
+
 def test_a_release_of_more_than_was_granted_changes_nothing_and_stalls_no_waiter() -> None:
     """A give-back past what a class holds raises and leaves every balance as it was, so a
     later honest release still frees its bytes and the waiter behind them is granted."""

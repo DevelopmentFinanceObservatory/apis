@@ -50,6 +50,7 @@ from datasets_api.description_record import (
     selected_summed_refs,
     with_labels,
 )
+from datasets_api.ledger import shrink_held
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.versions import (
     DescriptionDiverges,
@@ -394,7 +395,12 @@ def publish_describer(
     """The describer of a publish of `version`, computed now, with the labels its record
     names, read within `_PUBLISH_LABEL_READ_SECONDS`. `version` holds this publish's lineage
     and frame hash. `enrichment` `None` reads no label. When building the record fails, the
-    describer describes nothing and still settles a stored record."""
+    describer describes nothing and still settles a stored record.
+
+    The label read waits on the graph, and the refs it reads come from `frame`, so a caller
+    holding a ledger reservation cannot read them first. The reservation shrinks to the bytes
+    `frame` holds before the read (`ledger.shrink_held`): the publish has rendered and stored
+    the frame's files, and the describer keeps the frame alone past the read."""
     assert version.frame_sha256 is not None
     lineage = version.facts
     assert isinstance(lineage, FrameLineage)
@@ -414,8 +420,10 @@ def publish_describer(
 
     def labelled() -> PublishDescriber:
         record = publish_record(version, steps=posted, frame=frame, computed_at=computed_at)
+        refs = named_refs(record)
+        shrink_held(frame.table.get_total_buffer_size())
         deadline = time.monotonic() + _PUBLISH_LABEL_READ_SECONDS
-        labels = read_labels(enrichment, named_refs(record), deadline=deadline)
+        labels = read_labels(enrichment, refs, deadline=deadline)
         return replace(describer, labels=labels, built=(lineage, record))
 
     built = _guarded(version, labelled)
