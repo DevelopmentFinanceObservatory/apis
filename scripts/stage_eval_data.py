@@ -13,19 +13,24 @@ name is copied once.
 
 Each tree then rebuilds the staged release's DFO layer, writing ``graph-release-head`` and
 ``graph-release-base`` beside it: the deployed platform parts, hard-linked, and the DFO parts
-(declarations, code index, base parties) that tree's declarations and code-index export build.
-The rebuild runs head's ``graph_release/rebuild.py``, copied to ``<dest>/rebuild-runner`` and
-run as a script in each tree's own environment, so only the orchestration is head's and a base
-that predates ``graph_release.rebuild`` still rebuilds with its own DFO code. Each app so serves
-the code index its own tree builds.
+(declarations, code index, base parties) that tree's declarations, base-party read and
+code-index export build. Each tree reads its base parties from the graph at
+``DATASETS_GRAPH_BASE_URL``, with ``DATASETS_GRAPH_TOKEN`` if set, as its builder does, so a
+tree that reads other arcs for its base parties is measured on its own read. The rebuild runs
+head's ``graph_release/rebuild.py``, copied to ``<dest>/rebuild-runner`` and run as a script in
+each tree's own environment, so only the orchestration is head's and a base that predates
+``graph_release.rebuild`` still rebuilds with its own DFO code. Each app so serves the code
+index its own tree builds.
 
 It prints ``GRAPH_RELEASE_URI=file://...`` (head's rebuilt release, for the head app and the
 driver), ``BASE_GRAPH_RELEASE_URI=file://...`` (base's) and ``ORIGIN_CATALOGUE_URI=file://...``,
 ready to append to ``$GITHUB_ENV``. The sources default to ``GRAPH_RELEASE_URI`` and
 ``ORIGIN_CATALOGUE_URI``, so a shell that already points at the deployed buckets stages them
 with no flags. It exits 3 when a root or a release format has no pointer, when a pointer names
-a build with no objects, or when the base tree cannot rebuild the DFO layer, and 4 when the
-head tree cannot. A tree that cannot rebuild never falls back to the deployed DFO layer.
+a build with no objects, when the graph cannot answer either tree's base parties, or when the
+base tree cannot rebuild the DFO layer, and 4 when the head tree cannot for any other reason.
+It exits 2 when ``DATASETS_GRAPH_BASE_URL`` is unset. A tree that cannot rebuild never falls
+back to the deployed DFO layer.
 
 Usage:
     uv run python scripts/stage_eval_data.py --head . --base ../base --dest staged
@@ -74,11 +79,13 @@ class MissingRootError(Exception):
 
 
 class RebuildFailedError(Exception):
-    """A tree's ``python -m graph_release.rebuild`` failed. ``tree`` is ``head`` or ``base``."""
+    """A tree's ``python -m graph_release.rebuild`` failed. ``tree`` is ``head`` or ``base``;
+    ``graph_unavailable`` is true when the graph could not answer the tree's base parties."""
 
-    def __init__(self, tree: str, message: str) -> None:
+    def __init__(self, tree: str, message: str, *, graph_unavailable: bool) -> None:
         super().__init__(message)
         self.tree = tree
+        self.graph_unavailable = graph_unavailable
 
 
 def checkout_catalogue_root(checkout: Path) -> str:
@@ -136,7 +143,9 @@ def checkout_rebuild(checkout: Path, source: Path, dest: Path, *, runner: Path) 
 
     Raises:
         subprocess.CalledProcessError: the checkout cannot rebuild the release, as when its
-            DFO functions do not fit the runner.
+            DFO functions do not fit the runner, with return code
+            ``rebuild_module.GRAPH_UNAVAILABLE_EXIT`` when the graph cannot answer its base
+            parties.
     """
     return subprocess.run(
         [
@@ -272,10 +281,13 @@ def stage(
         try:
             release_id = rebuild(checkout, release_dir, rebuilt_dir)
         except subprocess.CalledProcessError as exc:
+            unavailable = exc.returncode == rebuild_module.GRAPH_UNAVAILABLE_EXIT
+            cause = "the graph could not answer its base parties" if unavailable else "see its log"
             raise RebuildFailedError(
                 tree,
                 f"the {tree} tree at {checkout} could not rebuild the DFO layer of the staged "
-                f"release (exit {exc.returncode}); see its log above",
+                f"release (exit {exc.returncode}): {cause}",
+                graph_unavailable=unavailable,
             ) from exc
         print(f"rebuilt the DFO layer with {tree}'s code: release {release_id}", file=sys.stderr)
         env[RELEASE_ENV if tree == "head" else BASE_RELEASE_ENV] = rebuilt_dir.resolve().as_uri()
@@ -301,6 +313,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not (args.release_uri and args.catalogue_uri):
         parser.error(f"set --release-uri and --catalogue-uri, or {RELEASE_ENV} and {CATALOGUE_ENV}")
+    if not os.environ.get(rebuild_module.GRAPH_BASE_URL_ENV):
+        parser.error(
+            f"set {rebuild_module.GRAPH_BASE_URL_ENV}: each tree reads its base parties from the graph"
+        )
     try:
         env = stage(
             head=args.head,
@@ -319,7 +335,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 3
     except RebuildFailedError as exc:
         print(f"stage_eval_data: {exc}", file=sys.stderr)
-        return 4 if exc.tree == "head" else 3
+        return 4 if exc.tree == "head" and not exc.graph_unavailable else 3
     for name, uri in env.items():
         print(f"{name}={uri}")
     return 0

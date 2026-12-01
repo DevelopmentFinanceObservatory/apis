@@ -8,9 +8,10 @@ name: Eval gate
 # deployed graph release and origin catalogue build
 # (scripts/stage_eval_data.py, read as the eval reader service account;
 # it stages the release and catalogue root each tree's own format reads, and
-# each tree rebuilds the release's DFO layer, the declarations and code index,
-# with its own DFO code under head's copied rebuild script, so each app
-# serves the code index its tree builds),
+# each tree rebuilds the release's DFO layer, the declarations, base parties
+# and code index, with its own DFO code under head's copied rebuild script,
+# reading the base parties from the graph at DATASETS_GRAPH_BASE_URL, so each
+# app serves the code index its tree builds),
 # migrates one Postgres database per tree with that tree's dataset_store
 # migrations, serves both trees with the
 # eval profile and the Datasets surface on two ports, and runs
@@ -323,7 +324,8 @@ jobs:
           # The Datasets surface, for its members door. Each app reads its own
           # database (DATASET_STORE_DATABASE, set per app below) as the runtime
           # role over plain TCP. The graph and SDMX roots are the graph service's
-          # API, as in sdmx-live.yml. The eval reads only the members door, which
+          # API, as in sdmx-live.yml; stage_eval_data.py reads each tree's base
+          # parties from the same graph root. The eval reads only the members door, which
           # writes nothing, so the buckets, the worker and the task queue name
           # nothing that exists, and a write or enqueue fails.
           DFO_DATASETS_SURFACE: "1"
@@ -351,7 +353,7 @@ jobs:
             --release-uri "$DEPLOYED_RELEASE_URI" \
             --catalogue-uri "$DEPLOYED_CATALOGUE_URI")" || rc=$?
           if [ "$rc" -eq 3 ]; then
-            echo "::error::A format root or release format one of the trees reads has no deployed build, or the base tree could not rebuild the release's DFO layer; see the log above."
+            echo "::error::A format root or release format one of the trees reads has no deployed build, the graph could not answer a tree's base parties, or the base tree could not rebuild the release's DFO layer; see the log above."
             echo 3 > "$out/code"
             exit 0
           elif [ "$rc" -eq 4 ]; then

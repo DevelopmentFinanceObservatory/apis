@@ -1,26 +1,31 @@
 """`python -m graph_release.rebuild --source DIR --dest DIR` rebuilds a stored release's DFO layer
-with the running code's declarations and code-index export.
+with the running code's declarations, base-party read and code-index export.
 
-It opens the release `DIR/format-<FORMAT>/current.json` names under `--source`, builds the DFO
-parts (`build_dfo_parts`) from its platform parts, `DECLARATIONS` and its stored `base_parties`
-part, and writes under `--dest` a release root whose pointer names a manifest with the stored
-platform parts and the new DFO parts. It reads no mixer and no bucket. Every part file under
-`--dest` is a hard link into `--source` except the DFO parts the build changed, which are new
-files, so `--source` is never written. The manifest keeps the stored fields, `gates` and
+It opens the release `DIR/format-<FORMAT>/current.json` names under `--source`, reads the base
+parties its platform parts and `DECLARATIONS` name (`base_party_ids`) from the graph
+(`read_base_parties`), as the builder does, builds the DFO parts (`build_dfo_parts`), and writes
+under `--dest` a release root whose pointer names a manifest with the stored platform parts and
+the new DFO parts. The stored `base_parties` part is never read, so a tree that reads other arcs
+for its base parties builds its code index from its own read. It reads no bucket. Every part
+file under `--dest` is a hard link into `--source` except the DFO parts the build changed, which
+are new files, so `--source` is never written. The manifest keeps the stored fields, `gates` and
 `builder_code_hash` included, apart from `parts` and `declarations_hash`. With unchanged
-declarations and export code it is the stored manifest byte for byte, under the stored release
-id.
+declarations, base parties and export code it is the stored manifest byte for byte, under the
+stored release id.
 
-It prints the rebuilt release id. A release the running code cannot open or rebuild raises:
+The graph is `DATASETS_GRAPH_BASE_URL` (the graph service's API root, `/core/api` included),
+with `DATASETS_GRAPH_TOKEN` as its optional token, as the apps read them; a `*.run.app` host
+gets a Cloud Run ID token from Application Default Credentials.
+
+It prints the rebuilt release id. It exits `GRAPH_UNAVAILABLE_EXIT` (3) when the graph read
+fails or answers no node for a base party (`GraphReadError`, `GraphCapExceededError`,
+`MissingBaseParties`). Otherwise a release the running code cannot open or rebuild raises:
 `FileNotFoundError` when `--source` has no pointer of this format, `ReleaseFormatError` for a
 release this reader refuses, and `PlatformRefusal` where the declarations refuse the release.
-The stored `base_parties` part is reused as it stands, so a newly declared dataset whose
-parties neither the release nor that part answers refuses: answering them needs the mixer read
-the builder makes (`read_base_parties`).
 
 The eval gate copies this file outside its checkouts and runs it as a script in each tree's own
-environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions, and
-each app serves the code index its own tree builds.
+environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions and
+`dc_graph`, and each app serves the code index its own tree builds.
 """
 
 from __future__ import annotations
@@ -32,9 +37,20 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Final
 
+from dc_graph import GraphClient
+from dc_graph.errors import GraphCapExceededError, GraphReadError
 from graph_release.declarations import DECLARATIONS, Declarations
-from graph_release.dfo import build_dfo_parts, dfo_inputs, stage_dfo_parts
+from graph_release.dfo import (
+    ArcReader,
+    MissingBaseParties,
+    base_party_ids,
+    build_dfo_parts,
+    dfo_inputs,
+    read_base_parties,
+    stage_dfo_parts,
+)
 from graph_release.format import (
     DFO,
     MANIFESTS_DIR,
@@ -46,15 +62,28 @@ from graph_release.format import (
 )
 from graph_release.platform import PlatformParts
 
+GRAPH_UNAVAILABLE_EXIT: Final = 3
+"""The exit status when the graph cannot answer the base parties."""
+GRAPH_BASE_URL_ENV: Final = "DATASETS_GRAPH_BASE_URL"
+GRAPH_TOKEN_ENV: Final = "DATASETS_GRAPH_TOKEN"
+_GRAPH_TIMEOUT_SECONDS: Final = 120.0
+_USER_AGENT: Final = "dfo-graph-release-rebuild"
+_GRAPH_ERRORS: Final = (GraphReadError, GraphCapExceededError, MissingBaseParties)
+
 
 def rebuild_dfo_layer(
-    source: Path, dest: Path, *, declarations: Declarations = DECLARATIONS
+    source: Path,
+    dest: Path,
+    *,
+    graph: ArcReader,
+    declarations: Declarations = DECLARATIONS,
 ) -> Manifest:
     """Writes under `dest` the release `source`'s pointer names, its DFO layer rebuilt under
-    `declarations`, and returns its manifest. See the module docstring.
+    `declarations` with the base parties `graph` answers, and returns its manifest. See the
+    module docstring.
 
     Raises `FileExistsError` when `dest` exists and is not empty, and what `open_release`,
-    `dfo_inputs` and `build_dfo_parts` raise.
+    `dfo_inputs`, `read_base_parties` and `build_dfo_parts` raise.
     """
     if dest.exists() and any(dest.iterdir()):
         raise FileExistsError(f"{dest} is not empty")
@@ -69,8 +98,10 @@ def rebuild_dfo_layer(
     platform = PlatformParts(
         **{field.name: loaded.tables[field.name] for field in dataclasses.fields(PlatformParts)}
     )
-    built = build_dfo_parts(dfo_inputs(platform, declarations), loaded.blobs["base_parties"])
-    del platform, loaded
+    del loaded
+    inputs = dfo_inputs(platform, declarations)
+    built = build_dfo_parts(inputs, read_base_parties(base_party_ids(inputs), graph=graph))
+    del platform, inputs
 
     with tempfile.TemporaryDirectory(dir=dest, prefix=".staging-") as scratch:
         staged = stage_dfo_parts(
@@ -109,7 +140,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--source", type=Path, required=True, help="a local release root")
     parser.add_argument("--dest", type=Path, required=True, help="an empty or new directory")
     args = parser.parse_args(argv)
-    manifest = rebuild_dfo_layer(args.source, args.dest)
+    if not (base_url := os.environ.get(GRAPH_BASE_URL_ENV)):
+        parser.error(f"set {GRAPH_BASE_URL_ENV} to the graph service's API root")
+    with GraphClient(
+        base_url=base_url,
+        token=os.environ.get(GRAPH_TOKEN_ENV) or None,
+        timeout=_GRAPH_TIMEOUT_SECONDS,
+        user_agent=_USER_AGENT,
+    ) as graph:
+        try:
+            manifest = rebuild_dfo_layer(
+                args.source, args.dest, graph=graph, declarations=DECLARATIONS
+            )
+        except _GRAPH_ERRORS as exc:
+            print(
+                f"graph_release.rebuild: the graph could not answer the base parties: {exc!r}",
+                file=sys.stderr,
+            )
+            return GRAPH_UNAVAILABLE_EXIT
     print(manifest.release_id)
     return 0
 
@@ -118,4 +166,10 @@ if __name__ == "__main__":
     sys.exit(main())
 
 
-__all__ = ["main", "rebuild_dfo_layer"]
+__all__ = [
+    "GRAPH_BASE_URL_ENV",
+    "GRAPH_TOKEN_ENV",
+    "GRAPH_UNAVAILABLE_EXIT",
+    "main",
+    "rebuild_dfo_layer",
+]

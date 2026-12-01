@@ -167,6 +167,7 @@ def test_a_root_or_release_without_a_build_exits_3(
     bucket = Path(catalogue.removeprefix("file://"))
     (bucket / "format-empty").mkdir()
     (bucket / "format-empty" / "current.json").write_text('{"build_id": "gone"}')
+    monkeypatch.setenv(m.rebuild_module.GRAPH_BASE_URL_ENV, "https://graph.invalid/core/api")
     monkeypatch.setattr(m, "checkout_catalogue_root", lambda _checkout: catalogue_root)
     monkeypatch.setattr(m, "checkout_release_format", lambda _checkout: release_format)
 
@@ -189,15 +190,28 @@ def test_a_root_or_release_without_a_build_exits_3(
     assert message in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(("failing", "exit_code"), [("head", 4), ("base", 3)])
+UNAVAILABLE = m.rebuild_module.GRAPH_UNAVAILABLE_EXIT
+
+
+@pytest.mark.parametrize(
+    ("failing", "returncode", "exit_code"),
+    [
+        ("head", 1, 4),
+        ("base", 1, 3),
+        # A graph that cannot answer the base parties leaves no comparison, in either tree.
+        ("head", UNAVAILABLE, 3),
+        ("base", UNAVAILABLE, 3),
+    ],
+)
 def test_a_tree_that_cannot_rebuild_fails_the_staging(
-    catalogue, release, tmp_path, monkeypatch, capsys, failing, exit_code
+    catalogue, release, tmp_path, monkeypatch, capsys, failing, returncode, exit_code
 ):
     def rebuild(checkout: Path, source: Path, dest: Path, *, runner: Path) -> str:
         if checkout.name == failing:
-            raise subprocess.CalledProcessError(1, ["python", "-m", "graph_release.rebuild"])
+            raise subprocess.CalledProcessError(returncode, ["python", "rebuild.py"])
         return "rebuilt"
 
+    monkeypatch.setenv(m.rebuild_module.GRAPH_BASE_URL_ENV, "https://graph.invalid/core/api")
     monkeypatch.setattr(m, "checkout_catalogue_root", lambda _checkout: "format-1")
     monkeypatch.setattr(m, "checkout_release_format", lambda _checkout: FORMAT)
     monkeypatch.setattr(m, "checkout_rebuild", rebuild)
@@ -220,6 +234,17 @@ def test_a_tree_that_cannot_rebuild_fails_the_staging(
     assert code == exit_code
     # No environment is printed, so no app can read the deployed DFO layer in its place.
     assert capsys.readouterr().out == ""
+
+
+def test_an_unset_graph_url_stops_before_staging(catalogue, release, tmp_path, monkeypatch):
+    monkeypatch.delenv(m.rebuild_module.GRAPH_BASE_URL_ENV, raising=False)
+    argv = ["--head", ".", "--base", ".", "--dest", str(tmp_path / "staged")]
+
+    with pytest.raises(SystemExit) as exited:
+        m.main([*argv, "--release-uri", release[0], "--catalogue-uri", catalogue])
+
+    assert exited.value.code == 2
+    assert not (tmp_path / "staged").exists()
 
 
 def test_checkout_rebuild_runs_the_head_runner_in_the_checkout(tmp_path):
