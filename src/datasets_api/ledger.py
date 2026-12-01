@@ -80,6 +80,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import partial
 from types import TracebackType
 from typing import Self
 
@@ -88,6 +89,10 @@ from dfo_platform.caller import CONVERSATION_KEY_PREFIX, current_delivery_identi
 from materialise.errors import OverCeilingError
 
 logger = logging.getLogger(__name__)
+
+# How often a waiter looks for releases queued by finalizers (`ByteLedger._release_later`),
+# which wake no one, when nothing else wakes it sooner.
+_PENDING_LOOK_SECONDS = 0.1
 
 
 class CallerClass(StrEnum):
@@ -237,7 +242,10 @@ class Reservation:
         the holders the ledger counts (`ByteLedger.most_holders`): the code it hands to frees
         bytes and reads no store, so a client that reads slowly pins no holder. The bytes kept
         are given back once: by the returned call, by `owner`, the object that holds them,
-        being freed, or by the block ending on an error, whichever comes first. A release swap
+        being freed, or by the block ending on an error, whichever comes first. An owner freed
+        by garbage collection only queues the release, since the collection can run inside the
+        ledger's own lock; the ledger's next operation, or a waiter's next look, gives the
+        bytes back (`ByteLedger._release_later`). A release swap
         cuts them off (`HandedBytes.on_cut_off`). A second hand-over returns the first one's
         bytes and changes nothing.
 
@@ -247,12 +255,16 @@ class Reservation:
             ValueError: As `shrink_to`, for a reservation that is exclusive or released, or a
                 negative `keep`.
         """
-        with self.ledger._cond:
+        ledger = self.ledger
+        ledger._drain_pending()
+        with ledger._cond:
             if self._handed is None:
                 if self.exclusive or self._released or keep < 0:
                     raise ValueError("a held, shared reservation shrinks to at most what it holds")
-                finalizer = weakref.finalize(owner, self.release)
-                handed = HandedBytes(finalizer)
+                # The finalizer can run during garbage collection on a thread already inside
+                # the ledger's lock, so it only queues the release (`ByteLedger._release_later`).
+                finalizer = weakref.finalize(owner, ledger._release_later, self)
+                handed = HandedBytes(partial(ledger._release_now, finalizer))
                 try:
                     self.ledger._hand_over(handed, self, kept=min(keep, self.ask))
                 except BaseException:
@@ -268,6 +280,11 @@ class Reservation:
 
     def release(self) -> None:
         """Give the bytes back. A second call raises `ValueError`."""
+        self.ledger._drain_pending()
+        self._release()
+
+    def _release(self) -> None:
+        """`release`, without first giving back the releases queued by finalizers."""
         with self.ledger._cond:
             if self._released:
                 raise ValueError("reservation released twice")
@@ -285,6 +302,7 @@ class Reservation:
         whether it holds its own class's bytes now. One that does not fit keeps Studio's bytes
         and its work runs on: nothing is taken from a running holder. A reservation never
         lifted, or released, answers true and changes nothing."""
+        self.ledger._drain_pending()
         return self.ledger._unlift(self)
 
     @contextmanager
@@ -299,6 +317,7 @@ class Reservation:
             MintBackpressure: The bytes are not free now, or another ask is queued.
             ValueError: The reservation is exclusive or released, or `extra` is negative.
         """
+        self.ledger._drain_pending()
         with self.ledger._cond:
             if self.exclusive or self._released or extra < 0:
                 raise ValueError("only a held, shared reservation opens a scope beside it")
@@ -330,6 +349,7 @@ class Reservation:
             ValueError: The reservation is exclusive or released, or `kept` is negative or more
                 than it holds outside any scope.
         """
+        self.ledger._drain_pending()
         with self.ledger._cond:
             if self.exclusive or self._released or not 0 <= kept <= self.ask:
                 raise ValueError("a held, shared reservation shrinks to at most what it holds")
@@ -444,6 +464,10 @@ class ByteLedger:
         # swaps queued or holding the ledger (`exclusive`).
         self._handing: set[HandedBytes] = set()
         self._swaps = 0
+        # Handed-over reservations whose owner was freed, queued by its finalizer and given
+        # back by the next ledger operation or wait (`_drain_pending`). A deque's append and
+        # popleft are atomic, so a finalizer queues without the lock.
+        self._pending: deque[Reservation] = deque()
 
     @classmethod
     def single(cls, charge: int) -> ByteLedger:
@@ -470,13 +494,42 @@ class ByteLedger:
 
     def held_by_class(self) -> dict[CallerClass, int]:
         """The bytes each class holds now, an exclusive holder counted at the whole budget."""
+        self._drain_pending()
         with self._cond:
             return dict(self._held)
 
     def queued(self) -> int:
         """The asks waiting now."""
+        self._drain_pending()
         with self._cond:
             return len(self._queue)
+
+    def _release_later(self, reservation: Reservation) -> None:
+        """Queue the release of a handed-over `reservation` whose owner was freed. It is the
+        owner's finalizer (`Reservation.hand_over`), which garbage collection can run on any
+        thread at any allocation, one inside `_grant` holding `_cond` included, so it takes no
+        lock and changes no balance: the next ledger operation, or a waiter's next look, gives
+        the bytes back (`_drain_pending`)."""
+        self._pending.append(reservation)
+
+    def _release_now(self, finalizer: Callable[[], object]) -> None:
+        """Give back the bytes a hand-over kept, from the code that frees them
+        (`HandedBytes`): run the owner's finalizer, at most once, and give back what it queued."""
+        finalizer()
+        self._drain_pending()
+
+    def _drain_pending(self) -> None:
+        """Give back each reservation `_release_later` queued. Called at the start of a ledger
+        operation and from a waiter's wait, never from a finalizer, so no release runs inside
+        a `_grant` loop. A reservation already released is passed over."""
+        while True:
+            try:
+                reservation = self._pending.popleft()
+            except IndexError:
+                return
+            with self._cond:
+                if not reservation.released:
+                    reservation._release()
 
     def _fits(self, waiter: _Waiter) -> bool:
         """Whether `waiter` can be granted now. Called holding `_cond`."""
@@ -521,10 +574,16 @@ class ByteLedger:
         """Grant queued waiters in arrival order (module docstring). Called holding `_cond`."""
         outside_blocked = False
         for waiter in list(self._queue):
+            # A waiter granted or withdrawn since the snapshot is passed over, so no waiter is
+            # granted twice and none is taken out of the queue twice.
+            if waiter.granted or waiter not in self._queue:
+                continue
             studio = waiter.caller is CallerClass.studio
             if not studio and outside_blocked:
                 continue
             if self._fits(waiter):
+                if waiter.granted or waiter not in self._queue:
+                    continue
                 self._queue.remove(waiter)
                 self._take(waiter)
             elif studio:
@@ -656,6 +715,7 @@ class ByteLedger:
             RuntimeError: The context already holds a reservation on this ledger.
         """
         waiter = self._waiter(ask, caller)
+        self._drain_pending()
         with self._cond:
             if self._queue or not self._fits(waiter):
                 return None
@@ -696,21 +756,22 @@ class ByteLedger:
         if lift is not None and lift():
             self._lift_class(waiter, lifted=True)
         polled = keep_waiting is not None or lift is not None
+        # A release a finalizer queued wakes no waiter, so the wait looks again at least this
+        # often and gives it back (`_drain_pending`).
+        look = poll_seconds if polled else _PENDING_LOOK_SECONDS
         ends = None if timeout is None else time.monotonic() + timeout
+        self._drain_pending()
         with self._cond:
             self._queue.append(waiter)
             self._grant()
         try:
             while True:
+                self._drain_pending()
                 with self._cond:
                     remaining = None if ends is None else ends - time.monotonic()
                     if waiter.granted or (remaining is not None and remaining <= 0):
                         break
-                    if polled:
-                        remaining = (
-                            poll_seconds if remaining is None else min(remaining, poll_seconds)
-                        )
-                    self._cond.wait(remaining)
+                    self._cond.wait(look if remaining is None else min(remaining, look))
                     if waiter.granted:
                         break
                 if keep_waiting is not None and not keep_waiting():
@@ -774,6 +835,7 @@ class ByteLedger:
         it waits as long as the holders granted before it take to finish, and the asks behind
         it no longer than that and the block."""
         waiter = _Waiter(ask=self.budget, caller=CallerClass.studio, exclusive=True)
+        self._drain_pending()
         with self._cond:
             self._swaps += 1
             self._queue.append(waiter)
@@ -787,7 +849,8 @@ class ByteLedger:
                     logger.exception("ledger: cutting off handed-over bytes for a swap failed")
             with self._cond:
                 while not waiter.granted:
-                    self._cond.wait()
+                    self._cond.wait(_PENDING_LOOK_SECONDS)
+                    self._drain_pending()
         except BaseException:
             with self._cond:
                 self._swaps -= 1

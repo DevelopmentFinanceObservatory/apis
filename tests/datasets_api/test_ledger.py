@@ -537,6 +537,55 @@ def test_a_handed_over_reservation_is_held_past_its_block_until_its_bytes_go(end
     assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
 
 
+def test_an_owner_freed_inside_a_grant_gives_its_bytes_back_after_it_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Garbage collection can free a handed-over reservation's owner on a thread already
+    inside `_grant`, holding the ledger's lock. The owner's finalizer only queues the release,
+    so the grant loop runs on unchanged: no exception, the waiter it was weighing is granted
+    once when the queued bytes come back, and every byte and holder returns."""
+    ledger = ByteLedger(
+        budget_bytes=10 * _UNIT,
+        studio_reserve_bytes=0,
+        background_cap_bytes=10 * _UNIT,
+        build_charge=5 * _UNIT,
+        flat_charge=5 * _UNIT,
+    )
+    owners = [_Owner()]
+    sending = ledger.try_reserve(6 * _UNIT, caller=_OUTSIDE)
+    assert sending is not None
+    with sending:
+        sending.hand_over(owners[0], keep=6 * _UNIT)
+    fits, take = ledger._fits, ledger._take
+    freed_inside: list[bool] = []
+    taken: list[object] = []
+
+    def freeing_the_owner(waiter) -> bool:
+        if owners:
+            freed_inside.append(ledger._cond._is_owned())  # type: ignore[attr-defined]
+            # The last reference goes, so the owner's finalizer runs here, inside `_grant`.
+            owners.clear()
+        return fits(waiter)
+
+    def counted(waiter) -> None:
+        taken.append(waiter)
+        take(waiter)
+
+    monkeypatch.setattr(ledger, "_fits", freeing_the_owner)
+    monkeypatch.setattr(ledger, "_take", counted)
+
+    granted = ledger.reserve(5 * _UNIT, caller=_OUTSIDE, timeout=5)
+
+    assert freed_inside == [True]
+    assert granted is not None
+    assert len(taken) == 1
+    assert ledger.held_by_class() == {**dict.fromkeys(CallerClass, 0), _OUTSIDE: 5 * _UNIT}
+    assert (ledger._holders, ledger.queued()) == (1, 0)
+    granted.release()
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+    assert (ledger._holders, ledger._non_studio_holders) == (0, 0)
+
+
 def test_a_swap_cuts_off_sends_handed_over_and_waits_on_holders_alone() -> None:
     """A release swap waits on holders alone. When it queues it cuts off every send handed
     over before, which gives its bytes back as it stops, so a client that reads nothing for
