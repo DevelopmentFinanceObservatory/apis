@@ -512,7 +512,8 @@ async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -
     refresh_ms = round((time.monotonic() - refresh_t0) * 1000)
 
     # A replay compares live calls, and a skip_cache request measures a first-time run, so
-    # neither reads or writes the LLM memo, the extraction store or a cached response. A
+    # neither reads or writes the LLM memo, the extraction store, a cached response or the
+    # part memo. A
     # replay's arm's client parses the query.
     uncached = replay_record is not None or skip_cache
     pipeline_deps: _PipelineDeps = {
