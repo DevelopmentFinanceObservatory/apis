@@ -5159,7 +5159,21 @@ class _HousePolicyStep:
     it holds each value the phrase names, on the same slot or as a code declared to name
     the same concept (`election.holds_named_values`), and holds one of them as such a code:
     a DAC2a shape whose aid type slot holds DAC2a 206 holds the "ODA" drafted on the CRS
-    type of flow."""
+    type of flow. A slot the part asks for in full is a value it names: `open_requested`
+    opens on the pick each slot a breakdown or operation names (`_open_breakdown_slots`,
+    `_open_operation_slots`), and the shape joins only when its slot on that property
+    covers every leaf the pick's does, so "ODA to Kenya by sector" leaves DAC2a, which has
+    no sector slot, out of the pool. The convention is the one the question asks over the
+    pool and the shape's datasets, with the shape's own admitted codes withheld: DAC2a's
+    humanitarian aid pick asks a recipient question, and a CRS shape whose purpose slot
+    admits "humanitarian" cannot recast it as a sector question its own convention answers.
+
+    `open_requested` takes a shape and drafts on it and returns them with each slot the
+    part asks for in full opened as ``requested_all``. It reads breakdowns in the query
+    text of a single-variable raw-text request (`ResolveState.query_text`), whose
+    breakdown phrases belong to the part, as extraction may leave "by sector" outside the
+    variable. Without it, the step reads only the slots the drafts themselves ask for in
+    full."""
 
     shapes: Sequence[ShapeDraft]
     frame: Frame
@@ -5171,6 +5185,9 @@ class _HousePolicyStep:
     siblings: Sequence[ShapeDraft] = ()
     read_sibling: Callable[[ShapeDraft], tuple[_ShapeRead, bool | None]] | None = None
     named_values: frozenset[str] = frozenset()
+    open_requested: (
+        Callable[[ShapeDraft, Sequence[SlotBindingDraft]], Sequence[SlotBindingDraft]] | None
+    ) = None
     calls: int = 0
     basis_move: _BasisMove | None = None
     sibling_reads: dict[int, tuple[_ShapeRead, bool | None]] = field(
@@ -5178,7 +5195,9 @@ class _HousePolicyStep:
     )
     _facts: dict[int, ShapeFacts] = field(default_factory=dict, init=False, repr=False)
     _families: dict[int, str | None] = field(default_factory=dict, init=False, repr=False)
-    _contexts: dict[frozenset[int], Context] = field(default_factory=dict, init=False, repr=False)
+    _contexts: dict[tuple[frozenset[int], int | None], Context] = field(
+        default_factory=dict, init=False, repr=False
+    )
 
     def __call__(
         self,
@@ -5289,25 +5308,32 @@ class _HousePolicyStep:
         """The menu shapes outside `pool` the part's basis convention wants: each states
         the reading of `pool`'s first index, the pick, on every measure axis and its
         denominator, is published by the dataset the part's context over `pool` and the
-        shape wants (`Context.wanted_dataset`) where no pool shape is, and holds each value
-        the phrase names on the pick, on the same slot or as a declared equivalent code
-        (`election.holds_named_values`), one of them at least as an equivalent
-        (`election.holds_an_equivalent`). The equivalent is the evidence the shape measures
-        the phrase: "ODA" drafted on the CRS type of flow is DAC2a 206, while
-        "disbursements", which both tables hold on one slot, leaves the CRS pick alone."""
+        shape wants (`Context.wanted_dataset`, the shape's own admitted codes withheld)
+        where no pool shape is, and holds each value the phrase names on the pick and each
+        slot the part asks for in full there (`open_requested`), on the same slot or as a
+        declared equivalent code (`election.holds_named_values`), one value at least as an
+        equivalent (`election.holds_an_equivalent`). The equivalent is the evidence the
+        shape measures the phrase: "ODA" drafted on the CRS type of flow is DAC2a 206,
+        while "disbursements", which both tables hold on one slot, leaves the CRS pick
+        alone."""
         pick = pool[0]
         facts = self._facts_of(range(self.menu))
         pooled = {d for f in self._facts_of(pool) for d in f.datasets}
         reading = _stated_measure(facts[pick], self.shapes[pick])
+        asked = (
+            self.open_requested(self.shapes[pick], drafts)
+            if self.open_requested is not None
+            else drafts
+        )
         found: list[int] = []
         for k in range(self.menu):
             if k in pool or _stated_measure(facts[k], self.shapes[k]) != reading:
                 continue
-            wanted = self._context((*pool, k)).wanted_dataset
+            wanted = self._context((*pool, k), withheld=k).wanted_dataset
             if wanted is None or wanted in pooled or wanted not in facts[k].datasets:
                 continue
             if holds_an_equivalent(self.shapes[k], drafts) and holds_named_values(
-                self.shapes[pick], self.shapes[k], drafts
+                self.shapes[pick], self.shapes[k], asked
             ):
                 found.append(k)
         return tuple(found)
@@ -5341,13 +5367,15 @@ class _HousePolicyStep:
             self._facts.update((f.index, f) for f in facts)
         return tuple(self._facts[i] for i in indices)
 
-    def _context(self, pool: Sequence[int]) -> Context:
-        """The context over `pool`, which reads the pool as a set."""
-        key = frozenset(pool)
+    def _context(self, pool: Sequence[int], *, withheld: int | None = None) -> Context:
+        """The context over `pool`, which reads the pool as a set, with the admitted
+        qualifiers of the shape at `withheld` left out: its datasets count, its codes do
+        not make the part a kind of question."""
+        key = (frozenset(pool), withheld)
         if key not in self._contexts:
             self._contexts[key] = context_of(
                 self.frame,
-                [self.qualifiers_of(i) for i in range(max(pool) + 1)],
+                [() if i == withheld else self.qualifiers_of(i) for i in range(max(pool) + 1)],
                 pool,
                 wanted_datasets=self.code_index.house_defaults(),
                 case_systems=self.code_index.house_case_systems(),
@@ -5583,6 +5611,13 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
                 measure_values_named(text, get_measure_index())
                 for text in (variable, *state.unclaimed)
             )
+        ),
+        open_requested=lambda shape, drafts: _open_breakdown_slots(
+            _open_operation_slots(list(drafts), state.operations, shape),
+            state.query_text or state.variable,
+            state.dropped_qualifier_phrases,
+            shape,
+            entities=state.entity_texts,
         ),
     )
     request = BindRequest(

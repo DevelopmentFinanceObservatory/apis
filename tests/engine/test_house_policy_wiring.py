@@ -501,13 +501,16 @@ def test_a_part_moved_to_the_recipient_dataset_keeps_no_stray_value(
 
 _TYPE_OF_FLOW = SlotKeyDraft(axis="how", property_dcid="crsTypeOfFlow", label="type of flow")
 _FLOW_TYPE = SlotKeyDraft(axis="how", property_dcid="financialFlowType", label="flow type")
+_SECTOR = SlotKeyDraft(axis="how", property_dcid="crsPurpose", label="sector")
 _CRS_FLOWS = _shape(
     "crs_flows",
     _TYPE_OF_FLOW,
     _FLOW_TYPE,
+    _SECTOR,
     taxonomy={
         "how:crsTypeOfFlow": ["CRSTypeOfFlow10", "CRSTypeOfFlow21"],
         "how:financialFlowType": ["Disbursement"],
+        "how:crsPurpose": ["CRSPurposeCode110", "CRSPurposeCode700"],
     },
     datasets=(_HOUSE["sector"],),
 )
@@ -525,15 +528,26 @@ _DAC2A_ODA = _shape(
 
 
 @pytest.mark.parametrize(
-    ("draft", "rated", "elected", "bindings"),
+    ("draft", "rated", "query_text", "elected", "bindings"),
     [
-        pytest.param(_value("crsTypeOfFlow", "CRSTypeOfFlow10"), (0, 1), 1, [], id="oda-moves"),
         pytest.param(
-            _value("crsTypeOfFlow", "CRSTypeOfFlow10"), (0,), 1, [], id="unrated-oda-moves"
+            _value("crsTypeOfFlow", "CRSTypeOfFlow10"), (0, 1), None, 1, [], id="oda-moves"
+        ),
+        pytest.param(
+            _value("crsTypeOfFlow", "CRSTypeOfFlow10"), (0,), None, 1, [], id="unrated-oda-moves"
+        ),
+        pytest.param(
+            _value("crsTypeOfFlow", "CRSTypeOfFlow10"),
+            (0,),
+            "ODA to Uganda by sector",
+            0,
+            [("crsTypeOfFlow", ["CRSTypeOfFlow10"])],
+            id="oda-by-sector-stays",
         ),
         pytest.param(
             _value("financialFlowType", "Disbursement"),
             (0,),
+            None,
             0,
             [("financialFlowType", ["Disbursement"])],
             id="disbursements-stay",
@@ -543,6 +557,7 @@ _DAC2A_ODA = _shape(
 def test_a_named_value_dac2a_declares_as_its_own_meets_the_recipient_convention(
     draft: SlotBindingDraft,
     rated: tuple[int, ...],
+    query_text: str | None,
     elected: int,
     bindings: list[tuple[str, list[str]]],
 ):
@@ -550,15 +565,58 @@ def test_a_named_value_dac2a_declares_as_its_own_meets_the_recipient_convention(
     type 206 (`CONCEPT_GROUPS`), so the DAC2a shape joins Gemini's pool of one, however it
     rated it, and the recipient convention elects it. The draft leaves with the CRS shape
     and the part keeps no stray requirement. "Disbursements to Uganda" names a value both
-    tables hold on one slot, which says nothing of the measure, so the CRS pick stands."""
+    tables hold on one slot, which says nothing of the measure, so the CRS pick stands.
+    "ODA to Uganda by sector" asks for the CRS sector slot in full, which DAC2a has no slot
+    for, so the CRS pick stands, though extraction left "by sector" outside the variable."""
     reply = _reply(0, draft, rated=rated)
     state = _state([_CRS_FLOWS, _DAC2A_ODA], llm=_StubLLM(reply), frame=_TO_UGANDA)
+    state.query_text = query_text
 
     assert asyncio.run(_phase_bind(state)) is None
 
     assert state.bind_result.chosen_shape_index == elected
-    assert [(b.property_dcid, b.value_dcids) for b in state.bind_result.bindings] == bindings
+    assert [
+        (b.property_dcid, b.value_dcids) for b in state.bind_result.bindings if b.value_dcids
+    ] == bindings
     assert state.stray_requirements == ()
+
+
+# DAC2a's humanitarian aid: aid type 216 is declared as the concept CRS purpose 700 names.
+_DAC2A_HUMANITARIAN = _shape(
+    "dac2a_humanitarian",
+    _AID_TYPE,
+    _FLOW_TYPE,
+    taxonomy={
+        "how:dac2aAidType": ["DAC2aAidType216"],
+        "how:financialFlowType": ["Disbursement"],
+    },
+    datasets=(_HOUSE["recipient"],),
+)
+_HUMANITARIAN = QualifierMatch(
+    code_system="crsPurpose",
+    code_dcid="CRSPurposeCode700",
+    label="humanitarian aid",
+    source="label",
+    matched_text="humanitarian",
+)
+
+
+def test_a_shape_s_own_codes_cannot_recast_the_question_that_admits_it():
+    """ "Humanitarian aid to Uganda" picked on DAC2a's aid type 216 asks a recipient
+    question, which DAC2a answers. The CRS shape holds 216's declared equivalent on its
+    purpose slot, and the "humanitarian" its vocabulary admits there would make the part a
+    sector question the CRS answers, but a shape outside the pool is judged by the question
+    the pool asks, so it stays out and the DAC2a pick stands."""
+    reply = _reply(0, _value("dac2aAidType", "DAC2aAidType216"), rated=(0,))
+
+    result = _bind(
+        [_DAC2A_HUMANITARIAN, _CRS_FLOWS],
+        reply,
+        frame=_TO_UGANDA,
+        admitted_qualifiers=[(), (_HUMANITARIAN,)],
+    )
+
+    assert result.output.chosen_shape_index == 0
 
 
 def test_the_menu_rank_never_undoes_a_policy_move(caplog: pytest.LogCaptureFixture):
