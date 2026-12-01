@@ -455,6 +455,10 @@ def _fold(path: Path, *, shape: FrameShape, code_index: CodeIndex) -> None:
         )
 
 
+_RELEASE_ID = "measure-fold-rss"
+"""The id of the stand-in release the script binds, whose id is all a render reads of it."""
+
+
 def _render(
     frame: Frame, *, shape: FrameShape, code_index: CodeIndex, store: _DroppingStore
 ) -> None:
@@ -477,9 +481,9 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=shape.frame_rows,
         code_index=code_index,
-        # A CSV file states no move facts; the stamp names no release, which the script binds
-        # none of.
-        facts_stamp=facts_stamp(code_index, "measure-fold-rss"),
+        # A CSV file states no move facts. The coverage key is the id of the stand-in release
+        # the script binds (`_RELEASE_ID`).
+        facts_stamp=facts_stamp(code_index, _RELEASE_ID),
         resolved_stat_var_refs=_stat_var_refs(shape),
     )
 
@@ -517,7 +521,7 @@ def _measure_child(frames: Sequence[_Frame], warm_up: _Frame) -> dict[str, objec
     `warm_up`, and returns the grants and the peak above idle, checking each fold ended as its
     variant does (`_fold`)."""
     # A render's names are cached per release, and only the release's id is read.
-    bind_release(cast(Release, SimpleNamespace(release_id="measure-fold-rss")))
+    bind_release(cast(Release, SimpleNamespace(release_id=_RELEASE_ID)))
     code_index = _code_index([warm_up[0], *(shape for shape, _path in frames)])
     _fold(warm_up[1], shape=warm_up[0], code_index=code_index)
     gc.collect()

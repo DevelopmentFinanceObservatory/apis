@@ -429,9 +429,11 @@ class _NoFacts:
 
 
 EVERY_FACTS_ROW = _EveryFactsRow()
-"""Read every move facts row of a file, under any stamp, as maintenance and the reference gate
-read (`LiveSnapshotReader`'s `facts_stamp`). A serving reader reads its request's stamp
-(`datasets_api.deps.Deps.serving`)."""
+"""Read every move facts row of a file, under any stamp (`LiveSnapshotReader`'s
+`facts_stamp`): the readers of `datasets-maintenance` tasks, the reference gate's among them
+(`datasets_api.maintenance`), and the bundles' readers before they are stamped: the surface's,
+which `datasets_api.deps.Deps.serving` stamps for each request, and the worker's, which
+`datasets_api.current.DefinitionDeps` stamps for each run."""
 
 NO_FACTS = _NoFacts()
 """Read no move facts row: the locations carry none, for a reader of no move facts, as
@@ -446,7 +448,15 @@ def _move_facts_rows(
     tx: Transaction, *, subject_id: str, content_version: str, stamp: FactsRows
 ) -> list[Mapping[str, object]]:
     """The move facts rows of the version's files: those of `stamp` and of the derived stamps
-    built on it, every row for `EVERY_FACTS_ROW`, and none for `NO_FACTS`."""
+    built on it, every row for `EVERY_FACTS_ROW`, and none for `NO_FACTS`.
+
+    Raises:
+        TypeError: `stamp` is none of those, as `None`, which once meant every row.
+    """
+    if not isinstance(stamp, str | _EveryFactsRow | _NoFacts):
+        raise TypeError(
+            f"a move facts read names a stamp, EVERY_FACTS_ROW or NO_FACTS, not {stamp!r}"
+        )
     if isinstance(stamp, _NoFacts):
         return []
     if isinstance(stamp, _EveryFactsRow):
@@ -537,8 +547,9 @@ class LiveSnapshotReader:
     `facts_stamp` names the move facts rows a location carries, and every construction states
     it: a facts stamp its caller serves (`datasets_api.move_facts.facts_stamp`), whose rows and
     those of the derived stamps built on it are the rows a serve can state; `EVERY_FACTS_ROW`,
-    for maintenance and the reference gate; or `NO_FACTS`, for a caller that reads no move
-    facts."""
+    for `datasets-maintenance` tasks, the reference gate, and the surface's and the worker's
+    bundles before they are stamped for a request or a run (`stamped_reader`); or `NO_FACTS`,
+    for a caller that reads no move facts."""
 
     def __init__(self, *, store: DatasetStore, facts_stamp: FactsRows) -> None:
         self._store = store

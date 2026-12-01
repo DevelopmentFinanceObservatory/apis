@@ -598,11 +598,15 @@ def classify_analysis_exception(exc: BaseException) -> ProblemSpec | None:
     return classify_datasets_refusal(exc)
 
 
-def analysis_stores(current: Deps) -> AnalysisStores:
-    """What a run over the surface's `Deps` stores its frame and recipe through."""
-    stamp = serving_facts_stamp(current.code_index)
+def analysis_stores(current: Deps, *, facts_stamp: str | None = None) -> AnalysisStores:
+    """What a run over the surface's `Deps` stores its frame and recipe through, reading and
+    writing move facts under `facts_stamp`, the stamp of the request's retrieval view
+    (`DefinitionDeps.facts_stamp`), else the stamp of `current`'s code index and the bound
+    release. The reader is stamped here whether or not `current` is served (`Deps.serving`),
+    and the stamp is the one the run's roots read, so a code index read twice in a request
+    cannot split them."""
+    stamp = facts_stamp if facts_stamp is not None else serving_facts_stamp(current.code_index)
     return AnalysisStores(
-        # Stamped here too, so a bundle read unserved reads the serving stamp's rows alone.
         snapshot_reader=stamped_reader(current.snapshot_reader, stamp),
         version_writer=current.version_writer,
         artifact_store=current.artifact_store,
@@ -721,7 +725,7 @@ def _verify_job(
                     defer_renders=True,
                     settled={},
                 ),
-                stores=analysis_stores(current),
+                stores=analysis_stores(current, facts_stamp=deps.facts_stamp),
                 bounds=bounds,
                 charge=verification_charge(current, deps),
                 trace_id=trace_id,
@@ -877,7 +881,7 @@ def _keyed(
         return _Keyed(body=body, source=None, prepared=None, answer=None, versions=source.versions)
     answer = stored_answered(
         prepared,
-        stores=analysis_stores(current),
+        stores=analysis_stores(current, facts_stamp=deps.facts_stamp),
         summary=_wants_summary(body),
         on_hit=renew_on_hit(current),
     )
@@ -905,7 +909,7 @@ def _analysis_job(
     The answer stored under the key since it was keyed answers in its place. A run keying
     could not prepare from records is prepared here, rendering what its roots need, its newest
     roots reading the versions keying read (`_Keyed.versions`), so it reads no head."""
-    stores = analysis_stores(current)
+    stores = analysis_stores(current, facts_stamp=deps.facts_stamp)
     body, source, prepared = keyed.body, keyed.source, keyed.prepared
     if prepared is None or source is None:
         source = LiveRootSource(deps=deps, recipes=current.recipe_store, settled=keyed.versions)

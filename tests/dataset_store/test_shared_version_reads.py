@@ -6,6 +6,9 @@ from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
+
+from dataset_store import snapshot
 from dataset_store.snapshot import SharedVersionReads, SnapshotReader
 
 
@@ -74,3 +77,20 @@ def test_close_passes_every_read_through() -> None:
     reads.read_version_state("ds_a", "cv_1")
     reads.read_version("ds_a", "cv_1")
     assert len(inner.calls) == 3
+
+
+def test_a_move_facts_read_refuses_a_stamp_that_names_no_rows() -> None:
+    """A move facts read names a stamp, `EVERY_FACTS_ROW` or `NO_FACTS`. `None`, which once
+    read every row, refuses before any statement runs."""
+
+    class _NoStatements:
+        def fetch_all(self, *_args: object) -> list[object]:
+            raise AssertionError("a refused read ran a statement")
+
+    with pytest.raises(TypeError, match="EVERY_FACTS_ROW"):
+        snapshot._move_facts_rows(
+            cast(Any, _NoStatements()),
+            subject_id="spec_a",
+            content_version="cv1",
+            stamp=cast(Any, None),
+        )
