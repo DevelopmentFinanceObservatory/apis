@@ -227,9 +227,9 @@ def test_query_aliases_keys_are_normalized_and_values_resolve_in_the_pack(shared
         ("IDA", "InternationalDevelopmentAssociation", "International Development Association"),
         ("EU Institutions", "EuropeanUnionInstitutions", "European Union institutions"),
         ("Asian Development Bank", "AsianDevelopmentBank", "Asian Development Bank"),
-        # The exporter folds the ontology node's "AFC" alias into the base-schema node.
-        ("AFC", "Africa_Finance_Corporation", "Africa Finance Corporation"),
-        ("Africa Finance Corporation", "Africa_Finance_Corporation", "Africa Finance Corporation"),
+        # `SAME_ENTITY` folds the base-schema node into the one the IDS series name.
+        ("AFC", "AfricaFinanceCorporation", "Africa Finance Corporation"),
+        ("Africa Finance Corporation", "AfricaFinanceCorporation", "Africa Finance Corporation"),
         ("World Bank Group", "WorldBankGroup", "World Bank Group"),
         # Resolvekit generates no candidate for these stored aliases; the pack's alias index does.
         (
@@ -406,6 +406,48 @@ def test_a_resolution_is_cached_under_the_entity_records_of_the_bound_release(sh
 
     assert isinstance(before, NotFound)
     assert isinstance(after, Resolved) and after.entity.dcid == "SwedishPostcodeLottery"
+
+
+class _PackBuildWaitsForTheLoop:
+    """`shared` whose `pack` waits, as a build does, until another coroutine on the caller's
+    loop has run."""
+
+    def __init__(self, shared: SharedResolver, loop_ran: threading.Event) -> None:
+        self._shared = shared
+        self._loop_ran = loop_ran
+
+    def pack(self):
+        assert self._loop_ran.wait(timeout=5), "the pack was built on the event loop"
+        return self._shared.pack()
+
+    def __getattr__(self, name: str):
+        return getattr(self._shared, name)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda resolver: resolver.resolve(["Kenya"]),
+        lambda resolver: resolver.group_node_dcids(),
+        lambda resolver: resolver.is_exact_registered_name("International Monetary Fund"),
+    ],
+    ids=["resolve", "group_node_dcids", "is_exact_registered_name"],
+)
+def test_a_pack_build_leaves_the_event_loop_free(shared_resolver, read):
+    loop_ran = threading.Event()
+    graph = FakeGraphLookup(nodes={"country/KEN": {"typeOf": ("Country",), "name": ("Kenya",)}})
+    resolver = EntityResolver(
+        graph=graph,
+        shared=cast(SharedResolver, _PackBuildWaitsForTheLoop(shared_resolver, loop_ran)),
+    )
+
+    async def other_coroutine() -> None:
+        loop_ran.set()
+
+    async def both():
+        return await asyncio.gather(read(resolver), other_coroutine())
+
+    _run(both())
 
 
 def test_official_donors_requires_its_graph_node(shared_resolver):

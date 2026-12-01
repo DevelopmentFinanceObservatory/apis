@@ -37,6 +37,7 @@ from search.engine.degraded_reads import (
     DegradedReads,
     carry,
     note_degraded_read,
+    note_lost_read,
     recording_degraded_reads,
 )
 from search.engine.departures import (
@@ -398,7 +399,7 @@ async def resolve_variable(
             scope=scope,
             request_catalogue=request_catalogue,
             source_code=source_code,
-            pin_served_provenance=scope is not None,
+            pin_scope=scope,
             materialise_graph=materialise_graph,
             materialise_sdmx=_options.materialise_sdmx,
             rate_cache=_options.rate_cache,
@@ -920,7 +921,8 @@ async def _default_after_others(
     plan's scope (`scoped_state`): its own recall and phases, read through the catalogue
     scoped to the scope, with no detection of the door's and no events, the stream's
     describing our pass. It runs on the time the passes before it left, ending
-    `_UN_PASS_RESERVE_S` before `deadline`, and a pass with none left does not start. Its
+    `_UN_PASS_RESERVE_S` before `deadline`, and a pass with none left does not start, which
+    notes a cut read so no cache stores the no data that an eligible source might answer. Its
     answer stands when it is `definite`, its binder did not rate "none of the shapes" above
     its pick (`BindResult.none_first`), its elected shape names its datasets, and the
     members its bindings elect and those our pass's bindings elect each share known
@@ -966,6 +968,9 @@ async def _default_after_others(
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     if bound is not None and time.monotonic() >= bound:
         _log_default_after_others(first, result, outcome="skipped:deadline")
+        note_lost_read(
+            "default-after-others pass", TimeoutError("no time left for the pass"), cut=True
+        )
         return result
     started.started = True
     state = scoped_state(plan.scope, bound)

@@ -56,11 +56,12 @@ from origin_catalogue import (
     current_catalogue,
 )
 from origin_catalogue.catalogue import DatasetRef
+from search.engine import response_cache_flow
 from search.engine.bind import ShapeRating, SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, with_rival_families
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
-from search.engine.degraded_reads import note_degraded_read
+from search.engine.degraded_reads import note_degraded_read, recording_degraded_reads
 from search.engine.departures import (
     dataset_defaulted,
     measure_not_applied,
@@ -68,7 +69,7 @@ from search.engine.departures import (
 )
 from search.engine.enrichment import late_departures, part_sources
 from search.engine.errors import DefaultScopeIndexSourcedError, EngineInfraError
-from search.engine.events import ObservationsEvent
+from search.engine.events import ObservationsEvent, ResponseEvent
 from search.engine.extract import ExtractedDate, ExtractedEntity, Extraction
 from search.engine.options.population import _widen_hierarchical_slots
 from search.engine.region import phase_intake, phase_rank_bind, place_roles
@@ -76,6 +77,7 @@ from search.engine.region import pipeline as pipeline_module
 from search.engine.region.codes import OBSERVATIONS_NO_POINTS
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
+from search.engine.response_cache import ResponseCache
 from search.engine.retrieval.bound_values import _expand_values
 from search.engine.source_scan import find_source_hits
 from search.engine.source_scope import (
@@ -103,7 +105,7 @@ from tests.engine._binders import ReplyBinder
 from tests.engine._builders import conjoin_spec, shape_five_tuple
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import make_request, offline_resolve
+from tests.engine._harness import make_request, offline_events, offline_resolve
 from tests.engine._source_scopes import part_scope
 from tests.engine.test_aid_dataset_bind_e2e import (
     _IMPUTED_LABEL,
@@ -2257,3 +2259,41 @@ def test_a_set_of_the_parent_and_type_4_widens_to_each_type_once():
 
     assert sorted(searched) == sorted(expected)
     assert sorted(optioned) == sorted(expected)
+
+
+def _kenya_2026_cached(cache: ResponseCache):
+    """The response to "disbursements to Kenya in 2026" read through `cache`."""
+    llm = _DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
+    events = offline_events(
+        make_request("disbursements to Kenya in 2026"),
+        graph=_graph("disbursements", _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS),
+        llm=llm,
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+        response_cache=cache,
+    )
+    (event,) = [e for e in events if isinstance(e, ResponseEvent)]
+    return event.response
+
+
+@pytest.mark.usefixtures("listing")
+def test_a_late_pass_the_deadline_prevents_leaves_the_no_data_uncached(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """With less time left than the late pass needs, "disbursements to Kenya in 2026" keeps the
+    CRS's no data and notes a cut read, so no cache stores it; a request with the full budget
+    then answers from IATI."""
+    cache = ResponseCache()
+    monkeypatch.setattr(response_cache_flow, "is_region_storable", lambda *_a, **_k: True)
+    with monkeypatch.context() as short:
+        short.setattr(pipeline_module, "_UN_PASS_RESERVE_S", 1e9)
+        with recording_degraded_reads(detached=True) as reads:
+            response = _kenya_2026_cached(cache)
+    _no_observations(response)
+    assert reads.cut == ["default-after-others pass"]
+    assert cache.stats().entries == 0
+
+    response = _kenya_2026_cached(cache)
+
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    assert _sources(part.spec) == [_IATI]

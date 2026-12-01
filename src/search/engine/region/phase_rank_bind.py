@@ -1284,7 +1284,7 @@ _COPIED_FIELDS = frozenset(
         "code_pinned",
         "scope_removed_readings",
         "scope_settled",
-        "pin_served_provenance",
+        "pin_scope",
         "query_qualifier_ties",
         "query_qualifier_readings",
         "unread_price_basis",

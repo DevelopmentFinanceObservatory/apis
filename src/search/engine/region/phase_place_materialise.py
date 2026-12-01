@@ -3441,7 +3441,7 @@ async def _probe_nearest_real(
         named_groups=request_named_groups(state, state.place.roles),
         coverage=state.coverage,
         unsettled=state.unsettled_place,
-        pin_served_provenance=state.pin_served_provenance,
+        pin_scope=state.pin_scope,
         level=level,
         scope_selection=state.scope_selection,
         operations=state.operations,

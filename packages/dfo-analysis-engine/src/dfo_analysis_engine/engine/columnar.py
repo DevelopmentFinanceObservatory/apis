@@ -187,10 +187,21 @@ class GroupCells:
         cells: each group's shared cell, null where its rows hold several.
         reporters: per group, how many distinct non-null cells of the
             overlapping reporters (`group_cells`) its rows hold, as `int64`.
+        names: per group, those cells, as a list of strings, or None when no
+            reporters overlap.
     """
 
     cells: pa.Array
     reporters: pa.Array
+    names: pa.Array | None = None
+
+    def take(self, rows: pa.Array) -> GroupCells:
+        """The groups at `rows`, in that order."""
+        return GroupCells(
+            cells=self.cells.take(rows),
+            reporters=self.reporters.take(rows),
+            names=None if self.names is None else self.names.take(rows),
+        )
 
 
 def group_cells(
@@ -222,6 +233,7 @@ def group_cells(
             "if_else", _in_set(cells, overlapping), cells, pa.scalar(None, pa.string())
         )
         aggregations.append(("overlapping", "count_distinct", pc.CountOptions(mode="only_valid")))
+        aggregations.append(("overlapping", "distinct", pc.CountOptions(mode="only_valid")))
     counted = (
         pa.table(columns)
         .group_by("group", use_threads=False)
@@ -240,6 +252,7 @@ def group_cells(
         reporters=counted.column("overlapping_count_distinct").combine_chunks()
         if overlapping
         else pa.repeat(pa.scalar(0, pa.int64()), groups.count),
+        names=counted.column("overlapping_distinct").combine_chunks() if overlapping else None,
     )
 
 
@@ -270,6 +283,45 @@ def cells_of(found: GroupCells | None) -> pa.Array | None:
 def reporters_of(*found: GroupCells | None) -> int:
     """The most reporters one value of any of `found` adds together (`reporters_summed`)."""
     return max((reporters_summed(each.reporters) for each in found if each is not None), default=0)
+
+
+def summed_pair_of(*found: GroupCells | None) -> frozenset[str]:
+    """Two overlapping reporters one value of `found` adds together, the first two by name of
+    the first value of the first of `found` that adds two or more, else none. A policy naming
+    both still warns of that value (`reporters_summed`), whichever other reporters it drops."""
+    for each in found:
+        if each is None or each.names is None:
+            continue
+        if (first := _first_summing(each.reporters)) is not None:
+            return _pair(cast("list[str | None]", each.names[first].as_py()))
+    return frozenset()
+
+
+def paired_summed_pair(*sides: pa.Array | None, overlapping: frozenset[str]) -> frozenset[str]:
+    """`summed_pair_of` for a verb adding `sides` row by row (`paired_reporters`): two
+    overlapping reporters the first row adding two or more holds."""
+    first = _first_summing(paired_reporters(*sides, overlapping=overlapping))
+    if first is None:
+        return frozenset()
+    cells = [cast("str | None", side[first].as_py()) for side in sides if side is not None]
+    return _pair([cell for cell in cells if cell in overlapping])
+
+
+def _first_summing(counts: pa.Array | None) -> int | None:
+    """The first index of `counts` holding 2 or more, or None."""
+    if counts is None or not len(counts):
+        return None
+    found = cast(
+        "int",
+        scalar_kernel(
+            "index", array_kernel("greater_equal", counts, pa.scalar(2, pa.int64())), value=True
+        ).as_py(),
+    )
+    return None if found < 0 else found
+
+
+def _pair(names: Sequence[str | None]) -> frozenset[str]:
+    return frozenset(sorted({name for name in names if name is not None})[:2])
 
 
 def paired_reporters(*sides: pa.Array | None, overlapping: frozenset[str]) -> pa.Array | None:

@@ -113,7 +113,8 @@ class EvaluatedStep:
     (`calls.VerbCall.dropped`), its step record (`calls.VerbCall.step`), whose inputs
     name the pairs of the frames it read, `None` when it could not be built, and the
     most overlapping reporters (`Policy.overlapping_reporters`) one of its values adds
-    together (`calls.VerbCall.reporters_summed`)."""
+    together (`calls.VerbCall.reporters_summed`), with two of them one value adds
+    (`calls.VerbCall.summed_reporters`)."""
 
     node: int
     verb: str
@@ -121,6 +122,7 @@ class EvaluatedStep:
     dropped: tuple[DroppedSeries, ...]
     step: Step | None
     reporters_summed: int = 0
+    summed_reporters: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -368,6 +370,7 @@ class _Walk:
                 dropped=call.dropped,
                 step=call.step,
                 reporters_summed=call.reporters_summed,
+                summed_reporters=call.summed_reporters,
             )
         )
         return call, tree

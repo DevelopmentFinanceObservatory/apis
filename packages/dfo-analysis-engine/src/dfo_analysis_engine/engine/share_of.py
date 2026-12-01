@@ -101,9 +101,11 @@ from dfo_analysis_engine.engine.columnar import (
     cells_of,
     repeated,
     reporters_of,
+    summed_pair_of,
 )
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
+    NOT_A_FACT,
     Exclusions,
     FacetSelection,
     PooledParties,
@@ -328,6 +330,8 @@ class ShareOfResult:
     `reporters_summed` is the most overlapping reporters
     (`overlapping_reporters`) whose rows one side's sum behind a row adds
     together (`columnar.reporters_summed`).
+    `summed_reporters` names two of them that one value adds together
+    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
     """
 
     frame: Frame
@@ -354,6 +358,7 @@ class ShareOfResult:
     numerator_pooled: tuple[PooledParties, ...] = ()
     denominator_pooled: tuple[PooledParties, ...] = ()
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
+    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
 
     @property
     def dropped_key_count(self) -> int:
@@ -705,4 +710,5 @@ def run_share_of(
             (() if pooled else key, period) for key, period in shared_cells
         ),
         reporters_summed=reporters_of(numerator_members, denominator_members),
+        summed_reporters=summed_pair_of(numerator_members, denominator_members),
     )

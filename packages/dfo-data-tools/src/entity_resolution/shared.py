@@ -45,7 +45,7 @@ from entity_resolution.group_wordings import (
 )
 from entity_resolution.groups import GroupRegistry, build_group_registry
 from entity_resolution.membership import MembershipPolicy, build_policy
-from entity_resolution.pack import AliasIndex
+from entity_resolution.pack import PACKS_KEPT, AliasIndex
 from graph_release.context import bound_release_or_none, current_views
 from graph_release.entities import ReleaseEntities
 
@@ -149,12 +149,6 @@ class ResolverPack:
         return shared_memberships().policy
 
 
-PACKS_KEPT = 3
-"""The packs `SharedResolver` indexes at once, the newest first: the served release's and those
-of the releases it replaced, which requests bound before a swap still read. An evicted pack's
-resolver closes once no request holds the pack."""
-
-
 class SharedResolver:
     """Composed resolvers with a dedicated single-worker executor and their pack cache
     directory: one `ResolverPack` per graph release `entities` part, so a request resolves names
@@ -165,7 +159,8 @@ class SharedResolver:
     `prepare` builds the pack of a release before a release service serves it
     (`follow_swaps`), so every request bound to a served release finds its pack built. A
     request bound to a release no service prepared builds that release's pack when it first
-    asks, and waits for the build.
+    asks, and waits for the build. It keeps `PACKS_KEPT` packs; an evicted pack's resolver
+    closes once no request holds the pack.
 
     Resolvekit's query cache requires serial calls. Use `acquire_shared` and `release_shared`
     for its reference-counted lifecycle."""
@@ -377,15 +372,45 @@ def _build_pack(entities: ReleaseEntities, *, executor: ThreadPoolExecutor) -> R
     )
 
 
-def _build(cache_dir: Path | None) -> SharedResolver:
+def _prepare_process(cache_dir: Path | None) -> Path:
+    """Read the memberships and point resolvekit at the cache directory, offline, as a pack
+    build needs; return the directory."""
     resolved = _resolve_cache_dir(cache_dir)
-    entities = current_views().entities
     # Read the memberships with the resolver, so no request is the one that reads them.
     shared_memberships()
     os.environ[_OFFLINE_ENV] = "1"
     # Resolvekit reads its bundled modules' composed store from here; nothing is written to it.
     os.environ[_CACHE_DIR_ENV] = str(resolved)
     pack.warm_geo_forms()
+    return resolved
+
+
+class PackRefused(Exception):
+    """The pack of a release's entity records, or the resolver over it, does not build."""
+
+
+def check_pack(entities: ReleaseEntities, *, cache_dir: Path | None = None) -> None:
+    """Build the pack of `entities`, its resolver, alias index and group wordings as a serving
+    process builds them (`acquire_shared`, `SharedResolver.prepare`), then discard them, so the
+    release gate refuses entity records serving cannot load. Raises `PackRefused` when the build
+    fails, and `RuntimeError` when neither `cache_dir` nor `RESOLVEKIT_CACHE_DIR` names a cache
+    directory."""
+    _prepare_process(cache_dir)
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_WORKER_PREFIX)
+    try:
+        built = _build_pack(entities, executor=executor)
+    except Exception as exc:
+        raise PackRefused(
+            f"the resolver pack of the entity records does not build: {exc!r}"
+        ) from exc
+    finally:
+        executor.shutdown(wait=True)
+    _discard(built.resolver, built.pack_dir)
+
+
+def _build(cache_dir: Path | None) -> SharedResolver:
+    resolved = _prepare_process(cache_dir)
+    entities = current_views().entities
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_WORKER_PREFIX)
     try:
         built = _build_pack(entities, executor=executor)

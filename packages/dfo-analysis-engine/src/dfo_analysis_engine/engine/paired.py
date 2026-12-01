@@ -55,12 +55,14 @@ from dfo_analysis_engine.engine.columnar import (
     attribute_column,
     distinct,
     paired_reporters,
+    paired_summed_pair,
     repeated,
     reporters_summed,
     row_cells,
 )
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
+    NOT_A_FACT,
     Exclusions,
     FacetSelection,
     UnknownEntityColumnError,
@@ -170,6 +172,8 @@ class PairedResult:
     row, the periods it holds on that side alone. `reporters_summed` is, for a
     `sum_of`, 2 where some cell adds rows of two different overlapping reporters
     (`run_paired_sum_of`'s `overlapping_reporters`), else 0.
+    `summed_reporters` names two of them that one value adds together
+    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
     """
 
     frame: Frame
@@ -199,6 +203,7 @@ class PairedResult:
     right_only_periods: tuple[KeyPeriods, ...] = ()
     exclusions: Exclusions = field(default_factory=Exclusions)
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
+    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
 
     @property
     def left_dropped_key_count(self) -> int:
@@ -478,6 +483,7 @@ def _run_paired(
         left_only_periods=pairing.numerator_only_periods,
         right_only_periods=pairing.denominator_only_periods,
         exclusions=exclusions,
+        summed_reporters=paired_summed_pair(left_cells, right_cells, overlapping=overlapping),
         reporters_summed=reporters_summed(
             paired_reporters(left_cells, right_cells, overlapping=overlapping)
         ),

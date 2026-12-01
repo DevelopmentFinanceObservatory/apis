@@ -128,6 +128,7 @@ if TYPE_CHECKING:
     from search.engine.retrieval.read_plan import ReadPlan
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.retrieval.role_scope import DiscoveredScope
+    from search.engine.source_scope import SourceScope
     from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
@@ -1119,9 +1120,9 @@ class _RelaxationProbeContext:
     # The scope facts every relaxation's provider election shares (`reading.ElectionFacts`),
     # over `coverage` and `operations`.
     election_facts: ElectionFacts
-    # Whether the part posted source mentions, so a suggestion's identity binds the
-    # provenances that serve it (`spec_build.build_spec`).
-    pin_served_provenance: bool = False
+    # The part's source scope when it posted source mentions, so a suggestion's identity
+    # binds the provenances that serve it as the scope admits them (`spec_build.build_spec`).
+    pin_scope: SourceScope | None = None
     # What each relaxation elects its provider reading from (`reading.elect_reading`), and
     # the catalogue its composite is minted under (`reading.decide_read_scope`).
     scope_selection: ScopeState = dataclasses.field(default_factory=ScopeState)
@@ -1526,7 +1527,7 @@ def _relaxed_binding_suggestion(
                 facets=facets,
                 resolved_sources=source_refs,
                 plan=mat.read_plan,
-                pin_served_provenance=ctx.pin_served_provenance,
+                pin_scope=ctx.pin_scope,
                 named_groups=ctx.named_groups,
             )
             scoped = decide_read_scope(
@@ -1555,7 +1556,7 @@ def _relaxed_binding_suggestion(
                 headline=mat.headline,
                 open_axis_facts=open_axis_facts,
                 coverage_index=ctx.coverage.index,
-                pin_served_provenance=ctx.pin_served_provenance,
+                pin_scope=ctx.pin_scope,
                 resolved_sources=source_refs,
                 facets=facets,
                 slot_options=slot_opts,
@@ -1640,7 +1641,7 @@ def _suggest_nearest_real(
     n_max: int = 2,
     coverage: CoverageSnapshot,
     unsettled: UnsettledPlace | None = None,
-    pin_served_provenance: bool = False,
+    pin_scope: SourceScope | None = None,
     level: tuple[ShapeDraft, Relaxation] | None = None,
     scope_selection: ScopeState,
     operations: Sequence[Operation],
@@ -1686,8 +1687,8 @@ def _suggest_nearest_real(
     `text_recognized_properties`, `grouped_properties`, `measure_elected_properties`, and
     `defaulted_properties` preserve the original query's slot provenance after relaxation, and `named_groups` the
     groups the request named, which a suggestion states for the roles that still bind
-    exactly their members. With `pin_served_provenance` each suggestion's identity binds
-    the provenances that serve it, as the part's answer would.
+    exactly their members. With `pin_scope`, the part's source scope, each
+    suggestion's identity binds the provenances that serve it, as the part's answer would.
 
     Each relaxation elects its provider reading for its relaxed bindings from
     `scope_selection` and `operations` (`reading.elect_reading`) and reads within the
@@ -1725,7 +1726,7 @@ def _suggest_nearest_real(
         defaulted_properties=defaulted_properties,
         named_groups=named_groups,
         election_facts=ElectionFacts(coverage=coverage, operations=operations),
-        pin_served_provenance=pin_served_provenance,
+        pin_scope=pin_scope,
         scope_selection=scope_selection,
         operations=operations,
         request_catalogue=request_catalogue,

@@ -69,7 +69,7 @@ from search.engine.shape import (
     is_ratio_backed_sv,
 )
 from search.engine.source_code import stands_for_code
-from search.engine.source_scope import admitted_refs, source_label
+from search.engine.source_scope import SourceScope, admitted_refs, source_label
 from search.engine.spec_id import (
     build_identity_projection,
     build_spec_identity,
@@ -1365,7 +1365,7 @@ def answer_identity(
     facets: dict[str, ResolvedFacet] | None,
     resolved_sources: list[ProvenanceRef] | None,
     plan: ReadPlan | None,
-    pin_served_provenance: bool,
+    pin_scope: SourceScope | None,
     named_groups: Iterable[NamedGroup],
 ) -> AnswerIdentity:
     """The identity `build_spec` mints from these of its arguments, and what it states
@@ -1375,8 +1375,10 @@ def answer_identity(
     A role `named_groups` reads as a whole population (`NamedGroup.whole_of`) keeps that
     reading only where the minted identity reads it over its own window
     (`_restate_whole_groups`)."""
-    if pin_served_provenance and (served := served_provenances(plan)):
-        slots = with_served_provenance(slots, admitted_refs(served, code_index=get_index()))
+    if pin_scope is not None and (served := served_provenances(plan)):
+        slots = with_served_provenance(
+            slots, admitted_refs(served, scope=pin_scope, code_index=get_index())
+        )
         if facets is not None and (provenance_facet := facets.get("provenance")) is not None:
             facets = {
                 **facets,
@@ -1477,7 +1479,7 @@ def build_spec(
     named_groups: Iterable[NamedGroup] = (),
     coverage_index: CoverageIndex | None = None,
     measure_served_rows: Callable[[BaseIdentity], ServedRows | None] | None = None,
-    pin_served_provenance: bool = False,
+    pin_scope: SourceScope | None = None,
     answer: AnswerIdentity | None = None,
     composite: CompositeMint | None,
 ) -> Spec:
@@ -1506,7 +1508,7 @@ def build_spec(
             something over it before building. The Spec is then minted from it as given,
             and a caller passes it only when `shape`, `slots`, `stat_vars`, `entities`,
             `identity_entities`, `open_roles`, `requested_window`, `facet_bindings`,
-            `facets`, `resolved_sources`, `plan`, `pin_served_provenance` and
+            `facets`, `resolved_sources`, `plan`, `pin_scope` and
             `named_groups` are the ones it computed it from. None computes it here.
         plan: The answer's read plan under the request's facet filter. The entities among
             ``entities`` that it was asked to read and serves no point at on their role
@@ -1549,12 +1551,12 @@ def build_spec(
         measure_served_rows: Counts the rows a resubmit of each alternative measure would
             serve (`SpecAlternativeMeasure.served_rows`). An alternative counted at none
             is omitted. None leaves the alternatives uncounted.
-        pin_served_provenance: Set for a part that names or excludes a source. The
-            identity's source slot then binds the provenances ``plan`` serves
-            (``with_served_provenance``), so a resubmit or a mint of the ``spec_id`` reads
-            the sources that answered and no other, and the provenance facet of
-            ``facets`` reports basis ``bound``. Without a plan, or with a plan that
-            serves nothing, the slots and facets stay as given.
+        pin_scope: The source scope of a part that names or excludes a source. The
+            identity's source slot then binds the provenances ``plan`` serves as the scope
+            admits them (``with_served_provenance``, ``source_scope.admitted_refs``), so a
+            resubmit or a mint of the ``spec_id`` reads the sources that answered and no
+            other, and the provenance facet of ``facets`` reports basis ``bound``. Without
+            a plan, or with a plan that serves nothing, the slots and facets stay as given.
         stat_vars: The served members. ``ResolvedSpec.members`` holds them all, and
             ``ResolvedSpec.sentence_facts`` what the renderer reads of them. The wire
             states only the date range they serve (``ResolvedStatVars.data_date_range``).
@@ -1599,7 +1601,7 @@ def build_spec(
             facets=facets,
             resolved_sources=resolved_sources,
             plan=plan,
-            pin_served_provenance=pin_served_provenance,
+            pin_scope=pin_scope,
             named_groups=named_groups,
         )
     spec_id, identity_doc = answer.spec_id, answer.identity
