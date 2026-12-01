@@ -87,6 +87,7 @@ from typing import TypeGuard, cast
 
 from artifact_store import ArtifactSink, ArtifactStore, StoredArtifact, Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from artifact_store.inventory import InventoryBatch
 from code_index.query import CodeIndex
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
@@ -500,8 +501,7 @@ class _PendingDerived:
     are stored, with what recording it takes and no frame (`_store_head_hit_derived`).
     `manifest` is its response before it is recorded, without the output options its profile's
     labels decide, `artifact` the rendering linked under it, `profile` its measured output
-    profile, whose labels the record reads (`_record_head_hit_derived`), and `statistics_bytes`
-    the size of its statistics file."""
+    profile, whose labels the record reads (`_record_head_hit_derived`)."""
 
     manifest: Manifest
     artifact: ArtifactEntryModel
@@ -514,7 +514,6 @@ class _PendingDerived:
     frame_sha256: str
     frame_record: ArtifactRecord
     figures: SeriesFigures
-    statistics_bytes: int
     summed: bool
     adds: bool
     groupby: GroupbyOptions | None
@@ -530,20 +529,22 @@ def _store_head_hit_derived(
     schema_version: int,
     base_content_version: str,
     deps: DefinitionDeps,
+    artifact_store: ArtifactStore,
 ) -> _PendingDerived:
     """Store the canonical frame and statistics of a head-hit derived version
-    (`render.DerivedVersion`): a groupby collapse, a party-totals cut, or a collapse of the cut,
-    rendered from the base version `manifest` describes, measure its output profile, and build
-    its response, which takes `artifact`, this render's file, and the base's body
-    (`collapsed_head_manifest`), with no output options. It returns what
-    `_record_head_hit_derived` records, which holds no frame, and reads no graph, so a render
-    under its own reservation reads the profile's labels and records after the reservation
+    (`render.DerivedVersion`) to `artifact_store`, the render's `deferred` view of the store: a
+    groupby collapse, a party-totals cut, or a collapse of the cut, rendered from the base
+    version `manifest` describes, measure its output profile, and build its response, which
+    takes `artifact`, this render's file, and the base's body (`collapsed_head_manifest`), with
+    no output options. It returns what `_record_head_hit_derived` records, which holds no
+    frame, and reads no graph and writes no record, so a render under its own reservation
+    writes the inventory rows, reads the profile's labels and records after the reservation
     ends."""
     derived_frame_record = render_and_store_canonical_frame(
         frame_chunks=derived.frame_chunks(),
         subject_id=subject_id,
         content_version=derived.content_version,
-        artifact_store=deps.artifact_store,
+        artifact_store=artifact_store,
     )
     derived_statistics = derived_statistics_file(
         derived, continuing=continued_series_of_trace(manifest.trace)
@@ -552,7 +553,7 @@ def _store_head_hit_derived(
         data=derived_statistics.data,
         subject_id=subject_id,
         content_version=derived.content_version,
-        artifact_store=deps.artifact_store,
+        artifact_store=artifact_store,
     )
     reshape_models = reshape_warning_models(reshape_warnings)
     derived_manifest = collapsed_head_manifest(
@@ -576,7 +577,6 @@ def _store_head_hit_derived(
         frame_sha256=derived.frame_sha256,
         frame_record=derived_frame_record,
         figures=derived_statistics.figures,
-        statistics_bytes=len(derived_statistics.data),
         summed=derived.summed,
         adds=derived.adds,
         groupby=derived.groupby,
@@ -1053,14 +1053,17 @@ def _render_frame(
     coverage_index: CoverageIndex,
     plan: StoredRenderPlan,
     citations: RenderCitations,
+    artifact_store: ArtifactStore,
     recorded_cut: PartyTotalsCut | None = None,
 ) -> _PendingArtifact | _PendingDerived | None:
     """Render a missing request format on a head hit from the stored frame `read` returns, and
-    store it, returning what recording it takes, which holds no frame, or `None` when `read`
-    returns none. The caller holds a ledger reservation from before the read to after this
-    returns, read `citations` before it (`render_citations`), and records the rendering once
-    the reservation has ended (`_link_head_hit_artifact`, `_record_head_hit_derived`). The frame
-    is bound here alone, so it is freed when this returns.
+    store it to `artifact_store`, the caller's `deferred` view of the store, returning what
+    recording it takes, which holds no frame, or `None` when `read` returns none. The caller
+    holds a ledger reservation from before the read to after this returns, read `citations`
+    before it (`render_citations`), and writes the inventory rows the stores owe and records
+    the rendering once the reservation has ended (`_link_head_hit_artifact`,
+    `_record_head_hit_derived`). The frame is bound here alone, so it is freed when this
+    returns.
 
     Use the same provenance, definition, resolved-member population, and `ReproducingCall` as
     fresh rendering. The full population keeps `groupby` completeness checks consistent,
@@ -1099,7 +1102,7 @@ def _render_frame(
         coverage_index=coverage_index,
         frame=frame,
         plan=plan,
-        artifact_store=deps.artifact_store,
+        artifact_store=artifact_store,
         recorded_cut=recorded_cut,
         citations=citations,
     )
@@ -1140,6 +1143,7 @@ def _render_frame(
             schema_version=manifest.definition.schema_version,
             base_content_version=content_version,
             deps=deps,
+            artifact_store=artifact_store,
         )
     return _PendingArtifact(
         manifest=manifest,
@@ -1190,15 +1194,18 @@ def _render_read_frame(
     """Render `options` of the version `manifest` describes from the frame `read` returns, and
     record the rendering, or return `None` when `read` returns none or the render falls back
     (`_render_frame`). A bundle's citations are read first (`render_citations`). One ledger
-    reservation of `charge` holds from the read to the end of the render's store write, and
+    reservation of `charge` holds from the read to the end of the render's store writes, and
     only `_render_frame` binds the frame, so it is freed before the reservation is given
-    back. The
-    rendering is recorded once the reservation has ended, a derived version with its profile's
-    labels (`_link_head_hit_artifact`, `_record_head_hit_derived`), so the holder waits on no
-    graph read but the render's own label reads and on no record write. A full ledger raises
+    back. The render stores through a `deferred` view of the artifact store, so its writes
+    read no inventory for new bytes. Once the reservation has ended, the inventory rows its
+    stores owe are written in their own transaction (`_record_render_inventory`) and the
+    rendering is recorded, a derived version with its profile's labels
+    (`_link_head_hit_artifact`, `_record_head_hit_derived`), so the holder waits on no graph
+    read but the render's own label reads and on no record write. A full ledger raises
     retryable `MintBackpressure` (503) once the wait runs out or once a swap replaced the
     request's bound release (`bounded_materialise_slot`)."""
     cited = render_citations(manifest, options=options, deps=deps, coverage_index=coverage_index)
+    batch = InventoryBatch()
     with bounded_materialise_slot(
         deps.materialise_ledger,
         charge=charge,
@@ -1215,13 +1222,37 @@ def _render_read_frame(
             coverage_index=coverage_index,
             plan=plan,
             citations=cited,
+            artifact_store=deps.artifact_store.deferred(batch),
             recorded_cut=recorded_cut,
         )
+    _record_render_inventory(
+        batch,
+        subject_id=subject_id,
+        content_version=content_version if rendered is None else rendered.content_version,
+        deps=deps,
+    )
     if isinstance(rendered, _PendingDerived):
         return _record_head_hit_derived(rendered, deps=deps, trace_id=trace_id)
     if isinstance(rendered, _PendingArtifact):
         return _link_head_hit_artifact(rendered, deps=deps, trace_id=trace_id)
     return None
+
+
+def _record_render_inventory(
+    batch: InventoryBatch, *, subject_id: str, content_version: str, deps: DefinitionDeps
+) -> None:
+    """Write the inventory rows a render's stores owe (`batch`) in their own transaction
+    (`VersionRecordWriter.write_inventory`), for the version `subject_id` and
+    `content_version` name, before anything links them. A render that fell back after storing
+    its file still writes them, so its object is inventoried and linked by no version, which
+    the reconciliation sweep counts as neither orphaned nor missing."""
+    entries = batch.entries
+    if not entries:
+        return
+    with phase("record"):
+        deps.version_writer.write_inventory(
+            entries, subject_id=subject_id, content_version=content_version
+        )
 
 
 def _render_stored_rendering(

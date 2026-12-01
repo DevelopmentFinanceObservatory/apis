@@ -4,8 +4,8 @@ holding nothing else.
 `serve.serve_definition` builds under the build charge (`serve.build_version`), then describes
 and records the version holding nothing, and the rendering a call asks for renders from the
 stored frame under a reservation of its own (`current.head_rendering`). These tests read the
-ledger at every graph read across the mints that take each path, and check what a build hands
-on once its slot exits.
+ledger at every graph read and every inventory write across the mints that take each path, and
+check what a build hands on once its slot exits.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import BaseModel
 
-from artifact_store import Tier
+from artifact_store import LiveArtifactInventory, StoredArtifact, Tier
 from datasets_api import current, serve
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.ledger import holding
@@ -48,6 +48,7 @@ from .test_remint_returns_persisted_version import (
     _mint_body,
     _RaceObservingWriter,
 )
+from .test_snapshot_lifecycle import _deferred_batch, _InventoryRecordingArtifactStore
 
 _SERVE = Path(serve.__file__)
 
@@ -135,6 +136,30 @@ def _record_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(EnrichmentLookup, "lookup", recorded)
 
 
+class _HeldWriteRefused(AssertionError):
+    """A store write recorded its inventory row while the context held a reservation."""
+
+
+class _DeferringStore(_InventoryRecordingArtifactStore):
+    """An `_InventoryRecordingArtifactStore` that refuses a write recording its inventory row
+    while the context holds a ledger reservation (`ledger.holding`), and counts the writes a
+    `deferred` view makes under one, which add their rows to the view's batch.
+    """
+
+    def __init__(self, *, inventory: LiveArtifactInventory) -> None:
+        super().__init__(inventory=inventory)
+        self.refused: list[str] = []
+        self.deferred_while_held = 0
+
+    def _record(self, stored: StoredArtifact) -> StoredArtifact:
+        if holding():
+            if _deferred_batch.get() is None:
+                self.refused.append(stored.digest)
+                raise _HeldWriteRefused(stored.digest)
+            self.deferred_while_held += 1
+        return super()._record(stored)
+
+
 def _graph(reads: list[_Read], stat_vars: list[str], arcs) -> _RecordingGraph:
     return _RecordingGraph(
         reads,
@@ -155,7 +180,7 @@ def _recording_client(version_store, reads: list[_Read], stat_vars: list[str], *
     )
 
 
-def _pivot_capped_client(version_store, reads: list[_Read], stat_vars: list[str]):
+def _pivot_capped_client(version_store, reads: list[_Read], stat_vars: list[str], **kwargs):
     """A client writing heads whose pivots refuse past one output cell."""
     return _recording_client(
         version_store,
@@ -163,6 +188,7 @@ def _pivot_capped_client(version_store, reads: list[_Read], stat_vars: list[str]
         stat_vars,
         head_writer=LiveHeadStore(store=version_store),
         settings=settings_with(DatasetsBuildSettings(), update={"pivot_max_output_cells": 1}),
+        **kwargs,
     )
 
 
@@ -191,45 +217,60 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
     render's enrichment (`render.render_and_store`). Each also reads the graph holding nothing,
     to describe the version or to read its labels. An enrichment lookup counts as a read
     whether or not its cache answers it, so a label read placed under a reservation shows even
-    when an earlier read warmed the cache."""
+    when an earlier read warmed the cache.
+
+    Every store write made under a reservation goes through a `deferred` view of the artifact
+    store, so none records its inventory row while the reservation is held: the store refuses
+    one that does (`_DeferringStore`)."""
     _inside(monkeypatch, serve, "_materialise_scoped", "materialise")
     _inside(monkeypatch, current, "render_and_store", "render")
     _record_lookups(monkeypatch)
     reads: dict[str, list[_Read]] = {}
+    store = _DeferringStore(inventory=LiveArtifactInventory(store=version_store))
 
     def scenario(name: str) -> list[_Read]:
         return reads.setdefault(name, [])
 
+    def answered(response, status: int = 200) -> None:
+        assert store.refused == []
+        assert response.status_code == status, response.text
+
     bundle = ["dcid:HeldBundle"]
-    client, _ = _recording_client(version_store, scenario("bundle_first_mint"), bundle)
+    client, _ = _recording_client(
+        version_store, scenario("bundle_first_mint"), bundle, artifact_store=store
+    )
     first = client.post("/api/datasets", json=_bundled(bundle))
-    assert first.status_code == 200, first.text
+    answered(first)
 
     # The client writes no head, so the re-mint builds again and finds the version on record.
-    client, _ = _recording_client(version_store, scenario("remint_on_record"), bundle)
+    client, _ = _recording_client(
+        version_store, scenario("remint_on_record"), bundle, artifact_store=store
+    )
     again = client.post("/api/datasets", json=_bundled(bundle))
-    assert again.status_code == 200, again.text
+    answered(again)
     assert again.json()["content_version"] == first.json()["content_version"]
 
     race = ["dcid:HeldRace"]
-    winner, artifact_store = _recording_client(version_store, [], race)
-    assert winner.post("/api/datasets", json=_mint_body(statvars=race)).status_code == 200
+    winner, _ = _recording_client(version_store, [], race, artifact_store=store)
+    answered(winner.post("/api/datasets", json=_mint_body(statvars=race)))
     writer = _RaceObservingWriter(LiveVersionRecordWriter(store=version_store))
     loser, _ = _recording_client(
         version_store,
         scenario("lost_concurrent_write"),
         race,
-        artifact_store=artifact_store,
+        artifact_store=store,
         version_writer=writer,
     )
     lost = loser.post("/api/datasets", json=_bundled(race))
-    assert lost.status_code == 200, lost.text
+    answered(lost)
     assert [written.created for written in writer.written] == [False]
 
     pivoted = ["dcid:HeldPivot"]
-    client, _ = _pivot_capped_client(version_store, scenario("render_refusal"), pivoted)
+    client, _ = _pivot_capped_client(
+        version_store, scenario("render_refusal"), pivoted, artifact_store=store
+    )
     refused = client.post("/api/datasets", json=_pivoted(pivoted))
-    assert refused.status_code == 422, refused.text
+    answered(refused, 422)
     assert refused.json()["code"] == "pivot_over_cell_cap"
 
     fixture = groupby_fixture._graph()
@@ -241,6 +282,7 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
             ),
             sdmx_transport=groupby_fixture._sdmx_transport(),
             version_store=version_store,
+            artifact_store=store,
             code_index=groupby_fixture._code_index(),
             coverage=groupby_fixture._coverage_service(),
         ),
@@ -248,6 +290,7 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
         sidecar=sidecar,
         options={"bundle": True, "groupby": {"by": ["recipient"], "op": "sum"}},
     )
+    assert store.refused == []
     with version_store.transaction() as tx:
         recorded = tx.fetch_all(
             "SELECT content_version FROM datasets.version_record WHERE subject_id = %s",
@@ -266,6 +309,8 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
     assert any(
         read.held and read.inside == "materialise" for made in reads.values() for read in made
     ), reads
+    # The builds and the renders stored under their reservations, each through a deferred view.
+    assert store.deferred_while_held > 0
 
 
 def test_a_render_refusal_on_a_first_mint_leaves_the_version_and_the_head_it_built(
