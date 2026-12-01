@@ -35,8 +35,9 @@ from datasets_api import analysis, analysis_roots, current, render, serve, versi
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_record import PublishedFrameFacts
 from datasets_api.doors import analysis as analysis_door_module
+from datasets_api.doors import observations as observations_door
 from datasets_api.doors import publish as publish_door
-from datasets_api.ledger import Reservation, holding
+from datasets_api.ledger import holding
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.recipe import pair
@@ -103,9 +104,22 @@ _GRAPH_READS = (
 # The holder a read runs inside, set by the wrapped holders below.
 _INSIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("inside", default=None)
 
-# The holders a graph read may run inside while a reservation is held (`pricing`, rule 3):
-# materialisation's own reads and the enrichment label reads of a render.
-_HELD_READERS = {"materialise", "render"}
+# The holders a graph read may run inside while a reservation is held, rule 3's three
+# exceptions (`pricing`): materialisation's own reads, the enrichment label reads of a render
+# and the observations preview's assembly. `_tag_held_readers` tags each.
+_HELD_READERS = {"materialise", "render", "observations"}
+
+
+class _HeldGraphReadRefused(AssertionError):
+    """A graph read under a ledger reservation outside the holders `_HELD_READERS` names."""
+
+
+def _read(name: str) -> _Read:
+    """The read `name` makes now, refused under a reservation outside `_HELD_READERS`."""
+    read = _Read(name, holding(), _INSIDE.get())
+    if read.held and read.inside not in _HELD_READERS:
+        raise _HeldGraphReadRefused(f"{name} under a reservation inside {read.inside}")
+    return read
 
 
 @dataclasses.dataclass(frozen=True)
@@ -117,7 +131,8 @@ class _Read:
 
 class _RecordingGraph(FakeMintGraphReader):
     """A `FakeMintGraphReader` that records, at each read, whether the context holds a ledger
-    reservation (`ledger.holding`) and which holder the read runs inside."""
+    reservation (`ledger.holding`) and which holder the read runs inside, and refuses a read
+    under a reservation outside the holders `_HELD_READERS` names (`_read`)."""
 
     def __init__(self, reads: list[_Read], **kwargs) -> None:
         super().__init__(**kwargs)
@@ -128,7 +143,7 @@ def _recorded(name: str) -> Callable[..., object]:
     read = getattr(FakeMintGraphReader, name)
 
     def recorded(self: _RecordingGraph, *args, **kwargs):
-        self.reads.append(_Read(name, holding(), _INSIDE.get()))
+        self.reads.append(_read(name))
         return read(self, *args, **kwargs)
 
     return recorded
@@ -152,15 +167,23 @@ def _inside(monkeypatch: pytest.MonkeyPatch, module: object, name: str, holder: 
     monkeypatch.setattr(module, name, wrapped)
 
 
+@pytest.fixture(autouse=True)
+def _tag_held_readers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tag the holders whose graph reads a reservation may run under (`_HELD_READERS`)."""
+    _inside(monkeypatch, serve, "_materialise_scoped", "materialise")
+    _inside(monkeypatch, current, "render_and_store", "render")
+    _inside(monkeypatch, observations_door, "_snapshot_observations", "observations")
+
+
 def _record_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
     """Record every `EnrichmentLookup.lookup` over a `_RecordingGraph` as a read, cache hits
-    included."""
+    included, refused as a graph read is (`_read`)."""
     lookup = EnrichmentLookup.lookup
 
     def recorded(self: EnrichmentLookup, *args, **kwargs):
         graph = self._graph
         if isinstance(graph, _RecordingGraph):
-            graph.reads.append(_Read("lookup", holding(), _INSIDE.get()))
+            graph.reads.append(_read("lookup"))
         return lookup(self, *args, **kwargs)
 
     monkeypatch.setattr(EnrichmentLookup, "lookup", recorded)
@@ -254,8 +277,6 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
     store, so none records its inventory row while the reservation is held: the store refuses
     one that does (`_DeferringStore`). No mint reads or writes a record under a reservation
     either: a database transaction opened under one refuses (`refuse_held_transactions`)."""
-    _inside(monkeypatch, serve, "_materialise_scoped", "materialise")
-    _inside(monkeypatch, current, "render_and_store", "render")
     _record_lookups(monkeypatch)
     held = refuse_held_transactions(monkeypatch)
     reads: dict[str, list[_Read]] = {}
@@ -738,18 +759,15 @@ def test_a_stored_frame_holds_no_frame():
 @dataclasses.dataclass
 class _Asks:
     """Each ledger ask an analysis door makes (`doors.analysis.analysis_permit`), by its price's
-    kind and whether the context already held a reservation, and each scope opened beside a
-    held reservation (`ledger.Reservation.beside`)."""
+    kind and whether the context already held a reservation."""
 
     made: list[tuple[str, bool]] = dataclasses.field(default_factory=list)
-    beside: list[int] = dataclasses.field(default_factory=list)
 
 
 def _record_asks(monkeypatch: pytest.MonkeyPatch) -> _Asks:
     """Record the asks of the analysis door's permit (`doors.analysis.analysis_permit`) and of
-    a root source's own slots (`analysis_roots`), and every scope beside a reservation."""
+    a root source's own slots (`analysis_roots`)."""
     asks = _Asks()
-    beside = Reservation.beside
     for module in (analysis_door_module, analysis_roots):
         slot = module.bounded_materialise_slot
 
@@ -760,12 +778,6 @@ def _record_asks(monkeypatch: pytest.MonkeyPatch) -> _Asks:
                 yield reservation
 
         monkeypatch.setattr(module, "bounded_materialise_slot", recorded_slot)
-
-    def recorded_beside(self: Reservation, ask: int):
-        asks.beside.append(ask)
-        return beside(self, ask)
-
-    monkeypatch.setattr(Reservation, "beside", recorded_beside)
     return asks
 
 
@@ -838,8 +850,8 @@ class _AnalysisScenarios:
 
     def unexpected(self) -> dict[str, object]:
         """What any scenario did that a holder may not: a transaction or an undeferred store
-        write under a reservation, a graph read under one, a slot entered while one is held, or
-        a scope beside one."""
+        write under a reservation, a graph read under one, or a slot entered while one is
+        held."""
         found: dict[str, object] = {
             "transactions": self.held,
             "undeferred_writes": [store.refused for store in self.artifacts if store.refused],
@@ -853,7 +865,6 @@ class _AnalysisScenarios:
                 for name, made in self.made.items()
                 if any(ask[1] for ask in made)
             },
-            "beside": self.asks.beside,
         }
         return {key: value for key, value in found.items() if value}
 
@@ -892,8 +903,7 @@ def test_an_analysis_run_reads_and_writes_no_record_and_reads_no_graph_under_its
     reservation (`refuse_held_transactions`), read the graph for no label under one, and store
     every artifact under one through a `deferred` view (`_DeferringStore`), as the first run of
     each does. The ledger sees the run's `analysis` ask, then a `stored_read` ask for each run
-    that reads a stored frame to compare it, each taken holding nothing, and no scope beside a
-    held reservation. A run answered from a replayed pair whose frame file is not the one it
+    that reads a stored frame to compare it, each taken holding nothing. A run answered from a replayed pair whose frame file is not the one it
     stored logs that it left its own stored frame unlinked."""
     scenario = _AnalysisScenarios(monkeypatch)
     outcomes: dict[str, tuple[int, object]] = {}
@@ -1076,8 +1086,7 @@ def test_a_verification_reads_and_writes_no_record_and_reads_no_graph_under_any_
     transaction under a reservation (`refuse_held_transactions`), reads the graph under none,
     and stores nothing (`_DeferringStore`). The ledger sees one `verification` ask while a root
     will be read, then one `stored_read` ask for the stored frames read to compare it, the
-    computed pair's and the replayed pair's under the one, each taken holding nothing, and no
-    scope beside a held reservation."""
+    computed pair's and the replayed pair's under the one, each taken holding nothing."""
     scenario = _AnalysisScenarios(monkeypatch)
     verdicts: dict[str, tuple[int, object, object]] = {}
     held = (analysis_doubles.POPULATION, analysis_doubles.POPULATION_V1)
@@ -1195,4 +1204,3 @@ def test_a_verification_rendering_in_memory_reserves_one_phase_at_a_time(
     assert [read for read in graph_reads if read.held] == []
     column = [("stat_var_read", False)] if trace == "old" else []
     assert asks.made == [*column, ("verification", False)]
-    assert asks.beside == []

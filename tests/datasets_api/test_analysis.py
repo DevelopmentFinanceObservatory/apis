@@ -119,7 +119,6 @@ def _stored_frame_of(stores: Stores, ref: FrameRef) -> Frame:
         stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version),
         artifact_store=stores.artifact_store,
         now=stores.now,
-        reserve=None,
     )
     assert frame is not None
     return frame

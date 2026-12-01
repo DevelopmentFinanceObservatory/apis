@@ -786,7 +786,6 @@ def held_stored_frame_hash(
                     locations,
                     artifact_store=artifact_store,
                     now=now,
-                    reserve=None,
                     frame1_max_bytes=frame1_max_bytes,
                 ),
                 recorded=None,

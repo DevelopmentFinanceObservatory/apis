@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, StoredArtifact, Tier
+from artifact_store.inventory import InventoryEntry
 from dataset_store.snapshot import (
     ArtifactNotFound,
     LiveSnapshotReader,
@@ -66,7 +67,7 @@ from ._snapshot_doubles import (
 from .conftest import FakeDatasetStore
 from .test_materialise_semaphore import _CountedLedger, _FrameTrackingLedger, _PermitLog
 from .test_pin_door import FakeArtifactReferenceWriter
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from .test_snapshot_lifecycle import _deferred_batch, _InventoryRecordingArtifactStore
 
 _FIVE_MINUTES = timedelta(minutes=5)
 
@@ -178,7 +179,8 @@ def test_a_link_naming_a_digest_the_version_does_not_link_refuses_artifact_not_f
 class _RenewingArtifactStore(_InventoryRecordingArtifactStore):
     """Renews a working location past retention on `put` and `renew` as the GCS store does:
     the bytes land under `<digest>#r<n>` and the location moves there with a fresh
-    `stored_at`. `renewals` records each renewal name either lands."""
+    `stored_at`, owed to a `deferred` view's batch as the GCS store owes it. `renewals` records
+    each renewal name either lands."""
 
     def __init__(self, *, inventory: LiveArtifactInventory) -> None:
         super().__init__(inventory=inventory)
@@ -194,14 +196,20 @@ class _RenewingArtifactStore(_InventoryRecordingArtifactStore):
         ):
             renewal = location.renewal + 1
             object_name = f"{stored.digest}#r{renewal}"
-            self._inventory.renew(
+            entry = InventoryEntry(
                 digest=stored.digest,
                 tier=tier,
                 bucket=stored.bucket,
                 object_name=object_name,
                 size_bytes=stored.size_bytes,
+                uploaded=True,
                 renewal=renewal,
             )
+            batch = _deferred_batch.get()
+            if batch is not None:
+                batch.add(entry)
+            else:
+                self._inventory.write(entry)
             self.renewals.append(object_name)
             return StoredArtifact(
                 digest=stored.digest,

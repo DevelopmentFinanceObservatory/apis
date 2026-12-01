@@ -1,7 +1,7 @@
 """Tests the byte ledger (`datasets_api.ledger`) and the work seats by caller class
 (`datasets_api.door_executor.ClassSeats`): the caps every grant keeps, arrival order, the
-refused ask above a class cap, scopes beside a held reservation, and a default-sized service that keeps a Studio
-build free while outside mints fill their share.
+refused ask above a class cap, the slot refused inside a held reservation, and a default-sized
+service that keeps a Studio build free while outside mints fill their share.
 """
 
 from __future__ import annotations
@@ -21,14 +21,13 @@ import pytest
 from datasets_api import pricing
 from datasets_api.admission import (
     LEDGER_LIFT_KEPT,
-    LEDGER_NESTED_SCOPE,
     RebuildFlights,
     bounded_materialise_slot,
 )
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell, build_ledger
 from datasets_api.door_executor import ClassSeats
-from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
+from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.publish import publish_charge, publish_decoded_cap
 from datasets_api.ledger import (
     LEDGER_RELEASED_TWICE,
@@ -55,7 +54,6 @@ from dfo_platform.caller import (
     set_delivery_identity,
 )
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise.errors import OverCeilingError
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
@@ -277,73 +275,6 @@ def test_a_background_ask_never_waits_and_is_refused_while_any_ask_is_queued() -
     held.release()
 
 
-def test_a_scope_beside_takes_only_free_bytes_within_the_class_cap_and_never_waits() -> None:
-    """A held reservation holds bytes the budget and its class caps have free for a scope,
-    staying one holder, and gets them back when the scope ends. It refuses at once with
-    `MintBackpressure` while an ask is queued or the bytes are not free, and with
-    `OverCeilingError` past its class's cap, holding nothing more."""
-    ledger = _small_ledger()
-    background = ledger.try_reserve(_UNIT, caller=_BACKGROUND)
-    other_background = ledger.try_reserve(_UNIT, caller=_BACKGROUND)
-    outside = ledger.try_reserve(2 * _UNIT, caller=_OUTSIDE)
-    assert background is not None and other_background is not None and outside is not None
-
-    with pytest.raises(MintBackpressure), background.beside(_UNIT):
-        pytest.fail("past the background cap beside another")
-    with pytest.raises(OverCeilingError), background.beside(2 * _UNIT):
-        pytest.fail("past the background cap alone")
-    with outside.beside(3 * _UNIT):
-        with pytest.raises(MintBackpressure), outside.beside(_UNIT):
-            pytest.fail("past the outside cap beside the background")
-        with pytest.raises(OverCeilingError) as past_cap, outside.beside(3 * _UNIT):
-            pytest.fail("past the outside cap alone")
-        assert (past_cap.value.ceiling_kind, past_cap.value.count) == ("bytes", 8 * _UNIT)
-        assert ledger.held_by_class() == {_STUDIO: 0, _OUTSIDE: 5 * _UNIT, _BACKGROUND: 2 * _UNIT}
-    assert ledger.held_by_class() == {_STUDIO: 0, _OUTSIDE: 2 * _UNIT, _BACKGROUND: 2 * _UNIT}
-
-    studio = ledger.try_reserve(2 * _UNIT, caller=_STUDIO)
-    assert studio is not None
-    waiter = threading.Thread(target=lambda: ledger.reserve(5 * _UNIT, caller=_STUDIO, timeout=0.5))
-    waiter.start()
-    assert _within(lambda: ledger.queued() == 1)
-    started = time.monotonic()
-    with pytest.raises(MintBackpressure), studio.beside(_UNIT):
-        pytest.fail("the unit is free, but an ask is queued")
-    assert time.monotonic() - started < 0.5
-    waiter.join(timeout=5)
-    with studio.beside(_UNIT):
-        assert ledger.held_by_class()[_STUDIO] == 3 * _UNIT
-
-    for reservation in (background, other_background, outside, studio):
-        reservation.release()
-    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
-    with pytest.raises(ValueError, match="scope"), outside.beside(_UNIT):
-        pytest.fail("a released reservation opened a scope")
-
-
-@pytest.mark.parametrize("ends", ["returns", "raises"])
-def test_sequential_scopes_beside_hold_one_scope_at_a_time_and_give_every_byte_back(
-    ends: str,
-) -> None:
-    """Each scope gives its bytes back when it ends, on an exception too, so scopes run one
-    after another hold one scope's bytes beside the reservation at a time, and the class holds
-    the reservation's own ask after them."""
-    ledger = _small_ledger()
-    held = ledger.try_reserve(2 * _UNIT, caller=_OUTSIDE)
-    assert held is not None
-    peaks: list[int] = []
-    for _ in range(5):
-        with contextlib.suppress(RuntimeError), held.beside(3 * _UNIT):
-            peaks.append(ledger.held_by_class()[_OUTSIDE])
-            if ends == "raises":
-                raise RuntimeError("the scope's work failed")
-    assert peaks == [5 * _UNIT] * 5
-    assert ledger.held_by_class()[_OUTSIDE] == 2 * _UNIT
-    assert held.beside_bytes == 0
-    held.release()
-    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
-
-
 def test_a_shrunk_reservation_gives_its_bytes_back_and_wakes_a_waiter() -> None:
     """`shrink_to` gives back the bytes a holder no longer keeps at once, and grants the
     waiter they free while the holder still holds the rest."""
@@ -370,77 +301,33 @@ def test_a_shrunk_reservation_gives_its_bytes_back_and_wakes_a_waiter() -> None:
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
-def test_a_slot_inside_a_held_reservation_holds_its_charge_beside_it_without_waiting(
-    caplog: pytest.LogCaptureFixture,
+@pytest.mark.parametrize("caller", [_OUTSIDE, _BACKGROUND])
+def test_a_slot_inside_a_held_reservation_raises_and_holds_nothing_more(
+    caller: CallerClass,
 ) -> None:
-    """A slot entered while the context holds a reservation takes no reservation of its own:
-    it holds its charge beside the held one for its block, logs the held and the nested
-    charge's kinds, and gives the bytes back. On a ledger with no room beside, it refuses at
-    once, `over_ceiling` past the class cap and `MintBackpressure` when the bytes are taken, and
-    the held reservation keeps what it holds. A direct ask on the ledger raises."""
+    """A holder never grows: a slot entered while the context holds a reservation on the same
+    ledger raises `RuntimeError` before it asks, a background holder's included, and the held
+    reservation keeps what it holds. A slot on another ledger reserves as usual."""
     ledger = _small_ledger()
+    other_ledger = _small_ledger()
     with (
-        caplog.at_level(logging.INFO, logger="datasets_api.admission"),
-        bounded_materialise_slot(
-            ledger, charge=pricing.build(ledger.build_charge), wait_seconds=10
-        ),
-    ):
-        with bounded_materialise_slot(
-            ledger, charge=Price(2 * _UNIT, PriceKind.render), wait_seconds=10
-        ):
-            assert ledger.held_by_class()[_OUTSIDE] == 3 * _UNIT
-        assert ledger.held_by_class()[_OUTSIDE] == _UNIT
-        started = time.monotonic()
-        with (
-            pytest.raises(OverCeilingError),
-            bounded_materialise_slot(
-                ledger, charge=Price(7 * _UNIT, PriceKind.render), wait_seconds=10
-            ),
-        ):
-            pytest.fail("held past the outside cap")
-        # Another holder, as one in a context of its own takes it.
-        other = contextvars.Context().run(ledger.try_reserve, 6 * _UNIT, caller=_OUTSIDE)
-        assert other is not None
-        with (
-            pytest.raises(MintBackpressure),
-            bounded_materialise_slot(
-                ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=10
-            ),
-        ):
-            pytest.fail("held bytes another holder holds")
-        other.release()
-        with pytest.raises(RuntimeError, match="already holds"):
-            ledger.reserve(_UNIT, caller=_OUTSIDE, timeout=10)
-        assert time.monotonic() - started < 0.5
-        assert ledger.held_by_class()[_OUTSIDE] == _UNIT
-    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
-    lines = [
-        fields
-        for record in caplog.records
-        if (fields := getattr(record, JSON_FIELDS_ATTR, None))
-        and fields.get("event") == LEDGER_NESTED_SCOPE
-    ]
-    assert [(line["outer_kind"], line["inner_kind"], line["inner_bytes"]) for line in lines] == [
-        ("build", "render", 2 * _UNIT),
-        ("build", "render", 7 * _UNIT),
-        ("build", "render", _UNIT),
-    ]
-
-
-def test_a_background_slot_inside_a_held_background_reservation_declines() -> None:
-    """A background holder's nested slot that cannot hold its charge beside declines, as the
-    background class does where a foreground caller is refused."""
-    ledger = _small_ledger()
-    with (
-        admitting_as(_BACKGROUND),
+        admitting_as(caller),
         bounded_materialise_slot(
             ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=0
         ),
-        pytest.raises(MintBackgroundDeclined),
-        bounded_materialise_slot(ledger, charge=Price(2 * _UNIT, PriceKind.render), wait_seconds=0),
     ):
-        pytest.fail("held past the background cap")
+        with (
+            pytest.raises(RuntimeError),
+            bounded_materialise_slot(ledger, charge=Price(_UNIT, PriceKind.render), wait_seconds=0),
+        ):
+            pytest.fail("a slot opened inside a held reservation")
+        assert ledger.held_by_class()[caller] == ledger.flat_charge
+        with bounded_materialise_slot(
+            other_ledger, charge=Price(_UNIT, PriceKind.render), wait_seconds=0
+        ):
+            assert other_ledger.held_by_class()[caller] == _UNIT
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+    assert other_ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
 def test_a_reservation_given_back_twice_is_skipped_and_logged(
@@ -819,8 +706,6 @@ _OPERATIONS = [
     "try_reserve",
     "reserve",
     "release",
-    "beside-enter",
-    "beside-exit",
     "shrink_to",
     "hand_over",
     "unlift",
@@ -847,9 +732,6 @@ def test_a_give_back_fired_inside_a_critical_section_applies_once_without_nestin
     blocker = ledger.try_reserve(4 * _UNIT, caller=_OUTSIDE)
     spare = ledger.try_reserve(_UNIT, caller=_STUDIO)
     assert victim is not None and blocker is not None and spare is not None
-    scope = contextlib.ExitStack()
-    if operation == "beside-exit":
-        scope.enter_context(spare.beside(_UNIT))
     granted: dict[str, Reservation | None] = {}
 
     def wait(name: str, units: int) -> None:
@@ -876,11 +758,6 @@ def test_a_give_back_fired_inside_a_critical_section_applies_once_without_nestin
         held_after.append(studio)
     elif operation == "release":
         spare.release()
-    elif operation == "beside-enter":
-        with pytest.raises(MintBackpressure), spare.beside(_UNIT):
-            pytest.fail("a scope opened while an ask is queued")
-    elif operation == "beside-exit":
-        scope.close()
     elif operation == "shrink_to":
         spare.shrink_to(0)
     elif operation == "hand_over":
@@ -1035,7 +912,7 @@ def test_a_failing_give_back_queued_before_a_good_one_stalls_nothing(
 
 @pytest.mark.parametrize(
     "operation",
-    ["reserve", "try_reserve", "beside", "hand_over", "unlift", "shrink_to", "exclusive"],
+    ["reserve", "try_reserve", "hand_over", "unlift", "shrink_to", "exclusive"],
 )
 def test_an_operation_that_takes_the_lock_raises_inside_the_ledger(operation: str) -> None:
     """No garbage-collection path reaches an operation that waits for the ledger's lock, so
@@ -1053,9 +930,6 @@ def test_an_operation_that_takes_the_lock_raises_inside_the_ledger(operation: st
                 ledger.reserve(_UNIT, caller=_STUDIO, timeout=5)
             elif operation == "try_reserve":
                 ledger.try_reserve(_UNIT, caller=_STUDIO)
-            elif operation == "beside":
-                with held.beside(_UNIT):
-                    pass
             elif operation == "hand_over":
                 held.hand_over(_Owner(), keep=_UNIT)
             elif operation == "unlift":

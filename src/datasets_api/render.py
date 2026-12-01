@@ -96,7 +96,6 @@ from code_index.query import CodeIndex
 from code_index.shared import get_measure_index
 from code_index.types import CompositeDeclaration, PartyRow, level_axes, summable_axes
 from dataset_store.snapshot import StoredArtifactLocation, select_servable_locations
-from datasets_api import pricing
 from datasets_api.adapter import pinned_member_ref, shape_measurement_qualifier
 from datasets_api.artifact_delivery import (
     FRAME_FILE_KIND,
@@ -152,7 +151,6 @@ from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.store_errors import (
     StoredFrameUnreadable,
     read_stored_frame,
-    stored_frame_row_count,
 )
 from datasets_api.timings import phase
 from datasets_api.unit_labels import unit_currency, unit_label
@@ -3815,7 +3813,6 @@ def linked_stored_frame(
     *,
     artifact_store: ArtifactStore,
     now: datetime,
-    reserve: Callable[[pricing.Price], None] | None,
     frame1_max_bytes: int | None = None,
 ) -> Frame | None:
     """The version's stored frame read from `artifact_store` at the first of its links
@@ -3831,15 +3828,8 @@ def linked_stored_frame(
     object is requested, so a later canonical copy still reads. When no other copy reads, the
     read refuses.
 
-    `reserve` is handed the price of what the read holds in all, before it is allocated
-    (`pricing.stored_read`): a copy's price on its recorded size before its object is
-    requested, and for a canonical frame its render's once its Parquet footer gives its rows,
-    before any cell is decoded, which includes the object, so the object is priced once. A
-    copy that does not decode stays priced under the next, since the error kept for it can
-    hold its bytes; a copy that is missing or fails its digest holds nothing once passed over.
-    The caller's scope (`admission.stored_read_reserver`) holds the most it was handed, and
-    ends once the frame returned is freed. Whatever it raises ends the read. It is required,
-    so every caller states how the read is priced; `None` prices nothing.
+    The caller holds a reservation priced on every copy the read may request
+    (`pricing.stored_frame_compare`) before it calls this.
 
     Raises:
         Frame1PastDecodeBound: `bytes`, when a frame1 copy past the cap was passed over and no
@@ -3851,8 +3841,6 @@ def linked_stored_frame(
     past_cap: Frame1PastDecodeBound | None = None
     servable = select_servable_locations(locations, now=now)
     aged_out = [link for link in locations if link not in servable]
-    # The bytes the copies that did not decode may still hold through their kept error.
-    undecoded = 0
     for group in (servable, aged_out):
         frames = sorted(
             (
@@ -3869,9 +3857,6 @@ def linked_stored_frame(
             except Frame1PastDecodeBound as exc:
                 past_cap = exc
                 continue
-            copy_bytes = pricing.stored_frame_read_bytes(link, rows=None)
-            if reserve is not None:
-                reserve(pricing.stored_read(link, rows=None, undecoded=undecoded))
             try:
                 data = artifact_store.get(
                     artifact_digest=link.artifact_digest, tier=Tier(link.tier)
@@ -3882,19 +3867,12 @@ def linked_stored_frame(
                 _log_passed_over(link, reason="integrity", computed_digest=exc.computed_digest)
                 continue
             try:
-                if reserve is not None and link.media_type != FRAME1_MEDIA_TYPE:
-                    rows = stored_frame_row_count(
-                        data, media_type=link.media_type, digest=link.artifact_digest
-                    )
-                    copy_bytes = max(copy_bytes, pricing.stored_frame_read_bytes(link, rows=rows))
-                    reserve(pricing.stored_read(link, rows=rows, undecoded=undecoded))
                 return read_stored_frame(
                     data, media_type=link.media_type, digest=link.artifact_digest
                 )
             except StoredFrameUnreadable as exc:
                 _log_passed_over(link, reason="undecodable", computed_digest=None)
                 unreadable = exc
-                undecoded += copy_bytes
     if past_cap is not None:
         raise past_cap
     if unreadable is not None:

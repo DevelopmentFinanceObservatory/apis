@@ -2311,7 +2311,6 @@ def _read_stored(stores: AnalysisStores, read: _StoredRead) -> tuple[str | None,
         links,
         artifact_store=stores.artifact_store,
         now=stores.now(),
-        reserve=None,
         frame1_max_bytes=read.frame1_max_bytes,
     )
     sha256 = (

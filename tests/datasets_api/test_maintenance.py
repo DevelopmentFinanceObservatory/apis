@@ -920,7 +920,6 @@ def test_backfill_pins_a_canonical_frame_for_a_pinned_frame1_beside_a_working_ca
             artifact_store=artifact_store,
             now=datetime.now(UTC),
             frame1_max_bytes=1,
-            reserve=None,
         )
     finally:
         store.close()

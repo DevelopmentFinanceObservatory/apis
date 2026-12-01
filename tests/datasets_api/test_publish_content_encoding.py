@@ -50,7 +50,13 @@ from datasets_api.doors.publish import (
     publish_charge,
     publish_decoded_cap,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, Reservation
+from datasets_api.ledger import (
+    ByteLedger,
+    CallerClass,
+    CapacityOverCeiling,
+    Reservation,
+    held_reservation,
+)
 from datasets_api.pricing import Price, PriceKind, stored_frame_compare
 from datasets_api.publish_models import PublishFrameRequest, PublishFrameResponse
 from datasets_api.render import CANONICAL_FRAME_RENDERING
@@ -1091,12 +1097,8 @@ def test_a_hashless_republish_reads_the_stored_frame_under_a_reservation_of_its_
         held_at["decode"] = ledger.held_by_class()[CallerClass.outside]
         return read(data, media_type=media_type, digest=digest)
 
-    def no_beside(self: Reservation, extra: int) -> None:
-        raise AssertionError(f"a scope of {extra} bytes opened beside a reservation")
-
     monkeypatch.setattr(LiveArtifactStore, "get", watched_get)
     monkeypatch.setattr(render, "read_stored_frame", watched_read)
-    monkeypatch.setattr(Reservation, "beside", no_beside)
     held = None
     if outcome == "not-free":
         held = ledger.try_reserve(cap - charge - 32 * _MIB, caller=CallerClass.outside)
@@ -1715,18 +1717,24 @@ async def _asgi_get(app: ASGIApp, path: str) -> int:
 
 def test_a_publish_build_marks_its_reservation_held(monkeypatch: pytest.MonkeyPatch) -> None:
     """The build a publish runs carries its reservation in context, so a slot entered in it
-    holds its charge beside the publish's reservation in place of waiting on bytes its own
-    publish holds, and the ledger holds one holder's bytes and the slot's."""
-    outcomes: list[tuple[int, int]] = []
+    raises in place of waiting on bytes its own publish holds, and the ledger holds the
+    publish's bytes alone."""
+    outcomes: list[tuple[int, str | None]] = []
 
     ledger = build_ledger(DatasetsBuildSettings.from_env())
 
     def nested_publish(**kwargs):
         held = ledger.held_by_class()[CallerClass.outside]
-        with bounded_materialise_slot(
-            ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=0
+        reservation = held_reservation()
+        with (
+            pytest.raises(RuntimeError),
+            bounded_materialise_slot(
+                ledger, charge=Price(ledger.flat_charge, PriceKind.render), wait_seconds=0
+            ),
         ):
-            outcomes.append((held, ledger.held_by_class()[CallerClass.outside] - held))
+            pass
+        assert ledger.held_by_class()[CallerClass.outside] == held
+        outcomes.append((held, None if reservation is None else reservation.kind))
         raise RuntimeError("stop after the nested slot")
 
     _stub_publish(monkeypatch, store=nested_publish)
@@ -1736,9 +1744,9 @@ def test_a_publish_build_marks_its_reservation_held(monkeypatch: pytest.MonkeyPa
         _PUBLISH_ROUTE, content=gzip.compress(_body_bytes()), headers={**_GZIP, **_AUTH_HEADERS}
     )
 
-    [(publish_held, nested)] = outcomes
+    [(publish_held, held_kind)] = outcomes
     assert publish_held > 0
-    assert nested == ledger.flat_charge
+    assert held_kind == "publish"
 
 
 def test_a_publish_records_its_ledger_wait_as_permit_wait_ms() -> None:

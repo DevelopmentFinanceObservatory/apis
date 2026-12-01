@@ -570,8 +570,7 @@ def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
 ):
     """A concurrent first mint, which linked no bundle, recorded the version before this
     call's write; the response uses its stored record, as a head hit of it would. The call asks
-    the ledger twice, for its build and then for the bundle's render from the stored frame, and
-    holds nothing beside either."""
+    the ledger twice, for its build and then for the bundle's render from the stored frame."""
     stat_vars = ["dcid:RemintRace"]
     arcs = _arcs(stat_vars)
     winner, artifact_store = _client(version_store=version_store, stat_vars=stat_vars, arcs=arcs)
@@ -587,26 +586,19 @@ def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
         version_writer=writer,
     )
     granted: list[str | None] = []
-    beside: list[int] = []
-    label_grant, hold_beside = admission._label_grant, Reservation.beside
+    label_grant = admission._label_grant
 
     def granting(ledger: ByteLedger, reservation: Reservation) -> None:
         granted.append(reservation.kind)
         label_grant(ledger, reservation)
 
-    def holding_beside(self: Reservation, extra: int):
-        beside.append(extra)
-        return hold_beside(self, extra)
-
     monkeypatch.setattr(admission, "_label_grant", granting)
-    monkeypatch.setattr(Reservation, "beside", holding_beside)
 
     lost = loser.post("/api/datasets", json=_bundled(stat_vars))
 
     assert lost.status_code == 200, lost.text
     assert [written.created for written in writer.written] == _FOUND_THE_WINNER
     assert granted == ["build", "render"]
-    assert beside == []
     assert lost.json()["content_version"] == won.json()["content_version"]
     assert [source["label"] for source in lost.json()["citation"]["sources"]] == [_FIRST_NAME]
     assert _stored_fields(lost.json()) == _stored_fields(won.json())

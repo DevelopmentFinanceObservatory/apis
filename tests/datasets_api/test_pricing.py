@@ -250,13 +250,6 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
             id="stat-var-read",
         ),
         pytest.param(
-            lambda: pricing.stored_read(
-                _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=5_000), rows=None, undecoded=3
-            ),
-            (5_003, PriceKind.stored_read),
-            id="stored-read-before-its-footer",
-        ),
-        pytest.param(
             lambda: pricing.stored_frame_compare(
                 [
                     _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=5_000),
@@ -483,7 +476,9 @@ _ASKS: dict[str, tuple[str, int | None]] = {
     "bounded_materialise_slot": ("charge", None),
     "reserve": ("ask", 0),
     "try_reserve": ("ask", 0),
-    "beside": ("extra", 0),
+    # `analysis.Permit`, which the analysis door, a verification's reserve and maintenance
+    # bind, a stored frame comparison's (`pricing.stored_frame_compare`) included.
+    "permit": ("price", 0),
 }
 
 
@@ -502,6 +497,21 @@ def _name(node: ast.expr) -> str | None:
     return None
 
 
+def _price_fields(modules: list[tuple[Path, ast.Module]]) -> set[str]:
+    """The class fields in the service annotated `Price`, whose value only `pricing` builds
+    (`test_only_pricing_builds_a_price`)."""
+    return {
+        node.target.id
+        for _path, module in modules
+        for cls in ast.walk(module)
+        if isinstance(cls, ast.ClassDef)
+        for node in cls.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and ast.unparse(node.annotation).split(".")[-1] == "Price"
+    }
+
+
 def _price_returning(modules: list[tuple[Path, ast.Module]]) -> set[str]:
     """The functions in the service annotated to return a `Price`."""
     return {
@@ -517,10 +527,17 @@ def _price_returning(modules: list[tuple[Path, ast.Module]]) -> set[str]:
 class _Asks(ast.NodeVisitor):
     """Every ask in a module whose expression does not come from a price."""
 
-    def __init__(self, path: Path, pricing_names: set[str], returning: set[str]) -> None:
+    def __init__(
+        self,
+        path: Path,
+        pricing_names: set[str],
+        returning: set[str],
+        fields: set[str] | None = None,
+    ) -> None:
         self.path = path
         self.pricing_names = pricing_names
         self.returning = returning
+        self.fields = fields or set()
         self.scopes: list[ast.AST] = []
         self.unpriced: list[str] = []
 
@@ -557,9 +574,17 @@ class _Asks(ast.NodeVisitor):
                 and func.value.id == "pricing"
             ):
                 return True
+            if isinstance(func, ast.Name) and func.id in {"max", "min"} and node.args:
+                # The larger or smaller of prices, a generator of them included.
+                return all(
+                    self._priced(arg.elt if isinstance(arg, ast.GeneratorExp) else arg)
+                    for arg in node.args
+                )
             return _name(func) in self.pricing_names | self.returning
         if isinstance(node, ast.Attribute) and node.attr == "bytes":
             return self._priced(node.value)
+        if isinstance(node, ast.Attribute) and node.attr in self.fields:
+            return True
         if isinstance(node, ast.BinOp):
             # A priced value less anything is at most its price; any other operation is priced
             # only when both sides are.
@@ -649,13 +674,14 @@ def _binds(target: ast.AST, name: str) -> bool:
 
 
 def test_every_ledger_ask_takes_its_bytes_from_a_price() -> None:
-    """Every `bounded_materialise_slot`, `reserve`, `try_reserve` and `beside` call in the
+    """Every `bounded_materialise_slot`, `reserve`, `try_reserve` and `permit` call in the
     service asks bytes that come from a `pricing` call: a call into `pricing`, a function that
-    returns a `Price`, a parameter annotated `Price`, or a name bound to one of those, or their
-    `.bytes`. `ledger.py`, which defines the calls, is the plumbing that holds what it is
+    returns a `Price`, a parameter or class field annotated `Price`, the larger or smaller of
+    those, or a name bound to one of those, or their `.bytes`. `ledger.py`, which defines the calls, is the plumbing that holds what it is
     given."""
     modules = _modules()
     returning = _price_returning(modules)
+    fields = _price_fields(modules)
     unpriced: list[str] = []
     for path, module in modules:
         if path == _SRC / "ledger.py":
@@ -666,7 +692,7 @@ def test_every_ledger_ask_takes_its_bytes_from_a_price() -> None:
             if isinstance(node, ast.ImportFrom) and node.module == "datasets_api.pricing"
             for alias in node.names
         }
-        visitor = _Asks(path, pricing_names, returning)
+        visitor = _Asks(path, pricing_names, returning, fields)
         visitor.visit(module)
         unpriced.extend(visitor.unpriced)
 
@@ -683,6 +709,45 @@ def test_only_pricing_builds_a_price() -> None:
     ]
 
     assert built == []
+
+
+# Where bytes may be handed over to a send (`pricing`, rule 7): the derived file door, whose
+# response body outlives its render, and the ledger, which defines the hand-over.
+_HANDS_OVER = {"doors/derived.py": "hand_over_held", "ledger.py": "hand_over"}
+
+
+def _hand_overs(modules: list[tuple[Path, ast.Module]]) -> list[str]:
+    """Each call of `hand_over_held` or `hand_over` in `modules` outside the one module each
+    is allowed in (`_HANDS_OVER`)."""
+    return [
+        f"{path.relative_to(_SRC)}:{node.lineno}: {ast.unparse(node)}"
+        for path, module in modules
+        for node in ast.walk(module)
+        if isinstance(node, ast.Call)
+        and _name(node.func) in {"hand_over_held", "hand_over"}
+        and _HANDS_OVER.get(path.relative_to(_SRC).as_posix()) != _name(node.func)
+    ]
+
+
+def test_only_the_derived_door_hands_bytes_over_to_a_send() -> None:
+    """Bytes handed over to a send are held by no holder (`pricing`, rule 7), so only the
+    derived file door hands a reservation over (`ledger.hand_over_held`), and only
+    `hand_over_held` calls `Reservation.hand_over`."""
+    assert _hand_overs(_modules()) == []
+
+
+@pytest.mark.parametrize(
+    ("where", "call"),
+    [
+        pytest.param("doors/publish.py", "hand_over_held(body, keep=0)", id="held-elsewhere"),
+        pytest.param("doors/derived.py", "held.hand_over(body, keep=0)", id="method-in-door"),
+        pytest.param("ledger.py", "hand_over_held(body, keep=0)", id="held-in-ledger"),
+    ],
+)
+def test_the_hand_over_check_catches_a_call_outside_its_module(where: str, call: str) -> None:
+    module = ast.parse(f"def f(held, body):\n    {call}\n")
+
+    assert len(_hand_overs([(_SRC / where, module)])) == 1
 
 
 def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
@@ -706,38 +771,36 @@ def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
         pytest.param(
             "    with bounded_materialise_slot(ledger, charge=n, wait_seconds=0):\n"
             "        pass\n"
-            "    held.beside(4)\n",
+            "    permit(4)\n",
             2,
             id="bare-counts",
         ),
-        pytest.param("    held.beside(price.bytes + n)\n", 1, id="priced-plus-unpriced"),
-        pytest.param("    held.beside(n * price.bytes)\n", 1, id="unpriced-times-priced"),
-        pytest.param("    held.beside(price.bytes - n)\n", 0, id="priced-less-anything"),
-        pytest.param("    held.beside(price.bytes + price.bytes)\n", 0, id="priced-plus-priced"),
+        pytest.param("    permit(price.bytes + n)\n", 1, id="priced-plus-unpriced"),
+        pytest.param("    permit(n * price.bytes)\n", 1, id="unpriced-times-priced"),
+        pytest.param("    permit(price.bytes - n)\n", 0, id="priced-less-anything"),
+        pytest.param("    permit(price.bytes + price.bytes)\n", 0, id="priced-plus-priced"),
         pytest.param("    ledger.reserve(ask=n, caller=c)\n", 1, id="ask-by-keyword"),
-        pytest.param("    held.beside(extra=n)\n", 1, id="extra-by-keyword"),
+        pytest.param("    permit(price=n)\n", 1, id="price-by-keyword"),
         pytest.param("    ledger.try_reserve(ask=price.bytes, caller=c)\n", 0, id="priced-keyword"),
         pytest.param(
             "    ask = price.bytes\n    ask = n\n    ledger.reserve(ask, caller=c)\n",
             1,
             id="rebound-to-unpriced",
         ),
-        pytest.param("    price = n\n    held.beside(price.bytes)\n", 1, id="parameter-rebound"),
+        pytest.param("    price = n\n    permit(price.bytes)\n", 1, id="parameter-rebound"),
+        pytest.param("    ask = price.bytes\n    ask *= n\n    permit(ask)\n", 1, id="aug-rebound"),
         pytest.param(
-            "    ask = price.bytes\n    ask *= n\n    held.beside(ask)\n", 1, id="aug-rebound"
-        ),
-        pytest.param(
-            "    ask = price.bytes\n    for ask in sizes:\n        held.beside(ask)\n",
+            "    ask = price.bytes\n    for ask in sizes:\n        permit(ask)\n",
             1,
             id="loop-rebound",
         ),
         pytest.param(
-            "    ask = price.bytes\n    ask, other = n, n\n    held.beside(ask)\n",
+            "    ask = price.bytes\n    ask, other = n, n\n    permit(ask)\n",
             1,
             id="unpacked-rebound",
         ),
         pytest.param(
-            "    ask = price.bytes\n    ask = price.bytes\n    held.beside(ask)\n",
+            "    ask = price.bytes\n    ask = price.bytes\n    permit(ask)\n",
             0,
             id="rebound-to-priced",
         ),
@@ -745,7 +808,7 @@ def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
             "    ask = 0\n"
             "    def grow(read: Price):\n"
             "        nonlocal ask\n"
-            "        held.beside(read.bytes + ask)\n"
+            "        permit(read.bytes + ask)\n"
             "        ask = read.bytes\n",
             1,
             id="nonlocal-bound-unpriced-outside",
@@ -754,19 +817,26 @@ def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
             "    ask = 0\n"
             "    def grow(read: Price):\n"
             "        nonlocal ask\n"
-            "        held.beside(read.bytes - ask)\n"
+            "        permit(read.bytes - ask)\n"
             "        ask = read.bytes\n",
             0,
             id="nonlocal-subtracted",
         ),
+        pytest.param("    permit(read.price)\n", 0, id="price-field"),
+        pytest.param("    permit(read.size)\n", 1, id="unpriced-field"),
+        pytest.param(
+            "    permit(max((read.price for read in reads), key=k))\n", 0, id="largest-of-prices"
+        ),
+        pytest.param("    permit(max(read.price, n))\n", 1, id="largest-of-price-and-count"),
     ],
 )
 def test_the_ask_check_catches_an_unpriced_ask(tmp_path: Path, body: str, unpriced: int) -> None:
     """The check above fails on an ask that is a bare count, an operation with an unpriced
-    side other than a subtraction from a price, an ask passed by keyword, and a name rebound
-    to an unpriced value, and passes each priced form."""
+    side other than a subtraction from a price, an ask passed by keyword, a field that holds
+    no price, the larger of a price and a count, and a name rebound to an unpriced value, and
+    passes each priced form."""
     module = ast.parse(f"def f(ledger, n: int, c, sizes, price: Price):\n{body}")
-    visitor = _Asks(tmp_path / "probe.py", set(), set())
+    visitor = _Asks(tmp_path / "probe.py", set(), set(), {"price"})
     visitor.visit(module)
 
     assert len(visitor.unpriced) == unpriced, visitor.unpriced

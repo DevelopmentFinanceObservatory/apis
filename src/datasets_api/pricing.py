@@ -13,19 +13,27 @@ ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
 outside class's cap here, and one whose price fits that cap but not its own declines at the
 reservation, since a foreground caller could run it.
 
-Every holder keeps six rules:
+Every holder keeps seven rules:
 
 1. Every ask comes from this module, computed from records before the holder reads a frame
    byte.
 2. A reservation is the priced peak of one phase. A phase contains no wait except the store
-   reads and writes of its bytes and the fetches that produce them.
-3. Graph, client and ledger waits sit between holders. A slot body returns a value that
-   references no frame, and the code after the slot reads the graph and writes records. A
-   holder never grows after it shrinks.
+   reads and writes of its bytes and the fetches that produce them. Every ledger is bound, a
+   task's one-holder ledger included.
+3. Graph, client, record and lock waits sit between holders. A slot body returns a value that
+   references no frame and holds nothing the records written from it do not hold. The code
+   after the slot reads the graph and reads and writes records. A holder never grows: nothing
+   opens a scope beside a reservation, and a slot entered while the context holds one raises
+   (`admission.bounded_materialise_slot`).
 4. A capacity refusal propagates. It is never read as a comparison verdict.
 5. A serving path reads no frame to learn a fact a record can hold.
 6. A give-back never blocks, never raises into its caller and never runs ledger code inside
    ledger code (`ledger.ByteLedger`).
+7. Bytes handed over to a send are held by no holder (`ledger.Reservation.hand_over`). They
+   are a rendered response body and what its stream holds, never a frame. The code that holds
+   them reads no store, record or graph. The service bounds how long they are held: each
+   message waits at most `derived_send_stall_seconds`, and a release swap cuts the send off at
+   once (`doors.derived`).
 
 Rule 3 has these exceptions, and no others:
 
@@ -35,8 +43,8 @@ Rule 3 has these exceptions, and no others:
 - Enrichment label reads inside `render.render_and_store`. The refs come from the frame being
   rendered, and every priced byte is live.
 - The observations preview's assembly, whose graph reads run under the series it keeps
-  (`observations_retained_bytes`). It shrinks to bytes that stay live, and nothing grows
-  afterwards.
+  (`doors.observations._snapshot_observations`, priced by `observations_retained_bytes`). It
+  shrinks to bytes that stay live, and nothing grows afterwards.
 
 The prices:
 
@@ -47,15 +55,14 @@ The prices:
 - A render from a stored frame reserves `STORED_RENDER_BASE_BYTES` and
   `STORED_RENDER_BYTES_PER_ROW` a recorded row, with `ARROW_FOLD_BYTES_PER_ROW` a row for a
   fold, and a frame1 document at least its decode (`render`).
-- A stored frame read beside a held frame is priced on its recorded size, then on the rows its
-  Parquet footer gives (`stored_read`).
-- The publish door's comparison of a pair recorded without a frame hash reads the pair's stored
-  frame under a reservation of its own, once the publish's has ended, priced on its links
-  before it reads any (`stored_frame_compare`).
+- A comparison with a stored frame, by the publish door for a pair recorded without a frame
+  hash and by an analysis run or verification for the pair it answers, reads that frame under
+  a reservation of its own, holding nothing else, priced on its links before it reads any
+  (`stored_frame_compare`).
 - An analysis run reserves `ANALYSIS_BASE_BYTES`, the read of each root (`root_read_bytes`),
   an engine term of its root rows times its operator class's bytes a row, and a join term for
-  each join over the most rows it writes (`join_output_rows`) (`analysis`). A verification prices the same, each rendering it makes in memory at
-  its own render price.
+  each join over the most rows it writes (`join_output_rows`) (`analysis`). A verification
+  prices the same, each rendering it makes in memory at its own render price.
 - A renewal reserves nothing: it copies its object server-side
   (`artifact_store.RenewingArtifactStore.renew`), so no frame byte enters the process.
 - An export's read of its file's shape reserves a per-format multiple of the file
@@ -90,7 +97,7 @@ from materialise.formats import FRAME1_MEDIA_TYPE
 
 
 class PriceKind(StrEnum):
-    """The holder a price is for, named on the grant line and the nested-scope line."""
+    """The holder a price is for, named on the grant line."""
 
     build = "build"
     render = "render"
@@ -192,26 +199,14 @@ def render(
     return Price(charge, PriceKind.render)
 
 
-def stored_frame_read_bytes(location: StoredArtifactLocation, *, rows: int | None) -> int:
-    """The bytes a read of the stored frame at `location` into a `Frame` holds, priced before
-    the part of it that `rows` leaves unknown is read. A frame1 document's decode, the document
-    included, is priced on its recorded size (`frame1_decode_bytes`). A canonical frame is
-    priced in two steps: before its object is requested, with `rows` `None`, its recorded size,
-    then once its Parquet footer gives its `rows`, a render of that many
-    (`config.stored_render_bytes`), the object included, so the second price replaces the
-    first."""
+def stored_frame_read_bytes(location: StoredArtifactLocation, *, rows: int) -> int:
+    """The bytes a read of the stored frame at `location`, of `rows` rows, into a `Frame`
+    holds: a frame1 document's decode, the document included, priced on its recorded size
+    (`frame1_decode_bytes`), else a render of `rows` rows (`config.stored_render_bytes`), the
+    object included."""
     if location.media_type == FRAME1_MEDIA_TYPE:
         return frame1_decode_bytes(location)
-    if rows is None:
-        return location.size_bytes
     return stored_render_bytes(rows, folds=False, fold_max_rows=0)
-
-
-def stored_read(location: StoredArtifactLocation, *, rows: int | None, undecoded: int = 0) -> Price:
-    """A stored frame read beside a held frame (`stored_frame_read_bytes`), with `undecoded`,
-    the bytes earlier copies that did not decode may still hold (`render.linked_stored_frame`).
-    Its scope never waits and refuses past the held class's cap (`ledger.Reservation.beside`)."""
-    return Price(undecoded + stored_frame_read_bytes(location, rows=rows), PriceKind.stored_read)
 
 
 def stored_frame_compare(
@@ -674,5 +669,4 @@ __all__ = [
     "serial",
     "stat_var_read",
     "stored_frame_compare",
-    "stored_read",
 ]

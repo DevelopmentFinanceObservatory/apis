@@ -1,9 +1,11 @@
 """A guard that refuses a database transaction opened while the context holds a ledger
 reservation (`pricing`, rules 2 and 3): every record read and write of the stores the tests
-build goes through `FakeVersionRecordDatasetStore.transaction`, an inventory write included.
-The artifact store's own lookup of where an object's bytes sit
+build goes through `FakeVersionRecordDatasetStore.transaction`, an inventory write included, so
+an artifact write under a reservation that is not deferred to the slot's end refuses too. The
+artifact store's own lookup of where an object's bytes sit
 (`LiveArtifactInventory.get_location`) is part of the store read of those bytes, which rule 2
-allows, and opens its transaction unrefused."""
+allows, and opens its transaction unrefused. `conftest.refused_held_transactions` installs it
+for every test in `tests/datasets_api`."""
 
 from __future__ import annotations
 
@@ -44,9 +46,13 @@ def _opened_by(frames: list[traceback.FrameSummary]) -> str:
 def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Make a transaction opened while the context holds a ledger reservation raise
     `HeldTransactionRefused`, and return where each refused one was opened. The patch is on
-    the class, so every store view and copy refuses alike."""
-    refused: list[str] = []
+    the class, so every store view and copy refuses alike. Called again in the same test, it
+    returns the list the guard already installed."""
     transaction = FakeVersionRecordDatasetStore.transaction
+    installed = transaction.__dict__.get("refused")
+    if isinstance(installed, list):
+        return installed
+    refused: list[str] = []
 
     @contextmanager
     def refusing(
@@ -63,5 +69,7 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         with transaction(self) as tx:
             yield tx
 
+    # Read back by a second call in the same test.
+    refusing.__dict__["refused"] = refused
     monkeypatch.setattr(FakeVersionRecordDatasetStore, "transaction", refusing)
     return refused
