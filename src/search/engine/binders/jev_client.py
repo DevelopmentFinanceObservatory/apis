@@ -7,17 +7,21 @@ One `asyncio.timeout` at `Settings.jev_ceiling_s` bounds the whole call: the wai
 concurrency slot, every chunk, and the one retry. Every failure leaves as `JevError`. A call
 the ceiling cuts fails as ``timeout`` when a request it cut took its slot at once and was
 sent, as ``queued_timeout`` when every cut request that was sent had waited for its slot,
-and as ``slot_wait`` when no cut request was sent. A ceiling that fires after every request
-has answered cuts nothing outstanding, so the call returns those answers.
+and as ``slot_wait`` when no cut request was sent. A caller with less time left may pass a
+shorter ceiling, and a call it cuts with a request sent without waiting for its slot fails
+as ``deadline_cut``, since the caller's deadline spent the time Jev would have had; a cut of
+requests that each waited for a slot keeps its kind. A ceiling that fires after every
+request has answered cuts nothing outstanding, so the call returns those answers.
 
 A circuit breaker shared by the process opens after `BREAKER_FAILURES` consecutive calls
 inside `BREAKER_WINDOW_S` that failed in a way that says Jev is unhealthy (`_HEALTH_KINDS`:
 a timed-out or failed connection, a 401 or 403, a 402, a 408, a 429 or a 5xx); for
 `BREAKER_OPEN_S` every call then fails at once without a request. The first call after that
 is the probe: its success closes the breaker, its unhealthy failure opens it again. A
-failure particular to the request (a refusal, a missing key, an unanswered question) or a
-cut that a wait for a slot shares in (``slot_wait``, ``queued_timeout``) moves the breaker
-neither way, since the process's own queue spent the ceiling.
+failure particular to the request (a refusal, a missing key, an unanswered question), a
+cut that a wait for a slot shares in (``slot_wait``, ``queued_timeout``) or a cut by a
+caller's shorter ceiling (``deadline_cut``) moves the breaker neither way, since the
+process's own queue or the caller's deadline spent the ceiling.
 
 The breaker and the concurrency slots belong to a `JevLane`. The binder's calls take the
 process's default lane. A caller whose failures must not open the binder's breaker or take
@@ -63,6 +67,7 @@ type JevErrorKind = Literal[
     "no_key",
     "slot_wait",
     "queued_timeout",
+    "deadline_cut",
     "timeout",
     "connection",
     "rate_limited",
@@ -359,16 +364,19 @@ async def _ask_chunks(
     model: str | None,
     semaphores: LoopLocal[asyncio.Semaphore],
     slots: int,
+    ceiling: float,
 ) -> list[SystemOneResponse]:
-    """Every chunk's response, sent concurrently under one deadline. The first failed
-    chunk cancels the rest and fails the call. A passed deadline fails it under the kind
-    of the requests it cut (`_cut_kind`), unless every chunk had already answered, when it
-    returns them: a loop stalled past the deadline can run a response before the deadline's
-    timer, and one chunk's answer without the others' completes nothing."""
+    """Every chunk's response, sent concurrently under one deadline `ceiling` seconds
+    away. The first failed chunk cancels the rest and fails the call. A passed deadline
+    fails it under the kind of the requests it cut (`_cut_kind`), and a ``timeout``, a cut
+    of a request sent without waiting for its slot, as ``deadline_cut`` where `ceiling` is
+    shorter than `Settings.jev_ceiling_s`, unless every chunk had already answered, when
+    it returns them: a loop stalled past the deadline can run a response before the
+    deadline's timer, and one chunk's answer without the others' completes nothing."""
     client = _client(settings)
     semaphore = semaphores.get(lambda: asyncio.Semaphore(slots))
     attempts = [_Attempt() for _ in chunks]
-    deadline = asyncio.get_running_loop().time() + settings.jev_ceiling_s
+    deadline = asyncio.get_running_loop().time() + ceiling
     tasks: list[asyncio.Task[SystemOneResponse]] = []
     try:
         async with asyncio.timeout_at(deadline):
@@ -391,7 +399,12 @@ async def _ask_chunks(
         cut = [a for a, task in zip(attempts, tasks, strict=True) if not _answered(task)]
         if tasks and not cut:
             return [task.result() for task in tasks]
-        raise JevError(None, _cut_kind(cut)) from exc
+        kind = _cut_kind(cut)
+        if kind == "timeout" and ceiling < settings.jev_ceiling_s:
+            # A cut by the caller's shorter ceiling says nothing of Jev's health; binds call
+            # Jev at its full ceiling, and their cuts open the breaker if Jev hangs.
+            kind = "deadline_cut"
+        raise JevError(None, kind) from exc
     except ExceptionGroup as group:
         first = group.exceptions[0]
         if isinstance(first, JevError):
@@ -421,13 +434,15 @@ async def ask(
     settings: SearchSettings,
     model: str | None = None,
     lane: JevLane | None = None,
+    ceiling: float | None = None,
 ) -> JevResponse:
     """Jev's answers to `questions` over `state`, from `model`, `Settings.jev_model` when
-    None, on `lane`'s breaker and slots, the binder's when None.
+    None, on `lane`'s breaker and slots, the binder's when None, within `ceiling` seconds
+    where that is shorter than `Settings.jev_ceiling_s`.
 
     Raises:
         ValueError: `state`, or `state` with one question, exceeds the request budget.
-        JevError: The breaker is open, the call failed or overran `jev_ceiling_s`, or a
+        JevError: The breaker is open, the call failed or overran its ceiling, or a
             question came back unanswered. Only a kind in `_HEALTH_KINDS` counts against
             the breaker.
     """
@@ -441,7 +456,15 @@ async def ask(
     started = time.perf_counter()
     try:
         responses = await _ask_chunks(
-            state, chunks, settings=settings, model=model, semaphores=semaphores, slots=slots
+            state,
+            chunks,
+            settings=settings,
+            model=model,
+            semaphores=semaphores,
+            slots=slots,
+            ceiling=settings.jev_ceiling_s
+            if ceiling is None
+            else min(ceiling, settings.jev_ceiling_s),
         )
         response = _merge(responses, started=started)
         if not questions.keys() <= response.nouls.keys() | response.choices.keys():

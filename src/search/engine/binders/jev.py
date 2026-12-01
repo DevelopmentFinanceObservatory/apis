@@ -51,6 +51,7 @@ from search.engine.binders.jev_request import (
 )
 from search.engine.binders.jev_split import RequestTooLarge
 from search.engine.config import settings
+from search.engine.deadline import call_ceiling
 from search.engine.errors import LLMInfraError
 from search.engine.retrieval.bound_values import (
     held_family_arcs,
@@ -82,6 +83,7 @@ class Ask(Protocol):
         questions: Mapping[str, JevQuestion],
         *,
         settings: SearchSettings,
+        ceiling: float | None = None,
     ) -> Awaitable[JevResponse]: ...
 
 
@@ -94,6 +96,7 @@ _REASONS: dict[str, FallbackCause] = {
     "server": "5xx",
     "payment_required": "402",
     "breaker_open": "breaker_open",
+    "deadline_cut": "timeout",
 }
 
 
@@ -334,8 +337,38 @@ class JevBinder:
         )
         return result, replace(call, inferred=inferred)
 
+    async def judge(
+        self,
+        state: Mapping[str, str],
+        questions: Mapping[str, JevQuestion],
+        *,
+        deadline: float | None = None,
+    ) -> tuple[dict[str, float], JevCall]:
+        """Jev's yes probabilities to `questions`, nouls alone, over `state`, in a request
+        of their own, and the call. The engine asks the house move's questions so
+        (`phase_rank_bind._judge_move`). The call takes `Settings.jev_ceiling_s`, or the
+        time left before `deadline` (`time.monotonic`) where that is less
+        (`deadline.call_ceiling`). A call that shorter ceiling cuts with a request sent
+        without waiting for its slot fails as ``deadline_cut``, which the binder's breaker
+        does not count; one cut while its requests waited for a slot keeps its kind
+        (``slot_wait``, ``queued_timeout``).
+
+        Raises:
+            JevFailure: The request gave no answer, or too little time was left to send it
+                (``deadline``).
+        """
+        ceiling = call_ceiling(settings().jev_ceiling_s, deadline)
+        if ceiling is None:
+            raise JevFailure("timeout", "deadline", JevCall(ms=0, questions=len(questions)))
+        answers, call = await self._request(dict(state), questions, ceiling=ceiling)
+        return dict(answers.nouls), call
+
     async def _request(
-        self, state: dict[str, JSONContent], questions: Mapping[str, JevQuestion]
+        self,
+        state: dict[str, JSONContent],
+        questions: Mapping[str, JevQuestion],
+        *,
+        ceiling: float | None = None,
     ) -> tuple[JevAnswers, JevCall]:
         started = time.perf_counter()
 
@@ -344,7 +377,10 @@ class JevBinder:
             return JevFailure(reason, kind, JevCall(ms=ms, questions=len(questions)))
 
         try:
-            response = await self._ask(state, questions, settings=settings())
+            if ceiling is None:
+                response = await self._ask(state, questions, settings=settings())
+            else:
+                response = await self._ask(state, questions, settings=settings(), ceiling=ceiling)
         except JevError as exc:
             raise failed(_REASONS.get(exc.kind, "error"), exc.kind) from exc
         except RequestTooLarge as exc:

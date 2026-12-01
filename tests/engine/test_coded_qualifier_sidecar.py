@@ -33,6 +33,7 @@ from search.engine.region.state import ResolveState, shape_vocabulary
 from search.engine.response_cache_keys import layer2_key, scope_document
 from search.engine.retrieval.bound_values import held_codes
 from search.engine.shape import ShapeDraft, SlotKeyDraft
+from tests.engine._binders import as_bound
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._index_slots import crs_vocabulary, own_variable_spans, read_text
 from tests.engine._index_slots import query_qualifiers as read_query_qualifiers
@@ -201,7 +202,7 @@ def test_sidecar_only_tie_left_unresolved_produces_query_qualifier_dropped():
         admitted_ties=admitted_ties,
         variable_matched_qualifier_phrases=owned_phrases,
     )
-    result = _vet_election(state)
+    result = _vet_election(as_bound(state))
     assert result is None, "expected _vet_election to fall through"
     depart_requirements(state)
     assert len(state.warnings) == 1
@@ -231,7 +232,7 @@ def test_sidecar_tie_owned_elsewhere_stays_silent():
         admitted_ties=admitted_ties,
         variable_matched_qualifier_phrases=frozenset(),
     )
-    result = _vet_election(state)
+    result = _vet_election(as_bound(state))
     assert result is None
     depart_requirements(state)
     assert state.warnings == []
@@ -449,7 +450,7 @@ def _run_qualifier_pipeline(
         ),
         coverage=empty_coverage_snapshot(),
     )
-    fell_through = _vet_election(state)
+    fell_through = _vet_election(as_bound(state))
     depart_requirements(state)
     # Mirrors _repair_bindings' own `state.bindings = list(state.
     # bind_result.bindings)` -- _resolve_query_qualifiers reads state.
@@ -674,6 +675,7 @@ _KEY_SCOPE = scope_document(
     binder="gemini",
     model="model-a",
     engine_model="model-a",
+    move_decision_model="decision-a",
     seed=1,
     today="2026-09-22",
     graph_generation="unknown",

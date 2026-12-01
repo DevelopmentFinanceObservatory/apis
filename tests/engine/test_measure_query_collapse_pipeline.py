@@ -34,7 +34,7 @@ from search.engine.retrieval.bound_values import _named_free_values
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
 from search.models import TraceDefaultReading
-from tests.engine._binders import elected_reply
+from tests.engine._binders import as_bound, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._index_slots import index_slot_keys
 from tests.engine._quantity import QuantityReadOnlyLLM
@@ -149,7 +149,7 @@ def _run_prune_and_elect(state: ResolveState) -> None:
     assert result is None, "expected _phase_prune_and_rank to fall through"
     assert len(state.capped_shapes) == 1
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
-    result = _vet_election(state)
+    result = _vet_election(as_bound(state))
     assert result is None, "expected _vet_election to fall through"
     depart_requirements(state)
 
@@ -416,7 +416,7 @@ def test_gross_is_met_by_the_activity_source_binding_repair_settles():
     state = _state(variable="gross domestic product of Kenya", shapes_found=[_GDP_BY_ACTIVITY])
     assert asyncio.run(_phase_prune_and_rank(state)) is None
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
-    assert _vet_election(state) is None
+    assert _vet_election(as_bound(state)) is None
     settled = SlotBindingDraft(
         axis="how",
         property_dcid="activitySource",
@@ -440,7 +440,7 @@ def test_dropped_gross_is_admitted_when_the_final_answer_meets_it():
     )
     assert asyncio.run(_phase_prune_and_rank(state)) is None
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
-    assert _vet_election(state) is None
+    assert _vet_election(as_bound(state)) is None
     result = RegionResult(
         variable_text=state.variable,
         status="definite",
@@ -499,7 +499,7 @@ def _elect_reading_ppp(variable: str, shape: ShapeDraft) -> ResolveState:
     state.query_qualifier_readings, owned = match_query_readings(state.variable)
     state.variable_matched_qualifier_phrases |= owned
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
-    assert _vet_election(state) is None
+    assert _vet_election(as_bound(state)) is None
     depart_requirements(state)
     return state
 

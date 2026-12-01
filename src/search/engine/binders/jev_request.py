@@ -18,12 +18,18 @@ second request over the same state (`span_questions`): which words name each suc
 Once the bind has bound values on the elected shape, the ``unread|`` questions on its words
 the bind rated as unread are asked again over the shape as those values restrict it
 (`restated_request`).
+
+The house move after the election asks, alone, for each slot P the elected shape keys by
+and the house rule's table lacks, whether the query asks the measure split by P in a way
+that table cannot give (``split|P``) and whether it limits the measure to a value of P that
+table cannot state (``narrow|P``), quoting the table and its reading of the query in the
+question (`move_questions`, `phase_rank_bind._judge_move`). P is the slot's property dcid.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from typesafe_sdk import ChoiceModel, JSONContent, NoulCriteria, NoulModel
 
@@ -47,6 +53,8 @@ _FORM_WORDS = "a per-person, per-area, percentage, share or ratio form, or the b
 
 QUANTITY_PREFIX = "q|"
 UNREAD_PREFIX = "unread|"
+SPLIT_PREFIX = "split|"
+NARROW_PREFIX = "narrow|"
 SPAN_MEASURE = "span|measure"
 NONE = "none"
 NONE_OF_THESE = "none of these"
@@ -273,6 +281,100 @@ def _bind_questions(menu: JevMenu, *, query: bool) -> dict[str, JevQuestion]:
                 criteria={r.code_dcid: r.label for r in rows},
             )
     return q
+
+
+def move_questions(
+    slots: Sequence[tuple[str, str]], *, field: str, context: Mapping[str, str]
+) -> dict[str, JevQuestion]:
+    """The ``split|P`` and ``narrow|P`` nouls on each slot of `slots`, a property dcid P and
+    the noun naming it, over the state field `field`. ``split|P`` asks whether the text
+    asks for a figure per value of P or a ranking of them ("by sector", "which sectors got
+    the most") that the house rule's table cannot give (`split_question`), and
+    ``narrow|P`` whether it limits the measure to a value or kind of P that table cannot
+    state (`narrow_question`). Both quote the table and its reading of the query from
+    `context` (`phase_rank_bind._house_move_context`)."""
+    questions: dict[str, JevQuestion] = {}
+    for prop, label in slots:
+        house_table = context.get("house_table", "the house rule's table")
+        house_reading = context.get("house_reading", "no value")
+        questions[f"{SPLIT_PREFIX}{prop}"] = split_question(
+            label, field=field, house_table=house_table, house_reading=house_reading
+        )
+        questions[f"{NARROW_PREFIX}{prop}"] = narrow_question(
+            label, field=field, house_table=house_table, house_reading=house_reading
+        )
+    return questions
+
+
+def split_question(label: str, *, field: str, house_table: str, house_reading: str) -> NoulModel:
+    """The ``split|P`` noul on the slot named `label`, over the state field `field`:
+    whether the text asks for a figure per value of the slot, or a ranking of its values,
+    that the house rule's table cannot give. The question quotes that table (`house_table`,
+    whose description lists the parts it can be split by) and its reading of the query
+    (`house_reading`), so a split the table gives in its own slots, "by purpose" on the
+    CRS, reads false: the move keeps it."""
+    return NoulModel(
+        type="noul",
+        instructions=(
+            f"Does `{field}` ask for the measure split by {label}, in a way the measure "
+            f"{house_table} cannot give? That measure splits only by the parts it lists as "
+            f"selectable, and reads the query as {house_reading}."
+        ),
+        criteria={
+            "true": f"It asks a separate figure for each {label}, or which {label}s rank "
+            "highest ('by sector', 'per sector', 'for each type of flow', 'which sectors got "
+            "the most'), and no part that measure lists gives the same split.",
+            "false": "That measure lists a part giving the same split, as 'by purpose' or 'by "
+            "modality' where it is selectable by CRS purpose or CRS cooperation modality; or "
+            f"one figure over every {label} together ('across all sectors', 'all sectors "
+            f"combined'), {label} inside another name ('the private sector'), a denied "
+            "split, or no mention.",
+        },
+    )
+
+
+def narrow_question(label: str, *, field: str, house_table: str, house_reading: str) -> NoulModel:
+    """The ``narrow|P`` noul on the slot named `label`, over the state field `field`:
+    whether the text limits the measure to a value or kind of the slot that the house
+    rule's table cannot state. The question quotes that table (`house_table`, as
+    `jev_menu.describe` quotes a shape) and what it reads in the query and covers by
+    default (`house_reading`), so the request's state stays the bind's own. "ODA" reads
+    as aid type 206 on DAC2a, so it narrows nothing DAC2a loses; "education aid" names a
+    sector DAC2a has no value for."""
+    return NoulModel(
+        type="noul",
+        instructions=(
+            f"Does `{field}` limit the measure to one particular {label}, or to a kind only a "
+            f"{label} tells apart, that the measure {house_table} cannot state? That measure "
+            f"reads the query as {house_reading}, and covers that when the query names none "
+            "of its values."
+        ),
+        criteria={
+            "true": f"The query names a {label}, a synonym or a narrower term that the "
+            "measure has no value for and does not cover in full ('education aid' or 'covid "
+            "vaccines' where it has no sector, 'goods donations' or 'budget support' where it "
+            "has no modality, 'non-concessional loans' or 'concessional loans' where it has no "
+            "instrument, 'other official flows' where it covers ODA alone).",
+            "false": f"Every {label} the words imply is one the measure's reading states or "
+            "the measure covers in full, as 'ODA' where it reads aid type 'official "
+            f"development assistance'; or the words name a {_other_parts(label)} and no "
+            f"{label}.",
+        },
+    )
+
+
+_NON_NARROWING_PARTS = ("donor", "recipient", "year", "channel", "exclusion")
+"""The parts of a query `narrow_question` names as narrowing no slot, as "aid to Uganda"
+names a recipient."""
+
+
+def _other_parts(label: str) -> str:
+    """`_NON_NARROWING_PARTS` less each the slot's noun `label` names, as a list: on a
+    channel slot, "through NGOs" names the slot itself, so the question cannot list a
+    channel among the words that narrow nothing."""
+    own = {word.casefold() for word in _WORD_RE.findall(label)}
+    parts = [part for part in _NON_NARROWING_PARTS if part not in own]
+    return f"{', '.join(parts[:-1])} or {parts[-1]}"
 
 
 def span_id(prop: Prop, value: str) -> str:

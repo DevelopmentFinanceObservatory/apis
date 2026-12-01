@@ -768,6 +768,7 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
         variable="population",
         query_text=None,
         dropped_qualifier_phrases=(),
+        entity_texts=(),
     )
     setattr(state, source, (phrase,) if source == "dropped_qualifier_phrases" else phrase)
     stray = [_value("gender", "Female")]
@@ -786,11 +787,61 @@ def test_a_value_name_cannot_span_request_text_sources():
         variable="primary",
         query_text=None,
         dropped_qualifier_phrases=("education",),
+        entity_texts=(),
     )
 
     assert model_only_values(
         state, "crsPurpose", ["CRSPurposeCode11220"], {"CRSPurposeCode11220": "primary education"}
     ) == ("CRSPurposeCode11220",)
+
+
+@pytest.mark.parametrize(
+    ("variable", "query_text", "places", "model_only"),
+    [
+        pytest.param(
+            "aid",
+            "unspecified aid to Kenya",
+            ("Kenya",),
+            (),
+            id="a-name-outside-the-place-supports",
+        ),
+        pytest.param(
+            "aid",
+            "aid to developing countries unspecified",
+            ("developing countries unspecified",),
+            ("CRSPurposeCode998",),
+            id="a-word-of-the-place-supports-none",
+        ),
+        pytest.param(
+            "aid to developing countries unspecified",
+            "aid to developing countries unspecified",
+            ("developing countries unspecified",),
+            ("CRSPurposeCode998",),
+            id="a-variable-that-is-the-query",
+        ),
+    ],
+)
+def test_a_value_name_inside_a_place_is_the_places_word(variable, query_text, places, model_only):
+    """ "Unspecified" names CRS purpose 998, but inside "developing countries unspecified",
+    the place the part names, it is the place's word and supports no value, also where
+    extraction kept the whole query as the variable."""
+    state = SimpleNamespace(
+        admitted_qualifiers=(),
+        query_qualifiers=[],
+        variable=variable,
+        query_text=query_text,
+        dropped_qualifier_phrases=(),
+        entity_texts=places,
+        entity_words={},
+        frame=SimpleNamespace(places=()),
+    )
+
+    assert (
+        model_only_values(
+            state, "crsPurpose", ["CRSPurposeCode998"], {"CRSPurposeCode998": "unspecified"}
+        )
+        == model_only
+    )
 
 
 # The prompt's member sample uses recall members, even when the index has more.
