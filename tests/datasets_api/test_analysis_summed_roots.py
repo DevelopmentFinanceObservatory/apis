@@ -36,6 +36,7 @@ from datasets_api import (
 from datasets_api import render as render_module
 from datasets_api import version_store as version_store_module
 from datasets_api import versions as versions_module
+from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisRequest,
@@ -2656,7 +2657,8 @@ def test_an_in_memory_rendering_is_priced_with_no_facts_fold(
     """An in-memory rendering (`current.plan_unstored`) is stored nowhere, so its price holds no
     move facts' summed read: a bare frame-layout Parquet file of the root's two StatVars with no
     groupby, whose stored render prices that fold in (`StoredRenderPlan.facts_fold`), is priced
-    as its render alone, so a verification's total holds no facts' fold."""
+    as its render alone, so a verification's total holds no facts' fold. Its render
+    (`current.render_unstored`) builds no move facts tap, so it reads no facts."""
     client, _, root, _ = _verifying(monkeypatch)
     captured: list[Any] = []
     definition_deps = analysis_door.definition_deps
@@ -2705,6 +2707,25 @@ def test_an_in_memory_rendering_is_priced_with_no_facts_fold(
         False,
         False,
     )
+    taps: list[object] = []
+    move_facts_tap = render_module.move_facts_tap
+
+    def tapping(**kwargs: Any) -> Any:
+        taps.append(kwargs["options"])
+        return move_facts_tap(**kwargs)
+
+    monkeypatch.setattr(render_module, "move_facts_tap", tapping)
+    with bounded_materialise_slot(deps.materialise_ledger, charge=planned.charge, wait_seconds=0):
+        rendered = current.render_unstored(
+            subject_id=spec_id,
+            content_version=content_version,
+            planned=planned,
+            manifest=manifest,
+            deps=deps,
+            coverage_snapshot=deps.coverage.snapshot(),
+        )
+    assert rendered is not None
+    assert taps == []
 
 
 def test_a_verification_whose_renderings_pass_the_cap_refuses_before_any_read(

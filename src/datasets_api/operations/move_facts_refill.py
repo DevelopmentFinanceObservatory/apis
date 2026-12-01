@@ -1,7 +1,8 @@
 """Reads the move facts a render deferred, for the worker, with no render of the file.
 
 A render that skips a frame-layout file's move facts for want of time, of a price that holds
-their summed read (`pricing.render_with_facts`) or of a graph read (`move_facts.MoveFactsTap.deferred`) links the file with a deferred read
+their summed read (`pricing.render_with_facts`) or of a graph read
+(`move_facts.MoveFactsTap.deferred`) links the file with a deferred read
 (`manifest_models.deferred_move_facts`): the stamp of the code index it ran under, the refill
 attempts made, none yet, and whether the render read a name. Once the link is recorded the
 render's caller queues one refill operation for it (`queue_move_facts_refill`) when the link as
@@ -35,19 +36,20 @@ The worker reads the facts (`refill_move_facts`) under a ledger reservation, tak
 background class (`ledger.admitting_as`) with no wait, and priced before it reads a byte from
 the records it reads first (`pricing.facts_refill`): the file, the stored frame at the rows
 its version records and the summed read's fold. A reservation the ledger declines raises
-`MintBackgroundDeclined`, which releases the operation for a later delivery. A price past the
-class's cap reads nothing and returns `RefillOutcome.OVER_LEDGER`, which the worker logs and
-releases for retry, leaving the deferred read on the link; the worker's one-holder ledger is
-sized to hold a refill of `DATASETS_ASYNC_MAX_ROWS` rows whose file holds at most
-`config.REFILL_FILE_BYTES_PER_ROW` a row (`DatasetsBuildSettings.single_holder_bytes`). The
-graph is never read under the reservation: a first pass answers no name and records the refs
-the facts ask for, the names are read holding nothing, and a second pass under a new
-reservation reads the facts with them (`_ReadNames`); a pass that asks a ref the names lack,
-or a name read that fails, defers the read. It reads within `REFILL_BUDGET_S` of its first
-reservation: the first stored frame a tier holds of those that serve the
-version (`recorded_rendering.serving_frames`), a derived version's own and then its base
-version's (`render.linked_stored_frame`), and
-the linked file's bytes from any tier that holds them intact, whose row groups go through the
+`MintBackgroundDeclined`, which releases the operation for a later delivery. The worker's
+one-holder ledger holds `DatasetsBuildSettings.single_holder_bytes`, sized to hold a refill of
+`DATASETS_ASYNC_MAX_ROWS` rows whose file holds at most `config.REFILL_FILE_BYTES_PER_ROW` a
+row, so a price past its class's cap fits no worker of these settings: it reads nothing,
+settles a stamped null and returns `RefillOutcome.OVER_LEDGER`, which the worker logs and
+completes as a settled read. The graph is never read under the reservation: a first pass
+answers no name and ends at the first ref the facts ask for, the names are read holding
+nothing, and a second pass under a new reservation reads the facts with them (`_ReadNames`);
+a pass that asks a ref the names lack, or a name read that fails for any reason, defers the
+read. It reads within `REFILL_BUDGET_S` of its first reservation: the first stored frame a
+tier holds of those that serve the version (`recorded_rendering.serving_frames`), a derived
+version's own and then its base version's (`render.linked_stored_frame`), each priced and
+reserved alone just before it is read, so a frame never read prices nothing, and the linked
+file's bytes from any tier that holds them intact, whose row groups go through the
 tap the render's writer feeds (`render.file_move_facts`), with the version's trace, coverage
 and judged record as the render read them. It stores the read with the link only while the
 link stores the deferred read it refilled, the same digest, stamp and attempts
@@ -71,7 +73,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -125,14 +127,11 @@ from datasets_api.render import (
 )
 from datasets_api.version_store import enriched_rendering_key
 from datasets_api.versions import ArtifactRecord, VersionRecordWriter
-from dc_graph import GraphReadError
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.trace import stated_five_tuples
 from series_coverage.index import Estimate
 
 if TYPE_CHECKING:
-    from dfo_frame_grammar import Frame
-
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
     from datasets_api.current import DefinitionDeps
     from materialise.enrichment import EnrichmentLookup
@@ -147,9 +146,9 @@ MAX_REFILL_ATTEMPTS = 3
 """The refill attempts a deferred read takes before the link settles a stamped null."""
 
 REFILL_BUDGET_S = 30.0
-"""The longest one refill's facts may take from its first reservation, both passes, the reads of the stored
-frame and the file and the summed read's fold included, within the run's work deadline. The
-facts of a 2,000,000-row CRS frame of 40 StatVars take 1.2 to 4.4 s."""
+"""The longest one refill's facts may take from its first reservation, both passes, the reads
+of the stored frame and the file and the summed read's fold included, within the run's work
+deadline. The facts of a 2,000,000-row CRS frame of 40 StatVars take 1.2 to 4.4 s."""
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
 
@@ -490,8 +489,8 @@ def _queue_link(
 class RefillOutcome(StrEnum):
     """What a refill did: stored facts, settled a stamped null, counted a deferred attempt,
     found nothing to refill, or read nothing because the worker serves another code index
-    than the one whose facts stamp the operation names, or read nothing because its price
-    passes the cap of the worker's ledger (`OVER_LEDGER`)."""
+    than the one whose facts stamp the operation names, or settled a stamped null because its
+    price passes the cap of the worker's ledger (`OVER_LEDGER`)."""
 
     STORED = "stored"
     SETTLED = "settled"
@@ -582,97 +581,116 @@ def refill_move_facts(
     resolved = cast("list[dict[str, object]]", trace.get("resolved_stat_vars") or [])
     coverage = CoverageModel.model_validate(facts.coverage)
     # Every record the refill reads is read here, before its reservation.
-    serving = _serving_links(deps, stored, subject_id=subject_id, locations=locations)
-    with admitting_as(CallerClass.background):
-        try:
-            price = max(
-                (
-                    pricing.facts_refill(
-                        _frame_copies(links, deps=deps),
-                        rows=rows,
-                        file_bytes=location.size_bytes,
-                        fold_max_rows=deps.settings.groupby_fold_max_rows,
-                        ledger=deps.materialise_ledger,
-                        groups=_facts_fold_groups(stored, deps=deps),
-                    )
-                    for links, _mode, rows in serving
-                ),
-                key=lambda price: price.bytes,
-                default=None,
-            )
-        except CapacityOverCeiling as over:
-            # This instance cannot hold the read now; one whose ledger can may read it later.
-            logger.warning(
-                "Datasets move facts refill of %r %r: %s (over_ledger)",
-                subject_id,
-                content_version,
-                over,
-            )
-            return RefillOutcome.OVER_LEDGER
-        if price is None:
-            # No stored frame serves the version, so no read of these bytes is due.
-            return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
-        deadline = _refill_deadline(deps)
+    frames = [
+        (links, copies, mode, rows)
+        for links, mode, rows in _serving_links(
+            deps, stored, subject_id=subject_id, locations=locations
+        )
+        if (copies := _frame_copies(links, deps=deps))
+    ]
+    groups = _facts_fold_groups(stored, deps=deps)
+    deadline = _refill_deadline(deps)
 
-        def read_with(names: _ReadNames) -> FileMoveFacts | None:
-            """The facts of the file read under one reservation of `price`, their names
-            answered by `names`, or `None` when the frame or the file left every tier."""
+    def read_with(names: _ReadNames) -> FileMoveFacts | None:
+        """The facts of the file read with the first stored frame a tier still holds of
+        `frames`, each priced and reserved alone before it is read, so a frame never read
+        prices nothing, their names answered by `names`. Deferred when the read asks a ref
+        `names` lacks, which ends it (`_NamesUnread`). `None` when the frames or the file
+        left every tier."""
+        for links, copies, mode, rows in frames:
+            price = pricing.facts_refill(
+                copies,
+                rows=rows,
+                file_bytes=location.size_bytes,
+                fold_max_rows=deps.settings.groupby_fold_max_rows,
+                ledger=deps.materialise_ledger,
+                groups=groups,
+            )
             with bounded_materialise_slot(
                 deps.materialise_ledger,
                 charge=price,
                 wait_seconds=deps.settings.materialise_wait_seconds,
                 deadline=deps.deadline,
             ):
-                served = _serving_frame(deps, serving)
-                data = _file_bytes(deps, locations, artifact_digest=location.artifact_digest)
-                read = (
-                    None
-                    if served is None or data is None
-                    else file_move_facts(
-                        data,
-                        frame=served[0],
-                        frame_mode=served[1],
-                        options=options,
-                        code_index=deps.code_index,
-                        enrichment=cast("EnrichmentLookup", names),
-                        resolved_stat_var_refs=_refs(resolved),
-                        provenance_refs=provenance_refs_of(
-                            cast("list[dict[str, object]]", trace.get("facets") or [])
-                        ),
-                        partial_years=served_partial_years(
-                            coverage, incomplete_after=facts.incomplete_after
-                        ),
-                        subject_id=subject_id,
-                        identity=facts.definition.get("identity"),
-                        stated_five_tuples=stated_five_tuples(resolved),
-                        version_roles=coverage_roles(coverage),
-                        graph=link.graph,
-                        groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
-                        deadline=deadline,
-                    )
+                frame = linked_stored_frame(
+                    links,
+                    artifact_store=deps.artifact_store,
+                    now=deps.now(),
+                    frame1_max_bytes=deps.settings.frame1_decode_max_bytes,
                 )
-                # The frame and the file are freed within the reservation that priced them.
-                del served, data
-            return read
-
-        # The graph is never read under the reservation (`pricing`, rule 3). A first pass
-        # answers no name and records the refs the facts ask for; the names are read holding
-        # nothing, and a second pass reads the facts with them.
-        names = _ReadNames({})
-        read = read_with(names)
-        if read is not None and names.unread:
-            try:
-                fetched = deps.enrichment.lookup(sorted(names.unread), deadline=deadline)
-            except GraphReadError:
-                read = FileMoveFacts(facts=None, deferred=True)
-            else:
-                names = _ReadNames(fetched)
-                read = read_with(names)
-                if read is not None and names.unread:
+                if frame is None:
+                    continue
+                data = _file_bytes(deps, locations, artifact_digest=location.artifact_digest)
+                try:
+                    read = (
+                        None
+                        if data is None
+                        else file_move_facts(
+                            data,
+                            frame=frame,
+                            frame_mode=mode,
+                            options=options,
+                            code_index=deps.code_index,
+                            enrichment=cast("EnrichmentLookup", names),
+                            resolved_stat_var_refs=_refs(resolved),
+                            provenance_refs=provenance_refs_of(
+                                cast("list[dict[str, object]]", trace.get("facets") or [])
+                            ),
+                            partial_years=served_partial_years(
+                                coverage, incomplete_after=facts.incomplete_after
+                            ),
+                            subject_id=subject_id,
+                            identity=facts.definition.get("identity"),
+                            stated_five_tuples=stated_five_tuples(resolved),
+                            version_roles=coverage_roles(coverage),
+                            graph=link.graph,
+                            groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
+                            deadline=deadline,
+                        )
+                    )
+                except _NamesUnread:
                     read = FileMoveFacts(facts=None, deferred=True)
+                # The frame and the file are freed within the reservation that priced them.
+                del frame, data
+            return read
+        return None
+
+    with admitting_as(CallerClass.background):
+        try:
+            # The graph is never read under the reservation (`pricing`, rule 3). A first
+            # pass answers no name and ends at the first ref the facts ask for; the names
+            # are read holding nothing, and a second pass reads the facts with them.
+            names = _ReadNames({})
+            read = read_with(names)
+            if names.unread:
+                fetched = _read_names(deps, names.unread, subject_id=subject_id, deadline=deadline)
+                read = (
+                    FileMoveFacts(facts=None, deferred=True)
+                    if fetched is None
+                    else read_with(_ReadNames(fetched))
+                )
+        except CapacityOverCeiling as over:
+            # The worker's settings decide it (`CapacityOverCeiling`): its one-holder ledger
+            # holds `single_holder_bytes`, so no worker of these settings reads these bytes,
+            # and the link states none for good under this index. A reservation the ledger
+            # declines while another holds it raises `MintBackgroundDeclined` instead.
+            logger.warning(
+                "Datasets move facts refill of %r %r: %s (over_ledger)",
+                subject_id,
+                content_version,
+                over,
+            )
+            read = None
+            over_ledger = True
+        else:
+            over_ledger = False
     # The reservation is given back before any record is written.
+    if over_ledger:
+        settled = _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
+        return RefillOutcome.OVER_LEDGER if settled is RefillOutcome.SETTLED else settled
     if read is None:
-        # The frame or the file left every tier, so no read of these bytes is due.
+        # No stored frame serving the version, or not the file, is left on any tier, so no
+        # read of these bytes is due.
         return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
     if not read.deferred:
         return _store(
@@ -701,10 +719,18 @@ def refill_move_facts(
     return RefillOutcome.DEFERRED
 
 
+class _NamesUnread(BaseException):
+    """Raised by `_ReadNames.lookup` to end a pass at the first ref it cannot answer, so the
+    pass reads no more of facts it would discard. It derives from `BaseException` to pass the
+    tap's handler of failed reads (`move_facts.MoveFactsTap.facts`), which would log it as
+    one."""
+
+
 class _ReadNames:
     """The enrichment lookup of a refill's pass (`render.file_move_facts`): it answers each ref
-    from `names`, read before the pass, `{}` for any other, and records every ref asked, so the
-    refs left `unread` are those the pass needed and `names` lacked. It reads no graph."""
+    from `names`, read before the pass, and records every ref asked, so the refs left `unread`
+    are those the pass needed and `names` lacked. A ref it cannot answer ends the pass
+    (`_NamesUnread`). It reads no graph."""
 
     def __init__(self, names: Mapping[str, Mapping[str, str]]) -> None:
         self._names = dict(names)
@@ -715,11 +741,32 @@ class _ReadNames:
     ) -> Mapping[str, Mapping[str, str]]:
         requested = list(dict.fromkeys(refs))
         self._asked.update(requested)
-        return {ref: self._names.get(ref, {}) for ref in requested}
+        if self.unread:
+            raise _NamesUnread
+        return {ref: self._names[ref] for ref in requested}
 
     @property
     def unread(self) -> set[str]:
         return self._asked - self._names.keys()
+
+
+def _read_names(
+    deps: DefinitionDeps, refs: Collection[str], *, subject_id: str, deadline: float
+) -> Mapping[str, Mapping[str, str]] | None:
+    """The names of `refs`, read holding no reservation, or `None` when the read fails, which
+    is logged and defers the facts."""
+    try:
+        return deps.enrichment.lookup(sorted(refs), deadline=deadline)
+    except Exception:
+        # A failed read, a response past its byte cap (`GraphCapExceededError`) among them,
+        # counts one deferred attempt, so the link settles after `MAX_REFILL_ATTEMPTS`.
+        logger.warning(
+            "Datasets move facts refill of %r: reading %d names failed",
+            subject_id,
+            len(refs),
+            exc_info=True,
+        )
+        return None
 
 
 def _refs(resolved: list[dict[str, object]]) -> tuple[str, ...]:
@@ -782,24 +829,6 @@ def _facts_fold_groups(version: StoredVersion, *, deps: DefinitionDeps) -> int |
     from datasets_api.current import facts_fold_groups
 
     return facts_fold_groups(stored_manifest(version), stored=version, deps=deps)
-
-
-def _serving_frame(
-    deps: DefinitionDeps, serving: list[tuple[list[StoredArtifactLocation], FrameMode, int]]
-) -> tuple[Frame, FrameMode] | None:
-    """The first stored frame a tier still holds of those `serving` lists
-    (`_serving_links`), with what it holds of the version. `None` when no tier holds any. The
-    refill's reservation prices the read of any copy (`pricing.facts_refill`)."""
-    for links, mode, _rows in serving:
-        frame = linked_stored_frame(
-            links,
-            artifact_store=deps.artifact_store,
-            now=deps.now(),
-            frame1_max_bytes=deps.settings.frame1_decode_max_bytes,
-        )
-        if frame is not None:
-            return frame, mode
-    return None
 
 
 def _refill_deadline(deps: DefinitionDeps) -> float:

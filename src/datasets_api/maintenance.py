@@ -50,7 +50,7 @@ transaction it links the canonical frame under `render.CANONICAL_FRAME_RENDERING
 canonical frame referenced exactly as the frame1 was, and records the frame's hash as the
 version's `frame_sha256` when it holds none. It prices each document's decode from its
 recorded size before it reads it, against the job's one-holder ledger
-(`DatasetsBuildSettings.single_holder_bytes`, 3,055 MiB at the defaults), so it converts the
+(`DatasetsBuildSettings.single_holder_bytes`, 3,341 MiB at the defaults), so it converts the
 documents past the serving cap that the cap exists to retire, and leaves one past that budget
 unread as `unconvertible`. It then records the frame hash of every other
 version recording none whose canonical frame a read could serve, such as one an earlier run
@@ -307,7 +307,7 @@ output digest with the stored frame's. It writes nothing to any store: roots are
 their version already holds the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
 and nothing is published, pinned or recorded. Each recipe's stored frame, roots and computed
 frame are read inside one reservation of the job's budget, the one-holder ledger it sizes from
-its own instance (`_job_budget_bytes`, `DatasetsBuildSettings.single_holder_bytes`, 3,055 MiB
+its own instance (`_job_budget_bytes`, `DatasetsBuildSettings.single_holder_bytes`, 3,341 MiB
 at the defaults), through `_frame_permit`, and `record-recipe-golden` reads each case inside
 one too. That ledger is the task's own and admits one holder, and the task replays one recipe
 at a time, so the reservation never waits: the task holds one recipe's frames at a time
@@ -3011,7 +3011,7 @@ def _matched_frame_summed(
     and its decoded rows, pass the ceiling is tried for no collapse (`PAST_FOLD_CEILING`) and
     logs one `datasets_frame_summed_past_fold_ceiling` line. Measured locally, the collapse of
     a 2,000,000-row base cut to 1,999,500 rows, one group a row, peaks at 2,126 to 2,167 MiB
-    above idle, within the 3,055 MiB `single_holder_bytes` holds at the defaults."""
+    above idle, within the 3,341 MiB `single_holder_bytes` holds at the defaults."""
     # Only a dataset version names a base.
     assert isinstance(version.facts, ManifestFacts)
     trace = version.facts.trace

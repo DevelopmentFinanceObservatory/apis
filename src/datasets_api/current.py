@@ -1086,6 +1086,7 @@ def _rendered_from_frame(
     artifact_store: ArtifactStore,
     recorded_cut: PartyTotalsCut | None,
     citations: RenderCitations,
+    move_facts: bool = True,
 ) -> tuple[RenderedDefinition, bool]:
     """The rendering `options` names, rendered from the stored frame `frame` of the version
     `manifest` and written to `artifact_store` citing `citations`, read before the frame
@@ -1150,6 +1151,7 @@ def _rendered_from_frame(
         facts_sum_priced=plan.sums_facts,
         stated_five_tuples=stated_five_tuples(resolved_stat_vars),
         version_roles=coverage_roles(manifest.coverage),
+        move_facts=move_facts,
     )
     return rendered, documentation_complete
 
@@ -1739,6 +1741,8 @@ def render_unstored(
         citations=render_citations(
             manifest, options=options, deps=deps, coverage_index=coverage_snapshot.index
         ),
+        # No link keeps an in-memory rendering's facts.
+        move_facts=False,
     )
     derived = rendered.derived
     if derived is None:

@@ -3444,6 +3444,7 @@ def render_and_store(
     stated_five_tuples: Mapping[str, FiveTuple] | None = None,
     version_roles: Sequence[str] | None = None,
     facts_sum_priced: bool = False,
+    move_facts: bool = True,
 ) -> RenderedDefinition:
     """Renders one definition to a stored artifact and returns its reshape warnings.
     `frame_chunks` returns a fresh pass over the materialised frame's `Frame` chunks in order. Long
@@ -3533,7 +3534,8 @@ def render_and_store(
     where its complete periods stop, `None` when the version states none.
     `stated_five_tuples` are the `statType` and `measurementDenominator` arcs the version's
     trace states for its StatVars (`materialise.trace.stated_five_tuples`), which its
-    additivity reads beside the code index.
+    additivity reads beside the code index. `move_facts` false reads no move facts, for a
+    rendering no link keeps (`current.render_unstored`).
     """
     check_options_supported(options, code_index=code_index)
     _refuse_composite_without_index(provenance_refs, code_index=code_index)
@@ -3646,7 +3648,7 @@ def render_and_store(
                     deadline - _MOVE_FACTS_MARGIN_S if deadline is not None else None
                 ),
             )
-            if code_index is not None and states_move_facts(options)
+            if move_facts and code_index is not None and states_move_facts(options)
             else None
         )
         collapse = streamed.collapse

@@ -285,9 +285,9 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
             rf"(?<!less ){_RESERVE}\b.*{_FLAT}",
             id="studio-reserve-below-a-flat-holder",
         ),
-        pytest.param({_FOLD: "1485194"}, None, id="fold-filling-the-outside-cap"),
+        pytest.param({_FOLD: "1192064"}, None, id="fold-filling-the-outside-cap"),
         pytest.param(
-            {_FOLD: "1485195"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
+            {_FOLD: "1192065"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
         ),
         pytest.param(
             {_FOLD: "1600000", _BUDGET: str(3_000 * _MIB)},
@@ -345,11 +345,11 @@ def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
 @pytest.mark.parametrize(
     ("env", "decode_cap", "fold_rows"),
     [
-        pytest.param({}, 40_265_318, 1_485_194, id="defaults"),
+        pytest.param({}, 40_265_318, 1_192_064, id="defaults"),
         pytest.param(
             {_FLAT: str(240 * _MIB), _BUDGET: str(960 * _MIB)},
             15_099_494,
-            660_085,
+            529_805,
             id="a-smaller-ledger",
         ),
     ],
@@ -624,7 +624,7 @@ def test_a_one_holder_ledger_past_the_container_memory_refuses(
     tmp_path, files: dict[str, str], limit: int | None, refused: bool
 ) -> None:
     """The limit is the cgroup limit, v2 then v1, lowered to `MemTotal` where that is smaller.
-    At the 2,000,000-row default the one-holder ledger, 3,055 MiB, and the idle process,
+    At the 2,000,000-row default the one-holder ledger, 3,341 MiB, and the idle process,
     1,190 MiB, pass a 4 GiB container and fit a 6 GiB one. With no cgroup limit readable the
     limit is unknown, whatever `MemTotal` says: a Linux host, where meminfo exists, refuses
     with no limit carried, and a host without `/proc` passes the unknown limit to the caller to

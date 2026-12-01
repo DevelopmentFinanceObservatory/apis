@@ -475,7 +475,7 @@ def test_a_fold_of_2_000_000_rows_to_100_groups_is_admitted_where_one_a_row_refu
 def test_a_render_takes_its_facts_fold_only_where_the_sum_fits_its_class_cap(
     cap_past_render: int | None, facts_fold: bool, sums: bool
 ) -> None:
-    """A render whose file's facts read its frame summed adds that read's fold, 450 bytes a
+    """A render whose file's facts read its frame summed adds that read's fold, 600 bytes a
     folded row and 800 a group its records bound, where the sum fits its class's cap, and says
     so (`RenderAsk.sums_facts`). Past the cap, or with no summed read, it is priced alone."""
     location = _location(CANONICAL_FRAME_MEDIA_TYPE)

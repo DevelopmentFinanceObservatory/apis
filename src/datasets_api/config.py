@@ -58,23 +58,25 @@ STORED_RENDER_BYTES_PER_ROW = 160
 # a move facts' summed read included (`pricing.facts_fold_bytes`): a share per frame row and a
 # share per group its last sum keeps (`groupby.recorded_fold_groups`). The shares come from 21
 # runs of `scripts/measure_fold_rss.py` on `collapse_codes` in a 6 GiB Cloud Run job with the
-# production image. A render that keeps one group a row prices 160 + 450 + 800 = 1,410 bytes a
+# production image. A render that keeps one group a row prices 160 + 600 + 800 = 1,560 bytes a
 # row in all (`stored_render_bytes`), against at most 1,358 measured: a facet frame of
 # 1,000,001 rows, one group a row, peaked at 1,295 MiB, and 2,000,000 rows, one group a row,
 # peaked at 1,859 MiB, 975 bytes a row.
 # Bytes a frame row: about 126 measured, 2,000,000 rows folded to 100 groups peaking at about
-# 546 MiB. 450 leaves the one-group-a-row runs above within the price.
-ARROW_FOLD_BYTES_PER_ROW = 450
+# 546 MiB. 600 keeps the one-group-a-row runs above within the price with a margin for what the
+# runs did not measure: the summed read's splice check (`groupby.SpliceCheck`), the move facts
+# tap's buffers, and CRS strings wider than the measured frame's.
+ARROW_FOLD_BYTES_PER_ROW = 600
 # Bytes a group: about 686 measured, from 2,000,000 groups against 10,000 groups at
 # 2,000,000 rows.
 ARROW_FOLD_BYTES_PER_GROUP = 800
 # Bytes a row of a version's frame-layout Parquet file is allowed when the operations worker's
 # one-holder ledger is sized to hold a move facts refill, which holds the file whole beside the
 # stored frame and the summed read's fold (`refill_bytes_bound`). No render bounds a file's
-# size, so a refill whose recorded file passes it is priced past the ledger and released for
-# retry (`operations.move_facts_refill`). The render's frame file of a CRS-like frame of random
-# values over 4,000 StatVars, 60 providers, 200 recipients and 55 years held 12.2 to 12.5 bytes
-# a row at 500,000 and 2,000,000 rows; 100 is eight times that.
+# size, so a refill whose recorded file passes it may price past the ledger, which settles the
+# link's facts as none (`operations.move_facts_refill`). The render's frame file of a CRS-like
+# frame of random values over 4,000 StatVars, 60 providers, 200 recipients and 55 years held
+# 12.2 to 12.5 bytes a row at 500,000 and 2,000,000 rows; 100 is eight times that.
 REFILL_FILE_BYTES_PER_ROW = 100
 # Peak bytes `materialise.formats.read_frame1` holds per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
@@ -162,8 +164,8 @@ def fold_rows_fitting(outside_cap: int) -> int:
 DEFAULT_FRAME1_DECODE_MAX_BYTES = frame1_decode_fitting(DEFAULT_FLAT_CHARGE_BYTES)
 # `DATASETS_GROUPBY_FOLD_MAX_ROWS` where the environment sets none and the ledger's outside cap
 # holds it: the most rows a render whose fold keeps one group fits within the 960 MiB outside
-# callers may hold at the default budget and Studio reserve (`fold_rows_fitting`), 1,485,194.
-# A fold that keeps one group a row fits 642,531 rows there, and its price refuses a larger one.
+# callers may hold at the default budget and Studio reserve (`fold_rows_fitting`), 1,192,064.
+# A fold that keeps one group a row fits 580,749 rows there, and its price refuses a larger one.
 DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
     DEFAULT_BUDGET_BYTES - DEFAULT_STUDIO_RESERVE_BYTES
 )
@@ -173,13 +175,13 @@ DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
 # repository's `infra/stacks/apis/datasets_worker.tf`). Their ledger admits the larger of a
 # render of 2,000,000 rows that folds them all to one group a row and a move facts refill of
 # such a version (`single_holder_bytes`). The render is 96 MiB, plus 2,000,000 rows at 160 bytes
-# and 2,000,000 folded rows at 1,250, 2,786 MiB. The refill is the larger, 3,055 MiB: the stored
+# and 2,000,000 folded rows at 1,400, 3,071 MiB. The refill is the larger, 3,341 MiB: the stored
 # frame's read at the 480 MiB a frame1 decode within the cap holds, above the render's 401 MiB
-# share, 2,000,000 folded rows at 1,250 and a file of 2,000,000 rows at
+# share, 2,000,000 folded rows at 1,400 and a file of 2,000,000 rows at
 # `REFILL_FILE_BYTES_PER_ROW` (`refill_bytes_bound`). The worker idles at about 1,190 MiB on dev,
-# the median of its hourly fifth-percentile memory over two weeks, so the two come to 4,245 MiB
-# of the instance's 6,144. At 3,000,000 rows the ledger is 4,417 MiB, 5,607 MiB with the idle
-# process; past 3,373,498 rows the two pass 6 GiB.
+# the median of its hourly fifth-percentile memory over two weeks, so the two come to 4,531 MiB
+# of the instance's 6,144. At 3,000,000 rows the ledger is 4,845 MiB, 6,035 MiB with the idle
+# process; past 3,068,663 rows the two pass 6 GiB.
 DEFAULT_ASYNC_MAX_ROWS = 2_000_000
 
 

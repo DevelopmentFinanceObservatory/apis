@@ -13,7 +13,7 @@ import sys
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future
-from typing import Any
+from typing import Any, cast
 
 import pyarrow.parquet as pq
 import pytest
@@ -36,6 +36,7 @@ from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCrea
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.render import FileMoveFacts, RenderedDefinition, render_and_store
 from datasets_api.versions import ArtifactRecord
+from dc_graph import GraphCapExceededError
 from materialise import formats
 
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -322,6 +323,47 @@ def test_a_refill_whose_own_frame_left_every_tier_reads_the_base_frame(
         operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
     )
 
+    (refilled,) = _stored_envelopes(store)
+    fresh_client, fresh_store, fresh_root = _rig()
+    assert _post(fresh_client, _aggregate(fresh_root, group_by=["recipient"])).status_code == 200
+    (rendered,) = _stored_envelopes(fresh_store)
+    assert refilled["facts"] is not None
+    assert refilled["facts"] == rendered["facts"]
+
+
+def test_a_refill_prices_only_the_frame_it_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The summed root's file links to the version its groupby derives, served by its own
+    frame and then its base version's. With the base frame priced past the worker's ledger and
+    its own frame within it, the refill prices and reads its own frame alone and stores the
+    facts a render with time to read them states."""
+    _client, store, _tree, _, deps, operations, tasks = _deferred_rig(monkeypatch)
+    identity, _target = _refill_target(operations, tasks)
+    subject_id, content_version = identity["subject_id"], identity["content_version"]
+    version = deps.snapshot_reader.read_version(subject_id, content_version)
+    assert version is not None and version.base_content_version is not None
+    base_frames = {
+        location.artifact_digest
+        for location in deps.snapshot_reader.read_artifact_locations(
+            subject_id, version.base_content_version
+        )
+        if render.is_canonical_frame_rendering(location.rendering)
+    }
+    assert base_frames
+    asked: list[bool] = []
+    priced = pricing.facts_refill
+
+    def base_past_the_ledger(copies: Any, **kwargs: Any) -> pricing.Price:
+        base = any(copy.artifact_digest in base_frames for copy in copies)
+        asked.append(base)
+        return priced(copies, **{**kwargs, "rows": 10**12 if base else kwargs["rows"]})
+
+    monkeypatch.setattr(pricing, "facts_refill", base_past_the_ledger)
+
+    run_operation(
+        operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+    )
+
+    assert asked == [False]
     (refilled,) = _stored_envelopes(store)
     fresh_client, fresh_store, fresh_root = _rig()
     assert _post(fresh_client, _aggregate(fresh_root, group_by=["recipient"])).status_code == 200
@@ -862,13 +904,37 @@ def test_a_refill_the_ledger_declines_is_released_for_a_later_delivery(
     assert refilled["facts"]["summed_read"] == {"refusal": None, "stat_vars": 2}
 
 
+def _naming(monkeypatch: pytest.MonkeyPatch) -> tuple[list[object], list[tuple[bool, object]]]:
+    """Make the facts of each refill pass read a name their cells lack, `country/R0001`,
+    through the lookup the refill hands `render.file_move_facts`, from inside the tap's read
+    (`move_facts.MoveFactsTap.facts`), as its type read does. Returns the lookup each pass was
+    handed and, for each read past that name, whether a reservation was held and its answer."""
+    lookups: list[object] = []
+    answered: list[tuple[bool, object]] = []
+    file_move_facts = move_facts_refill.file_move_facts
+
+    def handed(*args: Any, **kwargs: Any) -> FileMoveFacts:
+        lookups.append(kwargs["enrichment"])
+        return file_move_facts(*args, **kwargs)
+
+    facts = move_facts.MoveFactsTap._facts
+
+    def naming(self: move_facts.MoveFactsTap, deadline: float) -> Any:
+        answer = cast("Any", lookups[-1]).lookup(["country/R0001"])
+        answered.append((ledger.holding(), answer))
+        return facts(self, deadline)
+
+    monkeypatch.setattr(move_facts_refill, "file_move_facts", handed)
+    monkeypatch.setattr(move_facts.MoveFactsTap, "_facts", naming)
+    return lookups, answered
+
+
 def test_a_refill_reads_the_names_its_facts_need_holding_no_reservation(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The facts read a name their cells lack through the lookup the refill hands
-    `render.file_move_facts`, as the tap's type read does. The refill reads that name from the
-    graph between two reservations, never under one (`pricing`, rule 3), and the second pass
-    reads the facts with it."""
+    """The refill reads a name the facts ask for from the graph between two reservations,
+    never under one (`pricing`, rule 3). The first pass ends at that name, reading no more of
+    facts it would discard and logging no failed read; the second reads the facts with it."""
     store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
     graph_reads: list[bool] = []
     lookup = deps.enrichment.lookup
@@ -878,57 +944,62 @@ def test_a_refill_reads_the_names_its_facts_need_holding_no_reservation(
         return lookup(refs, **kwargs)
 
     monkeypatch.setattr(deps.enrichment, "lookup", watched)
-    answered: list[tuple[bool, object]] = []
-    file_move_facts = move_facts_refill.file_move_facts
-
-    def naming(*args: Any, **kwargs: Any) -> FileMoveFacts:
-        answer = kwargs["enrichment"].lookup(["country/R0001"])
-        answered.append((ledger.holding(), answer))
-        return file_move_facts(*args, **kwargs)
-
-    monkeypatch.setattr(move_facts_refill, "file_move_facts", naming)
+    lookups, answered = _naming(monkeypatch)
+    caplog.set_level(logging.INFO, logger=move_facts.__name__)
 
     run_operation(operation=refill, deps=deps, operation_store=operations)
 
     assert graph_reads == [False]
-    ((first_held, first), (second_held, second)) = answered
-    assert (first_held, second_held) == (True, True)
-    assert first == {"country/R0001": {}}
-    assert second == lookup(["country/R0001"])
+    assert len(lookups) == 2
+    assert answered == [(True, lookup(["country/R0001"]))]
+    assert not any(
+        move_facts.MOVE_FACTS_FAILED_MARKER in record.getMessage() for record in caplog.records
+    )
     (refilled,) = _mint_links(store)
     assert refilled["facts"] is not None
 
 
-def test_a_refill_priced_past_the_ledger_is_released_and_never_settles(
+def test_a_refill_whose_name_read_passes_its_byte_cap_counts_a_deferred_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A name read that raises anything, here a response past its byte cap, defers the read:
+    the link counts one attempt and the row goes back to Cloud Tasks, so the link settles
+    after `MAX_REFILL_ATTEMPTS` as any deferred read does."""
+    store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
+
+    def capped(refs: Any, **_kwargs: Any) -> Any:
+        raise GraphCapExceededError("past the cap", cap_kind="bytes", cap=1, observed=2)
+
+    monkeypatch.setattr(deps.enrichment, "lookup", capped)
+    _naming(monkeypatch)
+
+    with pytest.raises(OperationTransientFailure):
+        run_operation(operation=refill, deps=deps, operation_store=operations)
+
+    (still,) = _mint_links(store)
+    assert "facts" not in still and still["deferred"]["attempts"] == 1
+
+
+def test_a_refill_priced_past_the_ledger_settles_a_stamped_null(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A refill whose price passes the worker's ledger reads nothing and logs `over_ledger`.
-    Before the last delivery the row goes back to Cloud Tasks; on the last it fails
-    retryable. Either way the link keeps its deferred read, so a later read queues the refill
-    again, and no stamped null states the file holds no facts."""
+    """A refill whose price passes the cap of the worker's one-holder ledger fits no worker of
+    these settings: it reads nothing, logs `over_ledger`, settles a stamped null and completes
+    the row on its first delivery. A price within the cap that the ledger declines while
+    another holder takes its room is released instead
+    (`test_a_refill_the_ledger_declines_is_released_for_a_later_delivery`)."""
     store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
     monkeypatch.setattr(pricing, "facts_fold_bytes", lambda _rows, **_kwargs: sys.maxsize)
     caplog.set_level(logging.WARNING, logger=move_facts_refill.__name__)
 
-    with pytest.raises(OperationTransientFailure):
-        run_operation(operation=refill, deps=deps, operation_store=operations)
-    again = operations.claim(
-        refill.id,
-        submission_count=refill.submission_count,
-        lease_seconds=60,
-        final_delivery=True,
-    )
-    assert again is not None
-    run_operation(operation=again, deps=deps, operation_store=operations, is_final_attempt=True)
+    run_operation(operation=refill, deps=deps, operation_store=operations)
 
-    (still,) = _mint_links(store)
-    assert "facts" not in still and still["deferred"]["attempts"] == 0
-    failed = operations.get(refill.id)
-    assert failed is not None and failed.state == "failed"
-    assert [record.getMessage().endswith("(over_ledger)") for record in caplog.records] == [
-        True,
-        True,
-    ]
+    (settled,) = _mint_links(store)
+    assert ("facts" in settled, settled.get("facts")) == (True, None)
+    assert settled["stamp"] == refill.request_identity["stamp"]
+    done = operations.get(refill.id)
+    assert done is not None and done.state == "done"
+    assert [record.getMessage().endswith("(over_ledger)") for record in caplog.records] == [True]
 
 
 def test_a_deferral_after_a_refill_that_found_nothing_is_queued_again(
