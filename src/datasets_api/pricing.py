@@ -23,8 +23,8 @@ reservation, since a foreground caller could run it.
   an engine term of its root rows times its operator class's bytes a row, and a join term for
   each join over the most rows it writes (`join_output_rows`) (`analysis`). A verification prices the same, each rendering it makes in memory at
   its own render price.
-- A renewal reserves `RENEWAL_BASE_BYTES` and twice the object it reads and writes again
-  (`renewal`).
+- A renewal reserves `RENEWAL_BASE_BYTES` and `RENEWAL_OBJECT_COPIES` times the object it
+  reads and writes again (`renewal`).
 - An export's read of its file's shape reserves a per-format multiple of the file
   (`export_shape`), and a derived file render a per-format share a row at the most rows a
   derived frame holds (`derived_render`).
@@ -400,10 +400,14 @@ def analysis_rows_fitting(
 
 # --- Renewals and exports ------------------------------------------------------------------------
 
-# What a renewal holds beside the object it reads and writes again.
+# What a renewal holds beside the copies of its object: the 16 MiB chunk a resumable upload
+# (`artifact_store.store.SPILL_THRESHOLD_BYTES`) sends at a time.
 RENEWAL_BASE_BYTES = 16 * 2**20
-# A renewal holds the object read and the upload's copy of it.
-RENEWAL_OBJECT_COPIES = 2
+# A renewal holds the object read, the upload sink's buffer of it and the bytes it spills
+# from that buffer. Its peak growth, measured on Linux arm64 against a fake GCS server at 10,
+# 17, 30, 100 and 400 MB, was 3.0 times the object plus at most 16,586,112 bytes, which the
+# base covers; 3.0 times 1.25 is 3.75, rounded up to 4.
+RENEWAL_OBJECT_COPIES = 4
 
 
 def renewal(size_bytes: int, *, ledger: ByteLedger | None) -> Price:

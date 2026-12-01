@@ -212,7 +212,7 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
         pytest.param(lambda: pricing.build(480 * _MIB), (480 * _MIB, PriceKind.build), id="build"),
         pytest.param(
             lambda: pricing.renewal(10 * _MIB, ledger=None),
-            (16 * _MIB + 20 * _MIB, PriceKind.renewal),
+            (16 * _MIB + 40 * _MIB, PriceKind.renewal),
             id="renewal",
         ),
         pytest.param(
