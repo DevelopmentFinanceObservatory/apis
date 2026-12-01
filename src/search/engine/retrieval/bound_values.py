@@ -156,6 +156,7 @@ from statvar_members import (
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
+    RoleClassElection,
     SlotBinding,
     elect_role_class,
     group_of_arcs,
@@ -3162,12 +3163,25 @@ def _recall_role_election(
     recall: Mapping[str, MemberFacts], query: FamilyQuery
 ) -> tuple[frozenset[str], tuple[str, ...]] | None:
     """Return the role set `query` elects among `recall` and its least-constrained
-    members, or `None` when the election decides nothing.
+    members, or `None` when the election decides nothing (`_recall_election`), and when it
+    ties."""
+    election = _recall_election(recall, query)
+    if election is None or election.tied:
+        return None
+    roles = recall[election.members[0]].read_declared_roles()
+    return frozenset(roles), election.members
+
+
+def _recall_election(
+    recall: Mapping[str, MemberFacts], query: FamilyQuery
+) -> RoleClassElection | None:
+    """The role-class election `query` runs among `recall`, or `None` when it decides
+    nothing.
 
     The election is `statvar_members.elect_role_class`, the one the mint's graph walk
     runs, over the recalled members that match the query's slots. It decides nothing when
-    the members declare one role set, when none matches the slots, when it ties, and when
-    a member's role arc is degenerate."""
+    the members declare one role set, when none matches the slots, and when a member's
+    role arc is degenerate."""
     try:
         roles = {sv: member.read_declared_roles() for sv, member in recall.items()}
     except DegenerateObservationProperties:
@@ -3177,7 +3191,7 @@ def _recall_role_election(
     matching = [sv for sv, member in recall.items() if _matches_query_slots(member, query.slots)]
     if not matching:
         return None
-    election = elect_role_class(
+    return elect_role_class(
         {sv: recall[sv].read_constraints() for sv in matching},
         roles,
         matching,
@@ -3185,9 +3199,27 @@ def _recall_role_election(
         open_role_keys=query.open_role_keys,
         readings=absent_readings(get_index()),
     )
-    if election.tied:
-        return None
-    return frozenset(roles[election.members[0]]), election.members
+
+
+def role_classes_tie(shape: ShapeDraft, query: FamilyQuery) -> bool:
+    """Whether the role-class election `query` runs among the members `shape` stands for
+    (`shape_population_arcs`) ties, so no family of them answers the roles `query` binds
+    and the walk refuses (`statvar_members.MemberRoleDisagreement`).
+
+    The election is `_recall_election`'s. A shape the index decides, an exact shape and a
+    shape spanning ratio twins never tie. World Bank IDS disbursements to a recipient tie:
+    its series by creditor and recipient are keyed on the financing resource, and its
+    recipient totals on the creditor type, so neither role set's keys hold the other's."""
+    if (
+        not shape.sv_arc_facts
+        or spans_ratio_twins(shape)
+        or shape.sv_arc_facts_complete
+        or index_decides(get_index(), query)
+    ):
+        return False
+    recall = {sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in shape_population_arcs(shape).items()}
+    election = _recall_election(recall, query)
+    return election is not None and election.tied
 
 
 def _recall_role_class(
@@ -4336,6 +4368,7 @@ def elect_five_tuple_family(
     series_at_places: Callable[[ShapeDraft], bool | None] | None = None,
     stated_words: Callable[[ShapeDraft], AbstractSet[str]] | None = None,
     noted_words: Callable[[ShapeDraft], AbstractSet[str]] | None = None,
+    ties: Callable[[ShapeDraft], bool] | None = None,
 ) -> list[ShapeDraft]:
     """Keep the family of a five-tuple and role class that reads the most of the query, and
     return the shapes that remain, in order.
@@ -4374,14 +4407,21 @@ def elect_five_tuple_family(
        the part names no place, or the coverage index holds none of the family's members.
        "Other official flows from Germany to Brazil" reads alike on the CRS and DAC2b, and
        DAC2b, whose bilateral donors report only against aggregate recipients, leaves for
-       the CRS. Without `series_at_places` no family leaves on this rule.
+       the CRS. Without `series_at_places` no family leaves on this rule. Among the same
+       families, one whose members' role-class election ties for the roles the part binds
+       leaves when another's does not. `ties` says whether it does
+       (`role_classes_tie`): no family of those members answers, and the walk refuses.
+       "Disbursements to Kenya" reads alike on World Bank IDS and DAC2a, and IDS, whose
+       series by creditor and recipient and whose recipient totals hold different
+       constraint keys, leaves for DAC2a. Without `ties` no family leaves on it.
     3. Between a family the index carries and one it does not, neither reading fewer, the
        family with the stronger recall score stays. An unscored family loses to a scored
        one.
 
     Each rule runs among the families the rules before it keep. Reading fewer is a strict
     partial order, with a stated word too, since it counts only beside a rival that reads
-    it in no phrase. Rule 2 drops a family only beside one that holds a series and stays, and
+    it in no phrase. Rule 2 drops a family only beside one that holds a series, or does not
+    tie, and stays, and
     recall score is a total order, so each leaves a family standing, and families no rule
     separates all stay, for bind to choose among.
     """
@@ -4441,11 +4481,9 @@ def elect_five_tuple_family(
             and phrases_within(read(shape, other), read(other, shape))
             and phrases_within(read(other, shape), read(shape, other))
         ]
-        return (
-            bool(alike)
-            and holds_series(shape) is False
-            and any(holds_series(other) is True for other in alike)
-        )
+        if holds_series(shape) is False and any(holds_series(other) is True for other in alike):
+            return True
+        return ties is not None and ties(shape) and any(not ties(other) for other in alike)
 
     with_series = [shape for shape in read_most if not unserved(shape)]
     return [
