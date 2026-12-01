@@ -607,6 +607,7 @@ def _recalls(monkeypatch: pytest.MonkeyPatch) -> list[SourceScope | None]:
 
 
 _DEFAULTED = "OECD Creditor Reporting System (CRS) publishes data up to 2025, so this shows IATI."
+_DAC2A_DEFAULTED = "OECD DAC2a publishes data up to 2025, so this shows IATI."
 _IN_2025 = ExtractedDate(kind="point", start="2025")
 _IN_2027 = ExtractedDate(kind="point", start="2027")
 
@@ -833,14 +834,6 @@ _NO_PLACE: tuple[ExtractedEntity, ...] = ()
             _NO_PLACE,
             id="tobacco-no-place",
         ),
-        # DAC2a's bindings elect its net ODA line at Kenya, on the five-tuple of IATI's
-        # gross disbursements.
-        pytest.param(
-            "disbursements",
-            (_DAC2A_NET_ODA, _IATI_DISBURSEMENTS),
-            (_TO_KENYA,),
-            id="disbursements-beside-net-oda",
-        ),
         *(
             pytest.param("net ODA", members, entities, id=f"net-oda-{first}-{place}")
             for members, first in (
@@ -859,8 +852,7 @@ def test_a_second_pass_on_another_reading_leaves_the_default_no_data_standing(
 ):
     """The second pass runs for each of these 2026 parts, and its answer gives way: IATI
     reads no tobacco use control and no net ODA, so its pass ends without a definite
-    answer, and its gross disbursements are another measure than DAC2a's net line, so they
-    do not stand in for it. The default no-data answer stands."""
+    answer. The default no-data answer stands."""
     recalls = _recalls(monkeypatch)
     llm = _DefaultSeatLLM(variable, date=_IN_2026, entities=entities)
     place = " to Kenya" if entities else ""
@@ -882,15 +874,13 @@ def test_a_second_pass_on_another_reading_leaves_the_default_no_data_standing(
     ],
     ids=["dac2a-first", "iati-first", "dac2a-alone"],
 )
-def test_oda_to_kenya_after_the_default_years_keeps_dac2a_and_offers_iati(
+def test_oda_to_kenya_after_the_default_years_answers_iatis_gross_disbursements(
     monkeypatch: pytest.MonkeyPatch, members: tuple[str, ...], recalled: int | None
 ):
-    """DAC2a's net ODA line reads "ODA", and IATI's gross disbursements are another
-    measure, so "ODA to Kenya in 2026" offers DAC2a's line, finds no data after DAC2a's
-    last year, and the second pass's IATI answer does not stand in for it. The refusal
-    offers it as one option, the part naming IATI, labelled with the measure it shows,
-    whether or not recall found an IATI shape. Posted back, the option answers from
-    IATI."""
+    """DAC2a's net ODA line reads "ODA", so "ODA to Kenya in 2026" offers DAC2a's line and
+    finds no data after DAC2a's last year. The second pass answers from IATI's gross
+    disbursements, whether or not recall found an IATI shape, and the part states both the
+    dataset and the measure it shows in place of DAC2a's."""
     broadest = _iati_broadest_disbursements()
     _patch_coverage(monkeypatch, iati=[(broadest, "fcdo", _FCDO_PARTY, _KEN, _IATI_YEARS)])
     llm = _DefaultSeatLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,))
@@ -899,22 +889,18 @@ def test_oda_to_kenya_after_the_default_years_keeps_dac2a_and_offers_iati(
     response = _resolve("ODA to Kenya in 2026", llm, graph)
 
     assert _offered(llm.bind_prompts[0]) == ["FinancialFlow disbursements, OECD DAC2a"]
-    _no_defaulted(response)
     (part,) = response.parts
-    (option,) = part.no_data.options
-    assert option.label == "IATI: gross disbursements"
-    assert option.mentions == ["ODA"]
-    (posted,) = option.data_query.parts
-    assert [(source.ref, source.polarity) for source in posted.sources] == [(_IATI, "include")]
-    answered = offline_resolve(
-        ResolveRequest(input=option.data_query),
-        graph=graph,
-        llm=_DefaultSeatLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,)),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
-    (answer,) = answered.parts
-    assert isinstance(answer, DefinitePart), answer
-    assert _sources(answer.spec) == [_IATI]
+    assert isinstance(part, DefinitePart), part
+    assert _sources(part.spec) == [_IATI]
+    assert [(d.code, d.binding_ref, d.shown, d.text) for d in part.departures] == [
+        (
+            "measure_not_applied",
+            None,
+            "gross disbursements",
+            "This shows gross disbursements, not net disbursements.",
+        ),
+        ("dataset_defaulted", "source:", "IATI", _DAC2A_DEFAULTED),
+    ]
 
 
 @pytest.mark.usefixtures("listing")

@@ -57,6 +57,17 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "This shows the measure without debt instruments.",
     ),
+    # A dataset that answers after the default's last year shows another measure.
+    (
+        DepartureFact(
+            code="measure_not_applied",
+            binding_ref=None,
+            shown="gross disbursements",
+            values=("net disbursements",),
+        ),
+        "aid",
+        "This shows gross disbursements, not net disbursements.",
+    ),
     # A phrase that asked to leave something out claims nothing of the measure shown.
     (
         DepartureFact(
