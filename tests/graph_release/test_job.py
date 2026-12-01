@@ -178,9 +178,13 @@ class FakeMixer:
         self.missing: set[str] = set()
         self.extra: dict[str, dict[str, tuple[str, ...]]] = {}
 
-    def node_arcs_many(self, dcids: Sequence[str], *, properties: Sequence[str]):
+    def node_arcs_many(
+        self, dcids: Sequence[str], *, properties: Sequence[str], deadline: float | None = None
+    ):
         if self.error is not None:
             raise self.error
+        if not dcids:
+            return {}
         arcs = release_arcs(self._edges, self._nodes, list(dcids))
         answers: dict[str, dict[str, tuple[str, ...]] | None] = {}
         for dcid in dcids:
@@ -203,6 +207,7 @@ class FakeMixer:
         property: str,
         filters: Mapping[str, str] | None = None,
         max_results: int,
+        deadline: float | None = None,
     ) -> SubjectPage:
         if self.error is not None:
             raise self.error

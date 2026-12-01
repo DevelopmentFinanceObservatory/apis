@@ -1564,6 +1564,8 @@ def _check_source_code_units(
     pins: Mapping[tuple[str, str], UnitPin],
     units: Mapping[str, Mapping[str, Collection[str | None]]],
     roles: Mapping[str, Collection[str]],
+    place_units: Mapping[str, Mapping[str, Collection[tuple[str, str | None]]]],
+    national_currencies: Mapping[str, Collection[str]],
 ) -> None:
     """Raises `ExportRefused` where `pins` and the graph disagree.
 
@@ -1571,8 +1573,10 @@ def _check_source_code_units(
     `members` holds, and a unit-dcid pin none of whose code's StatVars has a facet of that unit
     under the provenance (`units`, by variable and provenance). A national-currency pin needs
     some StatVar of its code to have a facet under the provenance in a currency at current
-    prices other than the currencies its sibling codes' unit-dcid pins name, and every StatVar
-    of its code to declare no observation property besides `observationAbout` (`roles`, by
+    prices other than the currencies its sibling codes' unit-dcid pins name, some place of
+    its code's StatVars to hold under the provenance a facet in the currency
+    `national_currencies` names for the place (`place_units`, by variable and provenance), and
+    every StatVar of its code to declare no observation property besides `observationAbout` (`roles`, by
     variable; a variable `roles` does not name refuses), since Search serves a national
     currency only at the places a subject-only series is about. With code
     `SOURCE_CODE_UNIT_PINS_INCOMPLETE`: a StatVar with one pinned code under a provenance and
@@ -1601,7 +1605,7 @@ def _check_source_code_units(
             code=SOURCE_CODE_UNIT_DRIFT,
             rows=unmeasured,
         )
-    _check_national_currency_pins(members, pins, units, roles)
+    _check_national_currency_pins(members, pins, units, roles, place_units, national_currencies)
     codes_of: dict[tuple[str, str], list[str]] = defaultdict(list)
     for (provenance, code), dcids in members.items():
         for dcid in dcids:
@@ -1641,12 +1645,16 @@ def _check_national_currency_pins(
     pins: Mapping[tuple[str, str], UnitPin],
     units: Mapping[str, Mapping[str, Collection[str | None]]],
     roles: Mapping[str, Collection[str]],
+    place_units: Mapping[str, Mapping[str, Collection[tuple[str, str | None]]]],
+    national_currencies: Mapping[str, Collection[str]],
 ) -> None:
     """Raises `ExportRefused` with `SOURCE_CODE_UNIT_DRIFT` for a national-currency pin whose
-    code's StatVars hold no facet in a currency besides the ones its sibling codes pin, or
-    whose code names a StatVar that declares a role besides `observationAbout`
-    (`_check_source_code_units`)."""
+    code's StatVars hold no facet in a currency besides the ones its sibling codes pin, whose
+    code's StatVars hold at no place a facet in the place's own currency
+    (`national_currencies`), or whose code names a StatVar that declares a role besides
+    `observationAbout` (`_check_source_code_units`)."""
     unnative: list[tuple[str, str]] = []
+    nowhere_native: list[tuple[str, str]] = []
     role_bearing: list[tuple[str, str, str]] = []
     for (provenance, code), pin in sorted(pins.items()):
         if not isinstance(pin, NationalCurrency):
@@ -1667,6 +1675,12 @@ def _check_national_currency_pins(
         }
         if not currencies - pinned - {None}:
             unnative.append((provenance, code))
+        elif not any(
+            _nominal_currency(unit) in national_currencies.get(place, ())
+            for dcid in dcids
+            for place, unit in place_units.get(dcid, {}).get(provenance, ())
+        ):
+            nowhere_native.append((provenance, code))
         role_bearing.extend(
             (provenance, code, dcid)
             for dcid in sorted(dcids)
@@ -1679,6 +1693,14 @@ def _check_national_currency_pins(
             f"{_capped(unnative)} (provenance, code)",
             code=SOURCE_CODE_UNIT_DRIFT,
             rows=unnative,
+        )
+    if nowhere_native:
+        raise ExportRefused(
+            "SOURCE_CODE_UNITS pins each place's national currency on a code none of whose "
+            "StatVars has, at any place, a facet in that place's own currency "
+            f"(`nationalCurrencyOf`): {_capped(nowhere_native)} (provenance, code)",
+            code=SOURCE_CODE_UNIT_DRIFT,
+            rows=nowhere_native,
         )
     if role_bearing:
         raise ExportRefused(
@@ -1698,6 +1720,10 @@ def export_source_codes(
     pins: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
     units: Mapping[str, Mapping[str, Collection[str | None]]] = MappingProxyType({}),
     roles: Mapping[str, Collection[str]] = MappingProxyType({}),
+    place_units: Mapping[str, Mapping[str, Collection[tuple[str, str | None]]]] = MappingProxyType(
+        {}
+    ),
+    national_currencies: Mapping[str, Collection[str]] = MappingProxyType({}),
 ) -> list[dict]:
     """Build the `source_codes` rows from the `sourceIndicatorCode` arcs of `dcids`: one row
     per arc provenance and upper-cased code, naming its StatVars, sorted.
@@ -1713,8 +1739,10 @@ def export_source_codes(
     A row whose `(provenance, code)` is in `pins` carries it as `unit`, either the unit
     dcid or `{"national_currency": {"role": R}}` as identity v1 writes the binding.
     `_check_source_code_units` refuses a pin the graph contradicts, reading the facet units of
-    each variable by provenance from `units` and the observation properties each variable
-    declares from `roles`."""
+    each variable by provenance from `units`, the places those facets are at from `place_units`
+    (`(place, unit)` pairs) and the currency the graph names each place's own from
+    `national_currencies`, and the observation properties each variable declares from
+    `roles`."""
     arcs = reader.node_arcs_batch(list(dcids))
     members: dict[tuple[str, str], set[str]] = defaultdict(set)
     uncoded: list[str] = []
@@ -1738,7 +1766,7 @@ def export_source_codes(
             f"{len(uncoded)} listed StatVar(s) carry no {_SOURCE_CODE}: {named!r}{more} -- "
             "search could not answer their series code"
         )
-    _check_source_code_units(members, pins, units, roles)
+    _check_source_code_units(members, pins, units, roles, place_units, national_currencies)
     return [
         {
             "provenance": provenance,
@@ -2410,13 +2438,17 @@ def export_graph_blocks(
     whole_total_sets: Sequence[WholeTotalSet] = WHOLE_TOTAL_SETS,
     source_code_units: Mapping[tuple[str, str], UnitPin] = MappingProxyType({}),
     units: Mapping[str, Mapping[str, Collection[str | None]]] = MappingProxyType({}),
+    place_units: Mapping[str, Mapping[str, Collection[tuple[str, str | None]]]] = MappingProxyType(
+        {}
+    ),
+    national_currencies: Mapping[str, Collection[str]] = MappingProxyType({}),
 ) -> dict:
     """Build every document block the graph and the authored config determine, sorted.
 
     `listed` names the StatVars of the datasets no code system enumerates (`listed_dcids`),
     read into `listed_statvars` and checked by `_verify_listed_five_tuples`, their series
-    codes into `source_codes` (`export_source_codes`, with `source_code_units` and the facet
-    `units` of each variable by provenance), and the parents of their constraint
+    codes into `source_codes` (`export_source_codes`, with `source_code_units`, the facet
+    `units` and `place_units` of each variable by provenance, and `national_currencies`), and the parents of their constraint
     values into `value_parents` (`export_value_parents`). Each of `broad_readings` is checked
     against the rows of both blocks (`_verify_broad_readings`).
 
@@ -2459,6 +2491,8 @@ def export_graph_blocks(
             sorted(listed),
             pins=source_code_units,
             units=units,
+            place_units=place_units,
+            national_currencies=national_currencies,
             roles={row["dcid"]: row["observation_properties"] for row in listed_statvars},
         )
         if listed
@@ -2508,12 +2542,20 @@ class CoverageJoin:
     """What the export takes from the release's series: each variable's sorted provenances,
     from every series of it whatever roles it declares, and, from the coverage rows, the donors
     and recipients of the declared and listed datasets. `units` gives the units of each
-    variable's facets under each provenance, which `export_source_codes` checks unit pins
-    against."""
+    variable's facets under each provenance, `place_units` the `(place, unit)` pairs of its
+    series under each provenance, and `national_currencies` the ISO codes of the currencies the
+    graph's `nationalCurrencyOf` names for each place, which `export_source_codes` checks unit
+    pins against."""
 
     provenances: Mapping[str, Sequence[str]]
     parties: Mapping[str, PartyPublication]
     units: Mapping[str, Mapping[str, Collection[str | None]]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    place_units: Mapping[str, Mapping[str, Collection[tuple[str, str | None]]]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    national_currencies: Mapping[str, Collection[str]] = field(
         default_factory=lambda: MappingProxyType({})
     )
 
@@ -2578,6 +2620,8 @@ def export_index(
         whole_total_sets=whole_total_sets,
         source_code_units=source_code_units,
         units=coverage.units,
+        place_units=coverage.place_units,
+        national_currencies=coverage.national_currencies,
     )
     for block in ("statvars", "listed_statvars"):
         for row in blocks[block]:

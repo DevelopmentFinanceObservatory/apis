@@ -2944,13 +2944,31 @@ def _weo_graph() -> _FakeGraph:
 
 _WEO_UNITS = {"Weo_Gdp": {_WEO: {"CurrencyUSD", "CurrencyKES"}}, "Weo_GdpPc": {_WEO: {"Percent"}}}
 _WEO_PINS = {(_WEO, "NGDP"): _NATIONAL, (_WEO, "NGDPD"): "CurrencyUSD"}
+# Shaped like the dev release: Kenya publishes in its own currency, Liberia publishes US
+# dollars against its Liberian dollar.
+_WEO_PLACE_UNITS = {
+    "Weo_Gdp": {
+        _WEO: {
+            ("country/KEN", "CurrencyKES"),
+            ("country/KEN", "CurrencyUSD"),
+            ("country/LBR", "CurrencyUSD"),
+        }
+    }
+}
+_NATIONAL_CURRENCIES = {"country/KEN": ["KES"], "country/LBR": ["LRD"]}
 # The observation properties each StatVar declares: WEO's GDP is subject-only.
 _WEO_ROLES = {"Weo_Gdp": (), "Weo_GdpPc": (), "Ids_Net": ("creditor", "debtor")}
 
 
 def test_export_source_codes_writes_each_pin_and_passes_an_unpinned_pair():
     rows = export_source_codes(
-        _weo_graph(), ["Weo_Gdp", "Ids_Net"], pins=_WEO_PINS, units=_WEO_UNITS, roles=_WEO_ROLES
+        _weo_graph(),
+        ["Weo_Gdp", "Ids_Net"],
+        pins=_WEO_PINS,
+        units=_WEO_UNITS,
+        roles=_WEO_ROLES,
+        place_units=_WEO_PLACE_UNITS,
+        national_currencies=_NATIONAL_CURRENCIES,
     )
 
     assert {row["code"]: row.get("unit") for row in rows} == {
@@ -3025,6 +3043,49 @@ def test_export_source_codes_refuses_a_pin_the_graph_contradicts(pins, units, ro
         export_source_codes(_weo_graph(), ["Weo_Gdp"], pins=pins, units=units, roles=roles)
 
     assert refused.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("place_units", "national_currencies"),
+    [
+        (
+            {"Weo_Gdp": {_WEO: {("country/KEN", "CurrencyUSD"), ("country/KEN", "CurrencyEUR")}}},
+            _NATIONAL_CURRENCIES,
+        ),
+        (
+            {"Weo_Gdp": {_WEO: {("country/LBR", "CurrencyUSD"), ("country/KEN", "CurrencyUSD")}}},
+            {"country/KEN": ["KES"], "country/LBR": ["LRD"]},
+        ),
+        (_WEO_PLACE_UNITS, {}),
+        (
+            {"Weo_Gdp": {"provenance/Other": {("country/KEN", "CurrencyKES")}}},
+            _NATIONAL_CURRENCIES,
+        ),
+    ],
+    ids=[
+        "kenya-only-usd-and-eur",
+        "places-publish-usd-against-their-own-currency",
+        "no-national-currency-read",
+        "matching-facet-under-another-provenance",
+    ],
+)
+def test_export_source_codes_refuses_a_national_pin_no_place_publishes_in_its_currency(
+    place_units, national_currencies
+):
+    units = {"Weo_Gdp": {_WEO: {"CurrencyUSD", "CurrencyEUR"}}}
+    with pytest.raises(ExportRefused) as refused:
+        export_source_codes(
+            _weo_graph(),
+            ["Weo_Gdp"],
+            pins=_WEO_PINS,
+            units=units,
+            roles=_WEO_ROLES,
+            place_units=place_units,
+            national_currencies=national_currencies,
+        )
+
+    assert refused.value.code == "source_code_unit_drift"
+    assert refused.value.rows == ((_WEO, "NGDP"),)
 
 
 def test_export_index_writes_the_parent_of_each_listed_constraint_value_that_has_one():

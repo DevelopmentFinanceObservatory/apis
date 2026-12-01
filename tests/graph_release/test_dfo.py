@@ -27,6 +27,7 @@ from code_index.export import SOURCE_CODE_UNIT_DRIFT, WHOLE_MARKER_IN_COMPOSITE
 from code_index.loader import content_hash, parse_index
 from code_index.types import NationalCurrency
 from dc_graph import GraphClient, parse_arcs
+from dc_graph.client import SubjectPage
 from graph_release import declarations as release_declarations
 from graph_release.coverage import role_map
 from graph_release.declarations import DECLARATIONS, Declarations
@@ -40,6 +41,7 @@ from graph_release.dfo import (
     build_dfo_parts,
     dfo_inputs,
     read_base_parties,
+    read_national_currency_blob,
     stage_dfo_parts,
 )
 from graph_release.format import conform_part
@@ -189,6 +191,28 @@ def test_base_parties_are_the_parties_the_release_does_not_answer() -> None:
     }
 
 
+def test_national_currencies_are_each_place_s_currencies_sorted() -> None:
+    class Currencies:
+        def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
+            assert (dcid, property) == ("CurrencyUnit", "typeOf")
+            return SubjectPage(dcids=("CurrencyUSD", "CurrencyKES", "CurrencyLRD"), truncated=False)
+
+        def node_arcs_many(self, dcids, *, properties, deadline=None):
+            named = {
+                "CurrencyKES": ("country/KEN",),
+                "CurrencyLRD": ("country/LBR",),
+                "CurrencyUSD": ("country/USA", "country/ECU", "country/LBR"),
+            }
+            return {dcid: {"nationalCurrencyOf": named[dcid]} for dcid in dcids}
+
+    assert json.loads(read_national_currency_blob(Currencies())) == {
+        "country/ECU": ["USD"],
+        "country/KEN": ["KES"],
+        "country/LBR": ["LRD", "USD"],
+        "country/USA": ["USD"],
+    }
+
+
 def test_base_parties_refuse_a_party_the_mixer_answers_with_no_node() -> None:
     class Empty:
         def node_arcs_many(self, dcids, *, properties):
@@ -214,7 +238,7 @@ def test_dfo_parts_rebuild_byte_for_byte_and_join_coverage(tmp_path: Path) -> No
     built = build_dfo_parts(inputs, SLICE_BASE_PARTIES)
     staged = stage_dfo_parts(built, staging_dir=tmp_path, execution_id="exec-1")
     stored = {part.ref.name: part.path.read_bytes() for part in staged}
-    again = build_dfo_parts(inputs, stored["base_parties"])
+    again = build_dfo_parts(inputs, stored["base_parties"], stored["national_currencies"])
 
     assert stored == built.blobs()
     assert again == built
@@ -304,7 +328,13 @@ def test_dfo_parts_refuse_a_declared_code_unit_the_release_contradicts(pins: dic
 
 
 def test_variable_facets_group_each_variable_s_facet_units_by_provenance() -> None:
-    series = pa.table({"variable_measured": ["A", "A", "B"], "facet_id": ["f1", "f2", "f3"]})
+    series = pa.table(
+        {
+            "variable_measured": ["A", "A", "B"],
+            "entity1": ["country/KEN", "country/KEN", "country/FRA"],
+            "facet_id": ["f1", "f2", "f3"],
+        }
+    )
     facets = pa.table(
         {
             "facet_id": ["f1", "f2", "f3"],
@@ -313,11 +343,17 @@ def test_variable_facets_group_each_variable_s_facet_units_by_provenance() -> No
         }
     )
 
-    provenances, units = _variable_facets(series, facets, {"f1": "d/X", "f2": "d/X", "f3": "d/Y"})
+    provenances, units, place_units = _variable_facets(
+        series, facets, {"f1": "d/X", "f2": "d/X", "f3": "d/Y"}
+    )
     assert provenances == {"A": ("d/X",), "B": ("d/Y",)}
     assert units == {
         "A": {"d/X": frozenset({"CurrencyUSD", None})},
         "B": {"d/Y": frozenset({"Percent"})},
+    }
+    assert place_units == {
+        "A": {"d/X": frozenset({("country/KEN", "CurrencyUSD"), ("country/KEN", None)})},
+        "B": {"d/Y": frozenset({("country/FRA", "Percent")})},
     }
 
 
@@ -328,6 +364,7 @@ def test_variable_facets_read_series_chunks_with_their_own_dictionaries() -> Non
         return pa.table(
             {
                 "variable_measured": pa.array(variables).dictionary_encode(),
+                "entity1": pa.array(["country/KEN"] * len(variables)).dictionary_encode(),
                 "facet_id": pa.array(facets).dictionary_encode(),
             }
         )
@@ -337,7 +374,7 @@ def test_variable_facets_read_series_chunks_with_their_own_dictionaries() -> Non
     facets = pa.table(
         {"facet_id": ["f1", "f2"], "provenance": ["d/X", "d/Y"], "unit": [None, None]}
     )
-    provenances, _units = _variable_facets(series, facets, {"f1": "d/X", "f2": "d/Y"})
+    provenances, _units, _places = _variable_facets(series, facets, {"f1": "d/X", "f2": "d/Y"})
     assert provenances == {
         "A": ("d/X",),
         "B": ("d/X", "d/Y"),
