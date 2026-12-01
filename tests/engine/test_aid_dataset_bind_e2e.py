@@ -690,7 +690,12 @@ _EVERY_AID_TYPE = SlotBindingDraft(
 @pytest.mark.parametrize(
     ("query", "drafted", "answer"),
     [
-        pytest.param("aid to Kenya", (), None, id="when-open-default-no-source-named"),
+        pytest.param(
+            "aid to Kenya",
+            (),
+            {"dac2aAidType": "DAC2aAidType206"},
+            id="no-source-named-moves-to-dac2a",
+        ),
         pytest.param(
             _query("aid", (_naming("CRS"), _naming("DAC2A"))),
             (),
@@ -707,15 +712,16 @@ def test_an_alternate_is_judged_on_the_properties_its_own_bindings_name(
     bind_catalogue: Callable[[Catalogue], None],
     query: str,
     drafted: tuple[SlotBindingDraft, ...],
-    answer: dict[str, str] | None,
+    answer: dict[str, str],
 ):
     """The CRS, elected for aid to Kenya, holds no series there and no DAC2a aid type,
     and DAC2a is nominated beside it. DAC2a's aid type is a property the elected reading
     lacks, so DAC2a answers only where its own bindings name it
     (`phase_place_materialise._named_properties`). Its declared default, total ODA, fires on
     the open slot and names it only where the part's sources name DAC2a; a reply asking for
-    every aid type names it with the slot open. A question naming no source leaves it
-    unnamed, and the part has no data."""
+    every aid type names it with the slot open. A question naming no source moves to DAC2a
+    after the election, the house rule's recipient table, which holds the series
+    (`phase_rank_bind._house_dataset_step`), and its default fires there."""
     bind_catalogue(
         FakeCatalogue(
             provenances={
@@ -750,10 +756,6 @@ def test_an_alternate_is_judged_on_the_properties_its_own_bindings_name(
     )
 
     (part,) = response.parts
-    if answer is None:
-        assert isinstance(part, NoDataPart), part
-        assert part.no_data.reason == "no_observations"
-        return
     assert isinstance(part, DefinitePart), part
     assert _sources(part.spec) == [_DAC2A]
     assert {

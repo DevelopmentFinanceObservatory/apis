@@ -39,7 +39,7 @@ from search.engine.region import value_labels
 from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.requirements import judge
-from search.engine.region.value_labels import named_values
+from search.engine.region.value_labels import _worded_values, named_values
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.models import GraphRef, QuantityForm
@@ -841,6 +841,7 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
         variable="population",
         query_text=None,
         dropped_qualifier_phrases=(),
+        entity_texts=(),
     )
     setattr(state, source, (phrase,) if source == "dropped_qualifier_phrases" else phrase)
     stray = [_value("gender", "Female")]
@@ -860,6 +861,7 @@ def test_a_value_name_cannot_span_request_text_sources():
         variable="primary",
         query_text=None,
         dropped_qualifier_phrases=("education",),
+        entity_texts=(),
     )
 
     assert (
@@ -871,6 +873,56 @@ def test_a_value_name_cannot_span_request_text_sources():
             settled=state,
         )
         == ()
+    )
+
+
+@pytest.mark.parametrize(
+    ("variable", "query_text", "places", "worded"),
+    [
+        pytest.param(
+            "aid",
+            "unspecified aid to Kenya",
+            ("Kenya",),
+            ("CRSPurposeCode998",),
+            id="a-name-outside-the-place-supports",
+        ),
+        pytest.param(
+            "aid",
+            "aid to developing countries unspecified",
+            ("developing countries unspecified",),
+            (),
+            id="a-word-of-the-place-supports-none",
+        ),
+        pytest.param(
+            "aid to developing countries unspecified",
+            "aid to developing countries unspecified",
+            ("developing countries unspecified",),
+            (),
+            id="a-variable-that-is-the-query",
+        ),
+    ],
+)
+def test_a_value_name_inside_a_place_is_the_places_word(variable, query_text, places, worded):
+    """ "Unspecified" names CRS purpose 998, but inside "developing countries unspecified",
+    the place the part names, it is the place's word and names no value
+    (`value_labels._worded_values`), also where extraction kept the whole query as the
+    variable."""
+    state = SimpleNamespace(
+        admitted_qualifiers=(),
+        query_qualifiers=[],
+        variable=variable,
+        query_text=query_text,
+        dropped_qualifier_phrases=(),
+        entity_texts=places,
+        entity_words={},
+        frame=SimpleNamespace(places=()),
+    )
+
+    assert (
+        _worded_values(
+            state, "crsPurpose", ["CRSPurposeCode998"], {"CRSPurposeCode998": "unspecified"}
+        )
+        == worded
     )
 
 

@@ -54,6 +54,7 @@ Every skill in the catalogue, ordered by id, so an unchanged catalogue keeps the
       "name": "oda-concepts",
       "description": "Core ODA concepts ...",
       "frontmatter": { "name": "oda-concepts", "description": "Core ODA concepts ..." },
+      "frontmatter_text": "---\nname: oda-concepts\ndescription: Core ODA concepts ...\n---\n",
       "content_version": "sha256:9c1e...",
       "url": "https://github.com/DevelopmentFinanceObservatory/skills/tree/main/skills/oda-concepts",
       "attached": true,
@@ -73,6 +74,7 @@ Every skill in the catalogue, ordered by id, so an unchanged catalogue keeps the
 
 - `id` is the skill's dcid without its `skill/` prefix. `name` and `description` come from the front matter, and `name` equals `id`.
 - `frontmatter` is the whole parsed front matter, every key the author wrote, each scalar a string as YAML's base loader reads it, so `version: 1.10` stays `"1.10"`.
+- `frontmatter_text` is the front matter block of the `SKILL.md` the entry describes, verbatim, from the opening `---` line through the closing `---` line and the newline after it. The list and single-skill doors both carry it. The index slices it from the retained `SKILL.md` text, so the door reads no file per request and holds no second copy, and a front matter edit changes the body and so the ETag. Every served entry carries it, because a skill whose `SKILL.md` has no front matter block is left out of the catalogue.
 - `content_version` is `sha256:` plus the hex SHA-256 of each manifest entry's path, a tab, its digest and a newline, in manifest order. Search carries the same value.
 - `attached` is true when the skill's reach names at least one node on this build, which is when search can name it. It is false for a skill with no attachment, one whose every target was rejected, and one that is `excluded`.
 - `excluded` is true when search cannot match the skill on this build: its reach broke a bound, or a read the build depended on did not complete. Its warnings say why.

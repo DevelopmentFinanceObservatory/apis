@@ -657,3 +657,26 @@ def test_recorded_response_parses(jev: _Jev) -> None:
             "questions": _FIXTURE["questions"],
         }
     ]
+
+
+def test_a_call_cut_by_a_caller_s_shorter_ceiling_leaves_the_breaker_closed(jev: _Jev) -> None:
+    """A caller with less time left passes a ceiling shorter than `jev_ceiling_s`
+    (`JevBinder.judge`). A call that ceiling cuts fails as ``deadline_cut``, since the
+    caller's deadline spent Jev's time, so the breaker stays shut and the next call
+    answers."""
+    stalls = [BREAKER_FAILURES]
+
+    async def stall_then_answer(request: httpx2.Request) -> httpx2.Response:
+        if stalls[0]:
+            stalls[0] -= 1
+            await asyncio.sleep(30)
+        return _answers(request)
+
+    jev.serve(stall_then_answer)
+    for _ in range(BREAKER_FAILURES):
+        with pytest.raises(JevError) as raised:
+            asyncio.run(ask(_STATE, _QUESTIONS, settings=jev.settings, ceiling=0.05))
+        assert raised.value.kind == "deadline_cut"
+
+    assert jev.ask().nouls == {"control": 0.9}
+    assert len(jev.requests) == BREAKER_FAILURES + 1

@@ -41,6 +41,7 @@ from search.models import (
 from tests.engine._harness import offline_resolve
 from tests.engine.test_dac2a_destination_populations import (
     _AT_TOTAL,
+    _AT_TOTAL_NET,
     _BILATERAL,
     _DEVELOPING,
     _FRA,
@@ -452,9 +453,15 @@ def test_a_netting_basis_relaxation_elects_the_bilateral_composite_as_its_resubm
     assert monitor == []
 
 
-@pytest.mark.parametrize("scenario", ["D2", "D2-ranking"])
+@pytest.mark.parametrize(
+    ("scenario", "held"),
+    [
+        pytest.param("D2", _AT_TOTAL, id="D2"),
+        pytest.param("D2-ranking", _AT_TOTAL_NET, id="D2-ranking"),
+    ],
+)
 def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
-    scenario: str, monkeypatch: pytest.MonkeyPatch
+    scenario: str, held: dict[tuple[str, str, str], int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A part naming no destination reads the bilateral composite at the population's total
     (`_DEVELOPING`) inside its read alone (`reading.ReadBinding`): its place after the read and
@@ -463,7 +470,7 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
     an identity binding no destination, as the composite the answer is minted as binds
     none, while it lists the total among its entities as the answer does
     (`reading.roles_read`)."""
-    _patched_coverage(monkeypatch, _AT_TOTAL)
+    _patched_coverage(monkeypatch, held)
     before: list[ResolveState] = []
     task = phase_place_materialise._materialise_task
 
@@ -472,7 +479,7 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
         return task(state)
 
     monkeypatch.setattr(phase_place_materialise, "_materialise_task", reading_from)
-    state = _ended_state(monkeypatch, scenario, sdmx=_sdmx(_AT_TOTAL))
+    state = _ended_state(monkeypatch, scenario, sdmx=_sdmx(held))
 
     assert state.reading is not None and state.reading.table is not None
     (unread,) = before
