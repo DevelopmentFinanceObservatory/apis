@@ -20,6 +20,7 @@ from datasets_api import analysis, current, render, serve
 from datasets_api.manifest_models import deferred_move_facts
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
 from datasets_api.operations import move_facts_refill
+from datasets_api.operations.derived_facts_refresh import REFRESH_MARKER
 from datasets_api.operations.move_facts_refill import (
     MAX_REFILL_ATTEMPTS,
     REFILL_MARKER,
@@ -31,6 +32,7 @@ from datasets_api.operations.move_facts_refill import (
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
+from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import FileMoveFacts, RenderedDefinition, render_and_store
 from datasets_api.versions import ArtifactRecord
 from materialise import formats
@@ -129,10 +131,11 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The deferred read queues one refill. The worker stores the facts with the link from the
-    stored frame and the file, rendering nothing, and the next analysis over the root, whose
-    stored record no longer stands against them, computes again and states the facts its root
-    now carries."""
+    stored frame and the file, rendering nothing, and queues the refresh of the frame the
+    analysis computed from the root, which the worker runs, so the next analysis over the root
+    states the facts its root now carries from the refreshed record, computing nothing."""
     client, store, tree, first, deps, operations, tasks = _deferred_rig(monkeypatch)
+    deps = dataclasses.replace(deps, recipe_reader=LiveRecipeStore(store=store))
     assert [envelope.get("deferred") for envelope in _stored_envelopes(store)] == [
         {"attempts": 0, "graph": False}
     ]
@@ -148,18 +151,36 @@ def test_a_deferred_link_gains_its_facts_through_the_refill_with_no_file_render(
     assert envelope["facts"] is not None
     done = operations.get(claimed.id)
     assert done is not None and done.state == "done"
+    queued = [
+        (operations.get(operation_id), submission) for operation_id, submission in tasks.enqueued
+    ]
+    (refresh,) = [
+        (operation.id, submission)
+        for operation, submission in queued
+        if operation is not None and REFRESH_MARKER in operation.request_identity
+    ]
+    pair = first["ref"]["members"][0]
+    refreshing = operations.claim(
+        refresh[0], submission_count=refresh[1], lease_seconds=60, final_delivery=False
+    )
+    assert refreshing is not None
+    assert refreshing.request_identity["content_version"] == pair["content_version"]
+    run_operation(operation=refreshing, deps=deps, operation_store=operations)
+    refreshed = operations.get(refreshing.id)
+    assert refreshed is not None and refreshed.state == "done"
     evaluations = _counting_evaluations(monkeypatch)
     again = _post(client, tree)
     assert again.status_code == 200, again.text
-    # The record written while the root's facts were absent does not stand against them.
-    assert len(evaluations) == 1
+    # The refreshed record stands against the facts the root carries now, so the stored
+    # answer answers, computing nothing, with those facts.
+    assert evaluations == []
     assert again.json()["ref"] == first["ref"]
     assert again.json()["summary"]["move_facts"]["dimensionless"] is False
     with store.transaction() as tx:
         tx.execute("DELETE FROM datasets.analysis_answer", ())
     recomputed = _post(client, tree)
     assert recomputed.status_code == 200, recomputed.text
-    assert len(evaluations) == 2
+    assert len(evaluations) == 1
     assert again.json() == recomputed.json()
 
 

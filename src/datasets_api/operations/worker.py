@@ -47,7 +47,10 @@ and completes naming that head, with no family; it serves nothing. A renewal ope
 read of a working-tier file near the end of its retention queues (`operations.renewal`), renews
 that file and completes naming the version that links it. A move facts refill, which a render
 that deferred a file's move facts queues (`operations.move_facts_refill`), reads and stores
-those facts with no render and completes naming the version that links the file.
+those facts with no render and completes naming the version that links the file. A derived
+facts refresh, which such a refill queues for each derived frame computed from the refilled
+version (`operations.derived_facts_refresh`), computes the frame again under a background
+reservation, writes the record of its move facts, and completes naming the derived version.
 """
 
 from __future__ import annotations
@@ -72,6 +75,12 @@ from datasets_api.doors.snapshot import rendering_servable
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import Operation, OperationStore
+from datasets_api.operations.derived_facts_refresh import (
+    REFRESH_MARKER,
+    RefreshOutcome,
+    refresh_derived_facts,
+    refresh_target,
+)
 from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
@@ -228,6 +237,17 @@ def run_operation(
         _run_move_facts_refill(
             operation,
             target=refill,
+            deps=deps,
+            store=operation_store,
+            is_final_attempt=is_final_attempt,
+        )
+        return
+    if (stamp := refresh_target(operation.request_identity)) is not None:
+        if deadline is not None:
+            deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
+        _run_derived_refresh(
+            operation,
+            stamp=stamp,
             deps=deps,
             store=operation_store,
             is_final_attempt=is_final_attempt,
@@ -574,6 +594,60 @@ def _run_move_facts_refill(
     )
 
 
+def _run_derived_refresh(
+    operation: Operation,
+    *,
+    stamp: str,
+    deps: DefinitionDeps,
+    store: OperationStore,
+    is_final_attempt: bool,
+) -> None:
+    """Run a derived frame's refresh a refill queued (`operations.derived_facts_refresh`):
+    compute the frame again and write the record of its move facts, then complete the row
+    naming the derived version, with no family. A reservation the ledger declined, or a store
+    failure, before the last delivery releases the row for Cloud Tasks to deliver again after
+    its backoff; on the last delivery a decline completes the row, leaving the record for the
+    pair's next analysis request, and any failure fails it retryable, which a later refill of a
+    root the pair read resets."""
+    identity = operation.request_identity
+    subject_id = request_identity_subject_id(identity)
+    content_version = str(identity["content_version"])
+    try:
+        outcome = refresh_derived_facts(
+            subject_id=subject_id, content_version=content_version, stamp=stamp, deps=deps
+        )
+        basis = family_basis(deps)
+    except Exception as exc:
+        logger.warning(
+            "Datasets operation %r (subject_id=%r): refreshing derived move facts failed",
+            operation.id,
+            subject_id,
+            exc_info=True,
+        )
+        if isinstance(exc, DatasetsStoreUnavailable) and not is_final_attempt:
+            _release_for_retry(operation, store=store, exc=exc)
+        store.fail(
+            operation.id,
+            attempt=operation.attempt_count,
+            refusal_code="internal_error",
+            retryable=True,
+        )
+        return
+    if outcome is RefreshOutcome.DECLINED and not is_final_attempt:
+        _release_for_retry(
+            operation, store=store, exc=RuntimeError("the ledger declined the refresh")
+        )
+    store.complete(
+        operation.id,
+        attempt=operation.attempt_count,
+        subject_id=subject_id,
+        content_version=content_version,
+        confirmed_at=deps.now(),
+        family=UNKNOWN_FAMILY,
+        basis=basis,
+    )
+
+
 def _run_render_ahead(
     operation: Operation,
     *,
@@ -663,8 +737,9 @@ def _release_for_retry(operation: Operation, *, store: OperationStore, exc: Exce
 
 
 def operation_kind(operation: Operation) -> str:
-    """`renewal`, `render_ahead`, `move_facts_refill`, or `definition` for every other operation (mints, exports and
-    head checks), read from the request identity's marker without parsing it, for log lines."""
+    """`renewal`, `render_ahead`, `move_facts_refill`, `derived_facts_refresh`, or `definition`
+    for every other operation (mints, exports and head checks), read from the request
+    identity's marker without parsing it, for log lines."""
     identity = operation.request_identity
     if RENEW_MARKER in identity:
         return "renewal"
@@ -672,6 +747,8 @@ def operation_kind(operation: Operation) -> str:
         return "render_ahead"
     if REFILL_MARKER in identity:
         return "move_facts_refill"
+    if REFRESH_MARKER in identity:
+        return "derived_facts_refresh"
     return "definition"
 
 

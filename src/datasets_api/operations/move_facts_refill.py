@@ -49,6 +49,17 @@ or stores anything but that deferred read, as one a later render or another refi
 left as it is. A worker serving another code index than the one whose stamp the operation
 names, as during a deploy, reads nothing and fails the row retryable, so the next analysis
 root read that lists the file unread queues it again; no other serve of the file does.
+
+A refill that stores facts stating any of the three a root carries (additivity,
+dimensionlessness, `complete_through`) changes what roots of the version carry, since under one
+stamp they move only from unknown to known. It then queues the recompute of each derived frame
+whose computing run read the version (`derived_facts_refresh.queue_derived_refreshes`), so the
+records of those frames catch up without another analysis request.
+
+A derived version's links (an `ops_` subject) are never refilled: the record its frame file's
+link holds was written by the run that computed the frame, from facts its roots carried, which
+no read of the file can state. Every queue and the worker leave such a link as it is; its
+record moves only through a run of the pair (`derived_facts_refresh`).
 """
 
 from __future__ import annotations
@@ -128,6 +139,9 @@ frame and the file and the summed read's fold included, within the run's work de
 facts of a 2,000,000-row CRS frame of 40 StatVars take 1.2 to 4.4 s."""
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
+
+# The subject id prefix of a derived version, whose links no refill touches.
+_DERIVED_SUBJECT_PREFIX = "ops_"
 _RECOVERY = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
 
 
@@ -259,7 +273,8 @@ def queue_move_facts_refill(
     stored = artifact.move_facts
     stamp = stored.get("stamp") if stored is not None else None
     if (
-        not _queues(deps)
+        subject_id.startswith(_DERIVED_SUBJECT_PREFIX)
+        or not _queues(deps)
         or not isinstance(stamp, str)
         or move_facts_deferral(stored, artifact_digest=artifact.artifact_digest, stamp=stamp)
         is None
@@ -314,6 +329,8 @@ def queue_served_refills(
     either until the refill stores them. The queue reads the links only when a listed file
     states no read under `stamp`, so a version whose files all do reads nothing. Every
     failure is logged and swallowed."""
+    if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
+        return
     unread = {artifact.artifact_digest for artifact in artifacts if refill_due(artifact)}
     if not unread or not _queues(deps):
         return
@@ -409,28 +426,42 @@ def _queue_link(
     stamp: str,
 ) -> None:
     """Queue the refill of `written`, a link that stores a deferred read of its bytes under
-    `stamp`, when no row for it is live: create a missing row, reset a retryable failed or a
-    completed one, or claim a `pending` row whose task create was lost once it has waited
-    `ENQUEUE_RECOVERY_SECONDS`. A completed row left the deferred read on the link, as one
+    `stamp` (`queue_operation`). A completed row left the deferred read on the link, as one
     that found the link storing another read while it ran, so the deferral is due again."""
-    identity = refill_identity(
-        subject_id=subject_id,
-        content_version=content_version,
-        rendering_key=written.rendering_key,
-        artifact_digest=written.artifact_digest,
-        stamp=stamp,
+    queue_operation(
+        deps,
+        identity=refill_identity(
+            subject_id=subject_id,
+            content_version=content_version,
+            rendering_key=written.rendering_key,
+            artifact_digest=written.artifact_digest,
+            stamp=stamp,
+        ),
     )
+
+
+def queue_operation(deps: RefillQueueDeps, *, identity: Mapping[str, object]) -> bool:
+    """Queue the operation of `identity`, with no members, `HEAD_CHECK_OPTIONS` and a zero
+    estimate, when no row for it is live: create a missing row, reset a retryable failed or a
+    completed one, or claim a `pending` row whose task create was lost once it has waited
+    `ENQUEUE_RECOVERY_SECONDS`, then create its task. A new row leaves half of
+    `DATASETS_OPERATION_BACKLOG_MAX` free. Return whether this call queued it, `False` when a
+    row for it is live or a concurrent queue took it.
+
+    Raises:
+        OperationBacklogFull: The backlog has no room for a new row.
+    """
     options = HEAD_CHECK_OPTIONS.model_dump(mode="json")
     operation_store = deps.operation_store
     build_id = catalogue_build_id()
     before = operation_store.get(
         compute_operation_id(
-            request_identity=identity, origin_catalogue_build_id=build_id, options=options
+            request_identity=dict(identity), origin_catalogue_build_id=build_id, options=options
         )
     )
     if before is None or before.state == "done" or (before.state == "failed" and before.retryable):
         operation = operation_store.create_or_get(
-            request_identity=identity,
+            request_identity=dict(identity),
             options=options,
             coverage_stamp="",
             origin_catalogue_build_id=build_id,
@@ -439,22 +470,23 @@ def _queue_link(
         )
         # A row a concurrent queue wrote is that queue's to create a task for.
         if before is not None and before.submission_count == operation.submission_count:
-            return
+            return False
     elif before.state == "pending" and before.dispatched_at is None:
         claimed = operation_store.claim_dispatch_retry(
             before.id, submission_count=before.submission_count, retry_after=_RECOVERY
         )
         if claimed is None:
-            return
+            return False
         operation = claimed
     else:
-        return
+        return False
     dispatch_if_due(
         operation,
         operation_store=operation_store,
         task_client=deps.task_client,
         timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
     )
+    return True
 
 
 class RefillOutcome(StrEnum):
@@ -532,6 +564,8 @@ def refill_move_facts(
     """
     if target.stamp != facts_stamp(deps.code_index):
         return RefillOutcome.OTHER_INDEX
+    if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
+        return RefillOutcome.NOTHING
     locations = list(deps.snapshot_reader.read_artifact_locations(subject_id, content_version))
     link = _refill_link(deps, locations, target=target)
     stamp = target.stamp
@@ -580,7 +614,7 @@ def refill_move_facts(
             deadline=deadline,
         )
     if not read.deferred:
-        return _store(
+        outcome = _store(
             deps,
             subject_id,
             content_version,
@@ -588,6 +622,20 @@ def refill_move_facts(
             stamp=stamp,
             envelope_facts=None if read.facts is None else read.facts.model_dump(mode="json"),
         )
+        if outcome is RefillOutcome.STORED and read.facts is not None:
+            carried = read.facts
+            if (
+                carried.additive_across_entities is not None
+                or carried.dimensionless is not None
+                or carried.periods.complete_through is not None
+            ):
+                # The import is deferred: the refresh queues its operations through this module.
+                from datasets_api.operations.derived_facts_refresh import (
+                    queue_derived_refreshes,
+                )
+
+                queue_derived_refreshes(deps, spec_id=subject_id, content_version=content_version)
+        return outcome
     if final or link.attempts + 1 >= MAX_REFILL_ATTEMPTS:
         return _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
     if not _record(
@@ -719,6 +767,7 @@ __all__ = [
     "RefillOutcome",
     "RefillTarget",
     "queue_move_facts_refill",
+    "queue_operation",
     "queue_served_refills",
     "refill_due",
     "refill_identity",

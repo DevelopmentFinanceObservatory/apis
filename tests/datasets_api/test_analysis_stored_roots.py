@@ -14,6 +14,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any, cast
 
 import dfo_client_contract.analysis_summary as analysis_summary
@@ -31,11 +32,18 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest_models import deferred_move_facts
 from datasets_api.move_facts import facts_stamp
 from datasets_api.operation_store import LiveOperationStore
+from datasets_api.operations.move_facts_refill import (
+    RefillOutcome,
+    RefillTarget,
+    queue_served_refills,
+    refill_move_facts,
+)
 from datasets_api.operations.renewal import RENEW_MARKER
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import TaskCreatePool
 from datasets_api.recipe_store import LiveRecipeStore
-from datasets_api.version_store import LiveVersionLister
+from datasets_api.render import stored_artifact_entry
+from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_platform.timings import count
@@ -834,6 +842,66 @@ def test_relinking_the_derived_frame_file_keeps_its_record(
     relinked = _pair_link(rig, member)
     assert relinked["artifact_digest"] == digest
     assert relinked["move_facts"] == planted
+
+
+def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A derived frame's link holds the record its computing run wrote, which no file read can
+    state: a served read that lists the file queues no refill and writes nothing on the link,
+    and a refill operation naming the link reads nothing and leaves it as it is."""
+    rig = _Rig(monkeypatch)
+    first = rig.pinned(_UNSUMMED)
+    assert first.status_code == 200, first.text
+    member = first.json()["ref"]["members"][0]
+    pair = (member["spec"]["spec_id"], member["content_version"])
+    _plant(rig, _pair_link(rig, member), first.json()["summary"]["move_facts"])
+    row = _pair_link(rig, member)
+    index = _code_index()
+    reader = LiveSnapshotReader(store=rig.store)
+    location = next(
+        location
+        for location in reader.read_artifact_locations(*pair)
+        if location.artifact_digest == row["artifact_digest"]
+    )
+    entry = stored_artifact_entry(
+        location,
+        subject_id=pair[0],
+        content_version=pair[1],
+        enrichment_digest=index.enrichment_digest,
+        move_facts_stamp=facts_stamp(index),
+    )
+    queued = len(rig.tasks.enqueued)
+    deps = SimpleNamespace(
+        settings=DatasetsBuildSettings.from_env(),
+        operation_store=rig.operations,
+        task_client=rig.tasks,
+        snapshot_reader=reader,
+        version_writer=LiveVersionRecordWriter(store=rig.store),
+        code_index=index,
+    )
+
+    queue_served_refills(
+        cast("Any", deps),
+        subject_id=pair[0],
+        content_version=pair[1],
+        artifacts=[entry],
+        stamp=facts_stamp(index),
+        enrichment_digest=index.enrichment_digest,
+    )
+    outcome = refill_move_facts(
+        subject_id=pair[0],
+        content_version=pair[1],
+        target=RefillTarget(
+            rendering_key=row["rendering_key"],
+            artifact_digest=row["artifact_digest"],
+            stamp=facts_stamp(index),
+        ),
+        deps=cast("Any", deps),
+        final=True,
+    )
+
+    assert len(rig.tasks.enqueued) == queued
+    assert outcome is RefillOutcome.NOTHING
+    assert _pair_link(rig, member)["move_facts"] == row["move_facts"]
 
 
 def _evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
