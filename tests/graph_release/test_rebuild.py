@@ -14,12 +14,21 @@ from dc_graph.errors import GraphReadError
 from graph_release import rebuild
 from graph_release.declarations import Declarations
 from graph_release.dfo import build_dfo_parts, dfo_inputs
-from graph_release.format import DFO, open_release, pointer_path
+from graph_release.format import (
+    DFO,
+    FORMAT,
+    UPGRADES_FROM,
+    Pointer,
+    ReleaseFormatError,
+    open_release,
+    pointer_path,
+)
 from graph_release.rebuild import rebuild_dfo_layer
 from tests.graph_release.recorded import (
     MIXER_PARTIES,
     SLICE_BASE_PARTIES,
     SLICE_DECLARATIONS,
+    NoEntityPopulation,
     RecordedMixer,
     slice_platform_parts,
 )
@@ -90,6 +99,55 @@ def test_a_changed_declaration_rebuilds_the_code_index(source: Path, tmp_path: P
     )
 
 
+def _as_format(source: Path, format_version: int) -> str:
+    """Republish `source`'s release as one of `format_version`, as a deployed bucket holds it
+    before a format bump: its manifest under that format's id and that format's pointer alone,
+    and none of the parts the format lacks. Returns the release id."""
+    stored = open_release(source.as_uri(), local_dir=source / "parts").manifest
+    earlier = dataclasses.replace(
+        stored,
+        format=format_version,
+        parts=tuple(ref for ref in stored.parts if ref.name != "entities"),
+    )
+    (source / "manifests" / f"{earlier.release_id}.json").write_bytes(earlier.to_json())
+    (source / pointer_path()).unlink()
+    pointer = source / pointer_path(format_version=format_version)
+    pointer.parent.mkdir(parents=True)
+    pointer.write_bytes(Pointer(release_id=earlier.release_id).to_json())
+    return earlier.release_id
+
+
+def test_a_release_of_the_declared_earlier_format_upgrades_to_the_running_format(
+    source: Path, tmp_path: Path
+):
+    """The format-`UPGRADES_FROM` release keeps its platform parts, hard-linked, and gains the
+    DFO parts the running code builds, the `entities` part among them, as a release of
+    `FORMAT` the running reader opens."""
+    stored = open_release(source.as_uri(), local_dir=tmp_path / "stored").manifest
+    assert UPGRADES_FROM is not None
+    _as_format(source, UPGRADES_FROM)
+
+    manifest, opened = _rebuild(source, tmp_path / "rebuilt", SLICE_DECLARATIONS)
+
+    assert manifest.format == FORMAT
+    assert manifest.release_id == stored.release_id
+    assert "entities" in opened.blobs
+    assert not (tmp_path / "rebuilt" / pointer_path(format_version=UPGRADES_FROM)).exists()
+    for ref in manifest.parts:
+        if ref.layer != DFO:
+            rebuilt = tmp_path / "rebuilt" / "parts" / ref.file_name
+            assert rebuilt.stat().st_ino == (source / "parts" / ref.file_name).stat().st_ino
+
+
+def test_a_release_of_an_undeclared_format_is_refused(source: Path, tmp_path: Path):
+    _as_format(source, FORMAT - 2)
+
+    with pytest.raises(ReleaseFormatError, match=f"it holds \\['format-{FORMAT - 2}'\\]"):
+        rebuild_dfo_layer(
+            source, tmp_path / "rebuilt", graph=RecordedMixer(), declarations=SLICE_DECLARATIONS
+        )
+
+
 def test_a_non_empty_destination_is_refused(source: Path, tmp_path: Path):
     dest = tmp_path / "rebuilt"
     dest.mkdir()
@@ -133,7 +191,7 @@ def test_the_base_parties_are_read_from_the_graph_not_the_stored_part(source: Pa
 def test_a_graph_that_cannot_answer_the_base_parties_exits_unavailable(
     source: Path, tmp_path: Path, monkeypatch, failure
 ):
-    class Graph:
+    class Graph(NoEntityPopulation):
         def __init__(self, **_kwargs):
             pass
 

@@ -37,6 +37,7 @@ from dfo_platform.roles import RoleAxis
 from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations
 from graph_release.dfo import build_dfo_parts, dfo_inputs
+from graph_release.entities import ENTITIES_PART, EntityRefused, parse_entities
 from graph_release.format import DFO, PLATFORM, LoadedRelease, StagedPart, join_part_files
 from graph_release.origin import ReleaseOrigin, origin_view
 from graph_release.platform import PlatformParts, PlatformRefusal
@@ -111,6 +112,7 @@ class GateCode(StrEnum):
     CODE_INDEX_EXPORT_REFUSED = "code_index_export_refused"
     COVERAGE_VIEW_REFUSED = "coverage_view_refused"
     CODE_INDEX_UNLOADABLE = "code_index_unloadable"
+    ENTITIES_REFUSED = "entities_refused"
     ORIGIN_VIEW_REFUSED = "origin_view_refused"
     RELEASE_FAMILY_BLIND_SPOT = "release_family_blind_spot"
     RELEASE_FAMILY_SHARED_WITH_BASE = "release_family_shared_with_base"
@@ -485,7 +487,8 @@ def check_views(parts: PlatformParts, *, staged: Sequence[StagedPart]) -> tuple[
     `graph_release.views` and `graph_release.origin`, as a serving process builds them from the
     published release, and names each view that does not build: `coverage_view_refused` for
     the `CoverageIndex`, `code_index_unloadable` for the code and measure indexes,
-    `origin_view_refused` for the `ReleaseOrigin`.
+    `origin_view_refused` for the `ReleaseOrigin`, and `entities_refused` for entity records
+    that do not parse.
 
     The coverage view takes its role axes from the staged `declarations` file. The build year
     only bounds what a read elects, so the view is built without one."""
@@ -518,6 +521,13 @@ def _views(
         staged_code_indexes(read_document(index.read_bytes()))
     except ViewRefused as refusal:
         findings.append(GateFinding(GateCode.CODE_INDEX_UNLOADABLE, str(refusal)))
+    try:
+        entities = written.get(ENTITIES_PART)
+        if entities is None:
+            raise EntityRefused(f"no {ENTITIES_PART} part is staged")
+        parse_entities(entities.read_bytes())
+    except EntityRefused as refusal:
+        findings.append(GateFinding(GateCode.ENTITIES_REFUSED, str(refusal)))
     try:
         origin = origin_view(series=parts.series, edges=parts.edges, nodes=parts.nodes)
     except ViewRefused as refusal:

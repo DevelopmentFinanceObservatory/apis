@@ -1,15 +1,17 @@
 """`python -m graph_release.rebuild --source DIR --dest DIR` rebuilds a stored release's DFO layer
 with the running code's declarations, base-party read and code-index export.
 
-It opens the release `DIR/format-<FORMAT>/current.json` names under `--source`, reads the base
+It opens the release `DIR/format-<FORMAT>/current.json` names under `--source`, or, where
+`--source` holds no release of `FORMAT` and the running code declares `UPGRADES_FROM`, the
+release of that earlier format, whose platform parts this format reads unchanged. It reads the base
 parties its platform parts and `DECLARATIONS` name (`base_party_ids`) from the graph
 (`read_base_parties`), as the builder does, builds the DFO parts (`build_dfo_parts`), and writes
 under `--dest` a release root whose pointer names a manifest with the stored platform parts and
-the new DFO parts. The stored `base_parties` part is never read, so a tree that reads other arcs
+the new DFO parts, as a release of `FORMAT`. The stored `base_parties` part is never read, so a tree that reads other arcs
 for its base parties builds its code index from its own read. It reads no bucket. Every part
 file under `--dest` is a hard link into `--source` except the DFO parts the build changed, which
 are new files, so `--source` is never written. The manifest keeps the stored fields, `gates` and
-`builder_code_hash` included, apart from `parts` and `declarations_hash`. With unchanged
+`builder_code_hash` included, apart from `format`, `parts` and `declarations_hash`. With unchanged
 declarations, base parties and export code it is the stored manifest byte for byte, under the
 stored release id.
 
@@ -20,8 +22,9 @@ gets a Cloud Run ID token from Application Default Credentials.
 It prints the rebuilt release id. It exits `GRAPH_UNAVAILABLE_EXIT` (3) when the graph read
 fails or answers no node for a base party (`GraphReadError`, `GraphCapExceededError`,
 `MissingBaseParties`). Otherwise a release the running code cannot open or rebuild raises:
-`FileNotFoundError` when `--source` has no pointer of this format, `ReleaseFormatError` for a
-release this reader refuses, and `PlatformRefusal` where the declarations refuse the release.
+`ReleaseFormatError` when `--source` holds no release of `FORMAT` or of a declared
+`UPGRADES_FROM`, and for a release this reader refuses, and `PlatformRefusal` where the
+declarations refuse the release.
 
 The eval gate copies this file outside its checkouts and runs it as a script in each tree's own
 environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions and
@@ -41,6 +44,7 @@ from typing import Final
 
 from dc_graph import GraphClient
 from dc_graph.errors import GraphCapExceededError, GraphReadError
+from graph_release import format as format_module
 from graph_release.declarations import DECLARATIONS, Declarations
 from graph_release.dfo import (
     ArcReader,
@@ -53,10 +57,12 @@ from graph_release.dfo import (
 )
 from graph_release.format import (
     DFO,
+    FORMAT,
     MANIFESTS_DIR,
     PARTS_DIR,
     Manifest,
     Pointer,
+    ReleaseFormatError,
     open_release,
     pointer_path,
 )
@@ -93,7 +99,18 @@ def rebuild_dfo_layer(
         if not stored.name.endswith(".partial"):
             os.link(stored, parts_dir / stored.name)
 
-    loaded = open_release(source.resolve().as_uri(), local_dir=parts_dir)
+    source_format = source_release_format(source)
+    if source_format == FORMAT:
+        loaded = open_release(source.resolve().as_uri(), local_dir=parts_dir)
+    else:
+        print(
+            f"graph_release.rebuild: upgrading the format {source_format} release under "
+            f"{source} to format {FORMAT} (UPGRADES_FROM = {source_format})",
+            file=sys.stderr,
+        )
+        loaded = open_release(
+            source.resolve().as_uri(), local_dir=parts_dir, format_version=source_format
+        )
     stored_manifest = loaded.manifest
     platform = PlatformParts(
         **{field.name: loaded.tables[field.name] for field in dataclasses.fields(PlatformParts)}
@@ -117,6 +134,7 @@ def rebuild_dfo_layer(
 
     manifest = dataclasses.replace(
         stored_manifest,
+        format=FORMAT,
         parts=(
             *(ref for ref in stored_manifest.parts if ref.layer != DFO),
             *(part.ref for part in staged),
@@ -133,6 +151,22 @@ def rebuild_dfo_layer(
     pointer.parent.mkdir(parents=True)
     pointer.write_bytes(Pointer(release_id=manifest.release_id).to_json())
     return manifest
+
+
+def source_release_format(source: Path) -> int:
+    """The format of the release `rebuild_dfo_layer` rebuilds under `source`: `FORMAT` where
+    `source` holds a pointer of it, else the running code's `UPGRADES_FROM` where `source` holds
+    a pointer of that. Raises `ReleaseFormatError` naming the formats `source` holds otherwise.
+    `UPGRADES_FROM` is read where it exists, since a tree whose code predates it runs this file
+    too (`scripts/stage_eval_data.py`) and declares none."""
+    if (source / pointer_path(format_version=FORMAT)).exists():
+        return FORMAT
+    earlier = getattr(format_module, "UPGRADES_FROM", None)
+    if earlier is not None and (source / pointer_path(format_version=earlier)).exists():
+        return earlier
+    held = sorted(path.parent.name for path in source.glob("format-*/current.json"))
+    readable = f"format {FORMAT}" + (f" or, by upgrade, format {earlier}" if earlier else "")
+    raise ReleaseFormatError(f"{source} holds no release of {readable}; it holds {held}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -172,4 +206,5 @@ __all__ = [
     "GRAPH_UNAVAILABLE_EXIT",
     "main",
     "rebuild_dfo_layer",
+    "source_release_format",
 ]

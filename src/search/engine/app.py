@@ -69,6 +69,7 @@ from entity_resolution import (
     EntityResolver,
     SharedResolver,
     acquire_shared,
+    follow_swaps,
     release_shared,
 )
 from graph_generation import GenerationProvider
@@ -878,8 +879,12 @@ async def _open_search_deps(
 
     shared_resolvekit: SharedResolver | None = None
     if resolver is None:
-        shared_resolvekit = acquire_shared()
+        # The resolver's entity pack holds the served release's records, and follows each swap
+        # that brings other records.
+        with bound_served_release(release):
+            shared_resolvekit = acquire_shared()
         owned.callback(_logged, "EntityResolver released", release_shared, shared_resolvekit)
+        owned.callback(follow_swaps(shared_resolvekit, release))
 
     if materialise_sdmx is None:
         caching_materialise_sdmx = build_materialise_sdmx_client(generation=generation)

@@ -453,7 +453,9 @@ def _live_client(
     )
     monkeypatch.setattr(app_module, "release_shared_profiles", lambda _shared: None)
     monkeypatch.setattr(
-        app_module, "acquire_shared", lambda: SimpleNamespace(policy=MembershipPolicy([]))
+        app_module,
+        "acquire_shared",
+        lambda: SimpleNamespace(policy=MembershipPolicy([]), prepare=lambda release: None),
     )
     monkeypatch.setattr(app_module, "release_shared", lambda _shared: None)
     monkeypatch.setattr(
