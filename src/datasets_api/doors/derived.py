@@ -267,7 +267,13 @@ def derived_file[T](
         deadline=deadline,
     ):
         return then(
-            render_derived_file(source, options=options, reads=reads, site=current.settings.site)
+            render_derived_file(
+                source,
+                options=options,
+                reads=reads,
+                site=current.settings.site,
+                code_index=current.code_index,
+            )
         )
 
 

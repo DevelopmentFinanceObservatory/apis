@@ -450,8 +450,8 @@ def build_meta_door(*, deps: DepsCell, settings: DatasetsBuildSettings) -> DoorC
 
     @router.get("/api/datasets/capabilities", response_model=Capabilities)
     async def get_capabilities(request: Request) -> Response:
-        # The document carries the code index's stamp, so it is frozen per index.
-        return capabilities_document(get_index()).respond(request)
+        # The document carries the serving code index's stamp, so it is frozen per index.
+        return capabilities_document(deps.get().code_index).respond(request)
 
     @router.get(
         "/api/datasets/operations/{operation_id}",

@@ -55,7 +55,7 @@ from dfo_frame_grammar import Frame
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
 from code_index.composites import provenance_datasets
-from code_index.shared import get_index
+from code_index.query import CodeIndex
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     ManifestFacts,
@@ -491,9 +491,11 @@ def render_derived_file(
     options: MintOptions,
     reads: DerivedReads,
     site: PublicSiteSettings,
+    code_index: CodeIndex,
 ) -> DerivedFile:
     """The derived frame's file in `options`' format, alone or in a bundle, from the frame
-    `source` locates (`locate_derived_frame`). See the module docstring.
+    `source` locates (`locate_derived_frame`). A bundle's composite notes read the serving
+    code index, `code_index`. See the module docstring.
 
     Raises:
         ArtifactExpired, StoredFrameUnreadable: As `_read_stored_frame`.
@@ -553,7 +555,7 @@ def render_derived_file(
             ),
             sources=sources,
             columns=column_docs(scan, code_system_names={}),
-            composites=composite_notes(provenance_refs, index=get_index()),
+            composites=composite_notes(provenance_refs, index=code_index),
         )
         origin = site.public_site_url
         documents = assemble_bundle(
