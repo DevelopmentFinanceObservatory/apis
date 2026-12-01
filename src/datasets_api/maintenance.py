@@ -2638,7 +2638,9 @@ def _matched_frame_summed(
     """Match `version`'s frame (`_is_own_frame`) against `base_frame` less the party cut its
     trace records (`CUT`), else against a groupby its files record collapsing the cut frame
     (`SUMMED`), else `UNMATCHED`. The cut replays the trace's entries, so a party classified
-    otherwise since the mint cuts as it did then. The collapse reads `code_index`."""
+    otherwise since the mint cuts as it did then. The collapse reads `code_index`. Its process
+    folds one version at a time and holds no ledger, so the fold is bounded by that process's
+    own size."""
     # Only a dataset version names a base.
     assert isinstance(version.facts, ManifestFacts)
     trace = version.facts.trace

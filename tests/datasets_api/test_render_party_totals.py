@@ -3,9 +3,6 @@ alone and under a groupby, and the rendering it is recorded as."""
 
 from __future__ import annotations
 
-import threading
-import time
-
 import pytest
 from dfo_frame_grammar import Frame
 
@@ -154,7 +151,6 @@ def _render(
     *,
     groupby_fold_max_rows: int = 2_000_000,
     frame_rows: int | None = None,
-    deadline: float | None = None,
 ) -> tuple[RenderedDefinition, str]:
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
@@ -173,7 +169,6 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=groupby_fold_max_rows,
         frame_rows=frame_rows,
-        deadline=deadline,
         prepared_at=PREPARED_AT,
         site=SITE,
     )
@@ -283,13 +278,14 @@ def test_a_groupby_with_a_cut_sums_the_kept_members_under_one_version():
     assert "15.0" in body
 
 
-def test_a_cut_frame_past_the_fold_ceiling_refuses_before_waiting_for_a_fold(monkeypatch):
-    """A groupby of a cut frame counts the rows the cut keeps before it waits for a fold
-    permit, so a kept frame past the ceiling refuses over_ceiling, with its own count, even
-    while another render holds the permit."""
-    permits = threading.BoundedSemaphore(1)
-    monkeypatch.setattr(render, "_fold_permits", lambda: permits)
-    assert permits.acquire(blocking=False)
+def test_a_cut_frame_past_the_fold_ceiling_refuses_before_any_fold(monkeypatch):
+    """A groupby of a cut frame counts the rows the cut keeps before it folds, so a kept frame
+    past the ceiling refuses over_ceiling with its own count and no fold runs."""
+
+    def unreached(*_args, **_kwargs):
+        raise AssertionError("the fold ran")
+
+    monkeypatch.setattr(render, "_reshape_groupby_collapse", unreached)
     kept = _MEMBERS.num_rows
 
     with pytest.raises(OverCeilingError) as refused:
@@ -298,7 +294,6 @@ def test_a_cut_frame_past_the_fold_ceiling_refuses_before_waiting_for_a_fold(mon
             MintOptions(format="csv", bundle=False, groupby=_SUMMED, without_party_totals=True),
             groupby_fold_max_rows=kept - 1,
             frame_rows=_WITH_TOTAL.num_rows,
-            deadline=time.monotonic() + 0.05,
         )
 
     assert (refused.value.count, refused.value.cap) == (kept, kept - 1)

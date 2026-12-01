@@ -337,17 +337,23 @@ class _GatedTransport(httpx.MockTransport):
         super().__init__(handler)
 
 
-class _WatchedFoldPermit(threading.BoundedSemaphore):
-    """One fold permit, held at first, that signals `asked` when a render asks for it."""
+class _HeldFold:
+    """The first groupby collapse, held at its start until `release`, which signals `entered`
+    when it reaches the fold."""
 
-    def __init__(self) -> None:
-        super().__init__(1)
-        self.asked = threading.Event()
-        assert super().acquire(blocking=False)
+    def __init__(self, collapse) -> None:
+        self.entered = threading.Event()
+        self._gate = threading.Event()
+        self._collapse = collapse
 
-    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
-        self.asked.set()
-        return super().acquire(blocking, timeout)
+    def __call__(self, *args, **kwargs):
+        if not self.entered.is_set():
+            self.entered.set()
+            assert self._gate.wait(timeout=10), "the test never released the held fold"
+        return self._collapse(*args, **kwargs)
+
+    def release(self) -> None:
+        self._gate.set()
 
 
 def _groupby_client(transport: _GatedTransport):
@@ -378,17 +384,16 @@ def _post_in_thread(client, body: dict, headers: dict | None, into: list) -> thr
         pytest.param(
             "fold",
             {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}},
-            id="at-the-fold-permit",
+            id="at-the-fold",
         ),
     ],
 )
 def test_a_foreground_mint_joins_an_admitted_background_mint_with_no_second_fetch(
     monkeypatch: pytest.MonkeyPatch, held_at, options
 ):
-    """An admitted background mint is held during its SDMX fetch, or after it at the fold
-    permit another render holds, where it waits as a foreground mint does. A foreground mint of
-    the same subject arrives, joins its rebuild and is served the version it records, with the
-    SDMX requests of one mint. The rebuild's turn ends once the head advances, and the two then
+    """An admitted background mint is held during its SDMX fetch, or after it at its groupby
+    fold. A foreground mint of the same subject arrives, joins its rebuild and is served the
+    version it records, with the SDMX requests of one mint. The rebuild's turn ends once the head advances, and the two then
     ask for one rendering: the one that asks first renders it, and a background mint that
     asks second is declined, since the render it would wait on warms the rendering."""
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -403,20 +408,20 @@ def test_a_foreground_mint_joins_an_admitted_background_mint_with_no_second_fetc
 
     gate = threading.Event()
     transport = _GatedTransport(gate if held_at == "fetch" else None)
-    permit = _WatchedFoldPermit()
-    monkeypatch.setattr(render_module, "_fold_permits", lambda: permit)
+    fold = _HeldFold(render_module._reshape_groupby_collapse)
+    monkeypatch.setattr(render_module, "_reshape_groupby_collapse", fold)
     client = _groupby_client(transport)
     background: list = []
     foreground: list = []
 
     background_thread = _post_in_thread(client, body, _BACKGROUND, background)
-    held = transport.entered if held_at == "fetch" else permit.asked
+    held = transport.entered if held_at == "fetch" else fold.entered
     assert held.wait(timeout=10), "the background mint never reached the point it is held at"
     foreground_thread = _post_in_thread(client, body, None, foreground)
     # Long enough for the foreground mint to reach the rebuild it joins.
     time.sleep(0.3)
     gate.set()
-    permit.release()
+    fold.release()
     background_thread.join(timeout=10)
     foreground_thread.join(timeout=10)
 

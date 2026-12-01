@@ -19,10 +19,8 @@ the callers that do. Where a foreground mint would wait or be refused, it is ref
   operation backlog stay free after (`OperationStore.create_or_get`). The operation runs on the
   worker as any other, since its id is shared by every caller of the same rendering.
 
-Once admitted, it runs as a foreground mint does. It takes the groupby fold permit
-(`render._fold_permit`) as a foreground mint does, waiting up to its deadline, since by then it
-holds a fetched frame that callers who joined its rebuild wait on. A head that already links the
-rendering answers it with no ledger bytes.
+Once admitted, it runs as a foreground mint does. A head that already links the rendering
+answers it with no ledger bytes.
 
 The door binds the background class to the request's context (`ledger.admitting_as`), which the
 work executor carries into the mint's thread, and each limit reads it (`ledger.caller_class`,
