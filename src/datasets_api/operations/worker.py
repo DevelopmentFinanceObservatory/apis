@@ -10,24 +10,25 @@ does, from the identity alone. When they differ from the `member_dcids` its
 operation stored, the graph changed after submission: the row fails retryable with
 `upstream_version_changed`, and a resubmission resolves the new members under a new operation id.
 
-Every write is fenced on the claim's attempt token. Progress is written from the materialiser's own
-progress calls (`_FencedProgress`), with no thread: each completed chunk writes `rows_written`, and
-a write the fence refuses cancels the run at the next chunk boundary. The head advance carries the
-claim as a `HeadFence` (`DefinitionDeps.head_fence`), checked under a lock on the operation row in
-the head's own transaction, so a run that lost the row to another attempt raises `HeadFenceLost`,
-leaves the head and the materialisation table unchanged, and ends as `OperationSuperseded`. The
-run's work deadline, which the worker route sets `RUN_DEADLINE_SECONDS` after the claim time,
-replaces `deps.deadline` and bounds the whole run: `serve_definition` checks it before it stores
-the canonical frame and before the version record, and a run past it takes the transient path
-(`WorkDeadlinePassed`). The claim's lease, `LEASE_SECONDS`, outlasts the work
-deadline by the time the final writes need, and a head advance after the deadline and inside the
-lease is safe because the fence refuses it once another attempt claims the row. Deterministic
-failures are terminal. Transient failures release the row to `pending`, so the next delivery,
-the retry task the worker route schedules or else Cloud Tasks' own retry, can claim it at once.
-A release that finds the row moved on ends the run as `OperationSuperseded`, so no retry is
-scheduled. The final attempt records a retryable failure instead, so an identical resubmit can
-reset the row. Errors from parsing the stored request or `raw_fetch_guard` take the
-same failure path.
+Every write is fenced on the claim's attempt token. The materialiser's progress calls only update
+the running total (`_FencedProgress`), so a build holding a ledger reservation writes no record. A
+writer thread, started before the build and stopped after it, writes `rows_written` at once after a
+change and then at most every `PROGRESS_WRITE_SECONDS`, and a write the fence refuses cancels the
+run at the next chunk boundary. The head advance carries the claim as a `HeadFence`
+(`DefinitionDeps.head_fence`), checked under a lock on the operation row in the head's own
+transaction, so a run that lost the row to another attempt raises `HeadFenceLost`, leaves the head
+and the materialisation table unchanged, and ends as `OperationSuperseded`. The run's work
+deadline, which the worker route sets `RUN_DEADLINE_SECONDS` after the claim time, replaces
+`deps.deadline` and bounds the whole run: `serve_definition` checks it before it stores the
+canonical frame and before the version record, and a run past it takes the transient path
+(`WorkDeadlinePassed`). The claim's lease, `LEASE_SECONDS`, outlasts the work deadline by the time
+the final writes need, and a head advance after the deadline and inside the lease is safe because
+the fence refuses it once another attempt claims the row. Deterministic failures are terminal.
+Transient failures release the row to `pending`, so the next delivery, the retry task the worker
+route schedules or else Cloud Tasks' own retry, can claim it at once. A release that finds the row
+moved on ends the run as `OperationSuperseded`, so no retry is scheduled. The final attempt records
+a retryable failure instead, so an identical resubmit can reset the row. Errors from parsing the
+stored request or `raw_fetch_guard` take the same failure path.
 
 A row completes only when a snapshot read of its version narrowed to the request's rendering
 keys (`artifact_rendering_keys` under `settings.site`) lists an artifact other than statistics
@@ -53,6 +54,8 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import NoReturn
 
@@ -74,6 +77,7 @@ from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.render_ahead_queue import RENDER_AHEAD_MARKER, render_ahead_head
 from datasets_api.operations.renewal import RENEW_MARKER, renew_location, renewal_target
 from datasets_api.operations.submit import (
+    OPERATION_SUBMIT_RETRY_AFTER_MS,
     member_dcids,
     request_identity_member_dcids,
     request_identity_subject_id,
@@ -124,40 +128,92 @@ class OperationTransientFailure(Exception):
     """
 
 
+# The most often the progress writer writes (`_FencedProgress`): the shortest interval a caller
+# polls a running operation (`OPERATION_SUBMIT_RETRY_AFTER_MS`, 1.5 s), so no poll sees a total
+# staler than the one it could have read, and a lost fence stops the build within this and one
+# chunk.
+PROGRESS_WRITE_SECONDS = OPERATION_SUBMIT_RETRY_AFTER_MS / 1000
+
+
 class _FencedProgress(RowProgress):
-    """Writes the running total on every `add`, fenced on the claim's attempt token. A write
-    the fence refuses cancels the run; a store failure is logged and the next chunk writes
-    again. One lock orders the writes, so the stored total never moves backwards."""
+    """The progress of one operation run. `add` updates the running total in memory and stops
+    the build once the fence flag is set (`RowProgress.raise_if_cancelled`). It writes nothing,
+    so a build holding a ledger reservation waits on no record.
+
+    While `writing` runs, one writer thread writes the latest total, fenced on the claim's
+    attempt token: at once after a change, then at most every `interval` seconds, the totals
+    added in between written as one. A write the fence refuses sets the flag, so the build stops
+    at the first chunk after it, within `interval` and one chunk of the attempt losing the row.
+    A store failure is logged and the next write tries again. One writer orders the writes, so
+    the stored total never moves backwards. The writer's last write, of the final total, runs as
+    `writing` ends, after the build has given its reservation back."""
 
     def __init__(
         self,
         *,
         operation: Operation,
         operation_store: OperationStore,
-        subject_id: str | None = None,
+        subject_id: str | None,
+        interval: float,
     ) -> None:
         super().__init__()
         self._operation = operation
         self._operation_store = operation_store
         self._subject_id = subject_id
-        self._write_lock = threading.Lock()
+        self._interval = interval
+        self._changed = threading.Event()
+        self._stopping = threading.Event()
+        self._written = 0
 
     def add(self, rows: int) -> None:
         super().add(rows)
-        with self._write_lock:
-            try:
-                written = self._operation_store.progress(
-                    self._operation.id,
-                    attempt=self._operation.attempt_count,
-                    rows_written=self.value,
-                )
-            except Exception:
-                logger.warning(
-                    "Datasets operation %r: progress write failed; the next chunk writes again",
-                    self._operation.id,
-                    exc_info=True,
-                )
+        self._changed.set()
+
+    @contextmanager
+    def writing(self) -> Iterator[None]:
+        """Run the writer thread for the block, and write the final total as it ends."""
+        writer = threading.Thread(
+            target=self._write_changes, name=f"progress-{self._operation.id}", daemon=True
+        )
+        writer.start()
+        try:
+            yield
+        finally:
+            self._stopping.set()
+            self._changed.set()
+            writer.join()
+
+    def _write_changes(self) -> None:
+        """Write the latest total after each change, at most every `interval` seconds, until
+        `writing` ends or the fence refuses a write. A thread starts with an empty context, so
+        it holds no ledger reservation whatever the build holds."""
+        while True:
+            self._changed.wait()
+            self._changed.clear()
+            stopping = self._stopping.is_set()
+            self._write_latest()
+            if stopping or self.cancelled:
                 return
+            self._stopping.wait(self._interval)
+
+    def _write_latest(self) -> None:
+        rows_written = self.value
+        if rows_written == self._written:
+            return
+        try:
+            written = self._operation_store.progress(
+                self._operation.id,
+                attempt=self._operation.attempt_count,
+                rows_written=rows_written,
+            )
+        except Exception:
+            logger.warning(
+                "Datasets operation %r: progress write failed; the next write tries again",
+                self._operation.id,
+                exc_info=True,
+            )
+            return
+        self._written = rows_written
         if written is None:
             logger.warning(
                 "Datasets operation %r (subject_id=%r): attempt %d no longer owns the row; "
@@ -232,7 +288,10 @@ def run_operation(
     # For log lines only; the run reads the subject again inside its failure classification.
     logged_subject_id = logged_subject(operation)
     row_progress = _FencedProgress(
-        operation=operation, operation_store=operation_store, subject_id=logged_subject_id
+        operation=operation,
+        operation_store=operation_store,
+        subject_id=logged_subject_id,
+        interval=PROGRESS_WRITE_SECONDS,
     )
     # The raw version a rebuild in the run materialised, which the render ahead renders from.
     materialised: list[str] = []
@@ -271,7 +330,11 @@ def run_operation(
                 async_max_rows=deps.settings.async_max_rows,
                 async_max_requests=deps.settings.async_max_requests,
             )
-            with door_call("worker", logger=logger) as call, collecting(call.timings):
+            with (
+                row_progress.writing(),
+                door_call("worker", logger=logger) as call,
+                collecting(call.timings),
+            ):
                 return serve_current(
                     stored,
                     resolve_requests=lambda: requests,

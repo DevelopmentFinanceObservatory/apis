@@ -218,10 +218,13 @@ execution is therefore enforced against the data the run fetches once the worker
 `current.serve_current`, so a current head that holds the request's rendering answers with no fetch,
 and a rebuild advances the head.
 
-Each finished chunk writes `rows_written` from the materialiser's own progress call
-(`datasets_api.operations.worker._FencedProgress`), with no thread. A write the fence refuses
-cancels the run's `materialise.RowProgress`. The next finished chunk raises, the run writes nothing
-more, and the route answers 200 `superseded`. The head advance carries the claim as a
+Each finished chunk adds to the running total in memory
+(`datasets_api.operations.worker._FencedProgress`), so a build holding a ledger reservation writes
+no record. A writer thread, started before the build and stopped after it, writes `rows_written`
+at once after a change and then at most every `PROGRESS_WRITE_SECONDS` (1.5 s, the shortest poll
+interval), and writes the final total after the build. A write the fence refuses cancels the run's
+`materialise.RowProgress`. The next finished chunk raises, so the run stops within the interval
+and one chunk, writes nothing more, and the route answers 200 `superseded`. The head advance carries the claim as a
 `HeadFence`: `LiveHeadStore.advance_head` locks the operation row in the head's own transaction
 and, when another attempt has claimed it, raises `HeadFenceLost` with the head and the
 materialisation table unchanged, which ends the run the same way. A deterministic failure
