@@ -3744,12 +3744,21 @@ def _shape_held_family(shape: ShapeDraft) -> FamilySummary | None:
 
 
 def _walked_label(shape: ShapeDraft, group: MemberGroup, members: Mapping[str, dict]) -> str:
-    """The label of `shape` once the walk settles `group`, whose arcs `members` holds. A
-    family the catalogue's tables hold keeps the label derive or a resubmit gave it by
-    `walked_family_label`, which for a family with no total and no UN membership is the
-    name of the first member in the caller's order; any other reads as the first member
-    of `group`, least constrained first, with a name, else `shape`'s label."""
-    if _shape_held_family(shape) is not None:
+    """The label of `shape` once the walk settles `group`, whose arcs `members` holds.
+
+    A family the catalogue's tables hold keeps the label derive or a resubmit gave it by
+    `walked_family_label` where that label names the family: its total's name, a UN
+    family's shared values, or the name of a member the walk elected. Any other shape reads
+    as the first member of `group` with a name, else `shape`'s label. A sample label naming
+    a member the walk left out is renamed: "external debt disbursements to Kenya" recalls
+    IDS's IMF credit beside its recipient totals by creditor type, and the walk elects the
+    totals, so the answer takes a total's name in place of the IMF credit's."""
+    held = _shape_held_family(shape)
+    if held is not None and (
+        shape.label == held.total_name
+        or (len(held.members) > 1 and held.un_only)
+        or any(read_name(members[sv], sv) == shape.label for sv in group.family if sv in members)
+    ):
         return shape.label
     return (
         walked_family_label(
