@@ -550,6 +550,11 @@ class _RaceObservingWriter:
     def record_artifact(self, **kwargs) -> None:
         self._delegate.record_artifact(**kwargs)
 
+    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
+        self._delegate.write_inventory(
+            entries, subject_id=subject_id, content_version=content_version
+        )
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         written = self._delegate.write_version(write, trace_id=trace_id)
         self.written.append(written)

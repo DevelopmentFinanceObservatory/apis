@@ -285,6 +285,9 @@ class _RaisingVersionRecordWriter:
     def record_artifact(self, *, subject_id, content_version, artifact, trace_id=None) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
+    def write_inventory(self, entries, *, subject_id, content_version) -> None:
+        raise DatasetsStoreUnavailable("exemplar diagnostics")
+
     def write_version(self, write, *, trace_id: str | None = None) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 

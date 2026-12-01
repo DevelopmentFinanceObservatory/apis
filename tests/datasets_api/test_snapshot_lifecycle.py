@@ -28,8 +28,10 @@ from artifact_store.inventory import InventoryBatch, InventoryEntry
 from dataset_store.clock import utc_now
 from dataset_store.snapshot import LiveSnapshotReader, working_tier_expired
 from datasets_api import door_executor
+from datasets_api import serve as serve_module
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.snapshot import build_snapshot_door
+from datasets_api.reconciliation import sweep_tier
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
 from dc_sdmx import SdmxClient
@@ -400,6 +402,54 @@ class _DeferredRecordingView:
 
     def deferred(self, batch: InventoryBatch) -> ArtifactStore:
         return _DeferredRecordingView(self._store, batch=batch)
+
+
+def test_a_describe_that_raises_leaves_the_stored_frame_and_statistics_inventoried(
+    version_store, monkeypatch: pytest.MonkeyPatch
+):
+    """The inventory rows a build's stores owe are written once its reservation ends and before
+    the describe stage (`serve._record_inventory`), so a describe that raises leaves the canonical
+    frame and statistics inventoried, linked under no version, and the reconciliation sweep
+    reports neither object as orphaned."""
+    dataset_store = FakeDatasetStore()
+    artifact_store = _InventoryRecordingArtifactStore(
+        inventory=LiveArtifactInventory(store=version_store)
+    )
+    client = make_client(
+        registry=LiveSpecRegistry(store=dataset_store),
+        spec_reader=LiveSpecReader(store=dataset_store),
+        graph=_graph(),
+        sdmx=SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport()),
+        artifact_store=artifact_store,
+        version_writer=LiveVersionRecordWriter(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store),
+        reference_writer=FakeArtifactReferenceWriter(),
+        coverage=_coverage_service(),
+    )
+
+    def raising_describe(*args, **kwargs):
+        raise RuntimeError("the describe stage failed")
+
+    monkeypatch.setattr(serve_module, "describe_version", raising_describe)
+
+    resp = client.post("/api/datasets", json=_body(format="csv", bundle=False))
+
+    assert resp.status_code == 500, resp.text
+    stored = {digest for digest, tier in artifact_store._objects if tier == Tier.working.value}
+    assert len(stored) == 2
+    with version_store.transaction() as tx:
+        located = tx.fetch_all(
+            "SELECT artifact_digest FROM datasets.artifact_location WHERE tier = %s",
+            (Tier.working.value,),
+        )
+        linked = tx.fetch_all("SELECT artifact_digest FROM datasets.version_artifact")
+        versions = tx.fetch_all("SELECT content_version FROM datasets.version_record")
+    assert {row["artifact_digest"] for row in located} == stored
+    assert (linked, versions) == ([], [])
+    report = sweep_tier(
+        store=version_store, artifact_store=artifact_store, tier=Tier.working, now=utc_now()
+    )
+    assert (report.orphaned_objects, report.missing_objects) == (frozenset(), frozenset())
 
 
 def test_a_mint_through_the_real_mint_door_serves_a_snapshot_listing_the_canonical_frame(

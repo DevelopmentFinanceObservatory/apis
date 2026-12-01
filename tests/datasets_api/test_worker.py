@@ -905,7 +905,9 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
         lambda *, spec_id, deps: (SimpleNamespace(spec_id=spec_id, identity={}), []),
     )
     built = SimpleNamespace(
-        content_version="cv_stub", trace=SimpleNamespace(family_statement=UNKNOWN_FAMILY)
+        content_version="cv_stub",
+        trace=SimpleNamespace(family_statement=UNKNOWN_FAMILY),
+        inventory=(),
     )
     monkeypatch.setattr(serve_module, "build_version", lambda **_: built)
     monkeypatch.setattr(

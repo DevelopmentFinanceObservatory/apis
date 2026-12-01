@@ -22,10 +22,11 @@ row. Concurrent first writes have one winner, without a racy existence read.
 `record_artifact` adds an idempotent rendering in its own transaction, and
 `record_replacement_artifact` does the same while copying the references of the digest it
 replaces.
-`write_version` stores a serve's whole write in one transaction: the inventory
-rows its artifacts owe (`artifact_store.inventory.write_entry`), the record
-and its links, the rendered links and collapsed version when the stored record
-holds the body they were rendered from, and the served version read back.
+`write_inventory` writes the inventory rows a serve's stored artifacts owe
+(`artifact_store.inventory.write_entry`) in one transaction, and `write_version`
+stores the rest of the serve's write in another: the record and its links, the
+rendered links and collapsed version when the stored record holds the body they
+were rendered from, and the served version read back.
 `LiveVersionLister.list_versions` reads a subject's versions by `recorded_at`, newest first,
 each with the renderings of the files linked under it. Its second statement selects and orders
 those files as `LiveSnapshotReader.read_artifact_locations` does, so a rendering read from the
@@ -83,7 +84,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from artifact_store.errors import ArtifactRecordConflictError
-from artifact_store.inventory import write_entry
+from artifact_store.inventory import InventoryEntry, write_entry
 from dataset_store import DatasetStore, Transaction
 from dataset_store.snapshot import (
     VERSION_FACT_COLUMNS,
@@ -662,6 +663,29 @@ class LiveVersionRecordWriter:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         return created
 
+    def write_inventory(
+        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
+    ) -> None:
+        now = self._now()
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                for entry in entries:
+                    write_entry(tx, entry, now=now)
+        except ArtifactRecordConflictError as exc:
+            exc.subject_id = subject_id
+            exc.content_version = content_version
+            raise
+        except Exception as exc:
+            failure = (
+                f"writing the inventory of subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         now = self._now()
         record = write.record
@@ -670,14 +694,8 @@ class LiveVersionRecordWriter:
         written: WrittenVersion | None = None
         try:
             with self._store.transaction() as tx:
-                for entry in write.inventory:
-                    write_entry(tx, entry, now=now)
                 created = _insert_version(tx, record, trace_id=trace_id, now=now)
                 written = WrittenVersion(created=created, state=_state(tx, record))
-        except ArtifactRecordConflictError as exc:
-            exc.subject_id = record.subject_id
-            exc.content_version = record.content_version
-            raise
         except DescriptionDiverges:
             raise
         except Exception as exc:

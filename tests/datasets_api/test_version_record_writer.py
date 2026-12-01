@@ -106,6 +106,9 @@ class RecordingVersionRecordWriter:
     ) -> str:
         return artifact.artifact_digest
 
+    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
+        pass
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         self.record_version(write.record, trace_id=trace_id)
         return NullVersionRecordWriter().write_version(write, trace_id=trace_id)
@@ -125,6 +128,9 @@ class RaisingVersionRecordWriter:
         artifact: ArtifactRecord,
         trace_id: str | None = None,
     ) -> None:
+        raise DatasetsStoreUnavailable("exemplar diagnostics")
+
+    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:

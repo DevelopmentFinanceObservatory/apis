@@ -257,12 +257,11 @@ class VersionWrite:
     """Everything one serve writes for a version, for `VersionRecordWriter.write_version`.
 
     `record` is inserted once, and its `artifacts` (the canonical frame and series statistics, which
-    depend on no option and carry no fact a render reads) are linked whoever inserted it.
-    `inventory` holds the inventory row each written artifact owes.
+    depend on no option and carry no fact a render reads) are linked whoever inserted it. Their
+    inventory rows are written before it (`VersionRecordWriter.write_inventory`).
     """
 
     record: VersionRecord
-    inventory: tuple[InventoryEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -297,9 +296,24 @@ class VersionRecordWriter(Protocol):
         `artifact`'s, or the one a link kept."""
         ...
 
+    def write_inventory(
+        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
+    ) -> None:
+        """Write `entries`, the inventory rows the artifacts a serve of `subject_id` at
+        `content_version` stored owe, in one transaction (`inventory.write_entry`), before the
+        version write links them. A row no link names yet is harmless: the reconciliation sweep
+        counts its object as neither orphaned nor missing.
+
+        Raises:
+            ArtifactRecordConflictError: A recorded row differs in bucket or size. It carries
+                `subject_id` and `content_version`, and nothing is written.
+            DatasetsStoreUnavailable: The store failed. Nothing is written.
+        """
+        ...
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
-        """Store `write` in one transaction. It writes the inventory rows, the record and its
-        links, and reads back the version the response serves."""
+        """Store `write` in one transaction. It writes the record and its links, and reads back
+        the version the response serves."""
         ...
 
 
@@ -322,6 +336,11 @@ class NullVersionRecordWriter:
         trace_id: str | None = None,
     ) -> str:
         return artifact.artifact_digest
+
+    def write_inventory(
+        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
+    ) -> None:
+        pass
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.

@@ -7,14 +7,16 @@ call that asks for a rendering from the recorded version as it answers a head
 1. Build (`build_version`), inside one ledger reservation of the build charge
    (`ServeDeps.materialise_ledger`, `pricing.build`): materialise the resolved requests, then
    store the canonical frame and the series statistics. It returns a `BuiltVersion`, which holds
-   no frame, so the frame is freed before the reservation is given back.
+   no frame, so the frame is freed before the reservation is given back. Holding nothing, the
+   serve then writes the inventory rows the two stores owe in their own transaction
+   (`VersionRecordWriter.write_inventory`).
 2. Describe (`describe_version`), holding nothing: read the stored version when the caller's head
    names the result, read the citation and the origin findings from the graph, judge the rows
    (`manifest.judged_record`), count the year coverage (`manifest.year_coverage`), assemble the
    manifest and read the description record's labels (`version_descriptions.mint_describers`).
-3. Record, holding nothing: write the version, its canonical frame and statistics links and
-   their inventory rows in one transaction (`VersionRecordWriter.write_version`), then record
-   the run and advance the head (`_record_run`).
+3. Record, holding nothing: write the version and its canonical frame and statistics links in
+   one transaction (`VersionRecordWriter.write_version`), then record the run and advance the
+   head (`_record_run`).
 
 No graph read runs under the build charge but materialisation's own (`_materialise_scoped`),
 whose SDMX and graph reads produce the rows the charge prices, the empty-probe refusal checks
@@ -25,14 +27,16 @@ and the statistics under `store_statistics`.
 
 A serve's store work is a fixed set of transactions, each holding one `dataset_store` borrow at
 a time: the head read its caller makes, a read of the stored version only when that head names
-the result's `content_version`, one write transaction for the version record and its canonical
-frame and statistics links and inventory rows, and one for the materialisation row and head
-advance. Artifacts are stored through a `deferred` view of the artifact store, whose writes add
-their inventory rows to an `InventoryBatch` for the write transaction and read no inventory for
-new bytes. A failed canonical frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and records
-nothing, so a head names a version only once its canonical frame, statistics and
-materialisation row are durable. A describe or record stage that raises leaves the stored frame
-and statistics with no inventory row, as a failed version write does. A version a concurrent
+the result's `content_version`, one write transaction for the inventory rows of the canonical
+frame and statistics, one for the version record and their links, and one for the
+materialisation row and head advance. Artifacts are stored through a `deferred` view of the
+artifact store, whose writes add their inventory rows to an `InventoryBatch` and read no
+inventory for new bytes, so the build's reservation waits on no record write. A failed
+canonical frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and records nothing, so a head
+names a version only once its canonical frame, statistics and materialisation row are durable.
+A describe or record stage that raises leaves the stored frame and statistics inventoried and
+unlinked, which the reconciliation sweep reports as neither orphaned nor missing, and a retry's
+write of the same bytes deduplicates against them. A version a concurrent
 first mint recorded first is found by the write transaction, which links this call's frame and
 statistics beside its record and answers its stored body.
 
@@ -475,7 +479,8 @@ class BuiltVersion:
     component runs read (`_ComponentRun`); each is `None` for the other kind of identity. The
     origin reads of the describe stage take them (`_origin_findings`, `_component_findings`).
     `frame_record` and `statistics_artifact` are the stored canonical frame and statistics, and
-    `inventory` the inventory rows their writes owe, which the version write records.
+    `inventory` the inventory rows their writes owe, which the serve writes once the build's
+    reservation ends (`VersionRecordWriter.write_inventory`).
     """
 
     content_version: str
@@ -817,9 +822,9 @@ def build_version(
 
     The canonical frame streams into the store from every frame chunk, then the statistics are
     stored, both through a `deferred` view of the artifact store, whose inventory rows the
-    version write records. A failed canonical frame write logs
-    `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline` is checked before
-    either write.
+    caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
+    frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
+    is checked before either write.
     """
     components = composite_components(stored.identity, code_index=deps.code_index)
     materialise = partial(
@@ -1076,7 +1081,9 @@ def serve_definition(
     replaced the request's bound release, raises retryable `MintBackpressure` (503) before
     anything is fetched. The build returns a `BuiltVersion`, which holds no frame, so the frame
     is freed before the reservation is given back, and the describe and record stages, which
-    wait on the graph and the store, hold nothing.
+    wait on the graph and the store, hold nothing. The inventory rows the build's stores owe are
+    written before the describe stage (`_record_inventory`), so a describe or record stage that
+    raises leaves the stored bytes inventoried.
     """
     with bounded_materialise_slot(
         deps.materialise_ledger,
@@ -1093,6 +1100,7 @@ def serve_definition(
             coverage_index=coverage_index,
             progress=progress,
         )
+    _record_inventory(built, subject_id=stored.spec_id, deps=deps)
     described = describe_version(
         built,
         stored=stored,
@@ -1119,6 +1127,18 @@ def serve_definition(
         family=built.trace.family_statement,
         content_version=built.content_version,
     )
+
+
+def _record_inventory(built: BuiltVersion, *, subject_id: str, deps: ServeDeps) -> None:
+    """Write the inventory rows `built`'s stores owe in their own transaction
+    (`VersionRecordWriter.write_inventory`), for `subject_id`. The version write links them."""
+    if not built.inventory:
+        return
+    _check_work_deadline(deps, "recording the stored frame and statistics")
+    with phase("record"):
+        deps.version_writer.write_inventory(
+            built.inventory, subject_id=subject_id, content_version=built.content_version
+        )
 
 
 def _base_record(
@@ -1197,8 +1217,8 @@ def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) ->
 def _record_version(
     described: DescribedVersion, *, deps: ServeDeps, trace_id: str | None
 ) -> Manifest:
-    """Write the version record of `described`, its canonical frame and statistics links and
-    their inventory rows in one transaction (`VersionRecordWriter.write_version`), and return
+    """Write the version record of `described` and its canonical frame and statistics links in
+    one transaction (`VersionRecordWriter.write_version`), and return
     what the serve answers: the described manifest when this call inserted the version, else
     the stored body (`persisted_manifest`), whether the version was on record before the build
     or a concurrent first mint recorded it since."""
@@ -1212,7 +1232,6 @@ def _record_version(
                     artifacts=_option_free(built.statistics_artifact, built.frame_record),
                     describer=described.describer,
                 ),
-                inventory=built.inventory,
             ),
             trace_id=trace_id,
         )
