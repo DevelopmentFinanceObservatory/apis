@@ -19,7 +19,7 @@ import pytest
 from assembler.bind import count_periods
 from assembler.frame_view import compute_structural_view
 from dc_sdmx import SdmxClient
-from materialise import EnrichmentLookup, MaterialisationRequest, generation, materialise_group
+from materialise import MaterialisationRequest, generation, materialise_group
 from materialise.codes import MaterialisationWarning
 from materialise.errors import MixedGrainError
 from materialise.facets import (
@@ -137,7 +137,6 @@ def _materialise(
         list(requests),
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -210,7 +209,6 @@ def test_a_group_member_serves_no_row_from_a_facet_only_another_member_dispatche
         [_request(_RATE), _request(_YOUTH)],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

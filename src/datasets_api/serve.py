@@ -10,7 +10,7 @@ call that asks for a rendering from the recorded version as it answers a head
    no frame, so the frame is freed before the reservation is given back. Holding nothing, the
    serve then writes the inventory rows the two stores owe in their own transaction
    (`VersionRecordWriter.write_inventory`).
-2. Describe (`describe_version`), holding nothing: read a composite's output profile labels
+2. Describe (`describe_version`), holding nothing: read the output profile's labels
    (`MeasuredProfile.labelled`), read the stored version when the caller's head
    names the result, read the citation and the origin findings from the graph, judge the rows
    (`manifest.judged_record`), count the year coverage (`manifest.year_coverage`), assemble the
@@ -485,9 +485,8 @@ class BuiltVersion:
     origin reads of the describe stage take them (`_origin_findings`, `_component_findings`).
     `frame_record` and `statistics_artifact` are the stored canonical frame and statistics, and
     `inventory` the inventory rows their writes owe, which the serve writes once the build's
-    reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is a composite's
-    measured profile, whose labels the describe stage reads (`LabelledVersion`), and every other
-    build's profile.
+    reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is the frame's
+    measured profile, whose labels the describe stage reads (`LabelledVersion`).
     """
 
     content_version: str
@@ -496,7 +495,7 @@ class BuiltVersion:
     coverage: Coverage
     warnings: tuple[MaterialisationWarning, ...]
     series_statistics: SeriesStatisticsFacts
-    output_profile: OutputProfile | MeasuredProfile
+    output_profile: MeasuredProfile
     dependencies: Dependencies
     series_conversions: Mapping[SeriesKey, SeriesConversion]
     default_scope: tuple[str, ...]
@@ -523,12 +522,10 @@ class LabelledVersion(BuiltVersion):
 def _labelled(
     built: BuiltVersion, *, enrichment: EnrichmentLookup, deadline: float | None
 ) -> LabelledVersion:
-    """`built` with its output profile's graph fields read: a composite's measured profile
-    through `enrichment`, within `deadline` (`MeasuredProfile.labelled`). Every other build's
-    profile was read in materialisation, so it reads nothing."""
-    profile = built.output_profile
-    if isinstance(profile, MeasuredProfile):
-        profile = profile.labelled(enrichment, deadline=deadline)
+    """`built` with its output profile's graph fields read through `enrichment`, within
+    `deadline` (`MeasuredProfile.labelled`). Every build's profile is labelled here, once,
+    holding nothing."""
+    profile = built.output_profile.labelled(enrichment, deadline=deadline)
     facts = {
         member.name: getattr(built, member.name)
         for member in fields(BuiltVersion)
@@ -617,7 +614,6 @@ def _materialise_scoped(
     graph: GraphReader,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     member_concurrency: int,
     rate_cache: RateTableCache,
     coverage_index: CoverageIndex | None,
@@ -639,7 +635,6 @@ def _materialise_scoped(
                     ceiling=ceiling,
                     materialiser_build=materialiser_build,
                     capability_version=capability_version,
-                    enrichment=enrichment,
                     parties=code_index.parties,
                     member_concurrency=member_concurrency,
                     rate_cache=rate_cache,
@@ -864,7 +859,6 @@ def build_version(
         graph=deps.graph,
         materialiser_build=deps.materialiser_build,
         capability_version=deps.capability_version,
-        enrichment=deps.enrichment,
         member_concurrency=deps.member_concurrency,
         rate_cache=deps.rate_cache,
         coverage_index=coverage_index,
@@ -969,8 +963,8 @@ def describe_version(
     head_content_version: str | None = None,
     documented: bool = True,
 ) -> DescribedVersion:
-    """Describe `built` for its record, holding no reservation: read a composite's output
-    profile labels (`_labelled`), then read the stored version when
+    """Describe `built` for its record, holding no reservation: read its output profile's
+    labels (`_labelled`), then read the stored version when
     the caller's head names it (`head_content_version`, `_persisted_state`), the citation of
     the sources its figures come from (`manifest.source_refs_of`), with each source's
     documentation only when `documented` and the version is not on record, and the origin

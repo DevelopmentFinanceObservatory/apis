@@ -12,7 +12,6 @@ import pytest
 
 from dc_sdmx import SdmxClient
 from materialise import (
-    EnrichmentLookup,
     MaterialisationRequest,
     materialise_group,
     materialise_preview,
@@ -127,7 +126,6 @@ def test_single_member_latest_window_sends_time_period_latest():
         ),
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -152,7 +150,6 @@ def test_single_member_non_latest_window_omits_time_period():
         _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=RequestedWindow(kind="all")),
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -183,7 +180,6 @@ def test_single_member_latest_window_blank_value_at_latest_period_serves_no_row(
         ),
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -240,7 +236,6 @@ def test_group_member_time_period_matches_each_members_own_window_kind():
         ],
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
@@ -398,7 +393,6 @@ def _served_latest(
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             materialiser_build="build-123",
             capability_version="cap-v1",

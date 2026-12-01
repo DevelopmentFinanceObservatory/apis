@@ -7,7 +7,7 @@ never splits these small fixtures.
 from __future__ import annotations
 
 import materialise.generation as generation_module
-from materialise import EnrichmentLookup, materialise_group
+from materialise import materialise_group
 
 from ._group_support import (
     _BARE_A,
@@ -73,7 +73,6 @@ def _run(
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

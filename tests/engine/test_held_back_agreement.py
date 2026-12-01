@@ -27,7 +27,7 @@ from code_index.shared import get_index
 from datasets_api.adapter import identity_requested_window
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest import _window_holds, held_back_coverage
-from materialise import EnrichmentLookup, MaterialisationRequest, materialise_spec
+from materialise import MaterialisationRequest, materialise_spec
 from materialise.graph import Facet
 from materialise.held_runs import HeldRun
 from materialise.window import RequestedWindow
@@ -260,7 +260,6 @@ def _role_minted(metadata: dict[str, FacetMetadata]) -> list[_Stated]:
         request,
         sdmx=agreement._role_materialise_sdmx(_ROLE_FACETS, _ROLE_PROVENANCES),
         graph=reader,
-        enrichment=EnrichmentLookup(reader),
         parties={},
         materialiser_build="build-test",
         capability_version="cap-test",

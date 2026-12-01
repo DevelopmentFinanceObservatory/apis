@@ -214,8 +214,9 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
     """A bundle first mint, a re-mint of a version on record, a write that loses a concurrent
     first mint, a render refusal and a first-mint groupby collapse each read the graph while
     they hold a reservation only inside materialisation (`serve._materialise_scoped`) or a
-    render's enrichment (`render.render_and_store`). Each also reads the graph holding nothing,
-    to describe the version or to read its labels. An enrichment lookup counts as a read
+    render's enrichment (`render.render_and_store`), and every label read of a build's output
+    profile holds nothing. Each also reads the graph holding nothing, to describe the version
+    or to read its labels. An enrichment lookup counts as a read
     whether or not its cache answers it, so a label read placed under a reservation shows even
     when an earlier read warmed the cache.
 
@@ -308,6 +309,19 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
     assert all(any(not read.held for read in made) for made in reads.values()), reads
     assert any(
         read.held and read.inside == "materialise" for made in reads.values() for read in made
+    ), reads
+    # Every build is labelled once, holding nothing (`serve.describe_version`): a label read
+    # under a reservation is a render's own, never materialisation's.
+    held_lookups = {
+        name: [read for read in made if read.method == "lookup" and read.held]
+        for name, made in reads.items()
+    }
+    assert {
+        name: [read for read in made if read.inside != "render"]
+        for name, made in held_lookups.items()
+    } == {name: [] for name in reads}
+    assert all(
+        any(read.method == "lookup" and not read.held for read in made) for made in reads.values()
     ), reads
     # The builds and the renders stored under their reservations, each through a deferred view.
     assert store.deferred_while_held > 0

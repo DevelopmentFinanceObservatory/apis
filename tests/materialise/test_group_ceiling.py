@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from dc_sdmx import SdmxClient
-from materialise import EnrichmentLookup, materialise_group, materialise_spec
+from materialise import materialise_group, materialise_spec
 from materialise.errors import OverCeilingError
 from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
@@ -169,7 +169,6 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=ceiling,
             materialiser_build="build-123",
@@ -238,7 +237,6 @@ def test_group_latest_window_over_a_huge_raw_response_does_not_early_refuse_and_
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         ceiling=ceiling,
         materialiser_build="build-123",
@@ -298,7 +296,6 @@ def test_group_shared_raw_budget_refuses_a_combined_total_neither_member_alone_w
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=ceiling,
             materialiser_build="build-123",
@@ -385,7 +382,6 @@ def test_group_latest_window_spans_members_with_different_latest_years():
         requests,
         sdmx=sdmx,
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         ceiling=10,
         materialiser_build="build-123",
@@ -472,7 +468,6 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
         requests[0],
         sdmx=sdmx_solo,
         graph=graph_solo,
-        enrichment=EnrichmentLookup(graph_solo),
         parties={},
         ceiling=3,
         materialiser_build="build-123",
@@ -486,7 +481,6 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=3,
             materialiser_build="build-123",
@@ -578,7 +572,6 @@ def test_shared_chunk_mid_stream_ceiling_names_a_member_of_the_chunk_not_a_speci
             requests,
             sdmx=sdmx,
             graph=graph,
-            enrichment=EnrichmentLookup(graph),
             parties={},
             ceiling=ceiling,
             materialiser_build="build-123",

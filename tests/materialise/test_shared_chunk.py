@@ -13,7 +13,7 @@ import pytest
 
 from dc_sdmx import SdmxClient, SdmxIncompatibleVariablesError
 from dc_sdmx.errors import SdmxResponseError
-from materialise import EnrichmentLookup, MaterialisationRequest, materialise_group
+from materialise import MaterialisationRequest, materialise_group
 from materialise import generation as generation_module
 from materialise.errors import MembersNotHeldError, OverCeilingError
 from materialise.facets import CoverageAdmission, FacetBinding, FacetSelection
@@ -247,7 +247,6 @@ def _materialise_rejected_chunk(graph: FakeGraphReader) -> None:
             transport=httpx.MockTransport(handler),
         ),
         graph=graph,
-        enrichment=EnrichmentLookup(graph),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",

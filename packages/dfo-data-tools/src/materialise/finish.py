@@ -27,7 +27,6 @@ from materialise.codes import (
 from materialise.content_version import mint_version_from_digest
 from materialise.convert import ConversionRecord
 from materialise.dependencies import Dependencies
-from materialise.enrichment import EnrichmentLookup
 from materialise.errors import MaterialisationUsageError
 from materialise.facets import FacetSelection, binds_no_place, selected_continued_series
 from materialise.frame_build import fold_method_periods
@@ -40,7 +39,7 @@ from materialise.generation import (
     _PreviewOutcome,
     bare_stat_var_ref,
 )
-from materialise.profile import compute_output_profile, compute_output_profile_from_chunks
+from materialise.profile import measure_output_profile_from_chunks
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace, ResolvedStatVar
 from materialise.window import (
@@ -208,14 +207,14 @@ def _finish_member(
     *,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
     dependencies: Dependencies,
     graph_revision: str | None,
 ) -> pipeline.MaterialisationResult:
     """After generation returns, builds the version, warnings, per-series statistics, output
-    profile, and trace. `output_profile_seconds` records the
-    profile computation time."""
+    profile, and trace. The output profile is measured, its role columns' graph fields left to
+    the caller (`profile.MeasuredProfile.labelled`), so finishing reads no graph.
+    `output_profile_seconds` records the profile computation time."""
     frame_digest = frame_sha256(outcome.frame)
     content_version = mint_version_from_digest(frame_digest)
     # Statistics derive from the frame but do not enter its content-version preimage.
@@ -223,11 +222,8 @@ def _finish_member(
     statistics_sink.write(compute_series_statistics_table(outcome.frame))
     series_statistics = statistics_sink.finish()
     profile_start = time.perf_counter()
-    output_profile = compute_output_profile(
-        outcome.frame,
-        role_columns=request.declared_roles,
-        enrichment=enrichment,
-        parties=parties,
+    output_profile = measure_output_profile_from_chunks(
+        lambda: iter((outcome.frame,)), role_columns=request.declared_roles, parties=parties
     )
     output_profile_seconds = time.perf_counter() - profile_start
     method_periods: dict[str, tuple[str, str]] = {}
@@ -329,7 +325,6 @@ def _finish_group(
     *,
     materialiser_build: str,
     capability_version: str,
-    enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
     dependencies: Dependencies,
     graph_revision: str | None,
@@ -337,7 +332,8 @@ def _finish_group(
 ) -> pipeline.MaterialisationResult:
     """Runs after generation returns. Mints from `outcome.frame_sha256`, computed
     during the group's single fetch, so hashing rereads no rows. The group's single fetch builds
-    per-series statistics. The output profile consumes chunks one at a time.
+    per-series statistics. The output profile consumes chunks one at a time and is measured,
+    its role columns' graph fields left to the caller (`profile.MeasuredProfile.labelled`).
 
     Sorts `resolved_stat_vars` by StatVar and looks up counts by StatVar, so zero-row members
     remain in the trace regardless of request order. The output profile uses the shared role
@@ -347,11 +343,8 @@ def _finish_group(
     converted = _sorted_converted_members(outcome.member_conversion_records)
     series_statistics = outcome.series_statistics
     profile_start = time.perf_counter()
-    output_profile = compute_output_profile_from_chunks(
-        outcome.frame_chunks,
-        role_columns=requests[0].declared_roles,
-        enrichment=enrichment,
-        parties=parties,
+    output_profile = measure_output_profile_from_chunks(
+        outcome.frame_chunks, role_columns=requests[0].declared_roles, parties=parties
     )
     output_profile_seconds = time.perf_counter() - profile_start
 
