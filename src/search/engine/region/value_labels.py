@@ -11,10 +11,11 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
 from code_index.shared import get_index, get_measure_index
-from code_index.tokens import tokenize
+from code_index.tokens import Token, tokenize
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads
 from search.engine.qualifier_match import QualifierMatch, token_occurrences
+from search.engine.region.place_spans import Spans, inside_places, place_spans, provider_texts
 from search.engine.retrieval.bound_values import applies_value
 from search.render.labels import _humanize_ref
 
@@ -125,18 +126,32 @@ def _worded_values(
     state: ResolveState, prop: str, values: Sequence[str], labels: Mapping[str, str]
 ) -> tuple[str, ...]:
     """The `values` on `prop` one of whose names (`value_names`) is a run of the variable, a
-    dropped qualifier phrase or the single-variable query, each read separately."""
-    texts = [state.variable, *state.dropped_qualifier_phrases]
-    if query_text := state.query_text:
-        texts.append(query_text)
-    sources = [tokenize(text) for text in dict.fromkeys(texts)]
+    dropped qualifier phrase or the single-variable query, each read separately. A name of
+    the query naming only some of the words of a place the part names, or all of the words
+    of a provider it names, is the place's word (`place_spans`), in a variable or dropped
+    phrase that is the query's own text as well."""
+    query_text = state.query_text
+    texts = [
+        state.variable,
+        *state.dropped_qualifier_phrases,
+        *([query_text] if query_text else []),
+    ]
+    query_spans = (
+        place_spans(query_text, places, providers=provider_texts(state))
+        if query_text and (places := state.entity_texts)
+        else ()
+    )
+    sources: list[tuple[tuple[Token, ...], Spans]] = [
+        (tokenize(text), query_spans if text == query_text else ()) for text in dict.fromkeys(texts)
+    ]
     return tuple(
         value
         for value in values
         if any(
-            token_occurrences(tokens, name)
-            for tokens in sources
+            not inside_places(start, end, places)
+            for tokens, places in sources
             for name in value_names(prop, value, labels.get(value))
+            for start, end in token_occurrences(tokens, name)
         )
     )
 

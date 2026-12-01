@@ -166,7 +166,10 @@ def load_item(path: Path) -> GoldenItem:
         code_index=get_index(),
     )
     request = BindRequest(
-        **args, query_text="", apply_policies=step, policy_chooses_on=step.chooses_on
+        **args,
+        query_text="",
+        apply_policies=step,
+        policy_chooses_on=step.chooses_on,
     )
     quantity = {k: decode(v) for k, v in record["quantity_args"].items()}
     return GoldenItem(

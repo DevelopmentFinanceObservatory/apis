@@ -10,7 +10,7 @@ read takes one `QuantityRequest`, and the rating one `StatedWordsRequest`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
@@ -48,10 +48,11 @@ class ApplyPolicies(Protocol):
 class PolicyChoosesOn(Protocol):
     """Whether a house policy, run over the menu shapes at `indices` alone, would choose
     between their values on the shape-kind measure axis `axis` (`house_policy.chooses_on`).
-    `policies` limits the policies asked. It runs no policy step."""
+    `policies` limits the policies asked, and None asks the policies the step runs. It runs
+    no policy step."""
 
     def __call__(
-        self, indices: Sequence[int], axis: str, *, policies: Sequence[PolicyName] = ...
+        self, indices: Sequence[int], axis: str, *, policies: Sequence[PolicyName] | None = ...
     ) -> bool: ...
 
 
@@ -132,7 +133,9 @@ class BindResult:
     binder that offers no such rating leaves it False. `stated_words` holds the
     probability, by menu index and nominated word (`BindRequest.nominated_words`), that
     the shape's series states what the word names, for a binder that asks it in the bind;
-    empty for one that does not.
+    empty for one that does not. `redraft` drafts another menu shape, by index, from
+    the answers the bind already holds, with the engine's rules applied, for a binder whose
+    answers cover every menu shape (Jev); None for one whose do not.
     """
 
     output: _UniversalBindOutput
@@ -142,6 +145,7 @@ class BindResult:
     scores: Mapping[str, Sequence[float] | float] = field(default_factory=dict)
     none_first: bool = False
     stated_words: Mapping[tuple[int, str], float] = field(default_factory=dict)
+    redraft: Callable[[int], Sequence[SlotBindingDraft]] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -153,10 +157,11 @@ class StatedWordsRequest:
     `BindRequest.nominated_words`, the final bindings, and the bind call's result. `served`
     names the members the read served (`phase_rank_bind.served_member_names`), and is
     empty before a read; the binder names them only when they differ from the shape's
-    label (`stated_words_read.serves_beyond_label`). `on_bind_menu` is False only for the
-    basis sibling the house policies moved the election to, which the binder did not read
-    (`phase_rank_bind._answer_on_basis_sibling`), so the bind rated none of its words. `part` and `pool` join a binder's log lines to the
-    part's, as on `QuantityRequest`."""
+    label (`stated_words_read.serves_beyond_label`). `on_bind_menu` is False for a shape
+    seated after the binder's menu (`ResolveState.bind_menu_size`): a basis sibling, the
+    house rule's dataset's shape or a stand-in for a declined menu, whose words the bind
+    rated none of. `part` and `pool` join a binder's log lines to the part's, as on
+    `QuantityRequest`."""
 
     variable: str
     shape: ShapeDraft

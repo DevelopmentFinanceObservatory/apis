@@ -1,0 +1,129 @@
+{
+ "state": {
+  "variable_phrase": "grant-equivalent official development assistance",
+  "query": ""
+ },
+ "questions": {
+  "elect": {
+   "type": "choice",
+   "instructions": "Which measure best measures the quantity `variable_phrase` names, ignoring which dataset or source it comes from?",
+   "criteria": {
+    "Shape 0": "'Financial flow grant equivalents, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type)",
+    "Shape 1": "'Financial flow grant equivalents as a share of GNI, official development assistance, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; divided by PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal of the provider; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type)"
+   }
+  },
+  "electq": {
+   "type": "choice",
+   "instructions": "`variable_phrase` is the measure the user asks for in `query`. Which measure gives the user what they ask for?",
+   "criteria": {
+    "Shape 0": "'Financial flow grant equivalents, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type)",
+    "Shape 1": "'Financial flow grant equivalents as a share of GNI, official development assistance, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; divided by PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal of the provider; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type)",
+    "none": "None of these measures what the user asks for."
+   }
+  },
+  "m|0": {
+   "type": "noul",
+   "instructions": "Does the measure 'Financial flow grant equivalents, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type), or a part of it its slots select, measure the quantity `variable_phrase` names? Ignore a per-person, per-area, percentage, share or ratio form, or the base it divides by, and ignore which dataset or source it comes from.",
+   "criteria": {
+    "true": "It, or a part of it, measures the quantity the phrase names.",
+    "false": "It measures a different quantity or a differently named indicator."
+   }
+  },
+  "mq|0": {
+   "type": "noul",
+   "instructions": "`variable_phrase` is the measure the user asks for in `query`. Would the measure 'Financial flow grant equivalents, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type), or a part of it its slots select, give the user what they ask for? Ignore a per-person, per-area, percentage, share or ratio form, or the base it divides by."
+  },
+  "named|0": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` name the dataset or source the measure 'Financial flow grant equivalents, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type) comes from, by its name or acronym (as 'CRS', 'DAC2a' or 'IDS')?"
+  },
+  "m|1": {
+   "type": "noul",
+   "instructions": "Does the measure 'Financial flow grant equivalents as a share of GNI, official development assistance, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; divided by PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal of the provider; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type), or a part of it its slots select, measure the quantity `variable_phrase` names? Ignore a per-person, per-area, percentage, share or ratio form, or the base it divides by, and ignore which dataset or source it comes from.",
+   "criteria": {
+    "true": "It, or a part of it, measures the quantity the phrase names.",
+    "false": "It measures a different quantity or a differently named indicator."
+   }
+  },
+  "mq|1": {
+   "type": "noul",
+   "instructions": "`variable_phrase` is the measure the user asks for in `query`. Would the measure 'Financial flow grant equivalents as a share of GNI, official development assistance, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; divided by PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal of the provider; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type), or a part of it its slots select, give the user what they ask for? Ignore a per-person, per-area, percentage, share or ratio form, or the base it divides by."
+  },
+  "named|1": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` name the dataset or source the measure 'Financial flow grant equivalents as a share of GNI, official development assistance, OECD DAC1' (grantEquivalent of FinancialFlow; Nominal; divided by PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal of the provider; restricted to official development assistance; parts selectable by DAC 1 aid type, financial flow type) comes from, by its name or acronym (as 'CRS', 'DAC2a' or 'IDS')?"
+  },
+  "mv|grantEquivalent": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` name grant equivalent? It means: A measure of the provider's effort: the amount effectively given through a transaction, equal to its face value multiplied by its grant element. A grant is given in full; a loan gives only the portion extended by lending below market rates, so more concessional terms yield a higher grant equivalent."
+  },
+  "part|how:dac1AidType": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` ask for one particular DAC 1 aid type, narrower than the measure it names as a whole?",
+   "criteria": {
+    "true": "It names a part, subgroup or category of DAC 1 aid type the measure could be split by, as 'agriculture GDP' names a sector or 'female literacy' a sex.",
+    "false": "Any DAC 1 aid type its words imply is what the measure itself covers in full, as 'GDP' implies all economic activities and 'life expectancy' implies at birth."
+   }
+  },
+  "n|how:dac1AidType|0": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` narrow the measure to the DAC 1 aid type 'official and private flow'?",
+   "criteria": {
+    "true": "The phrase names this value, a synonym of it, or a narrower term that implies it (as 'neonatal' implies under one month old).",
+    "false": "The phrase says nothing about it, or shares a word with it only inside a term that means something else (as 'grant' in 'grant equivalent')."
+   }
+  },
+  "n|how:dac1AidType|1": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` narrow the measure to the DAC 1 aid type 'grant equivalent of individual private sector instrument activities under the institutional approach'?",
+   "criteria": {
+    "true": "The phrase names this value, a synonym of it, or a narrower term that implies it (as 'neonatal' implies under one month old).",
+    "false": "The phrase says nothing about it, or shares a word with it only inside a term that means something else (as 'grant' in 'grant equivalent')."
+   }
+  },
+  "n|how:dac1AidType|2": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` narrow the measure to the DAC 1 aid type 'capital increase of a private sector instrument vehicle under the instrument approach'?",
+   "criteria": {
+    "true": "The phrase names this value, a synonym of it, or a narrower term that implies it (as 'neonatal' implies under one month old).",
+    "false": "The phrase says nothing about it, or shares a word with it only inside a term that means something else (as 'grant' in 'grant equivalent')."
+   }
+  },
+  "n|how:dac1AidType|3": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` narrow the measure to the DAC 1 aid type 'outstanding ODA equity at transition to ex-ante grant-equivalent measurement'?",
+   "criteria": {
+    "true": "The phrase names this value, a synonym of it, or a narrower term that implies it (as 'neonatal' implies under one month old).",
+    "false": "The phrase says nothing about it, or shares a word with it only inside a term that means something else (as 'grant' in 'grant equivalent')."
+   }
+  },
+  "n|how:dac1AidType|4": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` narrow the measure to the DAC 1 aid type 'decapitalisation and dividend from a private sector instrument vehicle not capitalised through ODA'?",
+   "criteria": {
+    "true": "The phrase names this value, a synonym of it, or a narrower term that implies it (as 'neonatal' implies under one month old).",
+    "false": "The phrase says nothing about it, or shares a word with it only inside a term that means something else (as 'grant' in 'grant equivalent')."
+   }
+  },
+  "n|how:dac1AidType|5": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` narrow the measure to the DAC 1 aid type 'contribution to United Nations peace operations'?",
+   "criteria": {
+    "true": "The phrase names this value, a synonym of it, or a narrower term that implies it (as 'neonatal' implies under one month old).",
+    "false": "The phrase says nothing about it, or shares a word with it only inside a term that means something else (as 'grant' in 'grant equivalent')."
+   }
+  },
+  "n|how:dac1AidType|6": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` narrow the measure to the DAC 1 aid type 'official development finance mobilising private finance'?",
+   "criteria": {
+    "true": "The phrase names this value, a synonym of it, or a narrower term that implies it (as 'neonatal' implies under one month old).",
+    "false": "The phrase says nothing about it, or shares a word with it only inside a term that means something else (as 'grant' in 'grant equivalent')."
+   }
+  },
+  "several|how:dac1AidType": {
+   "type": "noul",
+   "instructions": "Does `variable_phrase` name two or more distinct kinds of DAC 1 aid type together, as 'health and education' names two sectors?"
+  }
+ }
+}

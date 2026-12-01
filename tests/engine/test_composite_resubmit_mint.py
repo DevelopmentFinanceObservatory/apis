@@ -39,6 +39,7 @@ from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM
 from tests.engine.test_composite_mint import _headline_coverage, _recorded_builds
 from tests.engine.test_dac2a_destination_populations import (
     _AT_TOTAL,
+    _AT_TOTAL_NET,
     _HELD,
     _IMPUTED_ONLY,
     _SCENARIOS,
@@ -230,7 +231,7 @@ def test_a_streamed_composite_resubmit_launches_none_of_its_table_s_probes(
     [
         *(pytest.param(scenario, _HELD, id=scenario) for scenario in ("H1", "H2", "H5", "H6")),
         pytest.param("D2", _AT_TOTAL, id="D2"),
-        pytest.param("D2-ranking", _AT_TOTAL, id="D2-ranking"),
+        pytest.param("D2-ranking", _AT_TOTAL_NET, id="D2-ranking"),
     ],
 )
 def test_a_fresh_answer_equals_a_resubmit_of_its_definition(

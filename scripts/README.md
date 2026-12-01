@@ -167,6 +167,21 @@ Needs `GEMINI_API_KEY` and `GRAPH_RELEASE_URI` (the engine serves the code index
 
 By hand, when re-checking the corpus's timing claims against a live deployment.
 
+## `measure_house_move_nouls.py`
+
+Measures the `split|P` and `narrow|P` questions the house move asks, of each slot the elected shape keys by and the house rule's dataset's shape lacks, against the labels in `tests/fixtures/house_move_labels.yaml`. `run` posts each labelled case to the app in process and appends one JSON line per case: the answer, the settled slots and series, each bind's menu and election, each `house_dataset_seat` line, and the size of each candidate pool derivation reads. `--arm plain` runs the Jev route with no move slots, `--arm base --src` runs a base export, an arm starting with `g` runs the Gemini route asking Gemini Decision 1, and `--arm gplain` runs the Gemini route with no decision model, where a move that needs a question keeps the elected table. `report` prints the Jev answers' agreement with the labels at the 0.3 and 0.7 cuts with the margin, the drift against the noise between two `plain` runs, and the pool sizes against base; `gemini-report` prints the same for the decision model's answers, the seats whose verdict contradicts the case's `expect` label as false allows and false refusals, and the call's time, tokens and cost.
+
+```bash
+uv run --no-sync python scripts/measure_house_move_nouls.py run --arm nouls --run 1 --out runs/house-move
+uv run --no-sync python scripts/measure_house_move_nouls.py run --arm gemini --run 1 --out runs/house-move
+uv run --no-sync python scripts/measure_house_move_nouls.py report --out runs/house-move
+uv run --no-sync python scripts/measure_house_move_nouls.py gemini-report --out runs/house-move
+```
+
+Needs the Jev and Gemini keys and the dev graph settings, with `SEARCH_BINDER=jev` and `SEARCH_JEV_TRAFFIC_PCT=100`. A run appends to its file and skips the cases already in it, so `--limit` runs it in chunks.
+
+By hand, to measure the questions that decide the move (`phase_rank_bind._move_verdict`) against their labels on both routes.
+
 ## `measure_writer_rss.py`
 
 Measures `materialise.formats`' three streaming writers' peak RSS against synthetic CRS-shaped frames.

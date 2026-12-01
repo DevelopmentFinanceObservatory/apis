@@ -2,8 +2,8 @@
 with its menus recorded, one that elects without a model call, one that answers with the
 reply its model double scripts, one under a chosen name and model, any binder rating the
 words the coverage rule leaves unread as a test scripts, a house-policy step that keeps the
-binder's pick, a recorded-fixture LLM whose bind call answers with a fixed reply, and Jev's
-`ask` answering without the network."""
+binder's pick, a recorded-fixture LLM whose bind call answers with a fixed reply, Jev's
+`ask` answering without the network, and the bind decision a hand-set reply stands on."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from search.engine.binders import (
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool
 from search.engine.binders.jev_client import JevResponse, JevUsage
 from search.engine.binders.jev_request import UNREAD_PREFIX
+from search.engine.region.state import ResolveState
 from tests.fixtures import FakeLLM
 
 # The rating a scripted reply gives each shape it nominates: the lowest a nomination stands
@@ -40,6 +41,26 @@ def nominee_ratings(
         for index in dict.fromkeys(also_plausible or ())
         if index not in rated
     ]
+
+
+def as_bound(state: ResolveState) -> ResolveState:
+    """`state` with the bind decision a bind call leaves beside its reply, for a test that
+    sets `ResolveState.bind_result` by hand and runs the phases after the bind: a pool of
+    every menu shape, none set aside, electing the reply's pick. The rank after the
+    election then reads the whole menu. A state that already holds a decision keeps it."""
+    if state.bind_decision is None:
+        state.bind_decision = BindResult(
+            output=state.bind_result,
+            binder="as-bound",
+            policy_pool=PolicyPool(measuring=tuple(range(len(state.capped_shapes)))),
+            policy_choice=PolicyChoice(
+                survivor=state.bind_result.chosen_shape_index,
+                fired=(),
+                dropped=frozenset(),
+                facts=(),
+            ),
+        )
+    return state
 
 
 def elected_reply(
