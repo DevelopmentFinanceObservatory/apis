@@ -817,27 +817,74 @@ CGROUP_MEMORY_LIMITS = (
 )
 """The container memory limit under cgroup v2, then under cgroup v1."""
 
+MEMINFO = Path("/proc/meminfo")
+"""The kernel's memory report, whose `MemTotal` bounds a process where no cgroup limit does."""
 
-def container_memory_limit(paths: Sequence[Path] | None = None) -> int | None:
-    """The container's memory limit in bytes, read from the first of `paths`
-    (`CGROUP_MEMORY_LIMITS` when `None`) that exists, or `None` where none is readable or the
-    limit is `max`, as on a laptop."""
-    for path in CGROUP_MEMORY_LIMITS if paths is None else paths:
+_CGROUP_UNLIMITED = 2**62
+"""A cgroup limit at or above this is none: cgroup v1 reports no limit as the largest
+page-rounded 64-bit value."""
+
+
+def _cgroup_memory_limit(paths: Sequence[Path]) -> int | None:
+    """The first cgroup memory limit of `paths`, `None` where each file is missing, unreadable,
+    `max` or at least `_CGROUP_UNLIMITED`."""
+    for path in paths:
         try:
             text = path.read_text().strip()
         except OSError:
             continue
-        if text == "max":
-            return None
         try:
-            return int(text)
+            limit = int(text)
         except ValueError:
-            return None
+            continue
+        if limit < _CGROUP_UNLIMITED:
+            return limit
     return None
 
 
+def _meminfo_total(path: Path) -> int | None:
+    """`MemTotal` of the meminfo file at `path` in bytes, `None` where it is unreadable."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        name, _, value = line.partition(":")
+        if name == "MemTotal":
+            amount, _, unit = value.strip().partition(" ")
+            try:
+                return int(amount) * (1024 if unit == "kB" else 1)
+            except ValueError:
+                return None
+    return None
+
+
+def container_memory_limit(
+    paths: Sequence[Path] | None = None, meminfo: Path | None = None
+) -> int | None:
+    """The memory a process may hold in bytes: the smaller of the cgroup limit (`paths`,
+    `CGROUP_MEMORY_LIMITS` when `None`: v2 `memory.max`, then v1 `memory.limit_in_bytes`) and
+    `MemTotal` (`meminfo`, `MEMINFO` when `None`), either alone when the other is unread, or
+    `None` where neither is readable, as on macOS. A cgroup file that is missing, `max` or at
+    least `_CGROUP_UNLIMITED` sets no limit, as under gVisor, where the files can be missing.
+    A 4 GiB Cloud Run job on dev reports cgroup v1 with the exact limit, 4,294,967,296 bytes,
+    and a `MemTotal` of 4,008,864 kB."""
+    known = [
+        limit
+        for limit in (
+            _cgroup_memory_limit(CGROUP_MEMORY_LIMITS if paths is None else paths),
+            _meminfo_total(MEMINFO if meminfo is None else meminfo),
+        )
+        if limit is not None
+    ]
+    return min(known) if known else None
+
+
 def refuse_ledger_past_memory(
-    settings: DatasetsBuildSettings, *, paths: Sequence[Path] | None = None
+    settings: DatasetsBuildSettings,
+    *,
+    paths: Sequence[Path] | None = None,
+    meminfo: Path | None = None,
 ) -> int | None:
     """Refuse to start a process holding one frame at a time, the operations worker or a
     maintenance task, whose one-holder ledger (`single_holder_bytes`) and idle process
@@ -849,7 +896,7 @@ def refuse_ledger_past_memory(
         LedgerPastMemory: The two pass the limit and `allow_ledger_past_memory` is off.
         WorkerFoldBelowAsyncRows: `single_holder_bytes` refuses."""
     ledger = settings.single_holder_bytes
-    limit = container_memory_limit(paths)
+    limit = container_memory_limit(paths, meminfo)
     if (
         limit is not None
         and ledger + settings.process_idle_bytes > limit

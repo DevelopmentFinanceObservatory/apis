@@ -109,7 +109,17 @@ def _backfilled(
             "summed",
             id="groupby-sums-and-keeps-a-code-axis",
         ),
-        # The cut is a collapse, and the base frame holds more rows than the job folds.
+        # The base frame's 8 rows pass the ceiling, and the 4 its cut leaves, which the
+        # collapse folds, do not.
+        pytest.param(
+            ["recipient", "testAxis"],
+            True,
+            4,
+            True,
+            "summed",
+            id="cut-frame-within-the-fold-ceiling",
+        ),
+        # The cut is a collapse, and the cut frame holds more rows than the job folds.
         pytest.param(
             ["recipient", "testAxis"],
             True,
@@ -132,7 +142,7 @@ def test_a_frame_the_recut_or_its_collapse_reproduces_sets_frame_summed(
     """The base frame less the recorded cut is the cut's frame, or the recorded groupby's
     collapse of it is, matched on the recorded frame hash or, on a row recorded without one,
     on the content version minted from the hash alone. The value set is the one the mint
-    recorded. A base frame past the job's fold ceiling is tried for no collapse, logged with
+    recorded. A cut frame past the job's fold ceiling is tried for no collapse, logged with
     its rows and the ceiling, and left NULL."""
     version_store, artifact_store, cut = _recorded_without_frame_summed(
         by, flow_summable=flow_summable

@@ -541,42 +541,68 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices(
     assert _render_outcomes(worker, ledger) == {"fits"}
 
 
+_V1_UNLIMITED = "9223372036854771712\n"
+"""What cgroup v1 reports for no limit: the largest page-rounded 64-bit value."""
+
+
 @pytest.mark.parametrize(
-    ("cgroup", "limit", "refused"),
+    ("files", "limit", "refused"),
     [
         pytest.param({"memory.max": "4294967296\n"}, 4 * 2**30, True, id="v2-4-gib-refuses"),
         pytest.param({"memory.max": "6442450944\n"}, 6 * 2**30, False, id="v2-6-gib-loads"),
         pytest.param(
             {"memory.limit_in_bytes": "4294967296\n"}, 4 * 2**30, True, id="v1-4-gib-refuses"
         ),
-        pytest.param({"memory.max": "max\n"}, None, False, id="v2-unlimited-is-unknown"),
-        pytest.param({}, None, False, id="no-cgroup-file-is-unknown"),
+        pytest.param(
+            {"memory.limit_in_bytes": _V1_UNLIMITED, "meminfo": "MemTotal:  4008864 kB\n"},
+            4_008_864 * 1024,
+            True,
+            id="v1-unlimited-falls-back-to-memtotal",
+        ),
+        pytest.param(
+            {"memory.max": "max\n", "meminfo": "MemTotal:  6291456 kB\nMemFree:  1 kB\n"},
+            6 * 2**30,
+            False,
+            id="v2-unlimited-falls-back-to-memtotal",
+        ),
+        pytest.param(
+            {"meminfo": "MemTotal:  4008864 kB\n"}, 4_008_864 * 1024, True, id="memtotal-only"
+        ),
+        pytest.param(
+            {"memory.limit_in_bytes": "6442450944\n", "meminfo": "MemTotal:  4008864 kB\n"},
+            4_008_864 * 1024,
+            True,
+            id="the-smaller-of-cgroup-and-memtotal",
+        ),
+        pytest.param({}, None, False, id="nothing-readable-is-unknown"),
     ],
 )
 def test_a_one_holder_ledger_past_the_container_memory_refuses(
-    tmp_path, cgroup: dict[str, str], limit: int | None, refused: bool
+    tmp_path, files: dict[str, str], limit: int | None, refused: bool
 ) -> None:
-    """At the 2,000,000-row default the one-holder ledger, 3,358 MiB, and the idle process,
-    1,190 MiB, pass a 4 GiB container and fit a 6 GiB one. A limit that is unlimited or
-    unreadable is unknown, and the check passes it to the caller to log. The override starts a
-    process the check would refuse."""
-    for name, text in cgroup.items():
+    """The limit is the smaller of the cgroup limit, v2 then v1, and `MemTotal`, either alone
+    when the other is unread or unlimited. At the 2,000,000-row default the one-holder ledger,
+    3,358 MiB, and the idle process, 1,190 MiB, pass a 4 GiB container and fit a 6 GiB one.
+    With neither source readable the limit is unknown, and the check passes it to the caller to
+    log. The override starts a process the check would refuse."""
+    for name, text in files.items():
         (tmp_path / name).write_text(text)
     paths = (tmp_path / "memory.max", tmp_path / "memory.limit_in_bytes")
+    meminfo = tmp_path / "meminfo"
     settings = DatasetsBuildSettings()
 
     if refused:
         with pytest.raises(LedgerPastMemory) as raised:
-            refuse_ledger_past_memory(settings, paths=paths)
+            refuse_ledger_past_memory(settings, paths=paths, meminfo=meminfo)
         assert (raised.value.ledger_bytes, raised.value.idle_bytes, raised.value.limit_bytes) == (
             settings.single_holder_bytes,
             1_190 * _MIB,
             limit,
         )
         allowed = settings_with(settings, {"allow_ledger_past_memory": True})
-        assert refuse_ledger_past_memory(allowed, paths=paths) == limit
+        assert refuse_ledger_past_memory(allowed, paths=paths, meminfo=meminfo) == limit
         return
-    assert refuse_ledger_past_memory(settings, paths=paths) == limit
+    assert refuse_ledger_past_memory(settings, paths=paths, meminfo=meminfo) == limit
 
 
 _REQUIRED_SETTINGS_ENV = {

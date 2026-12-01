@@ -1,10 +1,11 @@
-"""Re-export spec-registry fixtures, provide the shared SQLite version store, and refuse a
-database transaction under a ledger reservation in every test. Other datasets API test doubles
-live in sibling modules.
+"""Re-export spec-registry fixtures, provide the shared SQLite version store, refuse a
+database transaction under a ledger reservation in every test, and keep every test off the
+machine's memory limit. Other datasets API test doubles live in sibling modules.
 """
 
 import pytest
 
+from datasets_api import config
 from tests.spec_registry.conftest import (  # noqa: F401 -- re-exported for datasets_api tests
     FakeDatasetStore,
     FakeRegistryState,
@@ -29,6 +30,16 @@ def refused_held_transactions(monkeypatch: pytest.MonkeyPatch):
     assert refused == [], (
         f"transactions opened under a ledger reservation or handed bytes: {refused}"
     )
+
+
+@pytest.fixture(autouse=True)
+def unknown_memory_limit(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Point the memory limit's sources (`config.CGROUP_MEMORY_LIMITS`, `config.MEMINFO`) at
+    missing files, so no test reads the machine it runs on. A test that wants a limit patches
+    its own."""
+    missing = tmp_path / "no-memory-limit"
+    monkeypatch.setattr(config, "CGROUP_MEMORY_LIMITS", (missing / "memory.max",))
+    monkeypatch.setattr(config, "MEMINFO", missing / "meminfo")
 
 
 @pytest.fixture
