@@ -31,8 +31,10 @@ from code_index.scope_conventions import (
     RegionReading,
 )
 from code_index.types import PartyRow
+from dfo_platform.columns import UNKNOWN_ROLE_NOUN, role_noun
 from entity_resolution.membership import COUNTRY_CLASS
 from entity_resolution.shared import shared_membership_policy
+from materialise.roles import roles_by_axis
 from search.models import (
     BaseIdentity,
     EntitiesBinding,
@@ -64,6 +66,31 @@ def is_residual(dcid: str, index: CodeIndex, *, axis: RoleAxis | None) -> bool:
     flow axis (`axis` `None`) holds no residual."""
     party = index.parties.get(dcid)
     return axis is not None and party is not None and party.kinds_over(axis) == {"residual"}
+
+
+def reads_party_closure(group: str | None, refs: Collection[str], index: CodeIndex) -> bool:
+    """Whether a role binding `refs` for `group` reads the group's party through its
+    `parentEntity` closure (`CodeIndex.party_closure`): every one of `refs` is `group` or a
+    party below it (`CodeIndex.party_descendants`), and one is below it. On IATI "the UK"
+    binds the Foreign, Commonwealth and Development Office. A group of countries, whose
+    members sit under no party, reads no closure."""
+    if group is None or group not in index.parties:
+        return False
+    below = frozenset(index.party_descendants(group)[1:])
+    return any(ref in below for ref in refs) and all(ref in below or ref == group for ref in refs)
+
+
+def declared_role_noun(datasets: Collection[str], axis: RoleAxis, index: CodeIndex) -> str:
+    """The noun of the role the StatVars of `datasets` declare on `axis`
+    (`dfo_platform.columns.role_noun`): "agency" for IATI's `financingExtender`.
+    `UNKNOWN_ROLE_NOUN` where they declare no role there or more than one."""
+    roles = {
+        declared
+        for row in index.statvars
+        if any(dataset in row.datasets for dataset in datasets)
+        and (declared := roles_by_axis(row.observation_properties).get(axis)) is not None
+    }
+    return role_noun(roles.pop()) if len(roles) == 1 else UNKNOWN_ROLE_NOUN
 
 
 def without_residuals(

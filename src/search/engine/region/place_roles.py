@@ -1464,8 +1464,10 @@ def _closures_reported_apart(
     """The place keys of the party closures in `sets` (`PlaceSet.party_closure`) whose
     parties two or more reporting organisations of one dataset `shape` answers from that
     declares `members_report_overlapping_accounts` file at the part's places within its
-    requested window (`coverage_series.reporters_at`). Their accounts can count one flow twice, so the
-    answer lists each party apart; one reporting organisation's parties read as one sum. An
+    requested window (`coverage_series.reporters_at`). Their accounts can count one flow twice,
+    so the answer names no group for them. Either way the answer reads one series per party;
+    one reporting organisation's parties carry their party's group (`EntityGroup`), so a
+    planner can sum them. An
     aggregate the part states over the origin axis or the places sums them whatever files
     them, and the sum states the reporting organisations it folds."""
     closures = [s for placed in sets.values() for s in placed if s.party_closure]
@@ -1960,8 +1962,9 @@ def request_named_groups(state: ResolveState, roles: PlaceRoles) -> tuple[NamedG
     countries to sub-Saharan Africa" read as the OECD's region on the recipient end names
     the graph region and the OECD's. A party read with its descendants
     (`PlaceSet.party_closure`) is named as its party's group, with the party's node, when one
-    reporting organisation files its parties, so they read as one sum; where two or more file
-    them (`PlaceRoles.reported_apart`) it names none, and the role lists each party apart.
+    reporting organisation files its parties, so a planner can sum their series; where two or
+    more file them (`PlaceRoles.reported_apart`) it names none. Either way the role reads one
+    series per party.
     """
 
     def group(place_set: PlaceSet) -> NamedGroup:

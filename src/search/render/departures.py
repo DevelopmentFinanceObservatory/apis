@@ -27,6 +27,7 @@ from typing import Final
 
 from code_index.labels import HOW_PHRASE_LEADS_WITH_PREPOSITION
 from code_index.types import PartyClass
+from dfo_platform.columns import UNKNOWN_ROLE_NOUN, plural_noun
 from dfo_platform.roles import GENERIC_ROLE_WORDING, FlowFamily, role_wording
 from search.heading.departure_fact import DepartureFact, ordered_facts
 from search.models import (
@@ -490,6 +491,8 @@ def _group_read_as_members(
             ", and the source publishes its own figure for the group, "
             "which can differ from one built from its members"
         )
+    if fact.parties:
+        return _closure_read(fact, verb)
     if fact.asked is not None:
         members = group_members_text(fact.group_dcid)
         return f"You asked for {_asked(fact)}. This {verb} {members}, each on its own{left_out}."
@@ -498,6 +501,30 @@ def _group_read_as_members(
     group = EntityGroup(ref=fact.group_dcid, label=fact.group)
     members = group_text(fact.group_size, group)
     return f"This {verb} {members}, each on its own{left_out}."
+
+
+CLOSURE_PARTIES_NAMED: Final = 3
+"""The most parties a closure's `group_read_as_members` text names; past it, it counts them."""
+
+
+def _closure_read(fact: DepartureFact, verb: str) -> str:
+    """A group read through its `parentEntity` closure (`DepartureFact.parties`): the
+    datasets record the country's aid by agency, so the answer shows its agencies. "You
+    asked for the UK. IATI records its aid by agency, so this shows its agency: Foreign,
+    Commonwealth and Development Office." Up to `CLOSURE_PARTIES_NAMED` parties are named
+    after a colon, so no name needs an article; more are counted. A door holding no words for
+    the group names it by its label."""
+    noun = fact.party_noun or UNKNOWN_ROLE_NOUN
+    asked = _asked(fact) if fact.asked is not None else fact.group
+    sources = join_labels(list(fact.sources)) or "The data"
+    count = len(fact.parties)
+    if count == 1:
+        shown = f"its {noun}: {fact.parties[0]}"
+    else:
+        shown = f"its {count} {plural_noun(noun)}, each on its own"
+        if count <= CLOSURE_PARTIES_NAMED:
+            shown += f": {'; '.join(fact.parties)}"
+    return f"You asked for {asked}. {sources} records its aid by {noun}, so this {verb} {shown}."
 
 
 WHOLE_MEMBER_NOUNS: Final[Mapping[RoleAxis, str]] = MappingProxyType(

@@ -16,6 +16,7 @@ from typing import Literal, NamedTuple, Protocol
 from code_index.flow_family import flow_family
 from code_index.labels import PRICE_BASIS_AXIS
 from code_index.shared import get_index
+from dfo_platform.columns import plural_noun
 from dfo_platform.roles import (
     FlowFamily,
     RoleNoun,
@@ -56,6 +57,7 @@ from search.models import (
     Spec,
     TimeWindow,
 )
+from search.scope.region import declared_role_noun, reads_party_closure
 from unit_words.currency_nouns import currency_noun
 from unit_words.price_basis import PriceBasis, price_basis, price_basis_phrase
 from unit_words.unit_class import classify_unit
@@ -918,7 +920,14 @@ def _role_phrases(
         if entities:
             group = entity_groups.get(group_key) if len(entities) > 1 else None
             labels = [_entity_name(e.dcid, e.label) for e in entities]
-            text = _entities_text(labels, group=group, plural=noun.plural)
+            plural = noun.plural
+            if group is not None and reads_party_closure(
+                group.ref, [e.dcid for e in entities], index := get_index()
+            ):
+                # A party read through its closure names its parties, as its departure does.
+                group = None
+                plural = plural_noun(declared_role_noun(datasets, axis, index))
+            text = _entities_text(labels, group=group, plural=plural)
             possessable = len(entities) == 1 and group_key not in entity_groups
         elif reading is None:
             continue
