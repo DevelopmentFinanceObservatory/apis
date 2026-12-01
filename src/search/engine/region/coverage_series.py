@@ -9,7 +9,8 @@ the same of its own variables before it states the side's total
 (`whole_totals.whole_total_warnings`, `series_held`). Binding repair also reads the years
 a passed-over total holds over every year (`series_reach`), the span the answer states for it.
 The pass that answers a late question from a table declaring `default_after_others` reads
-the years a shape's family holds at any place (`years_held_anywhere`) and the measure
+the years a shape's family or a list of variables holds at any place
+(`years_held_anywhere`, `variables_years_held_anywhere`) and the measure
 values the members its bindings elect share (`elected_measure_values`).
 """
 
@@ -194,6 +195,13 @@ def years_held_anywhere(state: ResolveState, shape: ShapeDraft) -> frozenset[int
     else its recalled members. Empty when the coverage index holds no year of them."""
     rows = part_member_rows(shape, get_index())
     variables = [row.dcid for row in rows] if rows else list(shape.sv_arc_facts or ())
+    return variables_years_held_anywhere(state, variables)
+
+
+def variables_years_held_anywhere(state: ResolveState, variables: Sequence[str]) -> frozenset[int]:
+    """The years any series of `variables` holds at any place, less the years a read of the
+    part's requested years holds back (`CoverageIndex.years_held`, under the window's
+    opt-in). Empty when the coverage index holds no year of them."""
     window = requested_window(state.date_request)
     return state.coverage.index.years_held(
         variables=variables, include=frozenset() if window is None else window.opt_in

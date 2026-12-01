@@ -118,6 +118,16 @@ class AmbiguousEntity:
 
 
 @dataclass(frozen=True)
+class LaterDataset:
+    """The datasets declaring `default_after_others` that answer a `no_observations`
+    refusal's part on another measure (`pipeline._default_after_others`), by their refs,
+    and the option's label naming them and the measure they show."""
+
+    refs: tuple[str, ...]
+    label: str
+
+
+@dataclass(frozen=True)
 class RoleNotAdmittedEntity:
     """Resolved entity that no surviving shape can assign to a declared role. A place set
     is named by its node, and one with no node by its first member."""
@@ -269,6 +279,10 @@ class RegionResult:
     # flow axis (`place_roles.direction_readings`). Empty for every other outcome, past
     # `place_roles.MAX_DIRECTION_READINGS` readings, and when no reading holds data.
     role_assignments: tuple[Mapping[str, RoleAxis], ...] = ()
+    # On a `no_observations` refusal past the last year of the elected shape's datasets,
+    # the datasets whose pass answered the part on another measure, which the part's one
+    # option names (`conjoin._later_dataset_options`). `None` on every other outcome.
+    later_dataset: LaterDataset | None = None
     # The denominator the question named and the one the flagged match divides by, set on a
     # `denominator_not_available` refusal after election. `None` on every other outcome.
     denominator: NoDataDenominator | None = None
