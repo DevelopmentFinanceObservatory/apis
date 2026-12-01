@@ -7,6 +7,7 @@ frame the analysis runner stored for a derived one.
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -26,6 +27,7 @@ import openpyxl
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from fastapi.testclient import TestClient
 
 import datasets_api.analysis_roots as analysis_roots
 import datasets_api.current as current_module
@@ -62,6 +64,7 @@ from datasets_api.doors.recipe import RecipeNotFound
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.export_store import LiveExportStore
 from datasets_api.exports import BareExportFrame
+from datasets_api.ledger import CallerClass
 from datasets_api.reconciliation import sweep_tier
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.retention_admission import PinUnitHeld, PreparingCopy
@@ -1410,6 +1413,85 @@ def test_a_derived_file_is_rendered_and_stored_inside_one_slot_and_stays_there(
     assert steps == [("render", True), ("store", True)]
     assert slots == 1
     assert held_at_release == [0]
+
+
+@pytest.mark.parametrize("encoding", ["identity", "gzip"])
+def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
+    monkeypatch: pytest.MonkeyPatch, encoding: str
+):
+    """The file route sends the file in slices, gzip-encoded as one stream for a client that
+    accepts gzip, and at every slice the server sends, the ledger reservation its render took
+    is held exactly while the file's bytes are alive. The layers that re-emit a response as a
+    stream carry one slice past the bytes' end."""
+    rig = _Rig("derived", monkeypatch)
+    ledgers: list[Any] = []
+    alive: set[int] = set()
+    at_send: list[tuple[bool, int]] = []
+    sent: list[bytes] = []
+    files: list[bytes] = []
+    slot = derived_door.bounded_materialise_slot
+    render = derived_door.render_derived_file
+
+    class _Bytes(bytes):
+        def __del__(self) -> None:
+            alive.discard(id(self))
+
+    def watched(ledger: Any, **kwargs: Any) -> Any:
+        ledgers.append(ledger)
+        return slot(ledger, **kwargs)
+
+    def rendered(*args: Any, **kwargs: Any) -> Any:
+        file = render(*args, **kwargs)
+        files.append(bytes(file.data))
+        tracked = _Bytes(file.data)
+        alive.add(id(tracked))
+        return replace(file, data=tracked)
+
+    def recording(app: Any) -> Any:
+        async def recorded(scope: Any, receive: Any, send: Any) -> None:
+            async def sending(message: Any) -> None:
+                if message["type"] == "http.response.body" and message["body"]:
+                    at_send.append((bool(alive), sum(ledgers[0].held_by_class().values())))
+                    sent.append(bytes(message["body"]))
+                await send(message)
+
+            await app(scope, receive, sending)
+
+        return recorded
+
+    monkeypatch.setattr(derived_door, "bounded_materialise_slot", watched)
+    monkeypatch.setattr(derived_door, "render_derived_file", rendered)
+    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    monkeypatch.setattr(derived_door, "_GZIP_MINIMUM_BYTES", 0, raising=False)
+    client = TestClient(recording(rig.client.app), raise_server_exceptions=False)
+    client.app_state.update(rig.client.app_state)
+    frame = rig.frame
+
+    response = client.get(
+        f"/api/datasets/derived/{frame['spec_id']}/{frame['content_version']}/file"
+        "?format=csv&bundle=false",
+        headers={"accept-encoding": encoding},
+    )
+
+    assert response.status_code == 200, response.text
+    assert at_send
+    flat = ledgers[0].flat_charge
+    assert at_send[:-1] == [(True, flat)] * (len(at_send) - 1)
+    assert at_send[-1] in {(True, flat), (False, 0)}
+    (file,) = files
+    assert response.content == file
+    assert response.headers["vary"] == "Accept-Encoding"
+    if encoding == "gzip":
+        assert response.headers["content-encoding"] == "gzip"
+        assert "content-length" not in response.headers
+        assert gzip.decompress(b"".join(sent)) == file
+    else:
+        assert "content-encoding" not in response.headers
+        assert response.headers["content-length"] == str(len(file))
+        assert b"".join(sent) == file
+        assert len(at_send) == -(-len(file) // 16)
+    assert not alive
+    assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
 def test_both_doors_bound_the_derived_files_permit_wait_by_a_deadline(

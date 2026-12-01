@@ -254,12 +254,21 @@ def renew_location(
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
-        try:
-            data = deps.artifact_store.get(artifact_digest=digest, tier=Tier.working)
-        except (ArtifactNotFoundError, ArtifactIntegrityError):
-            return False
-        stored = store.renewing(within=within).put(data, tier=Tier.working)
-    return not stored.deduplicated
+        return _uploaded_again(store, deps=deps, digest=digest, within=within)
+
+
+def _uploaded_again(
+    store: RenewingArtifactStore, *, deps: DefinitionDeps, digest: str, within: timedelta
+) -> bool:
+    """Read the working-tier bytes of `digest` and write them through `store`'s renewing view
+    shifted by `within`, returning whether the write uploaded them; `False` when the bytes
+    are gone. The caller holds the ledger reservation the bytes are priced under, and the
+    bytes live only in this call, so they are freed before it is given back."""
+    try:
+        data = deps.artifact_store.get(artifact_digest=digest, tier=Tier.working)
+    except (ArtifactNotFoundError, ArtifactIntegrityError):
+        return False
+    return not store.renewing(within=within).put(data, tier=Tier.working).deduplicated
 
 
 __all__ = [

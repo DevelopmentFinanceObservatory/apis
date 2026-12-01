@@ -31,8 +31,8 @@ window the mint keeps each member's latest period, so a place short of it has no
 the read needs no short-of-latest guard.
 
 Reads run on the surface's read executor with `submit_with_context`, so the request's origin
-catalogue stays bound. The frame load and decode hold a reservation of the surface's
-byte ledger, since the frame loads whole. A version recording more rows than
+catalogue stays bound. The frame load and decode, and the assembly from the series decoded,
+hold a reservation of the surface's byte ledger, since the frame loads whole. A version recording more rows than
 `groupby_fold_max_rows`, and a frame1 document past `frame1_decode_max_bytes`, refuse `over_ceiling` before
 the reservation is taken. A canonical frame is read without its `status` column, which the preview
 never reads.
@@ -44,6 +44,7 @@ import functools
 import logging
 import math
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import cast
 
@@ -336,8 +337,8 @@ def _load_series_reads(
     """Read the stored frame at `frame`, decode it and group its rows (`_series_reads`). The
     caller refused a frame1 document past the decode bound and a version past the row bound
     (`_refuse_past_row_bound`) before it took the ledger reservation it holds, and binds neither
-    the bytes nor the decoded rows, so both are freed when this returns, before the reservation is
-    given back."""
+    the bytes nor the decoded rows, so both are freed when this returns. The series it returns
+    stay under the reservation until the preview is assembled (`read_snapshot_observations`)."""
     with phase("frame_load"):
         data = deps.artifact_store.get(artifact_digest=frame.artifact_digest, tier=Tier(frame.tier))
     with phase("frame_decode"):
@@ -392,12 +393,25 @@ def _member_constraints(
 
 
 def read_snapshot_observations(*, id: str, content_version: str, deps: Deps) -> SpecObservations:
-    """The stored version's observation preview (see the module docstring).
+    """The stored version's observation preview (see the module docstring). The ledger
+    reservation the frame's read takes is held until the preview is assembled, since the
+    series decoded from the frame live until then, and is given back once they are freed.
 
     Raises the snapshot refusals, `ObservationsUnavailable`, `ObservationsBackpressure` when
     the byte ledger stays full, `ObservationsGraphUnavailable` for a failed graph
     read, and `StoredFrameCorrupt`.
     """
+    with ExitStack() as reservation:
+        return _snapshot_observations(
+            id=id, content_version=content_version, deps=deps, reservation=reservation
+        )
+
+
+def _snapshot_observations(
+    *, id: str, content_version: str, deps: Deps, reservation: ExitStack
+) -> SpecObservations:
+    """`read_snapshot_observations`, its frame read reserved on `reservation`, which the
+    caller closes once this returns and the series it decoded are freed."""
     read_at = deps.now()
     stored = read_under_served_id(
         id=id,
@@ -450,21 +464,24 @@ def read_snapshot_observations(*, id: str, content_version: str, deps: Deps) -> 
         refuse_frame1_past_decode_bound(frame, max_bytes=deps.settings.frame1_decode_max_bytes)
         _refuse_past_row_bound(manifest.coverage.rows, cap=deps.settings.groupby_fold_max_rows)
         try:
-            with bounded_materialise_slot(
-                deps.materialise_ledger,
-                charge=Charge.flat,
-                wait_seconds=deps.settings.materialise_wait_seconds,
-            ):
-                return _load_series_reads(
-                    frame,
-                    deps=deps,
-                    conversions=conversions,
-                    native_unit_ref=stored.native_unit_ref,
-                    id=id,
-                    content_version=content_version,
+            reservation.enter_context(
+                bounded_materialise_slot(
+                    deps.materialise_ledger,
+                    charge=Charge.flat,
+                    wait_seconds=deps.settings.materialise_wait_seconds,
                 )
+            )
         except MintBackpressure:
             raise ObservationsBackpressure() from None
+        try:
+            return _load_series_reads(
+                frame,
+                deps=deps,
+                conversions=conversions,
+                native_unit_ref=stored.native_unit_ref,
+                id=id,
+                content_version=content_version,
+            )
         except ArtifactNotFoundError:
             raise ObservationsUnavailable(
                 id=id, content_version=content_version, reason="has lost its stored frame bytes"

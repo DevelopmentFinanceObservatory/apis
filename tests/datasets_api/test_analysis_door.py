@@ -9,10 +9,14 @@ The door's roots come from a double source (`_analysis_doubles.FakeRootSource`) 
 from __future__ import annotations
 
 import contextvars
+import copy
+import dataclasses
+import gc
 import hashlib
 import logging
 import threading
 import time
+import weakref
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -23,6 +27,7 @@ from fastapi.testclient import TestClient
 
 import datasets_api.analysis as analysis
 import datasets_api.doors.analysis as analysis_door
+import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
 from dataset_store.snapshot import SnapshotRevoked
@@ -33,6 +38,7 @@ from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
 from datasets_api.ledger import CallerClass, Charge, Reservation
+from datasets_api.render import stored_frame_read_bytes
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
@@ -1337,22 +1343,71 @@ def test_a_verification_over_roots_past_the_root_row_bound_answers_with_no_reser
     assert body["refusal_reason"].startswith("analysis_root_rows: ")
 
 
+def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The computed frame a verification compares with the stored one is unreachable when the
+    reservation that prices it is given back."""
+    stores = Stores()
+    roots = _RenamingSource(source(stores))
+    computed: list[weakref.ref[object]] = []
+    alive_at_release: list[int] = []
+
+    class Tracked(analysis.Computed):
+        def __init__(self, **fields: Any) -> None:
+            super().__init__(**fields)
+            computed.append(weakref.ref(self))
+
+    release = Reservation.release
+
+    def recorded(reservation: Reservation) -> None:
+        gc.collect()
+        alive_at_release.append(sum(ref() is not None for ref in computed))
+        release(reservation)
+
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client)
+        roots.renamed = True
+        monkeypatch.setattr(analysis, "Computed", Tracked)
+        monkeypatch.setattr(Reservation, "release", recorded)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == "same"
+    assert computed
+    assert alive_at_release == [0]
+
+
 @pytest.mark.parametrize("computed", [True, False], ids=["computed", "refused"])
 def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     monkeypatch: pytest.MonkeyPatch, computed: bool
 ) -> None:
     """Every read of the stored frame a verification compares with is made while it holds a
-    ledger reservation: the output digest a computed frame is compared by, and the frame hash
-    of a pair recording none, read for a refused computation with no computed frame held."""
+    ledger reservation, and is priced: the output digest a computed frame is compared by is
+    read beside the computed frame, so the read adds what it holds to the reservation before
+    allocating it (`render.stored_frame_read_bytes`), its object and then its rows. The frame
+    hash of a pair recording none, read for a refused computation with no computed frame held,
+    is priced by the reservation's own charge and adds nothing."""
     stores = Stores()
     roots = _RenamingSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
-    held_at_read: list[int] = []
+    # Per stored frame read: the bytes held when it starts, the copy it decodes, its rows, and
+    # the bytes held once that copy is decoded.
+    reads: list[list[Any]] = []
     linked = analysis.linked_stored_frame
+    decode = render.read_stored_frame
+
+    def held() -> int:
+        return sum(shared[0].get().materialise_ledger.held_by_class().values())
 
     def recorded(*args: Any, **kwargs: Any) -> Any:
-        held_at_read.append(sum(shared[0].get().materialise_ledger.held_by_class().values()))
+        reads.append([held()])
         return linked(*args, **kwargs)
+
+    def decoded(data: bytes, *, media_type: str, digest: str) -> Frame:
+        frame = decode(data, media_type=media_type, digest=digest)
+        reads[-1].extend([digest, frame.num_rows, held()])
+        return frame
 
     with _client(
         stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
@@ -1369,12 +1424,86 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
         monkeypatch.setattr(analysis, "linked_stored_frame", recorded)
+        monkeypatch.setattr(render, "read_stored_frame", decoded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        locations = {
+            location.artifact_digest: location
+            for location in stores.snapshot_reader.read_artifact_locations(
+                stored["spec_id"], stored["content_version"]
+            )
+        }
 
     assert response.status_code == 200, response.text
     assert response.json()["outcome"] == ("same" if computed else "different")
-    assert held_at_read
-    assert all(held > 0 for held in held_at_read), held_at_read
+    assert reads
+    for at_start, digest, rows, at_decode in reads:
+        assert at_start > 0
+        location = locations[digest]
+        priced = (
+            stored_frame_read_bytes(location, rows=None)
+            + stored_frame_read_bytes(location, rows=rows)
+            if computed
+            else 0
+        )
+        assert at_decode - at_start == priced
+
+
+class _CopyingSource(_RenamingSource):
+    """`_RenamingSource` that reads each root as a frame of its own, which `alive` watches."""
+
+    def __init__(self, base: FakeRootSource, alive: list[weakref.ref[object]]) -> None:
+        super().__init__(base)
+        self._alive = alive
+
+    def read(self, root: LocatedRoot) -> Frame:
+        frame = copy.copy(super().read(root))
+        self._alive.append(weakref.ref(frame))
+        return frame
+
+
+@pytest.mark.parametrize("call", ["run", "anchor", "verify"])
+def test_a_door_frees_every_frame_it_read_or_computed_before_it_gives_its_bytes_back(
+    monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    """The root frames a run, an anchor or a verification reads, and the frame it computes,
+    are unreachable when the reservation that prices them is given back."""
+    stores = Stores()
+    alive: list[weakref.ref[object]] = []
+    roots = _CopyingSource(source(stores), alive)
+    alive_at_release: list[int] = []
+
+    class Tracked(analysis.Computed):
+        def __init__(self, **fields: Any) -> None:
+            super().__init__(**fields)
+            alive.append(weakref.ref(self))
+
+    release = Reservation.release
+
+    def recorded(reservation: Reservation) -> None:
+        gc.collect()
+        alive_at_release.append(sum(ref() is not None for ref in alive))
+        release(reservation)
+
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client) if call == "verify" else None
+        roots.renamed = call == "verify"
+        alive.clear()
+        monkeypatch.setattr(analysis, "Computed", Tracked)
+        monkeypatch.setattr(Reservation, "release", recorded)
+        if call == "verify":
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        elif call == "anchor":
+            body = {
+                "roots": [dataset(AID, AID_V1)],
+                "populations": [{"spec_id": AID, "bindings": {}}],
+            }
+            response = client.post(f"{_PATH}/anchor", json=body)
+        else:
+            response = client.post(_PATH, json={"tree": _TREE})
+
+    assert response.status_code == 200, response.text
+    assert alive
+    assert alive_at_release == [0]
 
 
 @pytest.mark.parametrize("refusal", ["output-cap", "engine"])
@@ -2191,18 +2320,19 @@ def test_a_callers_shares_free_after_answers_refusals_faults_and_timeouts(
 ) -> None:
     """Shares of one at both stages: after stored answers, an engine refusal, a server fault, a
     refusal over the share and a run that times out while it computes, the caller's next run
-    still computes, so no outcome keeps a count. The timeout is a second, so the test waits
-    that long."""
+    still computes, so no outcome keeps a count. Only the run meant to time out is given a
+    one-second deadline, which the door reads as the request starts, and the test waits that
+    long; every other request keeps the default, so a slow runner times none of them out."""
     stores = Stores()
     roots = _SwitchingSource(source(stores))
+    cell = DepsCell()
     with _client(
         stores,
         roots,
         monkeypatch,
+        shared=(cell, RunningAnalyses()),
         analysis_key_max_per_caller=1,
         analysis_max_per_caller=1,
-        analysis_timeout_seconds=1.0,
-        definition_timeout_seconds=1.0,
     ) as client:
         answered = [client.post(_PATH, json={"tree": _TREE}).status_code for _ in range(5)]
         refused = client.post(
@@ -2213,8 +2343,18 @@ def test_a_callers_shares_free_after_answers_refusals_faults_and_timeouts(
         faulted = client.post(_PATH, json={"tree": _OTHER_TREE})
         roots.mode = "hold"
         timing_out: list[Any] = []
+        unhurried = cell.get()
+        cell.set(
+            dataclasses.replace(
+                unhurried,
+                settings=unhurried.settings.model_copy(
+                    update={"analysis_timeout_seconds": 1.0, "definition_timeout_seconds": 1.0}
+                ),
+            )
+        )
         held = _posting(client, _UNSTORED_TREE, timing_out)
         assert roots.entered.acquire(timeout=5)
+        cell.set(unhurried)
         over = client.post(_PATH, json={"tree": _OTHER_TREE})
         held.join(5)
         roots.release.set()
