@@ -114,6 +114,7 @@ from datasets_api.manifest import (
     recorded_output_options,
     source_refs_of,
     with_held_back,
+    with_stat_vars_within_trace,
     year_coverage,
 )
 from datasets_api.manifest_models import (
@@ -1304,13 +1305,19 @@ def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manife
     profile over a stored one. A rebuild exists to replace what the stored record cannot serve,
     such as a trace written before traces carried the members, and the write stores the members
     and rows on the version (`version_store._refresh_rebuilt_reads`), and the profile it takes
-    here (`version_store._refresh_labelled_profile`)."""
+    here (`version_store._refresh_labelled_profile`).
+
+    A kept profile takes `rebuilt`'s word on whether every StatVar of the frame is among the
+    members (`OutputProfile.stat_vars_within_trace`) with those members, since the stored
+    word was said of the members they replace (`with_stat_vars_within_trace`)."""
     trace, coverage = dict(stored.trace), dict(stored.coverage)
+    profile = stored.output_profile
     if "resolved_stat_vars" in rebuilt.trace:
         trace["resolved_stat_vars"] = rebuilt.trace["resolved_stat_vars"]
+        profile = with_stat_vars_within_trace(profile, of=rebuilt.output_profile)
     if "rows" in rebuilt.coverage:
         coverage["rows"] = rebuilt.coverage["rows"]
-    stored = replace(stored, trace=trace, coverage=coverage)
+    stored = replace(stored, trace=trace, coverage=coverage, output_profile=profile)
     if stored.labels_incomplete is None or rebuilt.labels_incomplete is not None:
         return stored
     return replace(stored, output_profile=rebuilt.output_profile, labels_incomplete=None)

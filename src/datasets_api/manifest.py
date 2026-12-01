@@ -1387,6 +1387,24 @@ def stored_output_profile(facts: ManifestFacts) -> OutputProfile | None:
     return OutputProfile.from_json(facts.output_profile)
 
 
+_WITHIN_TRACE = "stat_vars_within_trace"
+
+
+def with_stat_vars_within_trace(
+    profile: Mapping[str, object] | None, *, of: Mapping[str, object] | None
+) -> Mapping[str, object] | None:
+    """The stored output `profile` stating what the profile `of` states on whether every
+    StatVar of the frame is among its trace's (`OutputProfile.stat_vars_within_trace`), and
+    stating nothing where `of` does not, as a profile stored before profiles recorded it. Both
+    profiles describe one frame, and the word goes with the trace members it was said of, so a
+    record that takes another build's members takes its word."""
+    if profile is None:
+        return None
+    word = None if of is None else of.get(_WITHIN_TRACE)
+    kept = {key: value for key, value in profile.items() if key != _WITHIN_TRACE}
+    return kept if word is None else {**kept, _WITHIN_TRACE: word}
+
+
 def stored_series_conversions(facts: ManifestFacts) -> dict[SeriesKey, SeriesConversion]:
     """The per-series conversion records a definition version stores, keyed by bare StatVar
     and role tuple. Empty for an unconverted version and for a converted version minted

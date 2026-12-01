@@ -101,7 +101,7 @@ from datasets_api.description_store import (
     insert_description,
     read_description,
 )
-from datasets_api.manifest import version_body, with_held_back
+from datasets_api.manifest import version_body, with_held_back, with_stat_vars_within_trace
 from datasets_api.manifest_models import year_coverage_counted
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.versions import (
@@ -484,7 +484,10 @@ def _refresh_rebuilt_reads(
     them for (`current.plan_stored_render`) once its version is rebuilt. The `trace` and
     `coverage` columns and the same keys of `immutable_body` take the refreshed values, and
     every other key is kept as it stands, under the version's link lock, as
-    `_fill_year_coverage` writes them.
+    `_fill_year_coverage` writes them. A version that takes `record`'s members takes, in its
+    stored output profile, `record`'s word on whether every StatVar of the frame is among them
+    (`manifest.with_stat_vars_within_trace`), since the stored word was said of the members
+    they replace.
 
     Writers are ordered as `_refresh_judged_record` orders them, by the catalogue build that
     judged each write, here the build that judged this call's own record (`judged_built_at`,
@@ -501,14 +504,15 @@ def _refresh_rebuilt_reads(
     key = (record.subject_id, record.content_version)
     lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
     row = tx.fetch_one(
-        "SELECT trace, coverage, incomplete_after_built_at FROM datasets.version_record "
-        "WHERE subject_id = %s AND content_version = %s",
+        "SELECT trace, coverage, output_profile, incomplete_after_built_at "
+        "FROM datasets.version_record WHERE subject_id = %s AND content_version = %s",
         key,
     )
     if row is None:
         return
     if _judged_by_older_build(judged_built_at, stored=row["incomplete_after_built_at"]):
         return
+    members_taken = False
     for column, member, rebuilt in (
         ("trace", "resolved_stat_vars", facts.trace),
         ("coverage", "rows", facts.coverage),
@@ -520,14 +524,29 @@ def _refresh_rebuilt_reads(
         value = _as_stored(rebuilt[member])
         if stored.get(member) == value:
             continue
-        refreshed = json.dumps({**stored, member: value})
-        tx.execute(
-            f"UPDATE datasets.version_record SET {column} = %s::jsonb, "
-            "immutable_body = CASE WHEN jsonb_typeof(immutable_body) = 'object' "
-            f"THEN jsonb_set(immutable_body, '{{{column}}}', %s::jsonb) ELSE immutable_body END "
-            "WHERE subject_id = %s AND content_version = %s",
-            (refreshed, refreshed, *key),
-        )
+        _refresh_body_member(tx, key, column=column, value={**stored, member: value})
+        members_taken = members_taken or column == "trace"
+    profile = row["output_profile"]
+    if not members_taken or not isinstance(profile, Mapping):
+        return
+    profile = cast("Mapping[str, object]", profile)
+    refreshed = with_stat_vars_within_trace(profile, of=facts.output_profile)
+    if refreshed is not None and refreshed != profile:
+        _refresh_body_member(tx, key, column="output_profile", value=refreshed)
+
+
+def _refresh_body_member(
+    tx: Transaction, key: tuple[str, str], *, column: str, value: Mapping[str, object]
+) -> None:
+    """Store `value` in the version's `column` and the same key of its `immutable_body`."""
+    refreshed = json.dumps(dict(value))
+    tx.execute(
+        f"UPDATE datasets.version_record SET {column} = %s::jsonb, "
+        "immutable_body = CASE WHEN jsonb_typeof(immutable_body) = 'object' "
+        f"THEN jsonb_set(immutable_body, '{{{column}}}', %s::jsonb) ELSE immutable_body END "
+        "WHERE subject_id = %s AND content_version = %s",
+        (refreshed, refreshed, *key),
+    )
 
 
 def _refresh_labelled_profile(tx: Transaction, record: VersionRecord) -> None:

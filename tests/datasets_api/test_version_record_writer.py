@@ -596,6 +596,56 @@ def test_a_rebuild_written_over_its_version_stores_the_reads_it_made_again(
     )
 
 
+@pytest.mark.parametrize("rebuilt_word", [False, None], ids=["outside", "unsaid"])
+def test_a_rebuild_that_stores_its_members_stores_its_word_on_them(
+    version_store, rebuilt_word: bool | None
+):
+    """A version on record whose profile said every StatVar of the frame was among members its
+    trace no longer states takes, with a rebuild's members, the rebuild's word on them in its
+    stored profile, column and `immutable_body` alike, and no word where the rebuild says none,
+    so a groupby's groups are bound by members the word was said of
+    (`groupby.recorded_fold_groups`)."""
+    case = golden_cases()["definition"]
+    rebuilt = facts_from_body(case["body"])
+    assert isinstance(rebuilt, ManifestFacts) and rebuilt.output_profile is not None
+    profile = {
+        key: value
+        for key, value in rebuilt.output_profile.items()
+        if key != "stat_vars_within_trace"
+    }
+    if rebuilt_word is not None:
+        profile["stat_vars_within_trace"] = rebuilt_word
+    rebuilt = replace(rebuilt, output_profile=profile)
+    stored = replace(
+        _without_resolved_stat_vars(rebuilt),
+        output_profile={**profile, "stat_vars_within_trace": True},
+    )
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(stored))
+    writer.write_version(
+        VersionWrite(record=record(rebuilt), judged_built_at=datetime(2026, 11, 2, tzinfo=UTC))
+    )
+
+    with version_store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT output_profile, immutable_body FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (case["subject_id"], case["content_version"]),
+        )
+    assert row is not None
+    assert row["output_profile"] == row["immutable_body"]["output_profile"] == profile
+
+
 def test_a_rebuild_judged_by_an_older_build_leaves_the_stored_reads(version_store):
     """An instance still bound to the previous catalogue build during a rollout writes a row
     count over a version a newer build judged. The stored rows stand, as the stored judgement

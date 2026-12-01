@@ -10,6 +10,7 @@ fails over a labelled record answers and keeps what the record holds
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -266,7 +267,7 @@ _STORED_PROFILE = {"profile": "stored"}
 _REBUILT_PROFILE = {"profile": "rebuilt"}
 
 
-def _facts(profile: dict[str, str], labels_incomplete: str | None) -> ManifestFacts:
+def _facts(profile: dict[str, object], labels_incomplete: str | None) -> ManifestFacts:
     return ManifestFacts(
         prepared_at=datetime(2026, 1, 1, tzinfo=UTC),
         definition={},
@@ -296,3 +297,43 @@ def test_a_rebuild_takes_the_profile_only_over_a_marked_one_with_its_labels_read
     facts = _with_rebuilt_reads(_facts(_STORED_PROFILE, stored), _facts(_REBUILT_PROFILE, rebuilt))
 
     assert (facts.output_profile, facts.labels_incomplete) == (profile, marker)
+
+
+@pytest.mark.parametrize(
+    ("rebuilt_word", "word"),
+    [(False, False), (True, True), (None, None)],
+    ids=["rebuilt-outside", "rebuilt-within", "rebuilt-unsaid"],
+)
+def test_a_rebuild_that_replaces_the_trace_members_replaces_the_word_said_of_them(
+    rebuilt_word: bool | None, word: bool | None
+) -> None:
+    """A stored profile said every StatVar of the frame was among the members its trace
+    resolved. A rebuild that replaces those members keeps the stored profile, its labels read,
+    and takes the rebuild's word on its own members, saying nothing where the rebuild says
+    nothing, so a groupby's groups are never bound by members the word was not said of."""
+    stored_profile = {**_STORED_PROFILE, "stat_vars_within_trace": True}
+    rebuilt_profile = {**_REBUILT_PROFILE}
+    if rebuilt_word is not None:
+        rebuilt_profile["stat_vars_within_trace"] = rebuilt_word
+    stored = _facts(stored_profile, None)
+    rebuilt = replace(
+        _facts(rebuilt_profile, None), trace={"resolved_stat_vars": [{"ref": "dcid:A"}]}
+    )
+
+    facts = _with_rebuilt_reads(stored, rebuilt)
+
+    assert facts.trace["resolved_stat_vars"] == [{"ref": "dcid:A"}]
+    assert facts.output_profile is not None
+    assert facts.output_profile.get("profile") == "stored"
+    assert facts.output_profile.get("stat_vars_within_trace") == word
+    assert ("stat_vars_within_trace" in facts.output_profile) is (word is not None)
+
+
+def test_a_rebuild_that_keeps_the_trace_members_keeps_the_stored_word() -> None:
+    """A rebuild that states no members leaves the stored trace and the stored word."""
+    stored = _facts({**_STORED_PROFILE, "stat_vars_within_trace": True}, None)
+    rebuilt = _facts({**_REBUILT_PROFILE, "stat_vars_within_trace": False}, None)
+
+    facts = _with_rebuilt_reads(stored, rebuilt)
+
+    assert facts.output_profile == {**_STORED_PROFILE, "stat_vars_within_trace": True}
