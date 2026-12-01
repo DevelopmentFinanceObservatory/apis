@@ -16,6 +16,7 @@ from datetime import UTC, date
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
+from dfo_platform.columns import plural_noun
 from materialise.bundle_naming import version_tag
 from materialise.license_type import PUBLIC_DOMAIN, licence_title
 
@@ -115,7 +116,7 @@ def _long_date(day: date) -> str:
 
 
 def _plural(count: int, noun: str) -> str:
-    return f"{count:,} {noun}" if count == 1 else f"{count:,} {noun}s"
+    return f"{count:,} {noun}" if count == 1 else f"{count:,} {plural_noun(noun)}"
 
 
 def _extension(path: str) -> str:

@@ -41,7 +41,13 @@ from dfo_frame_grammar import (
 )
 
 from dc_graph import GraphReadError
-from dfo_platform.columns import PROVENANCE_COLUMN, column_noun, column_title, role_noun
+from dfo_platform.columns import (
+    PROVENANCE_COLUMN,
+    column_noun,
+    column_title,
+    plural_noun,
+    role_noun,
+)
 from dfo_platform.roles import role_key_axis
 from materialise.bundle import CODES_PATH, CodeEntry, ColumnDoc
 from materialise.bundle_naming import years_text
@@ -115,6 +121,7 @@ _FIXED_COLUMNS: Mapping[str, tuple[str, str]] = {
 
 _ROLE_DESCRIPTIONS: Mapping[str, str] = {
     "provider": "The provider the value flows from.",
+    "agency": "The agency that holds the budget the value flows from.",
     "recipient": "The recipient the value flows to.",
     "creditor": "The creditor the debt is owed to or lent by.",
     "debtor": "The debtor that owes or borrows the debt.",
@@ -129,8 +136,8 @@ _ENRICHMENT_COLUMNS: Mapping[str, tuple[str, str]] = {
     "party_kind": (
         "kind",
         "Whether the {noun} is a `party` (a country, territory or organisation), a `total` "
-        "that holds other {noun}s' figures, or a `residual` no other {noun} holds. A sum over "
-        "{noun}s that includes a total counts its members twice. Leaving totals out does not "
+        "that holds other {plural}' figures, or a `residual` no other {noun} holds. A sum over "
+        "{plural} that includes a total counts its members twice. Leaving totals out does not "
         "make every sum exact: two parties can report the same money, such as a fund and the "
         "organisation that runs it.",
     ),
@@ -149,11 +156,11 @@ _ENRICHMENT_COLUMNS: Mapping[str, tuple[str, str]] = {
 }
 
 _KIND_DESCRIPTION = (
-    "What the {noun} is: {party}. A `total` holds other {noun}s' figures, so a sum that "
+    "What the {noun} is: {party}. A `total` holds other {plural}' figures, so a sum that "
     "includes one counts its members twice. A `whole total` holds every {noun} of its group "
     "the source publishes in that year, so it can stand in for them. `unallocated` holds "
     "figures no other {noun} holds. Leaving totals out does not make every sum exact: two "
-    "{noun}s can report the same money, such as a fund and the organisation that runs it."
+    "{plural} can report the same money, such as a fund and the organisation that runs it."
 )
 """The description of a long layout's `<role>_kind` column
 (`materialise.projection.long_kind_cell`), with `{party}` filled by what a party reads on the
@@ -168,8 +175,6 @@ _KIND_PARTY: Mapping[str, str] = {
 _LABEL_SUFFIX = "_label"
 
 _MIDDLE_DOT = "\u00b7"
-
-_PLURALS: Mapping[str, str] = {"entity": "entities"}
 
 
 class TableScan:
@@ -387,13 +392,15 @@ def _column_meaning(
         if column == f"{role}{KIND_SUFFIX}" and (axis := role_key_axis(role)) is not None:
             noun = role_noun(role)
             return f"{noun.capitalize()} kind", _KIND_DESCRIPTION.format(
-                noun=noun, party=_KIND_PARTY[axis]
+                noun=noun, plural=plural_noun(noun), party=_KIND_PARTY[axis]
             )
         field = column.removeprefix(f"{role}_")
         if column.startswith(f"{role}_") and field in _ENRICHMENT_COLUMNS:
             noun = role_noun(role)
             title, description = _ENRICHMENT_COLUMNS[field]
-            return f"{noun.capitalize()} {title}", description.format(noun=noun)
+            return f"{noun.capitalize()} {title}", description.format(
+                noun=noun, plural=plural_noun(noun)
+            )
     return column, "A column of the data."
 
 
@@ -546,5 +553,5 @@ def summary_line(scans: Sequence[TableScan], *, codes: Sequence[CodeEntry]) -> s
 
 
 def _count(number: int, noun: str) -> str:
-    plural = noun if number == 1 else _PLURALS.get(noun, f"{noun}s")
+    plural = noun if number == 1 else plural_noun(noun)
     return f"{number:,} {plural}"
