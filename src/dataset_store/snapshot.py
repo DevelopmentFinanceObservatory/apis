@@ -308,7 +308,9 @@ class StoredArtifactLocation:
     """One version-linked artifact location, keyed by digest, rendering and tier. A digest can have
     multiple renderings or both working and pinned locations. `created_at` records the digest's
     first sighting. Promotion leaves it unchanged. `stored_at` starts this tier's retention clock.
-    `move_facts` is the JSON of the move facts stored with the link, `None` when it stores none.
+    `move_facts` holds every row stored of the move facts of the file of `artifact_digest` in
+    the version (`datasets.move_facts`), one per key the file was read under, each the JSON
+    `datasets_api.manifest_models.facts_row` writes.
     """
 
     artifact_digest: str
@@ -321,7 +323,7 @@ class StoredArtifactLocation:
     tier: str
     bucket: str
     object_name: str
-    move_facts: Mapping[str, object] | None = None
+    move_facts: tuple[Mapping[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -388,7 +390,7 @@ _LOCATIONS_SQL = (
     "va.rendering_key AS rendering_key, va.rendering AS rendering, "
     "va.media_type AS media_type, ai.size_bytes AS size_bytes, "
     "ai.created_at AS created_at, al.stored_at AS stored_at, al.tier AS tier, "
-    "al.bucket AS bucket, al.object_name AS object_name, va.move_facts AS move_facts "
+    "al.bucket AS bucket, al.object_name AS object_name "
     "FROM datasets.version_artifact va "
     "JOIN datasets.artifact_inventory ai ON ai.artifact_digest = va.artifact_digest "
     "JOIN datasets.artifact_location al ON al.artifact_digest = va.artifact_digest "
@@ -398,6 +400,36 @@ _LOCATIONS_SQL = (
     "ORDER BY COALESCE((va.rendering ->> 'statistics') = 'series', false), "
     "va.artifact_digest, va.rendering_key, al.tier"
 )
+
+# Every move facts row of a version's files, keyed by file digest and read key (`move_facts`
+# on each `StoredArtifactLocation`), in a fixed order.
+_MOVE_FACTS_SQL = (
+    "SELECT artifact_digest, move_facts FROM datasets.move_facts "
+    "WHERE subject_id = %s AND content_version = %s "
+    "ORDER BY artifact_digest, stamp, judged"
+)
+
+
+def _stored_locations(
+    tx: Transaction, *, subject_id: str, content_version: str
+) -> list[StoredArtifactLocation]:
+    """The version's linked locations (`_LOCATIONS_SQL`), each with the move facts rows of its
+    file (`_MOVE_FACTS_SQL`), read in `tx`."""
+    rows = tx.fetch_all(_LOCATIONS_SQL, (subject_id, content_version))
+    if not rows:
+        return []
+    facts: dict[str, list[Mapping[str, object]]] = {}
+    for row in tx.fetch_all(_MOVE_FACTS_SQL, (subject_id, content_version)):
+        stored = row["move_facts"]
+        if isinstance(stored, Mapping):
+            facts.setdefault(cast(str, row["artifact_digest"]), []).append(
+                cast("Mapping[str, object]", stored)
+            )
+    return [
+        _stored_location(row, move_facts=facts.get(cast(str, row["artifact_digest"]), ()))
+        for row in rows
+    ]
+
 
 _VERSION_SQL = (
     "SELECT subject_kind, schema_version, base_content_version, frame_sha256, frame_summed, "
@@ -427,7 +459,9 @@ def _stored_version(
     )
 
 
-def _stored_location(row: Mapping[str, object]) -> StoredArtifactLocation:
+def _stored_location(
+    row: Mapping[str, object], *, move_facts: Sequence[Mapping[str, object]] = ()
+) -> StoredArtifactLocation:
     return StoredArtifactLocation(
         artifact_digest=cast(str, row["artifact_digest"]),
         rendering_key=cast(str, row["rendering_key"]),
@@ -439,7 +473,7 @@ def _stored_location(row: Mapping[str, object]) -> StoredArtifactLocation:
         tier=cast(str, row["tier"]),
         bucket=cast(str, row["bucket"]),
         object_name=cast(str, row["object_name"]),
-        move_facts=cast("Mapping[str, object] | None", row.get("move_facts")),
+        move_facts=tuple(move_facts),
     )
 
 
@@ -460,8 +494,7 @@ class LiveSnapshotReader:
         self, subject_id: str, content_version: str
     ) -> list[StoredArtifactLocation]:
         with self._store.transaction() as tx:
-            rows = tx.fetch_all(_LOCATIONS_SQL, (subject_id, content_version))
-        return [_stored_location(row) for row in rows]
+            return _stored_locations(tx, subject_id=subject_id, content_version=content_version)
 
     def read_revocation(self, subject_id: str, content_version: str) -> Revocation | None:
         with self._store.transaction() as tx:
@@ -534,7 +567,7 @@ def version_state_in(
         "AND content_version IN (%s, %s)",
         (*subjects, content_version, row["base_content_version"]),
     )
-    rows = tx.fetch_all(_LOCATIONS_SQL, (subject_id, content_version))
+    locations = _stored_locations(tx, subject_id=subject_id, content_version=content_version)
     revoked = min(
         revocations,
         key=lambda r: (r["content_version"] != content_version, r["subject_id"] != subject_id),
@@ -551,7 +584,7 @@ def version_state_in(
     return VersionState(
         version=_stored_version(row, subject_id=subject_id, content_version=content_version),
         revocation=revocation,
-        locations=[_stored_location(location) for location in rows],
+        locations=locations,
     )
 
 

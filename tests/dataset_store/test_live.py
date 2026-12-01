@@ -52,6 +52,7 @@ from datasets_api.doors.definition import DefinitionDeps
 from datasets_api.doors.heads import head_content_version
 from datasets_api.doors.pin import pin_artifact
 from datasets_api.kinds.spec_id import served_spec_id
+from datasets_api.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
 from datasets_api.operation_store import (
     _LIVE,
     _UNTRACKED_LEASE,
@@ -1055,8 +1056,8 @@ def test_a_derived_record_is_kept_per_stamp_and_the_last_write_under_a_stamp_win
     returns how many links of the file the version holds and the record after the write under
     Postgres. A later write under the same stamp replaces a record stating facts with one
     stating none: the last run to write wins. A write under another stamp leaves it, and
-    each reads back under its own (`read_derived_facts`); a third stamp's write keeps only its
-    own and the newest other. A write naming no linked file updates none."""
+    each reads back under its own (`read_derived_facts`); a third stamp's write deletes
+    neither. A write naming no linked file updates none."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-derived-record-{suffix}"
     subject_id, content_version = f"ops_{suffix}", "ocv1"
@@ -1074,7 +1075,7 @@ def test_a_derived_record_is_kept_per_stamp_and_the_last_write_under_a_stamp_win
         tx.execute(
             "INSERT INTO datasets.version_artifact "
             "(subject_id, content_version, artifact_digest, rendering_key, rendering, "
-            "media_type, move_facts) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            "media_type) VALUES (%s, %s, %s, %s, %s, %s)",
             (
                 subject_id,
                 content_version,
@@ -1082,12 +1083,17 @@ def test_a_derived_record_is_kept_per_stamp_and_the_last_write_under_a_stamp_win
                 "rk-frame",
                 {"format": "parquet"},
                 "application/vnd.apache.parquet",
-                {"artifact_digest": digest, "stamp": "earlier", "facts": {"rows": 1}},
             ),
         )
     writer = LiveVersionRecordWriter(store=live_store)
-    stating = {"artifact_digest": digest, "stamp": "serving", "facts": {"rows": 2}}
-    none = {"artifact_digest": digest, "stamp": "serving", "facts": None}
+
+    def record(stamp: str, facts: object) -> dict[str, object]:
+        return facts_row(
+            artifact_digest=digest, key=FactsKey(stamp=stamp, judged=DERIVED_JUDGED), facts=facts
+        )
+
+    stating = record("serving", {"rows": 2})
+    none = record("serving", None)
 
     first = writer.store_derived_facts(
         subject_id=subject_id,
@@ -1109,7 +1115,7 @@ def test_a_derived_record_is_kept_per_stamp_and_the_last_write_under_a_stamp_win
         move_facts=stating,
     )
 
-    other = {"artifact_digest": digest, "stamp": "other", "facts": {"rows": 3}}
+    other = record("other", {"rows": 3})
     beside = writer.store_derived_facts(
         subject_id=subject_id,
         content_version=content_version,
@@ -1126,7 +1132,7 @@ def test_a_derived_record_is_kept_per_stamp_and_the_last_write_under_a_stamp_win
         )
 
     both = (read("serving"), read("other"))
-    third = {"artifact_digest": digest, "stamp": "third", "facts": {"rows": 4}}
+    third = record("third", {"rows": 4})
     writer.store_derived_facts(
         subject_id=subject_id,
         content_version=content_version,
@@ -1138,8 +1144,95 @@ def test_a_derived_record_is_kept_per_stamp_and_the_last_write_under_a_stamp_win
     assert (last.updated, last.stored) == (1, none)
     assert (beside.updated, beside.stored) == (1, other)
     assert both == (none, other)
-    assert (read("serving"), read("other"), read("third")) == (None, other, third)
+    assert (read("serving"), read("other"), read("third")) == (none, other, third)
     assert (missing.updated, missing.stored) == (0, None)
+
+
+def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live_store):
+    """Under Postgres a link write inserts its render's move facts row unless one of the same
+    file and key is stored, which it keeps; two stamps and two judged digests of one file each
+    keep their row; a write that read no facts, as a render that left them unread, stores none
+    and leaves the rows as they are; the refill's insert (`record_move_facts`) keeps a stored
+    row too. A version read lists each of its files with every row of it, whichever link
+    names the file."""
+    suffix = uuid4().hex
+    digest = f"sha256:test-live-move-facts-{suffix}"
+    subject_id = f"spec_{suffix}"
+    rendering = {"format": "parquet", "bundle": False, "layout": "frame"}
+    with live_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, %s)",
+            (digest, 7),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_location "
+            "(artifact_digest, tier, bucket, object_name, stored_at) "
+            "VALUES (%s, %s, %s, %s, now())",
+            (digest, "working", "bucket", digest),
+        )
+    writer = LiveVersionRecordWriter(store=live_store)
+    writer.record_version(
+        VersionRecord(
+            subject_id=subject_id,
+            subject_kind="spec",
+            content_version="cv1",
+            schema_version=1,
+            facts=FrameLineage(input_content_versions=[]),
+            artifacts=(),
+        )
+    )
+
+    def row(stamp: str, judged: str, facts: object) -> dict[str, object]:
+        return facts_row(
+            artifact_digest=digest, key=FactsKey(stamp=stamp, judged=judged), facts=facts
+        )
+
+    def link(move_facts: dict[str, object] | None, *, key: str = "rk-frame") -> None:
+        writer.record_artifact(
+            subject_id=subject_id,
+            content_version="cv1",
+            artifact=ArtifactRecord(
+                artifact_digest=digest,
+                rendering={**rendering, "key": key},
+                media_type="application/vnd.apache.parquet",
+                move_facts=move_facts,
+            ),
+        )
+
+    first = row("stamp-a", "judged-a", {"rows": 1})
+    link(first)
+    link(row("stamp-a", "judged-a", None))
+    link(row("stamp-b", "judged-a", {"rows": 2}))
+    link(None, key="rk-sibling")
+    writer.record_move_facts(
+        subject_id=subject_id,
+        content_version="cv1",
+        move_facts=row("stamp-a", "judged-a", {"rows": 9}),
+    )
+    writer.record_move_facts(
+        subject_id=subject_id,
+        content_version="cv1",
+        move_facts=row("stamp-a", "judged-b", {"rows": 3}),
+    )
+
+    locations = LiveSnapshotReader(store=live_store).read_artifact_locations(subject_id, "cv1")
+    state = LiveSnapshotReader(store=live_store).read_version_state(subject_id, "cv1")
+
+    expected = (
+        first,
+        row("stamp-a", "judged-b", {"rows": 3}),
+        row("stamp-b", "judged-a", {"rows": 2}),
+    )
+    assert len({location.rendering_key for location in locations}) == 2
+    assert [location.move_facts for location in locations] == [expected, expected]
+    assert state is not None
+    assert [location.move_facts for location in state.locations] == [expected, expected]
+    with live_store.transaction() as tx:
+        column = tx.fetch_all(
+            "SELECT move_facts FROM datasets.version_artifact WHERE subject_id = %s",
+            (subject_id,),
+        )
+    assert [stored["move_facts"] for stored in column] == [None, None]
 
 
 def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version(live_store):

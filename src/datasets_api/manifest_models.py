@@ -28,7 +28,6 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 from typing_extensions import TypedDict  # `extra_items` (PEP 728) reaches `typing` in 3.15
 
-from datasets_api.config import configured_single_holder_bytes
 from dfo_platform.roles import RoleAxis
 from dfo_platform.wire import optional_in_schema
 from materialise.roles import axis_for_role
@@ -841,18 +840,16 @@ class ArtifactEntryModel(BaseModel):
         "and on every entry of the other doors, whose manifests list the one rendering they "
         "served",
     )
-    # `move_facts` is stored with the file's link (`datasets.version_artifact.move_facts`)
-    # beside `move_facts_stamp`, the stamp of the code index they were read under
-    # (`move_facts.facts_stamp`). The manifest states them (`Manifest.move_facts`). A stamp
-    # beside no facts says the file states none under that index; no stamp says they were not
-    # read. `move_facts_deferred` says they were skipped for want of time, a permit or a graph
-    # read (`move_facts.MoveFactsTap.deferred`), which the link stores as a deferred read for
-    # the refill (`operations.move_facts_refill`), and `move_facts_graph` whether the render
-    # read a name, so the refill reads the graph for the facts exactly when the render would
-    # have (`render.with_root_enrichment`).
+    # `move_facts` is stored under its key (`datasets.move_facts`): `move_facts_stamp`, the
+    # stamp of the code index they were read under (`move_facts.facts_stamp`), and
+    # `move_facts_judged`, the digest of the version's judged inputs they read
+    # (`move_facts.judged_digest`). The manifest states them (`Manifest.move_facts`). A stamp
+    # beside no facts says the file states none under that key; no stamp says they are unread
+    # under it. `move_facts_judged` is set on every file that states move facts whose version's
+    # judged record is known, read or not, so an unread file's refill reads under it
+    # (`operations.move_facts_refill`).
     move_facts_stamp: str | None = Field(default=None, exclude=True)
-    move_facts_deferred: bool = Field(default=False, exclude=True)
-    move_facts_graph: bool = Field(default=False, exclude=True)
+    move_facts_judged: str | None = Field(default=None, exclude=True)
 
     @model_serializer(mode="wrap")
     def _file_facts_when_asked(
@@ -865,98 +862,60 @@ class ArtifactEntryModel(BaseModel):
         return dumped
 
     def stored_move_facts(self) -> dict[str, object] | None:
-        """The JSON its link stores of `move_facts`: this file's digest, `move_facts_stamp`
-        and the facts, null when the file states none (`linked_move_facts`), or in their place
-        a deferred read with no attempt made (`deferred_move_facts`). `None` when it has no
-        stamp."""
-        if self.move_facts_stamp is None:
+        """The row stored of `move_facts` (`datasets.move_facts`): this file's digest, its key
+        and the facts, null when the file states none. `None` when they are unread, which
+        stores nothing."""
+        if self.move_facts_stamp is None or self.move_facts_judged is None:
             return None
-        if self.move_facts_deferred:
-            return deferred_move_facts(
-                artifact_digest=self.artifact_digest,
-                stamp=self.move_facts_stamp,
-                attempts=0,
-                graph=self.move_facts_graph,
-            )
-        return {
-            "artifact_digest": self.artifact_digest,
-            "stamp": self.move_facts_stamp,
-            "facts": None if self.move_facts is None else self.move_facts.model_dump(mode="json"),
-        }
+        return facts_row(
+            artifact_digest=self.artifact_digest,
+            key=FactsKey(stamp=self.move_facts_stamp, judged=self.move_facts_judged),
+            facts=None if self.move_facts is None else self.move_facts.model_dump(mode="json"),
+        )
 
 
-def deferred_move_facts(
-    *, artifact_digest: str, stamp: str, attempts: int, graph: bool
-) -> dict[str, object]:
-    """The JSON a link stores for facts not read yet under `stamp`: `attempts` the refills
-    made (`operations.move_facts_refill`), and `graph` whether the render that deferred them
-    read a name. It holds no `facts` member, so no reader takes it for a read
-    (`move_facts_read`)."""
+@dataclass(frozen=True)
+class FactsKey:
+    """The key a file's move facts are stored and read under, beside the file's digest
+    (`datasets.move_facts`): `stamp`, the code index's facts stamp (`move_facts.facts_stamp`),
+    and `judged`, the digest of the version's judged inputs the facts read
+    (`move_facts.judged_digest`). A row is final for its key."""
+
+    stamp: str
+    judged: str
+
+
+DERIVED_JUDGED = ""
+"""The `judged` of a derived frame's row, whose facts come from its roots' facts, which a run
+checks against the request's roots (`analysis._record_stands`), and from no judged record."""
+
+
+def facts_row(*, artifact_digest: str, key: FactsKey, facts: object) -> dict[str, object]:
+    """The JSON a `datasets.move_facts` row stores of a file's move facts under `key`: the
+    digest of the file they describe, the key and `facts`, null when the file states none."""
     return {
         "artifact_digest": artifact_digest,
-        "stamp": stamp,
-        "deferred": {"attempts": attempts, "graph": graph},
+        "stamp": key.stamp,
+        "judged": key.judged,
+        "facts": facts,
     }
 
 
-def move_facts_deferral(
-    stored: Mapping[str, object] | None, *, artifact_digest: str, stamp: str | None
+def facts_row_under(
+    rows: Iterable[Mapping[str, object]], key: FactsKey | None
 ) -> Mapping[str, object] | None:
-    """The deferral a link stores for the file of `artifact_digest` under `stamp`
-    (`deferred_move_facts`), `None` when it stores none for them."""
-    if stored is None or stamp is None:
+    """The row of `rows`, the rows stored for one file (`StoredArtifactLocation.move_facts`),
+    whose key is `key`, `None` when none is or `key` is `None`."""
+    if key is None:
         return None
-    if stored.get("artifact_digest") != artifact_digest or stored.get("stamp") != stamp:
-        return None
-    deferral = stored.get("deferred")
-    return cast("Mapping[str, object]", deferral) if isinstance(deferral, Mapping) else None
-
-
-def over_ledger_move_facts(
-    *, artifact_digest: str, stamp: str, ledger_bytes: int
-) -> dict[str, object]:
-    """The JSON a link stores for facts a refill could not read under `stamp` because their
-    price passed the worker's one-holder ledger of `ledger_bytes`
-    (`operations.move_facts_refill`): a null read that records that ledger, so a larger one
-    reads them again (`move_facts_read`)."""
-    return {
-        "artifact_digest": artifact_digest,
-        "stamp": stamp,
-        "facts": None,
-        "over_ledger": {"ledger_bytes": ledger_bytes},
-    }
-
-
-def move_facts_read(
-    stored: Mapping[str, object] | None, *, artifact_digest: str, stamp: str | None
-) -> bool:
-    """Whether a link's stored facts (`ArtifactEntryModel.stored_move_facts`) were read from
-    the file of `artifact_digest` under `stamp`, the serving index's, facts or none. A
-    deferred read (`deferred_move_facts`) holds no `facts` member and is none, and so is an
-    `over_ledger` null (`over_ledger_move_facts`) recorded under a smaller one-holder ledger
-    than the environment now sizes (`config.configured_single_holder_bytes`), so the next
-    root read of the file queues its refill as for a file never read."""
-    return (
-        stored is not None
-        and stamp is not None
-        and stored.get("artifact_digest") == artifact_digest
-        and stored.get("stamp") == stamp
-        and "facts" in stored
-        and not _ledger_outgrown(stored)
+    return next(
+        (
+            row
+            for row in rows
+            if row.get("stamp") == key.stamp and row.get("judged") == key.judged and "facts" in row
+        ),
+        None,
     )
-
-
-def _ledger_outgrown(stored: Mapping[str, object]) -> bool:
-    """Whether `stored` is an `over_ledger` null whose ledger is smaller than the one the
-    environment sizes now. The environment is read only for such a null."""
-    over = stored.get("over_ledger")
-    if not isinstance(over, Mapping):
-        return False
-    recorded = over.get("ledger_bytes")
-    if not isinstance(recorded, int):
-        return False
-    current = configured_single_holder_bytes()
-    return current is not None and recorded < current
 
 
 def _nested_model(annotation: object) -> type[BaseModel] | None:
@@ -1013,21 +972,16 @@ def stored_move_facts(
 
 
 def linked_move_facts(
-    stored: Mapping[str, object] | None,
-    *,
-    subject_id: str,
-    artifact_digest: str,
-    stamp: str | None,
+    row: Mapping[str, object] | None, *, subject_id: str, artifact_digest: str
 ) -> MoveFactsModel | None:
-    """The facts a link of `subject_id`'s stores (`ArtifactEntryModel.stored_move_facts`) when
-    they describe the file of `artifact_digest` and were read under `stamp`, the serving
-    index's (`move_facts.facts_stamp`), else `None`: a link replaced by other bytes, one stored
-    under another index and one storing a shape this build does not read state none, nor does
-    a read with no stamp. An unreadable shape is logged with the subject and the digest."""
-    if stored is None or not move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
+    """The facts `row`, the row stored for the file of `artifact_digest` under the serving
+    key (`facts_row_under`), states, else `None`: no row, a row of none and a row of a shape
+    this build does not read state none. An unreadable shape is logged with the subject and
+    the digest."""
+    if row is None:
         return None
     return stored_move_facts(
-        stored.get("facts"), row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
+        row.get("facts"), row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
     )
 
 
@@ -1046,18 +1000,17 @@ def derived_frame_facts(
     *,
     subject_id: str,
     artifact_digest: str,
-    stamp: str,
     written: bool = False,
 ) -> RecordRead | None:
-    """The record a derived frame's file link stores (`datasets.version_artifact.move_facts`),
-    which the run that computed the frame wrote (`analysis.derived_facts_stamp`), read under
-    `stamp`, the serving one: a read of the facts, a read of none, or `None` for unread, a link
-    storing no record or one of another digest or stamp. A record under `stamp` whose facts
-    this build cannot read (`stored_move_facts`) reads as one of none, marked unreadable: it
-    states no facts. An unreadable record is logged as a warning when `written`, the read back
-    of the run that wrote it (`analysis._recorded_facts`), and at debug on every other read.
-    Every door stating a derived frame's facts reads them here."""
-    if stored is None or not move_facts_read(stored, artifact_digest=artifact_digest, stamp=stamp):
+    """The record a derived frame's file holds under the serving stamp
+    (`VersionRecordWriter.read_derived_facts`), which the run that computed the frame wrote
+    (`analysis.derived_facts_stamp`): a read of the facts, a read of none, or `None` for no
+    record. A record whose facts this build cannot read (`stored_move_facts`) reads as one of
+    none, marked unreadable: it states no facts. An unreadable record is logged as a warning
+    when `written`, the read back of the run that wrote it (`analysis._recorded_facts`), and
+    at debug on every other read. Every door stating a derived frame's facts reads them
+    here."""
+    if stored is None or "facts" not in stored:
         return None
     facts = stored.get("facts")
     if facts is None:

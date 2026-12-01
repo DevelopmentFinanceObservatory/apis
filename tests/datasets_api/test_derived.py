@@ -634,7 +634,7 @@ def test_a_frame_file_with_no_record_states_null_facts(
     row = _frame_file_link(stores, member)
     with stores.store.transaction() as tx:
         tx.execute(
-            "DELETE FROM datasets.derived_move_facts "
+            "DELETE FROM datasets.move_facts "
             "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
             (row["subject_id"], row["content_version"], row["artifact_digest"]),
         )

@@ -141,12 +141,12 @@ from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CitationModel,
     CitationSource,
+    FactsKey,
     Manifest,
     MoveFactsModel,
     PartyTotalsLeftOutModel,
+    facts_row_under,
     linked_move_facts,
-    move_facts_deferral,
-    move_facts_read,
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import (
@@ -1554,7 +1554,7 @@ def stored_artifact_entry(
     subject_id: str,
     content_version: str,
     enrichment_digest: str | None,
-    move_facts_stamp: str | None = None,
+    facts_key: FactsKey | None = None,
 ) -> ArtifactEntryModel:
     """The manifest entry of one linked artifact location, carrying its stable download link.
     Building it signs nothing.
@@ -1565,21 +1565,20 @@ def stored_artifact_entry(
     under it is (`versions.link_digest`). A file linked under any other key states no
     stamp: the key does not say which index an older file was rendered under.
 
-    `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`). The
-    entry carries the move facts the link stores when they were read under it from these bytes
-    (`manifest_models.linked_move_facts`), else none, as with no stamp, and carries the stamp
-    when the link stores a read of these bytes under it, facts or none
-    (`manifest_models.move_facts_read`). It carries `move_facts_deferred` when the link stores
-    a deferred read of these bytes under it (`manifest_models.move_facts_deferral`), whose
-    refill an analysis root's read of the entry queues (`operations.move_facts_refill`)."""
-    deferral = move_facts_deferral(
-        location.move_facts, artifact_digest=location.artifact_digest, stamp=move_facts_stamp
-    )
+    `facts_key` is the serving key of the version's move facts: the serving code index's facts
+    stamp and the digest of the version's judged inputs (`move_facts.stored_judged`). The
+    entry of a file that states move facts (`states_rendered_move_facts`) carries the facts of
+    the row stored for its bytes under that key (`manifest_models.facts_row_under`), with the
+    key's stamp when a row is stored, facts or none, and the key's `judged` whether or not, so
+    an analysis root's read of an entry with no row queues its refill
+    (`operations.move_facts_refill`). With no key it carries none."""
     stamped = (
         enrichment_digest is not None
         and carries_party_kind(location.rendering)
         and location.rendering_key == enriched_rendering_key(location.rendering, enrichment_digest)
     )
+    states = facts_key is not None and states_rendered_move_facts(location.rendering)
+    row = facts_row_under(location.move_facts, facts_key) if states else None
     return ArtifactEntryModel(
         artifact_digest=location.artifact_digest,
         rendering=dict(location.rendering),
@@ -1596,22 +1595,20 @@ def stored_artifact_entry(
         ),
         enrichment_stamp=enrichment_digest if stamped else None,
         move_facts=linked_move_facts(
-            location.move_facts,
-            subject_id=subject_id,
-            artifact_digest=location.artifact_digest,
-            stamp=move_facts_stamp,
+            row, subject_id=subject_id, artifact_digest=location.artifact_digest
         ),
-        move_facts_stamp=(
-            move_facts_stamp
-            if move_facts_read(
-                location.move_facts,
-                artifact_digest=location.artifact_digest,
-                stamp=move_facts_stamp,
-            )
-            else None
-        ),
-        move_facts_deferred=deferral is not None,
-        move_facts_graph=deferral is not None and deferral.get("graph") is True,
+        move_facts_stamp=facts_key.stamp if facts_key is not None and row is not None else None,
+        move_facts_judged=facts_key.judged if facts_key is not None and states else None,
+    )
+
+
+def states_rendered_move_facts(rendering: Mapping[str, object]) -> bool:
+    """Whether a file of `rendering`, a linked file's, states move facts: a bare frame-layout
+    Parquet file, as `states_move_facts` reads a rendering's options."""
+    return (
+        rendering.get(LAYOUT_KEY) == FRAME_LAYOUT
+        and rendering.get("format") == "parquet"
+        and not rendering.get("bundle")
     )
 
 
