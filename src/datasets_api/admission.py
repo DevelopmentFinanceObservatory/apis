@@ -11,7 +11,8 @@ held frame runs in a scope of its own (`stored_read_reserver`). A request confir
 release (`graph_release.service.Release.served`) before it waits for bytes, while it waits and
 once it holds them, and is refused with retryable `MintBackpressure` when a swap replaced it, so a
 request that holds bytes builds its frame beside the one release the service serves. A request
-waiting for bytes or for its turn at a shared rebuild (`RebuildFlights.turn`) refuses within
+waiting for bytes or for its turn at a shared rebuild or render (`RebuildFlights.turn`) refuses
+within
 `STALE_CHECK_SECONDS` of the swap. Before it waits, a request can hold a replaced release for as
 long as its head checks, its graph reads, member resolution, the estimate and the budget
 decision take, beside the frames of the requests that hold bytes. It cannot start again on the
@@ -64,7 +65,7 @@ import functools
 import logging
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -487,38 +488,44 @@ _leading: ContextVar[_Flight | None] = ContextVar("datasets_leading_rebuild", de
 
 
 class RebuildFlights:
-    """Lets the callers that need one rebuild of a subject share it, within this process.
+    """Lets the callers that need one rebuild of a subject, or one render of a stored
+    version's rendering, share it, within this process.
 
     A rebuild that advances a subject's head serves every caller that needs it, so the
-    definition and frame refresh doors take a turn here before re-materialising. Two
-    instances can still rebuild one subject together: version inserts are
-    `ON CONFLICT DO NOTHING` and `HeadWriter.advance_head` is a compare-and-swap on the
-    observed run, so the second records its run and moves no head.
+    definition and frame refresh doors take a turn here, keyed by the subject's id, before
+    re-materialising. A render that links a rendering under a stored version serves every
+    caller asking that version for it, so `current.head_rendering` takes a turn here, keyed by
+    the subject, the version and the rendering's keys, before it renders. The two kinds of key
+    never meet, so a rebuild's turn ends when its head advances and the render its caller asks
+    for then takes a turn of its own. Two instances can still rebuild one subject together:
+    version inserts are `ON CONFLICT DO NOTHING` and `HeadWriter.advance_head` is a
+    compare-and-swap on the observed run, so the second records its run and moves no head.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._running: dict[str, _Flight] = {}
+        self._running: dict[Hashable, _Flight] = {}
 
-    def _claim(self, subject_id: str, flight: _Flight) -> _Flight | None:
-        """Register `flight` as the running rebuild of `subject_id` and return `None`, or
-        return the rebuild already running."""
+    def _claim(self, key: Hashable, flight: _Flight) -> _Flight | None:
+        """Register `flight` as the running work of `key` and return `None`, or return the
+        work already running."""
         with self._lock:
-            running = self._running.get(subject_id)
+            running = self._running.get(key)
             if running is None:
-                self._running[subject_id] = flight
+                self._running[key] = flight
             return running
 
     @contextmanager
     def turn(
         self,
-        subject_id: str,
+        key: Hashable,
         *,
         deadline: float | None,
         wait_seconds: float,
     ) -> Iterator[bool]:
-        """Enter once no rebuild of `subject_id` the caller could share is running, yielding
-        whether the caller waited for one.
+        """Enter once no rebuild or render of `key` the caller could share is running,
+        yielding whether the caller waited for one. The text below says rebuild, and holds for
+        a render alike.
 
         A caller arriving while a rebuild runs waits for it to end, whether it advanced the
         head, raised, or was abandoned by its request. The caller then checks the head and
@@ -550,7 +557,7 @@ class RebuildFlights:
         """
         served = bound_release_served()
         flight = _Flight()
-        running = self._claim(subject_id, flight)
+        running = self._claim(key, flight)
         waited = running is not None
         if running is not None and admission_headroom():
             raise MintBackgroundDeclined()
@@ -567,7 +574,7 @@ class RebuildFlights:
                 ended = _sliced_wait(running.finished.wait, ends=ends, keep_waiting=served)
             if not ended:
                 raise MintBackpressure()
-            running = self._claim(subject_id, flight)
+            running = self._claim(key, flight)
         token = _leading.set(flight) if running is None else None
         try:
             yield waited
@@ -575,7 +582,7 @@ class RebuildFlights:
             try:
                 if running is None:
                     with self._lock:
-                        del self._running[subject_id]
+                        del self._running[key]
                     flight.finished.set()
             finally:
                 if token is not None:

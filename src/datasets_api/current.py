@@ -164,6 +164,7 @@ from datasets_api.render import (
     DerivedVersion,
     FrameMode,
     RenderedDefinition,
+    artifact_rendering_keys,
     entity_roles,
     is_incomplete_rendering,
     is_statistics_rendering,
@@ -1340,7 +1341,8 @@ def render_frame_read(
     rendering (`load_stored`, under `revoked_under`), which answers when it lists the
     rendering, and otherwise render it from the frame `read` returns under one ledger
     reservation of `charge` and record it after the reservation (`_render_read_frame`, with
-    `recorded_cut`). `plan` is the `plan_stored_render` decision the caller made from this
+    `recorded_cut`), sharing one render with every caller asking the version for it
+    (`_rendered_once`). `plan` is the `plan_stored_render` decision the caller made from this
     version. It returns `None` when `read` returns no frame, the plan's frame does not serve
     the rendering, or the render falls back (`_render_frame`)."""
     manifest = _narrowed_stored(
@@ -1354,18 +1356,28 @@ def render_frame_read(
         return manifest
     if plan.frame_mode is None:
         return None
-    return _render_read_frame(
-        read,
-        charge=charge,
+    resolved = resolve_enrichment(options, coverage=manifest.coverage)
+    return _rendered_once(
+        functools.partial(
+            _render_read_frame,
+            read,
+            charge=charge,
+            subject_id=subject_id,
+            content_version=content_version,
+            options=resolved,
+            deps=deps,
+            trace_id=trace_id,
+            coverage_index=coverage_snapshot.index,
+            plan=plan,
+            recorded_cut=recorded_cut,
+        ),
+        manifest=manifest,
         subject_id=subject_id,
         content_version=content_version,
-        options=resolve_enrichment(options, coverage=manifest.coverage),
-        manifest=manifest,
+        options=options,
+        resolved=resolved,
         deps=deps,
-        trace_id=trace_id,
-        coverage_index=coverage_snapshot.index,
-        plan=plan,
-        recorded_cut=recorded_cut,
+        revoked_under=revoked_under,
     )
 
 
@@ -1608,11 +1620,22 @@ def head_rendering(
     re-materialises or hands the call on. `coverage_snapshot` feeds an on-demand bundle's
     documentation read.
 
-    The render takes one ledger reservation. A `recorded_cut` argument is the party-totals cut a
-    derived version's trace records, which a render of that version from this, its base
-    version's frame, replays (`render.render_and_store`).
-    `on_unreadable` is told of a servable stored frame location the render found missing or
-    corrupt (`_render_stored_rendering`).
+    The render takes one ledger reservation. Callers asking one version for one rendering
+    share one render (`deps.rebuilds`, keyed by `render_flight_key`): a caller arriving while
+    another renders it waits for that render, up to its own deadline, then reads the version
+    again and answers from the rendering it linked, or renders it itself when that render
+    linked none. A caller asking for another rendering, or for none, never waits on it. A
+    caller holding a ledger reservation renders beside it without waiting on another caller's
+    render, since a holder waits on no other holder (`pricing`, rule 3).
+
+    A `recorded_cut` argument is the party-totals cut a derived version's trace records, which
+    a render of that version from this, its base version's frame, replays
+    (`render.render_and_store`). `on_unreadable` is told of a servable stored frame location
+    the render found missing or corrupt (`_render_stored_rendering`).
+
+    Raises:
+        MintBackpressure: The render this caller waited on still runs at its deadline
+            (`admission.RebuildFlights.turn`).
     """
     manifest = _narrowed_stored(
         subject_id=subject_id,
@@ -1625,17 +1648,78 @@ def head_rendering(
         return manifest
     if not render:
         return None
-    return _render_stored_rendering(
+    resolved = resolve_enrichment(options, coverage=manifest.coverage)
+    return _rendered_once(
+        functools.partial(
+            _render_stored_rendering,
+            subject_id=subject_id,
+            content_version=content_version,
+            options=resolved,
+            deps=deps,
+            trace_id=trace_id,
+            coverage_snapshot=coverage_snapshot,
+            recorded_cut=recorded_cut,
+            on_unreadable=on_unreadable,
+        ),
+        manifest=manifest,
         subject_id=subject_id,
         content_version=content_version,
-        options=resolve_enrichment(options, coverage=manifest.coverage),
-        manifest=manifest,
+        options=options,
+        resolved=resolved,
         deps=deps,
-        trace_id=trace_id,
-        coverage_snapshot=coverage_snapshot,
-        recorded_cut=recorded_cut,
-        on_unreadable=on_unreadable,
+        revoked_under=revoked_under,
     )
+
+
+def _rendered_once(
+    render: Callable[..., Manifest | None],
+    *,
+    manifest: Manifest,
+    subject_id: str,
+    content_version: str,
+    options: MintOptions,
+    resolved: MintOptions,
+    deps: DefinitionDeps,
+    revoked_under: Sequence[str],
+) -> Manifest | None:
+    """`render(manifest=...)` of the rendering `options` names, `resolved` with its default
+    enrichment resolved, from the stored version `manifest`, which does not list it, shared
+    with every caller rendering it in this process (`head_rendering`, `render_frame_read`).
+    A caller that waited on another's render reads the version narrowed to the rendering
+    again, under `revoked_under`, and answers from it when it lists the rendering. A caller
+    holding a ledger reservation renders without waiting."""
+    if holding():
+        return render(manifest=manifest)
+    with deps.rebuilds.turn(
+        render_flight_key(subject_id, content_version, options=resolved, deps=deps),
+        deadline=deps.deadline,
+        wait_seconds=deps.settings.materialise_wait_seconds,
+    ) as waited:
+        if waited:
+            manifest = _narrowed_stored(
+                subject_id=subject_id,
+                content_version=content_version,
+                deps=deps,
+                options=options,
+                revoked_under=revoked_under,
+            )
+            if _lists_rendering(manifest):
+                return manifest
+        return render(manifest=manifest)
+
+
+def render_flight_key(
+    subject_id: str, content_version: str, *, options: MintOptions, deps: DefinitionDeps
+) -> tuple[str, str, str, tuple[str, ...]]:
+    """The key one render of the rendering `options` names, its default enrichment resolved,
+    from the stored version `content_version` of `subject_id` shares (`head_rendering`): the
+    subject, the version and the keys the rendering is linked under
+    (`render.artifact_rendering_keys`). A subject's rebuild is keyed by its id alone, so the
+    two never meet."""
+    keys = artifact_rendering_keys(
+        options, site=deps.settings.site, enrichment_digest=deps.code_index.enrichment_digest
+    )
+    return ("render", subject_id, content_version, keys)
 
 
 def _narrowed_stored(
@@ -2373,8 +2457,11 @@ def serve_current(
 
     Rebuilds share one run per subject in this process (`deps.rebuilds`). Every other caller
     waits for that run until its own request deadline, then reads the head again and is served
-    from it. When the run ended without advancing the head, each waiter re-materialises itself
-    and answers with its own result or refusal.
+    from it. The run ends once the head advances, so a waiter needing no rendering, or another
+    one, never waits on the rendering the rebuilding caller asked for, and callers asking for
+    the same rendering share one render of it (`head_rendering`). When the run ended without
+    advancing the head, each waiter re-materialises itself and answers with its own result or
+    refusal.
 
     `load_head` replaces how a head answers the call: it returns the stored manifest to serve for
     the head's content version, or `None` to re-materialise. Omitted, the head serves the rendering
@@ -2508,32 +2595,31 @@ def _check_currency(
             if isinstance(recheck, str):
                 raise
             return recheck
-        if on_materialised is not None:
-            on_materialised(served.content_version)
-        if trigger != "worker" and served.head is not None:
-            # Only a store that won the head queues, since a render ahead renders from the head.
-            _queue_render_ahead(subject_id, served.content_version, snapshot=snapshot, deps=deps)
-        # The build's reservation has ended. Rendering inside the turn means the callers that
-        # waited on this rebuild find the rendering linked when they read the head again.
-        manifest = (
-            served.manifest
-            if options is None
-            else _minted_rendering(
-                served,
-                subject_id=subject_id,
-                options=options,
-                deps=deps,
-                coverage_snapshot=snapshot,
-                trace_id=trace_id,
-                revoked_under=revoked_under,
-                strip_pointer=strip_pointer,
-            )
-        )
+    # The turn ends once the head has advanced, so a caller that waited on it answers from the
+    # head whatever rendering it asks for. The rendering this call asks for takes a render
+    # flight of its own (`head_rendering`), which a waiter asking for it joins.
+    if on_materialised is not None:
+        on_materialised(served.content_version)
+    if trigger != "worker" and served.head is not None:
+        # Only a store that won the head queues, since a render ahead renders from the head.
+        _queue_render_ahead(subject_id, served.content_version, snapshot=snapshot, deps=deps)
     written = served.head
     if written is None:
         # A concurrent update won the head. Stamp its confirmation.
         with phase("head_read"):
             written = deps.head_store.read_head(subject_id)
+    manifest = served.manifest
+    if options is not None:
+        manifest = _minted_rendering(
+            served,
+            subject_id=subject_id,
+            options=options,
+            deps=deps,
+            coverage_snapshot=snapshot,
+            trace_id=trace_id,
+            revoked_under=revoked_under,
+            strip_pointer=strip_pointer,
+        )
     return stamp_trace(
         manifest,
         served_from="materialise",
@@ -2563,11 +2649,11 @@ def _minted_rendering(
     states. A caller's
     `HeadLoader` is not asked, since it decides whether a head answers before any rebuild, as
     the frame refresh's does (`doors.refresh`), and the rebuild has settled that. The rebuild's
-    reservation has ended, so the render waits on the ledger as any head hit does and may raise
-    retryable `MintBackpressure`, after which the retry is a head hit. It runs inside the
-    rebuild's turn (`admission.RebuildFlights.turn`), so the callers waiting on the rebuild
-    wake once the rendering is linked and answer from the head without rendering it again. A
-    render that refuses leaves the version recorded and the head advanced, and with
+    reservation and its turn have ended, so the render waits on the ledger as any head hit does
+    and may raise retryable `MintBackpressure`, after which the retry is a head hit. It shares
+    one render with every caller asking the version for the same rendering
+    (`head_rendering`), the callers that waited on the rebuild among them. A render that
+    refuses leaves the version recorded and the head advanced, and with
     `strip_pointer` a body-pointing refusal is marked `without_pointers`, as the rebuild's own
     are.
 

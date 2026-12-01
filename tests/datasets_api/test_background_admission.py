@@ -388,7 +388,9 @@ def test_a_foreground_mint_joins_an_admitted_background_mint_with_no_second_fetc
     """An admitted background mint is held during its SDMX fetch, or after it at the fold
     permit another render holds, where it waits as a foreground mint does. A foreground mint of
     the same subject arrives, joins its rebuild and is served the version it records, with the
-    SDMX requests of one mint."""
+    SDMX requests of one mint. The rebuild's turn ends once the head advances, and the two then
+    ask for one rendering: the one that asks first renders it, and a background mint that
+    asks second is declined, since the render it would wait on warms the rendering."""
     spec_id, sidecar = _spec_id_and_sidecar()
     body = {
         "schema_version": 1,
@@ -418,11 +420,11 @@ def test_a_foreground_mint_joins_an_admitted_background_mint_with_no_second_fetc
     background_thread.join(timeout=10)
     foreground_thread.join(timeout=10)
 
-    assert background[0].status_code == 200, background[0].text
     assert foreground[0].status_code == 200, foreground[0].text
     assert transport.requests == alone.requests
-    assert (
-        foreground[0].json()["content_version"]
-        == background[0].json()["content_version"]
-        == alone_response.json()["content_version"]
-    )
+    assert foreground[0].json()["content_version"] == alone_response.json()["content_version"]
+    if background[0].status_code == 200:
+        assert background[0].json()["content_version"] == alone_response.json()["content_version"]
+    else:
+        assert background[0].status_code == 503, background[0].text
+        assert background[0].json()["constraint_id"] == "mint_background_declined"

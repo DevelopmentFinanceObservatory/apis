@@ -12,7 +12,9 @@ the callers that do. Where a foreground mint would wait or be refused, it is ref
   cap and while no ask is queued (`ledger.ByteLedger.try_reserve`). A release replaced under it
   refuses;
 - a rebuild of the subject another caller is running (`admission.RebuildFlights.turn`) refuses
-  it, since that rebuild already warms the subject and waiting would hold a work seat;
+  it, since that rebuild already warms the subject and waiting would hold a work seat, and so
+  does a render of the rendering it asks for another caller is running, the turn of its own
+  rebuild having ended (`current.head_rendering`);
 - an over-budget mint records a new operation only while `BACKGROUND_HEADROOM` places of the
   operation backlog stay free after (`OperationStore.create_or_get`). The operation runs on the
   worker as any other, since its id is shared by every caller of the same rendering.

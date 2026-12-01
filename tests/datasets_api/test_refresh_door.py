@@ -8,6 +8,7 @@ import contextvars
 import functools
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -2898,6 +2899,76 @@ def test_callers_waiting_on_a_rebuild_find_the_rendering_it_made_linked(
         if artifact["rendering"].get("format") == "parquet"
     }
     assert len(files) == 1
+
+
+def test_a_caller_needing_no_rendering_answers_once_the_head_advances(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A caller asks a stale subject for a rendering its head lacks and rebuilds it, and a
+    second caller asks for the manifest alone (`/options`) and waits on that rebuild. The
+    rebuild's turn ends when the head advances, so the second caller answers from the new head
+    while the first caller's render still waits for ledger bytes."""
+    held = _held_rebuild(monkeypatch, work_max_concurrency=7)
+    plain, rig = held.plain, held.plain.rig
+    waiting: list[int] = []
+    real_wait = admission_module._sliced_wait
+
+    def counted_wait(*args, **kwargs):
+        waiting.append(1)
+        return real_wait(*args, **kwargs)
+
+    monkeypatch.setattr(admission_module, "_sliced_wait", counted_wait)
+    render_queued, ledger_freed = threading.Event(), threading.Event()
+    real_slot = current_module.bounded_materialise_slot
+
+    @contextmanager
+    def full_ledger(*args, **kwargs):
+        # Every render waits for ledger bytes until the test frees them.
+        render_queued.set()
+        assert ledger_freed.wait(timeout=10.0)
+        with real_slot(*args, **kwargs) as reservation:
+            yield reservation
+
+    monkeypatch.setattr(current_module, "bounded_materialise_slot", full_ledger)
+    rendering: list[httpx.Response] = []
+    manifest: list[httpx.Response] = []
+
+    def read_parquet() -> None:
+        rendering.append(rig.client.get(f"/api/datasets/{plain.spec_id}?format=parquet"))
+
+    def read_manifest() -> None:
+        manifest.append(rig.client.get(f"/api/datasets/{plain.spec_id}/options"))
+
+    # The client context keeps every request on one portal loop.
+    leader, waiter = (
+        threading.Thread(target=contextvars.copy_context().run, args=(read,))
+        for read in (read_parquet, read_manifest)
+    )
+    leader.start()
+    try:
+        assert held.entered.wait(timeout=5.0), "no caller reached materialisation"
+        waiter.start()
+        waited_until = time.monotonic() + 5.0
+        while not waiting and time.monotonic() < waited_until:
+            time.sleep(0.01)
+        assert waiting, "the manifest caller never waited on the rebuild"
+        held.release.set()
+        assert render_queued.wait(timeout=5.0), "the rebuilding caller never asked to render"
+        waiter.join(timeout=5.0)
+
+        assert not ledger_freed.is_set()
+        assert [resp.status_code for resp in manifest] == [200], [r.text for r in manifest]
+    finally:
+        held.release.set()
+        ledger_freed.set()
+        leader.join(timeout=10.0)
+        waiter.join(timeout=10.0)
+    new_head = rig.head_store.head_for(plain.spec_id).content_version
+    assert new_head != plain.content_version
+    assert [resp.status_code for resp in rendering] == [200], [r.text for r in rendering]
+    assert manifest[0].json()["content_version"] == new_head
+    assert rendering[0].json()["content_version"] == new_head
+    assert len(held.entries) == 1
 
 
 def test_a_failed_shared_rebuild_leaves_each_waiter_to_rebuild_and_answer_for_itself(
