@@ -1097,6 +1097,9 @@ class ResolvedSpec(StrictModel):
     # (`ResolvedSpec.unserved_members`), which the part states in its departures alike.
     _unserved_members: tuple[GraphRef, ...] = PrivateAttr(default=())
     _data_years: tuple[int, int] | None = PrivateAttr(default=None)
+    # The StatVars the answer's read plan serves a point of in its years
+    # (`ResolvedSpec.held_members`), which a `codes_summed` departure reads.
+    _held_members: frozenset[str] = PrivateAttr(default=frozenset())
     # Whether the served series include points continuing a series past its last period
     # (`ResolvedSpec.continued`), which the part states in a `modelled_values` departure.
     _continued: bool = PrivateAttr(default=False)
@@ -1183,6 +1186,15 @@ class ResolvedSpec(StrictModel):
         `data_date_range` is clipped to the window; a `year_unavailable` departure states
         this span as where the data starts and ends."""
         return self._data_years
+
+    @property
+    def held_members(self) -> frozenset[str]:
+        """The dcids of the StatVars the answer's read plan serves a point of in its years
+        (`read_plan.stat_vars_with_points`). A part binding a declared parent code names
+        the children they carry in a `codes_summed` departure
+        (`engine.departures.spec_departure_facts`). Empty for a Spec rebuilt from its wire
+        form."""
+        return self._held_members
 
     @property
     def continued(self) -> bool:
@@ -1291,6 +1303,12 @@ class ResolvedSpec(StrictModel):
         """A copy whose `data_years` are `years`."""
         stated = self.model_copy()
         stated._data_years = years
+        return stated
+
+    def stating_held_members(self, members: frozenset[str]) -> ResolvedSpec:
+        """A copy whose `held_members` are `members`."""
+        stated = self.model_copy()
+        stated._held_members = members
         return stated
 
     def stating_continued(self, continued: bool) -> ResolvedSpec:

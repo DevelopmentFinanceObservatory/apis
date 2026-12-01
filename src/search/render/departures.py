@@ -157,6 +157,30 @@ def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_
     return f"{asked} This check left it out."
 
 
+def _codes_summed(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
+    """The children of a bound parent code the figures add, by short name with their
+    codes: "These figures add type 3 disbursements and expenditure (transaction types 3
+    and 4)." One child is said to stand alone, and beside it the child the parent's name
+    means when the data holds none (`DepartureFact.absent`): "These figures are
+    expenditure (transaction type 4) alone, with no type 3 disbursements." A check that
+    shows no data names what it covered."""
+    if not fact.summed:
+        raise ValueError("codes_summed needs the codes the figures add")
+    names = join_labels([code.name for code in fact.summed])
+    numbers = [code.code for code in fact.summed if code.code is not None]
+    noun = fact.code_noun or "code"
+    codes = ""
+    if len(numbers) == len(fact.summed):
+        nouns = noun if len(numbers) == 1 else plural_noun(noun)
+        codes = f" ({nouns} {join_labels(numbers)})"
+    if not shows_data:
+        return f"This check covered {names}{codes}."
+    if len(fact.summed) > 1:
+        return f"These figures add {names}{codes}."
+    absent = f", with no {fact.absent.name}" if fact.absent is not None else ""
+    return f"These figures are {names}{codes} alone{absent}."
+
+
 def _without_preposition(phrase: str) -> str:
     """`phrase` without one leading preposition ("in constant 2022 dollars")."""
     first, _, rest = phrase.partition(" ")
@@ -767,6 +791,7 @@ _TEXT_BY_CODE: Final[Mapping[DepartureCode, _TextWriter]] = MappingProxyType(
     {
         "closest_match": _closest_match,
         "measure_not_applied": _measure_not_applied,
+        "codes_summed": _codes_summed,
         "operation_not_applied": _operation_not_applied,
         "breakdown_not_applied": _breakdown_not_applied,
         "entity_unavailable": _entity_unavailable,

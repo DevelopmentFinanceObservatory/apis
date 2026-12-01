@@ -62,6 +62,15 @@ class UnservedMembers:
     entities: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class SummedCode:
+    """One code of a `codes_summed` departure: its short name ("expenditure") and its
+    classification code ("4"), `None` for a code the system gives no number."""
+
+    name: str
+    code: str | None
+
+
 @dataclass(frozen=True)
 class DepartureFact:
     """One way a part's answer differs from its request, for code.
@@ -180,6 +189,10 @@ class DepartureFact:
       measure the default datasets read, with `shown` the measure the answer shows.
     - `left_out` (`measure_not_applied`): `asked` is the request's words for something it
       asked to leave out ("excluding humanitarian aid"), which the answer does not.
+    - `summed`, `code_noun` and `absent` (`codes_summed`): the codes of a bound parent whose
+      data the answer sums, in the parent's declared order; the noun of their code system
+      ("transaction type"); and the child the parent's name means when the data holds none
+      of it (`DeclaredParent.named_for`), else `None`. `shown` joins the summed names.
     - `recipient` (`core_contribution_read`): what the multilateral recipient `shown` names
       is, which the text words its figures by.
     - `defaulted_from` and `last_year` (`dataset_defaulted`): the labels of the datasets the
@@ -236,6 +249,9 @@ class DepartureFact:
     limits: tuple[str, ...] = ()
     values: tuple[str, ...] = ()
     left_out: bool = False
+    summed: tuple[SummedCode, ...] = ()
+    code_noun: str | None = None
+    absent: SummedCode | None = None
     read_by: UndirectedRule | None = None
     listed_by: str | None = None
     recipient: ContributionRecipient | None = None

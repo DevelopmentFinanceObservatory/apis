@@ -117,6 +117,7 @@ whole."""
 DepartureCode = Literal[
     "closest_match",
     "measure_not_applied",
+    "codes_summed",
     "operation_not_applied",
     "breakdown_not_applied",
     "entity_unavailable",

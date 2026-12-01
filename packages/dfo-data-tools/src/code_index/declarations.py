@@ -50,12 +50,19 @@ class DeclaredParent:
     graph's name and definition, and the declaration may stay or go. A node of `dcid` with
     other children, or a graph parent of one of `children`, is refused
     (`code_index.export.DECLARED_PARENT_IN_GRAPH`).
+
+    `named_for` is the child whose measure the parent's name means, `None` when it means
+    the sum alone. A part binding the parent states the children its data sums
+    (`search.engine.departures` `codes_summed`), unless that data holds `named_for` alone,
+    whose figures are what the name says. The engine reads `named_for` from this
+    declaration, so the declaration stays once the graph holds the parent.
     """
 
     dcid: str
     name: str
     children: tuple[str, ...]
     definition: str
+    named_for: str | None = None
 
 
 @dataclass(frozen=True)
@@ -392,6 +399,9 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
                     " reimbursements and purchases of equity together, the four IATI"
                     " transaction types that record funds placed at a recipient's disposal."
                 ),
+                # The IATI Standard calls type 3 alone a disbursement, so a sum holding any
+                # other type, such as a publisher filing expenditure alone, says so.
+                named_for=IATI_DISBURSEMENT,
             ),
         ),
     ),

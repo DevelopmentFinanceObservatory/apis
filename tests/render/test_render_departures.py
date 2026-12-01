@@ -8,7 +8,7 @@ import re
 import pytest
 
 from search.engine.role_text import breakdown_axis, every_member_breakdown_axis
-from search.heading.departure_fact import DepartureFact, UnservedMembers
+from search.heading.departure_fact import DepartureFact, SummedCode, UnservedMembers
 from search.models import DEPARTURE_ORDER, Departure, RoleAxis
 from search.render.departures import (
     departure_text,
@@ -1072,6 +1072,35 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "OECD Creditor Reporting System (CRS) publishes data up to 2025, so this shows IATI.",
     ),
+    # "IATI disbursements by UNFPA in 2024": UNFPA files expenditure alone.
+    (
+        DepartureFact(
+            code="codes_summed",
+            binding_ref="how:iatiTransactionType",
+            shown="expenditure",
+            summed=(SummedCode(name="expenditure", code="4"),),
+            code_noun="transaction type",
+            absent=SummedCode(name="type 3 disbursements", code="3"),
+        ),
+        "aid",
+        "These figures are expenditure (transaction type 4) alone, with no type 3 disbursements.",
+    ),
+    # A publisher filing several of the types the parent adds.
+    (
+        DepartureFact(
+            code="codes_summed",
+            binding_ref="how:iatiTransactionType",
+            summed=(
+                SummedCode(name="type 3 disbursements", code="3"),
+                SummedCode(name="expenditure", code="4"),
+                SummedCode(name="reimbursements", code="7"),
+            ),
+            code_noun="transaction type",
+        ),
+        "aid",
+        "These figures add type 3 disbursements, expenditure, and reimbursements"
+        " (transaction types 3, 4, and 7).",
+    ),
     # crs-010: the check covered only the ODA default the engine chose.
     (
         DepartureFact(code="scope_limited", binding_ref="how:crsTypeOfFlow", limits=("ODA",)),
@@ -1349,6 +1378,16 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You named Kenya without a direction. Only the data with Kenya as the recipient "
         "holds values, so this reads it as the recipient.",
+    ),
+    (
+        DepartureFact(
+            code="codes_summed",
+            binding_ref="how:iatiTransactionType",
+            summed=(SummedCode(name="expenditure", code="4"),),
+            code_noun="transaction type",
+        ),
+        "aid",
+        "This check covered expenditure (transaction type 4).",
     ),
     (
         DepartureFact(

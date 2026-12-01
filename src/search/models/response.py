@@ -169,7 +169,7 @@ class _PartBase(StrictModel):
         description=(
             "every way this part's answer differs from what its request asked, "
             "ordered by how much each changes the number: closest_match, "
-            "measure_not_applied, operation_not_applied, breakdown_not_applied, "
+            "measure_not_applied, codes_summed, operation_not_applied, breakdown_not_applied, "
             "entity_unavailable, member_unavailable, year_unavailable, modelled_values, "
             "group_read_as_members, whole_total_read, whole_total_unpublished, "
             "direction_discarded, organisation_read_as_source, "
