@@ -70,6 +70,8 @@ from datasets_api.version_store import (
 )
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.op_spec import Verb
+from materialise.profile import ColumnProfile, OutputProfile
 from materialise.reshape import SUM_FOLD_VERSION
 
 from ._deps_doubles import Unwired, closable_ledgers, settings_with
@@ -508,6 +510,57 @@ def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
     assert resolved.dataset == FrameRef(spec_id=_SPEC, content_version=_CV)
 
 
+def _profile(stat_vars: int | None, *, within: bool | None) -> OutputProfile:
+    """An output profile counting `stat_vars` distinct StatVars, none when `None`, and saying
+    `within` of whether each is among its trace's."""
+    columns = () if stat_vars is None else (ColumnProfile("stat_var", "grain", False, stat_vars),)
+    return OutputProfile(
+        schema_version=1,
+        rows=1,
+        columns=columns,
+        pivots=(),
+        enrichments=(),
+        stat_vars_within_trace=within,
+    )
+
+
+@pytest.mark.parametrize(
+    ("profile", "groups", "per_row"),
+    [
+        pytest.param(_profile(3, within=None), 120_000, 825, id="unsaid-counts-the-frame"),
+        pytest.param(_profile(3, within=False), 120_000, 825, id="outside-counts-the-frame"),
+        pytest.param(_profile(3, within=True), 80_000, 504, id="within-counts-the-trace"),
+        pytest.param(_profile(1, within=True), 40_000, 504, id="within-at-most-the-frame"),
+        pytest.param(_profile(None, within=None), None, 825, id="no-count"),
+        pytest.param(None, None, 825, id="no-profile"),
+    ],
+)
+def test_a_root_s_groups_count_the_trace_s_stat_vars_only_where_the_frame_holds_no_other(
+    profile: OutputProfile | None, groups: int | None, per_row: int
+) -> None:
+    """A version of 200 recipients and 200 donors whose trace resolved two StatVars bounds a
+    root at 80,000 groups, a reducer's low-cardinality figure, only where its build recorded
+    every StatVar of the frame among the trace's. A frame holding a third outside it holds
+    120,000 groups, so without that word the root counts the frame's StatVars, and with no
+    count it bounds none (`groupby.recorded_stat_var_bound`)."""
+    manifest = SimpleNamespace(
+        trace={"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]},
+        coverage=SimpleNamespace(
+            dimensions=[
+                SimpleNamespace(label="recipient", count=200),
+                SimpleNamespace(label="donor", count=200),
+                SimpleNamespace(label="years", count=10),
+            ]
+        ),
+    )
+
+    recorded = analysis_roots._recorded_groups(manifest, profile=profile)  # ty: ignore[invalid-argument-type]
+
+    assert recorded == groups
+    roots = [pricing.RootRead(rows=1, held=0, groups=recorded)]
+    assert pricing.engine_bytes_per_row([pricing.Step(Verb.AGGREGATE)], roots) == per_row
+
+
 def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -522,6 +575,8 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
             content_version=_CV, coverage=_coverage("recipient"), artifacts=[], trace={}
         ),
     )
+    # The version's stored profile is a record read, which this test leaves out.
+    monkeypatch.setattr(LiveRootSource, "_stored_profile", lambda *_: None)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
     resolved = roots.resolve(
         SpecRoot(spec_id=_SPEC, rendering=RootRendering(columns=())), latest=False, trace_id=None
@@ -557,7 +612,9 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
     monkeypatch.setattr(analysis_roots, "render_unstored", render)
     deps = SimpleNamespace(
         snapshot_reader=SimpleNamespace(
-            read_version=lambda *_: SimpleNamespace(base_content_version=None, frame_summed=None),
+            read_version=lambda *_: SimpleNamespace(
+                base_content_version=None, frame_summed=None, facts=None
+            ),
             read_artifact_locations=lambda *_: (),
         ),
         coverage=SimpleNamespace(snapshot=lambda: None),
@@ -1725,6 +1782,7 @@ _FOLD_MODULES = (
 # The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
 _FOLD_FINGERPRINTS = {
     1: "13223a692a11f0709f58178e794edcc96c212580960aadc2d0e4f28a2a3055d9",
+    2: "a5cf1467ea22c0c3f343f5d27721e740d1ab504df41e4944c13d7f3e9cd337eb",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

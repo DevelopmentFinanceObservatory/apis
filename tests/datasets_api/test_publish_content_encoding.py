@@ -943,16 +943,26 @@ def test_a_publish_refused_by_its_class_cap_is_refused_for_capacity() -> None:
     with pytest.raises(CapacityOverCeiling):
         publish_decoded_cap(none_fits, caller=CallerClass.outside)
 
-    ledger = build_ledger(DatasetsBuildSettings.from_env())
-    background = publish_decoded_cap(ledger, caller=CallerClass.background)
-    outside = publish_decoded_cap(ledger, caller=CallerClass.outside)
-    assert background < outside == publish.MAX_PUBLISH_BODY_BYTES
+    room = publish.MAX_PUBLISH_BODY_BYTES - 1
     refused = {
         cap: _publish_body_over_cap(count=cap + 1, cap=cap, measured=True)
-        for cap in (background, outside)
+        for cap in (room, publish.MAX_PUBLISH_BODY_BYTES)
     }
-    assert isinstance(refused[background], CapacityOverCeiling)
-    assert not isinstance(refused[outside], CapacityOverCeiling)
+    assert isinstance(refused[room], CapacityOverCeiling)
+    assert not isinstance(refused[publish.MAX_PUBLISH_BODY_BYTES], CapacityOverCeiling)
+
+
+def test_a_background_publish_is_held_to_the_outside_cap() -> None:
+    """A background caller's publish is admitted up to the room the outside class's cap leaves
+    (`pricing.class_cap`), here `MAX_PUBLISH_BODY_BYTES`, though its own class's cap holds the
+    charge of a smaller body: its reservation declines what its class cannot hold, since a
+    foreground caller could publish it."""
+    ledger = build_ledger(DatasetsBuildSettings.from_env())
+    background = publish_decoded_cap(ledger, caller=CallerClass.background)
+
+    assert background == publish_decoded_cap(ledger, caller=CallerClass.outside)
+    assert background == publish.MAX_PUBLISH_BODY_BYTES
+    assert publish_charge(background) > ledger.cap(CallerClass.background)
 
 
 @pytest.mark.parametrize(

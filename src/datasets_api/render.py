@@ -201,7 +201,7 @@ from materialise.bundle_sources import (
 from materialise.codes import MaterialisationWarning
 from materialise.content_version import mint_version_from_digest, stream_frame_sha256
 from materialise.enrichment import PARTY_FIELDS, EnrichmentLookup, pivot_party_cell
-from materialise.errors import MaterialisationUsageError, OverCeilingError
+from materialise.errors import MaterialisationUsageError
 from materialise.formats import (
     DATA_SHEET_TITLE,
     FORMAT_COLUMN_CAPS,
@@ -562,8 +562,8 @@ def _stream_first_axis_collapse(
     keeps. A head-hit render folding 488,979 rows to one group a row, as spec_09ff's first axis
     does, peaked 743 MiB above the idle process on the production image, 417 MiB of it in
     Arrow's pool (`scripts/measure_fold_rss.py`), and the same rows folded to 101 groups
-    peaked at 438 MiB. The render prices the fold at `config.ARROW_FOLD_BYTES_PER_ROW` a row
-    and `config.ARROW_FOLD_BYTES_PER_GROUP` a group."""
+    peaked at 438 MiB. The render prices the fold at the larger of the Arrow fold's share and
+    the row fold's it falls back to (`config.fold_bytes`)."""
     return _fold_frame_slices(
         [cast(_FrameSlice, chunk) for chunk in frame_chunks],
         axis=axis,
@@ -576,11 +576,20 @@ def _stream_first_axis_collapse(
     )
 
 
+class FoldPastCeiling(CapacityOverCeiling):
+    """`over_ceiling` (`rows`) for a frame past the rows a groupby that sums it may fold
+    (`refuse_past_fold_ceiling`). The ceiling is the process's `groupby_fold_max_rows`, derived
+    from the bytes its outside class may hold (`config.fold_rows_fitting`), or the operations
+    worker's, so another instance can fold what this one refuses: it is a refusal for capacity,
+    and a comparison records no verdict from it (`ledger.CapacityOverCeiling`). It answers as
+    every `OverCeilingError` does."""
+
+
 def refuse_past_fold_ceiling(rows: int, *, cap: int) -> None:
-    """Raises `OverCeilingError` (`rows`) when a frame of `rows` rows is past `cap`, the frame
+    """Raises `FoldPastCeiling` (`rows`) when a frame of `rows` rows is past `cap`, the frame
     rows a groupby that sums a frame may fold."""
     if rows > cap:
-        raise OverCeilingError(
+        raise FoldPastCeiling(
             f"the frame holds more than {cap} rows, past the ceiling of a groupby "
             "that sums it. Narrow the identity (another slot binding, a shorter window) "
             "to bring the frame under the ceiling.",
@@ -618,10 +627,10 @@ def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_byt
 
 
 def _within_fold_ceiling(chunks: Iterable[Table], *, cap: int) -> Iterator[Table]:
-    """`chunks` in order, raising `OverCeilingError` (`rows`) at the chunk that carries the
-    frame past `cap`. A frame whose row count is known refuses before the fold waits for a
-    permit (`_reshape_stream`), so this check stands behind it for a frame read with no count.
-    The `stat_var` collapse reads every Arrow slice of a frame before it decodes or folds one
+    """`chunks` in order, raising `FoldPastCeiling` (`rows`) at the chunk that carries the
+    frame past `cap`. A frame whose row count is known refuses before it is read
+    (`_reshape_stream`), so this check stands behind it for a frame read with no count. The
+    `stat_var` collapse reads every Arrow slice of a frame before it decodes or folds one
     (`_stream_first_axis_collapse`), so on such a frame the refusal comes before any fold
     allocation."""
     rows = 0

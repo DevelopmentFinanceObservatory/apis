@@ -4009,9 +4009,10 @@ def verify_analysis(
     one refused between phases discards only its own computation, since it writes nothing.
 
     A refusal for capacity is no verdict on the computation, so it raises and the verification
-    answers no outcome: a price past the class cap and a frame1 document past the decode bound,
-    which the process derives from its flat charge (`render.Frame1PastDecodeBound`), each a
-    `ledger.CapacityOverCeiling`, or a `MintBackpressure`. Only a refusal the computation's
+    answers no outcome: a price past the class cap, a frame1 document past the decode bound,
+    which the process derives from its flat charge (`render.Frame1PastDecodeBound`), and a
+    frame past the fold ceiling, which it derives from its outside class's cap
+    (`render.FoldPastCeiling`), each a `ledger.CapacityOverCeiling`, or a `MintBackpressure`. Only a refusal the computation's
     content decides becomes an outcome: the engine's, and the bounds the settings fix alike
     for every instance, never from its memory: `bounds.max_nodes`, `bounds.max_root_rows` and
     the rows the publish door stores.
@@ -4039,8 +4040,8 @@ def verify_analysis(
         FrameUnavailable: A derived root holds no stored recipe, or names a rendering this
             runner does not read.
         SnapshotRevoked: The pair compared with is taken down.
-        CapacityOverCeiling: `bytes` or `rows`, a refusal for capacity, as above, a
-            `render.Frame1PastDecodeBound` among them.
+        CapacityOverCeiling: `bytes` or `rows`, a refusal for capacity, as above,
+            `render.Frame1PastDecodeBound` and `render.FoldPastCeiling` among them.
         MintBackpressure: A reservation cannot be taken now.
     """
     identity = asdict(current_execution_identity())

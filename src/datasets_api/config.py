@@ -64,6 +64,16 @@ ARROW_FOLD_BYTES_PER_ROW = 750
 # up past 3%. The output's allocations come after the input's are freed, so a fold to 100,000
 # groups peaked no higher than one to 100 groups, and this share over-prices it.
 ARROW_FOLD_BYTES_PER_GROUP = 800
+# Bytes a frame row the row fold holds above the frame it reads, its groups included: the fold
+# the Arrow fold hands the rows to when it cannot sum them plainly
+# (`groupby_columnar.fold_groupby_sum_table`), on a group's differing facet, a member absent
+# that the source does not declare zero, a null, or rows out of grain order. It keeps a Python
+# accumulator a group, and the first fold keeps one group a row. `scripts/measure_fold_rss.py
+# --path python` on macOS, at 100,000, 200,000 and 300,000 rows folded to one group a row,
+# peaked at 2,766, 3,009 and 3,075 bytes a row past the render's own share, the most for a
+# facet the fold sums to an estimated total, which also writes its groups, and at most 1,769
+# for the causes it refuses. 3,075 times 1.25, rounded up, since Linux's allocator differs.
+ROW_FOLD_BYTES_PER_ROW = 3_850
 # Peak bytes `materialise.formats.read_frame1` holds per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
 # row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.
@@ -81,21 +91,31 @@ def frame1_decode_fitting(flat_charge: int) -> int:
     return max(1, (flat_charge - STORED_RENDER_BASE_BYTES) // FRAME1_DECODE_BYTES_PER_BYTE)
 
 
+def fold_bytes(folded: int, *, groups: int | None) -> int:
+    """The bytes a fold of `folded` frame rows that keeps `groups` groups, one a row when
+    `None`, holds above its render: the larger of the Arrow fold's share,
+    `ARROW_FOLD_BYTES_PER_ROW` a row and `ARROW_FOLD_BYTES_PER_GROUP` a group, and the row
+    fold's, `ROW_FOLD_BYTES_PER_ROW` a row. Whether a frame's fold falls back to the row fold
+    turns on whether each group observes every member its population expects, which no record
+    holds, so every fold is priced for either."""
+    kept = folded if groups is None else min(groups, folded)
+    arrow = folded * ARROW_FOLD_BYTES_PER_ROW + kept * ARROW_FOLD_BYTES_PER_GROUP
+    return max(arrow, folded * ROW_FOLD_BYTES_PER_ROW)
+
+
 def stored_render_bytes(
     rows: int, *, folds: bool, fold_max_rows: int, groups: int | None = None
 ) -> int:
     """The bytes a render of a stored frame of `rows` rows holds: `STORED_RENDER_BASE_BYTES`
-    and `STORED_RENDER_BYTES_PER_ROW` a row, and when it `folds`, `ARROW_FOLD_BYTES_PER_ROW` a
-    row for at most `fold_max_rows` rows, since a fold refuses a frame past its ceiling before
-    it allocates (`render.refuse_past_fold_ceiling`), and `ARROW_FOLD_BYTES_PER_GROUP` for each
-    of at most `groups` groups it keeps, one a folded row when `groups` is `None`."""
+    and `STORED_RENDER_BYTES_PER_ROW` a row, and when it `folds`, the fold's bytes
+    (`fold_bytes`) for at most `fold_max_rows` rows, since a fold refuses a frame past its
+    ceiling before it allocates (`render.refuse_past_fold_ceiling`), keeping at most `groups`
+    groups, one a folded row when `groups` is `None`."""
     folded = min(rows, fold_max_rows) if folds else 0
-    kept = folded if groups is None else min(groups, folded)
     return (
         STORED_RENDER_BASE_BYTES
         + rows * STORED_RENDER_BYTES_PER_ROW
-        + folded * ARROW_FOLD_BYTES_PER_ROW
-        + kept * ARROW_FOLD_BYTES_PER_GROUP
+        + fold_bytes(folded, groups=groups)
     )
 
 
@@ -103,17 +123,30 @@ def stored_render_rows_fitting(
     cap: int, *, folds: bool, fold_max_rows: int, groups: int | None = None
 ) -> int:
     """The most rows of a stored frame whose render (`stored_render_bytes`) fits `cap`, its
-    fold keeping `groups` groups, or one a row when `groups` is `None`, 0 when none does."""
+    fold keeping `groups` groups, or one a row when `groups` is `None`, 0 when none does: the
+    fewer of the rows the Arrow fold's share fits and the rows the row fold's fits, since the
+    render is priced at the larger of the two (`fold_bytes`)."""
     room = cap - STORED_RENDER_BASE_BYTES
     if not folds:
         return max(0, room // STORED_RENDER_BYTES_PER_ROW)
-    folding = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
+    arrow_per_row = ARROW_FOLD_BYTES_PER_ROW
+    arrow_room = room
     if groups is None:
-        folding += ARROW_FOLD_BYTES_PER_GROUP
+        arrow_per_row += ARROW_FOLD_BYTES_PER_GROUP
     else:
-        room -= groups * ARROW_FOLD_BYTES_PER_GROUP
+        arrow_room -= groups * ARROW_FOLD_BYTES_PER_GROUP
+    return min(
+        _rows_fitting(arrow_room, fold_per_row=arrow_per_row, fold_max_rows=fold_max_rows),
+        _rows_fitting(room, fold_per_row=ROW_FOLD_BYTES_PER_ROW, fold_max_rows=fold_max_rows),
+    )
+
+
+def _rows_fitting(room: int, *, fold_per_row: int, fold_max_rows: int) -> int:
+    """The most rows whose render's share a row, and `fold_per_row` for each of the first
+    `fold_max_rows`, fits `room`, 0 when none does."""
     if room < 0:
         return 0
+    folding = STORED_RENDER_BYTES_PER_ROW + fold_per_row
     if fold_max_rows * folding > room:
         return room // folding
     rest = room - fold_max_rows * folding
@@ -122,12 +155,17 @@ def stored_render_rows_fitting(
 
 def fold_rows_fitting(outside_cap: int) -> int:
     """The most frame rows a render that folds them may hold within `outside_cap`, the bytes
-    outside callers may hold, when its fold keeps one group: `STORED_RENDER_BASE_BYTES` and
-    `ARROW_FOLD_BYTES_PER_GROUP`, then `STORED_RENDER_BYTES_PER_ROW` plus
-    `ARROW_FOLD_BYTES_PER_ROW` a row (`pricing.stored_render_charge`), at least 1. A fold that
-    keeps more groups fits fewer rows, and its price refuses it (`pricing.render`)."""
-    room = outside_cap - STORED_RENDER_BASE_BYTES - ARROW_FOLD_BYTES_PER_GROUP
-    return max(1, room // (STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW))
+    outside callers may hold, when its fold keeps one group: `STORED_RENDER_BASE_BYTES`, then
+    `STORED_RENDER_BYTES_PER_ROW` a row and the fold's share (`fold_bytes`), the fewer of the
+    rows the Arrow fold's fits, with its one group, and those the row fold's fits, at least 1.
+    A fold that keeps more groups fits as many or fewer rows, and its price refuses it
+    (`pricing.render`)."""
+    room = outside_cap - STORED_RENDER_BASE_BYTES
+    arrow = (room - ARROW_FOLD_BYTES_PER_GROUP) // (
+        STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
+    )
+    row = room // (STORED_RENDER_BYTES_PER_ROW + ROW_FOLD_BYTES_PER_ROW)
+    return max(1, min(arrow, row))
 
 
 # `DATASETS_FRAME1_DECODE_MAX_BYTES` at the default flat charge, where the environment sets
@@ -135,14 +173,15 @@ def fold_rows_fitting(outside_cap: int) -> int:
 DEFAULT_FRAME1_DECODE_MAX_BYTES = frame1_decode_fitting(DEFAULT_FLAT_CHARGE_BYTES)
 # `DATASETS_GROUPBY_FOLD_MAX_ROWS` where the environment sets none and the ledger's outside cap
 # holds it: the most rows a render whose fold keeps one group fits within the 960 MiB outside
-# callers may hold at the default budget and Studio reserve (`fold_rows_fitting`), 995,570. A
-# fold that keeps one group a row fits 529,806 rows there, and its price refuses a larger one.
+# callers may hold at the default budget and Studio reserve (`fold_rows_fitting`), 225,927, at
+# the row fold's share (`fold_bytes`). A fold that keeps one group a row fits as many there.
 DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
     DEFAULT_BUDGET_BYTES - DEFAULT_STUDIO_RESERVE_BYTES
 )
 # `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` where the environment sets none: the fold ceiling of
 # the operations worker, which holds one frame at a time (`ByteLedger.single`), so its fold
-# shares the instance with no other holder. A fold at this ceiling takes about 2 GiB.
+# shares the instance with no other holder. An Arrow fold at this ceiling took about 2 GiB, and
+# the row fold's share prices one at 7.6 GiB (`single_holder_bytes`).
 DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS = 2_000_000
 
 
@@ -261,11 +300,11 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Pivot cell limit. Format column caps bound width only, and CSV/Parquet have no width cap.
     pivot_max_output_cells: int = Field(default=5_000_000, ge=1)
 
-    # Frame rows a groupby that sums a frame folds as Arrow. A larger frame refuses
-    # over_ceiling (rows). A render whose fold keeps one group of a frame at this ceiling
-    # reserves `STORED_RENDER_BASE_BYTES` and `ARROW_FOLD_BYTES_PER_GROUP`, then
-    # `STORED_RENDER_BYTES_PER_ROW` plus `ARROW_FOLD_BYTES_PER_ROW` a row, which must fit the
-    # outside class's cap (`fold_rows_fitting`): unset, it is `DEFAULT_GROUPBY_FOLD_MAX_ROWS` or
+    # Frame rows a groupby that sums a frame folds. A larger frame refuses over_ceiling (rows),
+    # a refusal for capacity (`render.FoldPastCeiling`). A render whose fold keeps one group of
+    # a frame at this ceiling reserves `STORED_RENDER_BASE_BYTES` and
+    # `STORED_RENDER_BYTES_PER_ROW` a row beside the fold's share (`fold_bytes`), which must fit
+    # the outside class's cap (`fold_rows_fitting`): unset, it is `DEFAULT_GROUPBY_FOLD_MAX_ROWS` or
     # the most rows that cap fits when fewer, and a larger value refuses to load. A fold that
     # keeps more groups is priced by them, and its price refuses it past its caller's cap
     # (`pricing.render`). The operations worker folds up to `worker_groupby_fold_max_rows`
@@ -625,11 +664,10 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
         outside = self.materialise_budget_bytes - self.materialise_studio_reserve_bytes
         most = fold_rows_fitting(outside)
         if self.groupby_fold_max_rows > most:
-            per_row = STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW
-            base = STORED_RENDER_BASE_BYTES + ARROW_FOLD_BYTES_PER_GROUP
             raise ValueError(
                 f"DATASETS_GROUPBY_FOLD_MAX_ROWS must be <= {most}, so a render folding that "
-                f"many rows to one group ({per_row} bytes a row over a {base}-byte base) "
+                f"many rows to one group ({STORED_RENDER_BYTES_PER_ROW} bytes a row and the "
+                f"fold's share over a {STORED_RENDER_BASE_BYTES}-byte base) "
                 "fits DATASETS_MATERIALISE_BUDGET_BYTES less "
                 f"DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES ({outside}), "
                 f"got {self.groupby_fold_max_rows}"

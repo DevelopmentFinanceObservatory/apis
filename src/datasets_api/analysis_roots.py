@@ -182,7 +182,8 @@ from datasets_api.description_record import summed_refs
 from datasets_api.doors.definition import JudgedHead, judge_head, served_spec, settle_head
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
-from datasets_api.groupby import adds_stat_vars, selected_contributors
+from datasets_api.groupby import adds_stat_vars, recorded_stat_var_bound, selected_contributors
+from datasets_api.manifest import stored_output_profile
 from datasets_api.manifest_models import ArtifactEntryModel, CoverageModel, Manifest
 from datasets_api.mint_models import MintOptions
 from datasets_api.operations.renewal import renew_if_expiring
@@ -222,6 +223,7 @@ from dfo_analysis_engine.place_type import (
 )
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise.method_status import method_status_classes_digest
+from materialise.profile import OutputProfile
 from materialise.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 from spec_registry.reader import StoredDefinition
 
@@ -751,13 +753,17 @@ def _root(
     )
 
 
-def _recorded_groups(manifest: Manifest) -> int | None:
+def _recorded_groups(manifest: Manifest, *, profile: OutputProfile | None) -> int | None:
     """The most groups `manifest`'s version records (`pricing.recorded_groups`): its coverage
-    dimensions and the StatVars its trace resolved."""
+    dimensions and the StatVars its frame holds as its stored output `profile` and trace bound
+    them (`groupby.recorded_stat_var_bound`), the trace's count only where the profile records
+    every StatVar of the frame among them."""
     resolved = manifest.trace.get("resolved_stat_vars")
     return pricing.recorded_groups(
         ((dimension.label, dimension.count) for dimension in manifest.coverage.dimensions),
-        stat_vars=len(resolved) if isinstance(resolved, list) else None,
+        stat_vars=recorded_stat_var_bound(
+            profile, traced=lambda: len(resolved) if isinstance(resolved, list) else None
+        ),
     )
 
 
@@ -775,7 +781,7 @@ def _distinct_stat_vars(
     a ledger reservation around it gives the bytes back with the frame freed.
 
     Raises:
-        OverCeilingError: `rows`, for a canonical frame past `fold_max_rows`.
+        FoldPastCeiling: `rows`, for a canonical frame past `fold_max_rows`.
     """
     try:
         data = artifact_store.get(
@@ -822,7 +828,7 @@ def frame_stat_vars(
     dcids, a canonical frame read for that column alone. `None` when its bytes are gone.
 
     Raises:
-        OverCeilingError: `rows`, for a canonical frame of more rows than `max_rows`, on its
+        FoldPastCeiling: `rows`, for a canonical frame of more rows than `max_rows`, on its
             Parquet row count before any cell is decoded.
     """
     cells = _distinct_stat_vars(location, artifact_store=artifact_store, fold_max_rows=max_rows)
@@ -1680,8 +1686,8 @@ class LiveRootSource:
         `RootExpired`.
 
         Raises:
-            OverCeilingError: `bytes`, for a frame1 document past its bound, or `rows`, for a
-                canonical frame past the fold's.
+            Frame1PastDecodeBound: `bytes`, for a frame1 document past its bound.
+            FoldPastCeiling: `rows`, for a canonical frame past the fold's.
             CapacityOverCeiling: `bytes`, the read's price passes the caller's class cap
                 (`pricing.stat_var_read`).
             MintBackpressure, MintBackgroundDeclined: The reservation could not be taken
@@ -1995,6 +2001,14 @@ class LiveRootSource:
             now=self._deps.now(),
         )
 
+    def _stored_profile(self, spec_id: str, content_version: str) -> OutputProfile | None:
+        """The stored output profile of the version `content_version`, from its record, `None`
+        for a version stored without one or holding no manifest facts."""
+        version = self._deps.snapshot_reader.read_version(spec_id, content_version)
+        if version is None or not isinstance(version.facts, ManifestFacts):
+            return None
+        return stored_output_profile(version.facts)
+
     def _resolved(
         self,
         *,
@@ -2020,7 +2034,9 @@ class LiveRootSource:
             rows=manifest.coverage.rows,
             source=None if artifact is None else _FrameLayoutFile(artifact),
             stamp=stamp,
-            groups=_recorded_groups(manifest),
+            groups=_recorded_groups(
+                manifest, profile=self._stored_profile(spec_id, manifest.content_version)
+            ),
         )
         if "groupby" not in options:
             return root
@@ -2113,7 +2129,8 @@ class LiveRootSource:
             rows=unstored.rows,
             source=source,
             base_content_version=_listed_base(options, content_version),
-            groups=_recorded_groups(stored),
+            # A root rendered in memory is priced by its plan with no groups before it renders
+            # (`analysis._verification_ask`), so it bounds none.
         )
         if "groupby" not in options or unstored.content_version == content_version:
             return root

@@ -20,6 +20,7 @@ from datasets_api.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
     FRAME1_DECODE_BYTES_PER_BYTE,
+    ROW_FOLD_BYTES_PER_ROW,
     STORED_RENDER_BASE_BYTES,
     STORED_RENDER_BYTES_PER_ROW,
     DatasetsBuildSettings,
@@ -71,9 +72,10 @@ def _ledger() -> ByteLedger:
 def test_a_render_is_priced_by_its_rows_and_groups_and_a_frame1_document_at_least_by_its_decode(
     groups: int | None, kept: int
 ) -> None:
-    """A fold pays its share a row for the rows up to the fold ceiling and its share a group for
-    the groups its records bound, at most one a folded row and one a folded row where they
-    bound none."""
+    """A fold pays, for the rows up to the fold ceiling, the larger of the Arrow fold's share,
+    a share a row and a share for each group its records bound, at most one a folded row and
+    one a folded row where they bound none, and the row fold's share a row, since no record
+    tells which the frame takes."""
     canonical = pricing.render(
         _location(CANONICAL_FRAME_MEDIA_TYPE),
         rows=1_000,
@@ -90,11 +92,11 @@ def test_a_render_is_priced_by_its_rows_and_groups_and_a_frame1_document_at_leas
         ledger=None,
     )
 
+    arrow = 600 * ARROW_FOLD_BYTES_PER_ROW + kept * ARROW_FOLD_BYTES_PER_GROUP
     assert canonical == pricing.Price(
         STORED_RENDER_BASE_BYTES
         + 1_000 * STORED_RENDER_BYTES_PER_ROW
-        + 600 * ARROW_FOLD_BYTES_PER_ROW
-        + kept * ARROW_FOLD_BYTES_PER_GROUP,
+        + max(arrow, 600 * ROW_FOLD_BYTES_PER_ROW),
         PriceKind.render,
     )
     assert frame1.bytes == STORED_RENDER_BASE_BYTES + FRAME1_DECODE_BYTES_PER_BYTE * 4_000_000
@@ -421,10 +423,11 @@ def test_a_price_past_its_class_cap_refuses_before_any_reservation(priced, calle
     assert sum(ledger.held_by_class().values()) == 0
 
 
-def test_a_fold_of_2_000_000_rows_to_100_groups_is_admitted_where_one_a_row_refuses() -> None:
-    """On a ledger whose outside class may hold 1,920 MiB, a render folding a 2,000,000-row frame
-    to the 100 groups its records bound fits, and the same render priced one group a row, as a
-    version recording no counts is, refuses `over_ceiling` on its rows."""
+def test_a_fold_to_few_groups_is_priced_for_the_row_fold_it_may_fall_back_to() -> None:
+    """On a ledger whose outside class may hold 1,920 MiB, a render folding a 500,000-row frame
+    to the 100 groups its records bound fits the Arrow fold's share, and refuses `over_ceiling`
+    on its rows all the same, since its fold may fall back to the row fold, which holds more a
+    row whatever the groups. Its cap is the most rows the row fold's share fits, which fit."""
     ledger = ByteLedger(
         budget_bytes=2_400 * _MIB,
         studio_reserve_bytes=480 * _MIB,
@@ -433,25 +436,28 @@ def test_a_fold_of_2_000_000_rows_to_100_groups_is_admitted_where_one_a_row_refu
         flat_charge=480 * _MIB,
     )
     location = _location(CANONICAL_FRAME_MEDIA_TYPE)
+    outside = ledger.cap(CallerClass.outside)
+    arrow = (
+        STORED_RENDER_BASE_BYTES
+        + 500_000 * (STORED_RENDER_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_ROW)
+        + 100 * ARROW_FOLD_BYTES_PER_GROUP
+    )
+    assert arrow <= outside
 
-    def render(groups: int | None) -> pricing.Price:
+    def render(rows: int) -> pricing.Price:
         return pricing.render(
-            location,
-            rows=2_000_000,
-            folds=True,
-            fold_max_rows=2_000_000,
-            ledger=ledger,
-            groups=groups,
+            location, rows=rows, folds=True, fold_max_rows=rows, ledger=ledger, groups=100
         )
 
     with admitting_as(CallerClass.outside):
-        admitted = render(100)
         with pytest.raises(CapacityOverCeiling) as refused:
-            render(None)
+            render(500_000)
+        assert refused.value.cap is not None
+        admitted = render(refused.value.cap)
 
-    assert admitted.bytes <= ledger.cap(CallerClass.outside)
-    assert (refused.value.ceiling_kind, refused.value.count) == ("rows", 2_000_000)
-    assert refused.value.cap is not None and refused.value.cap < 2_000_000
+    assert (refused.value.ceiling_kind, refused.value.count) == ("rows", 500_000)
+    assert refused.value.cap < 500_000
+    assert admitted.bytes <= outside
 
 
 class _Unread:

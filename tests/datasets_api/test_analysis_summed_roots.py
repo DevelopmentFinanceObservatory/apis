@@ -2153,11 +2153,14 @@ def test_a_newest_recorded_sum_that_cannot_serve_renders_in_place_of_an_older_on
 _PROBE = {"x-dfo-principal": "probe-secret"}
 
 
-def _verifying(monkeypatch: pytest.MonkeyPatch, **rig: Any) -> tuple[Any, Any, dict, list[int]]:
-    """`_rig` with the `verify` grant, and the list each verification's ledger reservation is
-    counted in as it is taken."""
+def _verifying(
+    monkeypatch: pytest.MonkeyPatch, *, settings: dict[str, Any] | None = None, **rig: Any
+) -> tuple[Any, Any, dict, list[int]]:
+    """`_rig` with the `verify` grant and `settings`, and the list each verification's ledger
+    reservation is counted in as it is taken."""
     settings = settings_with(
-        DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
+        DatasetsBuildSettings.from_env(),
+        update={"verify_principal": "probe-secret", **(settings or {})},
     )
     client, store, root = _rig(settings=settings, **rig)
     taken: list[int] = []
@@ -2240,6 +2243,31 @@ def test_a_verification_past_the_root_row_bound_refuses_before_its_reservation(
     assert body["refusal_reason"].startswith("analysis_root_rows: ")
     assert taken == []
     assert work["_render_stored_rendering"] == 0
+
+
+@pytest.mark.parametrize("read", ["stat_vars", "sum"])
+def test_a_verification_past_the_fold_ceiling_refuses_with_no_outcome(
+    monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    """A verification whose root's sum reads a frame past `groupby_fold_max_rows` refuses
+    `over_ceiling` (`rows`) 422 with no outcome, whether the refusal comes as the version's
+    StatVars are counted from its frame or as the sum folds it in memory: the ceiling is the
+    instance's, derived from its outside class's cap, so the refusal is for capacity and says
+    nothing about the computation (`render.FoldPastCeiling`)."""
+    if read == "stat_vars":
+        _old_trace(monkeypatch)
+    client, _, root, _ = _verifying(monkeypatch, settings={"groupby_fold_max_rows": 1})
+
+    verified = client.post(
+        "/api/datasets/analysis",
+        json={"tree": _aggregate(root, group_by=["recipient"]), "verify": True},
+        headers=_PROBE,
+    )
+
+    assert verified.status_code == 422, verified.text
+    body = verified.json()
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "rows")
+    assert "outcome" not in body
 
 
 @pytest.mark.parametrize("shape", ["sole", "summed"])

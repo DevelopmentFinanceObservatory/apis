@@ -37,7 +37,7 @@ from datasets_api.ledger import ByteLedger, CallerClass, admitting_as
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
-from datasets_api.pricing import stored_render_charge
+from datasets_api.pricing import class_cap, stored_render_charge
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_platform.config import env_validation_errors
 from graph_release.context import bound_release
@@ -261,12 +261,12 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
             rf"(?<!less ){_RESERVE}\b.*{_FLAT}",
             id="studio-reserve-below-a-flat-holder",
         ),
-        pytest.param({_FOLD: "995570"}, None, id="fold-filling-the-outside-cap"),
+        pytest.param({_FOLD: "225927"}, None, id="fold-filling-the-outside-cap"),
         pytest.param(
-            {_FOLD: "995571"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
+            {_FOLD: "225928"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
         ),
         pytest.param(
-            {_FOLD: "1600000", _BUDGET: str(3_000 * _MIB)},
+            {_FOLD: "600000", _BUDGET: str(3_000 * _MIB)},
             None,
             id="fold-within-a-larger-outside-cap",
         ),
@@ -321,11 +321,11 @@ def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
 @pytest.mark.parametrize(
     ("env", "decode_cap", "fold_rows"),
     [
-        pytest.param({}, 40_265_318, 995_570, id="defaults"),
+        pytest.param({}, 40_265_318, 225_927, id="defaults"),
         pytest.param(
             {_FLAT: str(240 * _MIB), _BUDGET: str(960 * _MIB)},
             15_099_494,
-            442_475,
+            100_412,
             id="a-smaller-ledger",
         ),
     ],
@@ -424,7 +424,8 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
 ) -> None:
     """At the bounds the settings load with, each charge is within the cap of every class that
     asks it: a build and the flat charge for every class, a publish at its class's decoded cap
-    for every class, a render folding `groupby_fold_max_rows` rows to one group for Studio and
+    within the cap its price is checked against (`pricing.class_cap`), the outside class's for
+    a background caller, whose reservation declines past its own, a render folding `groupby_fold_max_rows` rows to one group for Studio and
     outside callers, and a frame1 decode at `frame1_decode_max_bytes` within the flat charge. A render
     of any recorded rows up to `async_max_rows` fits, refuses or declines before it asks
     (`_render_outcomes`). Raising either render bound past what its cap fits fails here or at
@@ -440,7 +441,7 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
         assert settings.materialise_flat_charge_bytes <= cap, caller
         decoded_cap = publish_decoded_cap(ledger, caller=caller)
         assert 0 < decoded_cap <= MAX_PUBLISH_BODY_BYTES, caller
-        assert publish_charge(decoded_cap) <= cap, caller
+        assert publish_charge(decoded_cap) <= class_cap(ledger, caller=caller), caller
     fold = stored_render_charge(
         _location(CANONICAL_FRAME_MEDIA_TYPE),
         rows=settings.groupby_fold_max_rows,

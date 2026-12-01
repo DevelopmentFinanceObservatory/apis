@@ -18,7 +18,7 @@ performs the sum.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import cast
 
 import pyarrow as pa
@@ -519,28 +519,54 @@ def recorded_fold_groups(
 
     The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var`, when
     a counted column has no distinct count, and when the trace's StatVars bound the tuples and
-    decode no code system."""
+    decode no code system (`recorded_stat_var_bound`)."""
     if _STAT_VAR_COLUMN in by:
         return rows
-    distinct = {
-        column.name: column.distinct
-        for column in profile.columns
-        if column.kind in ("grain", "role")
-    }
-    tuples = distinct.pop(_STAT_VAR_COLUMN, None)
+    tuples = recorded_stat_var_bound(
+        profile,
+        traced=lambda: _traced_code_tuples(
+            by, levels=levels, refs=resolved_stat_var_refs, index=index
+        ),
+    )
     if tuples is None:
         return rows
-    if profile.stat_vars_within_trace:
-        traced = _traced_code_tuples(by, levels=levels, refs=resolved_stat_var_refs, index=index)
-        if traced is None:
-            return rows
-        tuples = min(tuples, traced)
     groups = tuples
-    for count in distinct.values():
-        if count is None:
+    for column in profile.columns:
+        if column.kind not in ("grain", "role") or column.name == _STAT_VAR_COLUMN:
+            continue
+        if column.distinct is None:
             return rows
-        groups *= count
+        groups *= column.distinct
     return min(rows, groups)
+
+
+def recorded_stat_var_bound(
+    profile: OutputProfile | None, *, traced: Callable[[], int | None]
+) -> int | None:
+    """The most StatVars a version's frame holds, or the most code tuples they decode to, as
+    its records bound them: its stored output `profile`'s distinct count of `stat_var`, and at
+    most `traced()`, what the StatVars its trace resolved give, only where the build recorded
+    every StatVar of the frame among the trace's (`OutputProfile.stat_vars_within_trace`). A
+    frame holding a StatVar outside its trace holds more than the trace's, so a profile that
+    records one, or records nothing, is bounded by its own count alone. `None` where the
+    records bound none: no profile, no distinct count of `stat_var`, or a trace whose StatVars
+    give none."""
+    if profile is None:
+        return None
+    counted = next(
+        (
+            column.distinct
+            for column in profile.columns
+            if column.name == _STAT_VAR_COLUMN and column.kind in ("grain", "role")
+        ),
+        None,
+    )
+    if counted is None:
+        return None
+    if not profile.stat_vars_within_trace:
+        return counted
+    bound = traced()
+    return None if bound is None else min(counted, bound)
 
 
 def _traced_code_tuples(

@@ -93,8 +93,9 @@ permanent and eligible for pinned-tier retention.
 middleware before the door reads the body. The first refuses any
 `Content-Encoding` other than `identity` (or none) and `gzip`. The second
 refuses missing or unparseable lengths, before parsing chunked bodies, and
-lengths past `publish_decoded_cap`: `MAX_PUBLISH_BODY_BYTES`, or fewer where the request's
-caller class's ledger cap cannot hold the charge of that many (`publish_charge`). At the
+lengths past `publish_decoded_cap`: `MAX_PUBLISH_BODY_BYTES`, or fewer where the cap the
+request's caller's price is checked against (`pricing.class_cap`, the outside class's for a
+background caller) cannot hold the charge of that many (`publish_charge`). At the
 defaults `MAX_PUBLISH_BODY_BYTES` binds for every class. A class whose cap cannot hold the
 charge of an empty body, 128 MiB, refuses every publish the same way, whatever its length.
 A length past the cap refuses `over_ceiling` (422, `ceiling_kind`
@@ -217,7 +218,7 @@ from datasets_api.description_record import (
     computed_inputs,
     published_frame_facts,
 )
-from datasets_api.doors.mint_errors import MintBackpressure
+from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
 from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, caller_class
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
 from datasets_api.lineage_incomplete import derived_incomplete_after
@@ -1064,10 +1065,11 @@ class _TextBytes:
 
 def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
     """The most decoded bytes one publish of `caller`'s class may send: `MAX_PUBLISH_BODY_BYTES`,
-    or fewer where `caller`'s ledger cap cannot hold the charge of that many
-    (`publish_charge`), so a publish's ask stays within its class's cap. At the defaults that is
-    `MAX_PUBLISH_BODY_BYTES` for Studio and outside callers, and 58.7 MiB for the background
-    class.
+    or fewer where the cap a price of `caller` is checked against (`pricing.class_cap`) cannot
+    hold the charge of that many (`publish_charge`). A background caller is held to the
+    outside class's cap, and its reservation declines a charge past its own
+    (`admission.bounded_materialise_slot`), since a foreground caller could publish it. At the
+    defaults that is `MAX_PUBLISH_BODY_BYTES` for every class.
 
     The `Content-Length` check, the measuring inflation and the reservation all read it.
 
@@ -1076,7 +1078,7 @@ def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
             charge of an empty body, `pricing.PUBLISH_BASE_BYTES`, so no publish of its class
             can reserve.
     """
-    cap = ledger.cap(caller)
+    cap = pricing.class_cap(ledger, caller=caller)
     if publish_charge(0) > cap:
         detail = (
             f"the {caller} class may hold {cap} bytes on this instance, less than the "
@@ -1411,11 +1413,13 @@ def _publish_job(
 
     A gzip body is first inflated keeping nothing, to its true size or the `over_ceiling`
     refusal at `caller`'s `publish_decoded_cap`. The bytes its text takes are read on the way
-    (`_TextBytes`), and a body whose charge at them passes the class's cap refuses
-    `over_ceiling` there. The job then reserves `publish_charge` of that size and text for the
-    request's caller class (`admission.bounded_materialise_slot`), and no more, so a small
-    publish fits beside holders that leave no build charge free. It waits up to `DATASETS_MATERIALISE_WAIT_SECONDS`, refuses
-    `PublishBackpressure` after it, and holds the bytes until the frame is stored
+    (`_TextBytes`), and a body whose charge at them passes the cap its price is checked against
+    (`pricing.class_cap`) refuses `over_ceiling` there. The job then reserves `publish_charge`
+    of that size and text for the request's caller class (`admission.bounded_materialise_slot`),
+    and no more, so a small publish fits beside holders that leave no build charge free. It
+    waits up to `DATASETS_MATERIALISE_WAIT_SECONDS`, refuses `PublishBackpressure` after it, a
+    background caller whose charge passes its own class's cap declining
+    `MintBackgroundDeclined` instead, and holds the bytes until the frame is stored
     (`_publish_stored`). It records the stored frame holding nothing (`record_published_frame`).
 
     Nothing the reserved work allocates outlives the reservation. `sent` holds the body as sent
@@ -1439,9 +1443,10 @@ def _publish_job(
         _clear_frames(exc)
         raise
     charge = pricing.publish(measured, text_bytes_per_byte=text.per_byte)
-    if charge.bytes > ledger.cap(caller):
+    class_cap = pricing.class_cap(ledger, caller=caller)
+    if charge.bytes > class_cap:
         per_byte = publish_charge(1, text_bytes_per_byte=text.per_byte) - publish_charge(0)
-        most = (ledger.cap(caller) - publish_charge(0)) // per_byte
+        most = (class_cap - publish_charge(0)) // per_byte
         raise _publish_body_over_cap(count=measured, cap=most, measured=True)
     with contextlib.ExitStack() as stack:
         try:
@@ -1452,6 +1457,8 @@ def _publish_job(
                     wait_seconds=deps.settings.materialise_wait_seconds,
                 )
             )
+        except MintBackgroundDeclined:
+            raise
         except MintBackpressure:
             raise PublishBackpressure() from None
         rejected: ProblemSpec | None = None

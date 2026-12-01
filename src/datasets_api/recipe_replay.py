@@ -30,7 +30,7 @@ reports the stored frame's `cv_` alone. Its `Replay.outcome` is one of:
   included, since the stored output, published under that cap, holds fewer;
 - `over_job_budget`: a refusal for capacity (`ledger.CapacityOverCeiling`) under the caller's
   budget, before anything is compared: a stored frame or root stored as a frame1 document past
-  `frame1_max_bytes` included. Its `detail` names the bytes priced, the bound they pass and the
+  `frame1_max_bytes` and a sum past the fold ceiling (`render.FoldPastCeiling`) included. Its `detail` names the bytes priced, the bound they pass and the
   budget. It says nothing about the recipe, and every run under the same budget refuses alike;
 - `unavailable`: the run could not compute now, for a transient reason outside the recipe: a
   store that failed (`store_errors.DatasetsStoreUnavailable`, `SpecRegistryStoreError`), or
