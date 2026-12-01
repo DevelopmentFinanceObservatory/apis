@@ -263,7 +263,8 @@ def test_a_run_that_cannot_compute_now_is_unavailable_and_a_defect_differs(
 ) -> None:
     """A run refused for capacity, backpressure or a store that failed says nothing about the
     recipe, so it counts as `unavailable` and differs from nothing. A failure of any other
-    kind is a fault in the runner and differs."""
+    kind is a fault in the runner and differs. Either fails the task: a run whose every recipe
+    was unavailable compared nothing, so it exits non-zero at `ERROR` as a difference does."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -278,11 +279,12 @@ def test_a_run_that_cannot_compute_now_is_unavailable_and_a_defect_differs(
 
     (line,) = lines
     assert (line["outcome"], line["computed"]) == (outcome, None)
-    assert found == (outcome == "differs")
+    assert found == 1
     counts = _counts(capsys)
     assert (counts["unavailable"], counts["differs"]) == (
         (1, 0) if outcome == "unavailable" else (0, 1)
     )
+    assert (counts["equal"], counts["severity"]) == (0, "ERROR")
 
 
 @pytest.mark.parametrize("command", ["diff-recipes", "record-recipe-golden"])

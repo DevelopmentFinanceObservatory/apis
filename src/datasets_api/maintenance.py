@@ -307,10 +307,11 @@ because it is serial, and each frame1 read stays within the decode bound.
 It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 stored, computed, detail}`, and one `datasets_recipes_diffed` line holding the count of each
-outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `frame_unreadable`, as
-`recipe_replay` defines them) per family (`compare`,
-`sum_of`, `other`) and in total. It exits 1 when any recipe differs, with that line at `ERROR`
-severity. It reads the settings `sweep` reads.
+outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `frame_unreadable`,
+`unavailable`, as `recipe_replay` defines them) per family (`compare`,
+`sum_of`, `other`) and in total. It exits 1 when any recipe differs or could not be computed
+now (`unavailable`: a capacity refusal, backpressure or a store failure), with that line at
+`ERROR` severity. It reads the settings `sweep` reads.
 
 `record-recipe-golden --out DIR [--limit N] [--max-bytes B] [--origin NAME]` writes up to `N`
 (default 50) recipes whose roots and stored frame it can read, with those frames, into `DIR`, one
@@ -2970,7 +2971,10 @@ def run_diff_recipes(
     *, store: DatasetStore, artifact_store: ArtifactStore, report: TextIO, now: Clock = utc_now
 ) -> int:
     """Replay every stored recipe, one at a time, each inside `_frame_permit`, write each one
-    that is not equal to `report` and emit the counts. Return how many differ."""
+    that is not equal to `report` and emit the count of each outcome (`equal`, `differs`,
+    `roots_unreadable`, `over_ceiling`, `frame_unreadable`, `unavailable`). Return how many
+    differ or could not be computed now (`unavailable`), the line's severity `ERROR` when any
+    did: a run that compared nothing for want of capacity or a store proves nothing."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
     settings = Frame1DecodeSettings.from_env()
     frame1_max_bytes = settings.frame1_decode_max_bytes
@@ -2993,17 +2997,17 @@ def run_diff_recipes(
         if replay.outcome is not ReplayOutcome.EQUAL:
             report.write(json.dumps(replay.as_json(), sort_keys=True) + "\n")
     totals = {outcome: sum(by[outcome] for by in counts.values()) for outcome in ReplayOutcome}
-    differs = totals[ReplayOutcome.DIFFERS]
+    failures = totals[ReplayOutcome.DIFFERS] + totals[ReplayOutcome.UNAVAILABLE]
     emit(
         "datasets_recipes_diffed",
-        severity="ERROR" if differs else "INFO",
+        severity="ERROR" if failures else "INFO",
         **{outcome.value: count for outcome, count in totals.items()},
         families={
             family: {outcome.value: count for outcome, count in by.items()}
             for family, by in counts.items()
         },
     )
-    return differs
+    return failures
 
 
 def _diff_recipes(report: Path) -> int:
