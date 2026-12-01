@@ -37,7 +37,7 @@ from datasets_api.allowance import (
     LiveAllowanceLedger,
     Spend,
 )
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import DatasetsBuildSettings, stored_render_rows_fitting
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.reconciliation import sweep_tier
 from datasets_api.render import (
@@ -977,17 +977,35 @@ def test_backfill_converts_an_aged_working_frame1_whose_object_survives(capsys):
     assert canonical == {"cv_aged": [("working", True)], "cv_gone": []}
 
 
+def _flat_charge_rows() -> int:
+    """The most rows of a canonical frame whose decode fits the flat charge a serving read
+    decodes within, one fewer than a version must record to need the job's own budget."""
+    return stored_render_rows_fitting(
+        DatasetsBuildSettings.from_env().materialise_flat_charge_bytes,
+        folds=False,
+        fold_max_rows=0,
+    )
+
+
 @pytest.mark.parametrize(
-    ("max_rows", "hashed"),
-    [pytest.param(None, True, id="within"), pytest.param(1, False, id="past")],
+    ("max_rows", "recorded_rows", "hashed"),
+    [
+        pytest.param(None, None, True, id="within"),
+        pytest.param(1, None, False, id="past"),
+        # Past the rows a decode within the flat charge holds and within those the job's
+        # one-holder ledger holds (`maintenance._job_decode_rows`).
+        pytest.param(None, "past_the_flat_charge", True, id="past_the_flat_charge"),
+    ],
 )
 def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_hash(
-    max_rows, hashed, capsys
+    max_rows, recorded_rows, hashed, capsys
 ):
     """A version whose frame1 document an earlier run converted, recording no frame hash, is
     counted `hashless` by the dry run and the verify, and the run records its canonical frame's
     hash, after which the verify passes. A canonical frame past the decode's row bound is
-    refused before it is decoded, and the version stays hashless."""
+    refused before it is decoded, and the version stays hashless. The bound is the job's own
+    budget, so a version recording more rows than a decode within the flat charge holds is
+    hashed too."""
     store = FakeVersionRecordDatasetStore()
     try:
         artifact_store = LiveArtifactStore(
@@ -1001,6 +1019,19 @@ def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_has
         maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
         with store.transaction() as tx:
             tx.execute("UPDATE datasets.version_record SET frame_sha256 = NULL")
+        if recorded_rows is not None:
+            rows = _flat_charge_rows() + 1
+            assert rows <= maintenance._job_decode_rows(maintenance._job_budget_bytes())
+            with store.transaction() as tx:
+                # The facts of a minted version, whose coverage states `rows`.
+                tx.execute(
+                    "UPDATE datasets.version_record SET prepared_at = %s, definition = '{}', "
+                    "coverage = %s, citation = '{}', trace = '{}', "
+                    "input_content_versions = NULL WHERE content_version = 'cv_earlier'",
+                    ("2026-01-01T00:00:00+00:00", json.dumps({"rows": rows, "dimensions": []})),
+                )
+            reader = LiveSnapshotReader(store=store)
+            assert maintenance._recorded_rows(reader, "spec_backfill", "cv_earlier") == rows
         capsys.readouterr()
 
         def verify() -> int:
