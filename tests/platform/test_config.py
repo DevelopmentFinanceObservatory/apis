@@ -1,13 +1,19 @@
-"""dfo_platform.config: the platform-wide CORS allowlist parser and the
-shared executor's default capacity.
+"""dfo_platform.config: the platform-wide CORS allowlist parser, the
+shared executor's default capacity, and the message a settings load fails with.
 """
 
 from __future__ import annotations
 
 import pydantic
 import pytest
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_platform.config import executor_max_workers, parse_cors_origins
+from dfo_platform.config import (
+    env_validation_error_message,
+    executor_max_workers,
+    parse_cors_origins,
+)
 
 
 class TestParseCorsOrigins:
@@ -37,3 +43,43 @@ class TestExecutorMaxWorkers:
         monkeypatch.setenv("DFO_EXECUTOR_MAX_WORKERS", "0")
         with pytest.raises(pydantic.ValidationError, match="greater than or equal to 1"):
             executor_max_workers()
+
+
+class _Window(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="WINDOW_")
+
+    low: int = 0
+    high: int = 1
+
+    @model_validator(mode="after")
+    def _ordered(self) -> _Window:
+        if self.high <= self.low:
+            raise ValueError(f"WINDOW_HIGH must be > WINDOW_LOW ({self.low}), got {self.high}")
+        return self
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        pytest.param(
+            {"WINDOW_LOW": "x"},
+            "invalid env var WINDOW_LOW: Input should be a valid integer, unable to parse "
+            "string as an integer",
+            id="a-field-names-its-variable",
+        ),
+        pytest.param(
+            {"WINDOW_LOW": "5", "WINDOW_HIGH": "2"},
+            "WINDOW_HIGH must be > WINDOW_LOW (5), got 2",
+            id="a-model-validator-gives-its-own-message",
+        ),
+    ],
+)
+def test_env_validation_error_message(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], message: str
+) -> None:
+    for variable, value in env.items():
+        monkeypatch.setenv(variable, value)
+    with pytest.raises(pydantic.ValidationError) as raised:
+        _Window()
+
+    assert env_validation_error_message(raised.value, env_prefix="WINDOW_") == message
