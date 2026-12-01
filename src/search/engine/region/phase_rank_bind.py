@@ -150,6 +150,7 @@ from search.engine.region.availability import (
     has_data_where_asked,
     menu_read_places,
     read_menu_availability,
+    role_classes_tie_at,
     series_at_places,
 )
 from search.engine.region.codes import AVAILABILITY_PROBE_FAILED, DEGENERATE_BINDING_DETECTED
@@ -766,7 +767,8 @@ def _read_offer(
     query_qualifier_matches = merge_lists(query_qualifiers.matches.values())
     # Families of one five-tuple and role class are rival readings, and the one reading the
     # most of the query reaches the election; of families reading alike, one with no series
-    # at the named places leaves for one with a series there. On a part read with a word
+    # at the named places leaves for one with a series there, and one whose members' role
+    # classes tie for the places' roles leaves for one whose do not. On a part read with a word
     # naming a party, the shapes binding it are the pool first, or the reading is withdrawn
     # (`with_party_reading`). Then a role-bearing shape publishing on an axis the query
     # does not ask for leaves for one reading as much without it (`without_unasked_axes`).
@@ -780,6 +782,7 @@ def _read_offer(
         series_at_places=series_at_places(state),
         stated_words=_stated_words_reader(state),
         noted_words=noted_read,
+        ties=role_classes_tie_at(state),
     )
     eligible_shapes = without_unasked_axes(state, eligible_shapes, phrases_read)
     measure_axes = get_measure_index().axes

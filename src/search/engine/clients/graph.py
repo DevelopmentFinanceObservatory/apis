@@ -208,6 +208,27 @@ def default_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[Index
     return index.default_families_on(family.five_tuple, family_measure_values(family, index=index))
 
 
+def late_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFamily, ...]:
+    """The families of `family`'s five-tuple every dataset of which declares
+    `default_after_others` and among whose default families `family` is
+    (`default_families_of`), in serving order: the tables that answer `family`'s question
+    for the years after its datasets' last. On the CRS flows' five-tuple, IATI's gross
+    disbursements are the late family of the CRS, DAC1, DAC2a and DAC2b families, each of
+    which holds a gross disbursement row."""
+
+    def late(dataset: str) -> bool:
+        declared = index.datasets.get(dataset)
+        return declared is not None and declared.default_after_others
+
+    return tuple(
+        other
+        for other in index.families_by_five_tuple.get(family.five_tuple, ())
+        if other.datasets
+        and all(late(dataset) for dataset in other.datasets)
+        and family in default_families_of(other, index=index)
+    )
+
+
 def with_rival_families(
     hits: Sequence[DetectedSV], *, catalogue: Catalogue, index: CodeIndex
 ) -> tuple[DetectedSV, ...]:
