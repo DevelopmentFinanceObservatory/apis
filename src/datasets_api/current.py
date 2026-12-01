@@ -123,7 +123,7 @@ from datasets_api.doors.snapshot import (
     read_stored_version,
 )
 from datasets_api.groupby import recorded_fold_groups
-from datasets_api.ledger import ByteLedger, CapacityOverCeiling, holding
+from datasets_api.ledger import ByteLedger, holding
 from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
@@ -169,12 +169,10 @@ from datasets_api.render import (
     FrameMode,
     RenderedDefinition,
     artifact_rendering_keys,
-    build_folds,
     entity_roles,
     is_incomplete_rendering,
     is_statistics_rendering,
     refuse_frame1_past_decode_bound,
-    refuse_past_fold_ceiling,
     refuse_pivot_over_stored_caps,
     render_and_store,
     render_and_store_canonical_frame,
@@ -234,7 +232,6 @@ from materialise.dependencies import (
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
-    OverCeilingError,
 )
 from materialise.facets import VariableBreadthReader, bound_variable_breadth
 from materialise.formats import (
@@ -2854,46 +2851,6 @@ def _admitted_ceiling(
     return raw_fetch_guard(estimate, floor=deps.ceiling)
 
 
-def _build_fold_ceiling(
-    options: MintOptions | None,
-    *,
-    requests: Sequence[MaterialisationRequest],
-    deps: DefinitionDeps,
-) -> int | None:
-    """The frame rows a build of `requests` may fetch where a render of `options` folds the
-    frame it builds (`render.build_folds`): the process's fold ceiling, `groupby_fold_max_rows`,
-    which on the operations worker is its own (`worker_groupby_fold_max_rows`). `None` where
-    the render folds nothing."""
-    folds = build_folds(
-        options,
-        code_index=deps.code_index,
-        stat_var_refs=[request.stat_var for request in requests],
-        provenance_refs=elected_provenances(requests),
-    )
-    return deps.settings.groupby_fold_max_rows if folds else None
-
-
-@contextmanager
-def _refusing_past_fold_ceiling(fold_ceiling: int | None, *, guard: int) -> Iterator[None]:
-    """Answer the row refusal of a build whose raw-fetch guard, `guard`, was lowered to
-    `fold_ceiling` as its fold would answer it: `render.FoldPastCeiling` (`rows`), a refusal
-    for capacity, where the build stopped past the fold ceiling and within `guard`. A count
-    past `guard`, and a refusal already for capacity (a render's), keep their own refusal."""
-    try:
-        yield
-    except OverCeilingError as exc:
-        if (
-            fold_ceiling is not None
-            and not isinstance(exc, CapacityOverCeiling)
-            and fold_ceiling < guard
-            and exc.ceiling_kind == "rows"
-            and exc.count is not None
-            and exc.count <= guard
-        ):
-            refuse_past_fold_ceiling(exc.count, cap=fold_ceiling)
-        raise
-
-
 def _materialise_and_record(
     stored: StoredDefinition,
     *,
@@ -2925,11 +2882,7 @@ def _materialise_and_record(
             coverage_snapshot=coverage_snapshot,
             admitted=admitted,
         )
-        fold_ceiling = _build_fold_ceiling(options, requests=requests, deps=deps)
-        with (
-            bound_variable_breadth(deps.variable_breadth, refuse_unread=True),
-            _refusing_past_fold_ceiling(fold_ceiling, guard=ceiling),
-        ):
+        with bound_variable_breadth(deps.variable_breadth, refuse_unread=True):
             return serve_definition(
                 stored=stored,
                 requests=requests,
@@ -2937,7 +2890,7 @@ def _materialise_and_record(
                 trigger=trigger,
                 trace_id=trace_id,
                 expected_head=expected_head,
-                ceiling=ceiling if fold_ceiling is None else min(ceiling, fold_ceiling),
+                ceiling=ceiling,
                 coverage_stamp=coverage_snapshot.stamp,
                 coverage_index=coverage_snapshot.index,
                 progress=progress,

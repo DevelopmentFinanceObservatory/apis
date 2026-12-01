@@ -148,8 +148,8 @@ Configuration variables load from environment variables or `.env` at boot.
 | `DATASETS_SYNC_BUDGET_REQUESTS`         | `40`              | SDMX request budget for inline materialisation. Over-budget requests can become operations within the asynchronous ceilings. |
 | `DATASETS_ASYNC_MAX_ROWS`               | `2000000`         | Row ceiling for an asynchronous operation.                                                                                   |
 | `DATASETS_ASYNC_MAX_REQUESTS`           | `800`             | SDMX request ceiling for an asynchronous operation.                                                                          |
-| `DATASETS_GROUPBY_FOLD_MAX_ROWS`        | `995570`          | Frame rows a groupby that sums them folds inline; a build that folds stops fetching past it.                                 |
-| `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` | `1600000`         | Frame rows the operations worker folds; an async build that folds stops fetching past it.                                    |
+| `DATASETS_GROUPBY_FOLD_MAX_ROWS`        | `995570`          | Frame rows a groupby that sums them folds on the serving surface.                                                            |
+| `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` | `1600000`         | Frame rows the operations worker and the maintenance job fold.                                                               |
 | `DATASETS_SDMX_TIMEOUT_SECONDS`         | `90`              | Independent httpx transport timeout for SDMX calls. The door deadline applies when lower.                                    |
 | `DATASETS_GRAPH_BASE_URL`               | _None_            | Graph endpoint for dataset materialisation readers.                                                                          |
 | `DATASETS_SDMX_BASE_URL`                | _None_            | SDMX endpoint for observation retrieval in datasets.                                                                         |
