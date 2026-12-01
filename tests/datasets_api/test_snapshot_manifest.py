@@ -36,6 +36,7 @@ from datasets_api.manifest_models import (
     DefinitionModel,
     Manifest,
 )
+from datasets_api.move_facts import facts_stamp
 from datasets_api.render import (
     DATA_LAYOUT_VERSION,
     FRAME_LAYOUT,
@@ -1054,3 +1055,75 @@ def test_a_file_linked_before_the_digest_is_hidden_only_by_a_twin_linked_under_i
 
     assert _listing([before]) == [before.artifact_digest]
     assert _listing([before, twin]) == [twin.artifact_digest]
+
+
+def _file_facts(rows: int) -> dict[str, object]:
+    """Move facts of a frame of `rows` rows, nulls kept, as a link stores them."""
+    return {
+        "version": 2,
+        "rows": rows,
+        "periods": {"count": 1, "first": "2021", "last": "2021", "complete_through": "2021"},
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": True,
+        "additive_across_entities": None,
+        "dimensionless": None,
+        "ordinal": False,
+        "composed_unit": False,
+        "summed_read": None,
+        "sum_all": None,
+        "roles": [],
+        "calls": [],
+    }
+
+
+def test_a_version_whose_files_state_different_facts_lists_each_files_own():
+    """Two frame-layout files of one version state different move facts, so the manifest's
+    shared `move_facts` is absent and each entry states its own file's, nulls kept. A file
+    whose link stores none states none."""
+    store = FakeArtifactStore()
+    frame = {"format": "parquet", "bundle": False, LAYOUT_KEY: FRAME_LAYOUT}
+    stamp = facts_stamp(get_index())
+    renderings = {
+        "whole": frame,
+        "cut": {**frame, "columns": ["recipient"]},
+        "csv": {"format": "csv", "bundle": False, LAYOUT_KEY: DATA_LAYOUT_VERSION},
+    }
+    facts = {"whole": _file_facts(6), "cut": _file_facts(2)}
+    locations: dict[str, StoredArtifactLocation] = {}
+    for name, rendering in renderings.items():
+        stored = store.put(name.encode(), tier=Tier.working)
+        locations[name] = _location(
+            digest=stored.digest,
+            rendering=rendering,
+            media_type="text/csv" if name == "csv" else "application/vnd.apache.parquet",
+            move_facts=None
+            if name not in facts
+            else {"artifact_digest": stored.digest, "stamp": stamp, "facts": facts[name]},
+        )
+    reader = FakeSnapshotReader(
+        versions={("spec_a", "cv1"): _version()},
+        locations={("spec_a", "cv1"): list(locations.values())},
+    )
+    client = make_client_for_door(
+        build_snapshot_door(
+            deps=fake_deps_cell(
+                spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
+                snapshot_reader=reader,
+                artifact_store=store,
+                now=lambda: _NOW,
+            )
+        )
+    )
+
+    resp = client.get("/api/datasets/spec_a/cv1")
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert "move_facts" not in body
+    stated = {
+        artifact["artifact_digest"]: artifact.get("move_facts") for artifact in body["artifacts"]
+    }
+    assert stated == {
+        locations[name].artifact_digest: facts.get(name) for name in ("whole", "cut", "csv")
+    }

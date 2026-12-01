@@ -16,8 +16,11 @@ from pydantic import (
     Field,
     JsonValue,
     PlainSerializer,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
     ValidationError,
     computed_field,
+    model_serializer,
     model_validator,
     with_config,
 )
@@ -745,6 +748,10 @@ MoveFactsWire = Annotated[
     PlainSerializer(lambda facts: facts.model_dump(mode="json"), return_type=dict),
 ]
 
+FILE_FACTS_CONTEXT = "file_move_facts"
+"""The serialization context key under which each artifact entry states its own
+`move_facts` (`ArtifactEntryModel`). The snapshot door dumps with it set."""
+
 
 class ArtifactEntryModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -780,19 +787,39 @@ class ArtifactEntryModel(BaseModel):
             "a new frame"
         ),
     )
-    # The facts over the frame an analysis root reads of a frame-layout file, stored with its
-    # link (`datasets.version_artifact.move_facts`) beside `move_facts_stamp`, the stamp of
-    # the code index they were read under (`move_facts.facts_stamp`). The manifest states
-    # them (`Manifest.move_facts`). A stamp beside no facts says the file states none under
-    # that index; no stamp says they were not read. `move_facts_deferred` says they were
-    # skipped for want of time, a permit or a graph read (`move_facts.MoveFactsTap.deferred`),
-    # which the link stores as a deferred read for the refill (`operations.move_facts_refill`),
-    # and `move_facts_graph` whether the render read a name, so the refill reads the graph
-    # for the facts exactly when the render would have (`render.with_root_enrichment`).
-    move_facts: MoveFactsModel | None = Field(default=None, exclude=True)
+    move_facts: MoveFactsWire | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description="the facts that guard analysis calls over the frame this frame-layout file "
+        "holds (`MoveFactsModel`), stored with its link, nulls kept. Stated on each entry of "
+        "`GET /api/datasets/{id}/{content_version}`, so a reader picks the facts of one "
+        "rendering by its `artifact_digest` when the version's files state different ones and "
+        "the manifest's own `move_facts` is absent. Absent on an entry whose file states none "
+        "and on every entry of the other doors, whose manifests list the one rendering they "
+        "served",
+    )
+    # `move_facts` is stored with the file's link (`datasets.version_artifact.move_facts`)
+    # beside `move_facts_stamp`, the stamp of the code index they were read under
+    # (`move_facts.facts_stamp`). The manifest states them (`Manifest.move_facts`). A stamp
+    # beside no facts says the file states none under that index; no stamp says they were not
+    # read. `move_facts_deferred` says they were skipped for want of time, a permit or a graph
+    # read (`move_facts.MoveFactsTap.deferred`), which the link stores as a deferred read for
+    # the refill (`operations.move_facts_refill`), and `move_facts_graph` whether the render
+    # read a name, so the refill reads the graph for the facts exactly when the render would
+    # have (`render.with_root_enrichment`).
     move_facts_stamp: str | None = Field(default=None, exclude=True)
     move_facts_deferred: bool = Field(default=False, exclude=True)
     move_facts_graph: bool = Field(default=False, exclude=True)
+
+    @model_serializer(mode="wrap")
+    def _file_facts_when_asked(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ):
+        """Leave `move_facts` out unless the dump's context sets `FILE_FACTS_CONTEXT`."""
+        dumped = handler(self)
+        if not (info.context or {}).get(FILE_FACTS_CONTEXT):
+            dumped.pop("move_facts", None)
+        return dumped
 
     def stored_move_facts(self) -> dict[str, object] | None:
         """The JSON its link stores of `move_facts`: this file's digest, `move_facts_stamp`
@@ -1229,7 +1256,8 @@ class Manifest(BaseModel):
         "codes of a summed re-read and of the rank and aggregate calls over each role. Stored "
         "with the file's link, so a later serve of the file states them. Absent when no listed "
         "file states them (a file of another layout, or one linked before files "
-        "stored them) and when two listed files state different ones",
+        "stored them) and when two listed files state different ones; each entry the "
+        "snapshot route lists then states its own (`ArtifactEntryModel.move_facts`)",
     )
     @property
     def move_facts(self) -> MoveFactsWire | None:

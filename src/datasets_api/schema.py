@@ -91,7 +91,9 @@ class Manifest(ResponseModel):
     re-render of the version reports the same instant. `retention` is
     computed when the response is served and no stored body holds it.
     `move_facts` is the one nested shape fixed here, since callers build analysis calls from
-    it: the facts over the frame a listed frame-layout file holds, stored with its link.
+    it: the facts over the frame a listed frame-layout file holds, stored with its link. On
+    `GET /api/datasets/{id}/{content_version}` each artifact entry states its own file's
+    `move_facts` in the same shape.
     """
 
     model_config = ConfigDict(
@@ -121,7 +123,7 @@ class Manifest(ResponseModel):
         description="the facts that guard analysis calls over the frame the listed "
         "frame-layout file holds (`manifest_models.MoveFactsModel`), stored with the file's "
         "link. Absent when no listed file states them and when two listed files state "
-        "different ones",
+        "different ones; each artifact entry the snapshot route lists then states its own",
     )
 
 

@@ -8,9 +8,12 @@ revocations under it, and a request naming a posted id honours revocations under
 and every served id bound to it. A quarantined path id, or a quarantined served id bound to
 it, refuses `identity_quarantined`. The links
 name the path id, so a click honours the revocations the request did (`render.linked_under`).
-`output_options` uses the current capability document. Working artifacts expire 30 days after
-`stored_at`. Pinned artifacts are permanent. An empty servable listable-artifact set returns
-`artifact_expired`. Revocation returns `snapshot_revoked` before expiry is checked.
+`output_options` uses the current capability document. Each listed file states the move facts
+its link stores (`ArtifactEntryModel.move_facts`), so a reader picks one rendering's facts by
+its digest when the files state different ones and the manifest's shared `move_facts` is
+absent. Working artifacts expire 30 days after `stored_at`. Pinned artifacts are permanent. An
+empty servable listable-artifact set returns `artifact_expired`. Revocation returns
+`snapshot_revoked` before expiry is checked.
 
 Reads run on the surface's read executor (`datasets_api.deps`). Full capacity or
 shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and
@@ -62,7 +65,7 @@ from datasets_api.manifest import (
     stored_manifest_facts,
     stored_output_profile,
 )
-from datasets_api.manifest_models import Manifest
+from datasets_api.manifest_models import FILE_FACTS_CONTEXT, Manifest
 from datasets_api.move_facts import facts_stamp
 from datasets_api.output_options import derive_output_options
 from datasets_api.refusals import classify_datasets_refusal
@@ -508,7 +511,9 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
             record_manifest(manifest)
         return call.delivered(
             JSONResponse(
-                linked_under(manifest, id).model_dump(mode="json", exclude_none=True),
+                linked_under(manifest, id).model_dump(
+                    mode="json", exclude_none=True, context={FILE_FACTS_CONTEXT: True}
+                ),
                 headers=no_store_headers(server_timing=call.server_timing),
             )
         )

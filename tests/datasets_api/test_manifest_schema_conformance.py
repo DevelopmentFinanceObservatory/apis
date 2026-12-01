@@ -216,9 +216,11 @@ def test_a_served_citation_names_each_licence_member_in_both_spellings_and_store
     ids=["runtime", "published"],
 )
 @pytest.mark.parametrize("with_facts", [True, False], ids=["with-facts", "without-facts"])
+@pytest.mark.parametrize("file_facts", [False, True], ids=["manifest", "snapshot"])
 def test_a_manifest_with_or_without_move_facts_fits_each_manifest_schema(
-    schema: dict[str, object], with_facts: bool
+    schema: dict[str, object], with_facts: bool, file_facts: bool
 ) -> None:
+    """The snapshot door dumps each entry's own facts too (`FILE_FACTS_CONTEXT`)."""
     [artifact] = _fully_populated_artifacts()
     if not with_facts:
         artifact = artifact.model_copy(update={"move_facts": None})
@@ -235,7 +237,12 @@ def test_a_manifest_with_or_without_move_facts_fits_each_manifest_schema(
         retention=manifest_models.RetentionModel(pinned=False, held_until=_PREPARED_AT),
     )
     # The doors dump with `exclude_none`, which leaves out `move_facts` when it is None.
-    body = manifest.model_dump(mode="json", exclude_none=True)
+    body = manifest.model_dump(
+        mode="json",
+        exclude_none=True,
+        context={manifest_models.FILE_FACTS_CONTEXT: file_facts},
+    )
 
     assert ("move_facts" in body) is with_facts
+    assert ("move_facts" in body["artifacts"][0]) is (with_facts and file_facts)
     Draft202012Validator(schema).validate(body)
