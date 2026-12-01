@@ -58,6 +58,7 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
+from dfo_analysis_engine.engine.aggregate import refuse_untyped_code_groups
 from dfo_analysis_engine.engine.columnar import (
     Groups,
     distinct,
@@ -281,7 +282,10 @@ def run_growth(
     (whole calendar years) -- a relative rate or an absolute change per
     `change`. See the module docstring for the endpoint and non-finite-base
     policies; see each raised exception's own docstring for its refusal
-    condition.
+    condition. An `entity_by` ISO code column whose window rows read
+    `untyped` for more than one place refuses
+    (`aggregate.refuse_untyped_code_groups`), since those places would grow
+    as one series.
     """
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
@@ -311,6 +315,7 @@ def run_growth(
         [(column, "ascending") for column in (*entity_by, TIME_PERIOD_COLUMN)]
     )
 
+    refuse_untyped_code_groups(frame, dict.fromkeys(entity_by, "entity_by"), table=windowed)
     if not keys_unique(windowed, (*entity_by, TIME_PERIOD_COLUMN)):
         raise GrowthAmbiguousEntityError(
             entity_by=entity_by, available=available_entity_columns(frame)

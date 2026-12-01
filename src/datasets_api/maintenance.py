@@ -41,7 +41,12 @@ a frame1 copy that no canonical copy outlives (`_exposed_frame1`): a pinned copy
 canonical copy, or a working copy, within retention or past it with its object still in the
 bucket, with no pinned canonical copy and no working one stored at or after it. A read prefers a
 canonical frame only while one serves, so each such copy would serve its frame1 document, and
-meet the cap, once the canonical copies beside it expire. For each version it reads the frame
+meet the cap, once the canonical copies beside it expire. A version whose frame Presentation's
+card load reads as a frame1 document but would refuse as a canonical frame, one of more than
+250,000 rows (`presentation_store.frame_store.frame_refusal`), is left unconverted with one
+`WARNING` `datasets_frame1_backfill_unpresentable` line, judged on the rows its record states or,
+for a version stating none, the rows its document holds, since the card load prefers a
+canonical copy and would stop drawing the card. For each other version it reads the frame
 from the most durable such copy (`store_errors.read_stored_frame`), stores it as the canonical
 frame, checks the stored frame reads back as the same frame, and copies it to the pinned tier
 when that copy is pinned, or renews a working canonical copy stored before it. In one
@@ -64,25 +69,26 @@ unreadable, below, with the same `WARNING` line, since no run changes them. Each
 on its own, so a run cut short resumes where it stopped, and a second run finds nothing to do.
 It writes one `datasets_frame1_backfill_failed` line, with `step` `convert`, `hash` or
 `stat_vars`, per version it cannot convert, hash or record and one `datasets_frame1_backfilled`
-line with the converted, unconvertible, hashed, StatVars-recorded, unhashable,
+line with the converted, unconvertible, unpresentable, hashed, StatVars-recorded, unhashable,
 StatVars-unreadable and failed counts, exits 1 when any version failed or is unconvertible, so exits 0 whenever the verify
 would pass, and reads the settings `sweep` reads and the Datasets build settings.
 `--dry-run` changes nothing and writes one `datasets_frame1_backfill_planned` line with the count
 of the versions it would convert, in all and per exposure (`pinned`, `working`, `aged`), the
-total, median, 90th-percentile and largest size of their frame1 copies, the count of the
-others it would hash (`hashless`) and would leave unread as unhashable (`unhashable`), and of
+total, median, 90th-percentile and largest size of their frame1 copies, the count of those it
+would leave unpresentable (`unpresentable`), the count of the others it would hash (`hashless`) and would leave unread as unhashable (`unhashable`), and of
 the versions whose StatVars it would read and record (`stat_vars_unrecorded`) and would leave
 unread (`stat_vars_unreadable`), each as the verify counts it. `--verify` changes nothing, writes one `ERROR`
 `datasets_frame1_backfill_unconverted`, `datasets_frame1_backfill_hashless` or
 `datasets_frame1_backfill_stat_vars_unrecorded` line per version still selected that a run can
 convert, hash or record, one `ERROR` `datasets_frame1_backfill_unconvertible` line per version
 whose decode passes the job's budget, which no read can serve and which is repaired by hand,
-one `WARNING` `datasets_frame1_backfill_unhashable` or
+one `WARNING` `datasets_frame1_backfill_unpresentable` line per version a run leaves
+unconverted for the card load, one `WARNING` `datasets_frame1_backfill_unhashable` or
 `datasets_frame1_backfill_stat_vars_unreadable` line per version a run cannot hash or record,
 because no stored copy a read could serve has its object in its bucket (`object_missing`) or its
 record states more rows than the decode holds (`past_decode_bound`), and one
-`datasets_frame1_backfill_verified` line with the same counts, `unhashable` and
-`stat_vars_unreadable`, and exits 1 when any version a run can convert, hash or record remains,
+`datasets_frame1_backfill_verified` line with the same counts, `unpresentable`, `unhashable`
+and `stat_vars_unreadable`, and exits 1 when any version a run can convert, hash or record remains,
 or any is unconvertible.
 
 `settle` runs on every deploy, after the services move to the new image. Between the migration
@@ -768,6 +774,7 @@ from datasets_api.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,
     DatasetsSettings,
+    Frame1DecodeSettings,
     check_pool_covers_holders,
     frame1_decode_fitting,
     refuse_ledger_past_memory,
@@ -898,6 +905,7 @@ from materialise.continued_series import ContinuedSeries, continued_series_of_tr
 from materialise.enrichment import is_party_role
 from materialise.errors import OverCeilingError
 from materialise.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
     FRAME1_MEDIA_TYPE,
     Frame,
     frame_entity_columns,
@@ -922,7 +930,7 @@ from spec_registry.reader import SpecReader
 if TYPE_CHECKING:
     from assembler.ports import FrameStore, ReleaseRegistry, RevisionStore, VocabularySource
     from presentation_store import ShareStore
-    from presentation_store.frame_store import DescriptionReader
+    from presentation_store.frame_store import DescriptionReader, RowsPastBound
     from presentation_store.store import DrawnCards
 
 
@@ -1547,6 +1555,87 @@ def _emit_unconvertible(
     )
 
 
+def _card_load_frame1_max_bytes() -> int:
+    """The frame1 decode cap Presentation's card load reads a frame1 document within
+    (`presentation_api.config.PresentationSettings`), read from the environment."""
+    return Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+
+
+def _unpresentable(
+    location: StoredArtifactLocation, *, rows: int | None, frame1_max_bytes: int
+) -> RowsPastBound | None:
+    """Why Presentation's card load would refuse a canonical copy of `rows` rows of the frame1
+    document at `location` while it reads the document itself, or `None` when it would not: the
+    load prefers a canonical copy, so linking that copy would turn a card that loads into one
+    that does not (`presentation_store.frame_store.frame_refusal`). A document the load refuses
+    on its `frame1_max_bytes` gains nothing from staying unconverted, and `None` rows judge
+    nothing."""
+    # Presentation is another surface's store, so its modules load for this task alone.
+    from presentation_store.frame_store import RowsPastBound, frame_refusal
+
+    if rows is None:
+        return None
+    if (
+        frame_refusal(
+            location.media_type, size_bytes=location.size_bytes, frame1_max_bytes=frame1_max_bytes
+        )
+        is not None
+    ):
+        return None
+    refusal = frame_refusal(CANONICAL_FRAME_MEDIA_TYPE, rows=rows)
+    return refusal if isinstance(refusal, RowsPastBound) else None
+
+
+def _exposure_unpresentable(
+    reader: LiveSnapshotReader,
+    location: StoredArtifactLocation,
+    *,
+    subject_id: str,
+    content_version: str,
+    artifact_store: ArtifactStore,
+    frame1_max_bytes: int,
+) -> RowsPastBound | None:
+    """`_unpresentable` of the version's exposed frame1 copy at `location`, at the rows its
+    record states, or, for a version stating none such as a published frame, the rows of the
+    document itself, read and decoded. A document that does not read is left to the run, which
+    fails on it."""
+    rows = _recorded_rows(reader, subject_id, content_version)
+    if rows is None:
+        try:
+            rows = read_stored_frame(
+                artifact_store.get(
+                    artifact_digest=location.artifact_digest, tier=Tier(location.tier)
+                ),
+                media_type=FRAME1_MEDIA_TYPE,
+                digest=location.artifact_digest,
+            ).table.num_rows
+        except (ArtifactStoreError, StoredFrameUnreadable):
+            return None
+    return _unpresentable(location, rows=rows, frame1_max_bytes=frame1_max_bytes)
+
+
+def _warn_unpresentable(
+    subject_id: str,
+    content_version: str,
+    exposure: Frame1Exposure,
+    location: StoredArtifactLocation,
+    refusal: RowsPastBound,
+) -> None:
+    """Emit one `WARNING` `datasets_frame1_backfill_unpresentable` line naming a version left
+    unconverted because Presentation's card load would refuse its canonical copy
+    (`_unpresentable`). Its frame1 copy keeps serving."""
+    emit(
+        "datasets_frame1_backfill_unpresentable",
+        severity="WARNING",
+        subject_id=subject_id,
+        content_version=content_version,
+        exposure=exposure.value,
+        artifact_digest=location.artifact_digest,
+        rows=refusal.rows,
+        max_rows=refusal.max_rows,
+    )
+
+
 def _nearest_rank(sizes: Sequence[int], percent: int) -> int:
     """The nearest-rank `percent` percentile of the sorted, non-empty `sizes`."""
     return sizes[-(-len(sizes) * percent // 100) - 1]
@@ -1562,6 +1651,7 @@ def _emit_frame1_plan(
     planned: list[tuple[Frame1Exposure, int]],
     *,
     unconvertible: int,
+    unpresentable: int,
     hashless: int,
     unhashable: int,
     stat_vars_unrecorded: int,
@@ -1569,7 +1659,7 @@ def _emit_frame1_plan(
 ) -> None:
     """Emit the count, the count per `Frame1Exposure` and the size distribution of the frame1
     copies a run would convert, `planned` holding each one's exposure and recorded size, the
-    count of `unconvertible` versions it would leave unconverted, of `hashless` versions it would hash and not convert and of `unhashable` ones it would
+    count of `unconvertible` and `unpresentable` versions it would leave unconverted, of `hashless` versions it would hash and not convert and of `unhashable` ones it would
     leave unread, and the count of versions whose StatVars it would read and record
     (`stat_vars_unrecorded`) and would leave unread (`stat_vars_unreadable`)."""
     sizes = sorted(size for _, size in planned)
@@ -1578,6 +1668,7 @@ def _emit_frame1_plan(
         versions=len(sizes),
         **_exposure_counts(exposure for exposure, _ in planned),
         unconvertible=unconvertible,
+        unpresentable=unpresentable,
         hashless=hashless,
         unhashable=unhashable,
         stat_vars_unrecorded=stat_vars_unrecorded,
@@ -1662,28 +1753,45 @@ def _verify_frame1(
     """Emit one `datasets_frame1_backfill_unconverted` `ERROR` line per version with a frame1
     copy no canonical copy outlives whose decode fits `budget`, one
     `datasets_frame1_backfill_unconvertible` `ERROR` line per such version whose decode does
-    not (`_unconvertible`), one `datasets_frame1_backfill_hashless` `ERROR` line per
+    not (`_unconvertible`), one `datasets_frame1_backfill_unpresentable` `WARNING` line per
+    such version a run leaves unconverted for the card load (`_exposure_unpresentable`), which
+    reads the frame1 document of a version recording no rows, one `datasets_frame1_backfill_hashless` `ERROR` line per
     other version a run would hash (`_hashless_frames`) and can, one
     `datasets_frame1_backfill_unhashable` `WARNING` line per such version it cannot, naming why
     (`_unhashable`), the StatVars lines (`_verify_stat_vars`), and one
     `datasets_frame1_backfill_verified` line with the count of the first in all and per
-    `Frame1Exposure`, of the unconvertible ones as `unconvertible`, of the second as
+    `Frame1Exposure`, of the unconvertible ones as `unconvertible`, of the unpresentable ones
+    as `unpresentable`, of the second as
     `hashless`, of the third as `unhashable`, and of the versions whose StatVars a run can and
     cannot record as `stat_vars_unrecorded` and `stat_vars_unreadable`. Return the count of the
     versions a run can convert, hash or record StatVars for, and of the unconvertible ones: no
     read can serve an unconvertible version once the decode cap applies, so it fails the
-    verify until it is repaired by hand. No run changes the unhashable and unreadable ones, and
-    a read still serves them, so they never fail it."""
+    verify until it is repaired by hand. No run changes the unpresentable, unhashable and
+    unreadable ones, and a read still serves them, so they never fail it."""
     exposures: list[Frame1Exposure] = []
     exposed: set[tuple[str, str]] = set()
-    unconvertible = 0
+    unconvertible = unpresentable = 0
     objects = _bucket_listings(artifact_store)
+    reader = LiveSnapshotReader(store=store)
+    frame1_max_bytes = _card_load_frame1_max_bytes()
     for subject_id, content_version, exposure, location in _frame1_exposures(
         store, now=now, objects=objects
     ):
         if _unconvertible(location, budget=budget):
             unconvertible += 1
             _emit_unconvertible(subject_id, content_version, exposure, location, budget=budget)
+            continue
+        refusal = _exposure_unpresentable(
+            reader,
+            location,
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_store=artifact_store,
+            frame1_max_bytes=frame1_max_bytes,
+        )
+        if refusal is not None:
+            unpresentable += 1
+            _warn_unpresentable(subject_id, content_version, exposure, location, refusal)
             continue
         exposures.append(exposure)
         exposed.add((subject_id, content_version))
@@ -1696,7 +1804,6 @@ def _verify_frame1(
             artifact_digest=location.artifact_digest,
             size_bytes=location.size_bytes,
         )
-    reader = LiveSnapshotReader(store=store)
     hashless = unhashable = 0
     for subject_id, content_version, copies in _hashless_frames(
         store, now=now, objects=objects, leaving=frozenset(exposed)
@@ -1731,6 +1838,7 @@ def _verify_frame1(
         versions=len(exposures),
         **_exposure_counts(exposures),
         unconvertible=unconvertible,
+        unpresentable=unpresentable,
         hashless=hashless,
         unhashable=unhashable,
         stat_vars_unrecorded=unrecorded,
@@ -1832,13 +1940,30 @@ def _plan_frame1(
     budget: int,
 ) -> None:
     """Emit what a run would do (`_emit_frame1_plan`), counting the versions a run would
-    convert or leave unconvertible (`_unconvertible`), hash or leave unhashable
+    convert or leave unconvertible (`_unconvertible`) or unpresentable
+    (`_exposure_unpresentable`), hash or leave unhashable
     (`_unhashable`), and record StatVars for or leave unreadable (`_stat_vars_unreadable`), as
     the verify does, on one listing of each bucket."""
     objects = _bucket_listings(artifact_store)
-    exposures = list(_frame1_exposures(store, now=now, objects=objects))
-    planned = [exposed for exposed in exposures if not _unconvertible(exposed[3], budget=budget)]
     reader = LiveSnapshotReader(store=store)
+    frame1_max_bytes = _card_load_frame1_max_bytes()
+    planned: list[tuple[str, str, Frame1Exposure, StoredArtifactLocation]] = []
+    unconvertible = unpresentable = 0
+    for exposed in _frame1_exposures(store, now=now, objects=objects):
+        subject_id, content_version, _, location = exposed
+        if _unconvertible(location, budget=budget):
+            unconvertible += 1
+        elif _exposure_unpresentable(
+            reader,
+            location,
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_store=artifact_store,
+            frame1_max_bytes=frame1_max_bytes,
+        ):
+            unpresentable += 1
+        else:
+            planned.append(exposed)
     hashless = unhashable = 0
     for subject_id, content_version, copies in _hashless_frames(
         store,
@@ -1861,7 +1986,8 @@ def _plan_frame1(
             unreadable += 1
     _emit_frame1_plan(
         [(exposure, location.size_bytes) for _, _, exposure, location in planned],
-        unconvertible=len(exposures) - len(planned),
+        unconvertible=unconvertible,
+        unpresentable=unpresentable,
         hashless=hashless,
         unhashable=unhashable,
         stat_vars_unrecorded=unrecorded,
@@ -1908,7 +2034,11 @@ def run_backfill_frame1(
     serving decode cap converts while its decode fits the job's memory. A document past the
     budget is left unread with the verify's `ERROR` `datasets_frame1_backfill_unconvertible`
     line, counted `unconvertible` and returned with the failures, since no run converts it and
-    no read serves it.
+    no read serves it. A version whose canonical copy Presentation's card load would refuse
+    while it reads the frame1 document (`_unpresentable`) is left unconverted, judged on the
+    rows its record states before the document is read and on the rows the document holds
+    once it is, with the verify's `WARNING` `datasets_frame1_backfill_unpresentable` line, and
+    counted `unpresentable`, since its frame1 copy keeps serving.
 
     It then records the frame hash of every version still recording none whose canonical frame
     a read could serve (`_hashless_frames`), a version converted before conversions recorded
@@ -1940,8 +2070,8 @@ def run_backfill_frame1(
     `Frame1Exposure`, the total, median, 90th-percentile and largest recorded size of their
     frame1 copies, the count of the other versions it would hash (`hashless`) and would leave
     unhashable (`unhashable`), and of the versions whose StatVars it would read and record
-    (`stat_vars_unrecorded`) and would leave unreadable (`stat_vars_unreadable`), so its counts
-    are the verify's. With `verify` it writes nothing and returns the count of
+    (`stat_vars_unrecorded`) and would leave unreadable (`stat_vars_unreadable`), with the
+    `unpresentable` count, so its counts are the verify's. With `verify` it writes nothing and returns the count of
     the versions a run can still convert, hash or record StatVars for (`_verify_frame1`),
     within `max_rows` as the run reads, so the job fails while any remain."""
     budget = _job_budget_bytes() if budget_bytes is None else budget_bytes
@@ -1954,7 +2084,9 @@ def run_backfill_frame1(
         _plan_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows, budget=budget)
         return 0
     writer = LiveVersionRecordWriter(store=store)
-    converted = unconvertible = failed = 0
+    reader = LiveSnapshotReader(store=store)
+    frame1_max_bytes = _card_load_frame1_max_bytes()
+    converted = unconvertible = unpresentable = failed = 0
     for subject_id, content_version, exposure, location in _frame1_exposures(
         store, now=now(), objects=_bucket_listings(artifact_store)
     ):
@@ -1963,12 +2095,28 @@ def run_backfill_frame1(
             unconvertible += 1
             _emit_unconvertible(subject_id, content_version, exposure, location, budget=budget)
             continue
+        refusal = _unpresentable(
+            location,
+            rows=_recorded_rows(reader, subject_id, content_version),
+            frame1_max_bytes=frame1_max_bytes,
+        )
+        if refusal is not None:
+            unpresentable += 1
+            _warn_unpresentable(subject_id, content_version, exposure, location, refusal)
+            continue
         try:
             frame = read_stored_frame(
                 artifact_store.get(artifact_digest=digest, tier=Tier(location.tier)),
                 media_type=FRAME1_MEDIA_TYPE,
                 digest=digest,
             )
+            refusal = _unpresentable(
+                location, rows=frame.table.num_rows, frame1_max_bytes=frame1_max_bytes
+            )
+            if refusal is not None:
+                unpresentable += 1
+                _warn_unpresentable(subject_id, content_version, exposure, location, refusal)
+                continue
             record = _stored_canonical_frame(
                 frame,
                 subject_id=subject_id,
@@ -2012,7 +2160,6 @@ def run_backfill_frame1(
             )
             continue
         converted += 1
-    reader = LiveSnapshotReader(store=store)
     # Listed after the conversions, so the canonical copies they stored are in the listing.
     objects = _bucket_listings(artifact_store)
     hashed = unhashable = 0
@@ -2065,6 +2212,7 @@ def run_backfill_frame1(
         "datasets_frame1_backfilled",
         converted=converted,
         unconvertible=unconvertible,
+        unpresentable=unpresentable,
         hashed=hashed,
         stat_vars_recorded=recorded,
         unhashable=unhashable,
@@ -6065,8 +6213,10 @@ class FrameReferenceDisposition(StrEnum):
     ARTIFACT_MISSING = "artifact_missing"
     """The pair cannot be drawn and nothing restores it: no version row holds a dataset pair,
     it or its base version is revoked under its id or a served id bound to it, its id is
-    quarantined, or it is a derived pair whose stored frame the card load refuses and whose
-    recipe is `Frozen` (`replay_verdict`)."""
+    quarantined, its stored frame passes the card load's admission bounds
+    (`frame_store.frame_refusal`), which a refresh of the same rows meets again, or it is a
+    derived pair whose stored frame the card load refuses and whose recipe is `Frozen`
+    (`replay_verdict`)."""
     RECIPE_MISSING = "recipe_missing"
     """A derived pair (`ops_`) apis holds no recipe for, and may hold no version of. The card
     load refuses an unpublished one as `ops_unsupported` until it is published, and a publish
@@ -6145,7 +6295,11 @@ def frame_disposition(
     whose frame the load refuses, so it is `recipe_missing` when apis holds no recipe for it
     either, since a publish from the bucket restores the version with its recipe. A stored frame
     is judged by the card load's own
-    rule (`presentation_store.frame_store.drawable_frame`), for a dataset and a derived pair alike.
+    rule (`presentation_store.frame_store.drawable_frame`), for a dataset and a derived pair alike,
+    and is `artifact_missing` when the load's admission check refuses it
+    (`presentation_store.frame_store.frame_refusal`) on its recorded size or the rows its version
+    records. A published frame records no rows, and the publish door bounds its rows as the load
+    does.
     A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its
     stored recipe is judged by the runner's own rule (`replay_verdict`), which reads any body and
     raises nothing. A recipe the sweep can still settle (`Settleable`) reads `recipe_unmigrated`
@@ -6171,7 +6325,7 @@ def _stored_disposition(
     read it waits on and the disposition each answer gives."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from assembler.ports import FrameUnavailable
-    from presentation_store.frame_store import drawable_frame
+    from presentation_store.frame_store import drawable_frame, frame_refusal, recorded_frame_rows
 
     revoked_under = _revoking_ids(datasets, spec_id)
     if revoked_under is None:
@@ -6194,6 +6348,17 @@ def _stored_disposition(
     else:
         with suppress(FrameUnavailable):
             location = drawable_frame(stored, now=now)
+        if (
+            location is not None
+            and frame_refusal(
+                location.media_type,
+                size_bytes=location.size_bytes,
+                rows=recorded_frame_rows(stored.version),
+                frame1_max_bytes=_card_load_frame1_max_bytes(),
+            )
+            is not None
+        ):
+            return FrameReferenceDisposition.ARTIFACT_MISSING
     if not derived:
         held, gone = FrameReferenceDisposition.SERVED, FrameReferenceDisposition.ARTIFACT_EXPIRED
     else:

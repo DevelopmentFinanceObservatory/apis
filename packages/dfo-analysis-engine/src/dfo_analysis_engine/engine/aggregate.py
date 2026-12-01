@@ -211,8 +211,9 @@ def refuse_untyped_code_groups(frame: Frame, keys: Mapping[str, str], *, table: 
     leaves out merge nothing. Keyed with the role column too, the places stay apart, so such
     keys pass. A key `table` lacks is the verb's own check to refuse. Every keyed verb runs
     this on each input it keys: `aggregate`'s `group_by` and `rank`'s `rank_by` and
-    `partition_by` (`calls.refuse_untyped_keys`), and the keys of every two-input verb on each
-    input, the numerator's alone for a pooled denominator."""
+    `partition_by` (`calls.refuse_untyped_keys`), `growth`'s `entity_by` over its window's rows
+    (`engine.growth.run_growth`), and the keys of every two-input verb on each input, the
+    numerator's alone for a pooled denominator."""
     for column, parameter in keys.items():
         role = _iso_role(frame, column)
         if role is None or role in keys or column not in table.column_names:

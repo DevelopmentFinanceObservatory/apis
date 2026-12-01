@@ -495,8 +495,8 @@ def refuse_untyped_keys(frame: Input, keys: Mapping[str, str], *, table: pa.Tabl
     `frame` the verb keeps (`engine.aggregate.refuse_untyped_code_groups`): `aggregate`'s
     checked rows and `rank`'s window. The refusal names `frame`'s composite
     components as every other refusal of the call does (`refusal.composite_refusal`). The
-    two-input verbs' engines check each input's kept rows themselves
-    (`engine.aggregate.refuse_untyped_code_matches`).
+    `growth` engine checks its window's rows, and the two-input verbs' engines each input's
+    kept rows, themselves (`engine.aggregate.refuse_untyped_code_matches`).
 
     Raises:
         AnalysisRefused: `role_ambiguous` (`Refusal.untyped_code_group`).

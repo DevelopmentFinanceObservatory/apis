@@ -286,11 +286,16 @@ __all__ = [
     "FRAME1_MEDIA_TYPE",
     "PRESENTATION_PIN_REFERENCE_KIND",
     "PRESENTATION_PRINCIPAL_PREFIX",
+    "BytesPastBound",
     "DescriptionReader",
+    "FrameRefusal",
     "LiveFrameStore",
+    "RowsPastBound",
     "drawable_frame",
     "frame_reads_bounded_by",
+    "frame_refusal",
     "input_versions",
+    "recorded_frame_rows",
 ]
 
 logger = logging.getLogger(__name__)
@@ -549,59 +554,101 @@ def _decode_frame(
     """The frame1 document `data` holds and the bytes the cache counts for it, `_document_bytes`
     of its rows and columns. Both stored forms read into a canonical frame table and build the
     document from it through `canonical_frame_document`, so their cells are shared alike: a
-    canonical frame read as one (`_canonical_table`), bounded by `max_rows` before any row is
-    decoded, and a frame1 document through `materialise.formats.read_frame1`, the one reader
-    Datasets reads it by, which checks every cell. A frame1 document is not row-bounded: it
-    predates canonical frames, and `datasets_api.maintenance.run_backfill_frame1` gives such a
-    version a canonical frame. `_decoding` refuses what does not decode."""
+    canonical frame refused past `max_rows` on its Parquet footer (`frame_refusal`) before any
+    row is decoded, then read by `read_canonical_frame_table`, the check Datasets reads one by,
+    and a frame1 document through `materialise.formats.read_frame1`, the one reader Datasets
+    reads it by, which checks every cell. A frame1 document is not row-bounded: it predates
+    canonical frames, and `datasets_api.maintenance.run_backfill_frame1` gives such a version a
+    canonical frame when this load reads that frame. `_decoding` refuses what does not
+    decode."""
     with _decoding(location):
         if location.media_type == FRAME1_MEDIA_TYPE:
             table = read_frame1(data).table
         else:
-            table = _canonical_table(data, location=location, max_rows=max_rows)
+            refusal = frame_refusal(location.media_type, data=data, max_rows=max_rows)
+            if refusal is not None:
+                raise _refused(location, refusal)
+            table = read_canonical_frame_table(data)
         doc = canonical_frame_document(table)
     rows = cast("Sequence[Sequence[object]]", doc["rows"])
     return doc, _document_bytes(rows=len(rows), columns=len(cast("Sequence[str]", doc["columns"])))
 
 
-def _canonical_table(data: bytes, *, location: StoredArtifactLocation, max_rows: int) -> pa.Table:
-    """The table of the canonical frame `data` holds, refused past `max_rows` from its footer
-    before any row is decoded, then read by `read_canonical_frame_table`, the check Datasets
-    reads one by.
+@dataclass(frozen=True)
+class RowsPastBound:
+    """A canonical frame of `rows` rows, more than the `max_rows` the card load reads."""
+
+    rows: int
+    max_rows: int
+
+
+@dataclass(frozen=True)
+class BytesPastBound:
+    """A frame1 document recorded at `size_bytes`, more than the `max_bytes` the card load
+    decodes."""
+
+    size_bytes: int
+    max_bytes: int
+
+
+type FrameRefusal = RowsPastBound | BytesPastBound
+"""Why the card load refuses a stored frame (`frame_refusal`)."""
+
+
+def frame_refusal(
+    media_type: str,
+    *,
+    size_bytes: int | None = None,
+    rows: int | None = None,
+    data: bytes | None = None,
+    max_rows: int = PUBLISH_MAX_ROWS,
+    frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
+) -> FrameRefusal | None:
+    """Why `LiveFrameStore.load` refuses a stored frame of `media_type`, or `None` when it reads
+    it: the one admission check the load, `datasets_api.maintenance`'s `backfill-frame1` and its
+    reference gate share. The defaults are the bounds the load runs with in production.
+
+    A frame1 document is refused when `size_bytes`, its recorded size, passes
+    `frame1_max_bytes`, and holds no row bound. A canonical frame is refused when it holds more
+    than `max_rows` rows: by `rows`, a count its version records or the caller holds, or else by
+    the count the Parquet footer of `data`, its bytes, states, read before any row is decoded.
+    Its size does not bound it.
 
     Raises:
-        FrameError, pa.ArrowException, OSError: As `read_canonical_frame_table`.
-        FrameUnavailable: `missing_rendering` past `max_rows`.
+        ValueError: A frame1 document is given no `size_bytes`.
+        pa.ArrowException, OSError: `data`'s footer does not read as Parquet.
     """
-    rows = pq.ParquetFile(pa.BufferReader(data)).metadata.num_rows
-    if rows > max_rows:
-        raise _over_row_bound(location, rows=rows, max_rows=max_rows)
-    return read_canonical_frame_table(data)
+    if media_type == FRAME1_MEDIA_TYPE:
+        if size_bytes is None:
+            raise ValueError("a frame1 document's admission needs its recorded size")
+        if size_bytes > frame1_max_bytes:
+            return BytesPastBound(size_bytes=size_bytes, max_bytes=frame1_max_bytes)
+        return None
+    if rows is None and data is not None:
+        rows = pq.ParquetFile(pa.BufferReader(data)).metadata.num_rows
+    if rows is not None and rows > max_rows:
+        return RowsPastBound(rows=rows, max_rows=max_rows)
+    return None
 
 
-def _over_row_bound(
-    location: StoredArtifactLocation, *, rows: int, max_rows: int
-) -> FrameUnavailable:
-    return FrameUnavailable(
-        reason="missing_rendering",
-        detail=(
-            f"artifact_digest {location.artifact_digest!r} holds {rows} rows, over the "
-            f"{max_rows} rows Presentation loads"
-        ),
-    )
+def _refused(location: StoredArtifactLocation, refusal: FrameRefusal) -> FrameUnavailable:
+    """The `missing_rendering` the load answers for the stored frame at `location` that
+    `frame_refusal` refuses."""
+    match refusal:
+        case RowsPastBound(rows=rows, max_rows=max_rows):
+            detail = (
+                f"artifact_digest {location.artifact_digest!r} holds {rows} rows, over the "
+                f"{max_rows} rows Presentation loads"
+            )
+        case BytesPastBound(size_bytes=size_bytes, max_bytes=max_bytes):
+            detail = (
+                f"artifact_digest {location.artifact_digest!r} is a frame1 document of "
+                f"{size_bytes} bytes, over the {max_bytes} bytes Presentation decodes"
+            )
+    return FrameUnavailable(reason="missing_rendering", detail=detail)
 
 
-def _over_byte_bound(location: StoredArtifactLocation, *, max_bytes: int) -> FrameUnavailable:
-    return FrameUnavailable(
-        reason="missing_rendering",
-        detail=(
-            f"artifact_digest {location.artifact_digest!r} is a frame1 document of "
-            f"{location.size_bytes} bytes, over the {max_bytes} bytes Presentation decodes"
-        ),
-    )
-
-
-def _recorded_rows(stored: StoredVersion) -> int | None:
+def recorded_frame_rows(stored: StoredVersion) -> int | None:
     """The row count a dataset version's facts record as `coverage.rows`, or `None` for a
     published frame's lineage, which records none."""
     if not isinstance(stored.facts, ManifestFacts):
@@ -1151,18 +1198,15 @@ class LiveFrameStore:
         now = self._now()
         document = version_document(stored)
         if cached is None:
-            recorded_rows = _recorded_rows(stored)
-            if (
-                canonical.media_type != FRAME1_MEDIA_TYPE
-                and recorded_rows is not None
-                and recorded_rows > self._frame_max_rows
-            ):
-                raise _over_row_bound(canonical, rows=recorded_rows, max_rows=self._frame_max_rows)
-            if (
-                canonical.media_type == FRAME1_MEDIA_TYPE
-                and canonical.size_bytes > self._frame1_max_bytes
-            ):
-                raise _over_byte_bound(canonical, max_bytes=self._frame1_max_bytes)
+            refusal = frame_refusal(
+                canonical.media_type,
+                size_bytes=canonical.size_bytes,
+                rows=recorded_frame_rows(stored),
+                max_rows=self._frame_max_rows,
+                frame1_max_bytes=self._frame1_max_bytes,
+            )
+            if refusal is not None:
+                raise _refused(canonical, refusal)
             record, inputs, description_final = self._description_records(frame_ref)
             data = self._fetch_bytes(canonical)
             doc, size_bytes = _decode_frame(data, location=canonical, max_rows=self._frame_max_rows)
