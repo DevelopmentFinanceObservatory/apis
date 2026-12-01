@@ -782,6 +782,7 @@ def _ready(
                 id=member["spec"]["spec_id"],
                 content_version=member["content_version"],
                 current=current,
+                read_facts=False,
             ).model_copy(update={"move_facts": record_facts(answer.record)})
     with phase("body"):
         return AnalysisReady.model_validate(ready).model_dump(mode="json")

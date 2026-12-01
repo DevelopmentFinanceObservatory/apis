@@ -250,9 +250,12 @@ def derived_reads(current: Deps) -> DerivedReads:
     )
 
 
-def derived_manifest_model(*, id: str, content_version: str, current: Deps) -> DerivedManifest:
+def derived_manifest_model(
+    *, id: str, content_version: str, current: Deps, read_facts: bool = True
+) -> DerivedManifest:
     """The `DerivedManifest` `GET /api/datasets/derived/{id}/{content_version}` answers, read
-    now, validated once, for a caller that dumps it inside its own body.
+    now, validated once, for a caller that dumps it inside its own body. With `read_facts`
+    false its `move_facts` is left unread, null, for a caller that states a record it read.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
@@ -262,6 +265,7 @@ def derived_manifest_model(*, id: str, content_version: str, current: Deps) -> D
         content_version=content_version,
         reads=derived_reads(current),
         site=current.settings.site,
+        read_facts=read_facts,
     )
     return DerivedManifest.model_validate(manifest_body(facts))
 

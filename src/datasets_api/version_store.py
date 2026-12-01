@@ -955,25 +955,65 @@ class LiveVersionRecordWriter:
         artifact_digest: str,
         move_facts: Mapping[str, object],
     ) -> DerivedRecordWrite:
-        """See `VersionRecordWriter.store_derived_facts`. The links are written under
-        `lock_version_links`, which every link write takes (`_insert_artifact`), and read back
-        from the rows the update returns, so the record returned is the one the links store
-        after this write. A file linked under several rendering keys has the record written on
-        each, so whichever link a reader lists states it. A render's null read keeps stored facts (`_insert_artifact`); this write
-        replaces them, since a recompute that states none states the frame's facts under its
-        stamp."""
+        """See `VersionRecordWriter.store_derived_facts`. The record is upserted under the stamp
+        it names in `datasets.derived_move_facts`, while the version links the file, read under
+        `lock_version_links`, which every link write takes (`_insert_artifact`), and returned
+        as the row holds it after this write. The same write deletes every other row of the
+        version but the newest one, so a version holds at most two, one for each stamp a
+        graph-index reload serves at once."""
+        stamp = str(move_facts["stamp"])
         failure: str | None = None
         sqlstate: str | None = None
-        rows: list[Mapping[str, object]] = []
+        links = 0
+        stored: object = None
         try:
             with self._store.transaction() as tx:
                 lock_version_links(tx, subject_id=subject_id, content_version=content_version)
-                rows = tx.fetch_all(
-                    "UPDATE datasets.version_artifact SET move_facts = %s "
-                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
-                    "RETURNING move_facts",
-                    (dict(move_facts), subject_id, content_version, artifact_digest),
+                linked = tx.fetch_one(
+                    "SELECT COUNT(*) AS links FROM datasets.version_artifact "
+                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+                    (subject_id, content_version, artifact_digest),
                 )
+                links = cast(int, linked["links"]) if linked is not None else 0
+                if links:
+                    row = tx.fetch_one(
+                        "INSERT INTO datasets.derived_move_facts "
+                        "(subject_id, content_version, artifact_digest, stamp, move_facts, "
+                        "written_at) VALUES (%s, %s, %s, %s, %s, %s) "
+                        "ON CONFLICT (subject_id, content_version, artifact_digest, stamp) "
+                        "DO UPDATE SET move_facts = EXCLUDED.move_facts, "
+                        "written_at = EXCLUDED.written_at "
+                        "RETURNING move_facts",
+                        (
+                            subject_id,
+                            content_version,
+                            artifact_digest,
+                            stamp,
+                            dict(move_facts),
+                            self._now(),
+                        ),
+                    )
+                    stored = None if row is None else row["move_facts"]
+                    tx.execute(
+                        "DELETE FROM datasets.derived_move_facts "
+                        "WHERE subject_id = %s AND content_version = %s "
+                        "AND NOT (artifact_digest = %s AND stamp = %s) "
+                        "AND (artifact_digest, stamp) NOT IN ("
+                        "SELECT artifact_digest, stamp FROM datasets.derived_move_facts "
+                        "WHERE subject_id = %s AND content_version = %s "
+                        "AND NOT (artifact_digest = %s AND stamp = %s) "
+                        "ORDER BY written_at DESC, stamp LIMIT 1)",
+                        (
+                            subject_id,
+                            content_version,
+                            artifact_digest,
+                            stamp,
+                            subject_id,
+                            content_version,
+                            artifact_digest,
+                            stamp,
+                        ),
+                    )
         except Exception as exc:
             failure = (
                 f"storing derived move facts subject_id {subject_id!r} content_version "
@@ -982,11 +1022,36 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        stored = rows[0]["move_facts"] if rows else None
         return DerivedRecordWrite(
-            updated=len(rows),
+            updated=links,
             stored=cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None,
         )
+
+    def read_derived_facts(
+        self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
+    ) -> Mapping[str, object] | None:
+        """See `VersionRecordWriter.read_derived_facts`."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        row: Mapping[str, object] | None = None
+        try:
+            with self._store.transaction() as tx:
+                row = tx.fetch_one(
+                    "SELECT move_facts FROM datasets.derived_move_facts "
+                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
+                    "AND stamp = %s",
+                    (subject_id, content_version, artifact_digest, stamp),
+                )
+        except Exception as exc:
+            failure = (
+                f"reading derived move facts subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        stored = None if row is None else row["move_facts"]
+        return cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None
 
     def record_replacement_artifact(
         self,

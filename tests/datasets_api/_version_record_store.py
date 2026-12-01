@@ -68,6 +68,15 @@ CREATE TABLE datasets.version_artifact (
     move_facts TEXT,
     PRIMARY KEY (subject_id, content_version, rendering_key)
 );
+CREATE TABLE datasets.derived_move_facts (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    artifact_digest TEXT NOT NULL,
+    stamp TEXT NOT NULL,
+    move_facts TEXT NOT NULL,
+    written_at TEXT NOT NULL,
+    PRIMARY KEY (subject_id, content_version, artifact_digest, stamp)
+);
 CREATE TABLE datasets.version_artifact_head (
     subject_id TEXT NOT NULL,
     content_version TEXT NOT NULL,

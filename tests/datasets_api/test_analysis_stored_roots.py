@@ -27,6 +27,7 @@ import datasets_api.analysis as analysis
 import datasets_api.analysis_roots as analysis_roots
 import datasets_api.current as current
 import datasets_api.doors.analysis as analysis_door
+import datasets_api.doors.derived as derived_door
 import datasets_api.manifest_models as manifest_models
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import LiveSnapshotReader
@@ -703,12 +704,13 @@ def _db_transactions(response: httpx.Response) -> int:
 @pytest.mark.parametrize(
     ("step", "transactions"),
     [
-        # The definition, the head version's state, the answer, the answer's frame state, and
-        # the answer's recipe. The roots' records, the frame's retention and the derived
-        # manifest's frame state come from the states read.
-        pytest.param(_UNSUMMED, 5, id="plain"),
+        # The definition, the head version's state, the answer, the answer's frame state, the
+        # frame's move facts record under the serving stamp, and the answer's recipe. The
+        # roots' records, the frame's retention and the derived manifest's frame state come
+        # from the states read.
+        pytest.param(_UNSUMMED, 6, id="plain"),
         # Adds the recorded versions listed from the head and the recorded sum's state.
-        pytest.param(_SUMMED, 7, id="groupby-implied"),
+        pytest.param(_SUMMED, 8, id="groupby-implied"),
     ],
 )
 def test_a_stored_hit_reads_each_record_once(
@@ -746,13 +748,13 @@ def _derived(rig: _Rig, member: dict[str, Any]) -> httpx.Response:
     )
 
 
-def _pair_link(rig: _Rig, member: dict[str, Any]) -> dict[str, Any]:
-    """The link row of the frame file of the derived pair `member` names."""
+def _frame_link(rig: _Rig, subject_id: str, content_version: str) -> dict[str, Any]:
+    """The link row of the frame-layout Parquet file of `{subject_id, content_version}`."""
     with rig.store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT * FROM datasets.version_artifact "
             "WHERE subject_id = %s AND content_version = %s",
-            (member["spec"]["spec_id"], member["content_version"]),
+            (subject_id, content_version),
         )
     (row,) = [
         row
@@ -763,20 +765,28 @@ def _pair_link(rig: _Rig, member: dict[str, Any]) -> dict[str, Any]:
     return dict(row)
 
 
-def _plant(rig: _Rig, row: dict[str, Any], facts: dict[str, Any]) -> None:
-    """Store `facts` as the derived record on the link `row`, under the serving stamp."""
-    stamp = analysis.derived_facts_stamp(_code_index())
+def _pair_link(rig: _Rig, member: dict[str, Any]) -> dict[str, Any]:
+    """The link row of the frame file of the derived pair `member` names, its `move_facts`
+    the record the pair stores for that file (`datasets.derived_move_facts`), the newest when
+    it stores several, `None` when it stores none."""
+    row = _frame_link(rig, member["spec"]["spec_id"], member["content_version"])
     with rig.store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.version_artifact SET move_facts = %s "
-            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-            (
-                {"artifact_digest": row["artifact_digest"], "stamp": stamp, "facts": facts},
-                row["subject_id"],
-                row["content_version"],
-                row["rendering_key"],
-            ),
+        record = tx.fetch_one(
+            "SELECT move_facts FROM datasets.derived_move_facts "
+            "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
+            "ORDER BY written_at DESC LIMIT 1",
+            (row["subject_id"], row["content_version"], row["artifact_digest"]),
         )
+    return {**row, "move_facts": None if record is None else record["move_facts"]}
+
+
+def _plant(rig: _Rig, row: dict[str, Any], facts: dict[str, Any]) -> None:
+    """Store `facts` as the derived record of the file of the pair's link `row`, under the
+    serving stamp, in place of every record the pair stores."""
+    stamp = analysis.derived_facts_stamp(_code_index())
+    _store_link(
+        rig, row, {"artifact_digest": row["artifact_digest"], "stamp": stamp, "facts": facts}
+    )
 
 
 def test_facts_planted_on_the_derived_frames_link_are_stated_by_a_repeat_and_the_get(
@@ -952,10 +962,33 @@ def _states_one_record(rig: _Rig, response: httpx.Response) -> dict[str, Any] | 
 def _root_link(rig: _Rig) -> dict[str, Any]:
     """The link row of the cut version's bare frame-layout Parquet file, the file the pinned
     cut root reads."""
-    return _pair_link(rig, {"spec": {"spec_id": rig.spec_id}, "content_version": rig.cut})
+    return _frame_link(rig, rig.spec_id, rig.cut)
 
 
 def _store_link(rig: _Rig, row: dict[str, Any], move_facts: dict[str, Any]) -> None:
+    """Store `move_facts` on the link `row`: on a derived pair's link (`ops_`), as the one
+    record the pair stores for its file, under the stamp it names."""
+    if str(row["subject_id"]).startswith("ops_"):
+        with rig.store.transaction() as tx:
+            tx.execute(
+                "DELETE FROM datasets.derived_move_facts "
+                "WHERE subject_id = %s AND content_version = %s",
+                (row["subject_id"], row["content_version"]),
+            )
+            tx.execute(
+                "INSERT INTO datasets.derived_move_facts (subject_id, content_version, "
+                "artifact_digest, stamp, move_facts, written_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    row["subject_id"],
+                    row["content_version"],
+                    row["artifact_digest"],
+                    move_facts["stamp"],
+                    move_facts,
+                    datetime.now(UTC),
+                ),
+            )
+        return
     with rig.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.version_artifact SET move_facts = %s "
@@ -1306,11 +1339,12 @@ def test_a_record_damaged_after_its_run_is_recomputed_once_and_then_stands(
     assert len(evaluations) == 1
 
 
-def test_a_frame_file_linked_under_two_keys_has_the_record_on_both(
+def test_a_frame_file_linked_under_two_keys_has_one_record_whichever_link_is_listed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A derived frame's file linked under a second rendering key gets the record a run writes
-    on both links, and the run answers stating it."""
+    """A derived frame's file linked under a second rendering key has one record, keyed by the
+    file's digest and the stamp, so whichever link a reader lists states it, and the run
+    answers stating it."""
     rig = _Rig(monkeypatch)
     first = _post(rig)
     facts = _states_one_record(rig, first)
@@ -1331,12 +1365,10 @@ def test_a_frame_file_linked_under_two_keys_has_the_record_on_both(
     assert again.json()["summary"]["move_facts"] == facts
     with rig.store.transaction() as tx:
         rows = tx.fetch_all(
-            "SELECT move_facts FROM datasets.version_artifact WHERE artifact_digest = %s",
+            "SELECT move_facts FROM datasets.derived_move_facts WHERE artifact_digest = %s",
             (link["artifact_digest"],),
         )
-    assert len(rows) == 2
-    assert rows[0]["move_facts"] == rows[1]["move_facts"]
-    assert rows[0]["move_facts"]["facts"] == facts
+    assert [row["move_facts"]["facts"] for row in rows] == [facts]
 
 
 def test_a_record_write_that_fails_answers_without_facts_and_the_repeat_writes_it(
@@ -1452,3 +1484,27 @@ def test_a_repeat_computes_nothing(
     assert again.status_code == 200, again.text
     assert evaluations == []
     assert again.json()["summary"]["move_facts"] == first.json()["summary"]["move_facts"]
+
+
+def test_two_serving_stamps_each_compute_once_and_then_both_serve_from_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While a graph-index reload rolls out, instances serve two derived stamps. Requests of one
+    answer alternating between them compute once under each stamp, and then each stamp's record
+    stands beside the other's, so every later request under either serves from storage."""
+    rig = _Rig(monkeypatch)
+    serving = ["old"]
+    stamp = analysis.derived_facts_stamp
+
+    def alternating(index: Any) -> str:
+        return f"{stamp(index)}+{serving[0]}"
+
+    monkeypatch.setattr(analysis_door, "derived_facts_stamp", alternating)
+    monkeypatch.setattr(derived_door, "derived_facts_stamp", alternating)
+    evaluations = _evaluations(monkeypatch)
+
+    for generation in ("old", "new", "old", "new", "old", "new"):
+        serving[0] = generation
+        assert _states_one_record(rig, _post(rig)) is not None
+
+    assert len(evaluations) == 2

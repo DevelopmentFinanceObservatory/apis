@@ -146,6 +146,9 @@ _DATASET_STORE = {
     "0058_version_record_labels_incomplete.sql": (
         "17018d7420c8af9d5d860033f14a904ad142ac34ea2b0cbadf7e907d6ec5e7e5"
     ),
+    "0059_derived_move_facts.sql": (
+        "321c9afb77e6c426a8f471b3903e4bf441a5c6ad1bd74cf7ce61450ba3468d89"
+    ),
 }
 
 _PRESENTATION_STORE = {

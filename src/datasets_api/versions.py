@@ -328,8 +328,8 @@ class WrittenVersion:
 @dataclass(frozen=True, kw_only=True)
 class DerivedRecordWrite:
     """What `VersionRecordWriter.store_derived_facts` did: `updated`, the links of the frame
-    file it wrote, 0 when the version links no such file, and `stored`, what the link stores
-    after the call, `None` when none does or it stores nothing."""
+    file the version holds, 0 when it links no such file and nothing was written, and
+    `stored`, the record stored under the write's stamp after the call, `None` when none is."""
 
     updated: int
     stored: Mapping[str, object] | None
@@ -383,10 +383,23 @@ class VersionRecordWriter(Protocol):
     ) -> DerivedRecordWrite:
         """Store `move_facts`, the record the run that computed the derived version
         `{subject_id, content_version}` wrote of its frame (`analysis.derived_facts_stamp`),
-        with the version's link of `artifact_digest`, its frame file, in place of whatever the
-        link stores, a record of none included, so the last run to write wins. Return how many
-        links the write updated, none when the version links no such file, and what the link
-        stores after the call (`DerivedRecordWrite`)."""
+        for `artifact_digest`, its frame file, under the stamp `move_facts` names, in place of
+        the record stored under that stamp, a record of none included, so the last run to
+        write under a stamp wins. Each derived stamp keeps its own record, so a write under
+        one stamp replaces no record under another, and a version keeps the records of its
+        two newest stamps. Return how many links of the file the version holds, none when it
+        links no such file and nothing is written, and the record stored after the call
+        (`DerivedRecordWrite`)."""
+
+    def read_derived_facts(
+        self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
+    ) -> Mapping[str, object] | None:
+        """The record `store_derived_facts` last wrote for the frame file `artifact_digest` of
+        `{subject_id, content_version}` under `stamp`, the derived stamp the caller serves
+        (`analysis.derived_facts_stamp`), or `None` when none stands under it.
+
+        Raises:
+            DatasetsStoreUnavailable: The store could not be read."""
 
     def write_inventory(
         self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
@@ -452,6 +465,12 @@ class NullVersionRecordWriter:
     ) -> DerivedRecordWrite:
         # Nothing is linked, so no link stores the record.
         return DerivedRecordWrite(updated=0, stored=None)
+
+    def read_derived_facts(
+        self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
+    ) -> Mapping[str, object] | None:
+        # Nothing is linked, so no record is stored.
+        return None
 
     def write_inventory(
         self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str

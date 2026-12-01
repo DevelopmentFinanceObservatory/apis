@@ -1050,11 +1050,13 @@ def test_version_revocation_fk_rejects_an_unknown_version(live_store):
         )
 
 
-def test_a_derived_record_replaces_what_the_link_stores_and_the_last_write_wins(live_store):
-    """`store_derived_facts` replaces what the frame file's link stores, a record of none
-    included, and returns how many links it updated and what the link holds after the write
-    under Postgres. A later write replaces a record stating facts with one stating none: the
-    last run to write wins. A write naming no linked file updates none."""
+def test_a_derived_record_is_kept_per_stamp_and_the_last_write_under_a_stamp_wins(live_store):
+    """`store_derived_facts` upserts the record under its stamp, a record of none included, and
+    returns how many links of the file the version holds and the record after the write under
+    Postgres. A later write under the same stamp replaces a record stating facts with one
+    stating none: the last run to write wins. A write under another stamp leaves it, and
+    each reads back under its own (`read_derived_facts`); a third stamp's write keeps only its
+    own and the newest other. A write naming no linked file updates none."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-derived-record-{suffix}"
     subject_id, content_version = f"ops_{suffix}", "ocv1"
@@ -1107,8 +1109,36 @@ def test_a_derived_record_replaces_what_the_link_stores_and_the_last_write_wins(
         move_facts=stating,
     )
 
+    other = {"artifact_digest": digest, "stamp": "other", "facts": {"rows": 3}}
+    beside = writer.store_derived_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact_digest=digest,
+        move_facts=other,
+    )
+
+    def read(stamp: str) -> object:
+        return writer.read_derived_facts(
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact_digest=digest,
+            stamp=stamp,
+        )
+
+    both = (read("serving"), read("other"))
+    third = {"artifact_digest": digest, "stamp": "third", "facts": {"rows": 4}}
+    writer.store_derived_facts(
+        subject_id=subject_id,
+        content_version=content_version,
+        artifact_digest=digest,
+        move_facts=third,
+    )
+
     assert (first.updated, first.stored) == (1, stating)
     assert (last.updated, last.stored) == (1, none)
+    assert (beside.updated, beside.stored) == (1, other)
+    assert both == (none, other)
+    assert (read("serving"), read("other"), read("third")) == (None, other, third)
     assert (missing.updated, missing.stored) == (0, None)
 
 

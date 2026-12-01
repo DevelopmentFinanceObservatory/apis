@@ -19,12 +19,13 @@ stored under an `ops_` id and an `ocv_` content version.
   published, and `recipe` is null, with no roots, for a frame published without a recipe;
 - `citation`: the sources of every root, the root versions' own citations merged, each source
   once;
-- `move_facts`: the record of the frame's move facts its frame file's link stores
-  (`datasets.version_artifact.move_facts`), written by the last analysis run that computed the
-  frame, read under the serving stamp (`manifest_models.derived_frame_facts`,
-  `analysis.derived_facts_stamp`). The read takes the link the version's servable listing
-  already holds, so it reads no answer, no recipe hash, no root and no frame. The record
-  describes the frame's bytes, so a recipe rewrite leaves it. Null for a link storing no record
+- `move_facts`: the record of the frame's move facts stored for its frame file under the
+  serving stamp (`datasets.derived_move_facts`, `VersionRecordWriter.read_derived_facts`),
+  written by the last analysis run under that stamp that computed the frame
+  (`manifest_models.derived_frame_facts`, `analysis.derived_facts_stamp`). The read takes the
+  frame file the version's servable listing already holds and reads that one record, so it
+  reads no answer, no recipe hash, no root and no frame. The record
+  describes the frame's bytes, so a recipe rewrite leaves it. Null for a file with no record
   under the serving stamp, as for a frame a client published, one no run has computed since
   the stamp moved, or one whose servable listing holds no frame file, for a run whose result
   stated none, and for a record this build cannot read.
@@ -281,10 +282,16 @@ def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -
 
 
 def read_derived_manifest(
-    *, spec_id: str, content_version: str, reads: DerivedReads, site: PublicSiteSettings
+    *,
+    spec_id: str,
+    content_version: str,
+    reads: DerivedReads,
+    site: PublicSiteSettings,
+    read_facts: bool = True,
 ) -> DerivedManifestFacts:
     """The facts of the derived frame `{spec_id, content_version}`, its frame file named under
-    `site`. See the module docstring.
+    `site`. See the module docstring. With `read_facts` false the move facts record is left
+    unread and `move_facts` is `None`, for a caller that states a record it read already.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
@@ -311,7 +318,15 @@ def read_derived_manifest(
         recipe=recipe,
         roots=roots,
         citation=citation,
-        move_facts=_recorded_facts(stored.servable, spec_id=spec_id, reads=reads, site=site),
+        move_facts=_recorded_facts(
+            stored.servable,
+            spec_id=spec_id,
+            content_version=content_version,
+            reads=reads,
+            site=site,
+        )
+        if read_facts
+        else None,
     )
 
 
@@ -319,18 +334,25 @@ def _recorded_facts(
     servable: Sequence[StoredArtifactLocation],
     *,
     spec_id: str,
+    content_version: str,
     reads: DerivedReads,
     site: PublicSiteSettings,
 ) -> MoveFactsModel | None:
-    """The facts the record on the frame file's link among `servable`, the version's servable
-    listing, states under the serving stamp (`manifest_models.derived_frame_facts`), `None` for
-    no frame file, a record unread or a record of none."""
+    """The facts the record of the frame file among `servable`, the version's servable
+    listing, states under the serving stamp (`VersionRecordWriter.read_derived_facts`,
+    `manifest_models.derived_frame_facts`), `None` for no frame file, a record unread or a
+    record of none."""
     location = frame_file_location(servable, site=site)
     if location is None:
         return None
     return record_facts(
         derived_frame_facts(
-            location.move_facts,
+            reads.version_writer.read_derived_facts(
+                subject_id=spec_id,
+                content_version=content_version,
+                artifact_digest=location.artifact_digest,
+                stamp=reads.facts_stamp,
+            ),
             subject_id=spec_id,
             artifact_digest=location.artifact_digest,
             stamp=reads.facts_stamp,

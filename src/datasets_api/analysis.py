@@ -134,8 +134,9 @@ key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basi
 (`facts_basis`), so a later request with the same key answers the stored body
 (`stored_answer`) while the frame file it names is still served, reading no frame. The roots'
 move facts decide no number and key nothing. A derived frame's move facts are a record stored
-with its frame file's link under the derived stamp (`derived_facts_stamp`), written by the run
-that computes the frame, whether it published the frame or found it held, and every door states
+for its frame file under the derived stamp (`derived_facts_stamp`), one for each stamp, so the
+two stamps a graph-index reload serves at once each keep theirs (`datasets.derived_move_facts`),
+written by the run that computes the frame, whether it published the frame or found it held, and every door states
 that record (`manifest_models.derived_frame_facts`): the run's own body states the record as
 the link holds it after its write, and a stored body states it in place of the facts it was
 stored with. A stored body is a hit only while the record is read under the serving stamp and
@@ -3945,7 +3946,12 @@ def stored_answered(
         if stored.recipe is None or dict(member["spec"]["recipe"]) != dict(stored.recipe):
             return None
         record = derived_frame_facts(
-            held.location.move_facts,
+            stores.version_writer.read_derived_facts(
+                subject_id=stored.spec_id,
+                content_version=stored.content_version,
+                artifact_digest=held.artifact_digest,
+                stamp=stores.facts_stamp,
+            ),
             subject_id=stored.spec_id,
             artifact_digest=held.artifact_digest,
             stamp=stores.facts_stamp,
@@ -4182,11 +4188,11 @@ def _recorded_facts(
     computed: ComputedFacts, stored: _StoredFrame, stores: AnalysisStores
 ) -> RecordRead | None:
     """Write the record of the move facts of `computed`'s frame, its top step's summary facts,
-    on the link of the frame file `stored` names, under the derived stamp, in place of what the
-    link holds, a read of none for a result stating none
-    (`VersionRecordWriter.store_derived_facts`); return the record as the link holds it after
-    the write (`manifest_models.derived_frame_facts`), `None` when it holds none this build
-    reads. The last run to write wins. Logs one `datasets_analysis_facts_record` line: `weak`,
+    for the frame file `stored` names, under the derived stamp, in place of the record under
+    that stamp, a read of none for a result stating none
+    (`VersionRecordWriter.store_derived_facts`); return the record as stored after the write
+    (`manifest_models.derived_frame_facts`), `None` when none stands this build reads. The
+    last run to write under a stamp wins. Logs one `datasets_analysis_facts_record` line: `weak`,
     with `unread`, the roots carrying no facts whose file a later run may yet read
     (`ResolvedRoot.facts_unread`): a listed file stating no read under the serving index that
     is a bare frame-layout Parquet file or whose link stores a deferred read

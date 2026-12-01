@@ -625,19 +625,18 @@ def test_the_manifest_reads_its_facts_from_the_frame_files_link_alone(
     assert set(subjects) <= {member["spec"]["spec_id"], AID, POPULATION}
 
 
-def test_a_frame_file_link_storing_no_record_states_null_facts(
+def test_a_frame_file_with_no_record_states_null_facts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A frame file whose link stores no record, as a client's publish links it, states null
-    facts."""
+    """A frame file with no record, as a client's publish links it, states null facts."""
     stores = Stores()
     member = _stored(stores)
     row = _frame_file_link(stores, member)
     with stores.store.transaction() as tx:
         tx.execute(
-            "UPDATE datasets.version_artifact SET move_facts = NULL "
-            "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
-            (row["subject_id"], row["content_version"], row["rendering_key"]),
+            "DELETE FROM datasets.derived_move_facts "
+            "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
+            (row["subject_id"], row["content_version"], row["artifact_digest"]),
         )
 
     with _client(stores, monkeypatch) as client:

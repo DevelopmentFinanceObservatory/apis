@@ -1852,13 +1852,12 @@ def test_a_stored_answer_whose_roots_move_its_complete_through_is_a_miss_without
         assert again.json()["manifest"]["move_facts"]["periods"]["complete_through"] == "2022"
 
 
-def _frame_link(stores: Stores) -> dict[str, Any]:
-    """The link row of the one derived frame's frame file."""
+def _frame_record(stores: Stores) -> dict[str, Any]:
+    """The one derived frame's move facts record row (`datasets.derived_move_facts`)."""
     with stores.store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT * FROM datasets.version_artifact WHERE subject_id LIKE 'ops_%'", ()
+        (row,) = tx.fetch_all(
+            "SELECT * FROM datasets.derived_move_facts WHERE subject_id LIKE 'ops_%'", ()
         )
-    (row,) = [row for row in rows if cast("dict[str, Any]", row["rendering"]).get("layout")]
     return dict(row)
 
 
@@ -1868,7 +1867,7 @@ def _frame_link(stores: Stores) -> dict[str, Any]:
 def test_a_stored_answer_whose_record_lost_a_member_since_is_a_miss_once(
     monkeypatch: pytest.MonkeyPatch, include: list[str]
 ) -> None:
-    """A record on the frame file's link whose facts lost `sum_all` since its run read it back,
+    """A record of the frame file whose facts lost `sum_all` since its run read it back,
     which a default would read as a passing check, is one this build cannot read. The stored
     answer does not stand over it: the run computes the answer again, rewrites the record and
     states whole facts, and the request after it reads no root."""
@@ -1876,18 +1875,18 @@ def test_a_stored_answer_whose_record_lost_a_member_since_is_a_miss_once(
     roots = _carrying(stores)
     with _client(stores, roots, monkeypatch) as client:
         assert client.post(_PATH, json={"tree": _SUMMED}).status_code == 200
-        row = _frame_link(stores)
+        row = _frame_record(stores)
         record = cast("dict[str, Any]", row["move_facts"])
         facts = {k: v for k, v in record["facts"].items() if k != "sum_all"}
         with stores.store.transaction() as tx:
             tx.execute(
-                "UPDATE datasets.version_artifact SET move_facts = %s "
-                "WHERE subject_id = %s AND content_version = %s AND rendering_key = %s",
+                "UPDATE datasets.derived_move_facts SET move_facts = %s "
+                "WHERE subject_id = %s AND content_version = %s AND stamp = %s",
                 (
                     {**record, "facts": facts},
                     row["subject_id"],
                     row["content_version"],
-                    row["rendering_key"],
+                    row["stamp"],
                 ),
             )
         reads = roots.reads
@@ -1898,7 +1897,7 @@ def test_a_stored_answer_whose_record_lost_a_member_since_is_a_miss_once(
     assert again.status_code == 200, again.text
     assert recomputed > reads
     assert roots.reads == recomputed
-    assert _frame_link(stores)["move_facts"] == record
+    assert _frame_record(stores)["move_facts"] == record
     if "summary" in include:
         assert "sum_all" in again.json()["summary"]["move_facts"]
     if "manifest" in include:
