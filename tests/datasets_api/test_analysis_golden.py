@@ -64,6 +64,7 @@ def _stored_quotient(stores: Stores) -> FrameRef:
             file_enrichment=ENRICHMENT,
             site=SITE,
             prepared_at=PREPARED_AT,
+            reserve_stored_read=None,
         )
     tree = step(
         "quotient_of",

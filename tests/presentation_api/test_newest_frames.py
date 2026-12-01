@@ -114,7 +114,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
         if (during := seen.during_run) is not None:
             seen.during_run = None
             during()
-        return SimpleNamespace(body=lambda: _answer_body(seen.answers["run"]))
+        return _answer_body(seen.answers["run"])
 
     def inline(current: object, *, seconds: float):
         seen.inline_seconds.append(seconds)
@@ -125,7 +125,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     monkeypatch.setattr(newest_frames, "answer_frame_refresh", refresh)
     monkeypatch.setattr(newest_frames, "prepare_analysis", prepare)
     monkeypatch.setattr(newest_frames, "stored_answer", stored)
-    monkeypatch.setattr(newest_frames, "run_prepared", run)
+    monkeypatch.setattr(newest_frames, "answer_prepared", run)
     monkeypatch.setattr(newest_frames, "LiveRootSource", lambda **_: None)
     for helper in ("analysis_stores", "analysis_bounds", "analysis_permit"):
         monkeypatch.setattr(newest_frames, helper, lambda *_: None)

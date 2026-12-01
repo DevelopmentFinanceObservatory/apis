@@ -825,11 +825,14 @@ class LiveVersionRecordWriter:
         content_version: str,
         artifact: ArtifactRecord,
         replaces: str,
+        frame_sha256: str | None = None,
     ) -> None:
         """Link `artifact` and copy every `artifact_reference` row the version holds on the
         `replaces` digest, live or removed, to it, in one transaction. A converted artifact then
         counts as referenced exactly as the one it replaces, by `reconciliation.sweep` and by
-        anything else that reads references per digest. A rerun changes nothing."""
+        anything else that reads references per digest. `frame_sha256`, when given, is set as
+        the version's frame hash in the same transaction if the version records none, so a
+        hash already recorded is kept. A rerun changes nothing."""
         now = self._now()
         failure: str | None = None
         sqlstate: str | None = None
@@ -853,6 +856,8 @@ class LiveVersionRecordWriter:
                     "reference_kind) DO NOTHING",
                     (artifact.artifact_digest, replaces, subject_id, content_version),
                 )
+                if frame_sha256 is not None:
+                    tx.execute(_FILL_FRAME_SHA256_SQL, (frame_sha256, subject_id, content_version))
         except Exception as exc:
             failure = (
                 f"recording replacement artifact subject_id {subject_id!r} content_version "
@@ -861,6 +866,32 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+    def record_frame_sha256(
+        self, *, subject_id: str, content_version: str, frame_sha256: str
+    ) -> None:
+        """Set `frame_sha256` as the version's frame hash if it records none, so a hash already
+        recorded is kept and a rerun changes nothing."""
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                tx.execute(_FILL_FRAME_SHA256_SQL, (frame_sha256, subject_id, content_version))
+        except Exception as exc:
+            failure = (
+                f"recording the frame hash of subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
+
+_FILL_FRAME_SHA256_SQL = (
+    "UPDATE datasets.version_record SET frame_sha256 = %s "
+    "WHERE subject_id = %s AND content_version = %s AND frame_sha256 IS NULL"
+)
+"""Set a version's frame hash where it records none."""
 
 
 _LINKED_RENDERINGS_SQL = (
