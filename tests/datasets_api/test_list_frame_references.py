@@ -18,6 +18,7 @@ from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
 from assembler.ports import FrameRef, FrameUnavailable
 from datasets_api import maintenance
+from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.maintenance import (
     REFERENCE_GATE_ACCEPTS,
     FrameReferenceDisposition,
@@ -283,6 +284,18 @@ def _hold_collapse(stores: Stores, dataset: tuple[str, str]) -> tuple[str, str]:
     return collapse
 
 
+def _past_row_bound(stores: Stores, pair: tuple[str, str]) -> None:
+    """Record the dataset version `pair` as holding one row more than the card load reads
+    (`frame_store.frame_refusal`), as a version whose frame1 document an earlier backfill
+    converted holds."""
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.version_record SET coverage = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (json.dumps({"rows": PUBLISH_MAX_ROWS + 1, "dimensions": []}), *pair),
+        )
+
+
 def _unlinked(stores: Stores, pair: tuple[str, str]) -> None:
     with stores.store.transaction() as tx:
         tx.execute(
@@ -301,8 +314,18 @@ def _unlinked(stores: Stores, pair: tuple[str, str]) -> None:
         ("revoked", False, "artifact_missing"),
         ("base-revoked", False, "artifact_missing"),
         ("object-gone", False, "artifact_expired"),
+        # The card load refuses a frame past its row bound, and a refresh holds the same rows.
+        ("past-row-bound", False, "artifact_missing"),
     ],
-    ids=["held", "aged-out", "unlinked", "revoked", "base-revoked", "object-gone"],
+    ids=[
+        "held",
+        "aged-out",
+        "unlinked",
+        "revoked",
+        "base-revoked",
+        "object-gone",
+        "past-row-bound",
+    ],
 )
 def test_a_dataset_pair_needs_no_recipe_only_a_servable_frame(
     change: str | None, aged: bool, expected: str
@@ -318,6 +341,8 @@ def test_a_dataset_pair_needs_no_recipe_only_a_servable_frame(
         _revoked(stores, dataset)
     elif change == "object-gone":
         _object_gone(stores, pair)
+    elif change == "past-row-bound":
+        _past_row_bound(stores, pair)
     now = stores.now + _AGED if aged else stores.now
 
     assert _disposition(stores, pair, now=now) == FrameReferenceDisposition(expected)
@@ -372,7 +397,14 @@ _VERDICTS = {case.id: case for case in CASES}
         ("derived", "absent", None),
         *(
             ("dataset", version, None)
-            for version in ("held", "revoked", "base-revoked", "object-gone", "absent")
+            for version in (
+                "held",
+                "revoked",
+                "base-revoked",
+                "object-gone",
+                "past-row-bound",
+                "absent",
+            )
         ),
     ],
     ids=lambda value: value if isinstance(value, str) else "-",
@@ -401,6 +433,8 @@ def test_the_card_load_refuses_exactly_the_pairs_listed_as_missing_or_expired(
         _revoked(stores, (_DATASET, _DATASET_V))
     elif version == "object-gone":
         _object_gone(stores, pair)
+    elif version == "past-row-bound":
+        _past_row_bound(stores, pair)
     now = stores.now + _AGED if aged else stores.now
 
     disposition = _disposition(stores, pair, now=now)
