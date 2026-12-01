@@ -451,6 +451,11 @@ def _mint_links(store: FakeVersionRecordDatasetStore) -> list[dict[str, Any]]:
 
 
 def _deferred_mint(monkeypatch: pytest.MonkeyPatch, *, by: str = "time") -> tuple[Any, ...]:
+    """`_deferred_mint_rig`'s version store, deps, operation store and claimed refill."""
+    return _deferred_mint_rig(monkeypatch, by=by)[:4]
+
+
+def _deferred_mint_rig(monkeypatch: pytest.MonkeyPatch, *, by: str = "time") -> tuple[Any, ...]:
     """The version store, the deps, the operation store and the claimed refill of a rig whose
     mint deferred the facts of its file of two StatVars: left too little time (`by="time"`),
     or priced without the summed read's fold (`by="price"`), the fold priced past any class
@@ -489,7 +494,7 @@ def _deferred_mint(monkeypatch: pytest.MonkeyPatch, *, by: str = "time") -> tupl
         is not None
         and operation.request_identity["content_version"] == root["content_version"]
     )
-    return store, deps, operations, refill
+    return store, deps, operations, refill, client, root, tasks
 
 
 def test_a_mint_that_deferred_its_facts_gains_its_summed_read_through_the_refill(
@@ -1129,3 +1134,40 @@ def test_a_stale_link_refill_deferred_again_stays_one_operation(
     assert _post(client, tree).status_code == 200
 
     assert _refill_identities(operations, tasks) == [identity]
+
+
+def test_an_over_ledger_null_is_read_again_once_the_worker_ledger_grows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refill priced past the worker's ledger settles a null that records the ledger it
+    passed (`single_holder_bytes`). A root read under the same ledger queues nothing more;
+    once the deployment's one-holder ledger is larger, here by a larger
+    `DATASETS_ASYNC_MAX_ROWS`, the next root read treats the null as unread and queues the
+    refill, which states the facts."""
+    client, store, tree, _first, deps, operations, tasks = _deferred_rig(monkeypatch)
+    with monkeypatch.context() as past:
+        past.setattr(pricing, "facts_fold_bytes", lambda _rows, **_kwargs: sys.maxsize)
+        run_operation(
+            operation=_claim(operations, tasks, final=False),
+            deps=deps,
+            operation_store=operations,
+        )
+    ((digest, settled),) = _summed_links(store)
+    assert settled["facts"] is None
+    assert settled["over_ledger"] == {"ledger_bytes": deps.settings.single_holder_bytes}
+
+    assert _post(client, tree).status_code == 200
+    assert _refills(operations, tasks) == []
+
+    monkeypatch.setenv("DATASETS_ASYNC_MAX_ROWS", str(deps.settings.async_max_rows * 2))
+    assert _post(client, tree).status_code == 200
+    *_, (operation_id, submission) = _refills(operations, tasks)
+    again = operations.claim(
+        operation_id, submission_count=submission, lease_seconds=60, final_delivery=False
+    )
+    assert again is not None
+    run_operation(operation=again, deps=deps, operation_store=operations)
+
+    ((same, refilled),) = _summed_links(store)
+    assert same == digest
+    assert refilled["facts"] is not None

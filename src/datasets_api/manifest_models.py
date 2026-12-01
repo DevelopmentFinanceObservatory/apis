@@ -28,6 +28,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 from typing_extensions import TypedDict  # `extra_items` (PEP 728) reaches `typing` in 3.15
 
+from datasets_api.config import configured_single_holder_bytes
 from dfo_platform.roles import RoleAxis
 from dfo_platform.wire import optional_in_schema
 from materialise.roles import axis_for_role
@@ -911,19 +912,51 @@ def move_facts_deferral(
     return cast("Mapping[str, object]", deferral) if isinstance(deferral, Mapping) else None
 
 
+def over_ledger_move_facts(
+    *, artifact_digest: str, stamp: str, ledger_bytes: int
+) -> dict[str, object]:
+    """The JSON a link stores for facts a refill could not read under `stamp` because their
+    price passed the worker's one-holder ledger of `ledger_bytes`
+    (`operations.move_facts_refill`): a null read that records that ledger, so a larger one
+    reads them again (`move_facts_read`)."""
+    return {
+        "artifact_digest": artifact_digest,
+        "stamp": stamp,
+        "facts": None,
+        "over_ledger": {"ledger_bytes": ledger_bytes},
+    }
+
+
 def move_facts_read(
     stored: Mapping[str, object] | None, *, artifact_digest: str, stamp: str | None
 ) -> bool:
     """Whether a link's stored facts (`ArtifactEntryModel.stored_move_facts`) were read from
     the file of `artifact_digest` under `stamp`, the serving index's, facts or none. A
-    deferred read (`deferred_move_facts`) holds no `facts` member and is none."""
+    deferred read (`deferred_move_facts`) holds no `facts` member and is none, and so is an
+    `over_ledger` null (`over_ledger_move_facts`) recorded under a smaller one-holder ledger
+    than the environment now sizes (`config.configured_single_holder_bytes`), so the next
+    root read of the file queues its refill as for a file never read."""
     return (
         stored is not None
         and stamp is not None
         and stored.get("artifact_digest") == artifact_digest
         and stored.get("stamp") == stamp
         and "facts" in stored
+        and not _ledger_outgrown(stored)
     )
+
+
+def _ledger_outgrown(stored: Mapping[str, object]) -> bool:
+    """Whether `stored` is an `over_ledger` null whose ledger is smaller than the one the
+    environment sizes now. The environment is read only for such a null."""
+    over = stored.get("over_ledger")
+    if not isinstance(over, Mapping):
+        return False
+    recorded = over.get("ledger_bytes")
+    if not isinstance(recorded, int):
+        return False
+    current = configured_single_holder_bytes()
+    return current is not None and recorded < current
 
 
 def _nested_model(annotation: object) -> type[BaseModel] | None:

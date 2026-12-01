@@ -41,10 +41,11 @@ one-holder ledger holds `DatasetsBuildSettings.single_holder_bytes`, sized to ho
 `DATASETS_ASYNC_MAX_ROWS` rows whose file holds at most `config.REFILL_FILE_BYTES_PER_ROW` a
 row, so a price past its class's cap fits no worker of these settings. A frame priced past
 it is passed over for the next serving frame; when every frame not found gone is, the refill
-reads nothing, settles a stamped null and returns `RefillOutcome.OVER_LEDGER`, which the
-worker logs and completes as a settled read. That null holds until the code index changes:
-raising the worker's memory or `DATASETS_ASYNC_MAX_ROWS` reads none of those links again
-until the next index's stamp. The graph is never read under the reservation: a first pass
+reads nothing, settles a stamped null recording the ledger it passed
+(`manifest_models.over_ledger_move_facts`) and returns `RefillOutcome.OVER_LEDGER`, which the
+worker logs and completes as a settled read. Once the environment sizes a larger one-holder
+ledger, as a larger `DATASETS_ASYNC_MAX_ROWS` does, a root read treats that null as unread
+(`manifest_models.move_facts_read`) and queues the refill again. The graph is never read under the reservation: a first pass
 answers no name and ends at the first ref the facts ask for, the names are read holding
 nothing, and a second pass under a new reservation reads the facts with them (`_ReadNames`);
 a pass that asks a ref the names lack, or a name read that fails for any reason, defers the
@@ -99,6 +100,7 @@ from datasets_api.manifest_models import (
     deferred_move_facts,
     move_facts_deferral,
     move_facts_read,
+    over_ledger_move_facts,
 )
 from datasets_api.move_facts import facts_stamp, served_partial_years
 from datasets_api.operation_store import (
@@ -707,8 +709,19 @@ def refill_move_facts(
             over_ledger = False
     # The reservation is given back before any record is written.
     if over_ledger:
-        settled = _store(deps, subject_id, content_version, link, stamp=stamp, envelope_facts=None)
-        return RefillOutcome.OVER_LEDGER if settled is RefillOutcome.SETTLED else settled
+        if not _record(
+            deps,
+            subject_id,
+            content_version,
+            link,
+            over_ledger_move_facts(
+                artifact_digest=location.artifact_digest,
+                stamp=stamp,
+                ledger_bytes=deps.settings.single_holder_bytes,
+            ),
+        ):
+            return RefillOutcome.NOTHING
+        return RefillOutcome.OVER_LEDGER
     if read is None:
         # No stored frame serving the version, or not the file, is left on any tier, so no
         # read of these bytes is due.
