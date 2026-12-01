@@ -32,6 +32,7 @@ from datasets_api.doors.publish import (
     record_published_frame,
     store_published_frame,
 )
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionRecordWriter
@@ -275,7 +276,7 @@ class Stores:
             site=SITE,
             now=lambda: self.now,
             ledger=None,
-            facts_stamp=derived_facts_stamp(get_index()),
+            facts_stamp=derived_facts_stamp(serving_facts_stamp(get_index())),
         )
 
     def version_count(self) -> int:

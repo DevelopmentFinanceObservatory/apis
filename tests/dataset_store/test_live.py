@@ -1251,7 +1251,7 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
     derived = row("stamp-a+answer", "", {"rows": 4})
     for stored in (derived, row("stamp-ab", "judged-a", {"rows": 5})):
         writer.record_move_facts(subject_id=subject_id, content_version="cv1", move_facts=stored)
-    serving = LiveSnapshotReader(store=live_store, facts_stamp=lambda: "stamp-a")
+    serving = LiveSnapshotReader(store=live_store, facts_stamp="stamp-a")
     served = (first, row("stamp-a", "judged-b", {"rows": 3}), derived)
     assert [loc.move_facts for loc in serving.read_artifact_locations(subject_id, "cv1")] == [
         served,
@@ -1260,6 +1260,12 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
     served_state = serving.read_version_state(subject_id, "cv1")
     assert served_state is not None
     assert [location.move_facts for location in served_state.locations] == [served, served]
+    # A reader of no move facts, as Presentation's, loads no row.
+    unfacted = LiveSnapshotReader(store=live_store, move_facts=False)
+    assert [loc.move_facts for loc in unfacted.read_artifact_locations(subject_id, "cv1")] == [
+        (),
+        (),
+    ]
 
 
 def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(live_store):
@@ -1683,6 +1689,32 @@ def test_a_run_warning_row_holds_its_reporter_count_beside_warnings_the_dev_imag
     read = recipes.read_recipe_with_warnings(spec_id=subject_id, content_version="ocv1")
     assert read is not None
     assert read[1] == [warned]
+
+    # The dev image's upsert under the same key replaces `warnings` and leaves the count the
+    # new image wrote; the warnings it wrote carry no count, so the read attaches none.
+    rewritten = [{**_SUMMED_WARNING, "message": "Rewritten."}]
+    with live_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.frame_run_warning "
+            "(subject_id, content_version, policy_key, overlapping_reporters, summed_reporters, "
+            "warnings, recorded_at) VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, now()) "
+            "ON CONFLICT (subject_id, content_version, policy_key) DO UPDATE SET "
+            "warnings = EXCLUDED.warnings, "
+            "overlapping_reporters = EXCLUDED.overlapping_reporters, "
+            "summed_reporters = EXCLUDED.summed_reporters, "
+            "recorded_at = EXCLUDED.recorded_at",
+            (
+                subject_id,
+                "ocv1",
+                warned.policy_key,
+                json.dumps(sorted(warned.overlapping_reporters)),
+                json.dumps([sorted(each) for each in warned.summed_reporters]),
+                json.dumps(rewritten),
+            ),
+        )
+    reread = recipes.read_recipe_with_warnings(spec_id=subject_id, content_version="ocv1")
+    assert reread is not None
+    assert [run.warnings for run in reread[1]] == [tuple(rewritten)]
 
 
 @pytest.mark.parametrize(
@@ -3118,6 +3150,8 @@ def _worker_deps() -> DefinitionDeps:
         coverage=_StubCoverage(),  # type: ignore[arg-type]
         head_recheck_interval=timedelta(seconds=_DEFAULT_SETTINGS.head_recheck_seconds),
         head_max_age=timedelta(seconds=_DEFAULT_SETTINGS.head_max_age_seconds),
+        # Built on a bare thread, where no release is bound; the run reads no move facts.
+        facts_coverage="test-coverage",
     )
 
 

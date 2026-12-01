@@ -98,6 +98,7 @@ from dataset_store.snapshot import (
     StoredArtifactLocation,
     StoredVersion,
     select_servable_locations,
+    stamped_reader,
 )
 from datasets_api import pricing
 from datasets_api.adapter import definition_read_scope, family_basis, identity_composite
@@ -148,7 +149,7 @@ from datasets_api.manifest_models import (
     year_coverage_counted,
 )
 from datasets_api.mint_models import GroupbyOptions, MintOptions
-from datasets_api.move_facts import facts_stamp, served_partial_years, stored_judged
+from datasets_api.move_facts import coverage_key, facts_stamp, served_partial_years, stored_judged
 from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
@@ -223,7 +224,7 @@ from datasets_api.versions import (
 )
 from dc_sdmx import SdmxClient
 from dfo_platform.problem import Refusal
-from graph_release.context import bound_release_or_none
+from graph_release.context import bound_release_or_none, current_release
 from materialise import (
     EnrichmentLookup,
     MaterialisationRequest,
@@ -341,6 +342,30 @@ class DefinitionDeps:
     # every such rebuild as an operation (`submit_over_budget`), for a caller that has spent
     # its inline work (`analysis_roots.settle_heads`).
     inline_rebuilds: bool = True
+    # The key of the coverage of the release this request or run serves
+    # (`move_facts.coverage_key`), read from the release bound where the deps are built, so
+    # work this request hands to a context of its own, as the refill queue the task create pool
+    # runs, reads the stamp the request serves (`facts_stamp`).
+    facts_coverage: str | None = None
+
+    def __post_init__(self) -> None:
+        """Read the bound release's coverage key when none is given, and read the move facts
+        rows of `facts_stamp` alone through `snapshot_reader` (`stamped_reader`).
+
+        Raises:
+            graph_release.context.ReleaseNotBound: No `facts_coverage` is given and no
+                release is bound.
+        """
+        if self.facts_coverage is None:
+            self.facts_coverage = coverage_key(current_release())
+        if self.snapshot_reader is not None:
+            self.snapshot_reader = stamped_reader(self.snapshot_reader, self.facts_stamp)
+
+    @property
+    def facts_stamp(self) -> str:
+        """The facts stamp this request or run serves (`move_facts.facts_stamp`): of its code
+        index and its release's coverage."""
+        return facts_stamp(self.code_index, cast(str, self.facts_coverage))
 
 
 # Loads the stored manifest that answers a call from the head at the given content version.
@@ -508,7 +533,7 @@ def load_stored(
             rendering_keys=rendering_keys,
             revoked_under=revoked_under,
             enrichment_digest=deps.code_index.enrichment_digest,
-            move_facts_stamp=facts_stamp(deps.code_index),
+            move_facts_stamp=deps.facts_stamp,
             code_index=deps.code_index,
         )
 
@@ -718,7 +743,7 @@ def _record_head_hit_derived(
             locations=state.locations,
             now=deps.now(),
             enrichment_digest=deps.code_index.enrichment_digest,
-            move_facts_stamp=facts_stamp(deps.code_index),
+            move_facts_stamp=deps.facts_stamp,
             judged=stored_judged(state.version),
         )
     served = manifest.model_copy(
@@ -741,7 +766,7 @@ def _record_head_hit_derived(
         reshape_warnings=pending.reshape_warnings,
         now=deps.now(),
         enrichment_digest=deps.code_index.enrichment_digest,
-        move_facts_stamp=facts_stamp(deps.code_index),
+        move_facts_stamp=deps.facts_stamp,
     )
 
 
@@ -1117,6 +1142,7 @@ def _rendered_from_frame(
     }
     sources, documentation_complete = citations
     rendered = render_and_store(
+        facts_stamp=deps.facts_stamp,
         frame_chunks=lambda: iter((table,)),
         frame_rows=table.table.num_rows,
         options=options,
@@ -1227,7 +1253,7 @@ def _link_head_hit_artifact(
         ),
         now=deps.now(),
         enrichment_digest=deps.code_index.enrichment_digest,
-        move_facts_stamp=facts_stamp(deps.code_index),
+        move_facts_stamp=deps.facts_stamp,
     )
     return linked_manifest.model_copy(
         update={"artifacts": [*linked_manifest.artifacts, *manifest.artifacts]}

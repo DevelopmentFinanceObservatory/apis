@@ -151,7 +151,7 @@ _DATASET_STORE = {
     ),
     "0059_move_facts.sql": ("72ff87e36b903ca47b65e225f1f1755cf5f40755adbd405d4a63feae006254ff"),
     "0060_frame_run_warning_reporter_count.sql": (
-        "a7611c4b3ddc105effce6e8df3d903104f3be57671d55fc89b6e1379b12d2deb"
+        "ad5781f0186d79e2a11d582a63eb53cc4d34cf218dd9b192caa713392bae1fad"
     ),
 }
 

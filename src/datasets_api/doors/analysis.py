@@ -185,7 +185,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from code_index.query import CodeIndex
-from dataset_store.snapshot import SharedVersionReads
+from dataset_store.snapshot import SharedVersionReads, stamped_reader
 from datasets_api.admission import (
     SlotWhileKeying,
     bound_release_served,
@@ -253,6 +253,7 @@ from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.headers import NO_STORE_HEADERS
 from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.manifest_models import WarningModel
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.pricing import Price, class_cap
@@ -599,8 +600,9 @@ def classify_analysis_exception(exc: BaseException) -> ProblemSpec | None:
 
 def analysis_stores(current: Deps) -> AnalysisStores:
     """What a run over the surface's `Deps` stores its frame and recipe through."""
+    stamp = serving_facts_stamp(current.code_index)
     return AnalysisStores(
-        snapshot_reader=current.snapshot_reader,
+        snapshot_reader=stamped_reader(current.snapshot_reader, stamp),
         version_writer=current.version_writer,
         artifact_store=current.artifact_store,
         recipe_store=current.recipe_store,
@@ -608,7 +610,7 @@ def analysis_stores(current: Deps) -> AnalysisStores:
         site=current.settings.site,
         now=current.now,
         ledger=current.materialise_ledger,
-        facts_stamp=derived_facts_stamp(current.code_index),
+        facts_stamp=derived_facts_stamp(stamp),
     )
 
 
@@ -832,7 +834,7 @@ def _key_job(
     with keying_holds_no_bytes():
         if body.latest != STORED:
             return _keyed(deps=deps, current=current, body=body, trace_id=trace_id, settled=settled)
-        reads = SharedVersionReads(current.snapshot_reader)
+        reads = SharedVersionReads(stamped_reader(current.snapshot_reader, deps.facts_stamp))
         try:
             return _keyed(
                 deps=replace(deps, snapshot_reader=reads),

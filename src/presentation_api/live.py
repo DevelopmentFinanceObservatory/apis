@@ -63,7 +63,8 @@ def build_live_frame_store(
             token=settings.graph_token,
             un_base_url=settings.datasets.un_graph_base_url,
         )
-        snapshot_reader = LiveSnapshotReader(store=store)
+        # Presentation states no move facts, so its version reads load no facts row.
+        snapshot_reader = LiveSnapshotReader(store=store, move_facts=False)
         recipe_reader = LiveRecipeStore(store=store)
         description_reader: DescriptionReader = LiveDescriptionStore(store=store)
         artifacts = LiveArtifactStore(

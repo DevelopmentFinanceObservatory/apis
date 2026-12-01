@@ -39,13 +39,13 @@ keyed by the pair and the run's overlap policy (`RunWarnings.policy_key`). `writ
 replaces the warnings, reporters and `recorded_at` of a row the key already holds, so a row
 holds the text of the latest run under its key: neither key hashes the message or severity
 the warning catalogue gives. The `reporting_organisation_count` of a `reporters_summed`
-warning is stored in a column of its own and given back to the warning on read
-(`_stored_warnings`, `_read_warnings`), so the row's `warnings` hold only fields an image
-without the count reads (`0060_frame_run_warning_reporter_count.sql`). A row holds 1 to
-`MAX_RUN_WARNINGS` warnings in at most `MAX_RUN_WARNING_BYTES` of JSON as stored
-(`run_warnings_breach`). The analysis runner checks both
-before it stores anything, and the table's CHECKs refuse a row past either as the store's
-backstop: the write raises `RunWarningsRefused`, and nothing the call wrote is kept. The
+warning is stored in a column of its own, beside the digest of the warnings it was written
+with, and given back to the warning on read while that digest matches (`_stored_warnings`,
+`_read_warnings`), so the row's `warnings` hold only fields an image without the count reads
+(`0060_frame_run_warning_reporter_count.sql`). A row holds 1 to `MAX_RUN_WARNINGS` warnings in
+at most `MAX_RUN_WARNING_BYTES` of JSON as stored (`run_warnings_breach`). The analysis runner
+checks both before it stores anything, and the table's CHECKs refuse a row past either as the
+store's backstop: the write raises `RunWarningsRefused`, and nothing the call wrote is kept. The
 manifest validates each stored warning as a `WarningModel`, so a change of that model's shape
 needs a migration of this table's rows, as `datasets_api.warning_backfill` migrates the
 warnings of version rows. `read_recipe_with_warnings` reads a pair's recipe and every warning
@@ -70,6 +70,7 @@ Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -169,15 +170,31 @@ def _stored_warnings(
     ], count
 
 
+def warnings_digest(stored: Sequence[Mapping[str, object]]) -> str:
+    """The sha256 of the canonical JSON of `stored`, a run warning row's `warnings` as stored
+    (`_stored_warnings`), which the row's `reporting_organisation_count_of` holds beside the
+    count written with them. JSONB keeps neither key order nor spacing, so the digest sorts
+    keys and drops spaces, and gives the same value for the warnings as written and as read."""
+    canonical = json.dumps(
+        [dict(warning) for warning in stored],
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def _read_warnings(
-    stored: Sequence[Mapping[str, object]], *, count: int | None
+    stored: Sequence[Mapping[str, object]], *, count: int | None, count_of: str | None
 ) -> tuple[Mapping[str, object], ...]:
     """A run warning row's `warnings`, the `reporters_summed` warning given `count`, the row's
-    `reporting_organisation_count`, when it is set (`_stored_warnings`)."""
+    `reporting_organisation_count`, when it is set and `count_of`, the digest it was written
+    with, is that of `stored` (`warnings_digest`). An image without the count that replaced
+    the warnings since leaves a digest of others, and its warnings get no count."""
+    if count is None or count_of != warnings_digest(stored):
+        return tuple(stored)
     return tuple(
-        {**warning, _REPORTER_COUNT: count}
-        if count is not None and warning.get("code") == REPORTERS_SUMMED
-        else warning
+        {**warning, _REPORTER_COUNT: count} if warning.get("code") == REPORTERS_SUMMED else warning
         for warning in stored
     )
 
@@ -875,11 +892,12 @@ def _write_run_warnings(
     tx.execute(
         "INSERT INTO datasets.frame_run_warning "
         "(subject_id, content_version, policy_key, overlapping_reporters, summed_reporters, "
-        "warnings, reporting_organisation_count, recorded_at) "
-        "VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s) "
+        "warnings, reporting_organisation_count, reporting_organisation_count_of, recorded_at) "
+        "VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s, %s) "
         "ON CONFLICT (subject_id, content_version, policy_key) DO UPDATE SET "
         "warnings = EXCLUDED.warnings, "
         "reporting_organisation_count = EXCLUDED.reporting_organisation_count, "
+        "reporting_organisation_count_of = EXCLUDED.reporting_organisation_count_of, "
         "overlapping_reporters = EXCLUDED.overlapping_reporters, "
         "summed_reporters = EXCLUDED.summed_reporters, "
         "recorded_at = EXCLUDED.recorded_at",
@@ -891,6 +909,7 @@ def _write_run_warnings(
             _summed_json(run_warnings.summed_reporters),
             _warnings_json(stored),
             count,
+            None if count is None else warnings_digest(stored),
             recorded_at,
         ),
     )
@@ -1091,7 +1110,8 @@ class LiveRecipeStore:
 
         normalised = normalised_record(
             record,
-            snapshots=LiveSnapshotReader(store=self._store),
+            # The rewrite reads versions and links, no move facts row.
+            snapshots=LiveSnapshotReader(store=self._store, move_facts=False),
             specs=LiveSpecReader(store=self._store),
         )
         if self.write_fence and normalised.skipped:
@@ -1204,7 +1224,8 @@ class LiveRecipeStore:
                 if recipe is not None:
                     rows = tx.fetch_all(
                         "SELECT policy_key, overlapping_reporters, summed_reporters, warnings, "
-                        "reporting_organisation_count FROM datasets.frame_run_warning "
+                        "reporting_organisation_count, reporting_organisation_count_of "
+                        "FROM datasets.frame_run_warning "
                         "WHERE subject_id = %s AND content_version = %s "
                         "ORDER BY recorded_at, policy_key",
                         (spec_id, content_version),
@@ -1227,6 +1248,7 @@ class LiveRecipeStore:
                 warnings=_read_warnings(
                     cast(list[Mapping[str, object]], row["warnings"]),
                     count=cast("int | None", row["reporting_organisation_count"]),
+                    count_of=cast("str | None", row["reporting_organisation_count_of"]),
                 ),
             )
             for row in rows

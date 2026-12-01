@@ -255,7 +255,6 @@ from datasets_api.mint_models import (
     refuse_unfolded_party_totals,
     without_party_totals_field,
 )
-from datasets_api.move_facts import facts_stamp
 from datasets_api.output_digest import minted_variable_names, output_digest, stat_vars
 from datasets_api.pricing import Price
 from datasets_api.publish_models import (
@@ -3764,12 +3763,13 @@ def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] 
     }
 
 
-def derived_facts_stamp(index: CodeIndex) -> str:
-    """The stamp a derived frame's move facts record is written and read under: the facts
-    stamp of `index` (`move_facts.facts_stamp`), the answer format and the engine's execution
-    identity, so a record retires when the code index, the facts' shape or the engine moves."""
+def derived_facts_stamp(stamp: str) -> str:
+    """The stamp a derived frame's move facts record is written and read under: the serving
+    facts stamp `stamp` (`move_facts.facts_stamp`), the answer format and the engine's
+    execution identity, so a record retires when the code index, the release coverage, the
+    facts' shape or the engine moves."""
     identity = current_execution_identity().canonical_string()
-    return f"{facts_stamp(index)}+{ANSWER_FORMAT}+{identity}"
+    return f"{stamp}+{ANSWER_FORMAT}+{identity}"
 
 
 def _record_stands(

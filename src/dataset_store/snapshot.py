@@ -22,7 +22,7 @@ stored it. `frame_summed` says whether a derived version's frame holds its summe
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
@@ -414,11 +414,21 @@ _MOVE_FACTS_SQL = (
 _SERVING_STAMP_SQL = " AND (stamp = %s OR substr(stamp, 1, %s) = %s)"
 
 
+class _NoFacts:
+    """The facts stamp of a read that loads no move facts row (`NO_FACTS`)."""
+
+
+NO_FACTS = _NoFacts()
+"""Read no move facts row: the locations carry none (`LiveSnapshotReader`'s `move_facts`)."""
+
+
 def _move_facts_rows(
-    tx: Transaction, *, subject_id: str, content_version: str, stamp: str | None
+    tx: Transaction, *, subject_id: str, content_version: str, stamp: str | None | _NoFacts
 ) -> list[Mapping[str, object]]:
     """The move facts rows of the version's files: those of `stamp` and of the derived stamps
-    built on it, or every row when `stamp` is `None`."""
+    built on it, every row when `stamp` is `None`, and none for `NO_FACTS`."""
+    if isinstance(stamp, _NoFacts):
+        return []
     if stamp is None:
         return tx.fetch_all(_MOVE_FACTS_SQL.format(stamp=""), (subject_id, content_version))
     prefix = f"{stamp}+"
@@ -429,7 +439,11 @@ def _move_facts_rows(
 
 
 def _stored_locations(
-    tx: Transaction, *, subject_id: str, content_version: str, facts_stamp: str | None = None
+    tx: Transaction,
+    *,
+    subject_id: str,
+    content_version: str,
+    facts_stamp: str | None | _NoFacts = None,
 ) -> list[StoredArtifactLocation]:
     """The version's linked locations (`_LOCATIONS_SQL`), each with the move facts rows of its
     file (`_move_facts_rows` under `facts_stamp`), read in `tx`."""
@@ -500,19 +514,27 @@ def _stored_location(
 class LiveSnapshotReader:
     """`SnapshotReader` backed by one read-only store transaction per public call.
 
-    `facts_stamp` returns the facts stamp the caller serves (`datasets_api.move_facts.
-    facts_stamp`), read at each read: a location then carries only the move facts rows of that
-    stamp and of the derived stamps built on it, the rows a serve can state. Without it a
-    location carries every row of its file."""
+    `facts_stamp` is the facts stamp its caller serves (`datasets_api.move_facts.facts_stamp`):
+    a location then carries only the move facts rows of that stamp and of the derived stamps
+    built on it, the rows a serve can state. Without it a location carries every row of its
+    file. With `move_facts` false, for a caller that reads no move facts, a location carries
+    none and no row is read."""
 
     def __init__(
-        self, *, store: DatasetStore, facts_stamp: Callable[[], str] | None = None
+        self, *, store: DatasetStore, facts_stamp: str | None = None, move_facts: bool = True
     ) -> None:
         self._store = store
         self._facts_stamp = facts_stamp
+        self._move_facts = move_facts
 
-    def _serving_stamp(self) -> str | None:
-        return self._facts_stamp() if self._facts_stamp is not None else None
+    def with_facts_stamp(self, facts_stamp: str) -> LiveSnapshotReader:
+        """This reader over the same store, reading the move facts rows of `facts_stamp`."""
+        return LiveSnapshotReader(
+            store=self._store, facts_stamp=facts_stamp, move_facts=self._move_facts
+        )
+
+    def _facts(self) -> str | None | _NoFacts:
+        return self._facts_stamp if self._move_facts else NO_FACTS
 
     def read_version(self, subject_id: str, content_version: str) -> StoredVersion | None:
         with self._store.transaction() as tx:
@@ -524,7 +546,7 @@ class LiveSnapshotReader:
     def read_artifact_locations(
         self, subject_id: str, content_version: str
     ) -> list[StoredArtifactLocation]:
-        stamp = self._serving_stamp()
+        stamp = self._facts()
         with self._store.transaction() as tx:
             return _stored_locations(
                 tx, subject_id=subject_id, content_version=content_version, facts_stamp=stamp
@@ -576,7 +598,7 @@ class LiveSnapshotReader:
     def read_version_state(
         self, subject_id: str, content_version: str, *, revoked_under: Sequence[str] = ()
     ) -> VersionState | None:
-        stamp = self._serving_stamp()
+        stamp = self._facts()
         with self._store.transaction() as tx:
             return version_state_in(
                 tx,
@@ -587,18 +609,26 @@ class LiveSnapshotReader:
             )
 
 
+def stamped_reader(reader: SnapshotReader, facts_stamp: str) -> SnapshotReader:
+    """`reader` reading the move facts rows of `facts_stamp` alone, where it is a
+    `LiveSnapshotReader`; any other reader as it is."""
+    if isinstance(reader, LiveSnapshotReader):
+        return reader.with_facts_stamp(facts_stamp)
+    return reader
+
+
 def version_state_in(
     tx: Transaction,
     *,
     subject_id: str,
     content_version: str,
     revoked_under: Sequence[str] = (),
-    facts_stamp: str | None = None,
+    facts_stamp: str | None | _NoFacts = None,
 ) -> VersionState | None:
     """`SnapshotReader.read_version_state`, read inside the caller's transaction `tx`. The
     version's own revocation wins over its base version's, and a revocation under
     `subject_id` over one under another id. The locations carry the move facts rows of
-    `facts_stamp` (`LiveSnapshotReader`), every row without it."""
+    `facts_stamp` (`LiveSnapshotReader`), every row without it, none for `NO_FACTS`."""
     row = tx.fetch_one(_VERSION_SQL, (subject_id, content_version))
     if row is None:
         return None

@@ -75,6 +75,7 @@ from dataset_store.snapshot import (
     SnapshotRevoked,
     StoredArtifactLocation,
     read_servable_version,
+    stamped_reader,
 )
 
 # Register the route converter before building routes.
@@ -125,6 +126,7 @@ from datasets_api.manifest_models import (
     WarningModel,
 )
 from datasets_api.mint_models import MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.recipe_store import RecipeReader
@@ -254,11 +256,12 @@ class DerivedManifest(BaseModel):
 
 def derived_reads(current: Deps) -> DerivedReads:
     """The stores a derived read reads, from the surface's `Deps`."""
+    stamp = serving_facts_stamp(current.code_index)
     return DerivedReads(
-        snapshot_reader=current.snapshot_reader,
+        snapshot_reader=stamped_reader(current.snapshot_reader, stamp),
         artifact_store=current.artifact_store,
         recipe_reader=current.recipe_store,
-        facts_stamp=derived_facts_stamp(current.code_index),
+        facts_stamp=derived_facts_stamp(stamp),
         version_writer=current.version_writer,
         now=current.now,
         frame1_max_bytes=current.settings.frame1_decode_max_bytes,

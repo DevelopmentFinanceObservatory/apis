@@ -337,16 +337,15 @@ def test_an_unread_attempt_hands_the_row_back_and_the_last_delivery_completes_it
 def test_a_refill_taken_by_a_worker_of_another_index_runs_again_once_queued(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """During a deploy a worker may serve another code index than the render that queued the
-    refill, so its facts stamp is not the row's. The worker reads nothing and fails the row
-    retryable, so the next serve of the file queues the refill again and a worker of the row's
-    index stores the facts."""
+    """During a deploy a worker may serve another code index or release than the render that
+    queued the refill, so its facts stamp is not the row's. The worker reads nothing and fails
+    the row retryable, so the next serve of the file queues the refill again and a worker of
+    the row's index stores the facts."""
     client, store, tree, _first, deps, operations, tasks = _deferred_rig(monkeypatch)
     claimed = _claim(operations, tasks, final=False)
 
-    with monkeypatch.context() as skew:
-        skew.setattr(move_facts_refill, "facts_stamp", lambda _index: "another-index-stamp")
-        run_operation(operation=claimed, deps=deps, operation_store=operations)
+    skewed = dataclasses.replace(deps, facts_coverage="another-release")
+    run_operation(operation=claimed, deps=skewed, operation_store=operations)
 
     failed = operations.get(claimed.id)
     assert failed is not None and (failed.state, failed.retryable) == ("failed", True)
@@ -892,7 +891,9 @@ def _stale(envelope: dict[str, Any], kind: str) -> dict[str, Any] | None:
     return None
 
 
-def _stale_rig(monkeypatch: pytest.MonkeyPatch, kind: str) -> tuple[Any, ...]:
+def _stale_rig(
+    monkeypatch: pytest.MonkeyPatch, kind: str, *, task_creates: Any = None
+) -> tuple[Any, ...]:
     """A summed root's client whose first analysis read the facts of the root's file, with
     its row then made stale (`_stale`): the client, the version store, the tree, the deps the
     analysis ran with, its operation store and task client, the file's digest and the row
@@ -905,7 +906,9 @@ def _stale_rig(monkeypatch: pytest.MonkeyPatch, kind: str) -> tuple[Any, ...]:
 
     tasks = FakeTaskClient()
     client, store, root = _rig(
-        operation_store=operation_store, task_client=tasks, task_creates=InlineTaskCreates()
+        operation_store=operation_store,
+        task_client=tasks,
+        task_creates=task_creates if task_creates is not None else InlineTaskCreates(),
     )
     tree = _aggregate(root, group_by=["recipient"])
     captured = _captured_deps(monkeypatch)
@@ -957,6 +960,36 @@ def test_a_served_file_whose_facts_are_stale_queues_one_refill_and_gains_them(
     ]
     assert _post(client, tree).status_code == 200
     assert len(_refill_identities(operations, tasks)) == 1
+
+
+class _EmptyContextTaskCreates:
+    """Runs each create at once in an empty context, as `TaskCreatePool` runs it on its
+    thread: no release, catalogue or request binding reaches it."""
+
+    def offer(self, create: Callable[[], Any]) -> Future[Any]:
+        future: Future[Any] = Future()
+        future.set_result(contextvars.Context().run(create))
+        return future
+
+
+def test_a_refill_queued_off_the_request_names_the_request_s_stamp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pool runs a served file's refill queue in an empty context, where no release is
+    bound. The queue still reads the file's links and records the refill under the stamp the
+    request served, so the worker reads it."""
+    client, _store, tree, _deps, operations, tasks, digest, current_read = _stale_rig(
+        monkeypatch, "unread", task_creates=_EmptyContextTaskCreates()
+    )
+
+    assert _post(client, tree).status_code == 200
+
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == digest
+    assert (identity["stamp"], identity["judged"]) == (
+        current_read["stamp"],
+        current_read["judged"],
+    )
 
 
 def test_a_row_under_another_stamp_written_since_leaves_the_refill_its_own(

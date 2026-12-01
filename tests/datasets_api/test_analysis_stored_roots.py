@@ -33,7 +33,7 @@ from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
-from datasets_api.move_facts import facts_stamp
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.move_facts_refill import (
     RefillOutcome,
@@ -784,7 +784,7 @@ def _pair_link(rig: _Rig, member: dict[str, Any]) -> dict[str, Any]:
 def _plant(rig: _Rig, row: dict[str, Any], facts: dict[str, Any]) -> None:
     """Store `facts` as the derived record of the file of the pair's link `row`, under the
     serving stamp, in place of every record the pair stores."""
-    stamp = analysis.derived_facts_stamp(_code_index())
+    stamp = analysis.derived_facts_stamp(serving_facts_stamp(_code_index()))
     _store_link(
         rig,
         row,
@@ -888,7 +888,7 @@ def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.Monk
         subject_id=pair[0],
         content_version=pair[1],
         enrichment_digest=index.enrichment_digest,
-        facts_key=FactsKey(stamp=facts_stamp(index), judged=DERIVED_JUDGED),
+        facts_key=FactsKey(stamp=serving_facts_stamp(index), judged=DERIVED_JUDGED),
     )
     assert refill_due(entry)
     queued = len(rig.tasks.enqueued)
@@ -899,6 +899,7 @@ def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.Monk
         snapshot_reader=reader,
         version_writer=LiveVersionRecordWriter(store=rig.store),
         code_index=index,
+        facts_stamp=serving_facts_stamp(index),
     )
 
     queue_served_refills(
@@ -906,7 +907,7 @@ def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.Monk
         subject_id=pair[0],
         content_version=pair[1],
         artifacts=[entry],
-        stamp=facts_stamp(index),
+        stamp=serving_facts_stamp(index),
         enrichment_digest=index.enrichment_digest,
     )
     outcome = refill_move_facts(
@@ -915,7 +916,7 @@ def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.Monk
         target=RefillTarget(
             rendering_key=row["rendering_key"],
             artifact_digest=row["artifact_digest"],
-            stamp=facts_stamp(index),
+            stamp=serving_facts_stamp(index),
         ),
         deps=cast("Any", deps),
     )
@@ -1163,7 +1164,7 @@ def test_each_record_write_logs_whether_a_root_may_yet_be_read(
     frame file to update."""
     rig = _Rig(monkeypatch)
     link = _root_link(rig)
-    stamp = facts_stamp(_code_index())
+    stamp = serving_facts_stamp(_code_index())
     assert link["move_facts"] is not None and link["move_facts"]["stamp"] == stamp
     if root == "unread":
         _store_link(rig, link, None)

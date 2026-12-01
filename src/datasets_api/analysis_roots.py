@@ -184,7 +184,7 @@ from datasets_api.manifest_models import (
     linked_move_facts,
 )
 from datasets_api.mint_models import MintOptions
-from datasets_api.move_facts import facts_stamp, stored_judged
+from datasets_api.move_facts import stored_judged
 from datasets_api.operations.move_facts_refill import queue_served_refills, refill_due
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
@@ -1864,6 +1864,8 @@ class LiveRootSource:
         runs under the request's origin catalogue, whose build id its row records."""
         deps = self._deps
         code_index = deps.code_index
+        # The pool runs `queue` in an empty context, so the stamp is the request's own.
+        stamp = deps.facts_stamp
         try:
             catalogue: Catalogue | None = current_catalogue()
         except CatalogueNotBound:
@@ -1876,7 +1878,7 @@ class LiveRootSource:
                     subject_id=spec_id,
                     content_version=content_version,
                     artifacts=artifacts,
-                    stamp=facts_stamp(code_index),
+                    stamp=stamp,
                     enrichment_digest=code_index.enrichment_digest,
                 )
 
@@ -1917,7 +1919,7 @@ class LiveRootSource:
             return None, False
         row = facts_row_under(
             location.move_facts,
-            FactsKey(stamp=facts_stamp(self._deps.code_index), judged=judged),
+            FactsKey(stamp=self._deps.facts_stamp, judged=judged),
         )
         facts = linked_move_facts(row, subject_id=spec_id, artifact_digest=location.artifact_digest)
         return facts, row is None
@@ -2012,7 +2014,7 @@ class LiveRootSource:
             settings=deps.settings,
             rendering_keys=lambda _: keys,
             enrichment_digest=deps.code_index.enrichment_digest,
-            move_facts_stamp=facts_stamp(deps.code_index),
+            move_facts_stamp=deps.facts_stamp,
             code_index=deps.code_index,
         )
         artifact = _data_artifact(manifest)

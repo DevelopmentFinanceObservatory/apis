@@ -46,6 +46,7 @@ from datasets_api.derived import (
 from datasets_api.description_store import read_description
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.publish_models import MAX_RECIPE_BYTES
 from datasets_api.recipe_store import (
     LiveRecipeStore,
@@ -270,7 +271,7 @@ def _manifest_warnings(
         version_writer=stores.version_writer,
         artifact_store=stores.artifact_store,
         recipe_reader=stores.recipe_store,
-        facts_stamp=derived_facts_stamp(ledger_index()),
+        facts_stamp=derived_facts_stamp(serving_facts_stamp(ledger_index())),
         now=lambda: stores.now,
         frame1_max_bytes=DatasetsBuildSettings().frame1_decode_max_bytes,
     )

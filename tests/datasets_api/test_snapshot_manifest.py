@@ -38,7 +38,7 @@ from datasets_api.manifest_models import (
     Manifest,
     facts_row,
 )
-from datasets_api.move_facts import facts_stamp, stored_judged
+from datasets_api.move_facts import serving_facts_stamp, stored_judged
 from datasets_api.render import (
     DATA_LAYOUT_VERSION,
     FRAME_LAYOUT,
@@ -1114,7 +1114,7 @@ def test_a_version_whose_files_state_different_facts_lists_each_files_own(
     leaves the shared facts as they are."""
     store = FakeArtifactStore()
     frame = {"format": "parquet", "bundle": False, LAYOUT_KEY: FRAME_LAYOUT}
-    stamp = facts_stamp(get_index())
+    stamp = serving_facts_stamp(get_index())
     judged = stored_judged(_version())
     assert judged is not None
     renderings = {

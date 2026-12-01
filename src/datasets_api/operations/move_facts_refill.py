@@ -94,7 +94,7 @@ from datasets_api.manifest_models import (
     facts_row,
     facts_row_under,
 )
-from datasets_api.move_facts import facts_stamp, judged_digest, served_partial_years
+from datasets_api.move_facts import judged_digest, served_partial_years
 from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
@@ -229,6 +229,11 @@ class RefillQueueDeps(Protocol):
     @property
     def code_index(self) -> CodeIndex: ...
 
+    @property
+    def facts_stamp(self) -> str:
+        """The facts stamp the request serves (`current.DefinitionDeps.facts_stamp`)."""
+        ...
+
 
 def queue_move_facts_refill(
     deps: RefillQueueDeps,
@@ -252,7 +257,7 @@ def queue_move_facts_refill(
         or not _queues(deps)
     ):
         return
-    key = FactsKey(stamp=facts_stamp(deps.code_index), judged=judged)
+    key = FactsKey(stamp=deps.facts_stamp, judged=judged)
     rendering_key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
     with _logged_failure(subject_id):
         reader = cast("SnapshotReader", deps.snapshot_reader)
@@ -481,7 +486,7 @@ def refill_move_facts(
         MintBackpressure: No ledger reservation of the refill's price came free at once
             (`MintBackgroundDeclined`), so the operation is released for a later delivery.
     """
-    if target.stamp != facts_stamp(deps.code_index):
+    if target.stamp != deps.facts_stamp:
         return RefillOutcome.OTHER_INDEX
     if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
         return RefillOutcome.NOTHING

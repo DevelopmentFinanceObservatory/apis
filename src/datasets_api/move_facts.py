@@ -103,7 +103,8 @@ from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.engine.common import Units, entity_roles
 from dfo_analysis_engine.engine.move_facts import MoveFacts, SummedRead
 from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
-from graph_release.context import ReleaseNotBound, current_release
+from graph_release.context import current_release
+from graph_release.service import Release
 from graph_release.views import ViewRefused
 from materialise.errors import OverCeilingError
 from materialise.groupby_codes import CodesCollapse
@@ -120,6 +121,7 @@ __all__ = [
     "facts_stamp",
     "judged_digest",
     "served_partial_years",
+    "serving_facts_stamp",
     "stored_judged",
     "version_judged",
 ]
@@ -164,35 +166,36 @@ _METHOD_COLUMN = "measurementMethod"
 # (`groupby.ReporterCheck`) and keys the facts by that coverage (`coverage_key`).
 _FACTS_FORMAT = "6"
 
-UNBOUND_COVERAGE = "unbound"
-"""The `coverage_key` of a read with no graph release bound, which reads no release's
-coverage."""
 
-
-def coverage_key() -> str:
-    """The key of the coverage the bound graph release serves, which the summed read's reporter
-    check reads (`render.member_coverage`, `groupby.ReporterCheck`): the release's imported data
-    digest (`graph_release.service.Release.imported_data`), which digests every input the
-    coverage view is built from, so a release that changes the coverage moves it and one that
-    changes only its builder, declarations text or serving revision does not. The release id,
-    which moves with every input, for a release lacking a part that digest reads.
-    `UNBOUND_COVERAGE` with no release bound."""
-    try:
-        release = current_release()
-    except ReleaseNotBound:
-        return UNBOUND_COVERAGE
+def coverage_key(release: Release) -> str:
+    """The key of the coverage `release` serves, which the summed read's reporter check reads
+    (`render.member_coverage`, `groupby.ReporterCheck`): the release's imported data digest
+    (`graph_release.service.Release.imported_data`), which digests every input the coverage
+    view is built from, so a release that changes the coverage moves it and one that changes
+    only its builder, declarations text or serving revision does not. The release id, which
+    moves with every input, for a release lacking a part that digest reads."""
     try:
         return release.imported_data
     except ViewRefused:
         return release.release_id
 
 
-def facts_stamp(index: CodeIndex) -> str:
-    """The stamp of the facts a render under `index` reads: the index's content hash, the key of
-    the bound release's coverage (`coverage_key`) and the facts' format, which a row of the
-    facts is keyed by (`FactsKey`). A read under another coverage release finds no row of the
-    earlier one and reads the facts again."""
-    return f"{index.stamp.content_hash}+{coverage_key()}+move_facts.{_FACTS_FORMAT}"
+def facts_stamp(index: CodeIndex, coverage: str) -> str:
+    """The stamp of the facts a read under `index` and the release coverage of key `coverage`
+    (`coverage_key`) reads: the index's content hash, the coverage key and the facts' format,
+    which a row of the facts is keyed by (`FactsKey`). A read under another coverage release
+    finds no row of the earlier one and reads the facts again."""
+    return f"{index.stamp.content_hash}+{coverage}+move_facts.{_FACTS_FORMAT}"
+
+
+def serving_facts_stamp(index: CodeIndex) -> str:
+    """`facts_stamp` of `index` under the release bound where it is called, which a request or a
+    worker run computes once and hands on (`current.DefinitionDeps.facts_stamp`).
+
+    Raises:
+        graph_release.context.ReleaseNotBound: No release is bound.
+    """
+    return facts_stamp(index, coverage_key(current_release()))
 
 
 def judged_digest(partial_years: Collection[int] | None) -> str:

@@ -67,7 +67,7 @@ from datasets_api.manifest import (
     stored_output_profile,
 )
 from datasets_api.manifest_models import FILE_FACTS_CONTEXT, FactsKey, Manifest
-from datasets_api.move_facts import facts_stamp, stored_judged
+from datasets_api.move_facts import serving_facts_stamp, stored_judged
 from datasets_api.output_options import derive_output_options
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -502,7 +502,7 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
                 settings=current.settings,
                 revoked_under=subject_ids,
                 enrichment_digest=current.code_index.enrichment_digest,
-                move_facts_stamp=facts_stamp(current.code_index),
+                move_facts_stamp=serving_facts_stamp(current.code_index),
                 code_index=current.code_index,
             )
             return with_retention(

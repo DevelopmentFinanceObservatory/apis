@@ -89,7 +89,7 @@ from datasets_api.doors.snapshot import read_snapshot_manifest
 from datasets_api.headers import no_store_headers
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
-from datasets_api.move_facts import facts_stamp
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import (
     Operation,
     OperationBacklogFull,
@@ -500,7 +500,7 @@ def build_meta_door(
                     enrichment_digest=current.code_index.enrichment_digest,
                     code_index=current.code_index,
                     serving_basis=functools.partial(family_basis, current),
-                    move_facts_stamp=facts_stamp(current.code_index),
+                    move_facts_stamp=serving_facts_stamp(current.code_index),
                 ),
                 refuse=OperationBackpressure,
             )

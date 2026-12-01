@@ -165,8 +165,8 @@ from datasets_api.move_facts import (
     UNCELLED,
     MoveFactsTap,
     RootViewUnread,
-    facts_stamp,
     judged_digest,
+    serving_facts_stamp,
 )
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.party_totals import (
@@ -3596,6 +3596,7 @@ def render_and_store(
     facts_sum_priced: bool = False,
     move_facts: bool = True,
     member_coverage: MemberCoverage | None = None,
+    facts_stamp: str | None = None,
 ) -> RenderedDefinition:
     """Renders one definition to a stored artifact and returns its reshape warnings.
     `frame_chunks` returns a fresh pass over the materialised frame's `Frame` chunks in order. Long
@@ -3631,7 +3632,10 @@ def render_and_store(
     frame's rows carry. `member_coverage` names the member provenance filing each series and
     the years each holds (`groupby.MemberCoverage`), which a sum over a dataset of reporting
     organisations reads an absent member by; without it such a sum reads every absent member
-    unknown. `citation_refs` are the sources the bundle names and the datasets whose
+    unknown. `facts_stamp` is the facts stamp the caller serves, which the file's move facts are
+    keyed by (`move_facts.facts_stamp`); a caller that gives none keys them under the release
+    bound where it renders (`move_facts.serving_facts_stamp`). `citation_refs` are the sources
+    the bundle names and the datasets whose
     totals the file splits out, `provenance_refs` when `None`. A composite's rows carry its own
     provenance and its citation names its component tables
     (`datasets_api.manifest.source_refs_of`). A collapse frame mints its own version,
@@ -3988,7 +3992,11 @@ def render_and_store(
             artifact = artifact.model_copy(
                 update={
                     "move_facts": None if unread else facts,
-                    "move_facts_stamp": None if unread else facts_stamp(code_index),
+                    "move_facts_stamp": None
+                    if unread
+                    else facts_stamp
+                    if facts_stamp is not None
+                    else serving_facts_stamp(code_index),
                     "move_facts_judged": judged_digest(partial_years),
                 }
             )
