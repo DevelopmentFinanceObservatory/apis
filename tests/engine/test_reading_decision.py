@@ -44,6 +44,7 @@ from search.engine.region.scope_decision import (
     ScopeDecision,
     build_part_scope,
 )
+from search.engine.shape import ShapeDraft
 from search.engine.unit.conversion import ConversionPeriod
 from search.models import (
     BaseIdentity,
@@ -754,8 +755,18 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
     monkeypatch.setattr(phase_place_materialise, "settle_sets", settle)
     monkeypatch.setattr(reading, "elect_reading", lambda *a, **k: elected[id(a[2])])
     monkeypatch.setattr(phase_place_materialise, "run_materialise", materialise)
+    shape = ShapeDraft(
+        shape_id="shape",
+        label="shape",
+        pop_type_dcid="",
+        meas_prop_dcid="",
+        stat_type_dcid="",
+        meas_qual_dcid=None,
+        meas_denom_dcid=None,
+        slot_keys=(),
+    )
     state = SimpleNamespace(
-        shape_draft=None,
+        shape_draft=shape,
         bindings=(),
         default_presence=None,
         unsettled_place=None,
@@ -769,6 +780,9 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
         stream_observations=False,
         scope_selection=ScopeState(),
         operations=(),
+        unit_request=None,
+        unit_facet_filter=None,
+        code_unit=None,
     )
 
     async def read() -> Any:

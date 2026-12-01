@@ -14,6 +14,7 @@ from code_index.declarations import COMPOSITES
 from code_index.query import CodeIndex, DuplicateDcid, fold_text, partly_stated_five_tuples
 from code_index.tokens import tokenize
 from code_index.types import (
+    NATIONAL_CURRENCY_ROLES,
     PARTY_CLASSES,
     PARTY_KINDS,
     AbsentObservation,
@@ -33,6 +34,7 @@ from code_index.types import (
     MeasureIndex,
     MeasurePartitionLabel,
     MeasureValueRow,
+    NationalCurrency,
     NotedWord,
     PartlyStatedValue,
     PartyKind,
@@ -43,6 +45,7 @@ from code_index.types import (
     StatedWord,
     StatTypeWordDeclaration,
     StatVarRow,
+    UnitPin,
     WholeMarker,
     WholeTotalSet,
     YearPeriod,
@@ -1053,6 +1056,28 @@ def _parse_source_code(payload: Mapping) -> SourceCodeRow:
         provenance=payload["provenance"],
         code=payload["code"],
         dcids=tuple(payload["dcids"]),
+        unit=_parse_unit_pin(payload.get("unit"), payload["provenance"], payload["code"]),
+    )
+
+
+def _parse_unit_pin(raw: object, provenance: str, code: str) -> UnitPin | None:
+    """The unit pin a `source_codes` row writes: absent or null for none, a unit dcid, or
+    `{"national_currency": {"role": R}}` with `R` one of `NATIONAL_CURRENCY_ROLES`. Raises
+    `IndexFormatError` for anything else."""
+    if raw is None:
+        return None
+    if isinstance(raw, str) and raw and raw == raw.strip():
+        return raw
+    if isinstance(raw, dict) and raw.keys() == {"national_currency"}:
+        inner = cast("dict[str, object]", raw)["national_currency"]
+        if isinstance(inner, dict) and inner.keys() == {"role"}:
+            role = cast("dict[str, object]", inner)["role"]
+            if isinstance(role, str) and role in NATIONAL_CURRENCY_ROLES:
+                return NationalCurrency(role=role)
+    raise IndexFormatError(
+        f"source code {code!r} under {provenance!r} carries unit {raw!r}, which is neither a "
+        "unit dcid nor a national-currency binding of one of the roles "
+        f"{list(NATIONAL_CURRENCY_ROLES)!r}"
     )
 
 

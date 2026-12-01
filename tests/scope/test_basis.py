@@ -977,7 +977,7 @@ def test_the_options_are_the_bases_the_parts_dataset_publishes():
 
 
 def _net_identity(
-    qualifier: str | None, unit_request: dict | None, *, denominator: str | None = None
+    qualifier: str | None, unit: dict | None, *, denominator: str | None = None
 ) -> BaseIdentity:
     shape = {
         "kind": "statvar_schema",
@@ -996,13 +996,13 @@ def _net_identity(
         "entities": {"origin": [_USA]},
         "requested_window": {"kind": "range", "start_year": 2019, "end_year": 2019},
     }
-    if unit_request is not None:
-        document["facets"] = {"unit": {"state": "value", "request": unit_request}}
+    if unit is not None:
+        document["facets"] = {"unit": {"state": "value", **unit}}
     return BaseIdentity.model_validate(document)
 
 
 @pytest.mark.parametrize(
-    ("qualifier", "unit_request", "denominator", "expected"),
+    ("qualifier", "unit", "denominator", "expected"),
     [
         pytest.param("Nominal", None, None, "net disbursements, current USD", id="qualifier"),
         pytest.param("Nominal", None, "GNI", "net disbursements", id="ratio"),
@@ -1011,7 +1011,7 @@ def _net_identity(
         ),
         pytest.param(
             "Nominal",
-            {"currency": "USD", "prices": "current"},
+            {"request": {"currency": "USD", "prices": "current"}},
             "GNI",
             "net disbursements",
             id="ratio-with-unit-request",
@@ -1019,38 +1019,43 @@ def _net_identity(
         pytest.param(None, None, None, "net disbursements", id="no-price-basis"),
         pytest.param(
             "Nominal",
-            {"currency": "USD", "prices": "constant", "base_year": 2024},
+            {"request": {"currency": "USD", "prices": "constant", "base_year": 2024}},
             None,
             "net disbursements, constant 2024 USD",
             id="constant-request",
         ),
         pytest.param(
             "Nominal",
-            {"currency": "EUR", "prices": "current"},
+            {"request": {"currency": "EUR", "prices": "current"}},
             None,
             "net disbursements, current EUR",
             id="currency-request",
         ),
         pytest.param(
             "Nominal",
-            {"currency": {"role": "origin"}, "prices": "constant", "base_year": 2023},
+            {"request": {"currency": {"role": "origin"}, "prices": "constant", "base_year": 2023}},
             None,
             "net disbursements, constant 2023 donor currency",
             id="role-currency-request",
         ),
+        pytest.param(
+            "Nominal",
+            {"national_currency": {"role": "observationAbout"}},
+            None,
+            "net disbursements, current national currency",
+            id="national-currency",
+        ),
     ],
 )
 def test_a_basis_label_states_the_prices_and_currency_the_part_is_served_in(
-    qualifier: str | None, unit_request: dict | None, denominator: str | None, expected: str
+    qualifier: str | None, unit: dict | None, denominator: str | None, expected: str
 ):
     """A unit request converts the part, so its prices and currency name every basis option
-    over the shape's own price basis."""
+    over the shape's own price basis. A national-currency unit keeps the shape's prices in
+    each place's own currency."""
     net = next(row for row in BASIS_MEASURES if row.basis == "net")
 
-    assert (
-        basis_label(net, _net_identity(qualifier, unit_request, denominator=denominator))
-        == expected
-    )
+    assert basis_label(net, _net_identity(qualifier, unit, denominator=denominator)) == expected
 
 
 def _tables() -> RecipeTables:

@@ -1197,6 +1197,8 @@ _COPIED_FIELDS = frozenset(
         "bound_unit_outcome",
         "unit_facet_filter",
         "unit_request",
+        "code_unit",
+        "cluster_currency",
         "bound_facet_axes",
         "unit_request_basis",
         "unit_elected_selections",

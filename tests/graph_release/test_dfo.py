@@ -23,20 +23,25 @@ from code_index import declarations as code_index_declarations
 from code_index import scope_conventions
 from code_index.composites import provenance_datasets
 from code_index.declarations import CRS_INCLUSIVE, WholePopulationTotal, WholeWindow
-from code_index.export import WHOLE_MARKER_IN_COMPOSITE
+from code_index.export import SOURCE_CODE_UNIT_DRIFT, WHOLE_MARKER_IN_COMPOSITE
 from code_index.loader import content_hash, parse_index
+from code_index.types import NationalCurrency
 from dc_graph import GraphClient, parse_arcs
+from dc_graph.client import SubjectPage
 from graph_release import declarations as release_declarations
+from graph_release.coverage import role_map
 from graph_release.declarations import DECLARATIONS, Declarations
 from graph_release.dfo import (
     GRAPH_ENDPOINT,
     MissingBaseParties,
     ReleaseGraphReader,
     _parties,
+    _variable_facets,
     base_party_ids,
     build_dfo_parts,
     dfo_inputs,
     read_base_parties,
+    read_national_currency_blob,
     stage_dfo_parts,
 )
 from graph_release.format import conform_part
@@ -55,6 +60,12 @@ from tests.graph_release.recorded import (
 
 _IDS_FIXTURE = Path(__file__).parents[1] / "fixtures/dc_graph/visible_arcs/ids_variables.json"
 _CRS = "provenance/OECDCreditorReportingSystem"
+_WEO = "provenance/IMFWorldEconomicOutlook"
+_OUTPUT_GAP = (
+    "OutputGap_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_RealValue"
+    "_AsAFractionOf_ValueAdded_EconomicProduction_IncludingProductTaxes"
+    "_GrossOfFixedCapitalConsumption_CyclicallyAdjusted_RealValue"
+)
 
 
 @pytest.fixture(scope="module")
@@ -180,6 +191,28 @@ def test_base_parties_are_the_parties_the_release_does_not_answer() -> None:
     }
 
 
+def test_national_currencies_are_each_place_s_currencies_sorted() -> None:
+    class Currencies:
+        def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
+            assert (dcid, property) == ("CurrencyUnit", "typeOf")
+            return SubjectPage(dcids=("CurrencyUSD", "CurrencyKES", "CurrencyLRD"), truncated=False)
+
+        def node_arcs_many(self, dcids, *, properties, deadline=None):
+            named = {
+                "CurrencyKES": ("country/KEN",),
+                "CurrencyLRD": ("country/LBR",),
+                "CurrencyUSD": ("country/USA", "country/ECU", "country/LBR"),
+            }
+            return {dcid: {"nationalCurrencyOf": named[dcid]} for dcid in dcids}
+
+    assert json.loads(read_national_currency_blob(Currencies())) == {
+        "country/ECU": ["USD"],
+        "country/KEN": ["KES"],
+        "country/LBR": ["LRD", "USD"],
+        "country/USA": ["USD"],
+    }
+
+
 def test_base_parties_refuse_a_party_the_mixer_answers_with_no_node() -> None:
     class Empty:
         def node_arcs_many(self, dcids, *, properties):
@@ -205,7 +238,7 @@ def test_dfo_parts_rebuild_byte_for_byte_and_join_coverage(tmp_path: Path) -> No
     built = build_dfo_parts(inputs, SLICE_BASE_PARTIES)
     staged = stage_dfo_parts(built, staging_dir=tmp_path, execution_id="exec-1")
     stored = {part.ref.name: part.path.read_bytes() for part in staged}
-    again = build_dfo_parts(inputs, stored["base_parties"])
+    again = build_dfo_parts(inputs, stored["base_parties"], stored["national_currencies"])
 
     assert stored == built.blobs()
     assert again == built
@@ -242,6 +275,122 @@ def test_dfo_parts_rebuild_byte_for_byte_and_join_coverage(tmp_path: Path) -> No
         "DACAsiaUnallocated": ("residual", "Asia, regional", ["destination"]),
         "country/KGZ": ("party", "Kyrgyzstan", ["destination"]),
         "country/TJK": ("party", "Tajikistan", ["destination"]),
+    }
+
+
+def test_dfo_parts_list_a_listed_datasets_statvar_that_declares_no_role() -> None:
+    """The slice's WEO output gap declares no `observationProperties` role, so it has no
+    coverage row, and its series still give it WEO's provenance: it is a listed row with its
+    series code. The slice's IDS StatVars share five-tuples with DAC StatVars the slice does not
+    export, so only WEO is listed here."""
+    parts = slice_platform_parts()
+    declarations = dataclasses.replace(SLICE_DECLARATIONS, listed_datasets=(_WEO,))
+
+    built = build_dfo_parts(dfo_inputs(parts, declarations), SLICE_BASE_PARTIES)
+    index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
+
+    assert _OUTPUT_GAP not in role_map(parts.edges, declarations.role_axes)
+    assert [(row.dcid, row.provenances) for row in index.listed_statvars] == [
+        (_OUTPUT_GAP, (_WEO,))
+    ]
+    assert index.source_code_members("NGAP_NPGDP") == {_WEO: (_OUTPUT_GAP,)}
+
+
+def _build_with_pins(pins: dict) -> object:
+    declarations = dataclasses.replace(
+        SLICE_DECLARATIONS, listed_datasets=(_WEO,), source_code_units=pins
+    )
+    return build_dfo_parts(dfo_inputs(slice_platform_parts(), declarations), SLICE_BASE_PARTIES)
+
+
+def test_dfo_parts_write_a_declared_code_unit_the_release_facets_hold() -> None:
+    """The output gap's WEO facet has unit `Percent`: a pin of that unit builds and loads."""
+    built = _build_with_pins({(_WEO, "NGAP_NPGDP"): "Percent"})
+    index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
+    assert index.source_code_unit(_WEO, "NGAP_NPGDP") == "Percent"
+
+
+@pytest.mark.parametrize(
+    "pins",
+    [
+        {(_WEO, "NGAP_NPGDP"): "CurrencyUSD"},
+        {(_WEO, "NGAP_NPGDP"): "Percent", (_WEO, "NGDP"): "CurrencyUSD"},
+        {(_WEO, "NGAP_NPGDP"): NationalCurrency(role="observationAbout")},
+    ],
+    ids=["unit-no-facet-holds", "code-not-held", "national-currency-no-currency-facet"],
+)
+def test_dfo_parts_refuse_a_declared_code_unit_the_release_contradicts(pins: dict) -> None:
+    with pytest.raises(PlatformRefusal) as refused:
+        _build_with_pins(pins)
+
+    assert refused.value.code == "code_index_export_refused"
+    assert refused.value.detail_code == SOURCE_CODE_UNIT_DRIFT
+
+
+def test_variable_facets_group_each_variable_s_facet_units_by_provenance() -> None:
+    series = pa.table(
+        {
+            "variable_measured": ["A", "A", "B"],
+            "entity1": ["country/KEN", "country/KEN", "country/FRA"],
+            "facet_id": ["f1", "f2", "f3"],
+        }
+    )
+    facets = pa.table(
+        {
+            "facet_id": ["f1", "f2", "f3"],
+            "provenance": ["d/X", "d/X", "d/Y"],
+            "unit": ["CurrencyUSD", None, "Percent"],
+        }
+    )
+
+    provenances, units, place_units = _variable_facets(
+        series, facets, {"f1": "d/X", "f2": "d/X", "f3": "d/Y"}
+    )
+    assert provenances == {"A": ("d/X",), "B": ("d/Y",)}
+    assert units == {
+        "A": {"d/X": frozenset({"CurrencyUSD", None})},
+        "B": {"d/Y": frozenset({"Percent"})},
+    }
+    # Places are grouped for a variable only once it is asked for, as a national-currency
+    # pin asks for its code's StatVars alone.
+    assert place_units.grouped == frozenset()
+    assert place_units["A"] == {
+        "d/X": frozenset({("country/KEN", "CurrencyUSD"), ("country/KEN", None)})
+    }
+    assert place_units.grouped == {"A"}
+    assert place_units == {
+        "A": {"d/X": frozenset({("country/KEN", "CurrencyUSD"), ("country/KEN", None)})},
+        "B": {"d/Y": frozenset({("country/FRA", "Percent")})},
+    }
+    assert place_units.get("C") is None
+
+
+def test_variable_facets_read_series_chunks_with_their_own_dictionaries() -> None:
+    """A loaded release's `series` holds one chunk per file, each with its own dictionaries."""
+
+    def chunk(variables: list[str], facets: list[str]) -> pa.Table:
+        return pa.table(
+            {
+                "variable_measured": pa.array(variables).dictionary_encode(),
+                "entity1": pa.array(["country/KEN"] * len(variables)).dictionary_encode(),
+                "facet_id": pa.array(facets).dictionary_encode(),
+            }
+        )
+
+    series = pa.concat_tables([chunk(["A", "B"], ["f1", "f1"]), chunk(["B", "C"], ["f2", "f2"])])
+
+    facets = pa.table(
+        {"facet_id": ["f1", "f2"], "provenance": ["d/X", "d/Y"], "unit": [None, None]}
+    )
+    provenances, _units, places = _variable_facets(series, facets, {"f1": "d/X", "f2": "d/Y"})
+    assert provenances == {
+        "A": ("d/X",),
+        "B": ("d/X", "d/Y"),
+        "C": ("d/Y",),
+    }
+    assert places["B"] == {
+        "d/X": frozenset({("country/KEN", None)}),
+        "d/Y": frozenset({("country/KEN", None)}),
     }
 
 

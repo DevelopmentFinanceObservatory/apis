@@ -1020,8 +1020,11 @@ async def assemble_candidates(
     # loop, where the request deadline and other requests keep running.
     grounded = await asyncio.to_thread(ground_candidates, state, candidates)
     if grounded.failed is not None:
-        # A candidate read within a composite's population that no scope states.
-        return failed_closed(state, mark, candidate=grounded.failed)
+        # The elected candidate's national-currency filtering refused, or it was read within
+        # a composite's population that no scope states.
+        return failed_closed(
+            state, mark, candidate=grounded.failed, refusal=grounded.failed_refusal
+        )
     unique_specs = grounded.specs
     # The stand-in that re-election installed is the elected candidate here.
     for spec in unique_specs:

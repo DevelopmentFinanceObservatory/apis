@@ -4,8 +4,9 @@
 `base_party_ids` and `build_dfo_parts`. `build_dfo_parts` returns each DFO part's bytes. `declarations` is `declarations_json`.
 `code_index_blocks` is the code index document, built by `code_index.export.export_index` over
 `ReleaseGraphReader`, a reader over the `edges` and `nodes` parts. It takes each variable's
-provenances, the listed datasets' variables and the parties from `coverage_rows` over `series`,
-so the code index and coverage read one release. The document's stamp holds only what its
+provenances, and so the listed datasets' variables, from every row of `series`, whatever roles
+the variable declares, and the parties from `coverage_rows` over `series`, so the code index and
+coverage read one release. The document's stamp holds only what its
 blocks determine, so an unchanged index keeps its bytes and its part across releases. `graph_release.views` stamps
 the release id and read time from the manifest when it opens the index.
 
@@ -18,6 +19,10 @@ The builder reads every other party (`base_party_ids`) from the mixer once, with
 `name` and `dacCode` arcs (`read_base_parties`), and stores the answer as the `base_parties`
 part. `export_parties` reads the release first and `base_parties` for the rest; every other
 block reads the release alone.
+The export also checks each national-currency series-code pin against the place each facet is
+at (`DfoInputs.place_units`) and the currency the graph's `nationalCurrencyOf` arcs name for
+that place. The builder reads those arcs once (`read_national_currency_blob`) and stores
+them as the `national_currencies` part.
 Every part serialises deterministically, so a rebuild from the stored parts gives the same
 bytes with no mixer call.
 """
@@ -25,7 +30,7 @@ bytes with no mixer call.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast
@@ -46,6 +51,7 @@ from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations
 from graph_release.format import StagedPart, write_blob_part
 from graph_release.platform import PlatformParts, PlatformRefusal
+from materialise.national_currency import NationalCurrencyReader, read_national_currency_codes
 from series_coverage.schema import (
     ABSENT_ENTITY,
     DONOR_COLUMN,
@@ -78,7 +84,12 @@ _SOURCES: Final[Mapping[str, str]] = {
     "declarations": "graph_release.dfo.declarations",
     "code_index_blocks": "graph_release.dfo.code_index_blocks",
     "base_parties": "mixer.node",
+    "national_currencies": "mixer.node",
 }
+
+NO_NATIONAL_CURRENCIES: Final[bytes] = b"{}\n"
+"""A `national_currencies` part naming no place's currency. A national-currency series-code pin
+cannot build over it."""
 
 
 class ArcReader(Protocol):
@@ -96,6 +107,7 @@ class DfoParts:
     declarations: bytes
     code_index_blocks: bytes
     base_parties: bytes
+    national_currencies: bytes
 
     def blobs(self) -> Mapping[str, bytes]:
         """Each part's bytes by part name, as `graph_release.format.JSON_PARTS` names them."""
@@ -103,18 +115,23 @@ class DfoParts:
             "declarations": self.declarations,
             "code_index_blocks": self.code_index_blocks,
             "base_parties": self.base_parties,
+            "national_currencies": self.national_currencies,
         }
 
 
 @dataclass(frozen=True)
 class DfoInputs:
     """What the DFO layer reads of one release: `declarations`, the coverage view `coverage`
-    (`coverage_rows` over `series`), each facet's provenance and a `ReleaseGraphReader` over
-    `edges` and `nodes`."""
+    (`coverage_rows` over `series`), each facet's provenance, each variable's sorted
+    provenances and facet units from every series of it, the places of its series
+    (`PlaceUnits`), and a `ReleaseGraphReader` over `edges` and `nodes`."""
 
     declarations: Declarations
     coverage: pa.Table
     facet_provenances: Mapping[str, str]
+    provenances: Mapping[str, tuple[str, ...]]
+    units: Mapping[str, Mapping[str, frozenset[str | None]]]
+    place_units: PlaceUnits
     reader: ReleaseGraphReader
 
 
@@ -132,10 +149,17 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
     ]
     if empty:
         raise ValueError(f"declarations hold no {', '.join(empty)}; the DFO layer needs them")
+    facet_provenances = _facet_provenances(platform.facets)
+    provenances, units, place_units = _variable_facets(
+        platform.series, platform.facets, facet_provenances
+    )
     return DfoInputs(
         declarations=declarations,
         coverage=coverage_rows(platform.series, role_map(platform.edges, declarations.role_axes)),
-        facet_provenances=_facet_provenances(platform.facets),
+        facet_provenances=facet_provenances,
+        provenances=provenances,
+        units=units,
+        place_units=place_units,
         reader=ReleaseGraphReader(edges=platform.edges, nodes=platform.nodes),
     )
 
@@ -172,16 +196,32 @@ def read_base_parties(party_ids: Sequence[str], *, graph: ArcReader) -> bytes:
     )
 
 
-def build_dfo_parts(inputs: DfoInputs, base_parties: bytes) -> DfoParts:
+def read_national_currency_blob(graph: NationalCurrencyReader) -> bytes:
+    """Each place's national currencies as `graph` names them through `nationalCurrencyOf`
+    (`materialise.national_currency.read_national_currency_codes`), as JSON with sorted keys
+    and sorted ISO codes. A read error propagates."""
+    named = read_national_currency_codes(graph, deadline=None)
+    document = {place: sorted(codes) for place, codes in named.items()}
+    return (json.dumps(document, sort_keys=True, indent=1) + "\n").encode("utf-8")
+
+
+def build_dfo_parts(
+    inputs: DfoInputs,
+    base_parties: bytes,
+    national_currencies: bytes = NO_NATIONAL_CURRENCIES,
+) -> DfoParts:
     """The DFO parts of `inputs`, with `base_parties` (`read_base_parties`) answering the parties
-    the release does not.
+    the release does not and `national_currencies` (`read_national_currency_blob`) the currency each
+    place owns.
 
     Raises `PlatformRefusal` with code `code_index_export_refused` where the code-index export
     refuses the graph, as for a party neither the release nor `base_parties` answers, carrying
     the export's own code and rows where it gives them (`ExportRefused.code`, `.rows`).
     """
     try:
-        document = _code_index_document(inputs, json.loads(base_parties))
+        document = _code_index_document(
+            inputs, json.loads(base_parties), json.loads(national_currencies)
+        )
     except ExportRefused as exc:
         raise PlatformRefusal(
             "code_index_export_refused", str(exc), detail_code=exc.code, rows=exc.rows
@@ -190,19 +230,27 @@ def build_dfo_parts(inputs: DfoInputs, base_parties: bytes) -> DfoParts:
         declarations=inputs.declarations.declarations_json(),
         code_index_blocks=index_bytes(document),
         base_parties=base_parties,
+        national_currencies=national_currencies,
     )
 
 
-def _code_index_document(inputs: DfoInputs, base_parties: Mapping[str, dict | None]) -> dict:
+def _code_index_document(
+    inputs: DfoInputs,
+    base_parties: Mapping[str, dict | None],
+    national_currencies: Mapping[str, Sequence[str]],
+) -> dict:
     """The code index document (`code_index.export.export_index`) over the release, provenances
-    and parties from the coverage view, party types and names from the release or
-    `base_parties`, and `GRAPH_ENDPOINT` as its source."""
+    from every series (`DfoInputs.provenances`), parties from the coverage view, party types and
+    names from the release or `base_parties`, and `GRAPH_ENDPOINT` as its source."""
     declarations = inputs.declarations
     return export_index(
         inputs.reader,
         graph_endpoint=GRAPH_ENDPOINT,
         coverage=CoverageJoin(
-            provenances=_variable_provenances(inputs),
+            provenances=inputs.provenances,
+            units=inputs.units,
+            place_units=inputs.place_units,
+            national_currencies=national_currencies,
             parties=_parties(inputs, _party_datasets(declarations)),
         ),
         party_reader=_PartyReader(inputs.reader, base=base_parties),
@@ -225,6 +273,7 @@ def _code_index_document(inputs: DfoInputs, base_parties: Mapping[str, dict | No
         whole_totals=declarations.whole_totals,
         whole_total_sets=declarations.whole_total_sets,
         listed_datasets=declarations.listed_datasets,
+        source_code_units=declarations.source_code_units,
     )
 
 
@@ -266,17 +315,113 @@ def _facet_provenances(facets: pa.Table) -> dict[str, str]:
     )
 
 
-def _variable_provenances(inputs: DfoInputs) -> dict[str, tuple[str, ...]]:
-    """Each covered variable's sorted provenances, from its rows' facets."""
-    pairs = inputs.coverage.group_by(["variable", FACET_COLUMN], use_threads=False).aggregate([])
-    found: dict[str, set[str]] = {}
-    for variable, facet_id in zip(
-        cast("list[str]", _strings(pairs["variable"]).to_pylist()),
-        cast("list[str]", _strings(pairs[FACET_COLUMN]).to_pylist()),
-        strict=True,
-    ):
-        found.setdefault(variable, set()).add(inputs.facet_provenances[facet_id])
-    return {variable: tuple(sorted(provenances)) for variable, provenances in found.items()}
+def _variable_facets(
+    series: pa.Table, facets: pa.Table, facet_provenances: Mapping[str, str]
+) -> tuple[
+    dict[str, tuple[str, ...]],
+    dict[str, dict[str, frozenset[str | None]]],
+    PlaceUnits,
+]:
+    """Each variable of `series` with its sorted provenances, with the units of its facets
+    under each provenance (a facet with no unit gives `None`), from its series' facets
+    (`facets`, whose provenances `facet_provenances` holds by facet), grouping `series` once,
+    and the `(place, unit)` pairs of each variable's series (`PlaceUnits`), grouped for a
+    variable when it is first asked for.
+
+    Every series counts, whatever roles its variable declares. A variable whose
+    `observationProperties` name no donor or recipient (one observed `observationAbout` a
+    place alone) has no coverage row, and its facets' datasets publish it. Raises
+    `PlatformRefusal` with code `unknown_facet` for a series naming a facet
+    `facet_provenances` lacks.
+    """
+    pairs = (
+        series.select(["variable_measured", "facet_id"])
+        .unify_dictionaries()
+        .group_by(["variable_measured", "facet_id"], use_threads=False)
+        .aggregate([])
+    )
+    variables = cast("list[str]", _strings(pairs["variable_measured"]).to_pylist())
+    facet_ids = cast("list[str]", _strings(pairs["facet_id"]).to_pylist())
+    if unknown := sorted(set(facet_ids) - facet_provenances.keys()):
+        raise PlatformRefusal(
+            "unknown_facet", f"series name facets the facet read lacks: {unknown[:5]}"
+        )
+    unit_of = dict(
+        zip(
+            cast("list[str]", _strings(facets["facet_id"]).to_pylist()),
+            cast("list[str | None]", facets["unit"].to_pylist()),
+            strict=True,
+        )
+    )
+    found: dict[str, dict[str, set[str | None]]] = {}
+    for variable, facet_id in zip(variables, facet_ids, strict=True):
+        found.setdefault(variable, {}).setdefault(facet_provenances[facet_id], set()).add(
+            unit_of.get(facet_id)
+        )
+    provenances = {variable: tuple(sorted(units)) for variable, units in found.items()}
+    units = {
+        variable: {provenance: frozenset(held) for provenance, held in by_provenance.items()}
+        for variable, by_provenance in found.items()
+    }
+    return provenances, units, PlaceUnits(series, unit_of, facet_provenances, variables=found)
+
+
+class PlaceUnits(Mapping[str, Mapping[str, frozenset[tuple[str, str | None]]]]):
+    """The `(place, unit)` pair of each series of a variable (`entity1` and its facet's unit)
+    under each provenance, by variable. Only a national-currency series-code pin reads it
+    (`code_index.export._check_national_currency_pins`), for its code's few StatVars, so a
+    variable's series are grouped by place when it is first asked for (`grouped`), and the
+    release's millions of series are never grouped by place whole."""
+
+    def __init__(
+        self,
+        series: pa.Table,
+        unit_of: Mapping[str, str | None],
+        facet_provenances: Mapping[str, str],
+        *,
+        variables: Collection[str],
+    ) -> None:
+        self._series = series
+        self._unit_of = unit_of
+        self._facet_provenances = facet_provenances
+        self._variables = tuple(variables)
+        self._grouped: dict[str, dict[str, frozenset[tuple[str, str | None]]]] = {}
+
+    @property
+    def grouped(self) -> frozenset[str]:
+        """The variables whose series have been grouped by place so far."""
+        return frozenset(self._grouped)
+
+    def __getitem__(self, variable: str) -> Mapping[str, frozenset[tuple[str, str | None]]]:
+        if variable not in self._variables:
+            raise KeyError(variable)
+        if (held := self._grouped.get(variable)) is not None:
+            return held
+        rows = (
+            self._series.select(["entity1", "facet_id"])
+            .filter(pc.equal(_strings(self._series["variable_measured"]), pa.scalar(variable)))
+            .unify_dictionaries()
+        )
+        pairs = rows.group_by(["entity1", "facet_id"], use_threads=False).aggregate([])
+        at_places: dict[str, set[tuple[str, str | None]]] = {}
+        for place, facet_id in zip(
+            cast("list[str]", _strings(pairs["entity1"]).to_pylist()),
+            cast("list[str]", _strings(pairs["facet_id"]).to_pylist()),
+            strict=True,
+        ):
+            at_places.setdefault(self._facet_provenances[facet_id], set()).add(
+                (place, self._unit_of.get(facet_id))
+            )
+        held = self._grouped[variable] = {
+            provenance: frozenset(pairs) for provenance, pairs in at_places.items()
+        }
+        return held
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._variables)
+
+    def __len__(self) -> int:
+        return len(self._variables)
 
 
 def _parties(inputs: DfoInputs, datasets: set[str]) -> dict[str, PartyPublication]:
@@ -518,6 +663,7 @@ __all__ = [
     "DfoInputs",
     "DfoParts",
     "MissingBaseParties",
+    "PlaceUnits",
     "ReleaseGraphReader",
     "base_party_ids",
     "build_dfo_parts",

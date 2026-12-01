@@ -39,6 +39,7 @@ from code_index.types import (
     PartyKind,
     ShapeSlotDefault,
     StatTypeWordDeclaration,
+    UnitPin,
     WholeTotalSet,
 )
 from dc_graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
@@ -98,6 +99,7 @@ class Declarations:
     code_systems: Sequence[CodeSystemConfig]
     datasets: Sequence[DatasetDeclaration]
     listed_datasets: Sequence[str]
+    source_code_units: Mapping[tuple[str, str], UnitPin]
     party_type_kinds: Mapping[str, PartyKind | None]
     party_kind_overrides: Mapping[str, KindOverride]
     total_groups: Mapping[str, TotalGroup]
@@ -184,6 +186,7 @@ DECLARATIONS: Final[Declarations] = Declarations(
     code_systems=code_index_declarations.CODE_SYSTEMS,
     datasets=code_index_declarations.DATASETS,
     listed_datasets=code_index_declarations.LISTED_DATASETS,
+    source_code_units=code_index_declarations.SOURCE_CODE_UNITS,
     party_type_kinds=code_index_declarations.PARTY_TYPE_KINDS,
     party_kind_overrides=code_index_declarations.PARTY_KIND_OVERRIDES,
     total_groups=code_index_declarations.TOTAL_GROUPS,

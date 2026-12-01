@@ -94,6 +94,7 @@ SLICE_DECLARATIONS = dataclasses.replace(
         if dataset.provenance in (_CRS, _IMPUTED)
     ),
     listed_datasets=(),
+    source_code_units={},
     party_kind_overrides={},
     total_groups={},
     private_providers={},

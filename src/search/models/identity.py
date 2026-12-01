@@ -187,6 +187,21 @@ class IdentityFacetValueRequest(StrictModel):
     request: IdentityUnitRequest = Field(description="the completed unit-conversion request")
 
 
+class IdentityFacetValueNationalCurrency(StrictModel):
+    """A unit-axis facet bound to each entity's own currency: at each entity bound to
+    `national_currency.role`, the facets whose unit is the one currency the graph's
+    `nationalCurrencyOf` names for that entity, served as published and never converted.
+    The conversion request naming the same role (`IdentityFacetValueRequest` with an
+    `IdentityCurrencyRole` currency) converts each row instead, and mints a different id.
+    Mirrors the identity core's national-currency binding (`docs/identity-v1.md` in
+    `spec-kit`)."""
+
+    state: Literal["value"] = "value"
+    national_currency: IdentityCurrencyRole = Field(
+        description="the entity role whose bound entity's own currency the facets carry"
+    )
+
+
 NULL_REF_FACET_AXES = frozenset({"measurementMethod", "unit"})
 """Facet axes an `IdentityFacetValueAbsent` binding may name, mirroring the identity core's
 null facet ref. Every facet carries a provenance, so a null provenance ref names nothing."""
@@ -234,14 +249,15 @@ def _facet_binding_tag(value: Any) -> str | None:
         if state == "set":
             return "set"
         if state == "value":
-            if "ref" in value and "request" in value:
-                # Both present: report the cleaner tag-not-found shape
-                # rather than tagging unit_request and letting
-                # IdentityFacetValueRequest's extra="forbid" reject the
-                # stray `ref` key with a less specific error.
+            if sum(key in value for key in ("ref", "request", "national_currency")) > 1:
+                # More than one present: report the cleaner tag-not-found
+                # shape rather than tagging one arm and letting its
+                # extra="forbid" reject the stray key with a less specific error.
                 return None
             if "request" in value:
                 return "unit_request"
+            if "national_currency" in value:
+                return "national_currency"
             if "ref" in value:
                 return "absent" if value["ref"] is None else "ref"
         return None
@@ -251,6 +267,8 @@ def _facet_binding_tag(value: Any) -> str | None:
         return "unit_request"
     if isinstance(value, IdentityFacetValueAbsent):
         return "absent"
+    if isinstance(value, IdentityFacetValueNationalCurrency):
+        return "national_currency"
     if isinstance(value, IdentityBindingValue):
         return "ref"
     return None
@@ -260,11 +278,13 @@ IdentityFacetBinding = Annotated[
     Annotated[IdentityBindingValue, Tag("ref")]
     | Annotated[IdentityBindingSet, Tag("set")]
     | Annotated[IdentityFacetValueRequest, Tag("unit_request")]
-    | Annotated[IdentityFacetValueAbsent, Tag("absent")],
+    | Annotated[IdentityFacetValueAbsent, Tag("absent")]
+    | Annotated[IdentityFacetValueNationalCurrency, Tag("national_currency")],
     Discriminator(_facet_binding_tag),
 ]
-"""Facet binding union: value, set, a unit-request value, or a null-ref value naming no
-declared value. Unbound facets are omitted from the sparse map; slots remain dense and use
+"""Facet binding union: value, set, a unit-request value, a null-ref value naming no
+declared value, or a national-currency value naming each entity's own currency. Unbound
+facets are omitted from the sparse map; slots remain dense and use
 ``IdentityBindingUnbound``."""
 
 
@@ -558,8 +578,9 @@ class BaseIdentity(StrictModel):
         description=(
             "sparse facet bindings (provenance/measurementMethod/unit); omitted entirely "
             "when no facet axis is bound, never an empty object. A facet axis that appears "
-            "is bound -- value, set, or (unit axis only) the request form -- never unbound: "
-            "the identity core refuses an unbound facet binding state, since a sparse map "
+            "is bound -- value, set, or (unit axis only) the request or national-currency "
+            "form -- never unbound: the identity core refuses an unbound facet binding "
+            "state, since a sparse map "
             "omits what is not bound rather than carrying it as unbound"
         ),
     )
@@ -589,6 +610,10 @@ class BaseIdentity(StrictModel):
         for axis, binding in (self.facets or {}).items():
             if isinstance(binding, IdentityFacetValueRequest) and axis != "unit":
                 raise ValueError(f"the request form is only valid on the unit axis (got {axis!r})")
+            if isinstance(binding, IdentityFacetValueNationalCurrency) and axis != "unit":
+                raise ValueError(
+                    f"the national-currency form is only valid on the unit axis (got {axis!r})"
+                )
             if isinstance(binding, IdentityFacetValueAbsent) and axis not in NULL_REF_FACET_AXES:
                 raise ValueError(
                     f"a null ref is only valid on the measurementMethod and unit axes (got {axis!r})"

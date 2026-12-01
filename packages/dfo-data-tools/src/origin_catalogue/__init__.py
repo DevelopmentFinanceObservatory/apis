@@ -35,6 +35,7 @@ from origin_catalogue.catalogue import (
 from origin_catalogue.context import (
     CatalogueNotBound,
     UnBlockedPlaces,
+    UnitEmptied,
     UnReadFailure,
     UnUnserved,
     bind_catalogue,
@@ -47,10 +48,14 @@ from origin_catalogue.context import (
     recording_un_blocked_places,
     scoped_reads,
     unbind_catalogue,
+    unit_emptied_record,
+    unit_held_reads,
+    unit_lifted_reads,
 )
 from origin_catalogue.origins import BASE, DFO, ORIGINS, UN_SYSTEM, DataCommons, OriginId
 from origin_catalogue.registry import Registry, RegistryError, load_registry
 from origin_catalogue.schema import CatalogueManifest, CataloguePointer, ScanLevel
+from origin_catalogue.unit_hold import UnitHold, UnitRefHold
 
 if TYPE_CHECKING:
     from origin_catalogue.artifact import (
@@ -120,6 +125,9 @@ __all__ = [
     "UnReadFailure",
     "UnTables",
     "UnUnserved",
+    "UnitEmptied",
+    "UnitHold",
+    "UnitRefHold",
     "bind_catalogue",
     "bound_catalogue",
     "current_catalogue",
@@ -135,4 +143,7 @@ __all__ = [
     "reset_catalogue_service",
     "scoped_reads",
     "unbind_catalogue",
+    "unit_emptied_record",
+    "unit_held_reads",
+    "unit_lifted_reads",
 ]

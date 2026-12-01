@@ -6,6 +6,8 @@ carry is withheld from the options, and every offered value passes the refusal w
 
 from __future__ import annotations
 
+import pytest
+
 from search.engine.facet_refusals import facet_refusal
 from search.engine.region.facet_probe import facet_pins
 from search.engine.region.option_coverage import _facet_options
@@ -13,7 +15,9 @@ from search.models import (
     FacetOptions,
     IdentityBindingSet,
     IdentityBindingValue,
+    IdentityCurrencyRole,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     TimeWindow,
 )
 from tests.engine._fake_coverage import build_coverage_index
@@ -300,3 +304,101 @@ def test_a_pin_is_judged_on_every_facet_in_or_out_of_the_window():
         )
         is None
     )
+
+
+_SV_GDP = "TESTFIXTURE/SubjectFacetOptions/GDP"
+_FRA = "country/FRA"
+_IMF = "dc/base/TestOutlook"
+
+# Kenya's GDP in shillings under the outlook, and in US dollars under the outlook by an
+# estimate and under the census provenance; France's only in euros, by a survey.
+_NATIONAL_GRAPH = FakeGraph(
+    obs={
+        f"{_SV_GDP}|{_KEN}": [
+            _facet("gdp-kes", years=range(2010, 2021), provenance=_IMF, unit="CurrencyKES"),
+            _facet(
+                "gdp-usd-est",
+                years=range(2010, 2021),
+                provenance=_IMF,
+                method="Estimated",
+                unit="CurrencyUSD",
+            ),
+            _facet(
+                "gdp-usd-census",
+                years=range(2010, 2021),
+                provenance=_OTHER_PROVENANCE,
+                unit="CurrencyUSD",
+            ),
+        ],
+        f"{_SV_GDP}|{_FRA}": [
+            _facet(
+                "gdp-eur",
+                years=range(2010, 2021),
+                provenance=_IMF,
+                method="Survey",
+                unit="CurrencyEUR",
+            ),
+        ],
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("places", "expected"),
+    [
+        pytest.param(
+            [_KEN],
+            {
+                "provenance": [_IMF],
+                "unit": ["CurrencyUSD", "CurrencyKES"],
+            },
+            id="kenya",
+        ),
+        pytest.param(
+            [_KEN, _FRA],
+            {
+                "provenance": [_IMF],
+                "measurementMethod": ["Survey", None],
+                "unit": ["CurrencyUSD", "CurrencyEUR", "CurrencyKES"],
+            },
+            id="kenya-and-france",
+        ),
+    ],
+)
+def test_options_beside_a_national_currency_pin_are_each_places_own_currency_values(
+    places, expected
+):
+    """Beside a unit bound to each place's national currency, a provenance or method is
+    offered only where a facet in its own place's currency carries it: Kenya's estimate and
+    census are in US dollars, so neither is offered, while France's survey in euros is. The
+    unit axis lists every currency, since a unit option replaces the pin."""
+    from types import MappingProxyType
+
+    from search.engine.unit.conversion_catalogue import (
+        ConversionCatalogue,
+        bound_conversion_catalogue,
+    )
+
+    national = IdentityFacetValueNationalCurrency(
+        national_currency=IdentityCurrencyRole(role="observationAbout")
+    )
+    catalogue = ConversionCatalogue(
+        recipes=MappingProxyType({}),
+        tables=MappingProxyType({}),
+        national_currencies=MappingProxyType({_KEN: "KES", _FRA: "EUR"}),
+        default_base_year=2024,
+    )
+    with bound_conversion_catalogue(catalogue):
+        options = _refs(
+            _facet_options(
+                [_SV_GDP],
+                {"observationAbout": places},
+                years=TimeWindow(start_year=2010, end_year=2024),
+                graph=_NATIONAL_GRAPH,
+                coverage=_EMPTY_COVERAGE,
+                pins=facet_pins({"unit": national}),
+                deadline=None,
+            )
+        )
+
+    assert options == expected

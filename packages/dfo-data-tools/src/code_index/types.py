@@ -55,9 +55,9 @@ class StatVarRow:
     CRS StatVars carry no `unit` arc, so this row has no unit field.
 
     `provenances` holds the provenance of every dataset that publishes
-    observations of this StatVar, sorted. The export joins it from a series
-    coverage build. A StatVar with no coverage row carries `()` and belongs to
-    no dataset.
+    observations of this StatVar, sorted. The export joins it from every series
+    of the release, whatever roles the StatVar declares. A StatVar no series
+    measures carries `()` and belongs to no dataset.
     """
 
     dcid: str
@@ -914,6 +914,31 @@ class WholeTotalSet:
     members: tuple[str, ...]
 
 
+NATIONAL_CURRENCY_ROLES = ("observationAbout", "origin", "destination")
+"""The roles identity v1's national-currency binding names."""
+
+
+@dataclass(frozen=True, slots=True)
+class NationalCurrency:
+    """A unit pin naming the currency of the place bound to `role`, as identity v1's
+    `{"national_currency": {"role": R}}` unit binding does: the facets whose unit is the one
+    currency the graph's `nationalCurrencyOf` names for that place, served as published."""
+
+    role: str
+
+
+type UnitPin = str | NationalCurrency
+"""The unit a series code names: a unit dcid, or the national currency of a role's place."""
+
+
+def unit_pin_to_json(pin: UnitPin) -> str | dict:
+    """The index document's form of `pin`: a unit dcid as itself, the national currency as
+    identity v1's `{"national_currency": {"role": R}}`."""
+    if isinstance(pin, NationalCurrency):
+        return {"national_currency": {"role": pin.role}}
+    return pin
+
+
 @dataclass(frozen=True, slots=True)
 class SourceCodeRow:
     """The StatVars a publisher's series code names under one provenance.
@@ -921,11 +946,16 @@ class SourceCodeRow:
     `code` is the publisher's series code as its `sourceIndicatorCode` arcs carry it,
     upper-cased ("DT.TDS.DEGG.CD"). `dcids` are the StatVar rows carrying the code under
     `provenance`, sorted. An IDS code names the aggregate series and, where the World Bank
-    publishes one, its by-creditor variant. One StatVar can carry several codes."""
+    publishes one, its by-creditor variant. One StatVar can carry several codes.
+
+    `unit` is the unit the publisher's code names (`SOURCE_CODE_UNITS`), where the code
+    pins one: WEO's `NGDPD` names US dollars and `NGDP` the national currency. A StatVar that
+    holds a pinned code holds every one of its codes pinned, to different units."""
 
     provenance: str
     code: str
     dcids: tuple[str, ...]
+    unit: UnitPin | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -935,10 +965,10 @@ class IndexStamp:
     `content_hash`
     gives the same stamp for identical exported rows.
 
-    `coverage_build` is the build id of the series coverage build the export
-    joined `StatVarRow.provenances` from, and `statvars_without_coverage`
-    counts the rows that build holds no series for. An index built in memory
-    names no build.
+    `coverage_build` is the build id of the release whose series the export
+    joined `StatVarRow.provenances` from, whatever roles a StatVar declares, and
+    `statvars_without_coverage` counts the rows no series of that release
+    measures. An index built in memory names no build.
     """
 
     graph_endpoint: str

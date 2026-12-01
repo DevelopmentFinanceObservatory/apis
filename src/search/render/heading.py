@@ -42,6 +42,7 @@ from search.models import (
     IdentityBindingValue,
     IdentityCurrencyRole,
     IdentityFacetValueAbsent,
+    IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
     OpenConstraintAxisFact,
@@ -318,6 +319,7 @@ def heading_for(
         measure_label_axes=resolved.measure_label_axes,
         measure_label_named_values=resolved.measure_label_named_values,
         unit_request=_unit_request(spec),
+        national_currency=_national_currency(spec),
         deflated_by=(
             resolved.unit_conversion.deflation_basis
             if resolved.unit_conversion is not None
@@ -402,6 +404,14 @@ def _unit_request(spec: Spec) -> IdentityUnitRequest | None:
     return unit_binding.request if isinstance(unit_binding, IdentityFacetValueRequest) else None
 
 
+def _national_currency(spec: Spec) -> IdentityCurrencyRole | None:
+    """The role whose entities' own currency the identity's unit binds, when it binds one."""
+    unit_binding = (spec.definition.identity.facets or {}).get("unit")
+    if isinstance(unit_binding, IdentityFacetValueNationalCurrency):
+        return unit_binding.national_currency
+    return None
+
+
 def heading_from_parts(
     slots: list[Slot],
     entities: list[Entity] | list[ResolvedEntity],
@@ -423,6 +433,7 @@ def heading_from_parts(
     measure_label_axes: Sequence[str] = (),
     measure_label_named_values: Sequence[tuple[str, str]] = (),
     unit_request: IdentityUnitRequest | None = None,
+    national_currency: IdentityCurrencyRole | None = None,
     deflated_by: DeflationBasis | None = None,
     entity_groups: Mapping[str, EntityGroup] | None = None,
     role_axis_facts: Sequence[RoleAxisFact] = (),
@@ -538,6 +549,7 @@ def heading_from_parts(
         shape,
         facets,
         unit_request=unit_request,
+        national_currency=national_currency,
         deflated_by=deflated_by,
         graph_measure_name=None if noun.stated else noun.text,
         wording=wording,
@@ -1008,6 +1020,7 @@ def _byline_unit(
     facets: Mapping[str, ResolvedFacet] | None,
     *,
     unit_request: IdentityUnitRequest | None,
+    national_currency: IdentityCurrencyRole | None,
     deflated_by: DeflationBasis | None,
     graph_measure_name: str | None,
     wording: RoleWording,
@@ -1019,7 +1032,9 @@ def _byline_unit(
     "constant 2024 euros", "current Guatemalan quetzales" (`price_basis_phrase`). The unit
     facet's ISO code (`ResolvedFacet.currency`) says which currency it is. A unit request
     for a role's currency names no single unit facet, so it reads as that role's currency
-    ("constant 2024 donor currency", `_role_currency_noun`). Other units are stated by
+    ("constant 2024 donor currency", `_role_currency_noun`), as does a unit bound to each
+    entity's own currency (``national_currency``) whose served facets name no one currency
+    ("current national currency"). Other units are stated by
     the heading when they change the magnitude (`_unit_heading_phrase`) or needed by no
     reader. A unit whose series disagree (``per_series``) reads nothing. The price basis
     is the unit request's, else the one the unit facet says the data states
@@ -1052,6 +1067,8 @@ def _byline_unit(
         noun = currency_noun(unit_class.currency, label=unit.label)
     elif unit_request is not None and isinstance(unit_request.currency, IdentityCurrencyRole):
         noun = _role_currency_noun(unit_request.currency, wording)
+    elif national_currency is not None:
+        noun = _role_currency_noun(national_currency, wording)
     else:
         return "", None
     stated_prices = unit.stated_prices if unit is not None else None

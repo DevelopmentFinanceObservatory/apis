@@ -39,6 +39,8 @@ from entity_resolution.membership import (
 from entity_resolution.shared import shared_memberships
 from graph_generation import FakeGeneration, GenerationStamp
 from origin_catalogue import current_catalogue
+from origin_catalogue.context import current_unit_hold
+from origin_catalogue.graph import held_facets
 from search.engine.clients.graph import (
     DetectedSV,
     Detection,
@@ -838,7 +840,9 @@ class FakeGraph:
             )
         key = f"{stat_var}|{entity}"
         raw = self._obs.get(key, [])
-        return [
+        # The deployment's client admits facets under the bound catalogue's unit hold
+        # (`origin_catalogue.graph.admit_facets`); the fixture applies the hold alone.
+        facets = [
             Facet(
                 earliest_date=f.get("earliestDate"),
                 latest_date=f.get("latestDate"),
@@ -866,6 +870,7 @@ class FakeGraph:
             )
             for i, f in enumerate(raw)
         ]
+        return held_facets(current_unit_hold(), facets, stat_var=stat_var, entity=entity)
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
         """Fetch fixture labels, preferring fixture index CodeRow labels when available."""

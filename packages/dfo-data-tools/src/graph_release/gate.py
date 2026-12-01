@@ -82,6 +82,7 @@ _OBSERVATION_ABOUT: Final[str] = "observationAbout"
 _STATISTICAL_VARIABLE: Final[str] = "StatisticalVariable"
 _ENTITY_COLUMNS: Final[tuple[str, ...]] = ("entity1", "entity2", "entity3")
 _BASE_PARTIES: Final[str] = "base_parties"
+_NATIONAL_CURRENCIES: Final[str] = "national_currencies"
 _EXAMPLES: Final[int] = 5
 _TYPE_OF: Final[str] = "typeOf"
 _FIVE_TUPLE_ARCS: Final[tuple[str, ...]] = (
@@ -445,14 +446,22 @@ def _variables_with_arcs(parts: PlatformParts) -> pa.Array:
 def check_dfo_rebuild(
     parts: PlatformParts, *, staged: Sequence[StagedPart], declarations: Declarations
 ) -> tuple[GateFinding, ...]:
-    """Rebuilds the DFO parts from `parts`, `declarations` and the staged `base_parties` file,
-    the mixer's answer the build stored, and compares the bytes with the staged DFO files."""
+    """Rebuilds the DFO parts from `parts`, `declarations` and the staged `base_parties` and
+    `national_currencies` files, the mixer's answers the build stored, and compares the bytes
+    with the staged DFO files."""
     written = {part.ref.name: part.path.read_bytes() for part in staged if part.ref.layer == DFO}
     base_parties = written.get(_BASE_PARTIES)
     if base_parties is None:
         return (GateFinding(GateCode.DFO_REBUILD_MISMATCH, "no base_parties part is staged"),)
+    national_currencies = written.get(_NATIONAL_CURRENCIES)
+    if national_currencies is None:
+        return (
+            GateFinding(GateCode.DFO_REBUILD_MISMATCH, "no national_currencies part is staged"),
+        )
     try:
-        rebuilt = build_dfo_parts(dfo_inputs(parts, declarations), base_parties).blobs()
+        rebuilt = build_dfo_parts(
+            dfo_inputs(parts, declarations), base_parties, national_currencies
+        ).blobs()
     except PlatformRefusal as refusal:
         return (
             GateFinding.from_refusal(
