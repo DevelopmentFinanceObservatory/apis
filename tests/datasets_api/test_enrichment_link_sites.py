@@ -37,6 +37,9 @@ _EXEMPT: dict[Site, str] = {
     ("datasets_api/maintenance.py", "_frame1_only_versions", "rendering_key"): (
         "looks up the canonical frame, which has no party-kind cell"
     ),
+    ("datasets_api/maintenance.py", "_hashless_versions", "rendering_key"): (
+        "looks up the canonical frame, which has no party-kind cell"
+    ),
     ("datasets_api/maintenance.py", "run_backfill_frame1", "ArtifactRecord"): (
         "re-links a canonical frame document, which has no party-kind cell"
     ),
