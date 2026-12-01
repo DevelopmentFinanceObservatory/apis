@@ -186,11 +186,11 @@ from datasets_api.analysis import (
     RootSource,
     SeveralMembers,
     SpecRoot,
+    answer_prepared,
     parsed_populations,
     prepare_analysis,
     resolve_roots,
     run_anchor,
-    run_prepared,
     stored_answer,
     stored_heads,
     verify_analysis,
@@ -520,6 +520,7 @@ def analysis_stores(current: Deps) -> AnalysisStores:
         enrichment=current.enrichment,
         site=current.settings.site,
         now=current.now,
+        ledger=current.materialise_ledger,
     )
 
 
@@ -794,14 +795,14 @@ def _analysis_job(
             on_hit=renew_on_hit(current),
         )
         if answer is None:
-            answer = run_prepared(
+            answer = answer_prepared(
                 prepared,
                 source=source,
                 stores=stores,
                 bounds=analysis_bounds(current),
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
-            ).body()
+            )
     return _ready(answer, body=body, prepared=prepared, current=current)
 
 
