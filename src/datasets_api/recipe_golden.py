@@ -48,6 +48,7 @@ from datasets_api.analysis import (
 from datasets_api.derived import root_rendering
 from datasets_api.output_digest import minted_variable_names, stat_vars
 from datasets_api.recipe_replay import StoredRootSource, frame_facts
+from datasets_api.recipe_store import check_stored_recipe
 from dfo_analysis_engine.frame_ref import FrameRef
 from materialise.formats import read_canonical_frame, write_canonical_frame
 
@@ -74,6 +75,8 @@ class CaseOutcome(StrEnum):
     PAST_MAX_BYTES = "past_max_bytes"
     # The roots pass the root-row cap, or a root is a frame1 document past the decode bound.
     OVER_CEILING = "over_ceiling"
+    # The recipe, or a derived root's, does not parse (`recipe_store.StoredRecipeInvalid`).
+    RECIPE_INVALID = "recipe_invalid"
 
 
 def record_case(
@@ -93,6 +96,8 @@ def record_case(
         FrameUnavailable: A root cannot be read.
         AnalysisTooLarge: `analysis_root_rows`, for roots past the root-row cap.
         OverCeilingError: `bytes`, for a root stored as a frame1 document past the decode bound.
+        StoredRecipeInvalid: The recipe, or a derived root's, does not parse
+            (`recipe_store.read_checked_recipe`).
     """
     recipe = source.recipe(spec_id=spec_id, content_version=content_version)
     output = source.stored_output(spec_id=spec_id, content_version=content_version)
@@ -166,6 +171,7 @@ class FixtureRootSource:
         body = self.body
         if (spec_id, content_version) != (body["spec_id"], body["content_version"]):
             return None
+        check_stored_recipe(body["recipe"], spec_id=spec_id, content_version=content_version)
         return body["recipe"]
 
     def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:

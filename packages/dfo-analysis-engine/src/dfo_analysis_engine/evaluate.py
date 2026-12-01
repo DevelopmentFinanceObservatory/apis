@@ -38,7 +38,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, get_args
 
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
 from pydantic import TypeAdapter, ValidationError
@@ -54,11 +54,12 @@ from dfo_analysis_engine.calls import (
     admit,
     build_op_spec,
     call_verb,
+    refused_parameter,
 )
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.op_spec import Populations
-from dfo_analysis_engine.recipe import derived_nodes, pair, rolling_places
+from dfo_analysis_engine.op_spec import OpSpec, ParameterInvalid, Populations, RollingRef
+from dfo_analysis_engine.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
 from dfo_analysis_engine.rolling import canonical_populations, rolling_roots
 from dfo_analysis_engine.steps import Step
@@ -67,6 +68,11 @@ __all__ = ["EvaluatedStep", "Evaluation", "Policy", "RootFrame", "evaluate", "la
 
 _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
+# The parameters each verb's op-spec declares, by verb, which a `latest` run may write.
+_DECLARED: dict[str, frozenset[str]] = {
+    str(model.model_fields["verb"].default): frozenset(model.model_fields)
+    for model in get_args(get_args(OpSpec)[0])
+}
 
 _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 
@@ -252,44 +258,68 @@ def _latest_period(tree: Mapping[str, Any], roots: Mapping[int, _Root]) -> Resol
     return latest_period(populations, list(reached.values()))
 
 
-def _anchored(parameters: Mapping[str, Any], *, period: str, latest: bool) -> dict[str, Any]:
+def _anchored(
+    parameters: Mapping[str, Any], *, verb: str, period: str, latest: bool
+) -> dict[str, Any]:
     """`parameters` of a rolling op-spec on the latest `period`: each literal a
     rolling reference governs (`recipe.rolling_places`) rewritten to `period` at
-    its offset under `latest`, else checked to be it.
+    its offset under `latest`, else checked to be it. Under `latest` a literal the
+    op-spec leaves out is one to fill when `verb`'s op-spec declares it, as a
+    `rank` window bound or a threshold's `value` (`recipe.check_rolling_place`).
 
     Raises:
         AnalysisRefused: `rolling_anchor_unresolved`, with detail `literal_differs`
             for a literal that is not the period at its offset, or
-            `literal_unshiftable` for an offset that moves the period off the calendar.
+            `literal_unshiftable` for an offset that moves the period off the calendar;
+            `op_spec_invalid` for a rolling entry or predicate list that does not parse,
+            a rolling threshold without its `op` or `column`, or a literal the op-spec
+            leaves out that `latest` does not fill.
     """
     anchored = copy.deepcopy(dict(parameters))
-    for holder, key, reference in list(rolling_places(anchored)):
-        place = key if holder is anchored else f"the {holder['op']} threshold on {holder['column']}"
+    fills = _DECLARED[verb] | {"value"} if latest else frozenset()
+    try:
+        places = []
+        for holder, key, reference in rolling_places(anchored):
+            check_rolling_place(anchored, holder, key, fills=fills)
+            places.append((holder, key, reference, _place(anchored, holder, key)))
+    except ParameterInvalid as exc:
+        raise refused_parameter(exc) from exc
+    for holder, key, reference, place in places:
         _anchor(holder, key, reference, place=place, period=period, latest=latest)
     return anchored
+
+
+def _place(parameters: Mapping[str, Any], holder: Mapping[str, Any], key: str) -> str:
+    """How a refusal names the literal at `holder[key]`, a place
+    `recipe.check_rolling_place` passed: the parameter's name, or the threshold
+    holding it."""
+    if holder is parameters:
+        return key
+    return f"the {holder['op']} threshold on {holder['column']}"
 
 
 def _anchor(
     holder: dict[str, Any],
     key: str,
-    reference: Mapping[str, Any],
+    reference: RollingRef,
     *,
     place: str,
     period: str,
     latest: bool,
 ) -> None:
     """Rewrite or check `holder[key]`, the literal at `place`. See `_anchored`."""
-    offset = int(reference["offset"])
+    offset = reference.offset
     try:
         expected: str | None = shift_period(period, offset)
     except (RollingError, FrameError):
         expected = None
-    literal = holder[key]
-    if latest and expected is not None:
-        holder[key] = expected
-        return
-    if literal == expected:
-        return
+    literal = holder.get(key)
+    if expected is not None:
+        if latest:
+            holder[key] = expected
+            return
+        if literal == expected:
+            return
     raise AnalysisRefused(
         Refusal.rolling_anchor_unresolved(
             detail="literal_unshiftable" if expected is None else "literal_differs",
@@ -332,7 +362,10 @@ class _Walk:
         parameters: Mapping[str, Any] = op_spec["parameters"]
         if self.periods is not None and isinstance(parameters.get(_ROLLING), Mapping):
             parameters = _anchored(
-                parameters, period=self.periods.period, latest=self.policy.latest
+                parameters,
+                verb=str(op_spec["verb"]),
+                period=self.periods.period,
+                latest=self.policy.latest,
             )
         try:
             built = build_op_spec({**parameters, **pairs, "verb": op_spec["verb"]})

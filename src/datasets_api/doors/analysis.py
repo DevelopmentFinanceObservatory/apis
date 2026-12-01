@@ -14,7 +14,9 @@
 - 202 `AnalysisPendingBody` with `Retry-After`, when a root's dataset is still building, or
   under `latest: "stored"` has no servable head and its rebuild is queued;
 - 500 `internal_error` when the pair the run computed already holds a different recipe or frame
-  (`analysis.AnalysisStoreDiverges`), a fault this service logs with both identities;
+  (`analysis.AnalysisStoreDiverges`), a fault this service logs with both identities, or when a
+  derived root's stored recipe holds a rolling entry that does not parse
+  (`recipe_store.StoredRecipeInvalid`), logged with the frame's identity and the entry's location;
 - a problem document otherwise. An engine refusal, `several_members`, `over_ceiling` and a root
   the runner cannot read (`snapshot_not_found`, `artifact_expired`, `recipe_not_found`,
   `rendering_not_recorded`) carry `retry_mode` and `fix` beside the code, as the engine's refusal body
@@ -176,11 +178,13 @@ from datasets_api.headers import NO_STORE_HEADERS
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principals, VerifyNotPermitted
+from datasets_api.recipe_store import StoredRecipeInvalid
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.timings import PhaseTimings, door_call, phase
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
+from dfo_analysis_engine.result import StatVarsSummed
 from dfo_platform import ProblemSpec
 from dfo_platform.caller import CallerHeaderInvalid, CallerUnresolved, resolve_caller
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -225,17 +229,6 @@ class CallerOverShare(Refusal):
             f"this caller already has {share} analysis requests {stage} on this instance, its "
             "share; retry once one of them ends"
         )
-
-
-class StatVarsSummed(BaseModel):
-    """A root whose groupby summed its StatVars into one series, the version it summed into
-    and how many StatVars with data it summed (its `sum_variables` step's `summed.count`)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    spec_id: str
-    content_version: str
-    count: int = Field(ge=2)
 
 
 class RootVersion(BaseModel):
@@ -1068,6 +1061,7 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
             RootRenderingUnreadable,
             AnalysisTooLarge,
             AnalysisStoreDiverges,
+            StoredRecipeInvalid,
             AnalysisBackpressure,
             CallerOverShare,
             # A dataset root whose queued rebuild failed (`datasets_api.analysis_roots`).
@@ -1098,6 +1092,11 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
                 ),
                 AnalysisTooLarge(ceiling_kind="analysis_nodes", count=65, cap=64),
                 AnalysisStoreDiverges(spec_id="ops_exemplar", content_version="ocv_exemplar"),
+                StoredRecipeInvalid(
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    at="tree.op_spec.parameters.rolling.window_end",
+                ),
                 AnalysisBackpressure(),
                 CallerOverShare(stage="keying", share=10),
                 RefreshRebuildFailed(operation_id="op_exemplar", refusal_code="over_ceiling"),

@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+from collections.abc import Callable
 from datetime import timedelta
 from importlib.resources import files
 from types import SimpleNamespace
@@ -30,6 +31,7 @@ from datasets_api.analysis import (
     AnchorRequest,
     DatasetRoot,
     RootRecipeMissing,
+    RootSource,
     SeveralMembers,
     column_for,
     prepare_analysis,
@@ -38,14 +40,17 @@ from datasets_api.analysis import (
     run_prepared,
     stored_answer,
 )
+from datasets_api.analysis_roots import LiveRootSource
 from datasets_api.doors.analysis import classify_analysis_exception
 from datasets_api.manifest_models import ArtifactEntryModel
 from datasets_api.output_digest import output_digest
-from datasets_api.recipe_store import ReplayedFrame
+from datasets_api.recipe_replay import StoredRootSource
+from datasets_api.recipe_store import ReplayedFrame, StoredRecipeInvalid
 from dfo_analysis_engine import execution_identity
 from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.evaluate import RootFrame, evaluate
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.recipe import derived_nodes, pair
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from materialise.frame_build import build_frame
@@ -64,7 +69,9 @@ from ._analysis_doubles import (
     ref_of,
     source,
     step,
+    strip_rolling_rule,
 )
+from ._deps_doubles import Unwired
 from ._description_doubles import read_record, store_as_frame1_era
 from ._frame_doubles import canonical_frame_digest
 
@@ -1179,6 +1186,177 @@ _A_YEAR_BACK = {"anchor": "latest", "offset": -1}
 def test_a_rolling_argument_of_the_wrong_shape_refuses_op_spec_invalid(arguments: dict) -> None:
     stores = Stores()
     tree = step("growth", dataset(AID, AID_V1), entity_by=["destination"], **arguments)
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(stores, tree)
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+
+
+_ROLLING_LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
+
+
+def _growth_with(**arguments: object) -> dict:
+    return step("growth", dataset(AID, AID_V1), entity_by=["destination"], **arguments)
+
+
+def _growth_from(start: dict) -> dict:
+    return _growth_with(window_start=start, window_end=_LATEST)
+
+
+def _filter_with(**threshold: object) -> dict:
+    predicate = {"kind": "ordered_threshold", "column": "time_period", "op": "gte", **threshold}
+    return step("filter", dataset(AID, AID_V1), predicates=[predicate])
+
+
+@pytest.mark.parametrize(
+    ("tree", "at"),
+    [
+        pytest.param(
+            _growth_from({**_A_YEAR_BACK, "rule": "half1"}), "window_start", id="rule-stated"
+        ),
+        pytest.param(_growth_from({"anchor": "latest"}), "window_start", id="no-offset"),
+        pytest.param(_growth_from({"anchor": "latest", "offset": 1}), "window_start", id="forward"),
+        pytest.param(
+            _filter_with(value={**_A_YEAR_BACK, "rule": "half1"}),
+            "predicates.0.value",
+            id="threshold-rule-stated",
+        ),
+        pytest.param(
+            _growth_with(
+                window_start="2021",
+                window_end=None,
+                rolling={"window_end": {"anchor": "latest", "offset": 0}},
+            ),
+            "rolling.window_end",
+            id="overlay-without-rule",
+        ),
+        pytest.param(
+            _growth_with(
+                window_start="2021",
+                window_end="2022",
+                rolling={"window_end": {"anchor": "latest", "rule": "half1"}},
+            ),
+            "rolling.window_end",
+            id="overlay-without-offset",
+        ),
+        pytest.param(
+            _growth_with(
+                window_start=_A_YEAR_BACK,
+                window_end=_LATEST,
+                rolling={"window_end": _ROLLING_LATEST},
+            ),
+            "rolling.window_end",
+            id="relative-bound-the-overlay-names",
+        ),
+        pytest.param(
+            _growth_with(
+                window_start=_A_YEAR_BACK, window_end=_LATEST, rolling={"window_end": "latest"}
+            ),
+            "rolling.window_end",
+            id="relative-bound-beside-a-non-object-overlay-entry",
+        ),
+        pytest.param(
+            _filter_with(value=_A_YEAR_BACK, rolling=_ROLLING_LATEST),
+            "predicates.0",
+            id="relative-threshold-beside-rolling",
+        ),
+        pytest.param(
+            _filter_with(column="value", value=_A_YEAR_BACK),
+            "predicates.0",
+            id="relative-threshold-off-time-period",
+        ),
+    ],
+)
+def test_a_rolling_argument_the_engines_models_refuse_names_where(tree: dict, at: str) -> None:
+    """A period given as an object is a `RelativeYear`, `{anchor: "latest", offset: n}` with
+    `n <= 0` and no rule, and an overlay entry is a `RollingRef`. A relative year lifts into
+    the overlay only where the op-spec's rules take one, so nothing the caller stated is
+    overwritten."""
+    stores = Stores()
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(stores, tree)
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+    assert isinstance(raised.value.__cause__, ParameterInvalid)
+    assert raised.value.__cause__.at == at
+
+
+@pytest.mark.parametrize(
+    ("entry", "error"),
+    [
+        pytest.param("latest", TypeError, id="non-object"),
+        pytest.param(_ROLLING_LATEST, ValueError, id="a-rolling-reference"),
+    ],
+)
+def test_an_overlay_entry_beside_a_relative_bound_is_refused_at_the_entry(
+    entry: object, error: type[Exception]
+) -> None:
+    tree = _growth_with(
+        window_start=_A_YEAR_BACK, window_end=_LATEST, rolling={"window_end": entry}
+    )
+
+    with pytest.raises(AnalysisRefused) as raised:
+        _run(Stores(), tree)
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+    invalid = raised.value.__cause__
+    assert isinstance(invalid, ParameterInvalid) and invalid.at == "rolling.window_end"
+    assert type(invalid.error) is error
+
+
+def test_a_stored_recipe_whose_rolling_entry_does_not_parse_refuses_naming_it() -> None:
+    """A derived root's stored recipe is checked when it is read: a corrupt rolling entry is
+    the store's fault, named with the frame and the entry."""
+    stores = Stores()
+    ref = _run(stores, _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST)).evaluation.ref
+    strip_rolling_rule(stores, spec_id=ref.spec_id, content_version=ref.content_version)
+
+    with pytest.raises(StoredRecipeInvalid) as raised:
+        _run(stores, ref.model_dump())
+
+    assert (raised.value.spec_id, raised.value.at) == (
+        ref.spec_id,
+        "tree.op_spec.parameters.rolling.window_start",
+    )
+
+
+@pytest.mark.parametrize(
+    "root_source",
+    [
+        pytest.param(
+            lambda stores: LiveRootSource(deps=Unwired("deps"), recipes=stores.recipe_store),
+            id="analysis-door",
+        ),
+        pytest.param(
+            lambda stores: StoredRootSource(
+                snapshot_reader=stores.snapshot_reader,
+                artifact_store=stores.artifact_store,
+                recipes=stores.recipe_store,
+                now=lambda: stores.now,
+                fold_max_rows=1_000_000,
+            ),
+            id="recipe-replay",
+        ),
+    ],
+)
+def test_a_root_source_refuses_a_stored_recipe_whose_rolling_entry_does_not_parse(
+    root_source: Callable[[Stores], RootSource],
+) -> None:
+    stores = Stores()
+    ref = _run(stores, _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST)).evaluation.ref
+    strip_rolling_rule(stores, spec_id=ref.spec_id, content_version=ref.content_version)
+
+    with pytest.raises(StoredRecipeInvalid) as raised:
+        root_source(stores).recipe(spec_id=ref.spec_id, content_version=ref.content_version)
+
+    assert raised.value.at == "tree.op_spec.parameters.rolling.window_start"
+
+
+def test_null_predicates_beside_a_rolling_window_refuse_op_spec_invalid() -> None:
+    stores = Stores()
+    tree = _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST, predicates=None)
 
     with pytest.raises(AnalysisRefused) as raised:
         _run(stores, tree)

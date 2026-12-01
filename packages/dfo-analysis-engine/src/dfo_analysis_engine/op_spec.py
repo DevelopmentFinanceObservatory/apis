@@ -33,6 +33,10 @@ overlay is hashed with the literals, so a rolling call and a fixed call over
 the same periods compute the same rows under different `ops_` ids. Nothing in
 this module reads a frame. Whoever builds the call resolves the latest period
 and writes the literals.
+
+An offset, in `RollingRef` and in `RelativeYear`, counts periods at the frame's
+grain: one year on an annual frame, one quarter on a quarterly one.
+`RelativeYear` is named for the annual frames most data holds.
 """
 
 from __future__ import annotations
@@ -43,7 +47,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Annotated, Literal, NotRequired, Self, TypedDict
 
-from dfo_frame_grammar import shift_period
+from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from dfo_frame_grammar.grammar import (
     TIME_PERIOD_COLUMN,
     DeflationBasis,
@@ -129,6 +133,72 @@ class RollingRef(BaseModel):
     anchor: Literal["latest"]
     offset: int = Field(strict=True, ge=MIN_ROLLING_OFFSET, le=0)
     rule: Literal["half1"]
+
+
+class ParameterInvalid(ValueError):
+    """A request or stored op-spec parameter at `at`, such as `window_start` or
+    `predicates.0.value`, that one of this module's models or rules refuses with
+    `error`."""
+
+    def __init__(self, at: str, error: Exception) -> None:
+        self.at = at
+        self.error = error
+        super().__init__(f"{at}: {error}")
+
+
+# The offset of a `RelativeYear`, as the model and a tool's listing describe it.
+_RELATIVE_OFFSET_DESCRIPTION = (
+    "Periods back from the latest period of the data, at the frame's grain: one year on an "
+    "annual frame, one quarter on a quarterly one. 0 is the latest period itself."
+)
+
+
+class RelativeYear(BaseModel):
+    """A period given as its distance from the latest period of the data, in
+    periods at the frame's grain: on an annual frame 0 is the latest year and
+    -9 the year nine years before it, and on a quarterly frame -1 is the
+    quarter before the latest. It is the frame grammar's relative-period form
+    `{anchor: "latest", offset: n}`, which states no rule. The name says year
+    because most frames are annual.
+
+    A request states one in place of a window bound or a `time_period`
+    threshold. The analysis door lifts it into the op-spec's `rolling`
+    overlay (`as_rolling_ref`) and fills the literal year from the tree's
+    latest year before the op-spec computes, so `calls.call_verb` refuses an
+    op-spec that still holds one.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    anchor: Literal["latest"]
+    offset: int = Field(
+        strict=True, ge=MIN_ROLLING_OFFSET, le=0, description=_RELATIVE_OFFSET_DESCRIPTION
+    )
+
+    def as_rolling_ref(self) -> RollingRef:
+        """The overlay entry that follows this year: its offset under `ANCHOR_RULE`."""
+        return RollingRef(anchor="latest", offset=self.offset, rule=ANCHOR_RULE)
+
+
+# A `RelativeYear` as a tool lists it: the model's schema without its titles.
+_RELATIVE_YEAR_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "anchor": {"const": "latest", "type": "string"},
+        "offset": {
+            "type": "integer",
+            "minimum": MIN_ROLLING_OFFSET,
+            "maximum": 0,
+            "description": _RELATIVE_OFFSET_DESCRIPTION,
+        },
+    },
+    "required": ["anchor", "offset"],
+    "additionalProperties": False,
+}
+ListedRelativeYear = Annotated[RelativeYear, WithJsonSchema(_RELATIVE_YEAR_SCHEMA)]
+Year = Annotated[str, Field(pattern=r"^[0-9]{4}$")]
+# A window bound: a calendar year, or one relative to the latest.
+WindowYear = Year | ListedRelativeYear
 
 
 class RootPopulation(BaseModel):
@@ -298,7 +368,10 @@ def _implied_anchor(literal: str, ref: RollingRef) -> str:
 
 
 def _check_window_rolling(
-    rolling: WindowRolling | None, *, window_start: str | None, window_end: str | None
+    rolling: WindowRolling | None,
+    *,
+    window_start: str | RelativeYear | None,
+    window_end: str | RelativeYear | None,
 ) -> None:
     """Refuse an overlay on a bound the op-spec does not state, and two rolling
     bounds whose literals are not the same latest period at their offsets:
@@ -314,12 +387,40 @@ def _check_window_rolling(
             continue
         if literal is None:
             raise ValueError(f"rolling.{name} is set, but {name} is not")
-        anchors.add(_implied_anchor(literal, ref))
+        check_relative_bound(name, literal, ref)
+        if isinstance(literal, str):
+            anchors.add(_implied_anchor(literal, ref))
     if len(anchors) > 1:
         raise ValueError(
             "window_start and window_end disagree with their rolling offsets: "
             f"they imply the latest periods {sorted(anchors)}"
         )
+
+
+def check_relative_bound(name: str, literal: object, ref: RollingRef | None) -> None:
+    """Refuse a window bound `name` that is a `RelativeYear` and is also governed by
+    the rolling overlay's `ref`: a relative bound follows the latest year on its own.
+
+    Raises:
+        ParameterInvalid: at `rolling.<name>`, when `literal` is relative and `ref`
+            is set.
+    """
+    if ref is not None and isinstance(literal, RelativeYear):
+        raise ParameterInvalid(
+            f"rolling.{name}", ValueError(f"must be unset, since {name} is relative")
+        )
+
+
+def _window_order(start: str | RelativeYear | None, end: str | RelativeYear | None) -> int | None:
+    """How many periods `end` lies after `start`: years between two calendar
+    years, and periods at the frame's grain between two relative bounds. `None`
+    when that is unknown here: a bound is unset, or one is a year and the other
+    relative."""
+    if isinstance(start, RelativeYear) and isinstance(end, RelativeYear):
+        return end.offset - start.offset
+    if isinstance(start, str) and isinstance(end, str):
+        return int(end) - int(start)
+    return None
 
 
 class OrderedThresholdPredicate(BaseModel):
@@ -335,6 +436,7 @@ class OrderedThresholdPredicate(BaseModel):
     `time_period` must be a well-formed period string, checked here ahead
     of the engine; a string against any other column passes op-spec
     validation unchecked and reaches the engine's own type check instead.
+    A `RelativeYear` is a `time_period` threshold the analysis door fills.
 
     `rolling` marks a `time_period` threshold as following the latest period:
     `value` stays the literal period the comparison runs on. It sits on the
@@ -347,15 +449,36 @@ class OrderedThresholdPredicate(BaseModel):
     kind: Literal["ordered_threshold"] = "ordered_threshold"
     column: str = Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)
     op: Literal["gt", "gte", "lt", "lte", "eq", "ne"]
-    value: float | Annotated[str, Field(max_length=_MAX_ORDERED_THRESHOLD_STRING_CHARS)]
-    rolling: Annotated[RollingRef | None, HASHED_WHEN_SET] = None
+    value: (
+        float
+        | Annotated[str, Field(max_length=_MAX_ORDERED_THRESHOLD_STRING_CHARS)]
+        | ListedRelativeYear
+    )
+    rolling: Annotated[
+        RollingRef | None,
+        HASHED_WHEN_SET,
+        Field(
+            description=(
+                "Marks a time_period threshold as following the latest period of the data, "
+                "{anchor: 'latest', offset: 0, rule: 'half1'}, with offset counting whole "
+                "periods back: value stays the literal period the comparison runs on."
+            )
+        ),
+    ] = None
 
     @model_validator(mode="after")
     def _validate_value(self) -> OrderedThresholdPredicate:
         """A numeric operand must be finite. A string operand against
         `time_period` must be a well-formed period string; a string operand
-        against any other column passes through unchecked here."""
-        if isinstance(self.value, str):
+        against any other column passes through unchecked here. A relative
+        year is a `time_period` threshold's value, which follows the latest
+        period with no `rolling` beside it."""
+        if isinstance(self.value, RelativeYear):
+            if self.column != TIME_PERIOD_COLUMN:
+                raise ValueError(f"a relative year is a {TIME_PERIOD_COLUMN} threshold's value")
+            if self.rolling is not None:
+                raise ValueError("a relative year already follows the latest period")
+        elif isinstance(self.value, str):
             if self.column == TIME_PERIOD_COLUMN:
                 validate_time_period(self.value)
         elif not math.isfinite(self.value):
@@ -664,11 +787,13 @@ class GrowthOpSpec(_OpSpecBase):
 
     `rolling` says which of the two years follow the latest period
     (`WindowRolling`). The years stay literal and keep the ordering rule.
+    A bound may instead be a `RelativeYear`, which the analysis door fills;
+    two relative bounds keep the ordering rule by their offsets.
     """
 
     verb: Literal[Verb.GROWTH] = Verb.GROWTH
-    window_start: str = Field(pattern=r"^[0-9]{4}$")
-    window_end: str = Field(pattern=r"^[0-9]{4}$")
+    window_start: WindowYear
+    window_end: WindowYear
     entity_by: tuple[
         Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
     ] = ()
@@ -678,7 +803,8 @@ class GrowthOpSpec(_OpSpecBase):
 
     @model_validator(mode="after")
     def _window_is_ordered(self) -> GrowthOpSpec:
-        if int(self.window_end) <= int(self.window_start):
+        order = _window_order(self.window_start, self.window_end)
+        if order is not None and order <= 0:
             raise ValueError("window_end must be a later year than window_start")
         return self
 
@@ -719,7 +845,8 @@ class RankOpSpec(_OpSpecBase):
     not the rank position.
 
     `rolling` says which of the window's years follow the latest period
-    (`WindowRolling`), and names only a bound that is set.
+    (`WindowRolling`), and names only a bound that is set. A bound may
+    instead be a `RelativeYear`, as on `GrowthOpSpec`.
 
     `partition_by`, left empty, ranks every entity in one ranking. Set, it
     names the role columns of each partition. The entities sharing a
@@ -736,8 +863,8 @@ class RankOpSpec(_OpSpecBase):
         Field(min_length=1)
     )
     aggregation: str | None = Field(default=None, max_length=_MAX_AGGREGATION_NAME_CHARS)
-    window_start: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
-    window_end: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
+    window_start: WindowYear | None = None
+    window_end: WindowYear | None = None
     unit: PinnedUnit | None = None
     ascending: bool = False
     per_period: bool = False
@@ -759,11 +886,8 @@ class RankOpSpec(_OpSpecBase):
     def _window_bounds_are_paired(self) -> RankOpSpec:
         if (self.window_start is None) != (self.window_end is None):
             raise ValueError("window_start and window_end must both be set, or both be None")
-        if (
-            self.window_start is not None
-            and self.window_end is not None
-            and int(self.window_end) < int(self.window_start)
-        ):
+        order = _window_order(self.window_start, self.window_end)
+        if order is not None and order < 0:
             raise ValueError("window_end must not be earlier than window_start")
         return self
 
@@ -956,8 +1080,10 @@ class FilterOpSpec(_OpSpecBase):
 
     A rolling threshold carries its own `RollingRef`. `rolling` holds the
     populations the latest period is taken over (`FilterRolling`), and is set
-    exactly when a threshold is rolling. Every rolling threshold of one filter
-    stands for the same latest period.
+    exactly when a threshold is rolling. A `RelativeYear` threshold follows the
+    latest period too, so `rolling` may stand beside one; `calls.call_verb`
+    refuses it as a relative year the analysis door did not fill. Every rolling
+    threshold of one filter stands for the same latest period.
     """
 
     verb: Literal[Verb.FILTER] = Verb.FILTER
@@ -972,7 +1098,12 @@ class FilterOpSpec(_OpSpecBase):
             if isinstance(predicate, OrderedThresholdPredicate)
             and (anchor := predicate.implied_anchor()) is not None
         }
-        if self.rolling is not None and not anchors:
+        relative = any(
+            isinstance(predicate, OrderedThresholdPredicate)
+            and isinstance(predicate.value, RelativeYear)
+            for predicate in self.predicates
+        )
+        if self.rolling is not None and not anchors and not relative:
             raise ValueError("rolling is set, but no predicate is rolling")
         if self.rolling is None and anchors:
             raise ValueError("a predicate is rolling, but rolling states no population")

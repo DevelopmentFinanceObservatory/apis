@@ -266,9 +266,9 @@ and nothing is published, pinned or recorded. It writes one JSON line per recipe
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 stored, computed, detail}`, and one `datasets_recipes_diffed` line holding the count of each
 outcome (`equal`, `differs`, `roots_unreadable`, `over_ceiling`, `frame_unreadable`, as
-`recipe_replay` defines them) per family (`compare`,
-`sum_of`, `other`) and in total. It exits 1 when any recipe differs, with that line at `ERROR`
-severity. It reads the settings `sweep` reads.
+`recipe_replay` defines them, and `recipe_invalid` for a stored recipe that does not parse) per
+family (`compare`, `sum_of`, `other`) and in total. It exits 1 when any recipe differs or does not
+parse, with that line at `ERROR` severity. It reads the settings `sweep` reads.
 
 `record-recipe-golden --out DIR [--limit N] [--max-bytes B] [--origin NAME]` writes up to `N`
 (default 50) recipes whose roots and stored frame it can read, with those frames, into `DIR`, one
@@ -442,8 +442,8 @@ from datasets_api.operations.worker_app import _live_deps_factory
 from datasets_api.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
 from datasets_api.party_totals import PartyTotalsCut, cut_frame
 from datasets_api.recipe_golden import DEFAULT_MAX_BYTES, CaseOutcome, record_case
-from datasets_api.recipe_replay import ReplayOutcome, StoredRootSource, replay_recipe
-from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.recipe_replay import Replay, ReplayOutcome, StoredRootSource, replay_recipe
+from datasets_api.recipe_store import LiveRecipeStore, StoredRecipeInvalid, read_checked_recipe
 from datasets_api.reconciliation import sweep
 from datasets_api.recorded_rendering import (
     derived_version_sums,
@@ -482,7 +482,9 @@ from datasets_api.warning_backfill import (
 )
 from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
+from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.recipe import (
+    check_rolling_entries,
     normal_form,
     normal_form_hash,
     replay_key,
@@ -2094,27 +2096,37 @@ def run_diff_recipes(
     *, store: DatasetStore, artifact_store: ArtifactStore, report: TextIO, now: Clock = utc_now
 ) -> int:
     """Replay every stored recipe, write each one that is not equal to `report` and emit the
-    counts. Return how many differ."""
+    counts. Return how many differ or do not parse (`ReplayOutcome.RECIPE_INVALID`)."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
     fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
     recipes = LiveRecipeStore(store=store)
     for spec_id, content_version in stored_recipe_pairs(store):
-        record = recipes.read_recipe(spec_id=spec_id, content_version=content_version)
-        if record is None:
-            continue
-        replay = replay_recipe(
-            spec_id=spec_id,
-            content_version=content_version,
-            recipe=record.body,
-            source=_replay_source(
-                store, artifact_store=artifact_store, now=now, fold_max_rows=fold_max_rows
-            ),
-        )
+        try:
+            record = read_checked_recipe(recipes, spec_id=spec_id, content_version=content_version)
+        except StoredRecipeInvalid as invalid:
+            replay = Replay(
+                spec_id=spec_id,
+                content_version=content_version,
+                family="other",
+                outcome=ReplayOutcome.RECIPE_INVALID,
+                detail=str(invalid),
+            )
+        else:
+            if record is None:
+                continue
+            replay = replay_recipe(
+                spec_id=spec_id,
+                content_version=content_version,
+                recipe=record.body,
+                source=_replay_source(
+                    store, artifact_store=artifact_store, now=now, fold_max_rows=fold_max_rows
+                ),
+            )
         counts[replay.family][replay.outcome] += 1
         if replay.outcome is not ReplayOutcome.EQUAL:
             report.write(json.dumps(replay.as_json(), sort_keys=True) + "\n")
     totals = {outcome: sum(by[outcome] for by in counts.values()) for outcome in ReplayOutcome}
-    differs = totals[ReplayOutcome.DIFFERS]
+    differs = totals[ReplayOutcome.DIFFERS] + totals[ReplayOutcome.RECIPE_INVALID]
     emit(
         "datasets_recipes_diffed",
         severity="ERROR" if differs else "INFO",
@@ -2143,7 +2155,8 @@ def run_record_recipe_golden(
     now: Clock = utc_now,
 ) -> None:
     """Write up to `limit` readable recipes with their frames under `out`, one case each,
-    labelled `origin`."""
+    labelled `origin`. A recipe that does not parse is skipped under
+    `CaseOutcome.RECIPE_INVALID`, with a line naming the entry, and the run goes on."""
     outcomes = dict.fromkeys(CaseOutcome, 0)
     fold_max_rows = FoldCeilingSettings.from_env().groupby_fold_max_rows
     for spec_id, content_version in stored_recipe_pairs(store):
@@ -2170,6 +2183,17 @@ def run_record_recipe_golden(
                 ceiling_kind=bounded.ceiling_kind,
             )
             outcome = CaseOutcome.OVER_CEILING
+        except StoredRecipeInvalid as invalid:
+            emit(
+                "datasets_recipe_golden_skipped",
+                severity="WARNING",
+                spec_id=spec_id,
+                content_version=content_version,
+                reason=CaseOutcome.RECIPE_INVALID.value,
+                recipe_spec_id=invalid.spec_id,
+                at=invalid.at,
+            )
+            outcome = CaseOutcome.RECIPE_INVALID
         outcomes[outcome] += 1
     written = outcomes.pop(CaseOutcome.WRITTEN)
     emit(
@@ -2198,6 +2222,9 @@ class RecipeSkip(StrEnum):
     # A pin of a constant-price unit without its basis whose roots give no basis or several, or
     # a root whose stored version cannot tell (`_root_bases`).
     BASIS_UNDETERMINED = "basis_undetermined"
+    # A corrupt recipe (`dfo_analysis_engine.recipe.check_rolling_entries`): a rolling entry
+    # or predicate list that does not parse, or a tree node without the object the walk reads.
+    ROLLING_ENTRY_INVALID = "rolling_entry_invalid"
 
 
 class BasisCause(StrEnum):
@@ -2288,6 +2315,19 @@ def run_normalise_recipes(
         old_hash, old_key = str(row["normal_form_hash"]), str(row["replay_key"])
         new_key: str | None = None
         skip: RecipeSkip | None = None
+        try:
+            check_rolling_entries(stored.get("tree"))
+        except ParameterInvalid as exc:
+            skipped[RecipeSkip.ROLLING_ENTRY_INVALID] += 1
+            emit(
+                "datasets_recipe_normalise_skipped",
+                severity="WARNING",
+                spec_id=spec_id,
+                content_version=content_version,
+                reason=RecipeSkip.ROLLING_ENTRY_INVALID.value,
+                at=exc.at,
+            )
+            continue
         rewritten, undetermined = _normalised_recipe(stored, root_bases=root_bases)
         if rewritten is not None:
             new_hash, new_key = _recipe_hashes(rewritten)
@@ -2315,7 +2355,7 @@ def run_normalise_recipes(
                 spec_id=spec_id,
                 content_version=content_version,
                 reason=skip.value,
-                replay_key=new_key,
+                **({} if new_key is None else {"replay_key": new_key}),
                 **(
                     {}
                     if undetermined is None

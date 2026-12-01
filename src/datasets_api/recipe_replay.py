@@ -33,7 +33,10 @@ reports the stored frame's `cv_` alone. Its `Replay.outcome` is one of:
   node cap (`analysis_nodes`), roots past the root-row cap (`analysis_root_rows`), or a root
   stored as a frame1 document past the decode bound (`bytes`), its `detail` naming the ceiling
   kind;
-- `frame_unreadable`: the stored frame itself is no longer held.
+- `frame_unreadable`: the stored frame itself is no longer held;
+- `recipe_invalid`: the recipe, or the recipe of a derived root it reads, does not parse
+  (`recipe_store.StoredRecipeInvalid`), its `detail` naming the pair and the entry. A recipe
+  that does not parse at the top is sorted `other`, since its verbs cannot be read.
 
 `recipe_family` sorts a recipe as `compare` when any of its steps is a `compare`, else `sum_of`
 when any is a `sum_of`, else `other`, since those two verbs pair their sides by role and their
@@ -81,7 +84,7 @@ from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.derived import root_rendering
 from datasets_api.mint_models import MintOptions
 from datasets_api.output_digest import minted_variable_names, output_digest
-from datasets_api.recipe_store import RecipeReader
+from datasets_api.recipe_store import RecipeReader, StoredRecipeInvalid, read_checked_recipe
 from datasets_api.render import (
     artifact_rendering,
     complete_rendering,
@@ -132,7 +135,7 @@ class StoredRootSource:
         return None
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
-        record = self.recipes.read_recipe(spec_id=spec_id, content_version=content_version)
+        record = read_checked_recipe(self.recipes, spec_id=spec_id, content_version=content_version)
         return None if record is None else record.body
 
     def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
@@ -349,6 +352,7 @@ class ReplayOutcome(StrEnum):
     ROOTS_UNREADABLE = "roots_unreadable"
     OVER_CEILING = "over_ceiling"
     FRAME_UNREADABLE = "frame_unreadable"
+    RECIPE_INVALID = "recipe_invalid"
 
 
 def recipe_family(tree: Mapping[str, Any]) -> str:
@@ -440,6 +444,8 @@ def replay_recipe(
             stored=stored,
             detail=f"{bounded.ceiling_kind}: {bounded}",
         )
+    except StoredRecipeInvalid as invalid:
+        return replay(outcome=ReplayOutcome.RECIPE_INVALID, stored=stored, detail=str(invalid))
     except AnalysisRefused as refused:
         return replay(
             outcome=ReplayOutcome.DIFFERS,

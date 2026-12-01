@@ -24,8 +24,9 @@ from code_index.declarations import DAC2A_BILATERAL
 from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.derived import root_reads, roots_citation
+from datasets_api.derived import DerivedReads, read_derived_manifest, root_reads, roots_citation
 from datasets_api.doors.derived import DerivedManifestRoot, link_cache_control
+from datasets_api.recipe_store import StoredRecipeInvalid
 from datasets_api.render import frame_file_location, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
@@ -43,11 +44,12 @@ from ._analysis_doubles import (
     Stores,
     dataset,
     step,
+    strip_rolling_rule,
 )
 from ._app_factories import make_client
 from ._deps_doubles import closable_permits
 from ._frame_doubles import link_frame1_only
-from ._render_inputs import SITE
+from ._render_inputs import ENRICHMENT, SITE
 from .conftest import FakeDatasetStore
 
 
@@ -183,6 +185,34 @@ def test_the_manifest_lists_what_every_step_of_the_chain_left_out(
         (1, "quotient_of", "data", "period_unmatched", "country/NGA", 1),
     ]
     assert body["left_out_complete"] is True
+
+
+def test_the_manifest_of_a_recipe_whose_rolling_entry_does_not_parse_refuses_naming_it() -> None:
+    stores = Stores()
+    tree = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["financingRecipient"],
+        window_start={"anchor": "latest", "offset": -1},
+        window_end={"anchor": "latest", "offset": 0},
+    )
+    member = _stored(stores, tree=tree)
+    pair = {"spec_id": member["spec"]["spec_id"], "content_version": member["content_version"]}
+    strip_rolling_rule(stores, **pair)
+    reads = DerivedReads(
+        snapshot_reader=stores.snapshot_reader,
+        version_writer=stores.version_writer,
+        artifact_store=stores.artifact_store,
+        recipe_reader=stores.recipe_store,
+        enrichment=ENRICHMENT,
+        now=lambda: stores.now,
+        fold_max_rows=1_000_000,
+    )
+
+    with pytest.raises(StoredRecipeInvalid) as raised:
+        read_derived_manifest(**pair, reads=reads)
+
+    assert raised.value.at == "tree.op_spec.parameters.rolling.window_start"
 
 
 def test_a_derived_root_alone_recomputes_its_recipe_under_its_own_ids(

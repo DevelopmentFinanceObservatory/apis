@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from frame_fixtures import (
     plain_single_unit_frame,
     time_series_with_gap_year_frame,
 )
+from pydantic import ValidationError
 
 from dfo_analysis_engine import calls
 from dfo_analysis_engine.calls import derive_frame_content_version
@@ -27,7 +29,7 @@ from dfo_analysis_engine.identity import (
     mint_toolkit_content_version,
     op_spec_hash_for,
 )
-from dfo_analysis_engine.op_spec import OpSpecAdapter
+from dfo_analysis_engine.op_spec import OpSpecAdapter, ParameterInvalid
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 
 _ROOT = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
@@ -135,6 +137,8 @@ def test_a_summary_states_the_verbs_counts_as_json() -> None:
     assert summary["dropped_key_count"] == 0
     assert summary["right_dropped_key_count"] == 0
     assert summary["time"] == {"kind": "observation"}
+    # The analysis answer states the roots' sums beside the summary.
+    assert "stat_vars_summed" not in summary
     assert "frame" not in summary["result"]
     assert summary["execution_identity"]["engine_version"] == "0.9.1"
 
@@ -372,6 +376,97 @@ def test_latest_period_of_is_the_period_evaluate_counts_from_without_a_tree_of_l
     assert anchor == evaluate(tree, _SERIES).resolved_periods
     del tree["op_spec"]["parameters"]["rolling"]
     assert latest_period_of(tree, {}) is None
+
+
+def _rolling_filter() -> dict[str, Any]:
+    threshold = {
+        "kind": "ordered_threshold",
+        "column": "time_period",
+        "op": "gte",
+        "value": "2024",
+        "rolling": _LATEST,
+    }
+    return _node(
+        "filter",
+        {"frame_ref": _root(0)},
+        predicates=[threshold],
+        rolling={"population": [{"spec_id": _ROOT.spec_id, "bindings": {}}]},
+    )
+
+
+def _naming_an_unstated_parameter() -> dict[str, Any]:
+    tree = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
+    tree["op_spec"]["parameters"]["rolling"]["window_middle"] = _LATEST
+    return tree
+
+
+def _a_threshold_without_its_op() -> dict[str, Any]:
+    tree = _rolling_filter()
+    del tree["op_spec"]["parameters"]["predicates"][0]["op"]
+    return tree
+
+
+@pytest.mark.parametrize("latest", [False, True], ids=["exact", "latest"])
+@pytest.mark.parametrize(
+    ("tree", "at"),
+    [
+        pytest.param(_naming_an_unstated_parameter, "rolling.window_middle", id="unstated-key"),
+        pytest.param(_a_threshold_without_its_op, "predicates.0", id="threshold-without-op"),
+    ],
+)
+def test_a_rolling_place_the_op_spec_does_not_hold_is_refused_there(
+    tree: Callable[[], dict[str, Any]], at: str, latest: bool
+) -> None:
+    """`latest` fills only a literal the verb's op-spec declares."""
+    with pytest.raises(AnalysisRefused) as refused:
+        evaluate(tree(), _SERIES, policy=Policy(latest=latest))
+
+    assert refused.value.code is RefusalCode.OP_SPEC_INVALID
+    assert isinstance(refused.value.__cause__, ParameterInvalid)
+    assert refused.value.__cause__.at == at
+
+
+def test_a_left_out_literal_whose_offset_cannot_shift_is_unshiftable_under_latest() -> None:
+    """Two years before a latest year of 0001 is off the calendar, so a bound there has no
+    literal to fill."""
+    frame = _reporter_years([("dcid:USA", "0001", 1.0)])
+    tree = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
+    del tree["op_spec"]["parameters"]["window_start"]
+
+    with pytest.raises(AnalysisRefused) as refused:
+        evaluate(tree, {0: RootFrame(ref=_ROOT, frame=frame)}, policy=Policy(latest=True))
+
+    assert refused.value.code is RefusalCode.ROLLING_ANCHOR_UNRESOLVED
+    assert refused.value.refusal.fix["detail"] == "literal_unshiftable"
+
+
+def test_latest_fills_a_rolling_rank_window_the_op_spec_leaves_out() -> None:
+    def rank(**window: str) -> dict[str, Any]:
+        return _node(
+            "rank",
+            {"frame_ref": _root(0)},
+            rank_by=["reporter"],
+            aggregation="sum",
+            ascending=False,
+            rolling={
+                "window_start": _LATEST,
+                "window_end": _LATEST,
+                "population": [{"spec_id": _ROOT.spec_id, "bindings": {}}],
+            },
+            **window,
+        )
+
+    exact = evaluate(rank(window_start="2024", window_end="2024"), _SERIES)
+    left_out = rank(window_start="2024", window_end="2024")
+    for bound in ("window_start", "window_end"):
+        del left_out["op_spec"]["parameters"][bound]
+
+    filled = evaluate(left_out, _SERIES, policy=Policy(latest=True))
+
+    assert filled.tree["op_spec"] == exact.tree["op_spec"]
+    with pytest.raises(AnalysisRefused) as refused:
+        evaluate(left_out, _SERIES)
+    assert refused.value.code is RefusalCode.OP_SPEC_INVALID
 
 
 def test_an_exact_rolling_literal_off_the_latest_period_is_refused() -> None:
@@ -615,3 +710,81 @@ def test_allow_sparse_breakdowns_publishes_the_groups_and_periods_the_data_holds
     assert aggregated.step is not None and ranked.step is not None
     assert aggregated.step.kept["groups"] == 8
     assert {(entry.periods, entry.of) for entry in ranked.step.entity_coverage} == {(1, 4)}
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        pytest.param(
+            lambda: _node(
+                "growth",
+                {"frame_ref": _root(0)},
+                window_start={"anchor": "latest", "offset": -1},
+                window_end="2021",
+                entity_by=["reporter"],
+            ),
+            id="window-bound",
+        ),
+        pytest.param(
+            lambda: _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {
+                        "kind": "ordered_threshold",
+                        "column": "time_period",
+                        "op": "gte",
+                        "value": {"anchor": "latest", "offset": 0},
+                    }
+                ],
+            ),
+            id="threshold",
+        ),
+        pytest.param(
+            lambda: _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {
+                        "kind": "ordered_threshold",
+                        "column": "time_period",
+                        "op": "gte",
+                        "value": {"anchor": "latest", "offset": 0},
+                    }
+                ],
+                rolling={"population": [{"spec_id": _ROOT.spec_id, "bindings": {}}]},
+            ),
+            id="threshold-beside-a-filter-overlay",
+        ),
+    ],
+)
+def test_an_op_spec_holding_a_relative_year_no_latest_period_filled_is_refused(
+    node: Callable[[], dict[str, Any]],
+) -> None:
+    """A relative year is the request's form, and the door fills it before an op-spec
+    computes: the engine computes on literal years alone."""
+    frame = _reporter_years([("dcid:USA", year, 1.0) for year in ("2020", "2021")])
+
+    with pytest.raises(AnalysisRefused) as raised:
+        evaluate(node(), {0: RootFrame(ref=_ROOT, frame=frame)})
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+
+
+def test_a_model_level_error_takes_the_parameters_location_alone() -> None:
+    predicate = {
+        "kind": "ordered_threshold",
+        "column": "value",
+        "op": "gte",
+        "value": {"anchor": "latest", "offset": 0},
+    }
+    parameters = {"predicates": [predicate]}
+
+    with pytest.raises(AnalysisRefused) as raised:
+        calls.lift_relative_years(parameters)
+
+    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
+    invalid = raised.value.__cause__
+    assert isinstance(invalid, ParameterInvalid) and invalid.at == "predicates.0"
+    assert isinstance(invalid.error, ValidationError)
+    assert [error["loc"] for error in invalid.error.errors()] == [()]
