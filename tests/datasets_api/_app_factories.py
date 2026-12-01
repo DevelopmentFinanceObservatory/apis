@@ -40,7 +40,7 @@ def offline_recipe_stores() -> dict[str, object]:
     """
     store = FakeVersionRecordDatasetStore()
     return {
-        "recipe_store": LiveRecipeStore(store=store, write_version=2),
+        "recipe_store": LiveRecipeStore(store=store),
         "export_store": LiveExportStore(store=store),
         "version_lister": LiveVersionLister(store=store),
         "description_store": LiveDescriptionStore(store=store),

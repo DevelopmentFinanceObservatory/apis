@@ -185,7 +185,7 @@ def _rig(
         head_writer=_FakeHeadStore(),
         code_index=code_index or _hierarchical_code_index(),
         coverage=_coverage_service(stat_vars=(_MEMBER_A,) if sole else (_MEMBER_A, _MEMBER_B)),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
         settings=settings,
         operation_store=operation_store(store) if operation_store is not None else None,
@@ -1365,7 +1365,7 @@ def test_a_party_totals_cut_root_names_no_dataset_version_as_its_base(route: str
         code_index=party_totals._code_index(),
         coverage=party_totals._coverage_service(),
         head_writer=_FakeHeadStore(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
     )
     spec_id, sidecar = party_totals._spec_id_and_sidecar()

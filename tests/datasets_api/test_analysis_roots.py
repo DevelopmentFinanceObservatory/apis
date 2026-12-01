@@ -971,7 +971,7 @@ def test_a_root_read_with_a_groupby_is_the_summed_version_its_mint_names(groupby
         version_store=store,
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -1033,7 +1033,7 @@ def test_verify_renders_a_root_whose_rendering_is_not_stored_in_memory_and_store
         artifact_store=artifact_store,
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
         settings=settings_with(
             DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
@@ -1094,7 +1094,7 @@ def test_verify_renders_no_root_in_memory_past_the_root_row_bound(
         artifact_store=artifact_store,
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
         settings=settings_with(
             DatasetsBuildSettings.from_env(),
@@ -1161,7 +1161,7 @@ def test_verify_reads_the_stored_frame_with_no_root_rendered_in_memory_alive(
         artifact_store=artifact_store,
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
         settings=settings_with(
             DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
@@ -1224,7 +1224,7 @@ def test_verify_reads_a_root_rendered_in_memory_under_the_reservation_it_was_ren
         artifact_store=artifact_store,
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
         settings=settings_with(
             DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
@@ -1280,7 +1280,7 @@ def _minted_without_party_roles():
         version_store=store,
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -1392,7 +1392,7 @@ def test_a_live_root_s_recorded_rows_refuse_a_run_before_its_frame_is_located(
         version_store=store,
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
         settings=DatasetsBuildSettings(analysis_max_root_rows=1),
     )
@@ -1442,7 +1442,7 @@ def test_a_frame1_root_past_the_decode_bound_refuses_with_every_permit_held(
         artifact_store=artifact_store,
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
     )
     spec_id, sidecar = _spec_id_and_sidecar()
@@ -1488,7 +1488,7 @@ def test_a_stored_answer_serves_whatever_has_become_of_its_root_s_stored_frame(
         artifact_store=artifact_store,
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store, write_version=2),
+        recipe_store=LiveRecipeStore(store=store),
         version_lister=LiveVersionLister(store=store),
     )
     spec_id, sidecar = _spec_id_and_sidecar()
