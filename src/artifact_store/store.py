@@ -520,9 +520,9 @@ class _Landing:
         is already taken is adopted by the same creation-time rule: within retention, the
         location moves to it with that time as `stored_at` and the write deduplicates; past
         retention, the write tries the next name. Only this store writes `<digest>#r<n>`, after
-        hashing the bytes or as a server-side copy of an object of the digest
-        (`LiveArtifactStore.renew`), so a taken renewal name holds this digest's bytes, and
-        `get()` rehashes them on read. A deduplication against expired bytes is never recorded, so it
+        hashing the bytes or as a server-side copy of a staged copy of an object of the digest
+        whose checksums matched it (`LiveArtifactStore.renew`), so a taken renewal name holds
+        this digest's bytes, and `get()` rehashes them on read. A deduplication against expired bytes is never recorded, so it
         never becomes servable.
         """
         if self._write(write, digest, digest=digest):
@@ -730,10 +730,18 @@ class LiveArtifactStore:
         (`Blob.rewrite`, looping on the rewrite token), through the landing rule `put` follows
         (`_Landing.land`), so the bytes never enter this process. One metadata read gives the
         source's generation, size, checksums, content type, cache control and custom metadata.
-        Every rewrite reads that generation alone (the client sends it as `sourceGeneration`,
-        so a source deleted since answers 404), writes under `if_generation_match=0` and
-        sets the same content type, cache control and metadata on the new object, and the new
-        object's CRC32C, and MD5 where both have one, must equal the source's.
+        Every rewrite reads the generation its source names (the client sends it as
+        `sourceGeneration`, so a source deleted since answers 404), writes under
+        `if_generation_match=0` and sets the same content type, cache control and metadata on
+        the new object, and the new object's CRC32C, and MD5 where both have one, must equal
+        its source's.
+
+        The copy lands under a staging name first (`_STAGING_PREFIX`), and only a staged copy
+        whose checksums match the source's is copied to the names `land` tries. GCS creates an
+        object whole or not at all, so a renewal name only ever holds bytes checked against
+        the source, and `land` never adopts a copy that failed its check. A copy that fails
+        stays under its staging name, which `list` never shows and the working bucket's
+        lifecycle rule deletes. One staged copy serves every name `land` tries.
 
         `get` rehashes the bytes it reads, and a renewal reads none. It trusts the source as a
         signed link to it does, which serves the object unread: only this store writes a
@@ -768,8 +776,17 @@ class LiveArtifactStore:
                 digest=digest, tier=tier, object_name=location.object_name
             )
 
+        staged: list[storage.Blob] = []
+
         def rewrite(object_name: str) -> None:
-            self._rewrite(source, bucket.blob(object_name), digest=digest, object_name=object_name)
+            if not staged:
+                name = _STAGING_PREFIX + str(uuid.uuid4())
+                staging = bucket.blob(name)
+                self._rewrite(source, staging, digest=digest, object_name=name)
+                staged.append(staging)
+            self._rewrite(
+                staged[0], bucket.blob(object_name), digest=digest, object_name=object_name
+            )
 
         landing = _Landing(
             client=self._client,

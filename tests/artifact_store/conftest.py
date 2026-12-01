@@ -333,6 +333,8 @@ class FakeGCSBlob:
         bucket.cache_control[self.name] = self.cache_control
         bucket.content_types[self.name] = self.content_type
         bucket.metadata[self.name] = self.metadata
+        # The client sets the new object's resource, its generation included, on this handle.
+        self._read_generation = bucket.generations[self.name]
         return None, len(data), len(data)
 
     @property

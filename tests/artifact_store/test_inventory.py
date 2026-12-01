@@ -720,8 +720,15 @@ def test_a_renewal_copies_the_object_server_side_with_its_metadata_and_never_rea
     assert (renewed.object_name, renewed.deduplicated) == (renewal, False)
     assert bucket.objects[renewal] == _RENEWING
     assert bucket.downloads == []
-    # The bare digest is taken, then the renewal name lands over `rounds` token rounds.
-    assert [target for _source, target, _token in bucket.rewrites] == [digest] + [renewal] * rounds
+    # The source lands under a staging name over `rounds` token rounds, then the staged copy
+    # finds the bare digest taken and lands under the renewal name.
+    targets = [(source, target) for source, target, _token in bucket.rewrites]
+    (staging,) = {target for _source, target in targets[:rounds]}
+    assert staging.startswith("staging/")
+    assert (
+        targets
+        == [(digest, staging)] * rounds + [(staging, digest)] + [(staging, renewal)] * rounds
+    )
     source, copy = bucket.get_blob(digest), bucket.get_blob(renewal)
     assert source is not None and copy is not None
     assert (copy.content_type, copy.cache_control, copy.md5_hash, copy.crc32c) == (
@@ -732,6 +739,29 @@ def test_a_renewal_copies_the_object_server_side_with_its_metadata_and_never_rea
     )
     assert copy.content_type == "application/octet-stream"
     assert _location(dataset_store, digest) == (renewal, renewing_at, 1)
+
+
+def test_a_renewal_copy_that_fails_its_checksums_is_never_adopted_by_a_later_renewal(
+    dataset_store,
+):
+    """A copy whose checksums differ from its source's stays under its staging name, so the
+    next renewal lands the source's bytes under the renewal name and never adopts the bad
+    copy, and the store lists no staged object."""
+    client = FakeGCSClient()
+    minting, renewing, _, _, renewing_at = _renewal_stores(dataset_store, client)
+    digest = minting.put(_RENEWING, tier=Tier.working).digest
+    bucket = client.buckets[_BUCKETS[Tier.working]]
+    bucket.corrupt_next_rewrite = True
+
+    with pytest.raises(ArtifactCopyMismatchError):
+        renewing.renew(digest, size_bytes=len(_RENEWING))
+    renewed = renewing.renew(digest, size_bytes=len(_RENEWING))
+
+    renewal = f"{digest}#r1"
+    assert (renewed.object_name, renewed.deduplicated) == (renewal, False)
+    assert bucket.objects[renewal] == _RENEWING
+    assert _location(dataset_store, digest) == (renewal, renewing_at, 1)
+    assert renewing.list(tier=Tier.working) == frozenset({digest, renewal})
 
 
 @pytest.mark.parametrize(
