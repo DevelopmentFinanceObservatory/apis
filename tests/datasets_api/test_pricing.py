@@ -475,7 +475,7 @@ def test_a_fold_of_2_000_000_rows_to_100_groups_is_admitted_where_one_a_row_refu
 def test_a_render_takes_its_facts_fold_only_where_the_sum_fits_its_class_cap(
     cap_past_render: int | None, facts_fold: bool, sums: bool
 ) -> None:
-    """A render whose file's facts read its frame summed adds that read's fold, 750 bytes a
+    """A render whose file's facts read its frame summed adds that read's fold, 450 bytes a
     folded row and 800 a group its records bound, where the sum fits its class's cap, and says
     so (`RenderAsk.sums_facts`). Past the cap, or with no summed read, it is priced alone."""
     location = _location(CANONICAL_FRAME_MEDIA_TYPE)
@@ -505,6 +505,40 @@ def test_a_render_takes_its_facts_fold_only_where_the_sum_fits_its_class_cap(
     assert ask.sums_facts is sums
     assert ask.price.bytes == alone.bytes + (fold if sums else 0)
     assert ask.price.kind is PriceKind.render
+
+
+def test_a_background_render_whose_facts_fold_passes_its_own_cap_reserves_alone() -> None:
+    """A background render that fits its own class's cap alone, and not with its facts' fold,
+    is priced alone with the facts deferred, though the outside class's cap would hold both,
+    so its reservation is granted: no render declines for its facts' fold."""
+    location = _location(CANONICAL_FRAME_MEDIA_TYPE)
+    alone = pricing.render(location, rows=1_000, folds=False, fold_max_rows=600, ledger=None)
+    fold = 600 * ARROW_FOLD_BYTES_PER_ROW + 40 * ARROW_FOLD_BYTES_PER_GROUP
+    background = alone.bytes + fold - 1
+    ledger = ByteLedger(
+        budget_bytes=4 * background,
+        studio_reserve_bytes=_MIB,
+        background_cap_bytes=background,
+        build_charge=background,
+        flat_charge=background,
+    )
+    assert ledger.cap(CallerClass.outside) > alone.bytes + fold
+
+    with admitting_as(CallerClass.background):
+        ask = pricing.render_with_facts(
+            location,
+            rows=1_000,
+            folds=False,
+            fold_max_rows=600,
+            ledger=ledger,
+            facts_fold=True,
+            facts_groups=40,
+        )
+    reservation = ledger.try_reserve(ask.price.bytes, caller=CallerClass.background)
+
+    assert (ask.sums_facts, ask.price.bytes) == (False, alone.bytes)
+    assert reservation is not None
+    reservation.release()
 
 
 class _Unread:

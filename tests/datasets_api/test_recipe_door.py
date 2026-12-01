@@ -801,7 +801,8 @@ def test_a_fenced_write_of_a_version_1_recipe_the_rewrite_cannot_bring_to_versio
 ) -> None:
     """With the write fence on, a version 1 recipe the rewrite would leave at version 1 is
     refused `request_invalid` naming its reason, and neither the recipe nor a published frame
-    is written."""
+    is written. A refused publish has stored its canonical frame and frame file, and leaves
+    both inventoried, so the sweep counts them."""
     deps = _Deps(write_fence=True)
     client = deps.client()
     if route == "recipe":
@@ -814,6 +815,9 @@ def test_a_fenced_write_of_a_version_1_recipe_the_rewrite_cannot_bring_to_versio
     assert deps.stored_recipe() is None
     published = deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION)
     assert (published is None) is (route == "publish")
+    with deps.store.transaction() as tx:
+        inventoried = tx.fetch_one("SELECT COUNT(*) AS n FROM datasets.artifact_inventory", ())
+    assert inventoried is not None and inventoried["n"] == 2
 
 
 @pytest.mark.parametrize("route", ["publish", "recipe"])

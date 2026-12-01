@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
@@ -18,6 +19,7 @@ from datasets_api.admission import bounded_materialise_slot
 from datasets_api.app import datasets_surface
 from datasets_api.config import (
     FRAME1_DECODE_BYTES_PER_BYTE,
+    REFILL_FILE_BYTES_PER_ROW,
     STORED_RENDER_BASE_BYTES,
     DatasetsBuildSettings,
     DatasetsConfigError,
@@ -42,7 +44,7 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import build_worker_app
-from datasets_api.pricing import class_cap, stored_render_charge
+from datasets_api.pricing import class_cap, facts_refill, stored_render_charge
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_platform.config import env_validation_errors
 from graph_release.context import bound_release
@@ -283,9 +285,9 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
             rf"(?<!less ){_RESERVE}\b.*{_FLAT}",
             id="studio-reserve-below-a-flat-holder",
         ),
-        pytest.param({_FOLD: "995570"}, None, id="fold-filling-the-outside-cap"),
+        pytest.param({_FOLD: "1485194"}, None, id="fold-filling-the-outside-cap"),
         pytest.param(
-            {_FOLD: "995571"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
+            {_FOLD: "1485195"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
         ),
         pytest.param(
             {_FOLD: "1600000", _BUDGET: str(3_000 * _MIB)},
@@ -343,11 +345,11 @@ def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
 @pytest.mark.parametrize(
     ("env", "decode_cap", "fold_rows"),
     [
-        pytest.param({}, 40_265_318, 995_570, id="defaults"),
+        pytest.param({}, 40_265_318, 1_485_194, id="defaults"),
         pytest.param(
             {_FLAT: str(240 * _MIB), _BUDGET: str(960 * _MIB)},
             15_099_494,
-            442_475,
+            660_085,
             id="a-smaller-ledger",
         ),
     ],
@@ -555,6 +557,25 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices(
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
     assert _render_outcomes(worker, ledger) == {"fits"}
+    # A move facts refill of a version of `async_max_rows` rows, its groups unbounded, its file
+    # at `REFILL_FILE_BYTES_PER_ROW` a row and its stored frame a frame1 document at the decode
+    # cap or a canonical frame, fits the same ledger as the background class it reserves as.
+    rows = worker.async_max_rows
+    copies = [
+        replace(_location(FRAME1_MEDIA_TYPE), size_bytes=worker.frame1_decode_max_bytes),
+        _location(CANONICAL_FRAME_MEDIA_TYPE),
+    ]
+    with admitting_as(CallerClass.background):
+        refill = facts_refill(
+            copies,
+            rows=rows,
+            file_bytes=rows * REFILL_FILE_BYTES_PER_ROW,
+            fold_max_rows=worker.groupby_fold_max_rows,
+            ledger=ledger,
+        )
+    reservation = ledger.try_reserve(refill.bytes, caller=CallerClass.background)
+    assert reservation is not None
+    reservation.release()
 
 
 _V1_UNLIMITED = "9223372036854771712\n"
@@ -603,7 +624,7 @@ def test_a_one_holder_ledger_past_the_container_memory_refuses(
     tmp_path, files: dict[str, str], limit: int | None, refused: bool
 ) -> None:
     """The limit is the cgroup limit, v2 then v1, lowered to `MemTotal` where that is smaller.
-    At the 2,000,000-row default the one-holder ledger, 3,358 MiB, and the idle process,
+    At the 2,000,000-row default the one-holder ledger, 3,055 MiB, and the idle process,
     1,190 MiB, pass a 4 GiB container and fit a 6 GiB one. With no cgroup limit readable the
     limit is unknown, whatever `MemTotal` says: a Linux host, where meminfo exists, refuses
     with no limit carried, and a host without `/proc` passes the unknown limit to the caller to

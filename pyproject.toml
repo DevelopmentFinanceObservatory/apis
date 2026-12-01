@@ -44,8 +44,10 @@ eval = [
 # engine, datasets, and graph all pull this in rather than pinning fastapi
 # themselves, so the whole repo resolves to one fastapi version. 0.139.2 is the
 # first release that locks the route table an included router builds on its first
-# request (tests/platform/test_route_table_race.py).
-api = ["fastapi>=0.139.2", "starlette", "uvicorn[standard]"]
+# request (tests/platform/test_route_table_race.py). The upper bound holds the private
+# `fastapi._compat` API that src/datasets_api/doors/publish.py's publish route imports
+# (`ModelField`, `get_missing_field_error`); raise it after checking that route on the new minor.
+api = ["fastapi>=0.139.2,<0.140", "starlette", "uvicorn[standard]"]
 # dc_sdmx's and materialise's own dependency (httpx, pyarrow), with none of
 # engine's other dependencies -- sdmx-live.yml syncs with this extra and
 # `coverage` (no `api`/`engine`) so that dc_sdmx's and materialise.graph's own

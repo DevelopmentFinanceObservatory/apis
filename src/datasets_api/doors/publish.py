@@ -261,6 +261,7 @@ from datasets_api.recipe_store import (
     RecipeStore,
     RecipeWritten,
     ReplayKeyHeld,
+    form_refusal,
 )
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -569,6 +570,24 @@ def write_frame_recipe(
     )
 
 
+def _refuse_recipe_form(*, spec_id: str, content_version: str, recipe: Recipe | None) -> None:
+    """Raise the refusal `recipe` draws by its body alone (`recipe_store.form_refusal`), so a
+    publish whose recipe states version 2 outside the canonical form stores nothing. It reads
+    no record. The write fence's refusal, which reads records, runs once the publish has
+    written its inventory rows (`record_published_frame`).
+
+    Raises:
+        RecipeFormRefused: The body states version 2 and holds a `FormFault`.
+    """
+    if recipe is None:
+        return
+    refused = form_refusal(
+        _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
+    )
+    if refused is not None:
+        raise refused
+
+
 def _recipe_record(*, spec_id: str, content_version: str, recipe: Recipe) -> RecipeRecord:
     """The record `write_frame_recipe` stores for `recipe` under the frame's pair."""
     return RecipeRecord(
@@ -638,8 +657,10 @@ def publish_frame(
     Reject rows over `ceiling` before frame construction. Store the canonical frame and frame
     file first (`store_published_frame`), then record them (`record_published_frame`).
     Unreferenced bytes remain in the working tier if recording fails. A `recipe` with no
-    `recipe_store` raises `PublishRecipeStoreMissing` before any write, and one the store
-    refuses raises before anything is recorded (`record_published_frame`).
+    `recipe_store` raises `PublishRecipeStoreMissing` before any write, and so does a recipe
+    its body alone refuses (`_refuse_recipe_form`). One the store's write fence refuses raises
+    once the stored objects are inventoried, before anything else is recorded
+    (`record_published_frame`).
 
     `site` and `prepared_at` are what the frame file renders with
     (`render.render_and_store_frame_file`). Neither reaches the file's bytes, so the same frame
@@ -647,6 +668,7 @@ def publish_frame(
     """
     if recipe is not None and recipe_store is None:
         raise PublishRecipeStoreMissing(spec_id=spec_id, content_version=content_version)
+    _refuse_recipe_form(spec_id=spec_id, content_version=content_version, recipe=recipe)
 
     if len(rows) > ceiling:
         raise _rows_over_ceiling(len(rows), ceiling=ceiling)
@@ -850,12 +872,14 @@ def record_published_frame(
     A `recipe` goes to `recipe_store` after the version is verified, whether this call or an
     earlier one recorded it. It takes no part in the body comparison. The caller refuses a
     `recipe` with no `recipe_store` before it stores anything (`PublishRecipeStoreMissing`). A
-    `recipe` the store refuses (`RecipeStore.write_refusal`) raises `RecipeFormRefused` before
-    anything is recorded, so a refused publish leaves no version behind: one stating version 2
-    outside the canonical form (`recipe_store.form_refusal`) and, while the write fence is on,
-    a version 1 recipe the sweep cannot bring to version 2, which is otherwise stored as sent
-    and logged (`RecipeStore.write_recipe`). The check can read records, so it runs here,
-    holding nothing, and the stored bytes stay unlinked in the working tier.
+    `recipe` the store refuses (`RecipeStore.write_refusal`) raises `RecipeFormRefused` once the
+    inventory rows are written and before anything else is recorded, so a refused publish
+    leaves no version behind and its stored objects inventoried, which the sweep counts: one
+    stating version 2 outside the canonical form (`recipe_store.form_refusal`, which the doors
+    also ask before they store anything) and, while the write fence is on, a version 1 recipe
+    the sweep cannot bring to version 2, which is otherwise stored as sent and logged
+    (`RecipeStore.write_recipe`). The check can read records, so it runs here, holding
+    nothing, and the stored bytes stay unlinked in the working tier.
 
     `steps` go to the version's description record, written in the version row's transaction
     (`version_descriptions.publish_describer`), `None` when the publish carried none. A pair
@@ -873,16 +897,16 @@ def record_published_frame(
         if recipe is None
         else _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
     )
-    if recipe_record is not None and recipe_store is not None:
-        with phase("recipe"):
-            refused = recipe_store.write_refusal(recipe_record)
-        if refused is not None:
-            raise refused
     if stored.inventory:
         with phase("record"):
             version_writer.write_inventory(
                 stored.inventory, subject_id=spec_id, content_version=content_version
             )
+    if recipe_record is not None and recipe_store is not None:
+        with phase("recipe"):
+            refused = recipe_store.write_refusal(recipe_record)
+        if refused is not None:
+            raise refused
 
     with phase("lineage"):
         inputs = lineage_inputs(
@@ -1566,6 +1590,11 @@ def _publish_stored(
         raise PublishRecipeStoreMissing(
             spec_id=published.spec_id, content_version=published.content_version
         )
+    _refuse_recipe_form(
+        spec_id=published.spec_id,
+        content_version=published.content_version,
+        recipe=published.recipe,
+    )
     if decoded.rows > state.ceiling:
         raise _rows_over_ceiling(decoded.rows, ceiling=state.ceiling)
     if decoded.frame_error is not None:

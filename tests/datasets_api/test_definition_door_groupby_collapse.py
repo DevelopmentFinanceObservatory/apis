@@ -412,21 +412,28 @@ def test_a_groupby_head_hit_on_a_frame_past_what_the_outside_cap_holds_refuses_u
 def test_a_background_mint_rendering_past_its_own_cap_declines_unreserved(monkeypatch):
     """A background mint whose head-hit groupby render fits the outside class's cap but not the
     background class's declines `mint_background_declined`, retryable by a foreground caller,
-    before any reservation. Its rows are the most a fold keeping one group a row fits, so the
-    render fits the outside class's cap at any groups its records bound, and passes the
-    background class's at one group."""
+    before any reservation. Its rows are one more than a fold keeping one group fits in the
+    background class's cap, so the render passes that cap at any groups, and it fits the
+    outside class's cap at the groups its records bound."""
     settings = DatasetsBuildSettings()
     outside = settings.materialise_budget_bytes - settings.materialise_studio_reserve_bytes
+    background = settings.materialise_background_cap_bytes
     ceiling = settings.groupby_fold_max_rows
-    rows = stored_render_rows_fitting(outside, folds=True, fold_max_rows=ceiling)
-    charge = stored_render_bytes(rows, folds=True, fold_max_rows=ceiling)
-    least = stored_render_bytes(rows, folds=True, fold_max_rows=ceiling, groups=1)
-    assert settings.materialise_background_cap_bytes < least <= charge <= outside
+    rows = stored_render_rows_fitting(background, folds=True, fold_max_rows=ceiling, groups=1) + 1
+    assert background < stored_render_bytes(rows, folds=True, fold_max_rows=ceiling, groups=1)
     spec_id, sidecar = _spec_id_and_sidecar()
     client, _, _ = _collapse_client(settings)
     _mint(client, spec_id=spec_id, sidecar=sidecar, options={"bundle": False})
     _recording_rows(monkeypatch, rows)
     asks = _spy_on_reservations(monkeypatch)
+    bounded: list[int] = []
+    bound = current_module.recorded_fold_groups
+
+    def recorded(**kwargs):
+        bounded.append(bound(**kwargs))
+        return bounded[-1]
+
+    monkeypatch.setattr(current_module, "recorded_fold_groups", recorded)
 
     got = client.post(
         "/api/datasets",
@@ -441,6 +448,8 @@ def test_a_background_mint_rendering_past_its_own_cap_declines_unreserved(monkey
     assert got.status_code == 503, got.text
     assert got.json()["constraint_id"] == "mint_background_declined"
     assert asks == []
+    [groups] = bounded
+    assert stored_render_bytes(rows, folds=True, fold_max_rows=ceiling, groups=groups) <= outside
 
 
 def _edit_stored_trace(

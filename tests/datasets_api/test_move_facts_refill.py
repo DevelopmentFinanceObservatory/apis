@@ -862,6 +862,75 @@ def test_a_refill_the_ledger_declines_is_released_for_a_later_delivery(
     assert refilled["facts"]["summed_read"] == {"refusal": None, "stat_vars": 2}
 
 
+def test_a_refill_reads_the_names_its_facts_need_holding_no_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The facts read a name their cells lack through the lookup the refill hands
+    `render.file_move_facts`, as the tap's type read does. The refill reads that name from the
+    graph between two reservations, never under one (`pricing`, rule 3), and the second pass
+    reads the facts with it."""
+    store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
+    graph_reads: list[bool] = []
+    lookup = deps.enrichment.lookup
+
+    def watched(refs: Any, **kwargs: Any) -> Any:
+        graph_reads.append(ledger.holding())
+        return lookup(refs, **kwargs)
+
+    monkeypatch.setattr(deps.enrichment, "lookup", watched)
+    answered: list[tuple[bool, object]] = []
+    file_move_facts = move_facts_refill.file_move_facts
+
+    def naming(*args: Any, **kwargs: Any) -> FileMoveFacts:
+        answer = kwargs["enrichment"].lookup(["country/R0001"])
+        answered.append((ledger.holding(), answer))
+        return file_move_facts(*args, **kwargs)
+
+    monkeypatch.setattr(move_facts_refill, "file_move_facts", naming)
+
+    run_operation(operation=refill, deps=deps, operation_store=operations)
+
+    assert graph_reads == [False]
+    ((first_held, first), (second_held, second)) = answered
+    assert (first_held, second_held) == (True, True)
+    assert first == {"country/R0001": {}}
+    assert second == lookup(["country/R0001"])
+    (refilled,) = _mint_links(store)
+    assert refilled["facts"] is not None
+
+
+def test_a_refill_priced_past_the_ledger_is_released_and_never_settles(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A refill whose price passes the worker's ledger reads nothing and logs `over_ledger`.
+    Before the last delivery the row goes back to Cloud Tasks; on the last it fails
+    retryable. Either way the link keeps its deferred read, so a later read queues the refill
+    again, and no stamped null states the file holds no facts."""
+    store, deps, operations, refill = _deferred_mint(monkeypatch, by="price")
+    monkeypatch.setattr(pricing, "facts_fold_bytes", lambda _rows, **_kwargs: sys.maxsize)
+    caplog.set_level(logging.WARNING, logger=move_facts_refill.__name__)
+
+    with pytest.raises(OperationTransientFailure):
+        run_operation(operation=refill, deps=deps, operation_store=operations)
+    again = operations.claim(
+        refill.id,
+        submission_count=refill.submission_count,
+        lease_seconds=60,
+        final_delivery=True,
+    )
+    assert again is not None
+    run_operation(operation=again, deps=deps, operation_store=operations, is_final_attempt=True)
+
+    (still,) = _mint_links(store)
+    assert "facts" not in still and still["deferred"]["attempts"] == 0
+    failed = operations.get(refill.id)
+    assert failed is not None and failed.state == "failed"
+    assert [record.getMessage().endswith("(over_ledger)") for record in caplog.records] == [
+        True,
+        True,
+    ]
+
+
 def test_a_deferral_after_a_refill_that_found_nothing_is_queued_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

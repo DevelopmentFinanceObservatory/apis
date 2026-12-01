@@ -2877,8 +2877,7 @@ def _record_run(
             # else writes at its own pair again, whose version the refused write recorded.
             with phase("compare_stored"):
                 again = _replayed(facts, recipe, stores, permit=permit)
-            if again is not None:
-                target = again[0]
+            target = ref if again is None else again[0]
             return recorded_at(again)
     except RecipeFormRefused as refused:
         logger.error(

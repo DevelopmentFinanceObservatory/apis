@@ -3133,8 +3133,8 @@ def check_summed_read(
     when the frame holds no row, or the groupby sums no `stat_var` and the frame's StatVars
     with rows number one at most: `stat_vars` of them when the caller counted them, as the tap
     does over the file's rows, else as a second pass of the frame counts them. It waits for
-    nothing: its caller's reservation prices its fold (`pricing.render`'s `facts_fold`, or the
-    refill's own, `operations.move_facts_refill`), and it ends by `deadline`: its fold stops
+    nothing: its caller's reservation prices its fold (`pricing.render_with_facts` where
+    `RenderAsk.sums_facts`, or the refill's own, `pricing.facts_refill`), and it ends by `deadline`: its fold stops
     within one slice or one stage of it.
 
     Raises:
@@ -3821,7 +3821,8 @@ def render_and_store(
                 # The budget counts the tap's reading of the row groups the writer handed it.
                 facts_deadline -= tap.reading_s
             facts = tap.facts(deadline=facts_deadline) if facts_deadline is not None else None
-            # Facts skipped for want of time, a permit or a graph read are a deferred read,
+            # Facts skipped for want of time, of a price that holds the summed read
+            # (`pricing.RenderAsk.sums_facts`) or of a graph read are a deferred read,
             # which the link stores for the refill (`operations.move_facts_refill`). A file
             # that cannot state facts stores a settled none.
             artifact = artifact.model_copy(
@@ -3943,7 +3944,7 @@ def move_facts_tap(
 @dataclass(frozen=True)
 class FileMoveFacts:
     """The move facts `file_move_facts` read of a file, and whether they were skipped for want
-    of time, a permit or a graph read (`MoveFactsTap.deferred`)."""
+    of time or of a graph read (`MoveFactsTap.deferred`)."""
 
     facts: MoveFactsModel | None
     deferred: bool

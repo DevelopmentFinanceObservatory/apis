@@ -1638,8 +1638,9 @@ def plan_unstored(
     deps: DefinitionDeps,
 ) -> UnstoredPlan | None:
     """The records half of an in-memory rendering (`render_unstored`): the version's servable
-    stored frame, the render plan of `options` over it and the render's ledger charge, with
-    every refusal they decide made, before any reservation or frame read. `None` where no
+    stored frame, the render plan of `options` over it and the render's ledger charge, which
+    holds no move facts' summed read (`StoredRenderPlan.facts_fold` off), with every refusal
+    they decide made, before any reservation or frame read. `None` where no
     rendering can be made from records: no servable stored frame, or the version's own frame
     does not serve the rendering.
 
@@ -1666,8 +1667,14 @@ def plan_unstored(
     if plan.frame_mode is None:
         return None
     refuse_located_frame_past_decode_bound(location, deps=deps)
+    # An in-memory rendering is stored nowhere, so no record states its move facts: its price
+    # holds no summed read, and a verification's total holds no facts' fold.
     charge, plan = located_frame_charge(
-        location, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
+        location,
+        options=options,
+        plan=replace(plan, facts_fold=False, facts_groups=None),
+        rows=manifest.coverage.rows,
+        deps=deps,
     )
     return UnstoredPlan(options=options, location=location, plan=plan, charge=charge)
 

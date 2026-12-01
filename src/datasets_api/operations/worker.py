@@ -584,7 +584,11 @@ def _run_move_facts_refill(
     fails it retryable too, leaving the link's deferred read in place: a completed row would
     keep a later read from queueing the refill, while a failed one is reset by the next
     analysis root read that lists the file unread (`move_facts_refill.queue_served_refills`).
-    No other serve of the file queues it."""
+    No other serve of the file queues it. A refill priced past the worker's ledger
+    (`RefillOutcome.OVER_LEDGER`, logged with its price) reads nothing and releases the row
+    for its next delivery; on the last delivery it fails the row retryable the same way,
+    leaving the link's deferred read in place, so the link states no facts until a later read
+    queues the refill on a worker whose ledger holds it."""
     identity = operation.request_identity
     subject_id = request_identity_subject_id(identity)
     content_version = str(identity["content_version"])
@@ -614,7 +618,11 @@ def _run_move_facts_refill(
         )
         return
     logger.info("Datasets operation %r: move facts refill %s", operation.id, outcome.value)
-    if outcome is RefillOutcome.OTHER_INDEX:
+    if outcome is RefillOutcome.OVER_LEDGER and not is_final_attempt:
+        _release_for_retry(
+            operation, store=store, exc=RuntimeError("the move facts refill passes the ledger")
+        )
+    if outcome in (RefillOutcome.OTHER_INDEX, RefillOutcome.OVER_LEDGER):
         store.fail(
             operation.id,
             attempt=operation.attempt_count,

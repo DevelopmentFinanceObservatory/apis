@@ -55,18 +55,27 @@ STORED_RENDER_BASE_BYTES = 96 * _MIB
 STORED_RENDER_BYTES_PER_ROW = 160
 # Bytes a groupby fold that sums a frame holds above the frame it reads
 # (`render._reshape_groupby_collapse`, `materialise.groupby_codes.collapse_codes`), the fold of
-# a move facts' summed read included (`pricing.facts_fold_bytes`): a share per frame row and a share per group its last sum keeps (`groupby.recorded_fold_groups`). The
-# shares come from `scripts/measure_fold_rss.py --groups` on Cloud Run with the production
-# image, at 488,979, 700,000 and 2,000,000 rows folded to 100 groups up to one group a row, over
-# a fold that held the whole decoded frame. `collapse_codes` codes each slice as it arrives and
-# keeps no slice, and peaks at 139 bytes a row above its input at 2,000,000 CRS rows
-# (`scripts/bench_groupby_codes.py`), within the row share.
-# Bytes a frame row: 694 at most, at 2,000,000 rows folded to 10,000 groups, rounded up past 3%.
-ARROW_FOLD_BYTES_PER_ROW = 750
-# Bytes a group: 771 at most, at 700,000 rows each its own group, past their 750 a row, rounded
-# up past 3%. The output's allocations come after the input's are freed, so a fold to 100,000
-# groups peaked no higher than one to 100 groups, and this share over-prices it.
+# a move facts' summed read included (`pricing.facts_fold_bytes`): a share per frame row and a
+# share per group its last sum keeps (`groupby.recorded_fold_groups`). The shares come from 21
+# runs of `scripts/measure_fold_rss.py` on `collapse_codes` in a 6 GiB Cloud Run job with the
+# production image. A render that keeps one group a row prices 160 + 450 + 800 = 1,410 bytes a
+# row in all (`stored_render_bytes`), against at most 1,358 measured: a facet frame of
+# 1,000,001 rows, one group a row, peaked at 1,295 MiB, and 2,000,000 rows, one group a row,
+# peaked at 1,859 MiB, 975 bytes a row.
+# Bytes a frame row: about 126 measured, 2,000,000 rows folded to 100 groups peaking at about
+# 546 MiB. 450 leaves the one-group-a-row runs above within the price.
+ARROW_FOLD_BYTES_PER_ROW = 450
+# Bytes a group: about 686 measured, from 2,000,000 groups against 10,000 groups at
+# 2,000,000 rows.
 ARROW_FOLD_BYTES_PER_GROUP = 800
+# Bytes a row of a version's frame-layout Parquet file is allowed when the operations worker's
+# one-holder ledger is sized to hold a move facts refill, which holds the file whole beside the
+# stored frame and the summed read's fold (`refill_bytes_bound`). No render bounds a file's
+# size, so a refill whose recorded file passes it is priced past the ledger and released for
+# retry (`operations.move_facts_refill`). The render's frame file of a CRS-like frame of random
+# values over 4,000 StatVars, 60 providers, 200 recipients and 55 years held 12.2 to 12.5 bytes
+# a row at 500,000 and 2,000,000 rows; 100 is eight times that.
+REFILL_FILE_BYTES_PER_ROW = 100
 # Peak bytes `materialise.formats.read_frame1` holds per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
 # row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.
@@ -100,6 +109,21 @@ def stored_render_bytes(
         + folded * ARROW_FOLD_BYTES_PER_ROW
         + kept * ARROW_FOLD_BYTES_PER_GROUP
     )
+
+
+def refill_bytes_bound(rows: int, *, fold_max_rows: int, frame1_max_bytes: int) -> int:
+    """The most bytes a move facts refill of a version of `rows` recorded rows prices
+    (`pricing.facts_refill`) when its file holds at most `REFILL_FILE_BYTES_PER_ROW` a row: the
+    stored frame's read, a render's share of `rows` or a frame1 document's decode within
+    `frame1_max_bytes`, whichever is larger, the summed read's fold of at most `fold_max_rows`
+    rows kept one group a row, and the file."""
+    frame = max(
+        stored_render_bytes(rows, folds=False, fold_max_rows=fold_max_rows),
+        STORED_RENDER_BASE_BYTES + FRAME1_DECODE_BYTES_PER_BYTE * frame1_max_bytes,
+    )
+    folded = min(rows, fold_max_rows)
+    fold = folded * (ARROW_FOLD_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_GROUP)
+    return frame + fold + rows * REFILL_FILE_BYTES_PER_ROW
 
 
 def stored_render_rows_fitting(
@@ -138,20 +162,24 @@ def fold_rows_fitting(outside_cap: int) -> int:
 DEFAULT_FRAME1_DECODE_MAX_BYTES = frame1_decode_fitting(DEFAULT_FLAT_CHARGE_BYTES)
 # `DATASETS_GROUPBY_FOLD_MAX_ROWS` where the environment sets none and the ledger's outside cap
 # holds it: the most rows a render whose fold keeps one group fits within the 960 MiB outside
-# callers may hold at the default budget and Studio reserve (`fold_rows_fitting`), 995,570. A
-# fold that keeps one group a row fits 529,806 rows there, and its price refuses a larger one.
+# callers may hold at the default budget and Studio reserve (`fold_rows_fitting`), 1,485,194.
+# A fold that keeps one group a row fits 642,531 rows there, and its price refuses a larger one.
 DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
     DEFAULT_BUDGET_BYTES - DEFAULT_STUDIO_RESERVE_BYTES
 )
 # `DATASETS_ASYNC_MAX_ROWS` where the environment sets none, and with it the operations worker's
 # fold ceiling (`DatasetsBuildSettings.worker_groupby_fold_max_rows`). The worker and the
 # maintenance job hold one frame at a time (`ByteLedger.single`) on a 6 GiB instance (the `infra`
-# repository's `infra/stacks/apis/datasets_worker.tf`). Their ledger admits a render of 2,000,000
-# rows that folds them all to one group a row (`single_holder_bytes`): 96 MiB, plus 2,000,000
-# rows at 160 bytes and 2,000,000 folded rows at 1,550, 3,358 MiB. The worker idles at about
-# 1,190 MiB on dev, the median of its hourly fifth-percentile memory over two weeks, so the two
-# come to 4,548 MiB of the instance's 6,144. At 3,000,000 rows the ledger is 4,988 MiB, which
-# with the idle process passes 6 GiB.
+# repository's `infra/stacks/apis/datasets_worker.tf`). Their ledger admits the larger of a
+# render of 2,000,000 rows that folds them all to one group a row and a move facts refill of
+# such a version (`single_holder_bytes`). The render is 96 MiB, plus 2,000,000 rows at 160 bytes
+# and 2,000,000 folded rows at 1,250, 2,786 MiB. The refill is the larger, 3,055 MiB: the stored
+# frame's read at the 480 MiB a frame1 decode within the cap holds, above the render's 401 MiB
+# share, 2,000,000 folded rows at 1,250 and a file of 2,000,000 rows at
+# `REFILL_FILE_BYTES_PER_ROW` (`refill_bytes_bound`). The worker idles at about 1,190 MiB on dev,
+# the median of its hourly fifth-percentile memory over two weeks, so the two come to 4,245 MiB
+# of the instance's 6,144. At 3,000,000 rows the ledger is 4,417 MiB, 5,607 MiB with the idle
+# process; past 3,373,498 rows the two pass 6 GiB.
 DEFAULT_ASYNC_MAX_ROWS = 2_000_000
 
 
@@ -739,17 +767,28 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     def single_holder_bytes(self) -> int:
         """The budget of a ledger that admits one holder at a time (`ledger.ByteLedger.single`),
         the operations worker's and a maintenance run's: the largest charge such a process
-        prices, a build, the flat charge, or a render of a stored frame of `async_max_rows`
-        rows that folds up to `one_holder_fold_max_rows` of them, so every render up to
-        `async_max_rows` rows fits it.
+        prices: a build, the flat charge, a render of a stored frame of `async_max_rows` rows
+        that folds up to `one_holder_fold_max_rows` of them, or a move facts refill of such a
+        version whose file holds at most `REFILL_FILE_BYTES_PER_ROW` a row
+        (`refill_bytes_bound`), so every render and every such refill up to `async_max_rows`
+        rows fits it.
 
         Raises:
             WorkerFoldBelowAsyncRows: `worker_groupby_fold_max_rows` is set below
                 `async_max_rows`."""
-        render = stored_render_bytes(
-            self.async_max_rows, folds=True, fold_max_rows=self.one_holder_fold_max_rows()
+        fold_max_rows = self.one_holder_fold_max_rows()
+        render = stored_render_bytes(self.async_max_rows, folds=True, fold_max_rows=fold_max_rows)
+        refill = refill_bytes_bound(
+            self.async_max_rows,
+            fold_max_rows=fold_max_rows,
+            frame1_max_bytes=self.frame1_decode_max_bytes,
         )
-        return max(self.materialise_build_charge_bytes, self.materialise_flat_charge_bytes, render)
+        return max(
+            self.materialise_build_charge_bytes,
+            self.materialise_flat_charge_bytes,
+            render,
+            refill,
+        )
 
     @property
     def work_outside_seats(self) -> int:

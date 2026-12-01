@@ -49,6 +49,8 @@ from datasets_api.deps import DepsCell
 from datasets_api.doors import analysis as analysis_door
 from datasets_api.doors import definition as definition_door
 from datasets_api.doors.analysis import RunningAnalyses
+from datasets_api.manifest import stored_manifest
+from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.operations.task_client import FakeTaskClient
@@ -2645,6 +2647,63 @@ def test_a_verification_over_two_unstored_roots_reserves_their_summed_charge(
         roots=[pricing.RootRead(rows=rows, held=charge) for charge in charges.values()],
         steps=steps,
         max_join_rows=DatasetsBuildSettings.from_env().analysis_max_join_rows,
+    )
+
+
+def test_an_in_memory_rendering_is_priced_with_no_facts_fold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An in-memory rendering (`current.plan_unstored`) is stored nowhere, so its price holds no
+    move facts' summed read: a bare frame-layout Parquet file of the root's two StatVars with no
+    groupby, whose stored render prices that fold in (`StoredRenderPlan.facts_fold`), is priced
+    as its render alone, so a verification's total holds no facts' fold."""
+    client, _, root, _ = _verifying(monkeypatch)
+    captured: list[Any] = []
+    definition_deps = analysis_door.definition_deps
+
+    def capturing(*args: Any, **kwargs: Any) -> Any:
+        captured.append(definition_deps(*args, **kwargs))
+        return captured[-1]
+
+    monkeypatch.setattr(analysis_door, "definition_deps", capturing)
+    assert _post(client, _aggregate(root, group_by=["recipient"])).status_code == 200
+    deps = captured[-1]
+    spec_id, content_version = root["spec_id"], root["content_version"]
+    stored = deps.snapshot_reader.read_version(spec_id, content_version)
+    assert stored is not None
+    manifest = stored_manifest(stored)
+    bare = MintOptions.model_validate(_BARE)
+
+    planned = current.plan_unstored(
+        subject_id=spec_id,
+        content_version=content_version,
+        options=bare,
+        manifest=manifest,
+        deps=deps,
+    )
+
+    assert planned is not None
+    stored_plan = current.plan_stored_render(
+        manifest,
+        options=planned.options,
+        subject_id=spec_id,
+        content_version=content_version,
+        read_version=lambda: stored,
+        read_locations=lambda: [planned.location],
+        deps=deps,
+    )
+    assert stored_plan.facts_fold
+    alone = pricing.render(
+        planned.location,
+        rows=manifest.coverage.rows,
+        folds=False,
+        fold_max_rows=deps.settings.groupby_fold_max_rows,
+        ledger=deps.materialise_ledger,
+    )
+    assert (planned.charge.bytes, planned.plan.facts_fold, planned.plan.sums_facts) == (
+        alone.bytes,
+        False,
+        False,
     )
 
 

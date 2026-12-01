@@ -26,9 +26,9 @@ Every holder keeps seven rules:
    (`render.check_summed_read`). Where it runs there, the render's price holds that fold
    (`render_with_facts`): a fold's share a row and a group beside the render's own, decided
    once, when the render is priced. A render whose price with the fold would pass its caller's
-   class cap, or whose records bound no more than one StatVar, is priced alone, and its file
-   defers the facts to the worker's refill, which reads them under a reservation of its own at
-   the same price (`operations.move_facts_refill`). No render waits for the fold's bytes.
+   own class cap (`own_class_cap`), so that no render declines for the fold, or whose records bound no more than one StatVar, is priced alone, and its file
+   defers the facts to the worker's refill, which reads them under a reservation of its own
+   (`facts_refill`, `operations.move_facts_refill`). No render waits for the fold's bytes.
 3. Graph, client, record and lock waits sit between holders. A slot body returns a value that
    references no frame and holds nothing the records written from it do not hold. The code
    after the slot reads the graph and reads and writes records. A holder never grows: nothing
@@ -66,8 +66,9 @@ The prices:
   `ARROW_FOLD_BYTES_PER_GROUP` a group for a fold, its groups bounded by the version's records
   (`groupby.recorded_fold_groups`) and one a row where they bound none, and a frame1 document
   at least its decode (`render`). A render whose file's move facts read the frame summed adds
-  that fold where the sum fits its caller's cap (`render_with_facts`), and the worker's refill
-  of those facts asks the same (`facts_refill`).
+  that fold where the sum fits its caller's own class cap (`render_with_facts`), and the
+  worker's refill of those facts prices the file, the stored frame and the fold
+  (`facts_refill`).
 - A comparison with a stored frame, by the publish door for a pair recorded without a frame
   hash and by an analysis run or verification for the pair it answers, reads that frame under
   a reservation of its own, holding nothing else, priced on its links before it reads any
@@ -154,6 +155,16 @@ def class_cap(ledger: ByteLedger | None, *, caller: CallerClass | None = None) -
         return None
     caller = caller_class() if caller is None else caller
     return ledger.cap(CallerClass.outside if caller is CallerClass.background else caller)
+
+
+def own_class_cap(ledger: ByteLedger | None) -> int | None:
+    """The most bytes a reservation of the caller in context may take: its own class's cap, a
+    background caller's own included, past which its reservation declines
+    (`admission.bounded_materialise_slot`). `None` with no ledger. An optional share of a price
+    is held to it, so the share never makes a reservation decline."""
+    if ledger is None:
+        return None
+    return ledger.cap(caller_class())
 
 
 def _over_cap(*, what: str, held: int, cap: int) -> CapacityOverCeiling:
@@ -270,9 +281,11 @@ def render_with_facts(
 ) -> RenderAsk:
     """A render's price (`render`) and, when `facts_fold` says its file's move facts read the
     frame summed, the fold of that read added (`facts_fold_bytes`, its groups bounded by
-    `facts_groups`). The fold is added only when the sum fits the cap of the caller's class
-    (`class_cap`); otherwise the render is priced alone and `sums_facts` is false, so the
-    file defers its facts to the worker's refill. This is the one place the decision is made.
+    `facts_groups`). The fold is added only when the sum fits the cap of the caller's own class
+    (`own_class_cap`), the bytes its reservation may take, a background caller's own cap
+    included; otherwise the render is priced alone and `sums_facts` is false, so the file
+    defers its facts to the worker's refill. No render declines for its facts' fold. This is
+    the one place the decision is made.
 
     Raises:
         CapacityOverCeiling: `rows`, the render alone passes the caller's class cap (`render`).
@@ -285,7 +298,7 @@ def render_with_facts(
     combined = price.bytes + facts_fold_bytes(
         rows, fold_max_rows=fold_max_rows, groups=facts_groups
     )
-    cap = class_cap(ledger)
+    cap = own_class_cap(ledger)
     if cap is not None and combined > cap:
         return RenderAsk(price=price, sums_facts=False)
     return RenderAsk(price=Price(combined, PriceKind.render), sums_facts=True)
@@ -308,7 +321,8 @@ def facts_refill(
     sums its facts asks the same beside its own file (`render_with_facts`).
 
     Raises:
-        CapacityOverCeiling: `bytes`, past the cap of the caller's class (`class_cap`).
+        CapacityOverCeiling: `bytes`, past the caller's own class cap (`own_class_cap`), which
+            its reservation would decline.
     """
     frame = max(
         (
@@ -318,7 +332,7 @@ def facts_refill(
         default=STORED_RENDER_BASE_BYTES,
     )
     held = file_bytes + frame + facts_fold_bytes(rows, fold_max_rows=fold_max_rows, groups=groups)
-    cap = class_cap(ledger)
+    cap = own_class_cap(ledger)
     if cap is not None and held > cap:
         raise _over_cap(what="the move facts refill", held=held, cap=cap)
     return Price(held, PriceKind.facts_refill)
@@ -793,6 +807,7 @@ __all__ = [
     "facts_fold_bytes",
     "facts_refill",
     "observations",
+    "own_class_cap",
     "publish",
     "publish_charge",
     "render",

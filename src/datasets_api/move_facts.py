@@ -20,8 +20,8 @@ outside the grammar's as a role, and so does a file of a sum that is no grammar 
 (`groupby.yields_grammar_frame`), which holds no `stat_var` column. A file states none either
 when its enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when the rest holds a
 graph field and its render read no name (`RootViewUnread`), so its mint reads no graph, or
-when its summed read's fold is not priced into the render's reservation (`pricing.render`'s
-`facts_fold`) or its deadline passed at one of its checks (`render.move_facts_deadline`), which
+when its summed read's fold is not priced into the render's reservation
+(`pricing.render_with_facts`, `RenderAsk.sums_facts` false) or its deadline passed at one of its checks (`render.move_facts_deadline`), which
 log `MOVE_FACTS_SKIPPED_MARKER`. A failed enrichment read, an unpriced summed read and a passed
 deadline are deferred (`MoveFactsTap.deferred`): the link stores a deferred read
 (`manifest_models.deferred_move_facts`) and the render's caller queues the worker's refill,
@@ -535,7 +535,7 @@ class MoveFactsTap:
         if self._summed_read is not None and len(self._stat_vars) >= 2:
             if self._sum_deferred:
                 # The caller's reservation did not price the summed read's fold
-                # (`pricing.render`'s `facts_fold`), so the worker's refill reads it.
+                # (`pricing.RenderAsk.sums_facts`), so the worker's refill reads it.
                 logger.info(
                     "%s subject_id=%s rows=%s: the render's reservation did not price the summed read",
                     MOVE_FACTS_SKIPPED_MARKER,
