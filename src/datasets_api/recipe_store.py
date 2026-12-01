@@ -10,8 +10,8 @@ A recipe states its form in `schema_version`. 2 (`RECIPE_FORM`) is the canonical
 analysis route writes: its anchor roots and roots as `canonical_recipe` places them, its root
 options as the route writes them, no legacy `kind` column, every root one the analysis runner
 reads and none scoped, every mint-record copy judged, every constant-price unit pin naming its
-deflation basis, and no owner's mark (`form_faults`). `write_recipe` stores every recipe at 2.
-It stores a body stating 2 only when it is in that form and gives the hashes it is written
+deflation basis, and no owner's mark (`form_faults`). At write version 2
+(`LiveRecipeStore.write_version`), `write_recipe` stores every recipe at 2 it can. It stores a body stating 2 only when it is in that form and gives the hashes it is written
 under, and brings a body stating 1 to that form by the rewrite `maintenance normalise-recipes` makes of
 a stored version 1 row (`maintenance.normalised_record`), recomputing its hashes and keeping
 each rewritten root's former options in `root_options.READ_OPTIONS`. A body stating 1 that
@@ -20,7 +20,8 @@ rewrite cannot bring there is stored as sent, at version 1, with one
 while the write fence is on (`LiveRecipeStore.write_fence`), refused with `RecipeFormRefused`
 naming them. A body stating 2 outside the canonical form or under hashes it does not give
 is refused with `RecipeFormRefused`. `normalise-recipes` settles the version 1 rows these
-writes leave, where it can.
+writes leave, where it can. At write version 1, the default, it checks a body as at 2 and
+stores it at version 1: a body stating 1 as sent, a canonical body stating 2 relabelled 1.
 
 `write_recipe` stores a pair's recipe once. A repeat write succeeds when its `normal_form_hash`
 and `replay_key`, those it was sent with or those of its canonical form, match the stored ones,
@@ -54,7 +55,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol, cast
@@ -797,17 +798,37 @@ def _held_recipe(
     return held
 
 
+def _at_version_1(record: RecipeRecord) -> RecipeRecord:
+    """`record` stating schema version 1: as sent when it does, else its body with version 1
+    in place of what it states, under the same hashes."""
+    if record.body.get("schema_version") == 1:
+        return record
+    return replace(record, body={**record.body, "schema_version": 1})
+
+
 class LiveRecipeStore:
     """The recipe store over the Datasets database. With `write_fence` on
     (`DATASETS_RECIPE_WRITE_FENCE`), a body stating 1 that the rewrite leaves at version 1 is
-    refused with `RecipeFormRefused` naming its reasons, and nothing is written."""
+    refused with `RecipeFormRefused` naming its reasons, and nothing is written.
+
+    `write_version` (`DATASETS_RECIPE_WRITE_VERSION`) is the highest version it stores. At 1,
+    the default, it checks a body as at 2, refusing what 2 refuses, and stores a body stating
+    1 as sent and a canonical body stating 2 at version 1 under the same hashes, which leave
+    `schema_version` out, so a consumer that reads version 1 alone reads every recipe it
+    writes. At 2 it stores every recipe the rewrite brings to the canonical form at 2."""
 
     def __init__(
-        self, *, store: DatasetStore, now: Clock = utc_now, write_fence: bool = False
+        self,
+        *,
+        store: DatasetStore,
+        now: Clock = utc_now,
+        write_fence: bool = False,
+        write_version: int = 1,
     ) -> None:
         self._store = store
         self._now = now
         self.write_fence = write_fence
+        self.write_version = write_version
 
     def normalised(self, record: RecipeRecord) -> NormalisedRecipe:
         # `maintenance` imports this module, so its rewrite is imported where it runs.
@@ -839,7 +860,7 @@ class LiveRecipeStore:
         sent_canonical = record.body.get("schema_version") == RECIPE_FORM
         sent_hashes = (record.normal_form_hash, record.replay_key)
         normalised = self.normalised(record)
-        record = normalised.record
+        record = normalised.record if self.write_version == RECIPE_FORM else _at_version_1(record)
         recorded_at = self._now()
         failure: str | None = None
         sqlstate: str | None = None

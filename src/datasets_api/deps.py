@@ -417,7 +417,11 @@ async def open_deps(
             ),
             recipe_store=_given_or(
                 overrides.recipe_store,
-                lambda: LiveRecipeStore(store=_store(), write_fence=settings.recipe_write_fence),
+                lambda: LiveRecipeStore(
+                    store=_store(),
+                    write_fence=settings.recipe_write_fence,
+                    write_version=settings.recipe_write_version,
+                ),
             ),
             export_store=_given_or(overrides.export_store, lambda: LiveExportStore(store=_store())),
             description_store=_given_or(

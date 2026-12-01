@@ -1574,7 +1574,7 @@ def _door_rig(rows: Sequence[_DoorRow]) -> Any:
         head_writer=_FakeHeadStore(),
         code_index=summed_roots._hierarchical_code_index(),
         coverage=coverage,
-        recipe_store=LiveRecipeStore(store=store),
+        recipe_store=LiveRecipeStore(store=store, write_version=2),
         version_lister=LiveVersionLister(store=store),
     )
 
@@ -1686,7 +1686,7 @@ def _flow_client() -> Any:
         head_writer=_FakeHeadStore(),
         code_index=test_exports._code_index(),
         coverage=test_exports._coverage_service(),
-        recipe_store=LiveRecipeStore(store=store),
+        recipe_store=LiveRecipeStore(store=store, write_version=2),
         version_lister=LiveVersionLister(store=store),
     )
 

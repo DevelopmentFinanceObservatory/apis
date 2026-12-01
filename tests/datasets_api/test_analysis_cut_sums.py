@@ -184,7 +184,7 @@ def test_a_sum_over_a_cut_version_whose_file_is_gone_renders_from_its_base(
         code_index=_code_index(),
         coverage=_coverage_service(),
         head_writer=_FakeHeadStore(),
-        recipe_store=LiveRecipeStore(store=store),
+        recipe_store=LiveRecipeStore(store=store, write_version=2),
         version_lister=LiveVersionLister(store=store),
     )
     recomputed = recompute_identity(_IDENTITY)

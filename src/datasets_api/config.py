@@ -509,6 +509,14 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # to version 2 is stored either way.
     recipe_write_fence: bool = False
 
+    # The highest recipe schema version a recipe write stores
+    # (`recipe_store.LiveRecipeStore.write_version`). At 1, a recipe the store would keep at
+    # version 2 is stored at version 1 under the same hashes, so a consumer that reads version 1
+    # alone reads every recipe written. It goes to 2 only once every reader of recipes reads
+    # version 2 (deploy/README.md), and back to 1 before a rollback that brings back a reader of
+    # version 1 alone.
+    recipe_write_version: int = Field(default=1, ge=1, le=2)
+
     # Subjects a described arm's member walk reads when its first reverse page truncates
     # without a confirmed root. The walk takes the whole filtered set up to this many and
     # confirms it by the subjects' arcs. The default, shared with Search's resubmit, covers the deepest measured

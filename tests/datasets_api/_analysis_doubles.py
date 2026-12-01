@@ -258,7 +258,7 @@ class Stores:
         )
         self.snapshot_reader = LiveSnapshotReader(store=self.store)
         self.version_writer = LiveVersionRecordWriter(store=self.store, now=lambda: self.now)
-        self.recipe_store = LiveRecipeStore(store=self.store, now=lambda: self.now)
+        self.recipe_store = LiveRecipeStore(store=self.store, now=lambda: self.now, write_version=2)
 
     def analysis(self) -> AnalysisStores:
         return AnalysisStores(

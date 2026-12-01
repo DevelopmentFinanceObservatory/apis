@@ -921,7 +921,7 @@ def compose(
     snapshot_reader = LiveSnapshotReader(store=version_store)
     version_writer = LiveVersionRecordWriter(store=version_store)
     head_store = LiveHeadStore(store=version_store)
-    recipe_store = LiveRecipeStore(store=version_store)
+    recipe_store = LiveRecipeStore(store=version_store, write_version=2)
     description_store = LiveDescriptionStore(store=version_store)
     version_lister = LiveVersionLister(store=version_store)
     reference_writer = LiveArtifactReferenceWriter(store=version_store)

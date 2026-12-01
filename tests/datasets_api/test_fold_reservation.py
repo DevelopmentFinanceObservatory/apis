@@ -68,7 +68,7 @@ def test_every_collapse_runs_under_a_reservation_that_priced_its_fold(
         artifact_store=_RenderableArtifactStore(inventory=LiveArtifactInventory(store=store)),
         code_index=_hierarchical_code_index(),
         coverage=_coverage_service(),
-        recipe_store=LiveRecipeStore(store=store),
+        recipe_store=LiveRecipeStore(store=store, write_version=2),
         version_lister=LiveVersionLister(store=store),
         settings=settings_with(
             DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}

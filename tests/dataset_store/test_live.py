@@ -1121,7 +1121,7 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
             "recorded_at) VALUES (%s, %s, %s, %s, %s, now())",
             (subject_id, "spec", "ocv1", 1, {"prepared_at": "2026-01-01T00:00:00Z"}),
         )
-    answers = LiveRecipeStore(store=live_store)
+    answers = LiveRecipeStore(store=live_store, write_version=2)
     key = uuid4().hex
     answers.write_answer(
         AnswerRecord(request_key=key, spec_id=subject_id, content_version="ocv1", body={"rows": 1})
@@ -1213,7 +1213,7 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
                 "recorded_at) VALUES (%s, %s, %s, %s, %s, now())",
                 (subject_id, "spec", "ocv1", 1, {"prepared_at": "2026-01-01T00:00:00Z"}),
             )
-    recipes = LiveRecipeStore(store=live_store)
+    recipes = LiveRecipeStore(store=live_store, write_version=2)
     record = functools.partial(_canonical_record, dataset_version=f"cv_{uuid4().hex}")
     replay_key = record(old).replay_key
 
@@ -1254,7 +1254,7 @@ def test_a_recipe_write_takes_a_replay_key_released_after_its_insert_conflicts(l
     record = functools.partial(_canonical_record, dataset_version=f"cv_{uuid4().hex}")
     replay_key = record(old).replay_key
 
-    assert LiveRecipeStore(store=live_store).write_recipe(record(old)).created
+    assert LiveRecipeStore(store=live_store, write_version=2).write_recipe(record(old)).created
     sweep_pool = _pool(size=1)
     sweep = LiveDatasetStore(connections=sweep_pool)
     released: list[str] = []
@@ -1284,17 +1284,17 @@ def test_a_recipe_write_takes_a_replay_key_released_after_its_insert_conflicts(l
                 yield ReleasingTransaction(tx)
 
     try:
-        written = LiveRecipeStore(store=cast(LiveDatasetStore, ReleasingStore())).write_recipe(
-            record(new)
-        )
+        written = LiveRecipeStore(
+            store=cast(LiveDatasetStore, ReleasingStore()), write_version=2
+        ).write_recipe(record(new))
     finally:
         sweep_pool.close_all()
 
     assert released == [old]
     assert written.created
-    assert LiveRecipeStore(store=live_store).read_replay(replay_key=replay_key) == ReplayedFrame(
-        spec_id=new, content_version="ocv1"
-    )
+    assert LiveRecipeStore(store=live_store, write_version=2).read_replay(
+        replay_key=replay_key
+    ) == ReplayedFrame(spec_id=new, content_version="ocv1")
 
 
 def test_subject_head_table_exists_after_migration(live_store):

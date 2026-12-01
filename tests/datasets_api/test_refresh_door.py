@@ -196,7 +196,7 @@ def _rig(
         snapshot_reader=LiveSnapshotReader(store=version_store),
         head_writer=head_store,
         reference_writer=reference_writer,
-        recipe_store=LiveRecipeStore(store=version_store),
+        recipe_store=LiveRecipeStore(store=version_store, write_version=2),
         version_lister=LiveVersionLister(store=version_store),
         code_index=code_index,
         coverage=coverage,
