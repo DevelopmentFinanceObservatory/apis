@@ -6,6 +6,7 @@ build free while outside mints fill their share.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import dataclasses
 import random
@@ -15,10 +16,11 @@ import time
 import httpx
 import pytest
 
-from datasets_api.admission import bounded_materialise_slot
+from datasets_api.admission import RebuildFlights, bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell, build_ledger
 from datasets_api.door_executor import ClassSeats
+from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.publish import publish_charge, publish_decoded_cap
 from datasets_api.ledger import (
     AskAboveCap,
@@ -28,7 +30,9 @@ from datasets_api.ledger import (
     NestedReservation,
     Reservation,
     _Waiter,
+    admitting_as,
     caller_class,
+    hand_over_held,
 )
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.version_store import LiveHeadStore
@@ -339,6 +343,40 @@ def test_a_reservation_whose_context_reset_raises_still_gives_its_bytes_back() -
         contextvars.copy_context().run(reservation.__exit__, None, None, None)
 
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
+    assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
+
+
+class _Owner:
+    """An object a handed-over reservation's bytes live in."""
+
+
+@pytest.mark.parametrize("ends", ["called", "owner-freed", "block-raised"])
+def test_a_handed_over_reservation_is_held_past_its_block_until_its_bytes_go(ends: str) -> None:
+    """A reservation handed over inside its block stays held when the block ends, and is given
+    back once: by the call the hand-over returns, by its owner being freed, or at once when
+    the block raises."""
+    ledger = ByteLedger.single(_UNIT)
+    owner: _Owner | None = _Owner()
+    reservation = ledger.try_reserve(_UNIT, caller=_OUTSIDE)
+    assert reservation is not None
+    raised = pytest.raises(RuntimeError) if ends == "block-raised" else contextlib.nullcontext()
+    with raised, reservation:
+        release = hand_over_held(owner)
+        assert hand_over_held(owner) is release
+        if ends == "block-raised":
+            raise RuntimeError("the send was never built")
+    if ends == "block-raised":
+        assert ledger.held_by_class()[_OUTSIDE] == 0
+        return
+    assert ledger.held_by_class()[_OUTSIDE] == _UNIT
+    if ends == "called":
+        release()
+    else:
+        owner = None
+    assert ledger.held_by_class()[_OUTSIDE] == 0
+    release()
+    owner = None
+    assert ledger.held_by_class()[_OUTSIDE] == 0
     assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
 
 
@@ -820,6 +858,114 @@ def test_a_studio_mint_joining_an_outside_build_that_holds_its_bytes_shares_it(
 
     assert statuses == {"outside": 200, "studio": 200}
     assert builds.classes() == [_OUTSIDE]
+
+
+_SUBJECT = "spec_" + "c" * 32
+
+
+def _three_unit_ledger() -> ByteLedger:
+    """Three units of budget, one kept for Studio."""
+    return ByteLedger(
+        budget_bytes=3 * _UNIT,
+        studio_reserve_bytes=_UNIT,
+        background_cap_bytes=_UNIT,
+        build_charge=_UNIT,
+        flat_charge=_UNIT,
+    )
+
+
+def _studio_joins(flights: RebuildFlights, *, deadline: float) -> None:
+    """A Studio caller of the subject joins its running rebuild and is refused at `deadline`."""
+    with (
+        admitting_as(_STUDIO),
+        pytest.raises(MintBackpressure),
+        flights.turn(_SUBJECT, deadline=deadline, wait_seconds=5.0),
+    ):
+        pytest.fail("entered while the rebuild was running")
+
+
+def test_a_studio_caller_past_its_deadline_lifts_no_outside_rebuild() -> None:
+    """Outside holders fill their class. An outside caller leads a rebuild, and a Studio caller
+    whose deadline has passed joins it and is refused. The leader then asks as outside and is
+    refused, and the Studio reserve stays free for the next Studio build."""
+    ledger = _three_unit_ledger()
+    fresh = contextvars.copy_context()
+    filler = ledger.try_reserve(2 * _UNIT, caller=_OUTSIDE)
+    assert filler is not None
+    flights = RebuildFlights()
+    with admitting_as(_OUTSIDE), flights.turn(_SUBJECT, deadline=None, wait_seconds=5.0):
+        contextvars.copy_context().run(_studio_joins, flights, deadline=time.monotonic() - 1)
+        with (
+            pytest.raises(MintBackpressure),
+            bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=0),
+        ):
+            pytest.fail("the leader built on the Studio reserve")
+
+        def studio_build() -> dict[CallerClass, int]:
+            with (
+                admitting_as(_STUDIO),
+                bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=0),
+            ):
+                return ledger.held_by_class()
+
+        assert fresh.run(studio_build) == {_STUDIO: _UNIT, _OUTSIDE: 2 * _UNIT, _BACKGROUND: 0}
+    filler.release()
+
+
+def test_an_outside_rebuild_returns_to_its_class_when_its_studio_caller_leaves() -> None:
+    """Outside and Studio holders fill the ledger. An outside caller leading a rebuild waits for
+    bytes, and a Studio caller joins it, which lifts the leader's ask to Studio, then leaves at
+    its deadline. The leader's ask returns to the outside class before any bytes are free, so
+    the Studio bytes given back go to the next Studio ask."""
+    ledger = _three_unit_ledger()
+    fresh = contextvars.copy_context()
+    outside_filler = ledger.try_reserve(2 * _UNIT, caller=_OUTSIDE)
+    studio_filler = ledger.try_reserve(_UNIT, caller=_STUDIO)
+    assert outside_filler is not None
+    assert studio_filler is not None
+    flights = RebuildFlights()
+    entered = threading.Event()
+    leader_error: list[BaseException] = []
+
+    def lead() -> None:
+        try:
+            with admitting_as(_OUTSIDE), flights.turn(_SUBJECT, deadline=None, wait_seconds=5):
+                entered.set()
+                with bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=5):
+                    pass
+        except BaseException as exc:
+            leader_error.append(exc)
+
+    leader = threading.Thread(target=contextvars.copy_context().run, args=(lead,))
+    leader.start()
+    try:
+        assert entered.wait(timeout=5)
+        assert _within(lambda: ledger.queued() == 1)
+        joiner = threading.Thread(
+            target=contextvars.copy_context().run,
+            args=(_studio_joins, flights),
+            kwargs={"deadline": time.monotonic() + 0.5},
+        )
+        joiner.start()
+        assert _within(lambda: [waiter.caller for waiter in ledger._queue] == [_STUDIO])
+        joiner.join(timeout=5)
+        assert _within(lambda: [waiter.caller for waiter in ledger._queue] == [_OUTSIDE], seconds=2)
+        studio_filler.release()
+        assert ledger.held_by_class() == {_STUDIO: 0, _OUTSIDE: 2 * _UNIT, _BACKGROUND: 0}
+
+        def studio_build() -> int:
+            with (
+                admitting_as(_STUDIO),
+                bounded_materialise_slot(ledger, charge=Charge.build, wait_seconds=0),
+            ):
+                return ledger.held_by_class()[_STUDIO]
+
+        assert fresh.run(studio_build) == _UNIT
+    finally:
+        outside_filler.release()
+        leader.join(timeout=10)
+    assert leader_error == []
+    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
 def _within(condition, *, seconds: float = 5.0) -> bool:

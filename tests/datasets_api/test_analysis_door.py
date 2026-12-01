@@ -9,11 +9,14 @@ The door's roots come from a double source (`_analysis_doubles.FakeRootSource`) 
 from __future__ import annotations
 
 import contextvars
+import copy
 import dataclasses
+import gc
 import hashlib
 import logging
 import threading
 import time
+import weakref
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -1351,6 +1354,64 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     assert response.json()["outcome"] == ("same" if computed else "different")
     assert held_at_read
     assert all(held > 0 for held in held_at_read), held_at_read
+
+
+class _CopyingSource(_RenamingSource):
+    """`_RenamingSource` that reads each root as a frame of its own, which `alive` watches."""
+
+    def __init__(self, base: FakeRootSource, alive: list[weakref.ref[object]]) -> None:
+        super().__init__(base)
+        self._alive = alive
+
+    def read(self, root: LocatedRoot) -> Frame:
+        frame = copy.copy(super().read(root))
+        self._alive.append(weakref.ref(frame))
+        return frame
+
+
+@pytest.mark.parametrize("call", ["run", "anchor", "verify"])
+def test_a_door_frees_every_frame_it_read_or_computed_before_it_gives_its_bytes_back(
+    monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    """The root frames a run, an anchor or a verification reads, and the frame it computes,
+    are unreachable when the reservation that prices them is given back."""
+    stores = Stores()
+    alive: list[weakref.ref[object]] = []
+    roots = _CopyingSource(source(stores), alive)
+    alive_at_release: list[int] = []
+
+    class Tracked(analysis.Computed):
+        def __init__(self, **fields: Any) -> None:
+            super().__init__(**fields)
+            alive.append(weakref.ref(self))
+
+    release = Reservation.release
+
+    def recorded(reservation: Reservation) -> None:
+        gc.collect()
+        alive_at_release.append(sum(ref() is not None for ref in alive))
+        release(reservation)
+
+    with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
+        stored = _stored_pair(client) if call == "verify" else None
+        roots.renamed = call == "verify"
+        alive.clear()
+        monkeypatch.setattr(analysis, "Computed", Tracked)
+        monkeypatch.setattr(Reservation, "release", recorded)
+        if call == "verify":
+            response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        elif call == "anchor":
+            body = {
+                "roots": [dataset(AID, AID_V1)],
+                "populations": [{"spec_id": AID, "bindings": {}}],
+            }
+            response = client.post(f"{_PATH}/anchor", json=body)
+        else:
+            response = client.post(_PATH, json={"tree": _TREE})
+
+    assert response.status_code == 200, response.text
+    assert alive
+    assert alive_at_release == [0]
 
 
 @pytest.mark.parametrize("refusal", ["output-cap", "engine"])
