@@ -465,27 +465,45 @@ class _Owner:
 
 @pytest.mark.parametrize("ends", ["called", "owner-freed", "block-raised"])
 def test_a_handed_over_reservation_is_held_past_its_block_until_its_bytes_go(ends: str) -> None:
-    """A reservation handed over inside its block stays held when the block ends, and is given
-    back once: by the call the hand-over returns, by its owner being freed, or at once when
-    the block raises."""
+    """A reservation handed over inside its block keeps the bytes it was told to keep, gives
+    the rest back at once and leaves the ledger's holders, so another holder is granted while
+    its bytes are held and an exclusive hold waits for them. It is given back once: by the
+    call the hand-over returns, by its owner being freed, or at once when the block raises."""
     ledger = ByteLedger.single(_UNIT)
+    kept = _UNIT // 4
     owner: _Owner | None = _Owner()
     reservation = ledger.try_reserve(_UNIT, caller=_OUTSIDE)
     assert reservation is not None
     raised = pytest.raises(RuntimeError) if ends == "block-raised" else contextlib.nullcontext()
     with raised, reservation:
-        release = hand_over_held(owner)
-        assert hand_over_held(owner) is release
+        release = hand_over_held(owner, keep=kept)
+        assert hand_over_held(owner, keep=_UNIT) is release
+        assert ledger.held_by_class()[_OUTSIDE] == kept
         if ends == "block-raised":
             raise RuntimeError("the send was never built")
     if ends == "block-raised":
         assert ledger.held_by_class()[_OUTSIDE] == 0
         return
-    assert ledger.held_by_class()[_OUTSIDE] == _UNIT
+    assert ledger.held_by_class()[_OUTSIDE] == kept
+    beside = ledger.try_reserve(_UNIT - kept, caller=_OUTSIDE)
+    assert beside is not None
+    beside.release()
+    swapped = threading.Event()
+
+    def swap() -> None:
+        with ledger.exclusive():
+            swapped.set()
+
+    swapping = threading.Thread(target=swap)
+    swapping.start()
+    assert _within(lambda: ledger.queued() == 1)
+    assert not swapped.is_set()
     if ends == "called":
         release()
     else:
         owner = None
+    swapping.join(5)
+    assert swapped.is_set()
     assert ledger.held_by_class()[_OUTSIDE] == 0
     release()
     owner = None

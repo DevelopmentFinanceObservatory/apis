@@ -554,6 +554,74 @@ def test_a_stored_answer_answers_while_every_analysis_thread_and_permit_is_held(
     assert refused.json()["code"] == "service_unavailable"
 
 
+class _CountingOnResolve(FakeRootSource):
+    """Enters a ledger slot of the flat charge on `ledger` for every resolve of a root of
+    `counted`, as a root whose StatVars are counted from its stored frame, noting the thread
+    of each and setting `on_analysis` once one runs off the keying threads."""
+
+    def __init__(self, base: FakeRootSource, *, counted: str) -> None:
+        super().__init__(frames=base.frames, newest=base.newest, recipes=base.recipes)
+        self.counted = counted
+        self.ledger: Any = None
+        self.threads: list[str] = []
+        self.on_analysis = threading.Event()
+        # What a live source names when keying defers the run to its analysis thread.
+        self.versions: dict[str, str] = {}
+
+    def resolve(self, root: Any, **kwargs: Any) -> ResolvedRoot:
+        if root.spec_id == self.counted and self.ledger is not None:
+            thread = threading.current_thread().name
+            self.threads.append(thread)
+            if not thread.startswith("datasets-analysis-key"):
+                self.on_analysis.set()
+            with bounded_materialise_slot(self.ledger, charge=pricing.build(1), wait_seconds=10.0):
+                pass
+        return super().resolve(root, **kwargs)
+
+
+def test_a_full_ledger_never_holds_a_keying_thread_and_a_stored_answer_still_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With one keying thread and the ledger full, a request whose keying reaches a ledger
+    slot refuses it at once on the keying thread and is keyed on its analysis thread, where
+    the slot waits. Meanwhile a stored answer keys on the one keying thread and answers, and
+    the waiting run computes once the bytes are free."""
+    stores = Stores()
+    roots = _CountingOnResolve(source(stores), counted=POPULATION)
+    shared = (DepsCell(), RunningAnalyses())
+    with _client(
+        stores,
+        roots,
+        monkeypatch,
+        shared=shared,
+        analysis_key_max_concurrency=1,
+        materialise_builds=1,
+    ) as client:
+        computed = client.post(_PATH, json={"tree": _OTHER_TREE})
+        assert computed.status_code == 200, computed.text
+        ledger = shared[0].get().materialise_ledger
+        roots.ledger = ledger
+        held = ledger.try_reserve(ledger.cap(CallerClass.outside), caller=CallerClass.outside)
+        assert held is not None
+        answered: list[Any] = []
+        counting = threading.Thread(
+            target=lambda: answered.append(client.post(_PATH, json={"tree": _UNSTORED_TREE}))
+        )
+        counting.start()
+        try:
+            assert roots.on_analysis.wait(5), roots.threads
+            stored = client.post(_PATH, json={"tree": _OTHER_TREE})
+        finally:
+            held.release()
+            counting.join(15)
+
+    assert stored.status_code == 200, stored.text
+    assert stored.content == computed.content
+    [run] = answered
+    assert run.status_code == 200, run.text
+    assert [thread.startswith("datasets-analysis-key") for thread in roots.threads] == [True, False]
+
+
 def test_a_verification_with_every_analysis_thread_held_refuses_503(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -96,7 +96,9 @@ servable but its bytes gone (`analysis.HeadFrameUnreadable`) settles that head a
 frame named, which rebuilds it, and runs once more; a second such refusal answers
 `artifact_expired`. A run whose roots need a frame read or a render to be keyed is keyed on
 its analysis thread, its newest roots reading the versions keying read, so no analysis thread
-reads a head. That thread records on the
+reads a head. Keying never waits on the ledger: a ledger slot entered on a keying thread
+raises at once (`admission.keying_holds_no_bytes`), and the run is keyed on its analysis
+thread, where the slot may wait, so a full ledger never holds a keying thread. That thread records on the
 version's records the StatVars it counts from a stored frame for a trace that counts none, and
 a sum the datasets door refuses, so keying reads both from records from then on. An anchor with a newest root is
 resolved and settled the same way (`_anchor_key_job`) before it takes an analysis thread. A
@@ -164,8 +166,10 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from dataset_store.snapshot import SharedVersionReads
 from datasets_api.admission import (
+    SlotWhileKeying,
     bound_release_served,
     bounded_materialise_slot,
+    keying_holds_no_bytes,
     refusing_materialise_waits,
 )
 from datasets_api.analysis import (
@@ -735,20 +739,23 @@ def _key_job(
     derived manifest of a hit read each once for each set of revoking ids. The sharing ends
     with this job. The source it hands a run that misses, and that run's own reads on its
     analysis thread, read the stores as they stand then, so a version revoked or renewed since
-    keying is judged anew."""
-    if body.latest != STORED:
-        return _keyed(deps=deps, current=current, body=body, trace_id=trace_id, settled=settled)
-    reads = SharedVersionReads(current.snapshot_reader)
-    try:
-        return _keyed(
-            deps=replace(deps, snapshot_reader=reads),
-            current=replace(current, snapshot_reader=reads),
-            body=body,
-            trace_id=trace_id,
-            settled=settled,
-        )
-    finally:
-        reads.close()
+    keying is judged anew. Any ledger slot keying reaches raises at once
+    (`admission.keying_holds_no_bytes`), and the run is keyed on its analysis thread, as one
+    that needs a render is."""
+    with keying_holds_no_bytes():
+        if body.latest != STORED:
+            return _keyed(deps=deps, current=current, body=body, trace_id=trace_id, settled=settled)
+        reads = SharedVersionReads(current.snapshot_reader)
+        try:
+            return _keyed(
+                deps=replace(deps, snapshot_reader=reads),
+                current=replace(current, snapshot_reader=reads),
+                body=body,
+                trace_id=trace_id,
+                settled=settled,
+            )
+        finally:
+            reads.close()
 
 
 def _keyed(
@@ -776,7 +783,7 @@ def _keyed(
             versions=source.versions,
             unsettled=unsettled.heads,
         )
-    except RenderNeeded:
+    except (RenderNeeded, SlotWhileKeying):
         return _Keyed(body=body, source=None, prepared=None, answer=None, versions=source.versions)
     answer = stored_answer(
         prepared,
@@ -859,20 +866,22 @@ def _anchor_key_job(
 ) -> _AnchorKeyed:
     """Resolve `body`'s roots from records, as `_key_job` resolves a run's, for the version
     each newest dataset reads and the heads that need settling first. A root that needs a
-    frame read to resolve is resolved on the anchor's analysis thread."""
+    frame read to resolve, or reaches a ledger slot (`admission.keying_holds_no_bytes`), is
+    resolved on the anchor's analysis thread."""
     source = LiveRootSource(
         deps=deps, recipes=current.recipe_store, defer_renders=True, settled=settled
     )
     try:
-        resolve_roots(
-            [PlannedRoot(root=root) for root in body.roots],
-            source=source,
-            latest=body.latest,
-            trace_id=trace_id,
-        )
+        with keying_holds_no_bytes():
+            resolve_roots(
+                [PlannedRoot(root=root) for root in body.roots],
+                source=source,
+                latest=body.latest,
+                trace_id=trace_id,
+            )
     except HeadsUnsettled as unsettled:
         return _AnchorKeyed(versions=source.versions, unsettled=unsettled.heads)
-    except RenderNeeded:
+    except (RenderNeeded, SlotWhileKeying):
         pass
     return _AnchorKeyed(versions=source.versions, unsettled={})
 

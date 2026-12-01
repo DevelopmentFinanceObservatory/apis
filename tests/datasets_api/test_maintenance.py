@@ -1039,9 +1039,10 @@ def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_has
 
 def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(capsys):
     """A hashless version whose canonical object is gone from its bucket, or whose record
-    states more rows than the decode holds (2 here), fails every run, so the verify names it
-    `unhashable` in a `WARNING` line and counts it apart, and it never fails the verify. A
-    version a run can hash still fails the verify until the run hashes it."""
+    states more rows than the decode holds (2 here), cannot be hashed by any run, so the
+    verify names it `unhashable` in a `WARNING` line and counts it apart, and it never fails
+    the verify. The run skips it with the same line and exits 0. A version a run can hash
+    still fails the verify until the run hashes it."""
     store = FakeVersionRecordDatasetStore()
     client = FakeGCSClient()
     try:
@@ -1125,16 +1126,19 @@ def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(cap
         for line in lines
         if line["event"] == "datasets_frame1_backfill_unhashable"
     ]
-    assert (before, failed, after) == (1, 2, 0)
+    (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
+    assert (before, failed, after) == (1, 0, 0)
     assert verified == [(1, 2), (0, 2)]
+    assert (run["hashed"], run["unhashable"], run["failed"]) == (1, 2, 0)
     assert (
         unhashable
         == [
             ("cv_large", "past_decode_bound", "WARNING"),
             ("cv_missing", "object_missing", "WARNING"),
         ]
-        * 2
+        * 3
     )
+    assert not [line for line in lines if line["event"] == "datasets_frame1_backfill_failed"]
     assert [
         line["content_version"]
         for line in lines

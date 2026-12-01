@@ -37,12 +37,15 @@ does, and answers its codes (`snapshot_not_found`, `snapshot_revoked`, `artifact
 file and the digest link bind `datasets.files`, whose writer refusals the file also answers
 (`excel_limit`, `parquet_size_bound`). All three admit every caller. The manifest and the
 link read and sign on the read executor, and a file renders on the work executor under a
-ledger reservation it holds until the file is sent (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
+ledger reservation that, once the render ends, keeps the bytes the send holds until the
+file is sent, and is given back when no slice is accepted for
+`DATASETS_DERIVED_SEND_STALL_SECONDS` (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
 manifest this door answers (`derived_manifest_model`).
 """
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
 import zlib
@@ -54,7 +57,7 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
-from starlette.types import Receive, Scope, Send
+from starlette.types import Message, Receive, Scope, Send
 
 from artifact_store import ArtifactSigningError, Tier
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
@@ -112,6 +115,7 @@ from datasets_api.recipe_store import RecipeReader
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
+from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.compression import COMPRESS_LEVEL, MINIMUM_SIZE
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
 from dfo_platform.static_response import accepts_gzip
@@ -243,10 +247,11 @@ def derived_file[T](
 ) -> T:
     """What `then` makes of the derived frame's file in `options` (`derived.render_derived_file`),
     rendered and handed over under one ledger reservation priced by its format at the most rows
-    a derived frame holds (`pricing.derived_render`), whose wait `deadline` bounds. The frame is located first (`derived.locate_derived_frame`), so the
-    refusals its record decides come before the reservation. Nothing here binds the file, so the
-    reservation is given back with its bytes freed once `then` keeps none. A `then` that keeps
-    the file hands the reservation over with it (`ledger.hand_over_held`)."""
+    a derived frame holds (`pricing.derived_render`), whose wait `deadline` bounds. The frame
+    is located first (`derived.locate_derived_frame`), so the refusals its record decides come
+    before the reservation. Nothing here binds the file, so the reservation is given back with
+    its bytes freed once `then` keeps none. A `then` that keeps the file hands the reservation
+    over with it (`ledger.hand_over_held`)."""
     reads = derived_reads(current)
     source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
     with bounded_materialise_slot(
@@ -497,6 +502,7 @@ class _DerivedRoutes:
     async def get_derived_file(self, id: str, content_version: str, request: Request) -> Response:
         """The derived frame's rows as a file in the format and bundle the query names."""
         options = selector_options(request.query_params.multi_items())
+        accept_encoding = ", ".join(request.headers.getlist("accept-encoding"))
         current = self._cell.get()
         with door_call("derived_file", logger=logger, delivers=True) as call:
             rendered, release = await current.work_executor.run(
@@ -509,7 +515,7 @@ class _DerivedRoutes:
                     options=options,
                     current=current,
                     deadline=_sdmx_deadline(current.settings.definition_timeout_seconds),
-                    then=lambda file: (file, hand_over_held(file)),
+                    then=functools.partial(_handed_to_send, accept_encoding=accept_encoding),
                 ),
                 refuse=DerivedBackpressure,
             )
@@ -527,15 +533,65 @@ class _DerivedRoutes:
                     **no_store_headers(server_timing=call.server_timing),
                     "Content-Disposition": disposition,
                 },
-                accept_encoding=", ".join(request.headers.getlist("accept-encoding")),
+                accept_encoding=accept_encoding,
+                stall_seconds=current.settings.derived_send_stall_seconds,
             )
         )
 
 
 # The bytes of a derived file handed to the server at once (`_HeldFileResponse`).
 _SEND_CHUNK_BYTES = 1 << 20
+
 # The smallest derived file sent gzip-encoded, as the platform's gzip layer judges a body.
 _GZIP_MINIMUM_BYTES = MINIMUM_SIZE
+
+SEND_STALLED = "datasets_derived_send_stalled"
+"""The event of the line a derived file's send logs when it is cut off for want of a slice
+accepted in time (`_HeldFileResponse`)."""
+
+
+class _SendStalled(Exception):
+    """The server accepted no message of a derived file's send within its stall deadline."""
+
+
+# The most bytes a gzip-encoded send's chunks (`_chunks`) hold beside the file, measured with
+# tracemalloc over incompressible 1 MiB slices at `COMPRESS_LEVEL`, the consumer keeping each
+# chunk until the next arrives: 3,784,499 bytes. They are the zlib state (268,384 bytes), the
+# compressed slice the consumer holds while the next is compressed, and the output blocks the
+# compress call fills and joins into the next. Rounded up to 3.75 MiB.
+_GZIP_STREAM_BYTES = 3_932_160
+
+# What an identity send's chunks hold beside the file and their two slices: the generator's
+# and the slice objects' own few hundred bytes, rounded up.
+_STREAM_OVERHEAD_BYTES = 64 * 1024
+
+
+def _stream_bytes(*, gzip: bool) -> int:
+    """The most bytes `_chunks` holds beside the file: `_GZIP_STREAM_BYTES` when it
+    compresses, else two slices, the one the consumer still holds and the next one cut, and
+    `_STREAM_OVERHEAD_BYTES`. `test_exports` measures both again."""
+    if gzip:
+        return _GZIP_STREAM_BYTES
+    return 2 * _SEND_CHUNK_BYTES + _STREAM_OVERHEAD_BYTES
+
+
+def _send_bytes(file: DerivedFile, *, accept_encoding: str) -> int:
+    """The bytes the send of `file` to a request that sent `accept_encoding` holds: the file,
+    what its chunks hold beside it (`_stream_bytes`, gzip-encoded as `_gzips` decides), and one
+    slice the server holds."""
+    gzip = bool(_gzips(file, accept_encoding=accept_encoding))
+    return len(file.data) + _stream_bytes(gzip=gzip) + _SEND_CHUNK_BYTES
+
+
+def _handed_to_send(
+    file: DerivedFile, *, accept_encoding: str
+) -> tuple[DerivedFile, Callable[[], object]]:
+    """`file` and what gives back the ledger reservation its render holds, handed over to the
+    send (`ledger.hand_over_held`) once the render ends: it keeps the bytes the send holds
+    (`_send_bytes`) and gives the rest back now, so a client that reads slowly holds what the
+    send holds and no ledger holder."""
+    keep = _send_bytes(file, accept_encoding=accept_encoding)
+    return file, hand_over_held(file, keep=keep)
 
 
 def _gzips(file: DerivedFile, *, accept_encoding: str) -> bool | None:
@@ -551,28 +607,35 @@ def _gzips(file: DerivedFile, *, accept_encoding: str) -> bool | None:
 
 async def _chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
     """`file`'s bytes in slices of `_SEND_CHUNK_BYTES`, each compressed by one gzip stream
-    (`COMPRESS_LEVEL`) when `gzip`. The generator holds `file` alone, so the file is freed
-    once it ends or is closed."""
+    (`COMPRESS_LEVEL`) when `gzip`, from a view of the file, so cutting a slice to compress
+    copies nothing. An identity slice is a copy, so a layer that keeps a chunk keeps that slice
+    and never the file. The generator holds `file` alone, so the file is freed once it ends or
+    is closed."""
     data = file.data
     stream = zlib.compressobj(COMPRESS_LEVEL, zlib.DEFLATED, 31) if gzip else None
-    for start in range(0, len(data), _SEND_CHUNK_BYTES):
-        piece = data[start : start + _SEND_CHUNK_BYTES]
-        if stream is None:
-            yield piece
-        elif compressed := stream.compress(piece):
+    if stream is None:
+        for start in range(0, len(data), _SEND_CHUNK_BYTES):
+            yield data[start : start + _SEND_CHUNK_BYTES]
+        return
+    view = memoryview(data)
+    for start in range(0, len(view), _SEND_CHUNK_BYTES):
+        if compressed := stream.compress(view[start : start + _SEND_CHUNK_BYTES]):
             yield compressed
-    if stream is not None:
-        yield stream.flush()
+    yield stream.flush()
 
 
 class _HeldFileResponse(StreamingResponse):
     """A derived file sent in slices of `_SEND_CHUNK_BYTES` under the ledger reservation its
-    render took (`ledger.Reservation.hand_over`), so the server holds one slice beside the
-    file at a time. A CSV file whose client accepts gzip leaves gzip-encoded slice by slice
-    (`_gzips`), with no `Content-Length`. Any other file leaves with its `Content-Length`. The
-    file lives in the body's generator alone, and the reservation is given back as the file
-    is freed: when the send ends, whether it completed, failed or the client left, and a
-    response never sent gives it back once it is freed."""
+    render took, handed over and shrunk to what the send holds (`_send_bytes`): the file, the
+    chunks being cut or compressed, and one slice the server holds. A CSV file whose client
+    accepts gzip leaves gzip-encoded slice by slice (`_gzips`), with no `Content-Length`. Any
+    other file leaves with its `Content-Length`. The file lives in the body's generator alone, and the
+    reservation is given back as the file is freed: when the send ends, whether it completed,
+    failed or the client left, and a response never sent gives it back once it is freed.
+
+    Each message waits at most `stall_seconds` for the server to accept it. A send that waits
+    longer is cut off: it logs one `SEND_STALLED` warning, stops without completing the
+    response, so the server closes the connection, and gives the bytes back."""
 
     def __init__(
         self,
@@ -581,6 +644,7 @@ class _HeldFileResponse(StreamingResponse):
         release: Callable[[], object],
         headers: dict[str, str],
         accept_encoding: str,
+        stall_seconds: float,
     ) -> None:
         gzip = _gzips(file, accept_encoding=accept_encoding)
         encoding = {"content-encoding": "gzip"} if gzip else {"content-length": str(len(file.data))}
@@ -591,6 +655,38 @@ class _HeldFileResponse(StreamingResponse):
             headers={**headers, **encoding, **vary},
         )
         self._release = release
+        self._stall_seconds = stall_seconds
+        self._file_bytes = len(file.data)
+
+    async def stream_response(self, send: Send) -> None:
+        sent = 0
+
+        async def accepted(message: Message) -> None:
+            nonlocal sent
+            try:
+                async with asyncio.timeout(self._stall_seconds) as deadline:
+                    await send(message)
+            except TimeoutError:
+                if deadline.expired():
+                    raise _SendStalled() from None
+                raise
+            sent += len(message.get("body", b""))
+
+        try:
+            await super().stream_response(accepted)
+        except _SendStalled:
+            logger.warning(
+                "derived file send stalled after %d bytes",
+                sent,
+                extra={
+                    JSON_FIELDS_ATTR: {
+                        "event": SEND_STALLED,
+                        "sent_bytes": sent,
+                        "file_bytes": self._file_bytes,
+                        "stall_seconds": self._stall_seconds,
+                    }
+                },
+            )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:

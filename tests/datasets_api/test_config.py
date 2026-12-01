@@ -591,6 +591,7 @@ def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
     [
         ("DATASET_STORE_POOL_SIZE", "DATASET_STORE_POOL_SIZE"),
         ("DATASETS_ANALYSIS_MAX_CONCURRENCY", "DATASETS_ANALYSIS_MAX_CONCURRENCY"),
+        ("DATASETS_DERIVED_SEND_STALL_SECONDS", "DATASETS_DERIVED_SEND_STALL_SECONDS"),
     ],
 )
 def test_an_invalid_setting_is_reported_under_the_variable_it_is_read_from(
