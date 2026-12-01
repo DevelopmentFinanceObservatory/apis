@@ -174,7 +174,6 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
-from dfo_client_contract.analysis_summary import envelope_kind
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -750,8 +749,7 @@ def _ready(
     asks for it, `resolved_roots` for a `latest: "stored"` request, composed from the heads its
     roots resolved to, and the derived manifest of the answer's pair read now when `include`
     names it, stating the record of move facts the summary states (`Answered.record`), so one
-    response states one record whatever a concurrent run wrote since it was read; none beside
-    a summary cut to its minimal envelope, which states none. A request naming neither member
+    response states one record whatever a concurrent run wrote since it was read. A request naming neither member
     gets `answer` as stored.
 
     Raises:
@@ -777,13 +775,7 @@ def _ready(
                 id=member["spec"]["spec_id"],
                 content_version=member["content_version"],
                 current=current,
-            ).model_copy(
-                update={
-                    "move_facts": None
-                    if "summary" in ready and envelope_kind(ready["summary"]) == "minimal"
-                    else record_facts(answer.record)
-                }
-            )
+            ).model_copy(update={"move_facts": record_facts(answer.record)})
     with phase("body"):
         return AnalysisReady.model_validate(ready).model_dump(mode="json")
 

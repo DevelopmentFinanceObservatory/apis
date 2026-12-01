@@ -973,6 +973,7 @@ def _store_link(rig: _Rig, row: dict[str, Any], move_facts: dict[str, Any]) -> N
         "stamp-moved",
         "file-restored",
         "minimal",
+        "minimal-manifest-only",
         "second-key",
         "no-facts",
         "unchecked",
@@ -986,11 +987,16 @@ def test_every_door_states_the_record_the_last_computing_run_stored(
     the GET states the record as it was until a repeat recomputes; after the stamp moves it
     states none until then."""
     rig = _Rig(monkeypatch)
-    if case == "minimal":
+    if case.startswith("minimal"):
         monkeypatch.setattr(
             analysis,
             "fit_summary",
-            lambda summary: analysis_summary._minimal_header(analysis_summary._omitted(summary)),
+            # A hit fits the stored summary again, which is already the minimal envelope.
+            lambda summary: (
+                summary
+                if envelope_kind(summary) == "minimal"
+                else analysis_summary._minimal_header(analysis_summary._omitted(summary))
+            ),
         )
     if case == "no-facts":
         monkeypatch.setattr(engine_calls, "_result_facts", lambda *a, **k: None)
@@ -1042,6 +1048,12 @@ def test_every_door_states_the_record_the_last_computing_run_stored(
         assert _derived(rig, member).json()["move_facts"] == facts
     elif case == "minimal":
         assert "move_facts" not in first.json()["summary"]
+        assert facts is not None
+    elif case == "minimal-manifest-only":
+        only = _post(rig, include=["manifest"])
+        assert only.status_code == 200, only.text
+        assert "summary" not in only.json()
+        assert only.json()["manifest"]["move_facts"] is None
         assert facts is not None
     elif case == "second-key":
         newest = rig.client.post(
@@ -1253,13 +1265,24 @@ def test_a_record_the_run_read_back_unreadable_stands_while_its_roots_do(
         if record.levelno == logging.WARNING and "subject_id=ops_" in record.getMessage()
     ]
     assert len(warnings) == 1
+    caplog.set_level(logging.INFO, logger="datasets_api.analysis")
     _store_link(rig, root, root["move_facts"])
     _post(rig)
     assert len(evaluations) == 1
+    assert set(_miss_reasons(caplog)) == {"moved"}
+
+
+def _miss_reasons(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The reasons of the `datasets_analysis_facts_miss` lines `caplog` holds, in order."""
+    return [
+        message.split("reason=")[1].split()[0]
+        for record in caplog.records
+        if (message := record.getMessage()).startswith("datasets_analysis_facts_miss")
+    ]
 
 
 def test_a_record_damaged_after_its_run_is_recomputed_once_and_then_stands(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A record that turns unreadable after the run that wrote it read it back, as one
     truncated since, is a miss: the next request computes once and writes the record again,
@@ -1273,9 +1296,11 @@ def test_a_record_damaged_after_its_run_is_recomputed_once_and_then_stands(
     truncated = {k: v for k, v in record["facts"].items() if k != "sum_all"}
     _store_link(rig, link, {**record, "facts": truncated})
     evaluations = _evaluations(monkeypatch)
+    caplog.set_level(logging.INFO, logger="datasets_api.analysis")
 
     again = _post(rig)
     assert len(evaluations) == 1
+    assert set(_miss_reasons(caplog)) == {"unreadable"}
     assert _states_one_record(rig, again) == facts
     _post(rig)
     assert len(evaluations) == 1

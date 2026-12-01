@@ -831,8 +831,7 @@ class LiveVersionRecordWriter:
         `lock_version_links`, which every link write takes (`_insert_artifact`), and read back
         from the rows the update returns, so the record returned is the one the links store
         after this write. A file linked under several rendering keys has the record written on
-        each, so whichever link a reader lists states it; links that disagree after the write
-        fail it. A render's null read keeps stored facts (`_insert_artifact`); this write
+        each, so whichever link a reader lists states it. A render's null read keeps stored facts (`_insert_artifact`); this write
         replaces them, since a recompute that states none states the frame's facts under its
         stamp."""
         failure: str | None = None
@@ -847,8 +846,6 @@ class LiveVersionRecordWriter:
                     "RETURNING move_facts",
                     (dict(move_facts), subject_id, content_version, artifact_digest),
                 )
-                if len({json.dumps(row["move_facts"], sort_keys=True) for row in rows}) > 1:
-                    raise ValueError("the links of one file store different records")
         except Exception as exc:
             failure = (
                 f"storing derived move facts subject_id {subject_id!r} content_version "

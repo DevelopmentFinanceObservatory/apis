@@ -3220,6 +3220,18 @@ def _record_stands(
     )
 
 
+def _miss_reason(record: RecordRead | None, basis: Mapping[str, Any] | None) -> str:
+    """Why a stored answer over `record` missed: `unread` for no record read under the serving
+    stamp; `unreadable` for a record this build cannot read that the answer's run did not
+    read back so (`UNREADABLE_RECORD`); `moved` for one that no longer stands against the
+    roots' facts, an unreadable record its run marked included."""
+    if record is None:
+        return "unread"
+    if not record.readable and (basis is None or UNREADABLE_RECORD not in basis):
+        return "unreadable"
+    return "moved"
+
+
 UNREADABLE_RECORD = "unreadable_record"
 """The member of an answer's facts basis a run sets when the record it wrote read back as one
 this build cannot read, holding the facts its result carried from its roots
@@ -3449,7 +3461,9 @@ def stored_heads(prepared: PreparedAnalysis) -> list[StoredHead]:
 class Answered:
     """An answer body and the record of its frame's move facts its summary states, read once,
     so a response embedding the derived manifest states the same record there
-    (`doors.analysis._ready`); `None` for a record this build does not read."""
+    (`doors.analysis._ready`); `None` for a record this build does not read, and for a summary
+    cut to its minimal envelope, which states none, whether or not the body holds the summary
+    (`MINIMAL_SUMMARY`)."""
 
     body: dict[str, Any]
     record: RecordRead | None
@@ -3518,7 +3532,7 @@ def stored_answered(
             logger.info(
                 "datasets_analysis_facts_miss reason=%s request_key=%s spec_id=%s "
                 "content_version=%s",
-                "unread" if record is None else "unreadable" if not record.readable else "moved",
+                _miss_reason(record, stored.facts_basis),
                 prepared.key,
                 stored.spec_id,
                 stored.content_version,
@@ -3529,7 +3543,8 @@ def stored_answered(
             body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
-        return Answered(body=body, record=record)
+        stated = None if (stored.facts_basis or {}).get(MINIMAL_SUMMARY) else record
+        return Answered(body=body, record=stated)
 
 
 def run_prepared(
@@ -3605,7 +3620,9 @@ def answered_prepared(
         bounds=bounds,
         permit=permit,
         trace_id=trace_id,
-        then=lambda result, body: Answered(body=body, record=result.record),
+        then=lambda result, body: Answered(
+            body=body, record=None if _states_minimal(body) else result.record
+        ),
     )
 
 
@@ -3703,22 +3720,39 @@ def _stored_run[T](
         spec_id=evaluation.ref.spec_id,
         content_version=evaluation.ref.content_version,
         body=body,
-        facts_basis=_stored_basis(computed, record),
+        facts_basis=_stored_basis(computed, record, minimal=_states_minimal(body)),
     )
     return answer, then(result, body)
 
 
-def _stored_basis(computed: Computed, record: RecordRead | None) -> Mapping[str, Any] | None:
-    """`computed`'s facts basis, marked `UNREADABLE_RECORD` with what its result carried from
-    its roots when `record`, its own record read back, is one this build cannot read."""
+MINIMAL_SUMMARY = "minimal_summary"
+"""The member of an answer's facts basis a run sets when the answer's summary is cut to its
+minimal envelope, which states no move facts, so a hit read without its summary embeds a
+derived manifest stating none as one read with it does (`Answered`)."""
+
+
+def _states_minimal(body: Mapping[str, Any]) -> bool:
+    """Whether `body`, an answer as computed, holds a summary cut to its minimal envelope."""
+    return envelope_kind(body["summary"]) == "minimal"
+
+
+def _stored_basis(
+    computed: Computed, record: RecordRead | None, *, minimal: bool
+) -> Mapping[str, Any] | None:
+    """`computed`'s facts basis, marked `MINIMAL_SUMMARY` when `minimal`, and marked
+    `UNREADABLE_RECORD` with what its result carried from its roots when `record`, its own
+    record read back, is one this build cannot read."""
     basis = computed.facts_basis
-    if basis is None or record is None or record.readable:
-        return basis
+    if basis is None:
+        return None
+    marked = {**basis, MINIMAL_SUMMARY: True} if minimal else dict(basis)
+    if record is None or record.readable:
+        return marked
     carried = carried_through(
         basis["carry"],
         {index: root.carried or CarriedFacts() for index, root in enumerate(computed.roots)},
     )
-    return {**basis, UNREADABLE_RECORD: asdict(carried)}
+    return {**marked, UNREADABLE_RECORD: asdict(carried)}
 
 
 def _recorded_facts(
@@ -3730,8 +3764,12 @@ def _recorded_facts(
     (`VersionRecordWriter.store_derived_facts`); return the record as the link holds it after
     the write (`manifest_models.derived_frame_facts`), `None` when it holds none this build
     reads. The last run to write wins. Logs one `datasets_analysis_facts_record` line: `weak`,
-    with `unread`, the roots whose links stored a deferred read or one under another stamp
-    (`ResolvedRoot.facts_unread`), facts a later run may read; `full` when there is none; and
+    with `unread`, the roots carrying no facts whose file a later run may yet read
+    (`ResolvedRoot.facts_unread`): a listed file stating no read under the serving index that
+    is a bare frame-layout Parquet file or whose link stores a deferred read
+    (`move_facts_refill.refill_due`), or a rendering's link storing no read of its file under
+    the serving index, whether none, a deferred read, a read under another stamp or a read of
+    another digest (`analysis_roots._linked_facts`); `full` when there is none; and
     `unwritten` when the version links no such file, so the next request of the answer finds
     no record and may compute again.
 
