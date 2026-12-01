@@ -178,7 +178,7 @@ from datasets_api.doors.publish import (
     publish_built_frame,
     write_frame_recipe,
 )
-from datasets_api.ledger import ByteLedger
+from datasets_api.ledger import ByteLedger, CapacityOverCeiling
 from datasets_api.mint_models import (
     PARTY_TOTALS,
     GroupbyOptions,
@@ -2427,8 +2427,8 @@ def _replayed(
 
     Raises:
         SnapshotRevoked: The replayed pair is taken down.
-        OverCeilingError: `bytes`, the read passes the caller's class cap beside the evaluated
-            frame (`ledger.Reservation.beside`).
+        CapacityOverCeiling: `bytes`, the read passes the caller's class cap beside the
+            evaluated frame (`ledger.Reservation.beside`).
         MintBackpressure: The read's bytes are not free beside the evaluated frame.
         StoredFrameUnreadable: As `_stored_facts`.
     """
@@ -2710,7 +2710,8 @@ def run_price(
     computed from records before any root is read.
 
     Raises:
-        OverCeilingError: `bytes`, past the cap of the caller's class (`pricing.class_cap`).
+        CapacityOverCeiling: `bytes`, past the cap of the caller's class
+            (`pricing.class_cap`).
     """
     return pricing.analysis(
         roots=root_reads(located),
@@ -3440,7 +3441,7 @@ def _verification_ask(
     (`RenderNeeded.priced_rows`).
 
     Raises:
-        OverCeilingError: `bytes`, when the price passes `charge.cap`.
+        CapacityOverCeiling: `bytes`, when the price passes `charge.cap`.
     """
     reads: dict[tuple[object, ...], pricing.RootRead] = {}
     for planned, held in staged:
@@ -3531,7 +3532,7 @@ def _located_again(
     Raises:
         AnalysisTooLarge: The roots will hold more than `bounds.max_root_rows` rows once their
             StatVars are read.
-        OverCeilingError: `bytes`, when the renderings the StatVars name hold more than
+        CapacityOverCeiling: `bytes`, when the renderings the StatVars name hold more than
             `reserved`, as one made from another version than the root's (`_cut_base`) can.
         AssertionError: A root the second pass rendered still needs a render, which a source
             rendering in memory never asks for.
@@ -3547,7 +3548,7 @@ def _located_again(
     _bounded(counted, cap=bounds.max_root_rows)
     exact = _verification_ask(working, counted, bounds=bounds, charge=charge)
     if exact.bytes > reserved.bytes:
-        raise OverCeilingError(
+        raise CapacityOverCeiling(
             f"the renderings the roots' StatVars name hold {exact.bytes} bytes with the output, "
             f"more than the {reserved.bytes} this verification reserved from records.",
             ceiling_kind="bytes",
@@ -3687,7 +3688,7 @@ def _stored_facts(
         StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
         Frame1PastDecodeBound: `bytes`, its only readable copy is a frame1 document past the
             decode cap (`render.linked_stored_frame`).
-        OverCeilingError: `bytes`, the read passes the class cap beside what is held.
+        CapacityOverCeiling: `bytes`, the read passes the class cap beside what is held.
         MintBackpressure: The read's bytes are not free beside what is held.
     """
     recorded = held.recorded_frame_sha256
@@ -3794,7 +3795,7 @@ def verify_analysis(
     (`_verification_ask`): the base, each root read from a file, each rendering made in
     memory at its own charge (`current.plan_unstored`), a root waiting on its StatVars at the
     most a rendering of its version holds, and the engine and join terms over their rows. A
-    price past `charge.cap` refuses `over_ceiling` (`bytes`) before any read. Inside it the `stat_var` column of each such version is read
+    price past `charge.cap` raises `over_ceiling` (`bytes`) before any read. Inside it the `stat_var` column of each such version is read
     and the roots bounded again with exact keys, then each rendering is made in memory
     (`_located_again`), the roots are read, the tree is computed and the stored frame it is
     compared with is read. The roots are dropped before the stored frame is read, so the
@@ -3808,6 +3809,12 @@ def verify_analysis(
     raises as it does, so a verification answers no outcome without the reservation its reads
     need.
 
+    A refusal for capacity is no verdict on the computation, so it raises and the verification
+    answers no outcome: a price past the class cap, renderings whose exact price passes the
+    bytes reserved from records (`_located_again`), and a scope beside the reservation that
+    cannot open (`ledger.Reservation.beside`), each a `ledger.CapacityOverCeiling` or a
+    `MintBackpressure`. Only a refusal the computation's content decides becomes an outcome.
+
     The outcome is:
 
     - `same`: the frame `cv_`s match, or the output digests do. A stored run that named a root
@@ -3815,8 +3822,8 @@ def verify_analysis(
       rows under other `ops_` ids, so its bytes differ from a reproducing computation's while
       its output digest, which names those variables by what was computed, matches.
     - `different`: neither matches, or the computation is refused (the engine's refusal, or
-      `over_ceiling` for roots, a frame1 document or an output past their caps) while a frame
-      is stored under the pair compared with. The refusal is recorded in `refusal_code` and `refusal_reason`.
+      `over_ceiling` for roots, a frame1 document or an output past their bounds, none of them
+      a capacity refusal) while a frame is stored under the pair compared with. The refusal is recorded in `refusal_code` and `refusal_reason`.
     - `roots_unavailable`: a root cannot be read at its version, its stored frame or file
       aged out or its version taken down, and nothing is computed. Every root is still
       resolved and read, the frames read dropped, so every such root is named in
@@ -3830,6 +3837,8 @@ def verify_analysis(
         FrameUnavailable: A derived root holds no stored recipe, or names a rendering this
             runner does not read.
         SnapshotRevoked: The pair compared with is taken down.
+        CapacityOverCeiling: `bytes` or `rows`, a refusal for capacity, as above.
+        MintBackpressure: A reservation or a scope beside it cannot be taken now.
     """
     identity = asdict(current_execution_identity())
     named = (
@@ -3858,6 +3867,8 @@ def verify_analysis(
                 cap=bounds.max_root_rows,
             )
             ask = _verification_ask(working, staged, bounds=bounds, charge=charge)
+        except CapacityOverCeiling:
+            raise
         except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
             refusal = _refusal_of(refused)
             staged = []
@@ -3880,6 +3891,8 @@ def verify_analysis(
                     charge=charge,
                     reserved=ask,
                 )
+            except CapacityOverCeiling:
+                raise
             except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
                 refusal = _refusal_of(refused)
                 computed = None

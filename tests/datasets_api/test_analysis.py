@@ -44,7 +44,7 @@ from datasets_api.analysis import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import build_ledger
 from datasets_api.doors.analysis import classify_analysis_exception
-from datasets_api.ledger import ByteLedger, CallerClass
+from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling
 from datasets_api.manifest_models import ArtifactEntryModel
 from datasets_api.output_digest import output_digest
 from datasets_api.pricing import Price, stored_frame_read_bytes
@@ -520,8 +520,8 @@ def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
     decode cap, no instance can read it, which its links say: the document is never
     requested, the replay key's pair gives up the key, and the run publishes under its own
     pair, which takes it. The same pair recorded within the cap, read beside a run whose own
-    charge fills its class's cap, refuses for capacity, plain `over_ceiling` before any
-    request, and keeps the key."""
+    charge fills its class's cap, refuses for capacity (`ledger.CapacityOverCeiling`) before
+    any request, and keeps the key."""
     stores = Stores()
     first = _run(stores, _PER_PERSON)
     stored = first.evaluation.ref
@@ -559,7 +559,7 @@ def test_a_replayed_frame1_document_past_the_decode_cap_is_never_requested(
     else:
         with pytest.raises(OverCeilingError) as refused:
             run()
-        assert type(refused.value) is OverCeilingError
+        assert type(refused.value) is CapacityOverCeiling
         assert refused.value.ceiling_kind == "bytes"
         assert replays.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(stored))
     assert requested == []

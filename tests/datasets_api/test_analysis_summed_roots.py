@@ -2581,8 +2581,9 @@ def test_a_verification_whose_renderings_pass_the_cap_refuses_before_any_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Two renderings each within the outside cap, whose charges with the run's base pass it,
-    refuse the verification `over_ceiling` (`bytes`) from records: no reservation is taken and
-    no frame is read."""
+    refuse the verification 422 `over_ceiling` (`bytes`) from records, with no outcome, since
+    a capacity refusal says nothing about the computation: no reservation is taken and no
+    frame is read."""
     client, tree, asked = _two_renderings(monkeypatch)
     _priced(
         monkeypatch,
@@ -2601,10 +2602,10 @@ def test_a_verification_whose_renderings_pass_the_cap_refuses_before_any_read(
         "/api/datasets/analysis", json={"tree": tree, "verify": True}, headers=_PROBE
     )
 
-    assert verified.status_code == 200, verified.text
+    assert verified.status_code == 422, verified.text
     body = verified.json()
-    assert body["refusal_code"] == "over_ceiling", body
-    assert body["refusal_reason"].startswith("bytes: ")
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes"), body
+    assert "outcome" not in body
     assert reads == []
     assert asked == []
 

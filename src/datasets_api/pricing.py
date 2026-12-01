@@ -7,8 +7,9 @@ holder will hold at its peak, and the `PriceKind` that names the holder on the g
 version's recorded rows, a location's recorded size, the verbs of a tree) before the holder
 reads any frame byte, and each figure below was measured on Linux arm64 with the image's
 allocator settings (`MALLOC_MMAP_THRESHOLD_` and `MALLOC_TRIM_THRESHOLD_` at 131072). A price
-that passes the cap of its caller's class refuses `over_ceiling` before any reservation, so no
-holder asks the ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
+that passes the cap of its caller's class refuses `over_ceiling` before any reservation, as a
+`ledger.CapacityOverCeiling`, the type every capacity refusal takes, so no holder asks the
+ledger above a cap (`ledger.AskAboveCap`). A background caller is held to the
 outside class's cap here, and one whose price fits that cap but not its own declines at the
 reservation, since a foreground caller could run it.
 
@@ -51,9 +52,8 @@ from datasets_api.config import (
     stored_render_bytes,
     stored_render_rows_fitting,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, caller_class
+from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, caller_class
 from dfo_analysis_engine.op_spec import Verb
-from materialise.errors import OverCeilingError
 from materialise.formats import FRAME1_MEDIA_TYPE
 
 
@@ -90,11 +90,11 @@ def class_cap(ledger: ByteLedger | None) -> int | None:
     return ledger.cap(CallerClass.outside if caller is CallerClass.background else caller)
 
 
-def _over_cap(*, what: str, held: int, cap: int) -> OverCeilingError:
+def _over_cap(*, what: str, held: int, cap: int) -> CapacityOverCeiling:
     detail = (
         f"{what} holds {held} bytes, more than the {cap} this caller may hold on this instance."
     )
-    return OverCeilingError(detail, detail=detail, ceiling_kind="bytes", count=held, cap=cap)
+    return CapacityOverCeiling(detail, detail=detail, ceiling_kind="bytes", count=held, cap=cap)
 
 
 # --- Builds and renders --------------------------------------------------------------------------
@@ -141,14 +141,14 @@ def render(
     reserves.
 
     Raises:
-        OverCeilingError: `rows`, past the cap of the caller's class (`class_cap`), with the
+        CapacityOverCeiling: `rows`, past the cap of the caller's class (`class_cap`), with the
             most rows such a render fits as its cap.
     """
     charge = stored_render_charge(location, rows=rows, folds=folds, fold_max_rows=fold_max_rows)
     cap = class_cap(ledger)
     if cap is not None and charge > cap:
         most = stored_render_rows_fitting(cap, folds=folds, fold_max_rows=fold_max_rows)
-        raise OverCeilingError(
+        raise CapacityOverCeiling(
             f"the stored frame holds {rows} rows, more than the {most} a render "
             f"{'that groups them ' if folds else ''}can hold on this instance. Narrow the "
             "identity (another slot binding, a shorter window) to bring the frame under the "
@@ -182,11 +182,21 @@ def stored_read(location: StoredArtifactLocation, *, rows: int | None, undecoded
     return Price(undecoded + stored_frame_read_bytes(location, rows=rows), PriceKind.stored_read)
 
 
-def stat_var_read(location: StoredArtifactLocation, *, rows: int) -> Price:
+def stat_var_read(
+    location: StoredArtifactLocation, *, rows: int, ledger: ByteLedger | None
+) -> Price:
     """A read of the `stat_var` column of the stored frame at `location`, of `rows` recorded
     rows: a frame1 document's whole decode, else a read of that many rows
-    (`stored_frame_read_bytes`)."""
-    return Price(stored_frame_read_bytes(location, rows=rows), PriceKind.stat_var_read)
+    (`stored_frame_read_bytes`).
+
+    Raises:
+        CapacityOverCeiling: `bytes`, past the cap of the caller's class (`class_cap`).
+    """
+    held = stored_frame_read_bytes(location, rows=rows)
+    cap = class_cap(ledger)
+    if cap is not None and held > cap:
+        raise _over_cap(what="reading the StatVars of a stored frame", held=held, cap=cap)
+    return Price(held, PriceKind.stat_var_read)
 
 
 def root_read_bytes(location: StoredArtifactLocation | None, *, rows: int) -> int:
@@ -358,7 +368,7 @@ def analysis(
     """An analysis run, or with `kind` a verification, over `roots` (`analysis_bytes`).
 
     Raises:
-        OverCeilingError: `bytes`, when the price passes `cap` (`class_cap`), naming the root
+        CapacityOverCeiling: `bytes`, when the price passes `cap` (`class_cap`), naming the root
             rows and the most root rows such a tree fits.
     """
     held = analysis_bytes(roots=roots, steps=steps, max_join_rows=max_join_rows)
@@ -373,7 +383,7 @@ def analysis(
             "of this tree. Read fewer rows (another slot binding, a shorter window) or ask "
             "from Studio."
         )
-        raise OverCeilingError(detail, detail=detail, ceiling_kind="bytes", count=held, cap=cap)
+        raise CapacityOverCeiling(detail, detail=detail, ceiling_kind="bytes", count=held, cap=cap)
     return Price(held, kind)
 
 
@@ -424,7 +434,7 @@ def export_shape(size_bytes: int, *, format: str, bundle: bool, ledger: ByteLedg
     format's multiple of the file (`EXPORT_SHAPE_BYTES_PER_FILE_BYTE`).
 
     Raises:
-        OverCeilingError: `bytes`, past the cap of the caller's class (`class_cap`).
+        CapacityOverCeiling: `bytes`, past the cap of the caller's class (`class_cap`).
     """
     multiple = EXPORT_SHAPE_BYTES_PER_FILE_BYTE[(format, bundle)]
     held = EXPORT_SHAPE_BASE_BYTES + math.ceil(multiple * size_bytes)
@@ -456,7 +466,7 @@ def derived_render(*, format: str, bundle: bool, max_rows: int, ledger: ByteLedg
     derived version records no row count.
 
     Raises:
-        OverCeilingError: `bytes`, past the cap of the caller's class (`class_cap`).
+        CapacityOverCeiling: `bytes`, past the cap of the caller's class (`class_cap`).
     """
     held = DERIVED_RENDER_BYTES_PER_ROW[(format, bundle)] * max_rows
     cap = class_cap(ledger)
@@ -514,7 +524,7 @@ def observations(
     (`frame1_decode_bytes`).
 
     Raises:
-        OverCeilingError: `rows`, past the cap of the caller's class (`class_cap`), with the
+        CapacityOverCeiling: `rows`, past the cap of the caller's class (`class_cap`), with the
             most rows a preview of series of that length fits as its cap.
     """
     held = observations_bytes(rows, series=series)
@@ -524,7 +534,7 @@ def observations(
     if cap is not None and held > cap:
         points = rows / series if series else 1.0
         most = observations_rows_fitting(cap, points_per_series=points)
-        raise OverCeilingError(
+        raise CapacityOverCeiling(
             f"the stored frame holds {rows} rows, more than the {most} a preview of its series "
             "can decode on this instance. Narrow the identity (another slot binding, a shorter "
             "window) to bring the frame under the ceiling.",

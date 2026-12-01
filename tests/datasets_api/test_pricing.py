@@ -24,7 +24,7 @@ from datasets_api.config import (
 )
 from datasets_api.deps import build_ledger
 from datasets_api.doors import files as files_door
-from datasets_api.ledger import ByteLedger, CallerClass, admitting_as
+from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, admitting_as
 from datasets_api.pricing import OperatorClass, PriceKind, RootRead, Step
 from dfo_analysis_engine.engine.join import JoinAmbiguousKeyError, run_join
 from dfo_analysis_engine.op_spec import Verb
@@ -242,7 +242,9 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
             id="publish",
         ),
         pytest.param(
-            lambda: pricing.stat_var_read(_location(CANONICAL_FRAME_MEDIA_TYPE), rows=1_000),
+            lambda: pricing.stat_var_read(
+                _location(CANONICAL_FRAME_MEDIA_TYPE), rows=1_000, ledger=None
+            ),
             (STORED_RENDER_BASE_BYTES + 160_000, PriceKind.stat_var_read),
             id="stat-var-read",
         ),
@@ -354,16 +356,25 @@ def test_the_root_rows_a_class_fits(
             ),
             id="render",
         ),
+        pytest.param(
+            lambda ledger: pricing.stat_var_read(
+                _location(CANONICAL_FRAME_MEDIA_TYPE), rows=10_000_000, ledger=ledger
+            ),
+            id="stat-var-read",
+        ),
     ],
 )
 @pytest.mark.parametrize("caller", [CallerClass.outside, CallerClass.background])
 def test_a_price_past_its_class_cap_refuses_before_any_reservation(priced, caller) -> None:
     """Past the outside cap, which a background caller is held to as well, every price refuses
-    `over_ceiling` and the ledger holds nothing."""
+    `over_ceiling` as a capacity refusal, which a comparison lets propagate, and the ledger
+    holds nothing."""
     ledger = _ledger()
 
-    with admitting_as(caller), pytest.raises(OverCeilingError):
+    with admitting_as(caller), pytest.raises(CapacityOverCeiling) as refused:
         priced(ledger)
+
+    assert refused.value.code == "over_ceiling"
 
     assert sum(ledger.held_by_class().values()) == 0
 

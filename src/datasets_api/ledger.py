@@ -118,6 +118,15 @@ def admitting_as(caller: CallerClass) -> Iterator[None]:
         _bound_class.reset(token)
 
 
+class CapacityOverCeiling(OverCeilingError):
+    """`over_ceiling` refused for capacity: the bytes a holder would hold pass what its class
+    may hold on this instance (`ByteLedger.cap`), as a price (`pricing`) or a scope beside a
+    held reservation (`Reservation.beside`) finds, or pass what the holder reserved. The
+    instance and its settings decide it, never the content of the work, so a comparison lets
+    it propagate and records no verdict from it (`analysis.verify_analysis`,
+    `recipe_replay.replay_recipe`). It answers as any `OverCeilingError` does."""
+
+
 class AskAboveCap(ValueError):
     """An ask of more bytes than its class may hold, which no grant could serve without
     breaking the class's cap. A caller that asks one has priced its work past what the ledger
@@ -210,8 +219,8 @@ class Reservation:
         bytes another waiter needs it to give back. It stays one holder, and scopes nest.
 
         Raises:
-            OverCeilingError: `bytes`, when the reservation with `extra` more passes its class's
-                cap, so the block cannot run beside what is held on this instance.
+            CapacityOverCeiling: `bytes`, when the reservation with `extra` more passes its
+                class's cap, so the block cannot run beside what is held on this instance.
             MintBackpressure: The bytes are not free now, or another ask is queued.
             ValueError: The reservation is exclusive or released, or `extra` is negative.
         """
@@ -224,7 +233,7 @@ class Reservation:
                 f"holding {extra} bytes beside the {total - extra} held takes {total} bytes, "
                 f"more than the {cap} this caller may hold on this instance"
             )
-            raise OverCeilingError(
+            raise CapacityOverCeiling(
                 detail, detail=detail, ceiling_kind="bytes", count=total, cap=cap
             )
         if not self.ledger._add(extra, caller=self.caller):
@@ -657,6 +666,7 @@ __all__ = [
     "AskAboveCap",
     "ByteLedger",
     "CallerClass",
+    "CapacityOverCeiling",
     "Reservation",
     "admitting_as",
     "caller_class",

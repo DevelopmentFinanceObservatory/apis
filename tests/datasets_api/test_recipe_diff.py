@@ -34,12 +34,14 @@ from datasets_api.analysis import (
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.publish import publish_built_frame
-from datasets_api.ledger import Reservation
+from datasets_api.ledger import CapacityOverCeiling, Reservation
 from datasets_api.maintenance import main, run_diff_recipes, run_record_recipe_golden
 from datasets_api.mint_models import MintOptions
 from datasets_api.recipe_replay import StoredRootSource
 from datasets_api.render import STATISTICS_MEDIA_TYPE, artifact_rendering
+from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import RENDER_FORMAT, ArtifactRecord
 from materialise.frame_build import build_frame
@@ -238,6 +240,49 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
     assert (line["outcome"], line["computed"]) == (outcome, None)
     assert line["detail"].startswith(f"analysis_{bound}: ")
     assert _counts(capsys)[outcome] == 1
+
+
+@pytest.mark.parametrize(
+    ("failure", "outcome"),
+    [
+        pytest.param(MintBackpressure(), "unavailable", id="backpressure"),
+        pytest.param(DatasetsStoreUnavailable("store down"), "unavailable", id="store-down"),
+        pytest.param(
+            CapacityOverCeiling("past the cap", ceiling_kind="bytes", count=2, cap=1),
+            "unavailable",
+            id="capacity",
+        ),
+        pytest.param(RuntimeError("a defect"), "differs", id="defect"),
+    ],
+)
+def test_a_run_that_cannot_compute_now_is_unavailable_and_a_defect_differs(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+    outcome: str,
+) -> None:
+    """A run refused for capacity, backpressure or a store that failed says nothing about the
+    recipe, so it counts as `unavailable` and differs from nothing. A failure of any other
+    kind is a fault in the runner and differs."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _store_root(stores, POPULATION, POPULATION_V1, population_frame())
+    _analysed(stores, _PER_PERSON)
+
+    def failing(*args: object, **kwargs: object) -> object:
+        raise failure
+
+    monkeypatch.setattr(recipe_replay, "compute_analysis", failing)
+
+    found, lines = _diff(stores)
+
+    (line,) = lines
+    assert (line["outcome"], line["computed"]) == (outcome, None)
+    assert found == (outcome == "differs")
+    counts = _counts(capsys)
+    assert (counts["unavailable"], counts["differs"]) == (
+        (1, 0) if outcome == "unavailable" else (0, 1)
+    )
 
 
 @pytest.mark.parametrize("command", ["diff-recipes", "record-recipe-golden"])

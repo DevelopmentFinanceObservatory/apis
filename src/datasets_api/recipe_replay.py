@@ -27,6 +27,11 @@ reports the stored frame's `cv_` alone. Its `Replay.outcome` is one of:
 - `differs`: either differs, or the runner refuses or fails on a recipe whose roots and stored
   frame it read, an output past the rows the publish door stores (`analysis_output_rows`)
   included, since the stored output, published under that cap, holds fewer;
+- `unavailable`: the run could not compute now, for a reason outside the recipe: a refusal for
+  capacity (`ledger.CapacityOverCeiling`), a store that failed
+  (`store_errors.DatasetsStoreUnavailable`, `SpecRegistryStoreError`), or any failure a door
+  answers as retryable, backpressure (`MintBackpressure`) included (`_unavailable`), its
+  `detail` naming it. It says nothing about the recipe, so a later run computes it again;
 - `roots_unreadable`: a root version or its frame is no longer held, or the recipe reads a
   root with options the runner does not read;
 - `over_ceiling`: the runner refuses past a bound before anything is compared, a tree past the
@@ -81,6 +86,8 @@ from datasets_api.analysis import (
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.derived import root_rendering
+from datasets_api.doors.mint_errors import classify_mint_exception
+from datasets_api.ledger import CapacityOverCeiling
 from datasets_api.mint_models import MintOptions
 from datasets_api.output_digest import minted_variable_names, output_digest
 from datasets_api.recipe_store import RecipeReader
@@ -91,7 +98,7 @@ from datasets_api.render import (
     refuse_frame1_past_decode_bound,
     stored_frame_location,
 )
-from datasets_api.store_errors import read_stored_frame
+from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from datasets_api.version_store import rendering_key_under
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT
 from dfo_analysis_engine.calls import derive_frame_content_version
@@ -100,6 +107,7 @@ from dfo_analysis_engine.recipe import derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_platform.config import PublicSiteSettings
 from materialise.errors import OverCeilingError
+from spec_registry.errors import SpecRegistryStoreError
 
 # A frame-layout file's rendering holds no site setting, which only a bundle's names.
 _NO_SITE = PublicSiteSettings(public_site_url="https://dfo.invalid")
@@ -354,6 +362,17 @@ class ReplayOutcome(StrEnum):
     ROOTS_UNREADABLE = "roots_unreadable"
     OVER_CEILING = "over_ceiling"
     FRAME_UNREADABLE = "frame_unreadable"
+    UNAVAILABLE = "unavailable"
+
+
+def _unavailable(exc: Exception) -> bool:
+    """Whether `exc`, a failure other than a refusal for capacity, says the run could not
+    compute now rather than anything about the recipe (`ReplayOutcome.UNAVAILABLE`): a store
+    failure, or a failure the mint door answers as retryable."""
+    if isinstance(exc, DatasetsStoreUnavailable | SpecRegistryStoreError):
+        return True
+    problem = classify_mint_exception(exc)
+    return problem is not None and problem.retryable
 
 
 def recipe_family(tree: Mapping[str, Any]) -> str:
@@ -452,6 +471,12 @@ def _replayed(
         computed = compute_analysis(request, source=source)
     except FrameUnavailable as unreadable:
         return replay(outcome=ReplayOutcome.ROOTS_UNREADABLE, stored=stored, detail=str(unreadable))
+    except CapacityOverCeiling as capacity:
+        return replay(
+            outcome=ReplayOutcome.UNAVAILABLE,
+            stored=stored,
+            detail=f"{capacity.ceiling_kind}: {capacity}",
+        )
     except (AnalysisTooLarge, OverCeilingError) as bounded:
         return replay(
             outcome=(
@@ -470,7 +495,7 @@ def _replayed(
         )
     except Exception as failed:
         return replay(
-            outcome=ReplayOutcome.DIFFERS,
+            outcome=ReplayOutcome.UNAVAILABLE if _unavailable(failed) else ReplayOutcome.DIFFERS,
             stored=stored,
             detail="".join(traceback.format_exception_only(failed)).strip(),
         )

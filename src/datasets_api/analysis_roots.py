@@ -1682,6 +1682,8 @@ class LiveRootSource:
         Raises:
             OverCeilingError: `bytes`, for a frame1 document past its bound, or `rows`, for a
                 canonical frame past the fold's.
+            CapacityOverCeiling: `bytes`, the read's price passes the caller's class cap
+                (`pricing.stat_var_read`), or the cap beside the reservation held.
             MintBackpressure, MintBackgroundDeclined: The reservation could not be taken
                 (`admission.bounded_materialise_slot`).
         """
@@ -1696,7 +1698,7 @@ class LiveRootSource:
             if self._reserved
             else bounded_materialise_slot(
                 deps.materialise_ledger,
-                charge=pricing.stat_var_read(location, rows=rows),
+                charge=pricing.stat_var_read(location, rows=rows, ledger=deps.materialise_ledger),
                 wait_seconds=deps.settings.materialise_wait_seconds,
                 deadline=deps.deadline,
             )

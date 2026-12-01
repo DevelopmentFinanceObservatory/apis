@@ -1158,33 +1158,37 @@ class _RenamingSource(FakeRootSource):
 
 
 class _ServeRenderSource(_RenamingSource):
-    """`_RenamingSource` whose root reads, once `ledger` is set, each enter a slot of the flat
-    charge, as a root read that reaches a head render or a serve does
+    """`_RenamingSource` whose root reads, once `ledger` is set, each enter a slot of `charge`,
+    the flat charge unless set, as a root read that reaches a head render or a serve does
     (`current.head_rendering`), recording the bytes held inside it."""
 
     def __init__(self, base: FakeRootSource) -> None:
         super().__init__(base)
         self.ledger: Any = None
+        self.charge: int | None = None
         self.held_inside: list[int] = []
 
     def read(self, root: LocatedRoot) -> Frame:
         if self.ledger is None:
             return super().read(root)
+        charge = self.ledger.flat_charge if self.charge is None else self.charge
         with bounded_materialise_slot(
-            self.ledger, charge=Price(self.ledger.flat_charge, PriceKind.render), wait_seconds=5.0
+            self.ledger, charge=Price(charge, PriceKind.render), wait_seconds=5.0
         ):
             self.held_inside.append(self.ledger.held_by_class()[CallerClass.outside])
             return super().read(root)
 
 
-@pytest.mark.parametrize("room", [True, False], ids=["room-beside", "outside-cap-full"])
+@pytest.mark.parametrize("beside", ["room", "outside-cap-full", "past-the-cap"])
 def test_a_slot_a_verification_reaches_inside_its_reservation_answers_200_or_503(
-    monkeypatch: pytest.MonkeyPatch, room: bool
+    monkeypatch: pytest.MonkeyPatch, beside: str
 ) -> None:
     """A verification's root read that reaches a serve render's slot while the verification
     holds its reservation holds that slot's charge beside the reservation
     (`ledger.Reservation.beside`). With room beside it the verification answers 200; with the
-    outside cap otherwise held it refuses retryable 503 at once. It never answers 500."""
+    outside cap otherwise held it refuses retryable 503 at once; with a charge that passes the
+    outside cap beside the reservation it refuses 422 `over_ceiling` and records no outcome,
+    since a capacity refusal says nothing about the computation. It never answers 500."""
     stores = Stores()
     roots = _ServeRenderSource(source(stores))
     shared = (DepsCell(), RunningAnalyses())
@@ -1210,7 +1214,9 @@ def test_a_slot_a_verification_reaches_inside_its_reservation_answers_200_or_503
         roots.ledger = ledger
         flat = ledger.flat_charge
         other = None
-        if not room:
+        if beside == "past-the-cap":
+            roots.charge = ledger.cap(CallerClass.outside)
+        if beside == "outside-cap-full":
             # Leaves the verification its own charge and less than another beside it.
             other = ledger.try_reserve(
                 ledger.cap(CallerClass.outside) - flat - flat // 2, caller=CallerClass.outside
@@ -1224,7 +1230,7 @@ def test_a_slot_a_verification_reaches_inside_its_reservation_answers_200_or_503
             if other is not None:
                 other.release()
 
-    if room:
+    if beside == "room":
         assert response.status_code == 200, response.text
         assert response.json()["outcome"] == "same"
         [verification] = priced
@@ -1232,11 +1238,50 @@ def test_a_slot_a_verification_reaches_inside_its_reservation_answers_200_or_503
         assert roots.held_inside and all(
             held == verification.bytes + flat for held in roots.held_inside
         )
-    else:
+    elif beside == "outside-cap-full":
         assert response.status_code == 503, response.text
         assert response.json()["code"] == "service_unavailable"
         assert roots.held_inside == []
         assert waited < 2.0
+    else:
+        assert response.status_code == 422, response.text
+        body = response.json()
+        assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
+        assert "outcome" not in body
+        assert roots.held_inside == []
+    assert sum(ledger.held_by_class().values()) == 0
+
+
+def test_a_verification_whose_exact_price_passes_what_it_reserved_refuses_422(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A verification whose roots, once located under its reservation, price above the bytes
+    it reserved from records refuses 422 `over_ceiling` (`bytes`) with no outcome, since a
+    capacity refusal says nothing about the computation, and gives every byte back."""
+    stores = Stores()
+    roots = source(stores)
+    shared = (DepsCell(), RunningAnalyses())
+    priced = analysis._verification_ask
+    asked: list[Price] = []
+
+    def short_first(*args: Any, **kwargs: Any) -> Price:
+        price = priced(*args, **kwargs)
+        asked.append(price)
+        return pricing.build(price.bytes - 1) if len(asked) == 1 else price
+
+    monkeypatch.setattr(analysis, "_verification_ask", short_first)
+    with _client(
+        stores, roots, monkeypatch, shared=shared, verify_principal=_PROBE_PRINCIPAL
+    ) as client:
+        stored = _stored_pair(client)
+        response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
+        ledger = shared[0].get().materialise_ledger
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert (body["code"], body["ceiling_kind"]) == ("over_ceiling", "bytes")
+    assert "outcome" not in body
+    assert len(asked) == 2
     assert sum(ledger.held_by_class().values()) == 0
 
 
