@@ -70,9 +70,11 @@ from dfo_analysis_engine.engine.columnar import (
     agreed_cells,
     attribute_column,
     cells_of,
+    no_sets,
     repeated,
+    reported,
     reporters_of,
-    summed_pair_of,
+    summed_sets_of,
 )
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
@@ -235,10 +237,16 @@ class QuotientOfResult:
     pooled in each flow party role (`dfo_analysis_engine.engine.common.PooledParties`),
     read from the cells behind `frame`'s rows, so a cell left out adds nothing.
     `reporters_summed` is the most overlapping reporters
-    (`overlapping_reporters`) whose rows one side's sum behind a row adds
-    together (`columnar.reporters_summed`).
-    `summed_reporters` names two of them that one value adds together
-    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
+    (`overlapping_reporters`) one side's sum of two or more rows behind a row
+    adds together, every one those rows read (`columnar.group_cells`); a
+    ratio itself adds none. Each row's reporter cell carries on the overlapping
+    reporters its numerator read, whose figure the row states; the denominator
+    only divides it.
+    `summed_reporters` holds the distinct sets of them each value adding two or
+    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -269,7 +277,10 @@ class QuotientOfResult:
     numerator_pooled: tuple[PooledParties, ...] = ()
     denominator_pooled: tuple[PooledParties, ...] = ()
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
+    summed_reporters: pa.Array = field(
+        default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
+    )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def dropped_key_count(self) -> int:
@@ -501,31 +512,36 @@ def run_quotient_of(
         [(() if pooled else key, period) for key, period in kept_cells],
         overlapping=overlapping_reporters,
     )
-    output_frame = frame_keeping_role_types(
-        {
-            STAT_VAR_COLUMN: repeated(stat_var, count),
-            TIME_PERIOD_COLUMN: pa.array(
-                [entry.time_period for entry in period_quotients], type=pa.string()
-            ),
-            VALUE_COLUMN: pa.array(
-                [entry.quotient for entry in period_quotients], type=pa.float64()
-            ),
-            UNIT_COLUMN: unit_cell_array(unit, count),
-            **facet_columns(shared_facets, count=count),
-            **{
-                column: pa.array(
-                    [entry.key[index][1] for entry in period_quotients], type=pa.string()
-                )
-                for index, column in enumerate(numerator_by)
+    output_frame, reporter_cells = reported(
+        frame_keeping_role_types(
+            {
+                STAT_VAR_COLUMN: repeated(stat_var, count),
+                TIME_PERIOD_COLUMN: pa.array(
+                    [entry.time_period for entry in period_quotients], type=pa.string()
+                ),
+                VALUE_COLUMN: pa.array(
+                    [entry.quotient for entry in period_quotients], type=pa.float64()
+                ),
+                UNIT_COLUMN: unit_cell_array(unit, count),
+                **facet_columns(shared_facets, count=count),
+                **{
+                    column: pa.array(
+                        [entry.key[index][1] for entry in period_quotients], type=pa.string()
+                    )
+                    for index, column in enumerate(numerator_by)
+                },
+                **attribute_column(
+                    agreed_cells(
+                        cells_of(numerator_members),
+                        cells_of(denominator_members),
+                        overlapping=overlapping_reporters,
+                        carried=(0,),
+                    )
+                ),
             },
-            **attribute_column(
-                agreed_cells(
-                    cells_of(numerator_members), cells_of(denominator_members), count=count
-                )
-            ),
-        },
-        role_keys=numerator_by,
-        source=numerator_frame,
+            role_keys=numerator_by,
+            source=numerator_frame,
+        )
     )
 
     return QuotientOfResult(
@@ -569,5 +585,6 @@ def run_quotient_of(
             (() if pooled else key, period) for key, period in kept_cells
         ),
         reporters_summed=reporters_of(numerator_members, denominator_members),
-        summed_reporters=summed_pair_of(numerator_members, denominator_members),
+        summed_reporters=summed_sets_of(numerator_members, denominator_members),
+        reporter_cells=reporter_cells,
     )

@@ -51,6 +51,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, assert_never, cast
 
+import pyarrow as pa
 import rfc8785
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
@@ -66,6 +67,7 @@ from pydantic import ValidationError
 from dfo_analysis_engine.artifact import Exclusion, Interval, Observation, Time
 from dfo_analysis_engine.call_steps import call_step
 from dfo_analysis_engine.engine.aggregate import run_aggregate
+from dfo_analysis_engine.engine.columnar import no_sets, with_reporter_cells
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
     NOT_A_FACT,
@@ -211,7 +213,10 @@ class Input:
     `content_version` is the frame-grammar `cv_` the reading verb's `ocv_` is
     minted over. `span` is the one span its periods carry, `None` for points.
     `time` is its time kind, `marker` its derived marker, and `components` the
-    composite components of the root it descends from."""
+    composite components of the root it descends from. A derived input's `frame` holds its
+    reporter cells in the `reporting_organisation` column (`VerbCall.as_input`), each naming
+    the overlapping reporters the row's value reads beside the member it shows
+    (`engine.columnar.READ_SEPARATOR`); a root's cells name its rows' one reporter each."""
 
     frame: Frame
     content_version: str
@@ -521,7 +526,7 @@ class _Outcome:
     ranked_before_limit: int | None = None
     sides: Mapping[str, str] | None = None
     reporters_summed: int = 0
-    summed_reporters: frozenset[str] = frozenset()
+    summed_reporters: pa.Array = field(default_factory=no_sets)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -547,12 +552,19 @@ class VerbCall:
     beside the rows (`as_input`). `summary` is described in the module docstring.
     `dropped` is every series the call dropped for a data gap, record by record, and `step`
     the call's step record (`call_steps.call_step`), `None` when it could not be built.
-    `reporters_summed` is the most of `call_verb`'s `overlapping_reporters` whose rows one
-    value of the result adds together, and 0 where no value adds two or more: a sum under
-    `aggregate` or `rank`, a `sum_of`, and either side's sums of a `share_of` or `quotient_of`
-    count, and a mean, maximum, minimum, difference or growth rate counts none.
-    `summed_reporters` names two of them that one value adds together, the evidence the
-    count rests on, and none when `reporters_summed` is 0."""
+    `reporters_summed` is the most of `call_verb`'s `overlapping_reporters` one value of the
+    result adds together, and 0 where no value adds two or more. A value adds the reporters
+    its rows read where it adds two or more rows: a sum under `aggregate` or `rank`, a
+    `sum_of`, and either side's sums of a `share_of` or `quotient_of`. A mean, maximum,
+    minimum, difference, growth rate, ratio or one-row sum adds none.
+    `summed_reporters` holds the distinct sets of them each value adding two or more adds,
+    sorted and joined by `engine.columnar.REPORTER_SEPARATOR`
+    (`engine.columnar.summed_sets_of`): the evidence the count rests on, and none when
+    `reporters_summed` is 0. `reporter_cells` holds, per row of `frame`, its reporter cell,
+    which names the overlapping reporters its value reads, in any step before it, beside the
+    member `frame` shows (`engine.columnar.reported`); None when no cell names any beside it.
+    A next call reads them in place of the column (`as_input`), so a sum over an earlier sum
+    counts the reporters that earlier sum read."""
 
     ref: FrameRef
     frame: Frame
@@ -567,16 +579,18 @@ class VerbCall:
     dropped: tuple[DroppedSeries, ...] = field(default=(), repr=False)
     step: Step | None = field(repr=False)
     reporters_summed: int = 0
-    summed_reporters: frozenset[str] = frozenset()
+    summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
+    reporter_cells: pa.Array | None = field(default=None, repr=False)
 
     def as_input(self) -> Input:
-        """This result, admitted as the input of a next call.
+        """This result, admitted as the input of a next call, its `reporting_organisation`
+        column holding `reporter_cells`.
 
         Raises:
             AnalysisRefused: `mixed_time_grain`.
         """
         return admit(
-            self.frame,
+            with_reporter_cells(self.frame, self.reporter_cells),
             content_version=self.frame_content_version,
             time=self.time,
             marker=self.marker,
@@ -608,7 +622,7 @@ def call_verb(
                 op_spec, first, coverage_floor=coverage_floor, overlapping=overlapping_reporters
             )
         case GrowthOpSpec():
-            outcome = _growth(op_spec, first)
+            outcome = _growth(op_spec, first, overlapping=overlapping_reporters)
         case RankOpSpec():
             outcome = _rank(
                 op_spec, first, coverage_floor=coverage_floor, overlapping=overlapping_reporters
@@ -718,6 +732,7 @@ def _finished(
         dropped=_dropped(outcome.result.exclusions),
         reporters_summed=outcome.reporters_summed,
         summed_reporters=outcome.summed_reporters,
+        reporter_cells=outcome.result.reporter_cells,
         step=_step(
             op_spec,
             outcome,
@@ -847,7 +862,7 @@ def _aggregate(
     )
 
 
-def _growth(op_spec: GrowthOpSpec, frame: Input) -> _Outcome:
+def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) -> _Outcome:
     entity_by = canonical_columns(op_spec.entity_by, description="entity_by")
     if frame.span is not None:
         raise AnalysisRefused(Refusal.derived_input_unusable(span=frame.span))
@@ -862,6 +877,7 @@ def _growth(op_spec: GrowthOpSpec, frame: Input) -> _Outcome:
             entity_by=entity_by,
             change=op_spec.change,
             pinned_unit=op_spec.unit,
+            overlapping_reporters=overlapping,
         ),
         [frame],
     )
@@ -959,9 +975,8 @@ def _slice_pair(
         "right_entity": _binding(op_spec.right_entity),
         "left_pinned_unit": op_spec.left_unit,
         "right_pinned_unit": op_spec.right_unit,
+        "overlapping_reporters": overlapping,
     }
-    if not compare:
-        arguments["overlapping_reporters"] = overlapping
     if op_spec.on:
         paired = run_paired_compare if compare else run_paired_sum_of
         result = _run(
@@ -990,7 +1005,7 @@ def _slice_pair(
         else 0,
         summed_reporters=result.summed_reporters
         if isinstance(result, SumOfResult | PairedResult)
-        else frozenset(),
+        else no_sets(),
     )
 
 

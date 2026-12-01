@@ -67,10 +67,12 @@ from dfo_analysis_engine.engine.columnar import (
     in_periods,
     keys_unique,
     repeated,
+    reported,
     row_cells,
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
+    NOT_A_FACT,
     ExclusionReason,
     Exclusions,
     FacetSelection,
@@ -203,6 +205,9 @@ class GrowthResult:
     `window_end` (one with no row inside the window included), then
     `zero_or_sign_crossing_base` and `non_finite`. With
     `len(entity_growths)` they make every entity the narrowed input holds.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -216,6 +221,7 @@ class GrowthResult:
     change: GrowthChange = "relative"
     exclusions: Exclusions = field(default_factory=Exclusions)
     entities_left_out: dict[ExclusionReason, int] = field(default_factory=dict)
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _indices(positions: Iterable[int]) -> pa.Array:
@@ -279,12 +285,16 @@ def run_growth(
     entity_by: Sequence[str],
     change: GrowthChange = "relative",
     pinned_unit: UnitCell | None = None,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> GrowthResult:
     """Compute each entity's growth across `[window_start, window_end]`
     (whole calendar years) -- a relative rate or an absolute change per
     `change`. See the module docstring for the endpoint and non-finite-base
     policies; see each raised exception's own docstring for its refusal
     condition.
+    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
+    reporter cell carries on those its `window_end` row read, the current period
+    (`columnar.agreed_cells`); a growth rate adds none.
     """
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
@@ -436,12 +446,13 @@ def run_growth(
         VALUE_COLUMN: pa.array([growth.growth_rate for growth in entity_growths], pa.float64()),
         **{column: groups.keys.column(column).take(computed) for column in entity_by},
         **facet_columns(resolved.facet_selections, count=count),
-        # A growth row reads its two endpoint rows alone, so it keeps the member they share.
+        # A growth row reads its two endpoint rows alone, so it keeps the members they name.
         **attribute_column(
             agreed_cells(
                 row_cells(windowed, _indices(groups.offsets[index] for index in computed)),
                 row_cells(windowed, _indices(groups.offsets[index + 1] - 1 for index in computed)),
-                count=count,
+                overlapping=overlapping_reporters,
+                carried=(1,),
             )
         ),
     }
@@ -454,7 +465,9 @@ def run_growth(
     # relative-growth result), and `Percent` over a share_of result.
     if change == "absolute":
         columns[UNIT_COLUMN] = unit_column(computed_rows, count=count)
-    output_frame = frame_keeping_role_types(columns, role_keys=entity_by, source=frame)
+    output_frame, reporter_cells = reported(
+        frame_keeping_role_types(columns, role_keys=entity_by, source=frame)
+    )
 
     return GrowthResult(
         frame=output_frame,
@@ -476,4 +489,5 @@ def run_growth(
             )
             if count
         },
+        reporter_cells=reporter_cells,
     )

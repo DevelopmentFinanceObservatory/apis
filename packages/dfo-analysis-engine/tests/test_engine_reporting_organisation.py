@@ -20,6 +20,7 @@ from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 from dfo_analysis_engine.anchor import latest_period
 from dfo_analysis_engine.calls import admit
 from dfo_analysis_engine.engine.aggregate import UnknownGroupByColumnError, run_aggregate
+from dfo_analysis_engine.engine.columnar import reporter_sets
 from dfo_analysis_engine.engine.compare import run_compare
 from dfo_analysis_engine.engine.filter import run_filter
 from dfo_analysis_engine.engine.growth import run_growth
@@ -284,7 +285,7 @@ def test_a_sum_over_two_overlapping_members_counts_both() -> None:
 
     assert result.frame.table.column("value").to_pylist() == [180.0]
     assert result.reporters_summed == 2
-    assert result.summed_reporters == _OVERLAPPING
+    assert reporter_sets(result.summed_reporters) == {_OVERLAPPING}
 
 
 @pytest.mark.parametrize(
@@ -309,7 +310,7 @@ def test_a_total_adding_fewer_than_two_overlapping_members_counts_none(
     )
 
     assert result.reporters_summed == 0
-    assert result.summed_reporters == frozenset()
+    assert reporter_sets(result.summed_reporters) == frozenset()
 
 
 def test_a_sum_kept_within_each_member_counts_none() -> None:
@@ -334,7 +335,7 @@ def test_sum_of_across_two_roots_of_different_members_counts_both() -> None:
 
     assert [entry.value for entry in result.period_sums] == [200.0]
     assert result.reporters_summed == 2
-    assert result.summed_reporters == _OVERLAPPING
+    assert reporter_sets(result.summed_reporters) == {_OVERLAPPING}
     same = run_sum_of(
         north,
         north,
@@ -387,10 +388,13 @@ _ADDING: dict[str, Callable[[Frame, frozenset[str]], Any]] = {
 
 @pytest.mark.parametrize("verb", list(_ADDING))
 def test_every_adding_verb_counts_the_overlapping_members_it_adds(verb: str) -> None:
-    """Each counts North and South on the value adding both, and names them as the pair the
+    """Each counts North and South on the value adding both, and names them as the set the
     count rests on."""
     run = _ADDING[verb]
     declared, undeclared = run(_overlap_root(), _OVERLAPPING), run(_overlap_root(), frozenset())
 
     assert (declared.reporters_summed, undeclared.reporters_summed) == (2, 0)
-    assert (declared.summed_reporters, undeclared.summed_reporters) == (_OVERLAPPING, frozenset())
+    assert (
+        reporter_sets(declared.summed_reporters),
+        reporter_sets(undeclared.summed_reporters),
+    ) == ({_OVERLAPPING}, set())

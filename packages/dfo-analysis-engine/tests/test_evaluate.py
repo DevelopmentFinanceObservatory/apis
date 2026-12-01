@@ -19,6 +19,7 @@ from frame_fixtures import (
 from dfo_analysis_engine import calls
 from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.engine.aggregate import run_aggregate
+from dfo_analysis_engine.engine.columnar import reporter_sets
 from dfo_analysis_engine.engine.paired import run_paired_compare
 from dfo_analysis_engine.engine.rank import run_rank
 from dfo_analysis_engine.evaluate import Policy, RootFrame, evaluate, latest_period_of
@@ -279,6 +280,197 @@ def test_an_inner_sum_over_overlapping_members_keeps_its_count_on_its_step(
         ("aggregate", summed),
     ]
     assert "reporters_summed" not in evaluation.summary["result"]
+
+
+def _three_reporter_frame() -> Frame:
+    """USA's 2020 row reported by North and its 2021 row by East, and GBR's rows by South."""
+    cells = [
+        ("dcid:USA", "2020", 100.0, _NORTH),
+        ("dcid:USA", "2021", 50.0, _EAST),
+        ("dcid:GBR", "2020", 80.0, _SOUTH),
+        ("dcid:GBR", "2021", 20.0, _SOUTH),
+    ]
+    table = _reporter_years([(reporter, year, value) for reporter, year, value, _ in cells]).table
+    members = {(reporter, year): member for reporter, year, _, member in cells}
+    column = [
+        members[(reporter, year)]
+        for reporter, year in zip(
+            table["reporter"].to_pylist(), table["time_period"].to_pylist(), strict=True
+        )
+    ]
+    return build_frame_from_arrow(
+        table.drop_columns(["status"]).append_column(
+            REPORTING_ORGANISATION_COLUMN, pa.array(column, type=pa.string())
+        ),
+        role_keys=["reporter"],
+    )
+
+
+_TOTAL = _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=[])
+
+
+_SUBTOTALS = _node(
+    "aggregate",
+    {
+        "frame_ref": _node(
+            "aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["reporter"]
+        )
+    },
+    aggregation="sum",
+    group_by=[],
+)
+
+
+@pytest.mark.parametrize("tree", [_TOTAL, _SUBTOTALS], ids=["one sum", "a sum of subtotals"])
+@pytest.mark.parametrize(
+    "policy",
+    [frozenset({_NORTH, _SOUTH}), frozenset({_NORTH, _SOUTH, _EAST})],
+    ids=["east outside the policy", "east inside the policy"],
+)
+def test_a_total_counts_the_overlapping_reporters_its_subtotals_add(
+    tree: dict[str, Any], policy: frozenset[str]
+) -> None:
+    """USA's subtotal adds North to East and the total then adds GBR's, South's: the total
+    adds every reporter of the policy whether it sums the rows at once or the subtotals, and
+    names them as one set. The subtotal itself shows no member, since it adds two."""
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
+        policy=Policy(overlapping_reporters=policy),
+    )
+
+    top = evaluation.steps[0]
+    assert evaluation.frame.table.column("value").to_pylist() == [250.0]
+    assert evaluation.frame.table.column(REPORTING_ORGANISATION_COLUMN).to_pylist() == [None]
+    assert (top.reporters_summed, reporter_sets(top.summed_reporters)) == (len(policy), {policy})
+
+
+# USA's rows over GBR's, year by year: 2020 reads North and South, 2021 East and South.
+_RATIO = _node(
+    "share_of",
+    {"frame_ref": _root(0)},
+    numerator_entity={"reporter": "dcid:USA"},
+    denominator_entity={"reporter": "dcid:GBR"},
+)
+
+
+# USA's rows less GBR's, year by year, the compared value USA's.
+_DIFFERENCE = _node(
+    "compare",
+    {"frame_ref": _root(0)},
+    left_entity={"reporter": "dcid:USA"},
+    right_entity={"reporter": "dcid:GBR"},
+)
+
+
+@pytest.mark.parametrize(
+    ("tree", "policy", "summed"),
+    [
+        pytest.param(
+            _node(
+                "aggregate",
+                {
+                    "frame_ref": _node(
+                        "aggregate",
+                        {"frame_ref": _root(0)},
+                        aggregation="mean",
+                        group_by=["reporter"],
+                    )
+                },
+                aggregation="sum",
+                group_by=["reporter"],
+            ),
+            frozenset({_NORTH, _EAST}),
+            set(),
+            id="one mean a group",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _RATIO}, aggregation="sum", group_by=["time_period"]),
+            frozenset({_NORTH, _SOUTH}),
+            set(),
+            id="one ratio a group",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _RATIO}, aggregation="sum", group_by=[]),
+            frozenset({_NORTH, _SOUTH}),
+            set(),
+            id="two ratios, one numerator in the policy",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _RATIO}, aggregation="sum", group_by=[]),
+            frozenset({_NORTH, _EAST}),
+            {frozenset({_NORTH, _EAST})},
+            id="two ratios, both numerators in the policy",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _DIFFERENCE}, aggregation="sum", group_by=[]),
+            frozenset({_NORTH, _SOUTH}),
+            set(),
+            id="two differences, one compared value in the policy",
+        ),
+        pytest.param(
+            _node("aggregate", {"frame_ref": _DIFFERENCE}, aggregation="sum", group_by=[]),
+            frozenset({_NORTH, _EAST}),
+            {frozenset({_NORTH, _EAST})},
+            id="two differences, both compared values in the policy",
+        ),
+    ],
+)
+def test_a_sum_counts_the_reporters_of_the_rows_it_adds_together(
+    tree: dict[str, Any], policy: frozenset[str], summed: set[frozenset[str]]
+) -> None:
+    """A sum adding one row to a group adds no accounts, whatever the reporters that row read:
+    USA's mean reads North and East, and a 2020 ratio reads North and South. A ratio or a
+    difference carries the reporters of the figure it states, USA's, North's in 2020 and
+    East's in 2021, and GBR's South only divides or is subtracted: summing the two years adds
+    North to East."""
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
+        policy=Policy(overlapping_reporters=policy),
+    )
+
+    assert [
+        (step.verb, step.reporters_summed, reporter_sets(step.summed_reporters))
+        for step in evaluation.steps
+    ] == [("aggregate", 2 if summed else 0, summed), (evaluation.steps[1].verb, 0, set())]
+
+
+@pytest.mark.parametrize(
+    ("member", "kept"),
+    [(_SOUTH, [("dcid:GBR", _SOUTH)]), (_NORTH, []), (_EAST, [])],
+    ids=["one reporter", "one of two", "the other of two"],
+)
+def test_a_filter_on_the_member_reads_a_subtotal_as_it_shows(
+    member: str, kept: list[tuple[str, str]]
+) -> None:
+    """USA's subtotal adds North to East and shows no member, so no member names it; GBR's
+    adds South's rows alone and shows South."""
+    tree = _node(
+        "filter",
+        {"frame_ref": _SUBTOTALS["inputs"]["frame_ref"]},
+        predicates=[
+            {"column": REPORTING_ORGANISATION_COLUMN, "kind": "category_match", "values": [member]}
+        ],
+    )
+
+    evaluation = evaluate(
+        tree,
+        {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
+        policy=Policy(overlapping_reporters=frozenset({_NORTH, _SOUTH})),
+    )
+
+    table = evaluation.frame.table
+    assert (
+        list(
+            zip(
+                table.column("reporter").to_pylist(),
+                table.column(REPORTING_ORGANISATION_COLUMN).to_pylist(),
+                strict=True,
+            )
+        )
+        == kept
+    )
 
 
 def test_a_top_sum_over_overlapping_members_states_its_count_in_the_summary() -> None:

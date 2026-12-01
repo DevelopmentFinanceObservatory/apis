@@ -40,6 +40,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
 from pydantic import TypeAdapter, ValidationError
 
@@ -55,6 +56,7 @@ from dfo_analysis_engine.calls import (
     build_op_spec,
     call_verb,
 )
+from dfo_analysis_engine.engine.columnar import no_sets
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import Populations
@@ -113,8 +115,10 @@ class EvaluatedStep:
     (`calls.VerbCall.dropped`), its step record (`calls.VerbCall.step`), whose inputs
     name the pairs of the frames it read, `None` when it could not be built, and the
     most overlapping reporters (`Policy.overlapping_reporters`) one of its values adds
-    together (`calls.VerbCall.reporters_summed`), with two of them one value adds
-    (`calls.VerbCall.summed_reporters`)."""
+    together (`calls.VerbCall.reporters_summed`), with the sets of them its values add
+    (`calls.VerbCall.summed_reporters`). A value adding two or more rows counts the reporters
+    those rows read in every step below it, so a sum over an earlier sum counts the reporters
+    both read (`calls.VerbCall.as_input`)."""
 
     node: int
     verb: str
@@ -122,7 +126,7 @@ class EvaluatedStep:
     dropped: tuple[DroppedSeries, ...]
     step: Step | None
     reporters_summed: int = 0
-    summed_reporters: frozenset[str] = frozenset()
+    summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)

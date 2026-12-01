@@ -54,10 +54,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, cast
 
+import pyarrow as pa
+import pyarrow.compute as pc
+
 from dataset_store import DatasetStore, Transaction
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
+from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
 from dfo_platform import ProblemSpec
 from dfo_platform.problem import Refusal
 from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
@@ -92,6 +96,46 @@ def _warnings_json(warnings: Sequence[Mapping[str, object]]) -> str:
     return json.dumps([dict(warning) for warning in warnings], ensure_ascii=False)
 
 
+MAX_SUMMED_REPORTER_BYTES = 65_536
+"""The most bytes a run warning row's `summed_reporters` take while they hold each set exactly,
+measured as the UTF-8 bytes of the JSON text the row is written with (`stored_summed_reporters`).
+"""
+
+
+def stored_summed_reporters(sets: pa.Array) -> frozenset[frozenset[str]]:
+    """The `summed_reporters` a run warning row stores for the distinct sets `sets`, each joined
+    by `REPORTER_SEPARATOR` (`analysis.summed_evidence`): the sets themselves while their JSON
+    text takes at most `MAX_SUMMED_REPORTER_BYTES`, else one set, their union. The size is
+    read off the joined text before any set is built, and the union is one pass over it.
+
+    A policy naming two members of a set names two of the union, so the union warns wherever
+    the sets do (`derived.frame_warnings`). It also warns under a policy naming two members
+    no single value added together, so past the budget a manifest can warn where a run under
+    that policy would not. The union holds only overlapping reporters, so it is no larger than
+    the row's `overlapping_reporters`."""
+    if not len(sets):
+        return frozenset()
+    names = pc.split_pattern(sets, REPORTER_SEPARATOR)
+    # The JSON text `_summed_json` writes when no name needs escaping, else less than it:
+    # each name in quotes, `, ` between names and between sets, and brackets around each.
+    count = len(sets)
+    members = len(pc.list_flatten(names))
+    lengths = pc.binary_length(sets)  # ty: ignore[no-matching-overload]  # pyarrow-stubs
+    least = pc.sum(lengths).as_py() - (members - count) + 4 * members + 2 * count
+    if least <= MAX_SUMMED_REPORTER_BYTES:
+        exact = frozenset(
+            frozenset(each.split(REPORTER_SEPARATOR)) for each in cast(list[str], sets.to_pylist())
+        )
+        if len(_summed_json(exact).encode()) <= MAX_SUMMED_REPORTER_BYTES:
+            return exact
+    union = pc.unique(pc.list_flatten(names))
+    return frozenset({frozenset(cast(list[str], union.to_pylist()))})
+
+
+def _summed_json(summed: frozenset[frozenset[str]]) -> str:
+    return json.dumps(sorted(sorted(each) for each in summed), ensure_ascii=False)
+
+
 @dataclass(frozen=True)
 class RecipeRecord:
     """One frame's stored recipe. `body` is the whole recipe as it was written."""
@@ -109,12 +153,15 @@ class RunWarnings:
     with: `overlapping_reporters`, the reporting organisations the code index declared
     overlapping, and `policy_key`, their key (`analysis.overlap_policy_key`). `warnings` are
     the run's Datasets warnings as JSON, at least one. `summed_reporters` is the evidence they
-    rest on (`analysis.summed_evidence`): two of `overlapping_reporters` one value of the frame
-    adds together, or none when a root version's own warning raised them."""
+    rest on (`analysis.summed_evidence`): the distinct sets of `overlapping_reporters` the
+    values of the frame adding two or more of them add together, or none when a root
+    version's own warning raised them. Past `MAX_SUMMED_REPORTER_BYTES` of JSON the sets
+    give way to their union, one set (`stored_summed_reporters`), which also warns under a
+    policy naming two reporters no single value added together."""
 
     policy_key: str
     overlapping_reporters: frozenset[str]
-    summed_reporters: frozenset[str]
+    summed_reporters: frozenset[frozenset[str]]
     warnings: tuple[Mapping[str, object], ...]
 
 
@@ -320,7 +367,7 @@ def _write_recipe(
                 *pair,
                 run_warnings.policy_key,
                 json.dumps(sorted(run_warnings.overlapping_reporters)),
-                json.dumps(sorted(run_warnings.summed_reporters)),
+                _summed_json(run_warnings.summed_reporters),
                 _warnings_json(run_warnings.warnings),
                 recorded_at,
             ),
@@ -368,6 +415,23 @@ _READ_RECIPE = (
     "SELECT normal_form_hash, replay_key, recipe FROM datasets.frame_recipe "
     "WHERE subject_id = %s AND content_version = %s"
 )
+
+
+def _stored_sets(stored: object) -> frozenset[frozenset[str]]:
+    """A run warning row's `summed_reporters`, a JSON array of arrays of reporters.
+
+    Raises:
+        ValueError: `stored` is not an array of arrays of strings.
+    """
+    sets: set[frozenset[str]] = set()
+    for each in stored if isinstance(stored, list) else [stored]:
+        if not isinstance(each, list) or not all(isinstance(name, str) for name in each):
+            raise ValueError(
+                f"a run warning row's summed_reporters is not an array of arrays of reporters: "
+                f"{stored!r:.200}"
+            )
+        sets.add(frozenset(cast(list[str], each)))
+    return frozenset(sets)
 
 
 def _recipe_record(
@@ -473,7 +537,7 @@ class LiveRecipeStore:
             RunWarnings(
                 policy_key=cast(str, row["policy_key"]),
                 overlapping_reporters=frozenset(cast(list[str], row["overlapping_reporters"])),
-                summed_reporters=frozenset(cast(list[str], row["summed_reporters"])),
+                summed_reporters=_stored_sets(row["summed_reporters"]),
                 warnings=tuple(cast(list[Mapping[str, object]], row["warnings"])),
             )
             for row in rows

@@ -48,15 +48,17 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
 from dfo_analysis_engine.engine.columnar import (
-    agreed_cells,
     attribute_column,
+    cells_of,
     distinct,
     frame_from_columns,
-    paired_reporters,
-    paired_summed_pair,
+    no_sets,
     repeated,
-    reporters_summed,
+    reported,
+    reporters_of,
     row_cells,
+    row_members,
+    summed_sets_of,
 )
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
@@ -98,10 +100,13 @@ class SumOfResult:
     """Everything `dfo_analysis_engine.calls.call_verb` needs to write the store and render the
     digest. `facet_selections` are the axes both sides agree on, the ones
     the result carries; each side's own selections are kept for the trace.
-    `reporters_summed` is 2 where some period adds rows of two different
-    overlapping reporters (`run_sum_of`'s `overlapping_reporters`), else 0.
-    `summed_reporters` names two of them that one value adds together
-    (`columnar.summed_pair_of`), none when `reporters_summed` is 0."""
+    `reporters_summed` is the most overlapping reporters (`run_sum_of`'s
+    `overlapping_reporters`) one period's two rows read, where two or more, else 0.
+    `summed_reporters` holds the distinct sets of them each period adding two or
+    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows."""
 
     frame: Frame
     stat_var: str
@@ -121,7 +126,10 @@ class SumOfResult:
     left_out: tuple[PeriodLeftOut, ...] = ()
     exclusions: Exclusions = field(default_factory=Exclusions)
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
+    summed_reporters: pa.Array = field(
+        default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
+    )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def run_sum_of(
@@ -186,17 +194,24 @@ def run_sum_of(
         )
 
     count = len(period_sums)
-    left_cells, right_cells = row_cells(left_matched), row_cells(right_matched)
-    output_frame = frame_from_columns(
-        {
-            STAT_VAR_COLUMN: repeated(stat_var, count),
-            TIME_PERIOD_COLUMN: left_matched.column(TIME_PERIOD_COLUMN),
-            VALUE_COLUMN: pa.array([entry.value for entry in period_sums], type=pa.float64()),
-            UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
-            **facet_columns(shared_facets, count=count),
-            **attribute_column(agreed_cells(left_cells, right_cells, count=count)),
-        },
-        role_keys=(),
+    members = row_members(
+        row_cells(left_matched),
+        row_cells(right_matched),
+        overlapping=overlapping_reporters,
+        adds=True,
+    )
+    output_frame, reporter_cells = reported(
+        frame_from_columns(
+            {
+                STAT_VAR_COLUMN: repeated(stat_var, count),
+                TIME_PERIOD_COLUMN: left_matched.column(TIME_PERIOD_COLUMN),
+                VALUE_COLUMN: pa.array([entry.value for entry in period_sums], type=pa.float64()),
+                UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
+                **facet_columns(shared_facets, count=count),
+                **attribute_column(cells_of(members)),
+            },
+            role_keys=(),
+        )
     )
 
     return SumOfResult(
@@ -217,12 +232,9 @@ def run_sum_of(
         period_sums=tuple(period_sums),
         left_out=_left_out(left, right, alignment.intersected_periods),
         exclusions=alignment.exclusions,
-        reporters_summed=reporters_summed(
-            paired_reporters(left_cells, right_cells, overlapping=overlapping_reporters)
-        ),
-        summed_reporters=paired_summed_pair(
-            left_cells, right_cells, overlapping=overlapping_reporters
-        ),
+        reporters_summed=reporters_of(members),
+        summed_reporters=summed_sets_of(members),
+        reporter_cells=reporter_cells,
     )
 
 

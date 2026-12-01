@@ -69,9 +69,11 @@ from dfo_analysis_engine.engine.columnar import (
     group_rows,
     keys_unique,
     repeated,
+    reported,
     row_cells,
 )
 from dfo_analysis_engine.engine.common import (
+    NOT_A_FACT,
     Exclusions,
     FacetSelection,
     available_entity_columns,
@@ -272,6 +274,9 @@ class JoinResult:
     `left_unmatched_entity_count` and `right_unmatched_entity_count` count
     each side's role-column values that matched in no period, the entities
     the output holds no row for; 0 for a join on `time_period` alone.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -288,6 +293,7 @@ class JoinResult:
     left_unmatched_entity_count: int
     right_unmatched_entity_count: int
     exclusions: Exclusions = field(default_factory=Exclusions)
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _resolve_join_keys(
@@ -490,32 +496,34 @@ def run_join(
     right_facet_refs = {selection.axis: selection.ref for selection in right_facets}
     # Long format: every matched key's left row, then its right row, as two
     # blocks the output frame's canonical sort interleaves.
-    output_frame = frame_keeping_role_types(
-        {
-            STAT_VAR_COLUMN: pa.concat_arrays(
-                [repeated(left_stat_var, count), repeated(right_stat_var, count)]
-            ),
-            **{column: pa.concat_arrays([cells, cells]) for column, cells in key_cells.items()},
-            VALUE_COLUMN: pa.concat_arrays([left_values, right_values]),
-            UNIT_COLUMN: pa.concat_arrays(
-                [
-                    left_table.column(UNIT_COLUMN).take(left_rows).combine_chunks(),
-                    right_table.column(UNIT_COLUMN).take(right_rows).combine_chunks(),
-                ]
-            ),
-            **{
-                axis: pa.concat_arrays(
+    output_frame, reporter_cells = reported(
+        frame_keeping_role_types(
+            {
+                STAT_VAR_COLUMN: pa.concat_arrays(
+                    [repeated(left_stat_var, count), repeated(right_stat_var, count)]
+                ),
+                **{column: pa.concat_arrays([cells, cells]) for column, cells in key_cells.items()},
+                VALUE_COLUMN: pa.concat_arrays([left_values, right_values]),
+                UNIT_COLUMN: pa.concat_arrays(
                     [
-                        repeated(left_facet_refs.get(axis), count),
-                        repeated(right_facet_refs.get(axis), count),
+                        left_table.column(UNIT_COLUMN).take(left_rows).combine_chunks(),
+                        right_table.column(UNIT_COLUMN).take(right_rows).combine_chunks(),
                     ]
-                )
-                for axis in FACET_IDENTITY_COLUMNS
+                ),
+                **{
+                    axis: pa.concat_arrays(
+                        [
+                            repeated(left_facet_refs.get(axis), count),
+                            repeated(right_facet_refs.get(axis), count),
+                        ]
+                    )
+                    for axis in FACET_IDENTITY_COLUMNS
+                },
+                **attribute_column(_side_members(left_table, left_rows, right_table, right_rows)),
             },
-            **attribute_column(_side_members(left_table, left_rows, right_table, right_rows)),
-        },
-        role_keys=key_columns,
-        source=left_frame,
+            role_keys=key_columns,
+            source=left_frame,
+        )
     )
 
     warnings: list[str] = []
@@ -545,15 +553,16 @@ def run_join(
         left_unmatched_entity_count=left_unmatched_entities,
         right_unmatched_entity_count=right_unmatched_entities,
         exclusions=exclusions,
+        reporter_cells=reporter_cells,
     )
 
 
 def _side_members(
     left_table: pa.Table, left_rows: pa.Array, right_table: pa.Table, right_rows: pa.Array
 ) -> pa.Array | None:
-    """The `reporting_organisation` cells of the long-format output, its left rows then its
-    right rows: each copies its own matched row's cell, since a joined row reads one row of
-    its side. A side whose rows carry no such column holds null. None when neither does."""
+    """The reporter cells of the long-format output, its left rows then its right rows: each
+    copies its own matched row's cell, since a joined row reads one row of its side. A side
+    whose rows carry no such column holds null. None when neither does."""
     left, right = row_cells(left_table, left_rows), row_cells(right_table, right_rows)
     if left is None and right is None:
         return None

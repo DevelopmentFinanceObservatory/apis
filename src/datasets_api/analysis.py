@@ -100,7 +100,8 @@ the frame file (`render.FRAME_FILE_OPTIONS`), as a dataset ref names the file it
 recipe carries `left_out`, every series a step of the tree dropped for a data gap (`left_out_of`), which the derived reads serve
 (`datasets_api.derived`). The 200 body and the run warning row carry `warnings`, `reporters_summed` when a
 value adds the rows of two or more reporting organisations of a dataset declaring
-`members_report_overlapping_accounts`, in a step or in a root version's own sum
+`members_report_overlapping_accounts`, in a step, counting the reporters every step below it
+read (`dfo_analysis_engine.evaluate.EvaluatedStep`), or in a root version's own sum
 (`analysis_warnings`), whatever the request's `include` names.
 `compute_analysis` computes a tree as a run does and stores nothing.
 `verify_analysis` computes a `verify` request's tree at the versions its roots name, past any
@@ -140,6 +141,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Annotated, Any, Literal, Protocol, Self
 
+import pyarrow as pa
 import rfc8785
 from dfo_descriptions import MAX_STEPS_BYTES, StepsError, check_steps, steps_bytes
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
@@ -209,6 +211,7 @@ from datasets_api.recipe_store import (
     RunWarnings,
     RunWarningsRefused,
     run_warnings_breach,
+    stored_summed_reporters,
 )
 from datasets_api.render import frame_file_location, linked_stored_frame, stored_frame_sha256
 from datasets_api.timings import phase
@@ -222,6 +225,7 @@ from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
 from dfo_analysis_engine.calls import admit
+from dfo_analysis_engine.engine.columnar import distinct_sets, no_sets
 from dfo_analysis_engine.evaluate import (
     Evaluation,
     Policy,
@@ -1039,17 +1043,18 @@ def analysis_warnings(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> 
     ]
 
 
-def summed_evidence(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> frozenset[str]:
+def summed_evidence(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> pa.Array:
     """The overlapping reporters the `reporters_summed` warning of `analysis_warnings` rests
-    on: none when a root version's own sum raises it, since that stored warning reads no
-    policy, else two reporters one value of the first summing step adds together
-    (`EvaluatedStep.summed_reporters`). Any policy naming both warns of that value, so a
-    stored warning row holds under it (`derived.frame_warnings`)."""
+    on, as distinct sets joined by `REPORTER_SEPARATOR`: none when a root version's own sum
+    raises it, since that stored warning reads no policy, else those each value adding two or
+    more adds together, over every summing step (`EvaluatedStep.summed_reporters`). Any policy
+    naming two members of one set warns of that value, so a stored warning row holds under it
+    (`derived.frame_warnings`). The row stores them within its budget
+    (`recipe_store.stored_summed_reporters`)."""
     if any(root.reporters_summed for root in roots):
-        return frozenset()
-    return next(
-        (step.summed_reporters for step in evaluation.steps if step.reporters_summed >= 2),
-        frozenset(),
+        return no_sets()
+    return distinct_sets(
+        *(step.summed_reporters for step in evaluation.steps if step.reporters_summed >= 2)
     )
 
 
@@ -2369,7 +2374,9 @@ def _run_warnings(computed: Computed) -> RunWarnings | None:
     return RunWarnings(
         policy_key=overlap_policy_key(computed.overlapping),
         overlapping_reporters=computed.overlapping,
-        summed_reporters=summed_evidence(computed.evaluation, computed.roots),
+        summed_reporters=stored_summed_reporters(
+            summed_evidence(computed.evaluation, computed.roots)
+        ),
         warnings=dumped,
     )
 

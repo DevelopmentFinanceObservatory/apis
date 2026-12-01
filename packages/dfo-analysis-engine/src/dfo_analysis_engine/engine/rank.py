@@ -110,9 +110,11 @@ from dfo_analysis_engine.engine.columnar import (
     group_members,
     group_rows,
     in_periods,
+    no_sets,
     repeated,
+    reported,
     reporters_of,
-    summed_pair_of,
+    summed_sets_of,
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
@@ -209,10 +211,16 @@ class RankResult:
     measured against. `private_parties` are the `(role, party)` pairs of the
     ranked roles whose party is of the private class, which the digest tags.
     `reporters_summed` is, under `sum`, the most overlapping reporters
-    (`run_rank`'s `overlapping_reporters`) whose rows one kept entity's value
-    adds together (`columnar.reporters_summed`), and 0 otherwise.
-    `summed_reporters` names two of them that one value adds together
-    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
+    (`run_rank`'s `overlapping_reporters`) one kept entity's value of two or
+    more rows adds together, every one those rows read
+    (`columnar.group_cells`), and 0 otherwise. Every aggregation carries on
+    the overlapping reporters its rows read; a maximum or minimum is one
+    row's figure, so carrying every row's reporters over-states it.
+    `summed_reporters` holds the distinct sets of them each value adding two or
+    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -234,7 +242,10 @@ class RankResult:
     private_parties: tuple[tuple[str, str], ...] = ()
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
+    summed_reporters: pa.Array = field(
+        default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
+    )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def kept_ranks(self) -> tuple[EntityRank, ...]:
@@ -260,14 +271,15 @@ def _kept_members(
     entity_columns: Sequence[str],
     per_period: bool,
     overlapping: frozenset[str],
+    adds: bool,
 ) -> GroupCells | None:
-    """Each of `kept`'s `reporting_organisation` cell: the member every row of `table`, the
-    windowed rows, that its entity holds shares, or that its entity holds in its period under
-    `per_period` (`columnar.group_cells`), with how many of `overlapping` its rows hold. None
-    when `table` carries no such column."""
+    """Each of `kept`'s reporter cell, read off the rows of `table`, the windowed rows, that
+    its entity holds, or that its entity holds in its period under `per_period`
+    (`columnar.group_cells`), with, when `adds`, how many of `overlapping` its value adds
+    together. None when `table` carries no `reporting_organisation` column."""
     keys = (*entity_columns, TIME_PERIOD_COLUMN) if per_period else tuple(entity_columns)
     groups = group_rows(table, keys)
-    cells = group_cells(table, groups, overlapping=overlapping)
+    cells = group_cells(table, groups, overlapping=overlapping, adds=adds)
     if cells is None:
         return None
     group_keys = (
@@ -810,10 +822,13 @@ def run_rank(
         kept=kept,
         entity_columns=entity_columns,
         per_period=per_period,
-        overlapping=overlapping_reporters if aggregation == "sum" else frozenset(),
+        overlapping=overlapping_reporters,
+        adds=aggregation == "sum",
     )
     columns |= attribute_column(cells_of(kept_cells))
-    output_frame = frame_keeping_role_types(columns, role_keys=entity_columns, source=frame)
+    output_frame, reporter_cells = reported(
+        frame_keeping_role_types(columns, role_keys=entity_columns, source=frame)
+    )
 
     return RankResult(
         frame=output_frame,
@@ -835,5 +850,6 @@ def run_rank(
         private_parties=private_parties(table, entity_columns),
         floor_grid=relaxed,
         reporters_summed=reporters_of(kept_cells),
-        summed_reporters=summed_pair_of(kept_cells),
+        summed_reporters=summed_sets_of(kept_cells),
+        reporter_cells=reporter_cells,
     )

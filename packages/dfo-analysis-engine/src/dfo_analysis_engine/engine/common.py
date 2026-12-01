@@ -177,7 +177,7 @@ _ENTITY_CAP = 20
 # The columns `grammar.derive_columns` places itself, every one but the roles. A
 # `reporting_organisation` column, the member provenance of a declared dataset's row, is an
 # attribute of the row: it names no entity, and each verb carries it as
-# `engine.columnar.shared_cells` and `engine.columnar.agreed_cells` read it.
+# `engine.columnar.group_cells` and `engine.columnar.agreed_cells` read it.
 _FIXED_COLUMNS = frozenset(
     {
         STAT_VAR_COLUMN,

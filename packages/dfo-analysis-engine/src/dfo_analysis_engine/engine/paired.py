@@ -51,14 +51,16 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
 from dfo_analysis_engine.engine.columnar import (
-    agreed_cells,
     attribute_column,
+    cells_of,
     distinct,
-    paired_reporters,
-    paired_summed_pair,
+    no_sets,
     repeated,
-    reporters_summed,
+    reported,
+    reporters_of,
     row_cells,
+    row_members,
+    summed_sets_of,
 )
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
@@ -170,10 +172,13 @@ class PairedResult:
     paired and sharing no period, which both sides lose.
     `left_only_periods` and `right_only_periods` are, for each member with a
     row, the periods it holds on that side alone. `reporters_summed` is, for a
-    `sum_of`, 2 where some cell adds rows of two different overlapping reporters
-    (`run_paired_sum_of`'s `overlapping_reporters`), else 0.
-    `summed_reporters` names two of them that one value adds together
-    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
+    `sum_of`, the most overlapping reporters (`run_paired_sum_of`'s
+    `overlapping_reporters`) one cell's two rows read, where two or more, else 0.
+    `summed_reporters` holds the distinct sets of them each cell adding two or
+    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    None when no cell names any beside the member it shows.
     """
 
     frame: Frame
@@ -203,7 +208,10 @@ class PairedResult:
     right_only_periods: tuple[KeyPeriods, ...] = ()
     exclusions: Exclusions = field(default_factory=Exclusions)
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
+    summed_reporters: pa.Array = field(
+        default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
+    )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def left_dropped_key_count(self) -> int:
@@ -272,10 +280,14 @@ def run_paired_compare(
     right_entity: Mapping[str, str],
     left_pinned_unit: UnitCell | None = None,
     right_pinned_unit: UnitCell | None = None,
+    overlapping_reporters: frozenset[str] = frozenset(),
 ) -> PairedResult:
     """`right_frame` minus `left_frame` for each member and period both hold.
     `on` maps each member column of `right_frame`, the call's `data`, to the
-    column of `left_frame` holding the same entities. See the module docstring."""
+    column of `left_frame` holding the same entities. See the module docstring.
+    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
+    reporter cell carries on those the left side's row read, the value compared
+    (`columnar.row_members`); a difference adds none."""
     return _run_paired(
         "compare",
         left_frame,
@@ -286,7 +298,7 @@ def run_paired_compare(
         right_entity=right_entity,
         left_pinned_unit=left_pinned_unit,
         right_pinned_unit=right_pinned_unit,
-        overlapping=frozenset(),
+        overlapping=overlapping_reporters,
     )
 
 
@@ -439,19 +451,29 @@ def _run_paired(
     data = left if data_side == "left" else right
     data_rows = data.taken(kept)
     count = len(cells)
-    left_cells, right_cells = row_cells(left.taken(kept)), row_cells(right.taken(kept))
-    output_frame = frame_keeping_role_types(
-        {
-            STAT_VAR_COLUMN: repeated(stat_var, count),
-            TIME_PERIOD_COLUMN: pa.array([cell.time_period for cell in cells], type=pa.string()),
-            VALUE_COLUMN: pa.array([cell.value for cell in cells], type=pa.float64()),
-            UNIT_COLUMN: data_rows.column(UNIT_COLUMN),
-            **facet_columns(facets, count=count),
-            **{column: data_rows.column(column) for column in data_columns},
-            **attribute_column(agreed_cells(left_cells, right_cells, count=count)),
-        },
-        role_keys=data_columns,
-        source=data.frame,
+    members = row_members(
+        row_cells(left.taken(kept)),
+        row_cells(right.taken(kept)),
+        overlapping=overlapping,
+        adds=verb == "sum_of",
+        carried=None if verb == "sum_of" else (0,),
+    )
+    output_frame, reporter_cells = reported(
+        frame_keeping_role_types(
+            {
+                STAT_VAR_COLUMN: repeated(stat_var, count),
+                TIME_PERIOD_COLUMN: pa.array(
+                    [cell.time_period for cell in cells], type=pa.string()
+                ),
+                VALUE_COLUMN: pa.array([cell.value for cell in cells], type=pa.float64()),
+                UNIT_COLUMN: data_rows.column(UNIT_COLUMN),
+                **facet_columns(facets, count=count),
+                **{column: data_rows.column(column) for column in data_columns},
+                **attribute_column(cells_of(members)),
+            },
+            role_keys=data_columns,
+            source=data.frame,
+        )
     )
 
     return PairedResult(
@@ -483,8 +505,7 @@ def _run_paired(
         left_only_periods=pairing.numerator_only_periods,
         right_only_periods=pairing.denominator_only_periods,
         exclusions=exclusions,
-        summed_reporters=paired_summed_pair(left_cells, right_cells, overlapping=overlapping),
-        reporters_summed=reporters_summed(
-            paired_reporters(left_cells, right_cells, overlapping=overlapping)
-        ),
+        summed_reporters=summed_sets_of(members),
+        reporters_summed=reporters_of(members),
+        reporter_cells=reporter_cells,
     )
