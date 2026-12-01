@@ -28,6 +28,7 @@ a provider-only family beside a recipient-only one, for a query that opens both 
 from __future__ import annotations
 
 import asyncio
+import copy
 import dataclasses
 import json
 import logging
@@ -41,6 +42,7 @@ import pytest
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
+from entity_resolution.shared import shared_membership_policy
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder, JevBinder, gemini_decision
 from search.engine.binders.base import BindRequest, BindResult, PolicyContractError
@@ -48,12 +50,14 @@ from search.engine.binders.gemini_decision import DecisionAnswers, DecisionFailu
 from search.engine.binders.jev import JevCall, JevFailure
 from search.engine.binders.jev_menu import jev_menu
 from search.engine.binders.jev_request import bind_request
+from search.engine.clients.llm import sum_usage
 from search.engine.degraded_reads import DegradedReads, note_degraded_read
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_rank_bind
 from search.engine.region.pipeline import resolve_variable
 from search.engine.source_scope import SourceScope
 from search.models import Operation, RoleAxis
+from search.scope.state import AxisRecord
 from series_coverage.schema import RoleNames
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
@@ -267,6 +271,7 @@ def _resolve(
     binds: int = 1,
     served: tuple[tuple[str, str, str], ...] = (),
     emit=None,
+    places: Mapping[str, str] = {},
 ):
     """Resolve `query` over the `recalled` StatVars and their scores, and return the result
     with the StatVars of each bind-menu shape. `query_text` is the raw query the part's
@@ -274,10 +279,18 @@ def _resolve(
     `source_scope` the sources the part names or excludes, `binder` the binder, the
     Gemini binder electing the first shape by default, `binds` the bind calls the part
     makes, `served` the (StatVar, donor, recipient) series the coverage holds beside the
-    by-creditor debt series, and `emit` the part's event sink."""
+    by-creditor debt series, `emit` the part's event sink, and `places` further place
+    names the resolver reads, each with its dcid, a group's members included."""
     binder = binder or MenuRecordingBinder()
     graph = FakeGraph(
-        nodes=_NODES,
+        nodes={
+            **_NODES,
+            **{
+                dcid: {"label": name, "type": "Place"}
+                for name, dcid in places.items()
+                for dcid in (dcid, *shared_membership_policy().members(dcid).members)
+            },
+        },
         detect={
             query: {
                 "svs": [sv for sv, _score in recalled],
@@ -296,6 +309,7 @@ def _resolve(
             "Uganda": _UGA,
             "India": _IND,
             "developing countries unspecified": _UNSPECIFIED,
+            **places,
         },
         obs={},
     )
@@ -809,7 +823,7 @@ class _JevDouble(JevBinder):
         result, _usage = await GeminiBinder().bind(request, llm=_Replying(reply))
         return dataclasses.replace(result, binder=self.name), JevCall(ms=0)
 
-    async def judge(self, state, questions) -> tuple[dict[str, float], JevCall]:
+    async def judge(self, state, questions, *, deadline=None) -> tuple[dict[str, float], JevCall]:
         self.judged.append((dict(state), dict(questions)))
         if self.judging == "raise":
             raise JevFailure("http", "HTTP 503", JevCall(ms=3))
@@ -879,6 +893,7 @@ def _datasets(svs: tuple[str, ...]) -> set[str]:
 _CRS = "provenance/OECDCreditorReportingSystem"
 _DAC1 = "provenance/OECDDAC1"
 _DAC2A = "provenance/OECDDAC2A"
+_MEMBERS_ONLY = "region:members_only"
 
 
 @pytest.mark.parametrize("binder", ["gemini", "jev"])
@@ -2785,3 +2800,105 @@ def test_a_code_pinned_part_that_seats_no_menu_takes_the_house_rule(
 
     assert len(seat.derived) == 1
     assert [_datasets(svs) for svs in seat.elected] == [{_DAC2A}]
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+@pytest.mark.parametrize(
+    ("place", "dcid", "written"),
+    [
+        pytest.param("Kenya", _KEN, True, id="a-record-the-first-run-writes"),
+        pytest.param("Sub-Saharan Africa", "SubSaharanAfrica", False, id="a-region"),
+    ],
+)
+def test_a_part_run_again_starts_from_the_state_the_first_run_started_from(
+    monkeypatch: pytest.MonkeyPatch, binder: str, place: str, dcid: str, written: bool
+) -> None:
+    """ "ODA to Kenya excluding the CRS" and "ODA to Sub-Saharan Africa excluding the CRS"
+    seat no menu: each excludes the CRS flows it recalls, and DAC1's donor totals publish
+    no recipient, so the phase runs again with DAC2a's derived shapes
+    (`phase_rank_bind._phase_prune_and_rank`). The second run starts from the state the
+    first started from (`_saved`): every field the snapshot copies reads as it did, but the
+    recalled shapes, which gain the derived ones, and the usage, which counts both runs. A
+    region record the first run writes on the part's scope selection in place, as a
+    shape binding a recipient region does (`place_roles._with_region_residuals`), is gone
+    from the second."""
+    # Each run's starting value of each field, and its repr for a value compared by
+    # identity, which a copy changes. A set's repr follows its order, which a copy changes.
+    starts: list[dict[str, tuple[object, str]]] = []
+    real = phase_rank_bind._prune_and_rank
+    unread = {*phase_rank_bind._SHARED_FIELDS, "timing", "shapes_found", "var_usage"}
+
+    async def recorded(state, **kwargs):
+        values = {
+            f.name: copy.deepcopy(getattr(state, f.name, None))
+            for f in dataclasses.fields(state)
+            if f.name not in unread
+        }
+        starts.append({name: (value, repr(value)) for name, value in values.items()})
+        result = await real(state, **kwargs)
+        if written and len(starts) == 1:
+            state.scope_selection.records["region"] = AxisRecord(
+                axis="region", rule="region_residuals", active=_MEMBERS_ONLY, provenance="default"
+            )
+        return result
+
+    monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", recorded)
+    query = f"ODA to {place} excluding the CRS"
+
+    _resolve(
+        query,
+        [place],
+        variable="ODA",
+        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        query_text=query,
+        source_scope=part_scope(excluded=[_CRS]),
+        binder=_JevDouble() if binder == "jev" else _PickingBinder(),
+        places={} if place == "Kenya" else {place: dcid},
+    )
+
+    first, second = starts
+    changed = {
+        name: second[name][1]
+        for name, (value, shown) in first.items()
+        if value != second[name][0] and shown != second[name][1]
+    }
+    assert changed == {}
+
+
+@pytest.mark.parametrize("binder", ["gemini", "jev"])
+def test_a_second_run_that_seats_no_menu_counts_both_runs_usage(
+    monkeypatch: pytest.MonkeyPatch, binder: str
+) -> None:
+    """ "ODA to Kenya excluding the CRS" seats no menu, so the phase runs again with DAC2a's
+    derived shapes. Where the second run seats no menu either, the part refuses as the first
+    run did (`phase_rank_bind._phase_prune_and_rank`), and the refusal's usage counts the
+    calls of both runs. The second run is stubbed to spend 7 input tokens and seat
+    nothing."""
+    real = phase_rank_bind._prune_and_rank
+    runs: list[dict | None] = []
+
+    async def second_seats_nothing(state, **kwargs):
+        result = await real(state, **kwargs)
+        runs.append(state.var_usage)
+        if len(runs) == 2:
+            state.var_usage = sum_usage(state.var_usage, {"input_tokens": 7, "output_tokens": 0})
+            state.capped_shapes = []
+        return result
+
+    monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", second_seats_nothing)
+    query = "ODA to Kenya excluding the CRS"
+
+    result, _menu = _resolve(
+        query,
+        ["Kenya"],
+        variable="ODA",
+        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        query_text=query,
+        source_scope=part_scope(excluded=[_CRS]),
+        binder=_JevDouble() if binder == "jev" else _PickingBinder(),
+        binds=0,
+    )
+
+    assert len(runs) == 2
+    assert result.status == "no_data"
+    assert result.llm_usage == sum_usage(runs[1], {"input_tokens": 7, "output_tokens": 0})

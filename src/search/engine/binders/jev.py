@@ -51,6 +51,7 @@ from search.engine.binders.jev_request import (
 )
 from search.engine.binders.jev_split import RequestTooLarge
 from search.engine.config import settings
+from search.engine.deadline import call_ceiling
 from search.engine.errors import LLMInfraError
 from search.engine.retrieval.bound_values import (
     held_family_arcs,
@@ -335,20 +336,36 @@ class JevBinder:
         return result, replace(call, inferred=inferred)
 
     async def judge(
-        self, state: Mapping[str, str], questions: Mapping[str, JevQuestion]
+        self,
+        state: Mapping[str, str],
+        questions: Mapping[str, JevQuestion],
+        *,
+        deadline: float | None = None,
     ) -> tuple[dict[str, float], JevCall]:
         """Jev's yes probabilities to `questions`, nouls alone, over `state`, in a request
         of their own, and the call. The engine asks the house move's questions so
-        (`phase_rank_bind._judge_move`).
+        (`phase_rank_bind._judge_move`). The call takes `Settings.jev_ceiling_s`, or the
+        time left before `deadline` (`time.monotonic`) where that is less
+        (`deadline.call_ceiling`).
 
         Raises:
-            JevFailure: The request gave no answer.
+            JevFailure: The request gave no answer, or too little time was left to send it
+                (``deadline``).
         """
-        answers, call = await self._request(dict(state), questions)
+        current = settings()
+        ceiling = call_ceiling(current.jev_ceiling_s, deadline)
+        if ceiling is None:
+            raise JevFailure("timeout", "deadline", JevCall(ms=0, questions=len(questions)))
+        bounded = current.model_copy(update={"jev_ceiling_s": ceiling})
+        answers, call = await self._request(dict(state), questions, call_settings=bounded)
         return dict(answers.nouls), call
 
     async def _request(
-        self, state: dict[str, JSONContent], questions: Mapping[str, JevQuestion]
+        self,
+        state: dict[str, JSONContent],
+        questions: Mapping[str, JevQuestion],
+        *,
+        call_settings: SearchSettings | None = None,
     ) -> tuple[JevAnswers, JevCall]:
         started = time.perf_counter()
 
@@ -357,7 +374,7 @@ class JevBinder:
             return JevFailure(reason, kind, JevCall(ms=ms, questions=len(questions)))
 
         try:
-            response = await self._ask(state, questions, settings=settings())
+            response = await self._ask(state, questions, settings=call_settings or settings())
         except JevError as exc:
             raise failed(_REASONS.get(exc.kind, "error"), exc.kind) from exc
         except RequestTooLarge as exc:

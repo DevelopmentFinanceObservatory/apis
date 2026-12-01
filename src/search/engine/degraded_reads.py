@@ -40,6 +40,15 @@ of a request whose record holds a cut read (`response_cache_flow.CacheScope`,
 `PartMemoScope`). A cut read follows a lost read's rule: a detached record keeps it, and
 `carry` always hands it on.
 
+A model call that reads the request's own words past what its extraction holds, the house
+move's questions over the query (`phase_rank_bind._judge_move`), is noted with
+`note_words_read` (`DegradedReads.words`). It leaves `degraded` and `storable` unchanged.
+Layer 2 of the response cache keys an answer on the extraction, so it neither stores nor
+serves to a follower an answer whose request's record holds one
+(`response_cache_flow.CacheScope`), and layer 1, keyed on the query, stores it as usual. A
+noted words read follows a cut read's rule: a detached record keeps it, and `carry` always
+hands it on.
+
 Only a read that was made and lost is noted. A fact left unknown because no read was made for
 it is not: a one-shape bind menu skips the availability read over a named set's places
 (`phase_rank_bind._phase_prune_and_rank`), so that shape's availability there is unknown,
@@ -66,13 +75,15 @@ logger = logging.getLogger(__name__)
 @dataclass
 class DegradedReads:
     """The reads a resolution lost, by name, in the order they were noted, the StatVars whose
-    unsettled default scope one of its decisions consulted, and the reads their own fail-open
-    budget cut. `outer` is the record each note passes on to, `None` for a detached record
-    and the outermost one."""
+    unsettled default scope one of its decisions consulted, the reads their own fail-open
+    budget cut, and the model calls that read the request's own words past its extraction.
+    `outer` is the record each note passes on to, `None` for a detached record and the
+    outermost one."""
 
     reads: list[str] = field(default_factory=list)
     unsettled: set[str] = field(default_factory=set)
     cut: list[str] = field(default_factory=list)
+    words: list[str] = field(default_factory=list)
     outer: DegradedReads | None = field(default=None, repr=False, compare=False)
 
     @property
@@ -92,6 +103,7 @@ class DegradedReads:
         other.reads.extend(self.reads)
         other.unsettled.update(self.unsettled)
         other.cut.extend(self.cut)
+        other.words.extend(self.words)
 
 
 _RECORD: ContextVar[DegradedReads | None] = ContextVar("search_degraded_reads", default=None)
@@ -140,6 +152,14 @@ def _note_cut_read(read: str) -> None:
         record.cut.append(read)
 
 
+def note_words_read(read: str) -> None:
+    """Note that `read`, a model call, read the request's own words past what its
+    extraction holds, so layer 2 of the response cache stores nothing of the request.
+    Outside a record it notes nothing."""
+    for record in _bound_chain():
+        record.words.append(read)
+
+
 def note_unsettled_scope(stat_var: str) -> None:
     """Note that a decision consulted `stat_var`'s default scope while it was a countries
     fallback this request alone took, which a later request may read over every place with
@@ -149,13 +169,14 @@ def note_unsettled_scope(stat_var: str) -> None:
 
 
 def carry(record: DegradedReads, *, consulted: bool = True) -> None:
-    """Note in the bound record what a detached `record` held: its lost and cut reads, and
-    the scopes it consulted when `consulted`, as a reading the answer stands on does. A
-    reading the answer passed over hands on its lost and cut reads alone. Outside a record it
-    notes nothing."""
+    """Note in the bound record what a detached `record` held: its lost, cut and words
+    reads, and the scopes it consulted when `consulted`, as a reading the answer stands on
+    does. A reading the answer passed over hands on its lost, cut and words reads alone.
+    Outside a record it notes nothing."""
     for outer in _bound_chain():
         outer.reads.extend(record.reads)
         outer.cut.extend(record.cut)
+        outer.words.extend(record.words)
         if consulted:
             outer.unsettled.update(record.unsettled)
 

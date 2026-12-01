@@ -251,7 +251,10 @@ class CacheScope:
     any query with the same extraction, which holds only while the bind reads the
     extraction alone. A binder that reads the query's own text
     (`Binder.reads_query_text`) skips the extraction-keyed lookup (`lookup_parsed`),
-    and layer 1, which keys on the query, serves its repeats.
+    and layer 1, which keys on the query, serves its repeats. A request on any binder whose
+    answer asked a model about the query's own words (`degraded_reads.note_words_read`, the
+    house move's questions) abandons its layer-2 lease, so neither the key nor a follower
+    waiting on it takes an answer another wording would not give (`_publish`).
     `fallbacks` is the request's record of calls its binder served from a fallback
     (`binders.recording_fallbacks`). A request that holds any stores nothing, since its
     answer is not the one its key names. `request_reads` is the request's record of the
@@ -741,8 +744,9 @@ class CacheScope:
 
         Cache errors are logged and never reach the pipeline. Both layers publish the one
         entry and verdict (`_finalise`), and layer 1 also needs an agreed reading
-        (`note_extraction`). Entry lifetime comes from the generation stamp captured
-        before lookup.
+        (`note_extraction`). Layer 2 abandons its lease when the request read the query's
+        own words (`DegradedReads.words`). Entry lifetime comes from the generation stamp
+        captured before lookup.
         """
         if not self.active:
             return
@@ -752,6 +756,13 @@ class CacheScope:
             # No lease means this request cannot publish a cache entry on this layer.
             return
         try:
+            if layer == 2 and self._request_reads.words:
+                # The answer read the query's own words, which the layer-2 key holds only
+                # on a single-variable request, so it stores nothing there and its
+                # followers run again under their own words.
+                self._layer2_lease = None
+                await self._cache.abandon(lease)
+                return
             entry, size = final.encoded
             await self._cache.publish(
                 lease,

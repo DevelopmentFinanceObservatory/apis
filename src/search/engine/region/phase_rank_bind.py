@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import functools
 import json
 import logging
@@ -89,6 +90,7 @@ from search.engine.degraded_reads import (
     DegradedReads,
     carry,
     note_degraded_read,
+    note_words_read,
     recording_degraded_reads,
 )
 from search.engine.departures import qualifier_property
@@ -993,7 +995,10 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     (`_read_stated_quantity`).
     """
     query_text = state.query_text
-    saved = _saved(state)
+    # Only a part whose recall leads with a house default dataset's shape can run again
+    # (`_house_picks`), and the phase leaves the recalled shapes as they are, so only such
+    # a part keeps the state the first run starts from.
+    saved = _saved(state) if _house_picks(state) else None
     held = _HeldEvents(state)
     quantity_reads: list[_QuantityRead] = []
     first = DegradedReads()
@@ -1004,7 +1009,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
             )
         seated = (
             ([], None)
-            if state.capped_shapes
+            if state.capped_shapes or saved is None
             else await _house_shapes_without_election(state, query_text=query_text)
         )
     except BaseException:
@@ -1014,7 +1019,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
         await held.release()
         raise
     added, derived = seated
-    if not added:
+    if not added or saved is None:
         carry(first)
         await held.release()
         return result
@@ -1045,7 +1050,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
         state.var_usage = usage
         carry(first)
         await _send_held(state.emit, first_events)
-        return refused
+        return refused if refused is None else replace(refused, llm_usage=usage)
     carry(second)
     # The derivation's swallowed reads reach the part only where a derived shape takes a
     # seat on the menu the second run seats.
@@ -1096,14 +1101,67 @@ class _QuantityRead:
 
 _UNSET = object()
 
+_SHARED_FIELDS = frozenset(
+    {
+        # The part's clients, sinks and request-wide data, which both runs read alike.
+        "graph",
+        "resolver",
+        "admission",
+        "llm",
+        "binder",
+        "sdmx",
+        "emit",
+        "materialise_graph",
+        "materialise_sdmx",
+        "rate_cache",
+        "population_memo",
+        "place_options_pool",
+        "role_class_walks",
+        "coverage",
+        "pre_resolved",
+        "request_catalogue",
+        "measure_words",
+        "opposite_labels",
+        # The door's detection, recall's result and the UN leg's reads, which hold their
+        # clients and running reads.
+        "detected",
+        "rcl",
+        "un_leg",
+        "un_pool",
+        # A memo keyed by each shape's identity (`ResolveState.held_codes_of`).
+        "shape_held_codes",
+        # Reads started for an answer, which hold their tasks.
+        "related_read",
+        "related_reads",
+        "alternates_presence",
+        "countries_listing",
+        "alternates_listing",
+        "alternate_walks",
+        "alternate_judges",
+    }
+)
+"""The fields of `ResolveState` a snapshot (`_saved`) shares with the state it was taken
+of. Every other field is copied whole."""
+
 
 def _saved(state: ResolveState) -> dict[str, object]:
-    """Each field of `state` but its timings (`ResolveState.timing`), a list a copy, for
-    `_rewind`. An unset field is `_UNSET`."""
-    saved = {f.name: getattr(state, f.name, _UNSET) for f in fields(state) if f.name != "timing"}
-    return {
-        name: list(value) if isinstance(value, list) else value for name, value in saved.items()
-    }
+    """Each field of `state` but its timings (`ResolveState.timing`), for `_rewind`, so the
+    state it is rewound to holds what it held when the snapshot was taken, however a run
+    changed it in place, as a region record written on the part's scope selection
+    (`place_roles._with_region_residuals`) changes it. The fields in `_SHARED_FIELDS` are
+    shared, a list or dict among them a copy, and every other field is a deep copy in which
+    the objects of the shared fields stay shared. An unset field is `_UNSET`."""
+    values = {f.name: getattr(state, f.name, _UNSET) for f in fields(state) if f.name != "timing"}
+    memo = {id(values[name]): values[name] for name in _SHARED_FIELDS if name in values}
+    saved: dict[str, object] = {}
+    for name, value in values.items():
+        if name not in _SHARED_FIELDS:
+            saved[name] = value if value is _UNSET else copy.deepcopy(value, memo)
+        elif isinstance(value, list | dict):
+            saved[name] = copy.copy(value)
+        else:
+            saved[name] = value
+    return saved
 
 
 def _rewind(state: ResolveState, saved: Mapping[str, object]) -> None:
@@ -1121,6 +1179,29 @@ async def _send_held(emit: EventSink | None, held: Sequence[Event]) -> None:
     if emit is not None:
         for event in held:
             await emit(event)
+
+
+def _house_picks(state: ResolveState) -> dict[FiveTuple, ShapeDraft]:
+    """Each recalled five-tuple a house default dataset answers
+    (`CodeIndex.house_defaults`), in recall order, with its first recalled shape; none when
+    the part's leading reading, the first shape recall holds, is no such dataset's
+    (`_house_shapes_without_election`)."""
+    index = get_index()
+    house = frozenset(index.house_defaults().values())
+
+    def five_tuple(shape: ShapeDraft) -> FiveTuple | None:
+        family = shape_family(shape)
+        if family is None or house.isdisjoint(shape_part_datasets(shape, index)):
+            return None
+        return family.five_tuple
+
+    if not state.shapes_found or five_tuple(state.shapes_found[0]) is None:
+        return {}
+    picks: dict[FiveTuple, ShapeDraft] = {}
+    for shape in state.shapes_found:
+        if (key := five_tuple(shape)) is not None:
+            picks.setdefault(key, shape)
+    return picks
 
 
 async def _house_shapes_without_election(
@@ -1144,22 +1225,7 @@ async def _house_shapes_without_election(
     set (`SearchSettings.move_decision_model`), and on a part that pins a code as on any
     other: the prune judges the pinned codes in each derived shape's vocabulary
     (`judge_pinned_parts`)."""
-    index = get_index()
-    house = frozenset(index.house_defaults().values())
-
-    def five_tuple(shape: ShapeDraft) -> FiveTuple | None:
-        family = shape_family(shape)
-        if family is None or house.isdisjoint(shape_part_datasets(shape, index)):
-            return None
-        return family.five_tuple
-
-    if not state.shapes_found or five_tuple(state.shapes_found[0]) is None:
-        return [], None
-    picks: dict[FiveTuple, ShapeDraft] = {}
-    for shape in state.shapes_found:
-        if (key := five_tuple(shape)) is not None:
-            picks.setdefault(key, shape)
-    for pick in picks.values():
+    for pick in _house_picks(state).values():
         rows = _house_rows_without_election(state, pick, query_text=query_text)
         if not rows:
             continue
@@ -6898,9 +6964,12 @@ _UNASKED = _MoveJudgement(judge=None, nouls={}, ms=0, sent=False)
 """The questions with no judge to ask: a part Jev did not bind with no decision model set
 (`SearchSettings.move_decision_model` empty). No request goes out and the move keeps S."""
 
-_JEV_UNSENT = frozenset({"breaker_open", "no_key", "invalid_request", "slot_wait", "too_large"})
-"""The Jev failure kinds raised before a request went out (`jev_client`), which bill and
-count nothing (`_MoveJudgement.usage`)."""
+_JEV_UNSENT = frozenset(
+    {"breaker_open", "no_key", "invalid_request", "slot_wait", "too_large", "deadline"}
+)
+"""The Jev failure kinds raised before a request went out (`jev_client`, and
+`JevBinder.judge` with too little time left), which bill and count nothing
+(`_MoveJudgement.usage`)."""
 
 MOVE_BELOW = 0.3
 """The house move stands when every answer to its questions is under this (`_move_verdict`)."""
@@ -6940,7 +7009,10 @@ async def _judge_move(
     its reading quoted in each question (`_house_move_context`,
     `jev_request.move_questions`): of Jev on a part Jev bound (`JevBinder.judge`), else of
     the decision model `SearchSettings.move_decision_model` (`gemini_decision.decide`),
-    within the time left before the part's deadline (`ResolveState.deadline`).
+    each within the time left before the part's deadline (`ResolveState.deadline`). A
+    question asked over the query notes the read of its words (`note_words_read`), so
+    layer 2 of the response cache, keyed on the extraction, stores nothing of the
+    request.
 
     Three outcomes: None when no such slot exists, so nothing needs asking; the answers;
     or the questions unanswered (`_MoveJudgement.nouls` empty), which keeps S. They go
@@ -6959,6 +7031,9 @@ async def _judge_move(
     asked: dict[str, str] = {"variable_phrase": variable}
     if query is not None:
         asked["query"] = query
+        # The questions read the query's own words, which the extraction layer 2 keys on
+        # does not hold (`degraded_reads.note_words_read`).
+        note_words_read("house_move_questions")
     questions = move_questions(
         slots,
         field="query" if query is not None else "variable_phrase",
@@ -6967,7 +7042,7 @@ async def _judge_move(
     started = time.perf_counter()
     if jev is not None:
         try:
-            nouls, call = await jev.judge(asked, questions)
+            nouls, call = await jev.judge(asked, questions, deadline=state.deadline)
         except JevFailure as exc:
             failure = _MoveJudgement(
                 judge=jev.name,

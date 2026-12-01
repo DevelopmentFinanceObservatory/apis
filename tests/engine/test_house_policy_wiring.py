@@ -39,6 +39,7 @@ from search.engine.binders.gemini_decision import DecisionAnswers
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool
 from search.engine.binders.house_policy import context_of as policy_context_of
 from search.engine.binders.house_policy import shape_facts as policy_shape_facts
+from search.engine.binders.jev_client import JevResponse, JevUsage
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -1588,11 +1589,13 @@ def test_a_channel_the_query_names_keeps_the_crs_s_channel(
     assert [line["verdict"] for line in _seat_lines(caplog)] == ["refuse"]
 
 
+@pytest.mark.parametrize("route", ["gemini", "jev"])
 @pytest.mark.parametrize(
     ("left", "requests", "verdict"),
     [
         pytest.param(None, 1, "move", id="no-deadline"),
         pytest.param(60.0, 1, "move", id="time-left"),
+        pytest.param(1.0, 1, "move", id="less-time-left-than-the-ceiling"),
         pytest.param(-1.0, 0, "keep", id="a-deadline-passed"),
     ],
 )
@@ -1600,20 +1603,24 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     search_settings,
+    route: str,
     left: float | None,
     requests: int,
     verdict: str,
 ):
-    """The decision call on the channel the CRS keys by and DAC2a lacks runs within the
-    part's deadline (`gemini_decision.decide`). With time left it goes out and its answers,
-    no split and no narrowing, move the part to DAC2a; with the deadline passed no request
-    goes out, the CRS stays, and the answer is marked degraded, since a run with more
-    time may move."""
-    search_settings(move_decision_model="gemini-decision-1")
-    sent: list[httpx.Request] = []
+    """The question call on the channel the CRS keys by and DAC2a lacks runs within the
+    part's deadline, asked of the decision model (`gemini_decision.decide`) or of Jev on a
+    part Jev bound (`JevBinder.judge`). With time left it goes out under its own ceiling or
+    the time left, whichever is less, and its answers, no split and no narrowing, move the
+    part to DAC2a; with the deadline passed no request goes out, the CRS stays, and the
+    answer is marked degraded, since a run with more time may move. Either way the
+    questions read the query's words, which the request's record notes."""
+    settings = search_settings(move_decision_model="gemini-decision-1")
+    # The ceiling each call went out under: Jev's call settings, None for the decision model.
+    sent: list[float | None] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
-        sent.append(request)
+        sent.append(None)
         asked = json.loads(request.content)["questions"]
         return httpx.Response(
             200,
@@ -1621,6 +1628,17 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
                 "answers": {qid: {"type": "noul", "noul": 0.1, "confidence": 0.9} for qid in asked},
                 "usage": {"total_input_tokens": 100, "total_output_tokens": 0},
             },
+        )
+
+    async def ask(state, questions, *, settings, model=None, lane=None) -> JevResponse:
+        sent.append(settings.jev_ceiling_s)
+        return JevResponse(
+            nouls=dict.fromkeys(questions, 0.1),
+            choices={},
+            model="jev-test",
+            usage=JevUsage(input_tokens=100, output_tokens=1),
+            seconds=0.01,
+            chunks=1,
         )
 
     real = httpx.AsyncClient
@@ -1631,6 +1649,8 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
     )
     monkeypatch.setattr(gemini_decision, "_CLIENTS", gemini_decision.LoopLocal())
     monkeypatch.setattr(phase_rank_bind, "decide", gemini_decision.decide)
+    if route == "jev":
+        monkeypatch.setattr(phase_rank_bind, "_jev_of", lambda _state: JevBinder(ask=ask))
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
     state.deadline = None if left is None else time.monotonic() + left
@@ -1641,6 +1661,15 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
     assert len(sent) == requests
     assert [line["verdict"] for line in _seat_lines(caplog)] == [verdict]
     assert bool(lost.reads) is (requests == 0)
+    # The questions read the query's words, so layer 2 of the response cache stores nothing
+    # of the request (`degraded_reads.note_words_read`).
+    assert lost.words == ["house_move_questions"]
+    if route == "jev" and sent:
+        (ceiling,) = sent
+        if left is None or left > settings.jev_ceiling_s:
+            assert ceiling == settings.jev_ceiling_s
+        else:
+            assert ceiling is not None and ceiling < left
 
 
 _DAC1_AID_TYPE = SlotKeyDraft(axis="how", property_dcid="dac1AidType", label="aid type")

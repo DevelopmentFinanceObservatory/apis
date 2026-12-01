@@ -10,6 +10,7 @@ import time
 import httpx
 import pytest
 
+from search.engine import deadline as deadline_module
 from search.engine.binders import gemini_decision
 from search.engine.binders.gemini_decision import DecisionFailure, decide
 from search.engine.binders.jev_request import move_questions
@@ -182,14 +183,14 @@ def test_a_call_ends_at_the_caller_s_deadline(
 ) -> None:
     """The caller's deadline bounds the call where it comes before `CEILING_S`: a reply
     slower than the time left fails on a `TimeoutError` though the ceiling has not passed,
-    and with less than `MIN_CEILING_S` left no request goes out at all."""
+    and with less than `deadline.MIN_CALL_S` left no request goes out at all."""
 
     async def slow(_request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0.2)
         return _answers(dict.fromkeys((qid.replace("|", "-") for qid in _QUESTIONS), 0.1))
 
     sent = _install(monkeypatch, slow)
-    monkeypatch.setattr(gemini_decision, "MIN_CEILING_S", 0.01)
+    monkeypatch.setattr(deadline_module, "MIN_CALL_S", 0.01)
     settings = search_settings(move_decision_model="gemini-decision-1")
 
     async def ask() -> None:
@@ -223,3 +224,26 @@ def test_a_reply_stating_no_input_tokens_counts_none(
     assert result.nouls == dict.fromkeys(_QUESTIONS, 0.1)
     assert result.input_tokens is None
     assert result.cost_usd is None
+
+
+def test_each_call_sends_the_key_its_settings_hold(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+) -> None:
+    """The loop's one client sends each request with the key the call's settings hold, so
+    a key rotated after the first call reaches the next."""
+    sent = _install(
+        monkeypatch,
+        lambda _request: _answers(
+            dict.fromkeys((qid.replace("|", "-") for qid in _QUESTIONS), 0.1)
+        ),
+    )
+    first = search_settings(move_decision_model="gemini-decision-1", gemini_api_key="key-one")
+    second = search_settings(move_decision_model="gemini-decision-1", gemini_api_key="key-two")
+
+    async def ask_twice() -> None:
+        await decide(_STATE, _QUESTIONS, settings=first)
+        await decide(_STATE, _QUESTIONS, settings=second)
+
+    asyncio.run(ask_twice())
+
+    assert [request.headers["x-goog-api-key"] for request in sent] == ["key-one", "key-two"]

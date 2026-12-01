@@ -2229,3 +2229,37 @@ def test_the_default_route_keys_on_the_gemini_binder_and_the_engine_model():
         "model": engine_model,
         "engine_model": engine_model,
     }
+
+
+def test_an_answer_that_read_the_query_s_words_serves_no_other_wording():
+    """A request whose answer asked a model about the query's own words, as the house move's
+    questions do (`degraded_reads.note_words_read`), abandons its layer-2 lease: a follower
+    of another wording waiting on it gets no answer and leads its own run, and a later
+    wording finds nothing on layer 2. Layer 1 stores the answer under its own wording."""
+
+    base = _base_response()
+
+    async def run() -> None:
+        cache = _new_cache()
+        extraction = _population_india_extraction()
+        query_1, query_2 = "total population india", "how many people live in india"
+        leader = _make_scope(cache, request_reads=DegradedReads(words=["house_move_questions"]))
+        assert await leader.lookup_raw(query_1) is None
+        assert await leader.lookup_parsed(query=query_1, **extraction) is None
+        follower = _make_scope(cache)
+        assert await follower.lookup_raw(query_2) is None
+        waiting = asyncio.ensure_future(follower.lookup_parsed(query=query_2, **extraction))
+        await asyncio.sleep(0)  # the follower waits on the leader's layer-2 lease
+
+        await observe_answer(leader, base)
+
+        assert await waiting is None
+        assert follower.outcome == "miss"
+        await follower.release()
+        later = _make_scope(cache)
+        assert await later.lookup_raw("people living in india") is None
+        assert await later.lookup_parsed(query="people living in india", **extraction) is None
+        await later.release()
+        assert await _new_scope_hits_layer1(cache, query_1) is True
+
+    asyncio.run(run())
