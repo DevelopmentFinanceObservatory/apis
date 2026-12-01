@@ -1567,7 +1567,7 @@ def _ids_words() -> Vocabulary:
             constraint_properties={
                 _CREDITOR: _CREDITOR_OF.get(dcid, f"IDSCreditorType{dcid[-2:]}")
             },
-            provenances=(_IDS,),
+            datasets=(_IDS,),
         )
         for dcid in _IDS_CODES
     ]
@@ -1655,7 +1655,7 @@ def _weo_words() -> Vocabulary:
                     measurement_denominator=None,
                     observation_properties=(),
                     constraint_properties={},
-                    provenances=(_WEO,),
+                    datasets=(_WEO,),
                 ),
             ],
             source_codes=[

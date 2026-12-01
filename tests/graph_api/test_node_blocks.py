@@ -11,6 +11,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
+from code_index.shared import get_index
 from entity_resolution.admission import Admission
 from entity_resolution.groups import build_group_registry
 from entity_resolution.membership import (
@@ -226,7 +227,7 @@ class TestCodes:
         assert code_system["property"] == "crsPurpose"
         assert code_system["plain_name"] == "sector"
         assert code_system["declarations"]["hierarchical"] is True
-        assert code_system["code_count"] == 289
+        assert code_system["code_count"] == 356
         assert node["links"] == {
             "codes": "/api/graph/node/CRSPurposeCodeEnum/members?relation=codes"
         }
@@ -252,6 +253,91 @@ class TestCodes:
         assert "primary health care" in code["synonyms"]
         assert node["links"] == {}
         assert node["built_from"]["code_index"]
+
+
+_DISBURSEMENTS = "IATITransactionTypeDisbursements"
+
+
+class TestDeclaredParentCode:
+    """A parent code DFO declares is a code row with no graph node until the graph has one."""
+
+    def test_get_builds_the_envelope_from_the_code_row(self):
+        row = get_index().code_by_dcid(_DISBURSEMENTS)
+        assert row is not None
+        graph = FakeGraphNodeReader(nodes={"IATITransactionTypeEnum": {"name": ("IATI type",)}})
+
+        with _client(graph, policy=None) as client:
+            response = client.get(f"/api/graph/node/{_DISBURSEMENTS}")
+
+        assert response.status_code == 200, response.text
+        node = response.json()
+        assert node["kind"] == "code"
+        assert node["label"] == row.label
+        assert node["description"] == row.definition
+        assert node["code"]["code"] is None
+        assert node["code"]["parent"] is None
+        assert node["code"]["property"] == "iatiTransactionType"
+        assert node["links"] == {
+            "children": f"/api/graph/node/{_DISBURSEMENTS}/members?relation=children"
+        }
+
+    def test_batch_serves_it_beside_an_absent_dcid(self):
+        graph = FakeGraphNodeReader()
+
+        with _client(graph, policy=None) as client:
+            nodes = client.post(
+                "/api/graph/nodes", json={"dcids": [_DISBURSEMENTS, "dc/base/Nowhere"]}
+            ).json()["nodes"]
+            single = client.get(f"/api/graph/node/{_DISBURSEMENTS}").json()
+
+        assert nodes[0] == single
+        assert nodes[1] == {"ref": "dc/base/Nowhere", "status": "not_held"}
+
+    def test_members_door_lists_its_children(self):
+        graph = FakeGraphNodeReader()
+
+        with _client(graph, policy=None) as client:
+            response = client.get(
+                f"/api/graph/node/{_DISBURSEMENTS}/members", params={"relation": "children"}
+            )
+
+        assert response.status_code == 200, response.text
+        assert [item["ref"] for item in response.json()["items"]] == [
+            "IATITransactionType3",
+            "IATITransactionType4",
+            "IATITransactionType7",
+            "IATITransactionType8",
+        ]
+
+    def test_members_door_holds_it_for_a_relation_it_lacks(self):
+        graph = FakeGraphNodeReader()
+
+        with _client(graph, policy=None) as client:
+            response = client.get(
+                f"/api/graph/node/{_DISBURSEMENTS}/members", params={"relation": "datasets"}
+            )
+
+        # A held node refuses the relation (400); an unheld one answers node_not_held (404).
+        assert response.status_code == 400, response.text
+        assert response.json()["code"] == "request_invalid"
+
+    def test_a_graph_node_wins_with_its_own_name_and_description(self):
+        graph = FakeGraphNodeReader(
+            nodes={
+                _DISBURSEMENTS: {
+                    "typeOf": ("IATITransactionTypeEnum",),
+                    "name": ("Graph disbursements",),
+                    "description": ("The graph's sentence.",),
+                }
+            }
+        )
+
+        with _client(graph, policy=None) as client:
+            node = client.get(f"/api/graph/node/{_DISBURSEMENTS}").json()
+
+        assert node["kind"] == "code"
+        assert node["label"] == "Graph disbursements"
+        assert node["description"] == "The graph's sentence."
 
 
 class _RangeGraph(FakeGraphNodeReader):

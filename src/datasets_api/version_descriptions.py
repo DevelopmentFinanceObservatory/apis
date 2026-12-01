@@ -141,7 +141,8 @@ class CollapseDescriber:
     holds no record leaves the derived version without one. `summed` is set for a
     multi-contributor collapse (`description_record.collapsed_record`). `variables` are the
     StatVars a `groupby.codes` selection kept (`description_record.selected_summed_refs`),
-    `None` for a sum of every StatVar with data."""
+    `None` for a sum of every StatVar with data. `reporters_summed` says a total of the
+    collapse adds the rows of two or more reporting organisations."""
 
     figures: SeriesFigures
     labels: Mapping[str, str]
@@ -149,6 +150,7 @@ class CollapseDescriber:
     summed: bool = True
     adds: bool = True
     variables: tuple[str, ...] | None = None
+    reporters_summed: bool = False
 
     def describe(
         self, version: VersionRecord, *, base: DescriptionRecord | None
@@ -169,6 +171,7 @@ class CollapseDescriber:
             summed=self.summed,
             adds=self.adds,
             variables=self.variables,
+            reporters_summed=self.reporters_summed,
         )
         return with_labels(record, self.labels, read=self.read)
 
@@ -196,9 +199,12 @@ def mint_describers(
     collapsed_summed: bool = True,
     collapsed_adds: bool = True,
     collapsed_groupby: GroupbyOptions | None = None,
+    collapsed_reporters_summed: bool = False,
 ) -> MintDescribers:
     """The describers of a mint of `version`, and of the derived version it renders, which
     `collapsed_summed` says sums the definition's variables and `collapsed_groupby` summed,
+    adding the rows of two or more reporting organisations into one total where
+    `collapsed_reporters_summed` says so,
     with the labels both records name read in one batch, and the title they compose. A build
     that fails gives neither."""
 
@@ -210,6 +216,7 @@ def mint_describers(
             collapsed_summed=collapsed_summed,
             collapsed_adds=collapsed_adds,
             collapsed_groupby=collapsed_groupby,
+            collapsed_reporters_summed=collapsed_reporters_summed,
             code_index=code_index,
             enrichment=enrichment,
             deadline=deadline,
@@ -230,6 +237,7 @@ def _mint_describers(
     collapsed_summed: bool,
     collapsed_adds: bool = True,
     collapsed_groupby: GroupbyOptions | None = None,
+    collapsed_reporters_summed: bool = False,
 ) -> MintDescribers:
     provisional = mint_record(version, figures=figures, code_index=code_index, title=None)
     refs = named_refs(provisional)
@@ -245,6 +253,7 @@ def _mint_describers(
                 summed=collapsed_summed,
                 adds=collapsed_adds,
                 variables=variables,
+                reporters_summed=collapsed_reporters_summed,
             )
         )
     labels = read_labels(enrichment, refs, deadline=deadline)
@@ -265,6 +274,7 @@ def _mint_describers(
             summed=collapsed_summed,
             adds=collapsed_adds,
             variables=variables,
+            reporters_summed=collapsed_reporters_summed,
         ),
     )
 
@@ -286,10 +296,12 @@ def collapse_describer(
     summed: bool = True,
     adds: bool = True,
     groupby: GroupbyOptions | None = None,
+    reporters_summed: bool = False,
 ) -> CollapseDescriber | None:
     """The describer of a head's derived `version`, which `summed` says sums the definition's
-    variables and `groupby` summed, with the labels of what it names, or `None` when building
-    it failed. The version's facts hold its base's trace, which stands in for the base's
+    variables and `groupby` summed, adding the rows of two or more reporting organisations
+    into one total where `reporters_summed` says so, with the labels of what it names, or
+    `None` when building it failed. The version's facts hold its base's trace, which stands in for the base's
     record here."""
 
     def build() -> CollapseDescriber:
@@ -297,7 +309,13 @@ def collapse_describer(
         variables = _variables(version, groupby, code_index)
         refs = named_refs(
             collapsed_record(
-                base, version, figures=figures, summed=summed, adds=adds, variables=variables
+                base,
+                version,
+                figures=figures,
+                summed=summed,
+                adds=adds,
+                variables=variables,
+                reporters_summed=reporters_summed,
             )
         )
         return CollapseDescriber(
@@ -307,6 +325,7 @@ def collapse_describer(
             summed=summed,
             adds=adds,
             variables=variables,
+            reporters_summed=reporters_summed,
         )
 
     return _guarded(version, build)

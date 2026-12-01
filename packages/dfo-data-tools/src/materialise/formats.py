@@ -1111,7 +1111,7 @@ def read_frame1_document(data: bytes) -> dict[str, object]:
         reject_lone_surrogates(column)
     if len(set(columns)) != len(columns):
         raise FrameError("schema_violation", "frame1 columns repeat a name")
-    roles = [column for column in columns if column not in _FRAME_COLUMNS]
+    roles = [column for column in columns if column not in RESERVED_FRAME_COLUMNS]
     missing = set(derive_columns(roles)) - _FRAME1_OPTIONAL_COLUMNS - set(columns)
     if missing:
         raise FrameError("schema_violation", f"frame1 columns lack {sorted(missing)!r}")
@@ -1132,11 +1132,12 @@ def read_frame1_document(data: bytes) -> dict[str, object]:
     return document
 
 
-# Every column a frame holds beside its role columns, and those of them a frame1 document written
-# before the grammar named them may lack.
-_FRAME_COLUMNS = frozenset(derive_columns(()))
+RESERVED_FRAME_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
+"""Every column a frame can hold beside its role columns, the names the frame grammar reserves.
+A column of a frame file outside this set is a role."""
+# The reserved columns a frame1 document written before the grammar named them may lack.
 _FRAME1_OPTIONAL_COLUMNS = frozenset({UNIT_COLUMN, "measurementMethod", STATUS_COLUMN})
-if not _FRAME1_OPTIONAL_COLUMNS <= _FRAME_COLUMNS:
+if not _FRAME1_OPTIONAL_COLUMNS <= RESERVED_FRAME_COLUMNS:
     raise AssertionError("an optional frame1 column is no frame column")
 
 

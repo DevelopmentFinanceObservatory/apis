@@ -119,7 +119,7 @@ def _index(*, extra: Sequence[StatVarRow], bare: bool, absent_zero: bool) -> Cod
         datasets=tuple(
             dataclasses.replace(dataset, absent_observation="zero" if absent_zero else "unknown")
             for dataset in DATASETS
-            if dataset.provenance == CRS
+            if dataset.id == CRS
         ),
         codes=(
             *(

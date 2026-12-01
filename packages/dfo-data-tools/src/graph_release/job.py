@@ -161,6 +161,7 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
         "coverage.py",
         "declarations.py",
         "dfo.py",
+        "entities.py",
         "format.py",
         "gate.py",
         "job.py",
@@ -171,7 +172,7 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
         "serving_revision.py",
         "views.py",
     ),
-    "code_index": ("export.py", "loader.py", "query.py", "types.py"),
+    "code_index": ("export.py", "loader.py", "query.py", "scope_conventions.py", "types.py"),
     "dc_graph": ("visible_arcs.py",),
     "origin_catalogue": ("arc_tables.py", "families.py"),
     "series_coverage": ("index.py", "loader.py", "schema.py"),
@@ -651,7 +652,7 @@ def _build_phases(
         _needs(Dependency.SPANNER, *_SPANNER_ERRORS),
         snapshot_at(database, read_timestamp=read_at) as snapshot,
     ):
-        raw = read_inputs(snapshot)
+        raw = read_inputs(snapshot, declared=[dataset.id for dataset in declarations.datasets])
         ingested = read_ingested_imports(snapshot, execution_id=inputs.import_execution_id)
     if raw.import_key != key:
         emit("graph_release_discarded", reason="import_moved", **inputs.to_json())

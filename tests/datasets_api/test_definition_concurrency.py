@@ -355,9 +355,12 @@ def test_sdmx_deadline_finishes_definition_worker_before_outer_timeout(suffix: s
 
     assert first.status_code == 504, first.text
     assert first.json()["code"] == "timeout"
-    assert first_elapsed < 0.5
+    # The stream never ends, so a request that waited on the read would not answer. The bound
+    # leaves room for a loaded CI runner, where the 0.2 s timeout answers in up to 1.34 s.
+    assert first_elapsed < 5.0
 
-    # The SDMX deadline releases the sole permit before the next request.
+    # The SDMX deadline releases the sole permit before the next request: a held permit
+    # answers 503.
     second = client.get(f"/api/datasets/{spec_id}{suffix}")
     assert second.status_code == 504, second.text
 

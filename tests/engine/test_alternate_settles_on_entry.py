@@ -1,0 +1,149 @@
+"""An alternate settles on the part as it stood on entry to the election
+(`ResolveState.pre_election`), so its settling is the same before the elected reading is
+installed and after the part is read (`phase_place_materialise._alternate_settled`)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from search.engine.region import phase_election, phase_place_materialise
+from search.engine.region import pipeline as pipeline_module
+from search.engine.region.phase_election import SettledShape
+from search.engine.region.place_roles import PlacedRoles
+from search.engine.region.state import ResolveState
+from series_coverage.schema import FacetMetadata, RoleNames
+from tests.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
+from tests.engine import test_region_residuals_e2e as residuals
+from tests.engine._fake_coverage import patch_coverage
+from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.engine._harness import offline_resolve
+from tests.engine.test_aid_dataset_bind_e2e import _CRS_MEMBER, _IMPUTED_MEMBER, _ScriptedLLM
+from tests.fixtures import FakeGraph
+
+_YEARS = [2019, 2020, 2021]
+
+
+def _fresh_settles(state: ResolveState) -> dict[int, SettledShape]:
+    """Each menu alternate's settling at this point of the run, read past the pass's memo
+    and leaving it as it was: every capped shape but the elected one and the direction
+    rivals, whose places are the elected shape's (`ResolveState.direction_rivals`)."""
+    memo, entry = state.alternate_settles, state.alternate_settles_entry
+    state.alternate_settles, state.alternate_settles_entry = {}, None
+    try:
+        return {
+            index: phase_place_materialise._alternate_settled(state, index)
+            for index in range(len(state.capped_shapes))
+            if index != state.elected_index and index not in state.direction_rivals
+        }
+    finally:
+        state.alternate_settles, state.alternate_settles_entry = memo, entry
+
+
+def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """France's education aid to Africa elects the CRS member, with the imputed member
+    nominated beside it, and enters the election with no region record, as a part whose
+    places no earlier phase assigned does. The elected install writes Africa's record. The
+    imputed alternate's settling assigns Africa too, so it settles a region record of its
+    own both before the install and after the read; settled on the live part, the elected
+    shape's record would hide its own after the install."""
+    patch_coverage(
+        monkeypatch,
+        [
+            (member, dataset, residuals._FRA, recipient, _YEARS)
+            for member, dataset in ((_CRS_MEMBER, "crs"), (_IMPUTED_MEMBER, "imputed"))
+            for recipient in residuals._AFRICA_MEMBERS
+        ],
+        role_names=dict.fromkeys(
+            (_CRS_MEMBER, _IMPUTED_MEMBER),
+            RoleNames(donor="financingProvider", recipient="financingRecipient"),
+        ),
+        facet_metadata={
+            "crs": FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD"),
+            "imputed": FacetMetadata(provenance_id=IMPUTED_PROVENANCE, unit="USD"),
+        },
+    )
+    before: dict[int, SettledShape] = {}
+    after: dict[int, SettledShape] = {}
+    install = phase_election._install
+
+    def recording_install(state: ResolveState, settled: SettledShape) -> Any:
+        before.update(_fresh_settles(state))
+        return install(state, settled)
+
+    bind, outcome = pipeline_module._phase_bind, pipeline_module._phase_outcome
+
+    async def bind_leaving_no_region_record(state: ResolveState) -> Any:
+        result = await bind(state)
+        state.scope_selection.records.pop("region", None)
+        return result
+
+    async def recording_outcome(state: ResolveState) -> Any:
+        after.update(_fresh_settles(state))
+        return await outcome(state)
+
+    wrapped = {bind: bind_leaving_no_region_record, outcome: recording_outcome}
+    monkeypatch.setattr(phase_election, "_install", recording_install)
+    monkeypatch.setattr(
+        pipeline_module,
+        "_PHASES",
+        tuple(wrapped.get(phase, phase) for phase in pipeline_module._PHASES),
+    )
+
+    offline_resolve(
+        residuals._parsed(
+            {
+                "variable": residuals._SECTOR_VARIABLE,
+                "entities": [residuals._FROM_FRANCE, {"role": "to", "text": "Africa"}],
+                "time": "2021",
+            }
+        ),
+        graph=_africa_graph(),
+        llm=_ScriptedLLM(residuals._SECTOR_VARIABLE, also_plausible=[1]),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+
+    assert list(before) == list(after) == [1]
+    assert before[1].repair is not None and before[1].repair.region_record is not None
+    assert after[1] == before[1]
+
+
+def _africa_graph() -> FakeGraph:
+    """The Africa graph of the region tests, its search finding the CRS member, then the
+    imputed member."""
+    graph = residuals._africa_graph(residuals._SECTOR_VARIABLE, _CRS_MEMBER)
+    imputed = residuals._graph(variable=residuals._SECTOR_VARIABLE, members=(_IMPUTED_MEMBER,))
+    graph._nodes[_IMPUTED_MEMBER] = imputed._nodes[_IMPUTED_MEMBER]
+    graph._detect[residuals._SECTOR_VARIABLE] = {
+        "svs": [_CRS_MEMBER, _IMPUTED_MEMBER],
+        "cosine_scores": [0.9, 0.85],
+    }
+    return graph
+
+
+def test_an_alternate_settles_on_the_places_the_status_rule_reads(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Once the part assigns its alternates' places with the elected shape's axis and
+    settled direction (`ResolveState.alternate_place_roles`), an alternate settles on that
+    assignment, the one its status reads data on, and not on one the part as it stood on
+    entry to the election makes: a debt total's recipient stays the recipient of a
+    by-creditor alternate. The region record is still the entry part's."""
+    status_roles, entry_roles, record = object(), object(), object()
+    monkeypatch.setattr(
+        phase_place_materialise,
+        "placed_roles",
+        lambda _snapshot, _shape: PlacedRoles(entry_roles, record),  # ty: ignore[invalid-argument-type]
+    )
+    state = SimpleNamespace(
+        direction_rivals={}, pre_election=object(), alternate_place_roles={1: status_roles}
+    )
+
+    placed = phase_place_materialise._alternate_binder(cast(ResolveState, state), 1)(object())
+
+    assert placed.assignment is status_roles
+    assert placed.region_record is record

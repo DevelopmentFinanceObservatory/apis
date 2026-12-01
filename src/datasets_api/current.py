@@ -131,6 +131,7 @@ from datasets_api.ledger import ByteLedger, holding
 from datasets_api.manifest import (
     collapsed_head_manifest,
     collapsed_incomplete_after,
+    frame_code_systems,
     provenance_refs_of,
     record_collapsed_head_version,
     recorded_output_options,
@@ -178,6 +179,7 @@ from datasets_api.render import (
     entity_roles,
     is_incomplete_rendering,
     is_statistics_rendering,
+    member_coverage,
     refuse_frame1_past_decode_bound,
     refuse_pivot_over_stored_caps,
     render_and_store,
@@ -533,6 +535,7 @@ class _PendingDerived:
     summed: bool
     adds: bool
     groupby: GroupbyOptions | None
+    reporters_summed: bool
 
 
 def _store_head_hit_derived(
@@ -596,6 +599,7 @@ def _store_head_hit_derived(
         summed=derived.summed,
         adds=derived.adds,
         groupby=derived.groupby,
+        reporters_summed=derived.reporters_summed,
     )
 
 
@@ -647,6 +651,7 @@ def _record_head_hit_derived(
                 capabilities=capabilities,
                 parties=deps.code_index.parties,
                 datasets=source_refs_of(pending.manifest.trace),
+                code_systems=frame_code_systems(pending.manifest.trace, index=deps.code_index),
             )
         }
     )
@@ -682,6 +687,7 @@ def _record_head_hit_derived(
             summed=pending.summed,
             adds=pending.adds,
             groupby=pending.groupby,
+            reporters_summed=pending.reporters_summed,
         ),
     )
     queue_move_facts_refill(
@@ -1154,6 +1160,11 @@ def _rendered_from_frame(
         stated_five_tuples=stated_five_tuples(resolved_stat_vars),
         version_roles=coverage_roles(manifest.coverage),
         move_facts=move_facts,
+        member_coverage=member_coverage(
+            lambda: coverage_index,
+            identity=manifest.definition.identity,
+            code_index=deps.code_index,
+        ),
     )
     return rendered, documentation_complete
 
@@ -1616,13 +1627,15 @@ class UnstoredRendering:
     party-totals cut changes the frame, else the version read. `artifact` is the rendering's
     entry and `data` its bytes. `rows` counts the rows of the version it answers. `frame` is
     the derived version's canonical frame, `None` when the rendering answers the version
-    read."""
+    read. `warnings` are the warnings its render raised, as a stored rendering's manifest
+    adds them (`reshape_warning_models`)."""
 
     content_version: str
     artifact: ArtifactEntryModel
     data: bytes
     rows: int
     frame: UnstoredFile | None
+    warnings: tuple[WarningModel, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1773,6 +1786,7 @@ def render_unstored(
         data=held.objects[rendered.artifact.artifact_digest],
         rows=manifest.coverage.rows if derived is None else derived.rows,
         frame=frame,
+        warnings=reshape_warning_models(rendered.warnings),
     )
 
 

@@ -117,6 +117,7 @@ from datasets_api.render import (
     file_move_facts,
     is_canonical_frame_rendering,
     linked_stored_frame,
+    member_coverage,
     refuse_frame1_past_decode_bound,
     rendering_options,
     states_move_facts,
@@ -127,6 +128,7 @@ from datasets_api.versions import ArtifactRecord
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.trace import stated_five_tuples
 from series_coverage.index import Estimate
+from series_coverage.shared import get_coverage_service
 
 if TYPE_CHECKING:
     from code_index.query import CodeIndex
@@ -582,6 +584,14 @@ def refill_move_facts(
                             version_roles=coverage_roles(coverage),
                             groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
                             deadline=deadline,
+                            member_coverage=member_coverage(
+                                get_coverage_service().current,
+                                identity=cast(
+                                    "Mapping[str, object]",
+                                    facts.definition.get("identity") or {},
+                                ),
+                                code_index=deps.code_index,
+                            ),
                         )
                     )
                 except _NamesUnread:

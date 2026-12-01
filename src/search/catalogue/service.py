@@ -27,6 +27,7 @@ from pydantic import Field
 from artifact_publication.jobs import AliasOnlySettings
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from search.catalogue.artifact import (
+    FORMAT_ROOT,
     FORMAT_VERSION,
     CatalogueArtifact,
     load_published,
@@ -144,6 +145,7 @@ class SearchCatalogueService:
             fields = {
                 "event": "search_catalogue_loaded",
                 "format_version": FORMAT_VERSION,
+                "format_root": FORMAT_ROOT,
                 "catalogue_version": loaded.catalogue_version,
                 "previous_catalogue_version": None if old is None else old.catalogue_version,
                 "counts": loaded.counts.model_dump(mode="json"),

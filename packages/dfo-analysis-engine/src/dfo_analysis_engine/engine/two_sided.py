@@ -24,7 +24,13 @@ from typing import Literal, Self, cast
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, scalar_kernel, unit_codes
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, ComposedUnit, UnitCell
+from dfo_frame_grammar.grammar import (
+    REPORTING_ORGANISATION_COLUMN,
+    TIME_PERIOD_COLUMN,
+    VALUE_COLUMN,
+    ComposedUnit,
+    UnitCell,
+)
 
 from dfo_analysis_engine.engine.aggregate import (
     ComposedUnitSumError,
@@ -32,10 +38,13 @@ from dfo_analysis_engine.engine.aggregate import (
     refuse_untyped_code_matches,
 )
 from dfo_analysis_engine.engine.columnar import (
+    GroupCells,
     GroupCodes,
+    Groups,
     code_counts,
     code_sums,
     distinct,
+    group_cells,
     group_codes,
     positions,
 )
@@ -214,6 +223,48 @@ class SideSums:
         verb leaves out, such as a period the other side lacks, adds nothing."""
         chosen = array_kernel("is_in", self.row_cells, value_set=cells)
         return pooled_parties(self.table.filter(chosen), self.pooled_roles)
+
+    def members(self, cells: pa.Array, *, overlapping: frozenset[str]) -> GroupCells | None:
+        """The reporter cell of each of `cells`, the cell positions a result divides, read
+        off the rows its sum reads, with how many of `overlapping` its sum adds together where
+        it adds two or more rows (`columnar.group_cells`). None when the side's rows carry no
+        `reporting_organisation` column."""
+        if REPORTING_ORGANISATION_COLUMN not in self.table.column_names:
+            return None
+        # `table`'s rows in cell order, each cell's rows ascending, since the sort is stable.
+        ordered = array_kernel("sort_indices", self.row_cells)
+        ends = array_kernel("cumulative_sum", self.rows)
+        starts = array_kernel("subtract", ends, self.rows).take(cells)
+        sizes = self.rows.take(cells)
+        offsets = array_kernel("cumulative_sum", sizes)
+        count = cast("int", offsets[-1].as_py()) if len(offsets) else 0
+        # Output row `i` belongs to chosen cell `owner[i]`, at `i - (offsets[owner] - size)`
+        # among its rows.
+        owner = (
+            array_kernel(
+                "run_end_decode",
+                pa.RunEndEncodedArray.from_arrays(
+                    cast("pa.Int64Array", offsets), positions(len(cells))
+                ),
+            )
+            if count
+            else pa.array([], type=pa.int64())
+        )
+        within = array_kernel(
+            "subtract",
+            positions(count),
+            array_kernel("subtract", offsets, sizes).take(owner),
+        )
+        return group_cells(
+            self.table,
+            Groups(
+                keys=pa.table({}),
+                indices=ordered.take(array_kernel("add", starts.take(owner), within)),
+                offsets=(0, *cast("list[int]", offsets.to_pylist())),
+            ),
+            overlapping=overlapping,
+            adds=True,
+        )
 
 
 def sum_side(

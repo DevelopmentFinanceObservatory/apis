@@ -27,7 +27,8 @@ import pyarrow.parquet as pq
 import pydantic_settings
 import pytest
 import rfc8785
-from dfo_frame_grammar.grammar import UnitRequest
+from dfo_frame_grammar import build_frame_from_arrow
+from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN, UnitRequest
 
 from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import SnapshotRevoked
@@ -59,6 +60,7 @@ from datasets_api.manifest_models import CoverageModel
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.recipe_store import LiveRecipeStore
+from datasets_api.render import render_and_store
 from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import (
@@ -69,11 +71,15 @@ from datasets_api.version_store import (
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import Verb
+from materialise.content_version import mint_version
 from materialise.profile import ColumnProfile, OutputProfile
 from materialise.reshape import SUM_FOLD_VERSION
+from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
+from ._artifact_doubles import FakeArtifactStore
 from ._deps_doubles import Unwired, closable_ledgers, settings_with
 from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
+from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_definition_door import _client
 from .test_definition_door_groupby_collapse import (
@@ -119,6 +125,11 @@ _FLOW_COLUMNS = (
             ("financingProvider",),
             ("financingProvider_type", "party_class", "party_kind", "party_whole"),
             id="one-party-role",
+        ),
+        pytest.param(
+            ("financingExtender", "financingRecipient"),
+            ("financingExtender_type", *_FLOW_COLUMNS[1:]),
+            id="iati-extender",
         ),
         pytest.param(("observationAbout",), ("observationAbout_type",), id="place"),
         pytest.param(("recipient",), (), id="untyped-role"),
@@ -584,6 +595,7 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
             artifacts=[],
             move_facts=None,
             trace={},
+            warnings=[],
         ),
     )
     # The version's stored profile is a record read, which this test leaves out.
@@ -616,6 +628,7 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
             artifacts=[],
             trace={},
             move_facts=None,
+            warnings=[],
         )
 
     def render(*, content_version: str, **_: object) -> None:
@@ -749,7 +762,7 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
         analysis_roots,
         "render_unstored",
         lambda **_: SimpleNamespace(
-            content_version=derived_cv, artifact=None, data=b"", rows=1, frame=None
+            content_version=derived_cv, artifact=None, data=b"", rows=1, frame=None, warnings=()
         ),
     )
     deps = SimpleNamespace(
@@ -867,7 +880,7 @@ def test_a_frame_summed_under_another_sum_rule_is_another_frame(
     assert frame_ref_for(columns=columns, **named) == old_plain
 
 
-_SHARED_PAIR = "cv_16a8cce1d70c45e76464bdc1b80fd3ac"
+_SHARED_PAIR = "cv_c8083e27e6fc61edde09d1fbe5f69daf"
 
 
 @pytest.mark.parametrize("by", [["origin", "time_period"], ["time_period", "origin"]])
@@ -949,6 +962,122 @@ def test_a_frame_layout_file_decodes_as_data_mcp_reads_it() -> None:
     units = [row[frame.columns.index("unit")] for row in frame.rows]
     assert units[0] == "USDollar"
     assert units[1] == UnitRequest("EUR", "constant", 2021, deflation_basis="donor")
+
+
+_LEDGER_ROLES = ("financingProvider", "financingRecipient")
+# A list naming every column a frame-layout selection cannot drop, and no `reporting_organisation`.
+_SELECTING = ("stat_var", *_LEDGER_ROLES, "time_period", "value", "unit", "provenance")
+
+
+def _ledger_frame_layout(
+    columns: Sequence[str], *, reporters: Sequence[str | None] | None
+) -> bytes:
+    """The frame-layout file of Kenya's 2022 receipts from one provider per reporting
+    organisation in `reporters`, rendered with `columns` by the renderer a root is served by.
+    `None` renders two rows of a frame without a `reporting_organisation` column."""
+    count = 2 if reporters is None else len(reporters)
+    cells: dict[str, Any] = {
+        "stat_var": ["dcid:Amount"] * count,
+        "financingProvider": [f"country/P{at}" for at in range(count)],
+        "financingRecipient": ["country/KEN"] * count,
+        "time_period": ["2022"] * count,
+        "value": [100.0 + at for at in range(count)],
+        "unit": ["dcid:USDollar"] * count,
+        "provenance": [LEDGER] * count,
+    }
+    if reporters is not None:
+        cells[REPORTING_ORGANISATION_COLUMN] = pa.array(reporters, pa.string())
+    frame = build_frame_from_arrow(pa.table(cells), role_keys=list(_LEDGER_ROLES))
+    artifact_store = FakeArtifactStore()
+    rendered = render_and_store(
+        frame_chunks=lambda: iter((frame,)),
+        options=MintOptions(format="parquet", bundle=False, layout="frame", columns=list(columns)),
+        spec={"spec_id": _SPEC},
+        provenance_refs=[LEDGER],
+        citations={},
+        reproducing_call=None,
+        content_version=mint_version(frame),
+        artifact_store=artifact_store,
+        entity_columns=_LEDGER_ROLES,
+        enrichment=ENRICHMENT,
+        code_index=ledger_index(),
+        resolved_stat_var_refs=("dcid:Amount",),
+        pivot_max_output_cells=5_000_000,
+        groupby_fold_max_rows=2_000_000,
+        prepared_at=PREPARED_AT,
+        site=SITE,
+    )
+    return artifact_store.fetch(rendered.artifact.url)
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        pytest.param(enrichment_columns(_LEDGER_ROLES), id="default-enrichment"),
+        pytest.param(_SELECTING, id="selecting-list"),
+    ],
+)
+@pytest.mark.parametrize(
+    "reporters",
+    [
+        pytest.param((NORTH, SOUTH), id="two-reporters"),
+        pytest.param((None, None), id="every-reporter-cell-null"),
+    ],
+)
+def test_a_root_s_frame_layout_file_reads_back_with_its_reporting_organisation(
+    columns: tuple[str, ...], reporters: tuple[str | None, ...]
+) -> None:
+    """The engine counts the reporting organisations a step adds from the column, so the file
+    keeps it whatever `columns` names (`render._reshape_select_pivot_enrich`)."""
+    frame = frame_from_frame_layout(_ledger_frame_layout(columns, reporters=reporters))
+
+    assert frame.table.column(REPORTING_ORGANISATION_COLUMN).to_pylist() == list(reporters)
+
+
+def test_a_frame_without_reporting_organisation_renders_a_selecting_list_as_named() -> None:
+    data = _ledger_frame_layout(_SELECTING, reporters=None)
+
+    assert sorted(pq.read_schema(pa.BufferReader(data)).names) == sorted(_SELECTING)
+    assert REPORTING_ORGANISATION_COLUMN not in frame_from_frame_layout(data).columns
+
+
+def test_a_spec_root_that_selects_columns_is_one_read_of_the_posted_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The root reads the code index for nothing, so a list that leaves out
+    `reporting_organisation` is read once and recorded as the posted list, sorted."""
+    monkeypatch.setattr(
+        analysis_roots,
+        "served_spec",
+        lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
+    )
+    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: _CV)
+    stored = SimpleNamespace(
+        content_version=_CV, coverage=_coverage(*_LEDGER_ROLES), artifacts=[], trace={}
+    )
+    monkeypatch.setattr(analysis_roots, "load_stored", lambda **_: stored)
+    read: list[dict] = []
+
+    def stored_rendering(self: object, resolution: Any, **__: Any):
+        root, options = resolution.named, resolution.options
+        read.append(dict(options))
+        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
+        return ResolvedRoot(
+            frame=pair, dataset=pair, record={"options": dict(options)}, rendering={}
+        )
+
+    monkeypatch.setattr(LiveRootSource, "_read_of", stored_rendering)
+    monkeypatch.setattr(LiveRootSource, "_carried_out", _as_resolved)
+    roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
+
+    resolved = roots.resolve(
+        SpecRoot(spec_id=_SPEC, rendering=RootRendering(columns=_SELECTING)),
+        latest=False,
+        trace_id=None,
+    )
+
+    assert [options["columns"] for options in read] == [sorted(_SELECTING)]
+    assert resolved.record["options"]["columns"] == sorted(_SELECTING)
 
 
 _BARE = {"format": "parquet", "bundle": False, "layout": "frame"}
@@ -1805,6 +1934,7 @@ _FOLD_FINGERPRINTS = {
     2: "c3a2f6cbd2a08832ca7fb1cc2c52d8957c8e109bc50767e8eb1e6bf98b794686",
     3: "4ecfd12c6ca3e9be09e632f19486f4ce92e59f047f70f848bef2dd10391e48d2",
     4: "73fa6edacaafceda7a1513eb10d0a173cdbb8f3fb78be7e3e6d285ce409ecdd2",
+    5: "47760bdba7d24fb09b74383c8ce024342ef0ff1c497c021ce2757a44f6892f31",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

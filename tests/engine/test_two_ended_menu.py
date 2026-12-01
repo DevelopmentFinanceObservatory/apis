@@ -124,7 +124,7 @@ _PROVIDER_ROW = StatVarRow(
     measurement_denominator=None,
     observation_properties=("financingProvider",),
     constraint_properties={"flowType": "Disbursement"},
-    provenances=(_ONE_END_DATASET,),
+    datasets=(_ONE_END_DATASET,),
 )
 _RECIPIENT_ROW = StatVarRow(
     dcid="TESTFIXTURE/TwoEndedMenu/ReceivedByRecipient",
@@ -135,7 +135,7 @@ _RECIPIENT_ROW = StatVarRow(
     measurement_denominator=None,
     observation_properties=("financingRecipient",),
     constraint_properties={"flowType": "Disbursement"},
-    provenances=(_ONE_END_DATASET,),
+    datasets=(_ONE_END_DATASET,),
 )
 
 
@@ -155,7 +155,7 @@ def _one_end_index() -> CodeIndex:
         statvars=(_PROVIDER_ROW, _RECIPIENT_ROW),
         datasets=(
             DatasetDeclaration(
-                provenance=_ONE_END_DATASET,
+                id=_ONE_END_DATASET,
                 label=_ONE_END_DATASET,
                 description="A test table.",
                 opt_in=False,
@@ -665,14 +665,16 @@ def test_two_open_axes_keep_the_index_shape_declaring_the_destination(
             [(_CRS_SV,), (_DAC1_COMMITMENT_SV,)],
             id="rival-displaces-its-own-five-tuple-only",
         ),
-        # "Attributed to donors" names the attributed-amount measure, which the imputed table
-        # holds and DAC1's disbursements do not, so the imputed table stays.
+        # "Attributed to donors" names the attributed-amount measure, which DAC1's
+        # disbursements do not hold, so the attributed measure stays. Recall adds DAC2a's
+        # imputed multilateral line beside the opt-in imputed table, and the query names no
+        # sector, so DAC2a's line answers for it.
         pytest.param(
             "aid attributed to donors via multilaterals",
             [],
             "aid attributed to donors via multilaterals",
             (_SECTORS_SV, _DAC1_SV),
-            [(_SECTORS_SV,), (_DAC1_SV,)],
+            [(_DAC2A_IMPUTED_SV,), (_DAC1_SV,)],
             id="attributed-measure",
         ),
         # Both debt series are recalled samples the index does not carry, so the
@@ -888,7 +890,7 @@ def seat(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 def _datasets(svs: tuple[str, ...]) -> set[str]:
     rows = {row.dcid: row for row in get_index().statvars}
-    return {provenance for sv in svs for provenance in rows[sv].provenances}
+    return {dataset for sv in svs for dataset in rows[sv].datasets}
 
 
 _CRS = "provenance/OECDCreditorReportingSystem"
@@ -1433,7 +1435,7 @@ _GRANTS = SlotBindingDraft(
             "ODA",
             (_CRS_SV,),
             (_GRANTS,),
-            None,
+            (),
             {"narrow|crsTypeOfFinance": 0.9},
             id="a-value-the-election-drafted",
         ),
@@ -1443,7 +1445,7 @@ _GRANTS = SlotBindingDraft(
             "climate ODA",
             (_CRS_SV,),
             (),
-            "climate",
+            ("climate",),
             {"narrow|crsPurpose": 0.8},
             id="a-term-the-crs-has-no-code-for",
         ),
@@ -1453,7 +1455,7 @@ _GRANTS = SlotBindingDraft(
             "non-concessional loans",
             (_CRS_SV,),
             (),
-            "non-concessional",
+            ("loans", "non-concessional"),
             {"narrow|crsTypeOfFlow": 0.9},
             id="non-concessional-loans",
         ),
@@ -1463,7 +1465,7 @@ _GRANTS = SlotBindingDraft(
             "aid",
             (_CRS_SV,),
             (),
-            None,
+            (),
             {"split|crsTypeOfFlow": 0.9},
             id="by-type-of-flow",
         ),
@@ -1473,7 +1475,7 @@ _GRANTS = SlotBindingDraft(
             "ODA",
             (_CRS_SV,),
             (),
-            None,
+            (),
             {"split|crsTypeOfFlow": 0.9},
             id="for-each-type-of-flow",
         ),
@@ -1483,7 +1485,7 @@ _GRANTS = SlotBindingDraft(
             "climate ODA",
             (_CRS_SV, _DAC2A_SV),
             (),
-            "climate",
+            ("climate",),
             {"narrow|crsPurpose": 0.5},
             id="in-the-band",
         ),
@@ -1498,7 +1500,7 @@ def test_the_election_moves_only_to_a_table_keeping_what_the_part_asks(
     variable: str,
     recalled: tuple[str, ...],
     bindings: tuple[SlotBindingDraft, ...],
-    refused: str | None,
+    refused: tuple[str, ...],
     answers: dict[str, float],
 ) -> None:
     """The binder elects the CRS flows and the house rule names DAC2a, but an answer of
@@ -1528,9 +1530,9 @@ def test_the_election_moves_only_to_a_table_keeping_what_the_part_asks(
     assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
     if isinstance(bound, _JevDouble):
         assert len(bound.calls) == 1
-    if refused is not None:
+    if refused:
         assert result.no_data_reason == "qualifier_not_bound"
-        assert [q.text for q in result.unbound_qualifiers] == [refused]
+        assert [q.text for q in result.unbound_qualifiers] == list(refused)
 
 
 _ODA = SlotBindingDraft(
@@ -1877,7 +1879,8 @@ def test_jev_is_asked_alone_whether_the_query_splits_or_narrows_the_pick(
     line logs the answers by question id with the rule's verdict
     (`phase_rank_bind._move_verdict`). Where every answer is under 0.3 the election moves
     to DAC2a; where Jev reads "climate" as narrowing the CRS purpose, the CRS stays. Jev
-    binds once either way."""
+    binds once either way. Neither query asks a breakdown, so Jev is asked no split
+    question (`phase_rank_bind._asks_unplaced_split`)."""
     binder = _JevDouble(_CRS_SV, others=1.0, answers=answers)
 
     with caplog.at_level(logging.INFO):
@@ -1898,8 +1901,7 @@ def test_jev_is_asked_alone_whether_the_query_splits_or_narrows_the_pick(
     asked = {
         qid: answers.get(qid, _JevDouble.MOVE_ANSWER)
         for prop, _label in _CRS_SLOTS_DAC2A_LACKS
-        for kind in ("split", "narrow")
-        if (qid := f"{kind}|{prop}")
+        if (qid := f"narrow|{prop}")
     }
     assert len(binder.calls) == 1
     (request,) = binder.requests
@@ -1948,9 +1950,9 @@ def test_a_house_dataset_shape_on_the_menu_takes_the_move_after_the_election(
     assert [menu[i] for i in line["menu"]] == [(_DAC2A_ODA_SV,)]
 
 
-_MOVE_IDS = [
-    f"{kind}|{prop}" for prop, _label in _CRS_SLOTS_DAC2A_LACKS for kind in ("split", "narrow")
-]
+# "ODA from France to Kenya" asks no breakdown, so the move asks no split question
+# (`phase_rank_bind._asks_unplaced_split`).
+_MOVE_IDS = [f"narrow|{prop}" for prop, _label in _CRS_SLOTS_DAC2A_LACKS]
 
 
 @pytest.mark.parametrize(
@@ -2054,7 +2056,8 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     and reading quoted in each, and the seat line logs the answers, the call and the
     rule's verdict (`phase_rank_bind._move_verdict`). Answers all under 0.3 move the
     election; one at 0.3 or over keeps the CRS, logged as a refusal from 0.7. A failed
-    call answers nothing and keeps the CRS."""
+    call answers nothing and keeps the CRS. The query asks no breakdown, so only the
+    narrowing questions go out (`phase_rank_bind._asks_unplaced_split`)."""
     search_settings(move_decision_model=model)
     asked: list[tuple[dict, dict]] = []
 

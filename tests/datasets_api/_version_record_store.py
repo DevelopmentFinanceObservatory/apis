@@ -25,7 +25,9 @@ from ._operation_store import _OPERATION_SCHEMA, _lease_end, _to_sqlite_paramsty
 # inventory, frame recipes and their pre-images, analysis answers, exports, description records, materialisation runs, subject heads,
 # and the registry's definitions, bindings and quarantine that `LiveHeadStore.read_stored_heads` reads. `LiveRecipeStore` and `LiveVersionLister` over this store are the recipe and
 # version-list doubles.
-# SQLite runs the real reader/writer SQL here, but does not enforce cross-table foreign keys.
+# SQLite runs the real reader/writer SQL here. `frame_run_warning` declares its foreign key to
+# `frame_recipe`, which the connection enforces (`PRAGMA foreign_keys = ON`); the other tables
+# declare none of the foreign keys the migrations hold.
 _VERSION_RECORD_SCHEMA = """
 CREATE TABLE datasets.version_record (
     subject_id TEXT NOT NULL,
@@ -160,6 +162,21 @@ CREATE TABLE datasets.frame_recipe_preimage (
     swept_replay_key TEXT NOT NULL,
     swept_superseded_at TEXT,
     PRIMARY KEY (run_id, subject_id, content_version)
+);
+CREATE TABLE datasets.frame_run_warning (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    policy_key TEXT NOT NULL,
+    overlapping_reporters TEXT NOT NULL,
+    summed_reporters TEXT NOT NULL,
+    warnings TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (subject_id, content_version, policy_key),
+    FOREIGN KEY (subject_id, content_version) REFERENCES frame_recipe (subject_id, content_version),
+    CONSTRAINT frame_run_warning_count CHECK (json_array_length(warnings) BETWEEN 1 AND 16),
+    -- Measures the UTF-8 bytes of the JSON text the store sends, the measure Postgres takes of
+    -- `warnings::text` and `recipe_store.run_warnings_breach` takes.
+    CONSTRAINT frame_run_warning_bytes CHECK (length(CAST(warnings AS BLOB)) <= 16384)
 );
 CREATE TABLE datasets.analysis_answer (
     request_key TEXT PRIMARY KEY,
@@ -309,6 +326,8 @@ _JSON_COLUMNS = frozenset(
         "citation",
         "trace",
         "warnings",
+        "overlapping_reporters",
+        "summed_reporters",
         "output_profile",
         "body_profile",
         "role_columns",
@@ -384,8 +403,21 @@ def _run(conn: sqlite3.Connection, sql: str, params: Sequence[object]) -> sqlite
         return conn.execute(_to_sqlite(sql), tuple(_sqlite_param(p) for p in params))
     except sqlite3.IntegrityError as exc:
         if "UNIQUE constraint failed" not in str(exc):
-            raise
+            raise _as_pg8000(exc) from exc
         raise UniqueViolation({"C": "23505", "M": str(exc)}) from exc
+
+
+_CHECK_FAILED = "CHECK constraint failed: "
+_RUN_WARNING_CHECKS = frozenset({"frame_run_warning_count", "frame_run_warning_bytes"})
+
+
+def _as_pg8000(exc: sqlite3.IntegrityError) -> sqlite3.IntegrityError:
+    """`exc` with pg8000's `{"C": sqlstate, "n": constraint}` payload when it reports a CHECK
+    of `frame_run_warning`, as Postgres reports one under SQLSTATE 23514; else `exc` itself."""
+    constraint = str(exc).removeprefix(_CHECK_FAILED)
+    if constraint not in _RUN_WARNING_CHECKS:
+        return exc
+    return sqlite3.IntegrityError({"C": "23514", "n": constraint})
 
 
 class _VersionRecordFakeTransaction:
@@ -426,6 +458,7 @@ class FakeVersionRecordDatasetStore:
         # The mint worker uses this connection from a different thread.
         self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.create_function("lease_end", 2, _lease_end, deterministic=True)
         self._conn.create_function("role_columns", 1, _role_columns, deterministic=True)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")

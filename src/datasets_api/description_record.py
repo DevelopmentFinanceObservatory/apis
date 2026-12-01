@@ -62,6 +62,7 @@ from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from datasets_api.groupby import selected_contributors
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.versions import VersionRecord
+from datasets_api.warnings import REPORTERS_SUMMED
 from description.facts import (
     Basis,
     Builds,
@@ -147,6 +148,7 @@ WARNING_DESTINATIONS: Mapping[str, WarningRoute] = {
     "deflator_missing_omitted": WarningRoute("step", "steps.left_out"),
     "withheld_by_registry": WarningRoute("caveat", "caveats.coverage_gap"),
     "un_system_unavailable": WarningRoute("caveat", "caveats.coverage_gap"),
+    "reporters_summed": WarningRoute("caveat", "caveats.reporters_summed"),
     "coverage_below_scope": WarningRoute("warning", "warnings"),
     "empty_result": WarningRoute("warning", "warnings"),
     "enrichment_unavailable": WarningRoute("warning", "warnings"),
@@ -267,6 +269,7 @@ def collapsed_record(
     summed: bool = True,
     adds: bool = True,
     variables: Sequence[str] | None = None,
+    reporters_summed: bool = False,
 ) -> DescriptionRecord:
     """The record of a derived version (`datasets_api.render.DerivedVersion`), derived from
     its base version's record. A `summed` version that `adds` nothing, a re-key keeping each
@@ -274,6 +277,9 @@ def collapsed_record(
     keeps the base's steps and caveats. `variables` are the StatVars the sum added, as bare
     dcids, where a `groupby.codes` selection kept some of those with data
     (`selected_summed_refs`); `None` reads every one with data in the trace (`summed_refs`).
+    `reporters_summed` says a total of the sum adds the rows of two or more reporting
+    organisations (`groupby.ReporterCheck`): the `sum_variables` step states it and a
+    `reporters_summed` caveat points at that step.
 
     It keeps the base's population, sources and builds, takes its series facts and its
     dimensions from the derived version's own figures and coverage (`_collapsed_variables`).
@@ -304,6 +310,7 @@ def collapsed_record(
         summed=summed,
         adds=adds,
         added=variables,
+        reporters_summed=reporters_summed,
     )
 
 
@@ -317,12 +324,15 @@ def _collapsed(
     summed: bool,
     adds: bool = True,
     added: Sequence[str] | None = None,
+    reporters_summed: bool = False,
 ) -> DescriptionRecord:
     """`base` as the record of the derived version `content_version`, holding `series` and the
     dimensions its role `columns` keep. A `summed` version that `adds` StatVars adds, after the
     base's steps, a `sum_variables` step naming `added`, else the variables with data in
-    the trace (`collapse_steps`), and where the base's steps are unknown the sum is the step
-    known to follow them. Any other keeps the base's steps and caveats."""
+    the trace, stating `reporters_summed` (`collapse_steps`), and where the base's steps are
+    unknown the sum is the step known to follow them. Its caveats are the base's as they hold
+    for the sum, then the `reporters_summed` caveat the sum step gives (`_step_caveats`). Any
+    other keeps the base's steps and caveats."""
     variables = (
         None
         if base.variables is None
@@ -331,13 +341,21 @@ def _collapsed(
     steps = base.known_steps
     if summed and adds:
         summed_variables = list(added) if added is not None else summed_refs(facts.trace)
-        steps = collapse_steps(base.known_steps, trace=facts.trace, variables=summed_variables)
+        steps = collapse_steps(
+            base.known_steps,
+            trace=facts.trace,
+            variables=summed_variables,
+            reporters_summed=reporters_summed,
+        )
         update: dict[str, object] = {
             "steps": None if base.steps is None else steps,
             "steps_after_unknown": steps if base.steps is None else MISSING,
             "caveats": None
             if base.caveats is None
-            else _collapsed_caveats(base.caveats, variable=base.id, summed=summed_variables),
+            else [
+                *_collapsed_caveats(base.caveats, variable=base.id, summed=summed_variables),
+                *_reporter_caveats(steps[-1:]),
+            ],
         }
     else:
         update = {}
@@ -494,10 +512,12 @@ def collapse_steps(
     *,
     trace: Mapping[str, object],
     variables: Sequence[str] | None = None,
+    reporters_summed: bool = False,
 ) -> list[Step]:
     """The steps of a multi-contributor collapse of a version whose steps are `steps`: those,
     then a `sum_variables` step naming `variables`, the variables the sum added, else those
-    with data in the version's `trace`."""
+    with data in the version's `trace`. The step states `reporters_summed` when a total adds
+    the rows of two or more reporting organisations."""
     summed = list(variables) if variables is not None else summed_refs(trace)
     sum_step = Step(
         id=_next_step_id(steps),
@@ -507,6 +527,7 @@ def collapse_steps(
             count=len(summed),
             variables=[StepRef(ref=ref) for ref in summed[:MAX_SUMMED_NAMED]],
         ),
+        reporters_summed=True if reporters_summed else MISSING,
     )
     return [*steps, sum_step]
 
@@ -840,7 +861,9 @@ def _backfilled_collapse(
     summed: bool,
 ) -> DescriptionRecord:
     """A collapse's backfilled record: derived from `base` with `own`'s series facts and the
-    dimensions its `statistics`, else its stored output profile, say its frame keeps."""
+    dimensions its `statistics`, else its stored output profile, say its frame keeps. Its sum
+    step states `reporters_summed`, and a `reporters_summed` caveat points at it, when the
+    stored warnings hold that code, as the minted record does (`collapsed_record`)."""
     record = _collapsed(
         base,
         facts,
@@ -848,6 +871,7 @@ def _backfilled_collapse(
         series=own.series,
         columns=_collapse_columns(facts, statistics),
         summed=summed,
+        reporters_summed=any(warning.get("code") == REPORTERS_SUMMED for warning in facts.warnings),
     )
     return record.model_copy(update={"basis": "backfill"})
 
@@ -916,16 +940,22 @@ def stored_warning_facts(
     (`trace.origin_gaps`), as `_mint_caveats` reads them. A code routed to a gap, diagnostics or
     the manifest's warnings adds nothing to the record.
 
+    The codes routed to a step are read first, so a caveat code reads the steps they add.
+    `reporters_summed` states the flag on the last `sum_variables` step, the trace's or the
+    one `stat_vars_summed` adds, and a `reporters_summed` caveat pointing at it, as the mint
+    states them on the sum it appends (`collapse_steps`).
+
     A code whose fact cannot be stated, because its message names nothing in a format its
-    producer wrote or the trace holds no step for it to point at, adds nothing and is listed
-    in the third member. A step it should have stated leaves the steps incomplete, so they
-    are `None`, served as a gap, and each caveat pointing at a step goes with them.
+    producer wrote or the steps hold none for it to point at, adds nothing and is listed in
+    the third member; `reporters_summed` with no `sum_variables` step is one. A step it should
+    have stated leaves the steps incomplete, so they are `None`, served as a gap, and each
+    caveat pointing at a step goes with them.
     """
     steps = list(steps)
     caveats = _mint_caveats(facts, steps)
     unstated: list[str] = []
     steps_incomplete = False
-    for warning in facts.warnings:
+    for warning in sorted(facts.warnings, key=_caveat_route):
         code = warning.get("code")
         route = WARNING_DESTINATIONS.get(code) if isinstance(code, str) else None
         if route is None or route.destination not in ("step", "caveat"):
@@ -938,6 +968,13 @@ def stored_warning_facts(
     if steps_incomplete:
         return None, [caveat for caveat in caveats if caveat.step is None], unstated
     return steps, caveats, unstated
+
+
+def _caveat_route(warning: Mapping[str, object]) -> bool:
+    """Whether `warning`'s code routes to anything but a step, so step codes sort first."""
+    code = warning.get("code")
+    route = WARNING_DESTINATIONS.get(code) if isinstance(code, str) else None
+    return route is None or route.destination != "step"
 
 
 class _Unstated(Exception):
@@ -1027,6 +1064,23 @@ def _un_unread_caveat(
     caveats.append(CaveatFact(kind="coverage_gap", entities=entities, count=count))
 
 
+def _reporters_caveat(
+    _warning: Mapping[str, object],
+    _facts: ManifestFacts,
+    steps: list[Step],
+    caveats: list[CaveatFact],
+) -> None:
+    # The caveat points at the last sum step; with none it has nothing to point at.
+    summed = [index for index, step in enumerate(steps) if step.op == _SUM_VARIABLES_OP]
+    if not summed:
+        raise _Unstated
+    step = steps[summed[-1]].model_copy(update={"reporters_summed": True})
+    steps[summed[-1]] = step
+    caveat = CaveatFact(kind="reporters_summed", step=step.id)
+    if caveat not in caveats:
+        caveats.append(caveat)
+
+
 def _counted_refs(warning: Mapping[str, object], field: str) -> tuple[list[str], int | None]:
     """The bare dcids of the refs a warning's counted `field` carries, and how many it counts
     in all when it carries only some (`CountedRefsModel`). Raises `_Unstated` when the warning
@@ -1047,6 +1101,7 @@ _STORED_WARNING_TRANSLATIONS: Mapping[str, _Translation] = {
     "deflator_projected": _projected_caveat,
     "withheld_by_registry": _withheld_caveat,
     "un_system_unavailable": _un_unread_caveat,
+    "reporters_summed": _reporters_caveat,
 }
 """How a backfill states each code `WARNING_DESTINATIONS` routes to a step or caveat."""
 
@@ -1702,11 +1757,26 @@ def computed_inputs(steps: Sequence[Step]) -> list[InputVersion]:
 
 
 def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
-    """A `coverage_gap` caveat pointing at each step that left data out."""
+    """A `coverage_gap` caveat pointing at each step that left data out, then a
+    `reporters_summed` caveat pointing at each step that summed the rows of several reporting
+    organisations (`_reporter_caveats`)."""
     return [
-        CaveatFact(kind="coverage_gap", step=step.id)
+        *(
+            CaveatFact(kind="coverage_gap", step=step.id)
+            for step in steps
+            if isinstance(step.left_out, list) and step.left_out
+        ),
+        *_reporter_caveats(steps),
+    ]
+
+
+def _reporter_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
+    """A `reporters_summed` caveat pointing at each of `steps` that states
+    `Step.reporters_summed`."""
+    return [
+        CaveatFact(kind="reporters_summed", step=step.id)
         for step in steps
-        if isinstance(step.left_out, list) and step.left_out
+        if step.reporters_summed is not MISSING
     ]
 
 

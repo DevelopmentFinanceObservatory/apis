@@ -130,7 +130,7 @@ class IncompleteAfter(BaseModel):
     serving those variables. `unknown`: no catalogue documented `source` (`None` when the rows
     name no provenance) or the frame grammar could not read the mark, so nothing says.
     `projected`: the rows include rows under a method `source` uses only for years after its
-    last actual year (`materialise.method_status.projection_methods`), served because the
+    last actual year (`materialise.member_folds.projection_methods`), served because the
     request's window opted in to them; `partial_period` holds the first period they start.
     `unmarked`: the pipeline marks no partial period the rows reach, listed only in a computed
     version's record, which names every cell of its rows. `partial_period` is set
@@ -478,7 +478,8 @@ class WarningModel(BaseModel):
     `unserved_entities`, `requested_years` and `served_years`, `currency_unmapped_omitted`
     `omitted_entities`, `deflator_missing_omitted` `omitted_entity_years`, and
     `withheld_by_registry` `unserved_entities`, `withheld_members` and `withheld_provenances`, and
-    `un_system_unavailable` `unserved_entities`. A stored warning can lack a field its code carries: a `withheld_by_registry` warning can
+    `un_system_unavailable` `unserved_entities`, and an Analysis answer's `reporters_summed`
+    `reporting_organisation_count`. A stored warning can lack a field its code carries: a `withheld_by_registry` warning can
     withhold with none of its three. A `None` field is left out of every dump, so other codes'
     warnings, on the wire and in stored version bodies, stay exactly `{code, severity,
     message}`.
@@ -520,6 +521,17 @@ class WarningModel(BaseModel):
         description=(
             "coverage_below_scope only, when it names a group member: how many series the "
             "group requested"
+        ),
+    )
+    reporting_organisation_count: int | None = Field(
+        default=None,
+        ge=2,
+        exclude_if=_is_none,
+        description=(
+            "reporters_summed only, on an Analysis answer: the most reporting organisations "
+            "whose overlapping accounts one value of the answer's final step adds together; "
+            "absent when that step adds none and the warning comes from an earlier step or a "
+            "root's own sum"
         ),
     )
     off_cadence_members: CountedRefsModel | None = Field(

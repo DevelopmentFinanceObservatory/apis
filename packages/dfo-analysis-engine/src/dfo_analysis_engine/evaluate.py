@@ -41,6 +41,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
 from pydantic import TypeAdapter, ValidationError
 
@@ -59,6 +60,7 @@ from dfo_analysis_engine.calls import (
     call_verb,
     carry,
 )
+from dfo_analysis_engine.engine.columnar import no_sets
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import OpSpecVariant
@@ -108,11 +110,15 @@ class Policy:
     `latest` rewrites each rolling literal to the latest period of the roots,
     where `False` requires it to be that period already. `coverage_floor` is the
     least share of the expected grid an `aggregate` or `rank` result covers, and
-    `max_frame_rows` the most rows a `join` writes."""
+    `max_frame_rows` the most rows a `join` writes. `overlapping_reporters` names
+    the member provenances, as `reporting_organisation` cells hold them, whose
+    accounts overlap, so that a value adding rows of two or more of them counts
+    them (`EvaluatedStep.reporters_summed`)."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
+    overlapping_reporters: frozenset[str] = frozenset()
 
 
 _EXACT = Policy()
@@ -124,14 +130,21 @@ class EvaluatedStep:
     order over the tree, its `verb`, the engine side each of its call's `data`
     and `other` fills where the call names them (`calls.VerbCall.sides`, `None`
     otherwise), the series it dropped for a data gap
-    (`calls.VerbCall.dropped`), and its step record (`calls.VerbCall.step`), whose inputs
-    name the pairs of the frames it read, `None` when it could not be built."""
+    (`calls.VerbCall.dropped`), its step record (`calls.VerbCall.step`), whose inputs
+    name the pairs of the frames it read, `None` when it could not be built, and the
+    most overlapping reporters (`Policy.overlapping_reporters`) one of its values adds
+    together (`calls.VerbCall.reporters_summed`), with the sets of them its values add
+    (`calls.VerbCall.summed_reporters`). A value adding two or more rows counts the reporters
+    those rows read in every step below it, so a sum over an earlier sum counts the reporters
+    both read (`calls.VerbCall.as_input`)."""
 
     node: int
     verb: str
     sides: Mapping[str, str] | None
     dropped: tuple[DroppedSeries, ...]
     step: Step | None
+    reporters_summed: int = 0
+    summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -416,6 +429,7 @@ class _Walk:
                 max_frame_rows=self.policy.max_frame_rows,
                 # Only the top node's facts reach the caller (`Evaluation.shape`).
                 with_move_facts=index == 0,
+                overlapping_reporters=self.policy.overlapping_reporters,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
@@ -434,6 +448,8 @@ class _Walk:
                 sides=call.sides,
                 dropped=call.dropped,
                 step=call.step,
+                reporters_summed=call.reporters_summed,
+                summed_reporters=call.summed_reporters,
             )
         )
         rule = call.carry_rule

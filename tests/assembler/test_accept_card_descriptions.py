@@ -52,8 +52,10 @@ from assembler.testing import build_resolved_frame, malaria_ethiopia_frame_ref
 from assembler.write_token import COMPONENT_WRITE_TOKEN_PREFIX, mint_write_token, write_token_digest
 from code_index.shared import get_index, get_measure_index
 from description import blocks as description_blocks
+from description.caveats_text import REPORTERS_SUMMED_TEXT
 from description.facts import (
     Builds,
+    CaveatFact,
     CodeIndexStamp,
     ComputedFacts,
     DescriptionRecord,
@@ -2055,6 +2057,66 @@ def _quotient_record(frame: ResolvedFrame) -> DescriptionRecord:
             ]
         }
     )
+
+
+@pytest.mark.parametrize("summed", [True, False], ids=["several-reporters", "one-reporter"])
+def test_a_card_over_a_computed_version_states_its_reporters_summed_caveat(
+    frame_store, revision_store, release_registry, summed
+):
+    """The quotient's division adds rows several reporting organisations filed, so its record
+    holds a `reporters_summed` caveat on that step. The card states it, worded, on the payload
+    the card read returns and on a live render, as a share draws it. A division adding one
+    organisation's rows states no caveat."""
+    frame = _computed_frame()
+    record = _quotient_record(frame)
+    assert record.steps is not None
+    if summed:
+        record = record.model_copy(
+            update={
+                "schema_version": 4,
+                "steps": [
+                    *record.steps[:2],
+                    record.steps[2].model_copy(update={"reporters_summed": True}),
+                ],
+                "caveats": [CaveatFact(kind="reporters_summed", step="s3")],
+            }
+        )
+    frame_store.put(resolved_frame=_described(frame, record))
+    created = _write(
+        _intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
+        vocabulary=_vocabulary(),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+    read = get_component(
+        component_id=created.component_id, revision=1, revision_store=revision_store
+    )
+    rendered = render_component(
+        component_id=created.component_id,
+        revision=1,
+        target_frame=frame.frame_ref,
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+        vocabulary_source=_vocabulary_source(_vocabulary()),
+        clock=_clock,
+    )
+
+    for payload in (
+        cast("Mapping[str, object]", read["resolved_payload"]),
+        rendered.resolved_payload,
+    ):
+        description = _description(payload)
+        (division,) = [step for step in description["steps"] if step["op"] == "quotient"]
+        assert [
+            caveat for caveat in description["caveats"] if caveat["kind"] == "reporters_summed"
+        ] == (
+            [{"kind": "reporters_summed", "step": division["id"], "text": REPORTERS_SUMMED_TEXT}]
+            if summed
+            else []
+        )
+        assert division.get("reporters_summed") == (True if summed else None)
 
 
 def _input_records() -> tuple[DescriptionRecord, DescriptionRecord]:

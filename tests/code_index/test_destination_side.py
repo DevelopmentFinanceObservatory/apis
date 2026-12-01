@@ -4,6 +4,8 @@ donor's aid from its graph types, with the classifier Search uses for donors
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from code_index.declarations import DAC2A, DAC_RECIPIENT_LIST_DATASETS
@@ -58,7 +60,7 @@ _INDEX = CodeIndex(
     declarations=(),
     codes=(),
     statvars=(),
-    parties=_TOTALS,
+    parties=(*_TOTALS, _row("country/SWE", "party", ("Country",))),
 )
 
 
@@ -147,6 +149,14 @@ def test_a_dac2a_destination_is_placed_on_its_side(
     dcid: str, kind: PartyKind, types: tuple[str, ...], side: DestinationSide
 ):
     assert _side(_row(dcid, kind, types)) == side
+
+
+def test_an_organisation_under_a_country_is_bilateral():
+    """A country's agency (`PartyRow.parent` reaching a country) receives bilateral aid, as
+    its donor-side reading says (`multilaterals.party_facts`)."""
+    row = _row("SwedishInternationalDevelopmentCooperationAgency", "party", ("Organization",))
+
+    assert _side(dataclasses.replace(row, parent="country/SWE")) == "bilateral"
 
 
 def test_an_unknown_party_that_is_no_country_is_unclassified():

@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.ci import cloud_run_fake
+
 _WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 _SCRIPT = Path(__file__).resolve().parents[2] / ".github" / "scripts" / "deploy_decide.sh"
 
@@ -194,21 +196,25 @@ def test_every_name_comes_from_the_environment_variables():
             r"gcloud run (?:jobs|services) [\w-]+ (\S+ \S+ \S+)", step.get("run", "")
         )
     ]
-    # Seven job updates, twelve job executions, two service updates, two reads of the apis
-    # service, and four traffic updates.
+    # Nine job updates, twelve job executions, two service updates, two reads of the apis
+    # service, four traffic updates, and three reads of the verify execution: two of its status and one of its task.
     assert Counter(targets) == {
-        f'"${{{{ vars.{name} }}}}"': count
-        for name, count in {
-            "JOB_DATASETS_MIGRATE": 2,
-            "JOB_PRESENTATION_MIGRATE": 2,
-            "JOB_DATASETS_MAINTENANCE": 5,
-            "JOB_ORIGIN_CATALOGUE": 1,
-            "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
-            "JOB_GRAPH_RELEASE": 3,
-            "JOB_SEARCH_CATALOGUE": 3,
-            "SERVICE_WORKER": 1,
-            "SERVICE_APIS": 7,
-        }.items()
+        "tasks list \\": 1,
+        'describe "${execution}" \\': 2,
+        **{
+            f'"${{{{ vars.{name} }}}}"': count
+            for name, count in {
+                "JOB_DATASETS_MIGRATE": 2,
+                "JOB_PRESENTATION_MIGRATE": 2,
+                "JOB_DATASETS_MAINTENANCE": 5,
+                "JOB_ORIGIN_CATALOGUE": 1,
+                "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
+                "JOB_GRAPH_RELEASE": 4,
+                "JOB_SEARCH_CATALOGUE": 4,
+                "SERVICE_WORKER": 1,
+                "SERVICE_APIS": 7,
+            }.items()
+        },
     }
 
 
@@ -279,11 +285,12 @@ def test_search_catalogue_builds_on_the_new_image_before_traffic_moves():
     assert 'gcloud run jobs update "${{ vars.JOB_SEARCH_CATALOGUE }}"' in update_run
     assert "--image=" in update_run
     assert executions == [build]
-    assert "--async" not in build_run
     run_job, verify_job = build_run.split("gcloud run jobs execute ")[1:]
     assert "--wait" in run_job
+    assert "--async" not in run_job
     assert "--args" not in run_job
-    assert "--wait" in verify_job
+    assert "--async" in verify_job
+    assert "--wait" not in verify_job
     assert "--args=-m,search.catalogue.verify" in verify_job
     assert build_run.lstrip().startswith("set -euo pipefail")
     assert (
@@ -295,16 +302,99 @@ def test_search_catalogue_builds_on_the_new_image_before_traffic_moves():
     )
 
 
+# A search catalogue job whose verify executions exit with the codes in `VERIFY_CODES`, in
+# order (`none` is a failure whose task has no exit code). Each `--async` verify start prints
+# a new execution name. An execution newer than all of them, `exec-newer`, is always listed,
+# with no exit code yet, as a scheduled run would be.
+_VERIFY_GCLOUD = """#!/bin/bash
+args="$*"
+echo "$args" >> "$GCLOUD_LOG"
+case "$args" in
+  *"executions list"*) echo exec-newer ;;
+  *"tasks list"*)
+    name="${args#*--execution=}"; name="${name%% *}"
+    code=$(cat "$STATE.$name"); [ "$code" = none ] || echo "$code" ;;
+  *"executions describe"*completionTime*) echo 2026-01-01T00:00:00Z ;;
+  *"executions describe"*succeededCount*)
+    name="${args#*describe }"; name="${name%% *}"
+    [ "$(cat "$STATE.$name")" = 0 ] && echo 1 || echo 0 ;;
+  *"--args=-m,search.catalogue.verify"*)
+    read -r -a codes <<< "$VERIFY_CODES"
+    n=$(cat "$STATE.n" 2>/dev/null || echo 0)
+    echo $((n + 1)) > "$STATE.n"
+    echo "${codes[$n]}" > "$STATE.verify-$n"
+    echo "verify-$n" ;;
+  *"jobs execute"*) echo run >> "$STATE.runs" ;;
+esac
+"""
+
+
+@pytest.mark.parametrize(
+    ("codes", "exit_code", "runs"),
+    [
+        ("0", 0, 1),
+        ("4 0", 0, 2),
+        ("4 4 0", 0, 3),
+        ("4 4 4", 1, 3),
+        ("1", 1, 1),
+        ("3", 1, 1),
+        ("4 5", 1, 2),
+        ("none", 1, 1),
+    ],
+    ids=[
+        "clean",
+        "one-retry",
+        "two-retries",
+        "mismatch-persists",
+        "refused",
+        "no-pointer",
+        "other-after-retry",
+        "no-exit-code",
+    ],
+)
+def test_the_search_catalogue_step_runs_the_job_again_only_when_verify_exits_4(
+    tmp_path: Path, codes: str, exit_code: int, runs: int
+):
+    """A release published after the job's run makes verify exit 4 (`release_mismatch`), and a
+    later run builds it, so the step runs the job and verify again, two more times at most.
+    Another exit stops it at once, and a mismatch after the last round fails the step."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gcloud").write_text(_VERIFY_GCLOUD)
+    (bin_dir / "gcloud").chmod(0o755)
+    log = tmp_path / "gcloud.log"
+    log.touch()
+    script = re.sub(
+        r"\$\{\{[^}]*\}\}", "svc", _named("Build the search catalogue on the new image")["run"]
+    )
+
+    ran = subprocess.run(
+        ["bash", "-c", script],
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GCLOUD_LOG": str(log),
+            "STATE": str(tmp_path / "state"),
+            "VERIFY_CODES": codes,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert ran.returncode == exit_code, ran.stderr
+    assert (tmp_path / "state.runs").read_text().count("run") == runs
+    assert ran.stdout.count("::warning::Verify found") == runs - 1
+
+
 def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_traffic():
     """A job writes only its own image's format root, so the candidate job checks and builds
     the new root before traffic moves, and the scheduled job, which keeps the root the serving
     image reads fresh, moves only once traffic has."""
     names = [step.get("name") for step in _steps()]
     candidate = 'gcloud run jobs {} "${{{{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}}}"'
-    scheduled = 'gcloud run jobs {} "${{{{ vars.JOB_ORIGIN_CATALOGUE }}}}"'
     point_candidate = "Point the origin catalogue candidate job at the new image"
     ensure = "Ensure a compatible origin catalogue is published"
-    point_scheduled = "Point the scheduled origin catalogue job at the new image"
+    point_scheduled = "Point the scheduled jobs at the staged revision's image"
     move = "Move traffic to the candidate revision"
 
     assert candidate.format("update") in _named(point_candidate)["run"]
@@ -314,7 +404,7 @@ def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_t
         for step in _steps()
         if '"${{ vars.JOB_ORIGIN_CATALOGUE }}"' in step.get("run", "")
     ] == [point_scheduled]
-    assert scheduled.format("update") in _named(point_scheduled)["run"]
+    assert '"${{ vars.JOB_ORIGIN_CATALOGUE }}"' in _named(point_scheduled)["run"]
     # The staged revision's image by digest, the string the decide and reconcile steps compare
     # with the serving revision's image.
     assert "--image=${{ steps.stage.outputs.image }}" in _named(point_scheduled)["run"].replace(
@@ -481,13 +571,13 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-14:] == [
+    assert names[-15:] == [
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
-        "Point the scheduled origin catalogue job at the new image",
+        "Point the scheduled jobs at the staged revision's image",
         "Settle rows the previous image wrote",
         "Rewrite warnings in an old format",
         "Backfill warning counts",
@@ -496,6 +586,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Check the released image serves",
         "Fail on a failed warning step",
         "Follow the latest revision after a failure",
+        "Return the graph release and search catalogue jobs to the serving image",
     ]
     for name in ("Warm the candidate revision", "Move traffic to the candidate revision"):
         assert _named(name)["env"]["REVISION"] == _REVISION
@@ -557,11 +648,16 @@ def test_the_digest_step_reads_the_index_and_its_linux_amd64_manifest(tmp_path: 
         tmp_path,
         {"steps.build.outputs.digest": "sha256:index"},
         INDEX=_INDEX,
+        IMAGE="host/repo/dfo-apis:abc",
         GITHUB_OUTPUT=str(output_file),
     )
 
     assert ran.returncode == 0, ran.stderr
-    assert output_file.read_text() == "digests=sha256:index sha256:aaa\n"
+    # Cloud Run records the linux/amd64 manifest's digest, so `image` names that one.
+    assert output_file.read_text() == (f"digests=sha256:index sha256:aaa\nimage={_PUSHED}\n")
+    assert _named("Read the pushed image's digests")["env"] == {
+        "IMAGE": "${{ steps.image.outputs.image }}"
+    }
     build = next(i for i, step in enumerate(_steps()) if step.get("id") == "build")
     assert names[build + 1] == "Read the pushed image's digests"
 
@@ -653,7 +749,7 @@ def test_a_failure_after_the_move_makes_traffic_follow_the_latest_revision():
     assert _named("Follow the latest revision again")["id"] == "follow"
 
 
-_SCHEDULED_JOB = "Point the scheduled origin catalogue job at the new image"
+_SCHEDULED_JOB = "Point the scheduled jobs at the staged revision's image"
 
 
 @pytest.mark.parametrize(
@@ -803,16 +899,24 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 30
+    assert len(later) == 31
     for step in later:
-        if step.get("name") != "Follow the latest revision after a failure":
+        if step.get("name") not in (
+            "Follow the latest revision after a failure",
+            _RETURN_JOBS,
+        ):
             assert step["if"] == "steps.decide.outputs.deploy == 'true'", step
 
 
-def test_the_scheduled_origin_catalogue_job_follows_the_serving_image_before_anything_moves():
-    """A run that stopped or failed after the traffic move leaves the job behind, so the step
-    after the decide step points it at the serving image before the build, and the decide step
-    reads the same job to tell a finished deploy from one that left it behind."""
+_SCHEDULED_JOBS = "${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}"
+
+
+def test_the_scheduled_jobs_follow_the_serving_image_before_anything_moves():
+    """A run that stopped or failed after the traffic move leaves the origin catalogue job
+    behind, and a run whose runner was lost before it leaves the graph release and search
+    catalogue jobs on the new image, so the step after the decide step points each at the
+    serving image before the build, and the decide step reads the same jobs to tell a finished
+    deploy from one that left a job behind."""
     steps = _steps()
     decide = _step("decide")
     reconcile = _step("reconcile")
@@ -821,12 +925,134 @@ def test_the_scheduled_origin_catalogue_job_follows_the_serving_image_before_any
     assert reconcile["run"].strip() == ".github/scripts/deploy_reconcile.sh"
     assert reconcile["env"] == {
         "SERVICE": "${{ vars.SERVICE_APIS }}",
-        "JOB": "${{ vars.JOB_ORIGIN_CATALOGUE }}",
+        "JOBS": _SCHEDULED_JOBS,
         "REGION": "${{ vars.REGION }}",
         "PROJECT_ID": "${{ vars.PROJECT_ID }}",
     }
     assert "continue-on-error" not in reconcile
-    assert decide["env"]["JOB"] == "${{ vars.JOB_ORIGIN_CATALOGUE }}"
+    assert decide["env"]["JOBS"] == _SCHEDULED_JOBS
+
+
+_RETURN_JOBS = "Return the graph release and search catalogue jobs to the serving image"
+_MOVE = "Move traffic to the candidate revision"
+
+
+@pytest.mark.parametrize(
+    ("update", "execute"),
+    [
+        (
+            "Point the graph release job at the new image",
+            "Ensure a compatible graph release is published",
+        ),
+        (
+            "Point the search catalogue job at the new image",
+            "Build the search catalogue on the new image",
+        ),
+    ],
+)
+def test_the_graph_release_and_search_catalogue_jobs_move_before_their_runs_and_traffic(
+    update: str, execute: str
+):
+    """Both scheduled jobs move to the pushed image by its linux/amd64 manifest digest before
+    their verify and build run on them, and before traffic moves."""
+    names = [step.get("name") for step in _steps()]
+    run = _named(update)["run"]
+
+    assert "--image=${{ steps.pushed.outputs.image }}" in run.replace('"', "")
+    assert names.index(update) < names.index(execute) < names.index(_MOVE)
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [_PUSHED, "host/repo/dfo-apis@sha256:index"],
+    ids=["manifest-digest", "index-digest"],
+)
+def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image(
+    tmp_path: Path, recorded: str
+):
+    """The decide step compares each scheduled job's image with the string the serving
+    revision records. The step after the traffic move points all three scheduled jobs at
+    the staged revision's image, so whichever digest Cloud Run recorded, the graph release
+    and search catalogue jobs, which took the manifest digest earlier, end on that string."""
+    step = _named("Point the scheduled jobs at the staged revision's image")
+    names = [s.get("name") for s in _steps()]
+    assert names.index(step["name"]) == names.index(_MOVE) + 1
+
+    jobs = {
+        "origin-catalogue": "host/repo/dfo-apis@sha256:old",
+        "graph-release": _PUSHED,
+        "search-catalogue": _PUSHED,
+    }
+    state = cloud_run_fake.install(tmp_path / "bin", service={}, revisions={}, jobs=jobs)
+    run = re.sub(
+        r"\$\{\{ vars\.JOB_(\w+) \}\}",
+        lambda m: m.group(1).lower().replace("_", "-"),
+        step["run"],
+    ).replace("${{ steps.stage.outputs.image }}", recorded)
+    run = re.sub(r"\$\{\{ vars\.\w+ \}\}", "x", run)
+    ran = subprocess.run(
+        ["bash", "-c", run],
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert cloud_run_fake.read(state)["jobs"] == dict.fromkeys(jobs, recorded)
+
+
+def test_a_deploy_that_stops_before_traffic_moves_returns_both_jobs_to_the_serving_image(
+    tmp_path: Path,
+):
+    """The graph release and search catalogue jobs move to the new image before traffic does,
+    so a run that fails or is cancelled before the move points them at the image the serving
+    revisions run. The step runs on nothing else: after a successful move the new image
+    serves, and on success there is nothing to undo."""
+    restore = _named(_RETURN_JOBS)
+    names = [step.get("name") for step in _steps()]
+
+    assert restore["if"] == (
+        "(failure() || cancelled()) && steps.decide.outputs.deploy == 'true'"
+        " && steps.move.outcome != 'success'"
+    )
+    assert names.index(_RETURN_JOBS) > names.index(_MOVE)
+    assert restore["run"].strip() == ".github/scripts/deploy_reconcile.sh"
+    assert (
+        restore["env"]["JOBS"] == "${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}"
+    )
+
+    # Run as the workflow runs it, with the two jobs left on the new image and the previous
+    # revision serving.
+    serving, new = "host/repo/dfo-apis@sha256:old", _PUSHED
+    jobs = {"graph-release": new, "search-catalogue": new, "origin-catalogue": serving}
+    state = cloud_run_fake.install(
+        tmp_path / "bin",
+        service={
+            "spec": {"traffic": [{"percent": 100, "revisionName": "svc-00001-aaa"}]},
+            "status": {"traffic": [{"percent": 100, "revisionName": "svc-00001-aaa"}]},
+        },
+        revisions={"svc-00001-aaa": serving, "svc-00002-bbb": new},
+        jobs=jobs,
+    )
+    env = {
+        name: re.sub(
+            r"\$\{\{ vars\.JOB_(\w+) \}\}",
+            lambda m: m.group(1).lower().replace("_", "-"),
+            value,
+        )
+        for name, value in restore["env"].items()
+    }
+    ran = subprocess.run(
+        ["bash", str(_SCRIPT.parent / "deploy_reconcile.sh")],
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert cloud_run_fake.read(state)["jobs"] == dict.fromkeys(jobs, serving)
 
 
 def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():

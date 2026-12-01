@@ -57,7 +57,7 @@ import asyncio
 import contextlib
 import functools
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 
@@ -69,7 +69,13 @@ from dfo_platform import ProblemSpec
 from dfo_platform.app import Surface
 from dfo_platform.doors import DoorContribution, classify_by_door, flatten
 from dfo_platform.problem import BACKPRESSURE_HEADERS
-from entity_resolution import EntityResolver, SharedResolver, acquire_shared, release_shared
+from entity_resolution import (
+    EntityResolver,
+    SharedResolver,
+    acquire_shared,
+    follow_swaps,
+    release_shared,
+)
 from graph_api.card_reads import CardReadCaches
 from graph_api.code_lookup import CodeIndexCodes
 from graph_api.codes import GRAPH_CODE_CATALOGUE
@@ -287,6 +293,7 @@ def graph_surface(
         node_views_registration: RegistrationHandle | None = None
         search_executor: DcpReadExecutor | None = None
         search_registration: RegistrationHandle | None = None
+        stop_following_entities: Callable[[], None] | None = None
         profile_executor: ThreadPoolExecutor | None = None
         profile_reads: ThreadPoolExecutor | None = None
         card_reads: CardReadCaches | None = None
@@ -345,6 +352,8 @@ def graph_surface(
                 search_registration.close()
             if generation_registration is not None:
                 generation_registration.close()
+            if stop_following_entities is not None:
+                stop_following_entities()
             if shared_resolver is not None:
                 release_shared(shared_resolver)
             if shared_generation is not None:
@@ -413,7 +422,11 @@ def graph_surface(
             # confirmation reads use this surface's bounded DCP executor.
             if resolver is None:
                 assert shared_generation is not None
-                shared_resolver = acquire_shared()
+                # The resolver's entity pack holds the served release's records, and follows
+                # each swap that brings other records.
+                with bound_served_release(release):
+                    shared_resolver = acquire_shared()
+                stop_following_entities = follow_swaps(shared_resolver, release)
                 resolver_instance = EntityResolver(
                     graph=resolved_graph,
                     shared=shared_resolver,

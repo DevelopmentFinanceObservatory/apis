@@ -1177,7 +1177,10 @@ def _swapping_release(
     `_coverage_index()`, and each one's origin view is the session release's, so a request
     reads the same index and origin from either."""
     views = ReleaseViews(
-        code_index=get_index(), measure_index=get_measure_index(), coverage=_coverage_index()
+        code_index=get_index(),
+        measure_index=get_measure_index(),
+        coverage=_coverage_index(),
+        entities=current_release().views.entities,
     )
     origin = current_release().origin
     monkeypatch.setattr(release_service_module, "build_release_views", lambda _loaded: views)

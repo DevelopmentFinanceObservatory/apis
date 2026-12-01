@@ -43,6 +43,9 @@ from series_coverage.schema import RoleNames
 from tests.code_index.support import INDEX_FIXTURE
 from tests.graph_release.recorded import platform_parts
 
+ENTITIES_FIXTURE = Path(__file__).parents[1] / "fixtures" / "entity_resolution" / "entities.json"
+"""The recorded `entities` part the suite's releases carry (`graph_release.entities`)."""
+
 TEST_EXECUTION = "test-import-execution"
 TEST_REVISION = "test-dc-revision"
 
@@ -206,14 +209,16 @@ def build_fixture_index_release(root_uri: str) -> Manifest:
 
 def build_view_release(root_uri: str, *, dc_serving_revision: str = TEST_REVISION) -> Manifest:
     """Publishes a release under `root_uri` whose views build: the recorded index document
-    (`INDEX_FIXTURE`) as its code index part, and the recorded slice's platform parts and the
-    declarations as the parts its coverage view reads (`tests.graph_release.recorded`)."""
+    (`INDEX_FIXTURE`) as its code index part, the recorded slice's platform parts and the
+    declarations as the parts its coverage view reads (`tests.graph_release.recorded`), and the
+    recorded entity records (`ENTITIES_FIXTURE`)."""
     return build_test_release(
         root_uri,
         tables=platform_parts().tables(),
         blobs={
             "code_index_blocks": INDEX_FIXTURE.read_bytes(),
             "declarations": DECLARATIONS.declarations_json(),
+            "entities": ENTITIES_FIXTURE.read_bytes(),
         },
         dc_serving_revision=dc_serving_revision,
     )
@@ -309,6 +314,7 @@ def build_session_release(root_uri: str) -> Manifest:
         blobs={
             "code_index_blocks": INDEX_FIXTURE.read_bytes(),
             "declarations": DECLARATIONS.declarations_json(),
+            "entities": ENTITIES_FIXTURE.read_bytes(),
         },
     )
 
@@ -350,6 +356,9 @@ class _OneReleaseService:
         return lambda: None
 
     def on_swap(self, callback: Callable[[Release], None]) -> Callable[[], None]:
+        return lambda: None
+
+    def before_serve(self, callback: Callable[[Release], None]) -> Callable[[], None]:
         return lambda: None
 
     def close(self) -> None:

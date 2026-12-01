@@ -172,13 +172,14 @@ from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.groupby import adds_stat_vars, recorded_stat_var_bound, selected_contributors
-from datasets_api.manifest import stored_output_profile
+from datasets_api.manifest import provenance_refs_of, source_refs_of, stored_output_profile
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CoverageModel,
     FactsKey,
     Manifest,
     MoveFactsModel,
+    WarningModel,
     facts_row_under,
     linked_move_facts,
 )
@@ -220,6 +221,7 @@ from datasets_api.versions import (
     rendering_stamp,
     sums,
 )
+from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -498,6 +500,16 @@ def _rendered_count(manifest: Manifest) -> int | None:
 
 
 _SUMMED_WARNING = "stat_vars_summed"
+
+
+def root_reporters_summed(warnings: Sequence[WarningModel]) -> bool:
+    """Whether a root version's `warnings` hold `reporters_summed`: its groupby sum added the
+    rows of two or more reporting organisations of a dataset declaring
+    `members_report_overlapping_accounts` (`groupby.ReporterCheck`). The code decides, so a
+    warning stored under any wording of its message reads alike."""
+    return any(warning.code == REPORTERS_SUMMED for warning in warnings)
+
+
 _DCID = "dcid:"
 
 
@@ -681,6 +693,8 @@ def _root(
     move_facts: MoveFactsModel | None = None,
     facts_unread: bool = False,
     groups: int | None = None,
+    reporters_summed: bool = False,
+    trace: Mapping[str, Any] | None = None,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
@@ -688,7 +702,10 @@ def _root(
     `base_content_version`. It carries the move facts of `artifact`, else `move_facts`, the
     version's (`carried_facts`). Carrying none, its facts are unread when `artifact`'s link may
     yet be refilled (`refill_due`), else as `facts_unread` says of the links `move_facts` came
-    from (`ResolvedRoot.facts_unread`). It bounds `groups` groups (`_recorded_groups`)."""
+    from (`ResolvedRoot.facts_unread`). It bounds `groups` groups (`_recorded_groups`). It
+    carries `reporters_summed` when its version warns that its sum added the rows of several
+    reporting organisations (`root_reporters_summed`), and its rows come from the datasets the
+    version's `trace` names (`trace_datasets`)."""
     carried = carried_facts(
         artifact.move_facts if artifact is not None and artifact.move_facts else move_facts
     )
@@ -725,6 +742,8 @@ def _root(
         facts_unread=carried is None
         and (refill_due(artifact) if artifact is not None else facts_unread),
         groups=groups,
+        reporters_summed=reporters_summed,
+        datasets=None if trace is None else trace_datasets(trace),
     )
 
 
@@ -815,6 +834,14 @@ class _HeadSettledAgain(Exception):
     its version named unusable, and the rebuild named the same version and stored its frame
     again (`LiveRootSource._settle_unreadable_head`), so what failed on that frame is read
     again. It never leaves the source."""
+
+
+def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
+    """The datasets a version with `trace` reads rows from: the provenance refs its rows carry
+    (`manifest.provenance_refs_of`) and those of its components (`manifest.source_refs_of`),
+    each once, in first-seen order."""
+    facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
+    return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))
 
 
 class LiveRootSource:
@@ -2119,6 +2146,8 @@ class LiveRootSource:
             groups=_recorded_groups(
                 manifest, profile=self._stored_profile(spec_id, manifest.content_version)
             ),
+            reporters_summed=root_reporters_summed(manifest.warnings),
+            trace=manifest.trace,
         )
         if "groupby" not in options:
             return root
@@ -2216,6 +2245,8 @@ class LiveRootSource:
             facts_unread=unstored.artifact is not None and refill_due(unstored.artifact),
             # A root rendered in memory is priced by its plan with no groups before it renders
             # (`analysis._verification_ask`), so it bounds none.
+            reporters_summed=root_reporters_summed(unstored.warnings),
+            trace=stored.trace,
         )
         if "groupby" not in options or unstored.content_version == content_version:
             return root

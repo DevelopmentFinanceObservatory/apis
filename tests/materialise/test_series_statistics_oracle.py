@@ -28,7 +28,7 @@ from dfo_platform.columns import PROVENANCE_COLUMN
 from materialise.continued_series import ContinuedSeries, continuation_leads
 from materialise.frame_build import build_frame
 from materialise.held_back import source_of
-from materialise.method_status import is_projection
+from materialise.member_folds import is_projection
 from materialise.statistics import (
     _FIXED_COLUMNS,
     _NULL_SENTINEL,

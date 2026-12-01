@@ -936,7 +936,7 @@ def _decide_answer_scope(
         facets=state.answer_facets,
         resolved_sources=state.source_refs,
         plan=state.elected_plan,
-        pin_served_provenance=state.pin_served_provenance,
+        pin_scope=state.pin_scope,
         named_groups=request_named_groups(state, state.place.roles),
     )
     return decide_read_scope(
@@ -1237,7 +1237,7 @@ def _build_definite_spec(
         entities=state.entity_objects,
         coverage=state.elected_coverage,
         plan=state.elected_plan,
-        pin_served_provenance=state.pin_served_provenance,
+        pin_scope=state.pin_scope,
         headline=state.elected_headline,
         coverage_index=state.coverage.index,
         coverage_stamp=mat_result.coverage_stamp,

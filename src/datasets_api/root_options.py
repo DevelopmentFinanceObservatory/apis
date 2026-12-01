@@ -75,7 +75,9 @@ def read_options(record: Mapping[str, Any]) -> Mapping[str, Any]:
 class RootRendering(BaseModel):
     """How a dataset root's frame is read. `columns` left out takes the enrichment its
     dataset's roles need (`default_enrichment`); `[]` reads the stored frame
-    alone. `groupby` reads the frame summed as a mint with that `options.groupby` sums it."""
+    alone. A frame-layout file holds the frame's `reporting_organisation` column when the
+    frame has one, whatever `columns` names, so a step can count the reporting organisations
+    it adds. `groupby` reads the frame summed as a mint with that `options.groupby` sums it."""
 
     model_config = ConfigDict(extra="forbid")
 

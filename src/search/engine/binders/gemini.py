@@ -163,11 +163,18 @@ def with_valid_requested_all(
 ) -> _UniversalBindOutput:
     """`output` with its ``requested_all`` claims validated on its `pick`
     (`bind.validate_requested_all_bindings`), before the pool and `reelect` read them, so
-    a "total" that names no slot keeps no shape out."""
-    bindings, _applied = validate_requested_all_bindings(
+    a "total" that names no slot keeps no shape out. The drafts as the reply wrote them
+    (`_UniversalBindOutput.drafted`) are validated alike, since `reelect` grounds a moved
+    election from them. A claim demoted on the bindings alone would come back there."""
+    update: dict[str, object] = {}
+    update["bindings"], _applied = validate_requested_all_bindings(
         output.bindings, dropped_qualifier_phrases, slot_keys=pick.slot_keys
     )
-    return output.model_copy(update={"bindings": bindings})
+    if output.drafted is not None:
+        update["drafted"], _applied = validate_requested_all_bindings(
+            output.drafted, dropped_qualifier_phrases, slot_keys=pick.slot_keys
+        )
+    return output.model_copy(update=update)
 
 
 def shape_ratings(output: _UniversalBindOutput, size: int) -> dict[int, float]:

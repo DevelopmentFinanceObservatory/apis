@@ -3187,6 +3187,7 @@ def test_every_render_format_before_the_serving_one_is_entered_as_earlier() -> N
         "axis_label",
         "axis_dcid",
         "axis_dcid_party_kind",
+        "axis_dcid_party_kind_series_filer",
     )
 
 

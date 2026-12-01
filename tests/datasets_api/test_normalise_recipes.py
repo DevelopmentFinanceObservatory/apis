@@ -33,6 +33,7 @@ from datasets_api.analysis_roots import frame_ref_under
 from datasets_api.kinds.spec_id import _served_identity
 from datasets_api.maintenance import main, run_normalise_recipes
 from datasets_api.mint_models import Scope
+from datasets_api.publish_models import recipe_body_bytes
 from datasets_api.surgery import apply_scope_surgery
 from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
 from dfo_analysis_engine.recipe import (
@@ -190,12 +191,20 @@ _OUTCOMES = (
     "basis_undetermined",
     "form_unreached",
     "replay_key_held",
+    "over_size",
 )
 # Before every row the doubles record (`Stores.now`), so each reads as the runner's or a copy's.
 _RUNNER_SINCE = datetime(2026, 1, 1, tzinfo=UTC)
 # The members of every root request the analysis route writes.
 _FRAME_LAYOUT = {"format": "parquet", "bundle": False, "layout": "frame"}
-_COUNTS = ("normalised", "unchanged", "replay_key_held", "unreproducible", "basis_undetermined")
+_COUNTS = (
+    "normalised",
+    "unchanged",
+    "replay_key_held",
+    "unreproducible",
+    "over_size",
+    "basis_undetermined",
+)
 
 
 def _summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
@@ -263,6 +272,7 @@ def test_a_recipe_stored_unsorted_gets_the_analysis_routes_recipe_and_its_cards_
         "unchanged": 0,
         "replay_key_held": 0,
         "unreproducible": 0,
+        "over_size": 0,
         "basis_undetermined": 0,
     }
 
@@ -318,6 +328,7 @@ def test_a_recipe_it_cannot_normalise_safely_is_reported_and_left_as_it_is(
         "unchanged": 0,
         "replay_key_held": int(reason == "replay_key_held"),
         "unreproducible": int(reason == "unreproducible"),
+        "over_size": 0,
         "basis_undetermined": 0,
     }
     assert _stored(stores) == before
@@ -612,6 +623,7 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
         "unchanged": 0,
         "replay_key_held": 0,
         "unreproducible": 0,
+        "over_size": 0,
         "basis_undetermined": 0,
     }
 
@@ -639,6 +651,36 @@ def test_a_pin_without_its_basis_gets_the_basis_of_the_roots_feeding_it(
 
 
 _EVERY_BASIS = ["donor", "national", "recipient"]
+
+
+def test_a_rewrite_past_the_recipe_bound_is_skipped_and_left_as_it_is(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    """A recipe at the bound gains a pin's basis, which would store it past the bound."""
+    stores = Stores()
+    old = _pinned(stores, _op("compare", {"frame_ref": _root(0)}, right_unit=_CONSTANT), [_IDS])
+    monkeypatch.setattr(maintenance, "MAX_RECIPE_BYTES", recipe_body_bytes(old))
+    presentation = FakePresentationStore()
+    presentation.state.component_revisions["cmp_drawn"] = [
+        _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
+    ]
+    before = (_stored(stores), json.dumps(presentation.state.component_revisions))
+
+    skipped = _run(stores, presentation)
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    assert (skipped, skip["reason"]) == (1, "over_size")
+    assert {key: summary[key] for key in _COUNTS} == {
+        "normalised": 0,
+        "unchanged": 0,
+        "replay_key_held": 0,
+        "unreproducible": 0,
+        "over_size": 1,
+        "basis_undetermined": 0,
+    }
+    assert (_stored(stores), json.dumps(presentation.state.component_revisions)) == before
 
 
 @pytest.mark.parametrize(
@@ -717,6 +759,7 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
             "unchanged": 0,
             "replay_key_held": 0,
             "unreproducible": 0,
+            "over_size": 0,
             "basis_undetermined": 1,
         },
     )
@@ -852,6 +895,7 @@ def test_a_recipe_whose_pin_basis_is_undetermined_takes_one_outcome(
         "unchanged": 0,
         "replay_key_held": 0,
         "unreproducible": int(sort == "unreproducible"),
+        "over_size": 0,
         "basis_undetermined": int(sort == "written"),
     }
     reasons = ["unreproducible"] if sort == "unreproducible" else []
@@ -2916,7 +2960,10 @@ def test_a_written_recipe_whose_hoist_moves_its_period_is_kept_at_version_1(
     stores = Stores()
     _hold_aid(stores)
     routed = _routed_after(stores, _ROUTE_WRITES["rolling-over-derived-rolling"])
-    legacy = _inner_anchored(routed, [0])
+    # A posted recipe states no `left_out`, which only the run computing the frame derives.
+    legacy = {
+        key: value for key, value in _inner_anchored(routed, [0]).items() if key != "left_out"
+    }
     if route == "publish":
         pair = (_DOOR_SPEC_ID, _DOOR_CONTENT_VERSION)
     else:

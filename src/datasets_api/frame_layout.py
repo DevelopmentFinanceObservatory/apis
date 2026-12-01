@@ -41,12 +41,10 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.place_type import UNTYPED, enrichment_role
+from materialise.formats import RESERVED_FRAME_COLUMNS
 
 __all__ = ["frame_from_frame_layout", "frame_from_frame_layout_table", "frame_layout_units"]
 
-_RESERVED_COLUMNS = frozenset(
-    {"stat_var", "time_period", "value", "unit", "measurementMethod", "provenance", "status"}
-)
 _OPTIONAL_COLUMNS = frozenset({UNIT_COLUMN, "measurementMethod", "provenance"})
 _LABEL_FIELD = "label"
 _CODE_FIELDS = ("iso2", "iso3")
@@ -67,7 +65,7 @@ def _field_role(column: str, *, roles: Collection[str], fields: Collection[str])
 
 def _with_untyped_enrichment(table: pa.Table) -> pa.Table:
     """`table` with each empty or null enrichment cell filled as the module docstring says."""
-    roles = [name for name in table.schema.names if name not in _RESERVED_COLUMNS]
+    roles = [name for name in table.schema.names if name not in RESERVED_FRAME_COLUMNS]
     for name in roles:
         labelled = _field_role(name, roles=roles, fields=(_LABEL_FIELD,))
         if (
@@ -131,7 +129,7 @@ def frame_from_frame_layout_table(table: pa.Table) -> Frame:
         table = table.set_column(index, UNIT_COLUMN, frame_layout_units(table.column(index)))
     if STATUS_COLUMN in table.schema.names:
         table = table.drop_columns(STATUS_COLUMN)
-    role_keys = [name for name in table.schema.names if name not in _RESERVED_COLUMNS]
+    role_keys = [name for name in table.schema.names if name not in RESERVED_FRAME_COLUMNS]
     return build_frame_from_arrow(table, role_keys=role_keys)
 
 

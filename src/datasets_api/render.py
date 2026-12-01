@@ -93,12 +93,21 @@ from artifact_store import (
 from artifact_store.errors import ArtifactIntegrityError
 from code_index.composites import DECLARED_COMPOSITES, components_splice
 from code_index.labels import PRICES_BY_QUALIFIER, family_label
-from code_index.members import absent_member_reads_zero
+from code_index.members import (
+    absent_member_reads_zero,
+    absent_reads_zero_in,
+    reports_overlapping_accounts,
+)
 from code_index.query import CodeIndex
 from code_index.shared import get_measure_index
 from code_index.types import CompositeDeclaration, PartyRow, level_axes, summable_axes
 from dataset_store.snapshot import StoredArtifactLocation, select_servable_locations
-from datasets_api.adapter import pinned_member_ref, shape_measurement_qualifier
+from datasets_api.adapter import (
+    identity_composite,
+    pinned_member_ref,
+    provenance_pin,
+    shape_measurement_qualifier,
+)
 from datasets_api.artifact_delivery import (
     FRAME_FILE_KIND,
     STATISTICS_FILE_KIND,
@@ -114,6 +123,8 @@ from datasets_api.decode import build_decode_plan, distinct_string_cells
 from datasets_api.default_enrichment import resolve_enrichment, with_default_enrichment
 from datasets_api.groupby import (
     SUMMED_READ_BY,
+    MemberCoverage,
+    ReporterCheck,
     SpliceCheck,
     adds_stat_vars,
     collapse_axes,
@@ -182,10 +193,11 @@ from datasets_api.versions import (
     enrichment_stamp,
     link_digest,
 )
+from datasets_api.warnings import REPORTERS_SUMMED, reporters_summed_message
 from dc_graph import GraphReadError
 from dfo_platform import Alternative
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
 from dfo_platform.config import PublicSiteSettings
 from dfo_platform.named import named_capped
 from dfo_platform.validation import pointer_segment
@@ -280,6 +292,7 @@ from materialise.reshape import (
     select_columns,
 )
 from materialise.reshape import Table as ReshapeTable
+from series_coverage.index import CoverageIndex
 from statvar_members import FiveTuple
 
 logger = logging.getLogger(__name__)
@@ -324,7 +337,9 @@ class GroupbyCollapseRendering:
     `contributing_member_count` counts distinct StatVars with rows that a `groupby.codes`
     selection keeps, every one with no selection. Callers use it to warn about sums. `adds` says
     whether the collapse added those StatVars together (`groupby.adds_stat_vars`); a re-key
-    that keeps each StatVar in a tuple of its own adds none."""
+    that keeps each StatVar in a tuple of its own adds none. `reporters_summed` says a total
+    adds the rows of two or more reporting organisations (`groupby.ReporterCheck`), the fact
+    the `reporters_summed` warning states."""
 
     frame: Frame
     role_columns: tuple[str, ...]
@@ -333,6 +348,7 @@ class GroupbyCollapseRendering:
     stat_var_ref: str
     contributing_member_count: int
     adds: bool = True
+    reporters_summed: bool = False
 
 
 _KEPT_AXIS_PREFIX = f"{_STAT_VAR_COLUMN}_"
@@ -370,7 +386,9 @@ class DerivedVersion:
     `party_totals_left_out` holds the trace entries of the totals the cut left out
     (`PartyTotalsCut.trace_entries`), empty when none. `adds` says whether a collapse added
     StatVars together (`GroupbyCollapseRendering.adds`). `groupby` is the groupby that summed a
-    collapse, whose `codes` select the StatVars it adds, `None` for a cut alone."""
+    collapse, whose `codes` select the StatVars it adds, `None` for a cut alone.
+    `reporters_summed` says a total of a collapse adds the rows of two or more reporting
+    organisations (`GroupbyCollapseRendering.reporters_summed`), never for a cut alone."""
 
     frame_chunks: Callable[[], Iterator[Frame]]
     role_columns: tuple[str, ...]
@@ -382,6 +400,7 @@ class DerivedVersion:
     party_totals_left_out: tuple[PartyTotalsLeftOutModel, ...]
     adds: bool = True
     groupby: GroupbyOptions | None = None
+    reporters_summed: bool = False
 
 
 class FrameMode(StrEnum):
@@ -660,6 +679,23 @@ class _Collapsed(NamedTuple):
     checked: CodesCollapse | None = None
 
 
+def member_coverage(
+    index: Callable[[], CoverageIndex] | None,
+    *,
+    identity: Mapping[str, object],
+    code_index: CodeIndex,
+) -> MemberCoverage | None:
+    """The release coverage a collapse of `identity`'s frame reads an absent member's series
+    from (`groupby.MemberCoverage`): `index`, read only when a total misses a member, scoped
+    to the member provenances `identity` pins (`adapter.provenance_pin`). A composite
+    identity pins no member, so it reads every member. None without `index`."""
+    if index is None:
+        return None
+    if identity_composite(identity, code_index=code_index) is not None:
+        return MemberCoverage(index=index)
+    return MemberCoverage(index=index, scope=provenance_pin(identity, code_index=code_index))
+
+
 def _reshape_groupby_collapse(
     table: Table,
     current: Table,
@@ -681,10 +717,13 @@ def _reshape_groupby_collapse(
     selection: Mapping[str, frozenset[str]] | None = None,
     check_only: bool = False,
     frame_layout: bool = False,
+    member_coverage: MemberCoverage | None = None,
 ) -> _Collapsed:
     """Collapses `stat_var` then each requested axis. With `selection`, a `groupby.codes`
-    selection on axes the frame decodes, a sum checks the groups it sums. The checks before
-    the folds read every row: provenance disagreement, decode gaps (which refuse a level
+    selection on axes the frame decodes, a sum checks the groups it sums. `provenance_refs`
+    and the rows' `provenance` cells name datasets. Every row of a declared dataset's member
+    provenances carries the dataset's id (`materialise.columnar.dataset_cells`), so a total
+    over rows of several members carries that id. The checks before the folds read every row: provenance disagreement, decode gaps (which refuse a level
     roll-up's missing ancestor), StatVar collision and, for a spliced composite's components,
     a StatVar no one component serves or a cell holding rows of two components
     (`groupby.SpliceCheck.refuse_structure`), so they refuse as the same render without a
@@ -711,13 +750,18 @@ def _reshape_groupby_collapse(
     `entity_columns` plus the `stat_var_{code_system}` column of each `kept` axis. That frame leaves out the column of each
     decoded axis the sum does not collapse (`groupby.unsummed_axes`), which `grammar_frame`
     holds to one value. A member with no rows counts as zero when the frame's dataset declares
-    it (`absent_member_reads_zero`). Appends decode and streaming warnings to `warnings` and
-    returns any unconsumed decode plan. A grammar frame requires `subject_id` unless one member
+    it (`absent_member_reads_zero`). A dataset declaring `members_report_overlapping_accounts`
+    reads it as zero only in the years the member provenance filing its series holds, as the
+    release's coverage records both (`member_coverage`,
+    `groupby.ReporterCheck.refuse_unknown_absence`), and a total of rows two or more of its
+    reporting organisations filed raises `reporters_summed` (`groupby.ReporterCheck`). Appends
+    decode, streaming and reporter warnings to `warnings` and returns any unconsumed decode
+    plan. A grammar frame requires `subject_id` unless one member
     contributed and `kept` is empty."""
     refuse_provenance_disagreement(provenance_refs=provenance_refs)
-    # `refuse_provenance_disagreement` leaves one provenance at most: the dataset the frame
-    # was served from, which is the elected one for an index-resolved family, or the
-    # composite its components were composed into.
+    # `refuse_provenance_disagreement` leaves one dataset at most: the one the frame was served
+    # from, which is the elected one for an index-resolved family, or the composite its
+    # components were composed into.
     dataset = next(iter(set(provenance_refs)), None)
     composite = _frame_composite(code_index, provenance_refs)
     decode_lookup = decode_plan.lookup if decode_plan is not None else {}
@@ -758,6 +802,37 @@ def _reshape_groupby_collapse(
         if components and composite is not None and components_splice(composite)
         else None
     )
+    reporters = (
+        ReporterCheck(
+            cell_columns=(
+                *(column for column in entity_columns if column in table.columns),
+                TIME_PERIOD_COLUMN,
+            ),
+            members=decode_lookup.keys(),
+            lookup=decode_lookup,
+            kept_code_systems=tuple(
+                code_system
+                for code_system in decoded_code_systems
+                if code_system not in axes_to_collapse
+            ),
+            selection=selection,
+            reads_zero=partial(
+                absent_reads_zero_in,
+                code_index,
+                dataset,
+                held_years=None
+                if member_coverage is None
+                else lambda provenance: member_coverage.index().provenance_years(provenance),
+            )
+            if missing_declared_as_zero
+            else None,
+            coverage=member_coverage,
+            member_provenances=code_index.provenances_of(dataset) if dataset is not None else (),
+        )
+        if reports_overlapping_accounts(code_index, dataset)
+        and REPORTING_ORGANISATION_COLUMN in table.columns
+        else None
+    )
     summable_columns = frozenset(
         f"{_STAT_VAR_COLUMN}_{code_system}"
         for code_system in summable_axes(code_index.declarations)
@@ -781,8 +856,11 @@ def _reshape_groupby_collapse(
         # The fold codes each slice as it arrives and keeps none, and coding refuses
         # nothing, so a frame past the fold ceiling refuses at the slice that crosses it
         # (`_within_fold_ceiling`), before any check.
+        slices = cast("Iterable[_FrameSlice]", frame_chunks)
+        if reporters is not None:
+            slices = _noting_reporters(slices, reporters)
         folded = collapse_codes(
-            cast("Iterable[_FrameSlice]", frame_chunks),
+            slices,
             axes=collapse_columns,
             summable_axes=summable_columns,
             missing_declared_as_zero=missing_declared_as_zero,
@@ -792,6 +870,7 @@ def _reshape_groupby_collapse(
             decode_plan=decode_plan,
             selection=selection,
             splice=splice,
+            after_first_stage=None if reporters is None else reporters.refuse_unknown_absence,
             refuse_stat_vars=partial(
                 refuse_groupby_stat_vars,
                 sums=True,
@@ -833,6 +912,8 @@ def _reshape_groupby_collapse(
         if splice is not None:
             _note_splice_rows(splice, current)
             splice.refuse_structure()
+        if reporters is not None:
+            _note_reporter_rows(reporters, current)
         # `contributing_dcids` counts members with rows. Resolved zero-row members stay out.
         contributors = contributing_dcids(current)
         if selection is not None:
@@ -864,6 +945,8 @@ def _reshape_groupby_collapse(
             if axis_index == 0 and splice is not None:
                 # After the fold's own preconditions, as the streamed fold checks it.
                 splice.refuse_missing()
+            if axis_index == 0 and reporters is not None:
+                reporters.refuse_unknown_absence()
             remaining_columns = tuple(c for c in remaining_columns if c != axis)
         if not grammar_frame:
             current = cast(Table, collapsed)
@@ -875,6 +958,15 @@ def _reshape_groupby_collapse(
                 decode_lookup.get(ref, {}).get(axis) in codes for axis, codes in selection.items()
             )
         }
+    reporters_summed = reporters is not None and reporters.summed_reporters() > 0
+    if reporters_summed:
+        warnings.append(
+            {
+                "code": REPORTERS_SUMMED,
+                "severity": "warn",
+                "message": reporters_summed_message(),
+            }
+        )
 
     adds = adds_stat_vars(
         contributors,
@@ -922,6 +1014,7 @@ def _reshape_groupby_collapse(
         stat_var_ref=stat_var_ref,
         contributing_member_count=len(contributors),
         adds=adds,
+        reporters_summed=reporters_summed,
     )
     return _Collapsed(table=current, decode_plan=decode_plan, collapse=collapse_info)
 
@@ -950,6 +1043,48 @@ def _note_splice_rows(splice: SpliceCheck, table: Table) -> None:
 def _note_splice_arrow(splice: SpliceCheck, table: pa.Table) -> None:
     """Note every row of the frame slice `table` in `splice`."""
     splice.note(table.column(_STAT_VAR_COLUMN), table.select(list(splice.cell_columns)))
+
+
+def _note_reporter_rows(reporters: ReporterCheck, table: Table) -> None:
+    """Note every row of `table` in `reporters`: from its Arrow table when it is a frame
+    slice (`_FrameSlice`), else from its tuple rows, a non-string `stat_var` cell noted as
+    none."""
+    if isinstance(table, _FrameSlice):
+        _note_reporter_arrow(reporters, table.table)
+        return
+    stat_var = table.columns.index(_STAT_VAR_COLUMN)
+    reporter = table.columns.index(REPORTING_ORGANISATION_COLUMN)
+    reporters.note(
+        pa.array(
+            [row[stat_var] if isinstance(row[stat_var], str) else None for row in table.rows],
+            pa.string(),
+        ),
+        pa.array([row[reporter] for row in table.rows], pa.string()),
+        pa.table(
+            {
+                column: [row[table.columns.index(column)] for row in table.rows]
+                for column in reporters.cell_columns
+            }
+        ),
+    )
+
+
+def _note_reporter_arrow(reporters: ReporterCheck, table: pa.Table) -> None:
+    """Note every row of the frame slice `table` in `reporters`."""
+    reporters.note(
+        table.column(_STAT_VAR_COLUMN),
+        table.column(REPORTING_ORGANISATION_COLUMN),
+        table.select(list(reporters.cell_columns)),
+    )
+
+
+def _noting_reporters(
+    slices: Iterable[_FrameSlice], reporters: ReporterCheck
+) -> Iterator[_FrameSlice]:
+    """`slices`, each noted in `reporters` from its Arrow table as it passes."""
+    for frame_slice in slices:
+        _note_reporter_arrow(reporters, frame_slice.table)
+        yield frame_slice
 
 
 def _selected_table_rows(table: Table, selection: Mapping[str, frozenset[str]]) -> Table:
@@ -1048,6 +1183,7 @@ def _reshape_groupby(
     frame_chunks: Iterable[Table] | None,
     deadline: float | None = None,
     check_only: bool = False,
+    member_coverage: MemberCoverage | None = None,
 ) -> _GroupbyOutcome:
     """Applies `groupby` when options and `code_index` are set. Otherwise inputs pass through.
     Unknown `by` axes fail before frame classification. The collapse set is the frame's decoded,
@@ -1165,6 +1301,7 @@ def _reshape_groupby(
             deadline=deadline,
             check_only=check_only,
             frame_layout=options.layout == FRAME_LAYOUT,
+            member_coverage=member_coverage,
         )
 
     return _GroupbyOutcome(
@@ -1202,7 +1339,9 @@ def _reshape_select_pivot_enrich(
     tokens are accepted and ignored there, as are the party field tokens and `<role>_kind`,
     which its `<role>_kind` column answers, and a selection naming `<role>_label` keeps `<role>`.
     A frame-layout request (`FRAME_LAYOUT`) is not long output: its selection is the list as
-    parsed, as for pivot output.
+    parsed, as for pivot output, plus each attribute column the frame holds
+    (`classify_columns(...).attribute_columns`, its `reporting_organisation`), so an analysis
+    step over the file can count the reporting organisations it adds.
 
     `warning_order` preserves decode-request then enrichment-request order for merging chunk
     warnings. Raises `ColumnUnknownError` for unknown columns and `CapabilityUnavailable` for
@@ -1270,6 +1409,9 @@ def _reshape_select_pivot_enrich(
         select = long_output_selection(
             select, axis_columns=_axis_columns(post_decode_columns, code_index=code_index)
         )
+    elif select is not None and options.layout == FRAME_LAYOUT:
+        attributes = classify_columns(current.columns).attribute_columns
+        select = (*select, *sorted(attributes - set(select)))
     enrichment_plan: EnrichmentPlan | None = None
     if parsed is not None and parsed.enrichments:
         refs = _enrichment_refs(current, enrichments=parsed.enrichments)
@@ -1347,6 +1489,7 @@ def _reshape(
     subject_id: str | None = None,
     frame_chunks: Iterable[Table] | None = None,
     decoded: bool = False,
+    member_coverage: MemberCoverage | None = None,
 ) -> ReshapeResult:
     """Applies decode, groupby, selection, enrichment, and pivot before rendering. Inert transforms
     leave the input table unchanged.
@@ -1354,8 +1497,9 @@ def _reshape(
     A supplied `code_index` enables decode-plan construction even when no decode option is set.
     `None` skips decoding, as does `decoded`, set for a frame a collapse already decoded.
     `resolved_stat_var_refs` supplies zero-row members to groupby population checks, and
-    `provenance_refs` govern its source-wide missing-as-zero rule. `subject_id` is used only for
-    the collapse frame's `stat_var`. `frame_chunks` streams the first
+    `provenance_refs` govern its source-wide missing-as-zero rule, which `member_coverage` dates
+    for a dataset of reporting organisations (`_reshape_groupby_collapse`). `subject_id` is used
+    only for the collapse frame's `stat_var`. `frame_chunks` streams the first
     collapse axis. `None` processes `table` in memory.
 
     Raises `ColumnUnknownError` for unknown columns, `CapabilityUnavailable` for disabled
@@ -1376,6 +1520,7 @@ def _reshape(
         provenance_refs=provenance_refs,
         subject_id=subject_id,
         frame_chunks=frame_chunks,
+        member_coverage=member_coverage,
     )
     return _reshape_select_pivot_enrich(
         groupby_outcome.table,
@@ -2914,6 +3059,7 @@ def groupby_collapse_sha256(
     resolved_stat_var_refs: Sequence[str],
     provenance_refs: Sequence[str],
     subject_id: str,
+    member_coverage: MemberCoverage | None = None,
 ) -> str | None:
     """The hash of the frame `options.groupby` collapses the frame `frame_chunks` passes over
     to, folded as `render_and_store` folds it, or `None` when the groupby sums no `stat_var` or
@@ -2941,6 +3087,7 @@ def groupby_collapse_sha256(
         provenance_refs=provenance_refs,
         subject_id=subject_id,
         frame_chunks=itertools.chain((first_chunk,), chunks),
+        member_coverage=member_coverage,
     )
     return outcome.collapse.frame_sha256 if outcome.collapse is not None else None
 
@@ -3124,6 +3271,7 @@ def check_summed_read(
     frame_rows: int | None,
     deadline: float | None,
     stat_vars: int | None = None,
+    member_coverage: MemberCoverage | None = None,
 ) -> CodesCollapse | None:
     """Runs the checks of the summed read an analysis root makes of the frame `frame_chunks`
     passes over (`_SUMMED_READ`), as `_reshape_stream` runs them for a render of that groupby,
@@ -3133,7 +3281,8 @@ def check_summed_read(
     does over the file's rows, else as a second pass of the frame counts them. It waits for
     nothing: its caller's reservation prices its fold (`pricing.render_with_facts` where
     `RenderAsk.sums_facts`, or the refill's own, `pricing.facts_refill`), and it ends by `deadline`: its fold stops
-    within one slice or one stage of it.
+    within one slice or one stage of it. `member_coverage` dates an absent member of a dataset
+    of reporting organisations as the render's sum dates it (`_reshape_groupby_collapse`).
 
     Raises:
         RollupNotSummableError: As the summed read refuses, before or during its fold.
@@ -3186,6 +3335,7 @@ def check_summed_read(
         frame_chunks=_within_fold_ceiling(rest_of_frame_chunks, cap=fold_max_rows),
         deadline=deadline,
         check_only=True,
+        member_coverage=member_coverage,
     ).checked
 
 
@@ -3207,6 +3357,7 @@ def _reshape_stream(
     totals: _TotalRows | None,
     output_profile: OutputProfile | None = None,
     decoded: bool = False,
+    member_coverage: MemberCoverage | None = None,
 ) -> _StreamedRender:
     """Reslices chunks, then dispatches the frame through one of four paths:
 
@@ -3272,6 +3423,7 @@ def _reshape_stream(
             provenance_refs=provenance_refs,
             subject_id=subject_id,
             frame_chunks=_within_fold_ceiling(rest_of_frame_chunks, cap=fold_max_rows),
+            member_coverage=member_coverage,
         )
         if options.pivot is not None:
             return _StreamedRender(
@@ -3443,6 +3595,7 @@ def render_and_store(
     version_roles: Sequence[str] | None = None,
     facts_sum_priced: bool = False,
     move_facts: bool = True,
+    member_coverage: MemberCoverage | None = None,
 ) -> RenderedDefinition:
     """Renders one definition to a stored artifact and returns its reshape warnings.
     `frame_chunks` returns a fresh pass over the materialised frame's `Frame` chunks in order. Long
@@ -3475,7 +3628,10 @@ def render_and_store(
     party-kind cells (`versions.enrichment_stamp`, over the role columns of the frame it
     renders). `resolved_stat_var_refs` and `provenance_refs`
     support groupby population and source checks: `provenance_refs` are the provenances the
-    frame's rows carry. `citation_refs` are the sources the bundle names and the datasets whose
+    frame's rows carry. `member_coverage` names the member provenance filing each series and
+    the years each holds (`groupby.MemberCoverage`), which a sum over a dataset of reporting
+    organisations reads an absent member by; without it such a sum reads every absent member
+    unknown. `citation_refs` are the sources the bundle names and the datasets whose
     totals the file splits out, `provenance_refs` when `None`. A composite's rows carry its own
     provenance and its citation names its component tables
     (`datasets_api.manifest.source_refs_of`). A collapse frame mints its own version,
@@ -3619,6 +3775,7 @@ def render_and_store(
             output_profile=output_profile,
             # A summed frame's collapse decoded its codes.
             decoded=frame_mode is FrameMode.SUMMED and options.groupby is not None,
+            member_coverage=member_coverage,
         )
         chunks_for_writer = streamed.chunks_for_writer
         stated_rows = _known_frame_rows(frame_chunks, stated=frame_rows, cut=cut)
@@ -3641,6 +3798,7 @@ def render_and_store(
                 name_reads=name_reads,
                 groupby_fold_max_rows=groupby_fold_max_rows,
                 sum_priced=facts_sum_priced,
+                member_coverage=member_coverage,
                 reading_budget_s=_MOVE_FACTS_BUDGET_S,
                 reading_deadline=(
                     deadline - _MOVE_FACTS_MARGIN_S if deadline is not None else None
@@ -3868,6 +4026,7 @@ def move_facts_tap(
     reading_budget_s: float | None = None,
     reading_deadline: float | None = None,
     sum_priced: bool = False,
+    member_coverage: MemberCoverage | None = None,
 ) -> MoveFactsTap:
     """The tap that reads the move facts of a frame-layout file of `options` rendered from the
     frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`), with its
@@ -3878,7 +4037,7 @@ def move_facts_tap(
     `sum_priced` says the caller's reservation priced its fold; otherwise a file of two or more
     StatVars defers its facts to the worker's refill (`MoveFactsTap.deferred`). A file of a
     `groupby` sum reads the arcs of the StatVars its sum adds
-    (`groupby.selected_contributors`)."""
+    (`groupby.selected_contributors`). `member_coverage` reaches the summed read."""
     roles = version_roles if version_roles is not None else entity_columns
 
     def summed_read(facts_deadline: float, stat_vars: int) -> CodesCollapse | None:
@@ -3895,6 +4054,7 @@ def move_facts_tap(
             frame_rows=frame_rows,
             deadline=facts_deadline,
             stat_vars=stat_vars,
+            member_coverage=member_coverage,
         )
 
     def root_enrichment(cells: pa.Table, facts_deadline: float) -> pa.Table | None:
@@ -3969,6 +4129,7 @@ def file_move_facts(
     version_roles: Sequence[str],
     groupby_fold_max_rows: int,
     deadline: float,
+    member_coverage: MemberCoverage | None = None,
 ) -> FileMoveFacts:
     """The move facts of `data`, a frame-layout Parquet file of `options` linked to a version
     served by the stored frame `frame`, which holds what `frame_mode` says of the version
@@ -4028,6 +4189,7 @@ def file_move_facts(
         name_reads=name_reads,
         groupby_fold_max_rows=groupby_fold_max_rows,
         sum_priced=True,
+        member_coverage=member_coverage,
     )
     columns = [name for name in schema.names if name not in UNCELLED]
     for index in range(parquet.num_row_groups):
@@ -4104,6 +4266,7 @@ def _derived_version(
             party_totals_left_out=left_out,
             adds=collapse.adds,
             groupby=groupby,
+            reporters_summed=collapse.reporters_summed,
         )
     if cut is None or cut_version is None:
         return None
@@ -4162,8 +4325,10 @@ FRAME_LAYOUT = "frame"
 """The `options.layout` value that asks for a bare parquet file in the frame layout: the
 frame's grammar columns as reshaped (`stat_var`, the roles, decoded `stat_var_<code_system>` axes
 holding code dcids, `time_period`, `value`, `unit` with a converted unit as its JCS request text,
-`measurementMethod`, `provenance`, `status`), the file machine readers parse. Its rendering carries
-`LAYOUT_KEY = FRAME_LAYOUT` from the request and no `DATA_LAYOUT_VERSION` stamp. A change to its
+`measurementMethod`, `provenance`, `reporting_organisation` where the frame names a reporter,
+`status`), the file machine readers parse. A selecting `columns` list keeps a present
+`reporting_organisation`, the grammar's optional attribute column, which a frame read needs. Its
+rendering carries `LAYOUT_KEY = FRAME_LAYOUT` from the request and no `DATA_LAYOUT_VERSION` stamp. A change to its
 columns ships under a new value. A change to its cells for unchanged data and options changes
 `versions.RENDER_FORMAT`, which salts the file's link key, so its rendering stays the one a caller
 selects it by."""

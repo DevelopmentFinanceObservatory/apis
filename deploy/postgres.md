@@ -109,7 +109,7 @@ frame store reads it over the datasets pool, so the migration must be applied
 before the image that serves those routes takes traffic. The Deploy dev
 workflow does that in order (see "Running migrations").
 
-Migration `0052_frame_recipe_preimage.sql` creates
+Migration `0053_frame_recipe_preimage.sql` creates
 `datasets.frame_recipe_preimage`, where `datasets-maintenance normalise-recipes` keeps each row it rewrites as it found it and
 `restore-recipes` reads it back. The sweep's dry run writes its pre-images to
 a temporary table, `sweep_frame_recipe_preimage`, which its rolled-back
@@ -118,7 +118,7 @@ must be applied before the maintenance job runs `normalise-recipes` without
 `--dry-run` on an image holding the task ([deploy/README.md](README.md), "Recipe
 migration to schema version 2").
 
-Migrations `0053_reference_gate_reader.sql` and presentation_store's
+Migrations `0054_reference_gate_reader.sql` and presentation_store's
 `0021_reference_gate_reader.sql` grant the NOLOGIN role `reference_gate_reader`
 SELECT on the tables `datasets-maintenance reference-gate` reads. dfo-infra's
 apis stack creates that role and makes the reference gate job's IAM user a

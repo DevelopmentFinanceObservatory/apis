@@ -101,6 +101,7 @@ def make_app(
     task_client: TaskClient | None = None,
     task_creates: TaskCreates | None = None,
     catalogue: CatalogueService | None = None,
+    release=None,
     now: Clock | None = None,
     deps_cell: DepsCell | None = None,
     running_analyses: RunningAnalyses | None = None,
@@ -123,7 +124,8 @@ def make_app(
     The concurrency keywords replace the matching `settings` fields, and `materialise_builds`
     sizes the byte ledger at that many build charges with no Studio reserve. The updated
     settings are validated again (`settings_with`), so settings the service refuses are refused
-    here too. `catalogue` replaces the process-wide catalogue service the request scope binds.
+    here too. `catalogue` replaces the process-wide catalogue service the request scope binds,
+    and `release` the process-wide release service.
     `deps_cell` and `running_analyses` are shared with a live share slot check (`presentation_api.newest_frames`) as `dfo_apis.app`
     shares them.
     """
@@ -184,6 +186,7 @@ def make_app(
         ("coverage", coverage),
         ("task_creates", task_creates),
         ("catalogue", catalogue),
+        ("release", release),
         ("now", now),
         ("deps_cell", deps_cell),
         ("running_analyses", running_analyses),

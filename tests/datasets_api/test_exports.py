@@ -195,7 +195,7 @@ def _code_index() -> CodeIndex:
                 measurement_denominator=None,
                 observation_properties=_ROLE_COLUMNS,
                 constraint_properties={},
-                provenances=(_PROVENANCE,),
+                datasets=(_PROVENANCE,),
             ),
         ),
         parties=(

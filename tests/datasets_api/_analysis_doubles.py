@@ -146,7 +146,9 @@ class FakeRootSource:
     still building. A root's version records its frame's rows unless `recorded_rows` is false.
     Breakdown filter values resolve through `code_index` when it is given. Under `latest:
     "stored"` a root reads its dataset's newest version and names it as its head, with the
-    dataset's `freshness`, `current` by default. Every resolve is recorded."""
+    dataset's `freshness`, `current` by default. A root names the datasets its rows come from
+    as `datasets` lists them for its spec, and none known without `datasets`. Every resolve is
+    recorded."""
 
     def __init__(
         self,
@@ -158,8 +160,10 @@ class FakeRootSource:
         recorded_rows: bool = True,
         code_index: CodeIndex | None = None,
         freshness: Mapping[str, Literal["current", "pending", "stale"]] | None = None,
+        datasets: Mapping[str, tuple[str, ...]] | None = None,
     ) -> None:
         self.code_index = code_index
+        self.datasets = None if datasets is None else dict(datasets)
         self.freshness = dict(freshness or {})
         self.frames = dict(frames)
         self.recorded_rows = recorded_rows
@@ -207,6 +211,7 @@ class FakeRootSource:
             rendering=options,
             rows=frame.num_rows if self.recorded_rows else None,
             head=head,
+            datasets=None if self.datasets is None else self.datasets.get(root.spec_id, ()),
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:

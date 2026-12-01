@@ -14,6 +14,7 @@ from entity_resolution.shared import (
     MODULE_IDS,
     SharedResolver,
     acquire_shared,
+    follow_swaps,
     release_shared,
     shared_membership_policy,
 )
@@ -59,6 +60,7 @@ __all__ = [
     "Resolved",
     "SharedResolver",
     "acquire_shared",
+    "follow_swaps",
     "release_shared",
     "shared_membership_policy",
 ]

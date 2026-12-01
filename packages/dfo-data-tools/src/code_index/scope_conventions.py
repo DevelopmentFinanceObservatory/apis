@@ -43,7 +43,7 @@ from code_index.declarations import (
     DAC2A_TOTAL_ODA,
     DAC_RECIPIENT_LIST_DATASETS,
 )
-from code_index.multilaterals import ORGANIZATION_TYPE, party_facts
+from code_index.multilaterals import ORGANIZATION_TYPE, party_facts, under_a_country
 from code_index.query import CodeIndex
 from code_index.shared import per_index
 from code_index.types import ComponentDestinations, PartyRow
@@ -732,8 +732,9 @@ def destination_side(
     (`PartyRow.residuals`), as Asia counts the Mekong Delta Project, and otherwise
     `multilateral` when typed `DAC_MULTILATERAL_RESIDUAL_TYPE` and `bilateral` when typed
     `DAC_BILATERAL_RESIDUAL_TYPE`. A party is `bilateral` when in `DAC_BILATERAL_ORGANISATIONS`,
-    `multilateral` where `party_facts` says so, `bilateral` when a country, and unclassified
-    otherwise.
+    `multilateral` where `party_facts` says so, `bilateral` when a country or a party under
+    one through `PartyRow.parent` (a country's agency, `multilaterals.under_a_country`), and
+    unclassified otherwise.
     """
     kind = row.kind_over("destination", datasets)
     if kind is None:
@@ -751,9 +752,11 @@ def destination_side(
         return "bilateral" if DAC_BILATERAL_RESIDUAL_TYPE in row.types else None
     if row.dcid in DAC_BILATERAL_ORGANISATIONS:
         return "bilateral"
-    if party_facts(row, axis="destination", datasets=datasets).multilateral:
+    if party_facts(row, axis="destination", parties=index.parties, datasets=datasets).multilateral:
         return "multilateral"
-    return "bilateral" if COUNTRY_TYPE in row.types else None
+    if COUNTRY_TYPE in row.types or under_a_country(row, index.parties):
+        return "bilateral"
+    return None
 
 
 @per_index

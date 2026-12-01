@@ -261,6 +261,7 @@ from datasets_api.recipe_store import (
     RecipeStore,
     RecipeWritten,
     ReplayKeyHeld,
+    RunWarnings,
     form_refusal,
 )
 from datasets_api.refusals import classify_datasets_refusal
@@ -558,15 +559,22 @@ def _stored_input_content_versions(stored: StoredVersion) -> Sequence[str] | Non
 
 
 def write_frame_recipe(
-    *, recipe_store: RecipeStore, spec_id: str, content_version: str, recipe: Recipe
+    *,
+    recipe_store: RecipeStore,
+    spec_id: str,
+    content_version: str,
+    recipe: Recipe,
+    run_warnings: RunWarnings | None = None,
 ) -> RecipeWritten:
-    """Store `recipe` for the frame and index its replay key. Return whether this call creates
-    the row and the hashes the row holds, which for a frame already holding a matching recipe
-    are the stored row's (`RecipeStore.write_recipe`).
+    """Store `recipe` for the frame and index its replay key, with the warnings an Analysis
+    run of it raised, `run_warnings` (`RecipeStore.write_recipe`). Return whether this call
+    creates the row and the hashes the row holds, which for a frame already holding a matching
+    recipe are the stored row's.
     """
     return recipe_store.write_recipe(
         _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe),
         route="recipe",
+        run_warnings=run_warnings,
     )
 
 
@@ -850,6 +858,7 @@ def record_published_frame(
     trace_id: str | None = None,
     recipe: Recipe | None = None,
     recipe_store: RecipeStore | None = None,
+    run_warnings: RunWarnings | None = None,
     steps: Sequence[Step] | None = None,
     enrichment: EnrichmentLookup | None = None,
 ) -> PublishResult:
@@ -870,7 +879,8 @@ def record_published_frame(
     `stored_frame_hash` over its links.
 
     A `recipe` goes to `recipe_store` after the version is verified, whether this call or an
-    earlier one recorded it. It takes no part in the body comparison. The caller refuses a
+    earlier one recorded it, with `run_warnings`, the warnings the analysis runner's run raised
+    (`RecipeStore.write_recipe`). It takes no part in the body comparison. The caller refuses a
     `recipe` with no `recipe_store` before it stores anything (`PublishRecipeStoreMissing`). A
     `recipe` the store refuses (`RecipeStore.write_refusal`) raises `RecipeFormRefused` once the
     inventory rows are written and before anything else is recorded, so a refused publish
@@ -978,7 +988,9 @@ def record_published_frame(
         if recipe_record is None or recipe_store is None:
             return None
         with phase("recipe"):
-            return recipe_store.write_recipe(recipe_record, route="publish")
+            return recipe_store.write_recipe(
+                recipe_record, route="publish", run_warnings=run_warnings
+            )
 
     with phase("check"):
         existing_version = snapshot_reader.read_version(spec_id, content_version)

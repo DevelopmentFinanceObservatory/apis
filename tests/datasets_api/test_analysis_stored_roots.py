@@ -238,12 +238,12 @@ def test_a_stored_request_shares_the_pinned_cut_requests_key_and_answer(
 # answers are filed under these keys, so a change to one recomputes every such answer once. A
 # Spec root's is the pinned cut request's key; `latest: true` is a member of its own key.
 _NEWEST_CUT_KEYS = {
-    ("summed", "spec_root"): "06bf74dc9a9ac66e596357c9eb3a02e891f2c191814bd4f95e530014e523cdc0",
-    ("summed", "latest"): "d12598c9bc9fcb0e81d2a0c6f86e58d88980af9131ddad22304ceb2419dbdb81",
+    ("summed", "spec_root"): "2957316b46324e18bc037730c9b82d6ef643668a2afade5a9148647f294c0bda",
+    ("summed", "latest"): "ccdeb8f635b10b8935795ff51dc166208426ff5075b403f0fd8f87aca9954eb0",
     ("unsummed-cut", "spec_root"): (
-        "1a14f3b37fe476f10552a57a47f494793d2a95d66a141afcf61724b8b8f2e26a"
+        "fe1a1a05ced077725423edba024fa97eabc4cd40dd3c078c771a4962897759fa"
     ),
-    ("unsummed-cut", "latest"): "e687f0f88535545217c6ee30a11a36a1ecadc3312aa98192f1b485850fe71746",
+    ("unsummed-cut", "latest"): "5c70ad31decf7745974c09f7b81e0b7add58de0ba53509b6d9387e5c62ecf97e",
 }
 
 
@@ -706,9 +706,9 @@ def _db_transactions(response: httpx.Response) -> int:
     ("step", "transactions"),
     [
         # The definition, the head version's state, the answer, the answer's frame state, the
-        # frame's move facts record under the serving stamp, and the answer's recipe. The
-        # roots' records, the frame's retention and the derived manifest's frame state come
-        # from the states read.
+        # frame's move facts record under the serving stamp, and the answer's recipe with its run
+        # warnings. The roots' records, the frame's retention and the derived manifest's frame
+        # state come from the states read.
         pytest.param(_UNSUMMED, 6, id="plain"),
         # Adds the recorded versions listed from the head and the recorded sum's state.
         pytest.param(_SUMMED, 8, id="groupby-implied"),

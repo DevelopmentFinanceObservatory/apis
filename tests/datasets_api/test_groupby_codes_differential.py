@@ -243,7 +243,7 @@ def code_index(*, absent_zero: bool, extra: Sequence[StatVarRow] = ()) -> CodeIn
         datasets=tuple(
             dataclasses.replace(dataset, absent_observation="zero" if absent_zero else "unknown")
             for dataset in DATASETS
-            if dataset.provenance == CRS
+            if dataset.id == CRS
         ),
         codes=_CODES,
         statvars=(*STAT_VARS, *extra),
@@ -637,6 +637,47 @@ def test_a_total_of_three_values_is_their_correctly_rounded_sum(
     assert [row[value] for row in whole[3]] == [math.fsum(sorted(values))]
 
 
+_NORTH = "provenance/LedgerNorth"
+_SOUTH = "provenance/LedgerSouth"
+
+
+def test_a_total_keeps_the_reporter_its_rows_share_and_no_other():
+    """`reporting_organisation` is no group key: Kenya's total, whose rows North reports
+    alone, keeps North, and Tanzania's, which sums North's row and South's, names no
+    reporter. The folded collapse gives the whole table's totals."""
+    members = ("SV_101_110_10", "SV_102_110_10")
+    rows = [
+        (f"dcid:{dcid}", "country/FRA", recipient, "2021", value, _USD, "OECD_DAC", CRS, reporter)
+        for dcid, recipient, value, reporter in (
+            (members[0], "country/KEN", 1.0, _NORTH),
+            (members[1], "country/KEN", 2.0, _NORTH),
+            (members[0], "country/TZA", 3.0, _NORTH),
+            (members[1], "country/TZA", 4.0, _SOUTH),
+        )
+    ]
+
+    whole, folded = both(
+        frame(rows, (*_COLUMNS, "reporting_organisation")),
+        mint=options(["crsPurpose", "time_period"], levels={"crsPurpose": 0}),
+        index=code_index(absent_zero=True),
+        resolved=tuple(f"dcid:{dcid}" for dcid in members),
+        entity_columns=_ROLES,
+        slice_rows=1,
+    )
+
+    assert folded == whole
+    assert whole[0] == "served"
+    columns = whole[2]
+    recipient, reporter, value = (
+        columns.index(column)
+        for column in ("financingRecipient", "reporting_organisation", "value")
+    )
+    assert sorted((row[recipient], row[reporter], row[value]) for row in whole[3]) == [
+        ("country/KEN", _NORTH, 3.0),
+        ("country/TZA", None, 7.0),
+    ]
+
+
 def _flipped(value: float) -> float:
     """`value` with the last bit of its significand flipped."""
     (bits,) = struct.unpack("<q", struct.pack("<d", value))
@@ -779,6 +820,7 @@ def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
         readings={},
         grain_columns=("time_period",),
         facet_columns=(),
+        attribute_columns=(),
         facet_order={},
         methods=(None,),
         rows=cast(groupby_codes._Rows, None),
@@ -789,6 +831,7 @@ def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
         value=pa.array([1.0, 9.0]),
         grain=(pa.array([1, 0], pa.int32()),),
         facets=(),
+        attributes=(),
     )
     texts: list[pa.Array] = []
     value_texts = groupby_codes._value_texts

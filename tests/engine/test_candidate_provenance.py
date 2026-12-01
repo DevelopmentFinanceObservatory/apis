@@ -1,9 +1,10 @@
 """Text-recognised provenance reaches each candidate's slots the query reads.
 
-The alternate binds the ODA flow and standard-grant finance the query reads
-(`phase_election.query_read_bindings`), which report `text_recognized`, and its
-representative's own values elsewhere, which report `binder`. Its family holds an ODA
-member, `_EXTRA_SV1`, beside the recalled flow-30 representative.
+The alternate settles the bind reply on its own shape as the elected shape does
+(`phase_election.settle_shape`), so it binds the ODA flow and standard-grant finance the
+query reads, which report `text_recognized`, and every other value it binds reports
+`binder`. Its family holds an ODA member, `_EXTRA_SV1`, beside the recalled flow-30
+member.
 """
 
 from __future__ import annotations
@@ -185,8 +186,8 @@ def _filter_for(spec, prop: str):
 
 def test_each_candidate_reports_text_recognized_on_the_slots_the_query_reads():
     """The elected candidate's forced filters report `text_recognized`, and so do the
-    alternate's slots it binds as the query reads them. The alternate's slots bound from its
-    representative report `binder`.
+    alternate's slots it binds as the query reads them. Its other bound slots report
+    `binder`.
     """
     result = _run(_QUERY, _ElectShape0AlsoPlausibleShape1LLM(), binder=ReplyBinder())
     assert result.status == "candidates"
@@ -209,7 +210,8 @@ def test_each_candidate_reports_text_recognized_on_the_slots_the_query_reads():
 
 
 def test_elected_candidate_carries_measure_elected_alt_does_not():
-    """The elected candidate carries measure-election provenance. The alternate uses its own arcs.
+    """The elected candidate carries measure-election provenance. The alternate carries
+    none.
 
     The fixture sets `measure_elected_properties` directly to isolate propagation.
     """

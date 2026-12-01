@@ -616,7 +616,7 @@ def _pointer_inputs(
     `ReleaseUnavailable` whatever the origin pointer holds. The loaded
     catalogue and the bound release decide the key a build carries; these
     only let an unchanged run skip loading them."""
-    served = _pointed_release_id()
+    served = pointed_release_id()
     origin = read_origin_pointer(settings.origin_catalogue_uri)
     if origin is None:
         return None
@@ -629,7 +629,7 @@ def _pointer_inputs(
     )
 
 
-def _pointed_release_id() -> str:
+def pointed_release_id() -> str:
     """The release id the pointer under `GRAPH_RELEASE_URI` names. Reads the
     pointer alone, so an unchanged run opens no release. Raises
     `ReleaseUnavailable` when the variable is unset or blank
@@ -825,5 +825,6 @@ __all__ = [
     "ReleaseUnavailable",
     "main",
     "nothing_to_build",
+    "pointed_release_id",
     "run",
 ]

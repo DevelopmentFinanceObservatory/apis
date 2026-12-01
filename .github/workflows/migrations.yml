@@ -135,7 +135,7 @@ jobs:
       # quoted-identifier path as migration 0001's {{RUNTIME_DB_USER}} and
       # 0012's {{WORKER_DB_USER}}. No membership grant here -- migration 0012
       # makes the worker role a member of the runtime role when `migrate up`
-      # runs. Migration 0053 grants `reference_gate_reader` its reads.
+      # runs. Migration 0054 grants `reference_gate_reader` its reads.
       - name: Create the datasets database and placeholder runtime/worker roles
         run: |
           psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \

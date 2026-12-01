@@ -131,7 +131,9 @@ class _Codes:
     `readings[column][code]` that StatVar's reading in the decoded `column`, `None` where the
     lookup has none. `facet_order[column][code]` is the sort rank of a facet code; a facet
     column whose codes are ranks holds `None` there. A column of one value over every row holds
-    `None` in `grain` or `facets`: it groups and orders nothing."""
+    `None` in `grain`, `facets` or `attributes`: it groups and orders nothing.
+    `attribute_columns` are the frame's `reshape.ColumnClassification.attribute_columns`,
+    which group nothing."""
 
     columns: Mapping[str, _Column]
     frame_columns: tuple[str, ...]
@@ -140,6 +142,7 @@ class _Codes:
     readings: Mapping[str, tuple[str | None, ...]]
     grain_columns: tuple[str, ...]
     facet_columns: tuple[str, ...]
+    attribute_columns: tuple[str, ...]
     facet_order: Mapping[str, tuple[int, ...] | None]
     methods: tuple[str | None, ...]
     rows: _Rows
@@ -149,13 +152,16 @@ class _Codes:
 class _Rows:
     """The rows one stage reads, one entry per row in each array: `origin`, the frame row
     holding its role, `time_period`, `unit`, `provenance` and `status` cells; `stat_var`, the
-    code of a StatVar whose decoded readings are the row's; its `value`; and its codes."""
+    code of a StatVar whose decoded readings are the row's; its `value`; and its codes. An
+    `attributes` code is the rank of the row's attribute cell, 0 for null, which is also the
+    cell of a total whose rows hold more than one."""
 
     origin: pa.Array
     stat_var: pa.Array
     value: pa.Array
     grain: tuple[pa.Array | None, ...]
     facets: tuple[pa.Array | None, ...]
+    attributes: tuple[pa.Array | None, ...]
 
     def __len__(self) -> int:
         return len(self.value)
@@ -167,6 +173,9 @@ class _Rows:
             value=self.value.take(positions),
             grain=tuple(None if codes is None else codes.take(positions) for codes in self.grain),
             facets=tuple(None if codes is None else codes.take(positions) for codes in self.facets),
+            attributes=tuple(
+                None if codes is None else codes.take(positions) for codes in self.attributes
+            ),
         )
 
 
@@ -262,6 +271,7 @@ def collapse_codes(
     selection: Mapping[str, frozenset[str]] | None = None,
     splice: SpliceRows | None = None,
     refuse_stat_vars: Callable[[frozenset[str]], None] | None = None,
+    after_first_stage: Callable[[], None] | None = None,
     deadline: float | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> CodesCollapse:
@@ -271,7 +281,8 @@ def collapse_codes(
 
     The checks run in the order of the whole-table render
     (`datasets_api.render._reshape_groupby_collapse`): `refuse_stat_vars` over every row's StatVar, `splice`'s
-    structure, the `stat_var` stage, `splice`'s missing members, then each later stage.
+    structure, the `stat_var` stage, `splice`'s missing members, `after_first_stage`, then each
+    later stage.
 
     Args:
         slices: The frame's slices, each coded, and its `splice` rows noted, as it arrives and
@@ -292,13 +303,17 @@ def collapse_codes(
             reads a kept code on every listed axis reach the stages.
         splice: A spliced composite's checks.
         refuse_stat_vars: The check of the frame's StatVars, raising before any stage does.
+        after_first_stage: A check run once the `stat_var` stage and `splice`'s missing
+            members pass, such as `datasets_api.groupby.ReporterCheck.refuse_unknown_absence`
+            over rows its caller noted as the slices passed.
         deadline: The instant of `clock` by which the fold must end, checked before each
             stage, `None` for none. A deadline leaves every answer and refusal of a fold that
             ends by it as they are.
         clock: The clock `deadline` is read on.
 
     Raises:
-        RollupNotSummableError: A stage's refusal, `refuse_stat_vars`'s or `splice`'s.
+        RollupNotSummableError: A stage's refusal, `refuse_stat_vars`'s, `splice`'s or
+            `after_first_stage`'s.
         ValueError: A group the expected population does not describe.
         FoldDeadlinePassed: `deadline` passed before a stage.
         FrameError: A slice the grammar refuses to widen.
@@ -357,6 +372,8 @@ def collapse_codes(
         rows = _fold_stage(codes, rows, stage)
         if index == 0 and splice is not None:
             splice.refuse_missing()
+        if index == 0 and after_first_stage is not None:
+            after_first_stage()
         columns = stage.plan.output_columns
         remaining = tuple(column for column in remaining if column != axis)
     return CodesCollapse(
@@ -431,10 +448,15 @@ class _Encoder:
             for column in frame_columns
             if column in classification.facet_axis_columns or column == STATUS_COLUMN
         )
+        attribute_columns = tuple(
+            column for column in frame_columns if column in classification.attribute_columns
+        )
         grain_columns = tuple(
             column
             for column in frame_columns
-            if column not in facet_columns and column not in (_STAT_VAR_COLUMN, _VALUE_COLUMN)
+            if column not in facet_columns
+            and column not in attribute_columns
+            and column not in (_STAT_VAR_COLUMN, _VALUE_COLUMN)
         )
         methods: tuple[str | None, ...] = (None,)
         if _MEASUREMENT_METHOD_COLUMN in coded:
@@ -448,6 +470,7 @@ class _Encoder:
             value=value,
             grain=tuple(_varying(coded[column].ranks) for column in grain_columns),
             facets=tuple(_varying(coded[column].ranks) for column in facet_columns),
+            attributes=tuple(_varying(coded[column].ranks) for column in attribute_columns),
         )
         return _Codes(
             columns={column: entry.column for column, entry in coded.items()},
@@ -457,6 +480,7 @@ class _Encoder:
             readings=readings,
             grain_columns=grain_columns,
             facet_columns=facet_columns,
+            attribute_columns=attribute_columns,
             facet_order={column: coded[column].order for column in facet_columns},
             methods=methods,
             rows=rows,
@@ -737,7 +761,28 @@ def _fold_stage(codes: _Codes, rows: _Rows, stage: _Stage) -> _Rows:
         value=totals,
         grain=output.grain,
         facets=facets,
+        attributes=_shared_attributes(output.attributes, grouped.stats),
     )
+
+
+def _shared_attributes(
+    attributes: tuple[pa.Array | None, ...], stats: pa.Table | None
+) -> tuple[pa.Array | None, ...]:
+    """Each group's attribute codes `attributes`, taken at its first row: the code where every
+    row of the group holds it, and 0, the null cell, where they differ, a null counting as one
+    value (`reshape.groupby_sum`)."""
+    if stats is None:
+        return attributes
+    shared: list[pa.Array | None] = []
+    for index, codes in enumerate(attributes):
+        if codes is None:
+            shared.append(None)
+            continue
+        one = array_kernel(
+            "equal", _flat(stats[f"attribute{index}_count_distinct"]), pa.scalar(1, pa.int64())
+        )
+        shared.append(array_kernel("if_else", one, codes, pa.scalar(0, pa.int32())))
+    return tuple(shared)
 
 
 @dataclass(frozen=True)
@@ -1035,6 +1080,11 @@ def _group_stats(rows: _Rows, groups: pa.Array, count: int, codes: _Codes) -> pa
         aggregations.append((name, "count_distinct", _ALL_VALUES))
         if codes.facet_columns[index] == _MEASUREMENT_METHOD_COLUMN:
             aggregations.extend(((name, "min"), (name, "max")))
+    for index, attribute in enumerate(rows.attributes):
+        if attribute is not None:
+            name = f"attribute{index}"
+            columns[name] = attribute
+            aggregations.append((name, "count_distinct", _ALL_VALUES))
     stats = _aggregate(columns, key="group", aggregations=aggregations)
     assert stats.num_rows == count
     return stats
@@ -1287,6 +1337,13 @@ def _method_cells(codes: _Codes, rows: _Rows) -> pa.Array:
     return methods.take(method)
 
 
+def _attribute_cells(codes: _Codes, rows: _Rows, column: str) -> pa.Array:
+    ranks = rows.attributes[codes.attribute_columns.index(column)]
+    if ranks is None:
+        return codes.columns[column].take(rows.origin)
+    return codes.columns[column].cells.take(ranks)
+
+
 def _frame_cells(codes: _Codes, rows: _Rows, columns: Sequence[str]) -> pa.Table:
     """The cells of `rows` in `columns`, frame or decoded columns: each total as a `float64`
     `value`, each group's method, and every other cell read back from its column's codes."""
@@ -1298,6 +1355,8 @@ def _frame_cells(codes: _Codes, rows: _Rows, columns: Sequence[str]) -> pa.Table
             cells[column] = _decoded_cells(codes, column, rows.stat_var)
         elif column == _MEASUREMENT_METHOD_COLUMN:
             cells[column] = _method_cells(codes, rows)
+        elif column in codes.attribute_columns:
+            cells[column] = _attribute_cells(codes, rows, column)
         else:
             cells[column] = codes.columns[column].take(rows.origin)
     return pa.table(cells)
@@ -1333,6 +1392,10 @@ def _output_table(codes: _Codes, rows: _Rows, *, columns: tuple[str, ...]) -> pa
                 sort_keys[name] = (
                     facet if order is None else pa.array(order, pa.int32()).take(facet)
                 )
+        elif column in codes.attribute_columns:
+            ranks = rows.attributes[codes.attribute_columns.index(column)]
+            if ranks is not None:
+                sort_keys[name] = ranks
         elif column in decoded:
             sort_keys[name] = output.column(column).combine_chunks()
     if not sort_keys or output.num_rows < 2:

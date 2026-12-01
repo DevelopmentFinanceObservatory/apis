@@ -52,7 +52,7 @@ from code_index.members import (
     FamilyQuery,
     ProvenanceScope,
     SourceNotInFamily,
-    absent_member_reads_zero,
+    absence_reads_zero_over,
     absent_readings,
     antichain_minimal_rows,
     canonical_identity,
@@ -72,6 +72,7 @@ from code_index.members import (
     listed_group,
     prepare_member_views,
     query_family,
+    reports_overlapping_accounts,
     shared_pins,
 )
 from code_index.query import IndexFamily, row_five_tuple
@@ -96,6 +97,7 @@ from dfo_platform.request_deadline import bounded_deadline
 from graph_release.context import served_origin_key
 from materialise.roles import DegenerateObservationProperties, axis_for_role, declared_role_for
 from origin_catalogue import current_catalogue
+from origin_catalogue.context import current_source_scope
 from origin_catalogue.families import FamilyKey
 from origin_catalogue.graph import mirrored_arcs
 from origin_catalogue.origins import UN_ID_PREFIX
@@ -154,6 +156,7 @@ from statvar_members import (
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
+    RoleClassElection,
     SlotBinding,
     elect_role_class,
     group_of_arcs,
@@ -171,6 +174,8 @@ if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
     from search.models import Slot, Spec, TimeWindow
+    from series_coverage.coverage_types import BoundRoles
+    from series_coverage.index import CoverageIndex
     from statvar_members import MemberEnumerator, MemberGroup
 
 logger = logging.getLogger(__name__)
@@ -869,7 +874,7 @@ def _measure_family_rows(
     matched = tuple(
         row
         for row in index.filter(constraints)
-        if not datasets.isdisjoint(row.provenances)
+        if not datasets.isdisjoint(row.datasets)
         and row.constraint_properties.keys()
         <= (own_keys if row_five_tuple(row) == query.five_tuple else sibling_keys)
         and all(
@@ -2200,6 +2205,59 @@ def shape_datasets(shape: ShapeDraft, index: CodeIndex | None = None) -> tuple[s
     return family.datasets if family is not None else ()
 
 
+def pair_datasets(
+    first: ShapeDraft, second: ShapeDraft, index: CodeIndex | None = None
+) -> tuple[str, ...]:
+    """The datasets within which a comparison of `first` and `second` reads both shapes'
+    codes (`bind.covered_leaves`). They are those publishing either shape's family
+    (`shape_datasets`), in first-seen order, or none (every row) when either shape has
+    none, so a shape the index does not carry never scopes the other to the other's own
+    datasets."""
+    index = index or get_index()
+    ours, theirs = shape_datasets(first, index), shape_datasets(second, index)
+    if not ours or not theirs:
+        return ()
+    return tuple(dict.fromkeys((*ours, *theirs)))
+
+
+def shape_vocabulary(shape: ShapeDraft) -> frozenset[str]:
+    """The constraint properties `shape` can carry into binding, its slots' properties, which
+    are also the code systems it reads qualifier text in. A slot a breakdown decision left out
+    (`ShapeDraft.omitted_slots`) stays in it. The query was read in the family's vocabulary,
+    and a term on that slot is one the answer leaves unapplied."""
+    return (
+        frozenset(slot.property_dcid for slot in shape.slot_keys if slot.property_dcid)
+        | shape.omitted_slots
+    )
+
+
+def vocabulary_datasets(
+    shapes: Iterable[ShapeDraft], index: CodeIndex | None = None
+) -> dict[frozenset[str], tuple[str, ...]]:
+    """Each vocabulary of `shapes` (`shape_vocabulary`) and the datasets whose rows its
+    reading binds codes in (`qualifier_match.bindable_codes`). They are those publishing the
+    family of each of its shapes (`shape_datasets`), in first-seen order, or none (every
+    row) when one of its shapes has none.
+
+    A reading is keyed by its vocabulary alone, so the shapes sharing one read a text alike,
+    and a code binds in it when one of them can bind it. Each shape then judges its own
+    codes on its own datasets' rows (`bind.covered_leaves`, the unbindable qualifiers and
+    the exclusion judgement)."""
+    index = index or get_index()
+    scopes: dict[frozenset[str], tuple[str, ...]] = {}
+    every_row: set[frozenset[str]] = set()
+    for shape in shapes:
+        vocabulary = shape_vocabulary(shape)
+        datasets = shape_datasets(shape, index)
+        if not datasets:
+            every_row.add(vocabulary)
+        scopes[vocabulary] = tuple(dict.fromkeys((*scopes.get(vocabulary, ()), *datasets)))
+    return {
+        vocabulary: () if vocabulary in every_row else datasets
+        for vocabulary, datasets in scopes.items()
+    }
+
+
 def declared_datasets(shape: ShapeDraft, index: CodeIndex) -> list[DatasetDeclaration]:
     """The declared datasets `shape` answers from: the dataset it names
     (`ShapeDraft.named_dataset`), else those candidacy stamped on it (`ShapeDraft.datasets`),
@@ -2488,25 +2546,57 @@ def apply_slot_expansions(slots: list[Slot], expansions: dict[str, Expansion]) -
     return result
 
 
-def apply_slot_summability(slots: list[Slot], identity: BaseIdentity) -> list[Slot]:
+def apply_slot_summability(
+    slots: list[Slot],
+    identity: BaseIdentity,
+    *,
+    years: Iterable[int] | None = None,
+    coverage: CoverageIndex | None = None,
+    stat_vars: Collection[str] | None = None,
+    bound: BoundRoles | None = None,
+) -> list[Slot]:
     """Set each slot's ``summable``: whether a Datasets ``groupby`` sum over the slot
     yields one complete series for the family `identity` denotes.
 
     True for a slot whose property is a declared-summable code system
     (``code_index.types.summable_axes``, the axes the datasets door's ``groupby``
     collapses), when the dataset elected for the family (``identity_dataset``) reads an
-    absent observation as zero (``code_index.members.absent_member_reads_zero``, the
-    reading the mint's sum applies to a member with no rows). False for every other
-    slot: one with no property, one on a code system not declared summable, and every
-    slot of a family with no elected dataset or with a dataset that declares no absence
-    reading, where a member with no rows refuses the sum.
+    absent observation as zero over the answer's `years`
+    (``code_index.members.absence_reads_zero_over``, the reading the mint's sum applies to a
+    member with no rows). A dataset declaring ``members_report_overlapping_accounts`` reads
+    zero there only when each member filing the answer's series holds an observation in
+    every one of `years` (``CoverageIndex.provenance_years``). The members judged are those
+    the bound source scope admits among the filers of the read plan's member StatVars
+    `stat_vars` under its bound roles `bound` in `coverage` (`_plan_filers`), every filer
+    the Datasets collapse of the same frame can judge (``datasets_api.groupby.ReporterCheck``).
+    Such a dataset reads not summable with no `years`, `coverage` or `stat_vars`, and where
+    the collapse refuses whatever the years: a series a facet naming no provenance files,
+    and a StatVar the coverage holds with no role names. A plan with no admitted filer
+    reads not summable too, since the sum needs at least one filer and each filer must hold
+    every year.
+    False for every other slot: one with no property, one on a code system not declared
+    summable, and every slot of a family with no elected dataset or with a dataset that
+    declares no absence reading, where a member with no rows refuses the sum.
     The binding does not enter. Order-preserving. ``build_spec`` calls this on every
     slots list it assembles, so every served slot carries the flag.
     """
     index = get_index()
+    dataset = identity_dataset(identity)
+    members: tuple[str, ...] | None = ()
+    if reports_overlapping_accounts(index, dataset):
+        members = _plan_filers(
+            index, dataset, coverage=coverage, stat_vars=stat_vars, bound=bound or {}
+        )
     summable: frozenset[str] = (
         summable_axes(index.declarations)
-        if absent_member_reads_zero(index, identity_dataset(identity))
+        if members is not None
+        and absence_reads_zero_over(
+            index,
+            dataset,
+            members=members,
+            years=years,
+            held_years=coverage.provenance_years if coverage is not None else None,
+        )
         else frozenset()
     )
     return [
@@ -2515,6 +2605,42 @@ def apply_slot_summability(slots: list[Slot], identity: BaseIdentity) -> list[Sl
         )
         for slot in slots
     ]
+
+
+def _plan_filers(
+    index: CodeIndex,
+    dataset: str | None,
+    *,
+    coverage: CoverageIndex | None,
+    stat_vars: Collection[str] | None,
+    bound: BoundRoles,
+) -> tuple[str, ...] | None:
+    """The members of `dataset` the bound source scope admits (`_admitted_members`) that
+    file a series of `stat_vars` under `bound` in `coverage` (``CoverageIndex.filers``).
+    None, which reads not summable, with no `coverage` or `stat_vars`, when a facet naming
+    no provenance files one of those series, and when `coverage` holds one of `stat_vars`
+    with no role names, the two absences the collapse refuses whatever the years."""
+    if coverage is None or stat_vars is None:
+        return None
+    if any(coverage.covers(sv) and sv not in coverage.role_names for sv in stat_vars):
+        return None
+    filers = coverage.filers(variables=stat_vars, bound=bound)
+    if None in filers:
+        return None
+    return tuple(member for member in _admitted_members(index, dataset) if member in filers)
+
+
+def _admitted_members(index: CodeIndex, dataset: str | None) -> tuple[str, ...]:
+    """The member provenances of `dataset` the bound source scope admits, every member under
+    no scope and under a scope admitting none, as a mint reads them
+    (``materialise.member_folds.admitted_members``)."""
+    if dataset is None:
+        return ()
+    members = tuple(index.provenances_of(dataset))
+    scope = current_source_scope()
+    if scope is None:
+        return members
+    return tuple(member for member in members if member in scope) or members
 
 
 def apply_declaration_version(spec: Spec, bindings: Sequence[SlotBindingDraft]) -> Spec:
@@ -2581,7 +2707,7 @@ def _published_by(
     """The rows of `rows` one of `datasets` publishes, or all of them for `None`."""
     if datasets is None:
         return rows
-    return tuple(row for row in rows if any(dataset in row.provenances for dataset in datasets))
+    return tuple(row for row in rows if any(dataset in row.datasets for dataset in datasets))
 
 
 def five_tuple_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
@@ -2868,6 +2994,13 @@ def held_family_exact(shape: ShapeDraft) -> bool:
     return family is not None and family.un_only
 
 
+def holds_family_members(shape: ShapeDraft) -> bool:
+    """Whether the bound catalogue's tables hold at least one member of the family `shape`
+    is stamped with (`ShapeDraft.held_family`, `_held_members`). False for a shape holding
+    no family, or one whose family the catalogue does not list. Reads no graph."""
+    return shape.held_family is not None and bool(_held_members(shape.held_family).arcs)
+
+
 async def read_held_families(shapes: Iterable[ShapeDraft]) -> None:
     """Read the families each of `shapes` stands for (`ShapeDraft.held_family`,
     `ShapeDraft.twin_families`) into the request's memo (`held_family_memo`) off the event
@@ -3030,12 +3163,25 @@ def _recall_role_election(
     recall: Mapping[str, MemberFacts], query: FamilyQuery
 ) -> tuple[frozenset[str], tuple[str, ...]] | None:
     """Return the role set `query` elects among `recall` and its least-constrained
-    members, or `None` when the election decides nothing.
+    members, or `None` when the election decides nothing (`_recall_election`), and when it
+    ties."""
+    election = _recall_election(recall, query)
+    if election is None or election.tied:
+        return None
+    roles = recall[election.members[0]].read_declared_roles()
+    return frozenset(roles), election.members
+
+
+def _recall_election(
+    recall: Mapping[str, MemberFacts], query: FamilyQuery
+) -> RoleClassElection | None:
+    """The role-class election `query` runs among `recall`, or `None` when it decides
+    nothing.
 
     The election is `statvar_members.elect_role_class`, the one the mint's graph walk
     runs, over the recalled members that match the query's slots. It decides nothing when
-    the members declare one role set, when none matches the slots, when it ties, and when
-    a member's role arc is degenerate."""
+    the members declare one role set, when none matches the slots, and when a member's
+    role arc is degenerate."""
     try:
         roles = {sv: member.read_declared_roles() for sv, member in recall.items()}
     except DegenerateObservationProperties:
@@ -3045,7 +3191,7 @@ def _recall_role_election(
     matching = [sv for sv, member in recall.items() if _matches_query_slots(member, query.slots)]
     if not matching:
         return None
-    election = elect_role_class(
+    return elect_role_class(
         {sv: recall[sv].read_constraints() for sv in matching},
         roles,
         matching,
@@ -3053,9 +3199,27 @@ def _recall_role_election(
         open_role_keys=query.open_role_keys,
         readings=absent_readings(get_index()),
     )
-    if election.tied:
-        return None
-    return frozenset(roles[election.members[0]]), election.members
+
+
+def role_classes_tie(shape: ShapeDraft, query: FamilyQuery) -> bool:
+    """Whether the role-class election `query` runs among the members `shape` stands for
+    (`shape_population_arcs`) ties, so no family of them answers the roles `query` binds
+    and the walk refuses (`statvar_members.MemberRoleDisagreement`).
+
+    The election is `_recall_election`'s. A shape the index decides, an exact shape and a
+    shape spanning ratio twins never tie. World Bank IDS disbursements to a recipient tie:
+    its series by creditor and recipient are keyed on the financing resource, and its
+    recipient totals on the creditor type, so neither role set's keys hold the other's."""
+    if (
+        not shape.sv_arc_facts
+        or spans_ratio_twins(shape)
+        or shape.sv_arc_facts_complete
+        or index_decides(get_index(), query)
+    ):
+        return False
+    recall = {sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in shape_population_arcs(shape).items()}
+    election = _recall_election(recall, query)
+    return election is not None and election.tied
 
 
 def _recall_role_class(
@@ -3612,20 +3776,39 @@ def _shape_held_family(shape: ShapeDraft) -> FamilySummary | None:
 
 
 def _walked_label(shape: ShapeDraft, group: MemberGroup, members: Mapping[str, dict]) -> str:
-    """The label of `shape` once the walk settles `group`, whose arcs `members` holds. A
-    family the catalogue's tables hold keeps the label derive or a resubmit gave it by
-    `walked_family_label`, which for a family with no total and no UN membership is the
-    name of the first member in the caller's order; any other reads as the first member
-    of `group`, least constrained first, with a name, else `shape`'s label."""
-    if _shape_held_family(shape) is not None:
+    """The label of `shape` once the walk settles `group`, whose arcs `members` holds.
+
+    A family the catalogue's tables hold keeps the label derive or a resubmit gave it by
+    `walked_family_label` where that label names the family: its total's name or a UN
+    family's shared values. Any shape keeps a label naming a member the walk elected, the
+    name derive read the query's words against. A label naming no elected member names
+    what the walk elected: several members read as their population type and the values
+    they all share (`shape.family_label`), in the shape's own property and value labels,
+    and one member reads as its name. "External debt disbursements to Kenya" recalls IDS's
+    IMF credit beside its recipient totals by creditor type, and the walk elects fifteen
+    totals, so the answer reads as a financial flow of disbursements in place of the IMF
+    credit's name. "Concessional loans to Sri Lanka" keeps the name of IDS's concessional
+    debt disbursements, which the walk elects beside the other concessional debt flows."""
+    held = _shape_held_family(shape)
+    if held is not None and (
+        shape.label == held.total_name or (len(held.members) > 1 and held.un_only)
+    ):
         return shape.label
+    elected = {m.stat_var: members[m.stat_var] for m in group.members if m.stat_var in members}
+    if any(read_name(arcs, sv) == shape.label for sv, arcs in elected.items()):
+        return shape.label
+    if len(elected) > 1:
+        return family_label(
+            population_type_label=shape.pop_type_name or shape.pop_type_dcid,
+            member_constraints=[read_constraints(arcs) for arcs in elected.values()],
+            prop_labels={
+                key.property_dcid: key.label for key in shape.slot_keys if key.property_dcid
+            },
+            value_labels=shape.value_labels or {},
+        )
     return (
         walked_family_label(
-            {m.stat_var: members[m.stat_var] for m in group.members if m.stat_var in members},
-            held=None,
-            population_type_label=None,
-            prop_labels={},
-            value_labels={},
+            elected, held=None, population_type_label=None, prop_labels={}, value_labels={}
         )
         or shape.label
     )
@@ -4203,6 +4386,8 @@ def elect_five_tuple_family(
     *,
     series_at_places: Callable[[ShapeDraft], bool | None] | None = None,
     stated_words: Callable[[ShapeDraft], AbstractSet[str]] | None = None,
+    noted_words: Callable[[ShapeDraft], AbstractSet[str]] | None = None,
+    ties: Callable[[ShapeDraft], bool] | None = None,
 ) -> list[ShapeDraft]:
     """Keep the family of a five-tuple and role class that reads the most of the query, and
     return the shapes that remain, in order.
@@ -4213,8 +4398,7 @@ def elect_five_tuple_family(
 
     1. A family reading fewer of the query's phrases than another (`reads_fewer`) leaves.
        `phrases_read` gives the phrases each family's own codes read
-       (`query_phrases_read`), and on the region path the words its datasets note beside
-       them (`phase_rank_bind._phrases_reader`). "Imputed multilateral ODA to basic
+       (`query_phrases_read`). "Imputed multilateral ODA to basic
        education" reads the sector only on the sectors table, so DAC2a's imputed multilateral
        total leaves, and
        "net disbursements" reads a netting basis only the CRS rows hold, so the debt
@@ -4227,7 +4411,14 @@ def elect_five_tuple_family(
        stated word adds nothing beside a rival that codes it, as DAC1 reads "bilateral
        ODA" as one aid type, and nothing beside a rival the index does not carry, whose
        series name what they hold in words no phrase records: a debt series by bilateral
-       creditors compares with the CRS as it does without the word.
+       creditors compares with the CRS as it does without the word. `noted_words` gives
+       the query words a family's datasets note (`phase_rank_bind.dataset_noted_words`).
+       The family reads them beside a rival only where it reads a phrase of its own codes
+       that the rival does not read. "Climate ODA from Germany to Kenya" reads "climate"
+       on the climate table and not on the CRS, so the table's noted "ODA" reads there
+       too and the CRS, reading "ODA" alone, leaves. "Aid attributed to donors" reads only
+       the measure on the climate table and DAC2a's imputed line alike, so the noted "aid"
+       reads nothing and both stay.
     2. Between families reading the same phrases, as rule 1 reads them, one holding no
        series at the places the
        part names leaves when another holds one. `series_at_places` says whether a family
@@ -4235,14 +4426,21 @@ def elect_five_tuple_family(
        the part names no place, or the coverage index holds none of the family's members.
        "Other official flows from Germany to Brazil" reads alike on the CRS and DAC2b, and
        DAC2b, whose bilateral donors report only against aggregate recipients, leaves for
-       the CRS. Without `series_at_places` no family leaves on this rule.
+       the CRS. Without `series_at_places` no family leaves on this rule. Among the same
+       families, one whose members' role-class election ties for the roles the part binds
+       leaves when another's does not. `ties` says whether it does
+       (`role_classes_tie`): no family of those members answers, and the walk refuses.
+       "Disbursements to Kenya" reads alike on World Bank IDS and DAC2a, and IDS, whose
+       series by creditor and recipient and whose recipient totals hold different
+       constraint keys, leaves for DAC2a. Without `ties` no family leaves on it.
     3. Between a family the index carries and one it does not, neither reading fewer, the
        family with the stronger recall score stays. An unscored family loses to a scored
        one.
 
     Each rule runs among the families the rules before it keep. Reading fewer is a strict
     partial order, with a stated word too, since it counts only beside a rival that reads
-    it in no phrase. Rule 2 drops a family only beside one that holds a series and stays, and
+    it in no phrase. Rule 2 drops a family only beside one that holds a series, or does not
+    tie, and stays, and
     recall score is a total order, so each leaves a family standing, and families no rule
     separates all stay, for bind to choose among.
     """
@@ -4258,15 +4456,23 @@ def elect_five_tuple_family(
     def score(shape: ShapeDraft) -> float:
         return -1.0 if shape.representative_score is None else shape.representative_score
 
-    def read(shape: ShapeDraft, rival: ShapeDraft) -> AbstractSet[str]:
-        """The phrases `shape` reads beside `rival`: those its codes read, and, beside a
-        rival the index carries, each word its datasets state that lies in no phrase
-        `rival` reads."""
+    def noted(shape: ShapeDraft, rival: ShapeDraft) -> AbstractSet[str]:
+        """The phrases `shape`'s codes read, and its noted words where those phrases hold
+        one `rival`'s codes do not read."""
         phrases = phrases_read(shape)
+        if noted_words is None or phrases_within(phrases, phrases_read(rival)):
+            return phrases
+        return phrases | noted_words(shape)
+
+    def read(shape: ShapeDraft, rival: ShapeDraft) -> AbstractSet[str]:
+        """The phrases `shape` reads beside `rival`: those its codes read, its noted words
+        where it reads a phrase `rival` does not (`noted`), and, beside a rival the index
+        carries, each word its datasets state that lies in no phrase `rival` reads."""
+        phrases = noted(shape, rival)
         stated = stated_words(shape) if stated_words is not None else ()
         if not stated or not index_carries_shape(rival, index):
             return phrases
-        theirs = phrases_read(rival)
+        theirs = noted(rival, shape)
         return phrases | {word for word in stated if not phrases_within({word}, theirs)}
 
     read_most = [
@@ -4294,11 +4500,9 @@ def elect_five_tuple_family(
             and phrases_within(read(shape, other), read(other, shape))
             and phrases_within(read(other, shape), read(shape, other))
         ]
-        return (
-            bool(alike)
-            and holds_series(shape) is False
-            and any(holds_series(other) is True for other in alike)
-        )
+        if holds_series(shape) is False and any(holds_series(other) is True for other in alike):
+            return True
+        return ties is not None and ties(shape) and any(not ties(other) for other in alike)
 
     with_series = [shape for shape in read_most if not unserved(shape)]
     return [

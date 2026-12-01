@@ -12,7 +12,11 @@ the same ceiling and caps the list at `NODES_MAX_DCIDS`. The allowlist excludes 
 The single read is a batch of one: a missing node answers 404 `node_not_held`, and in a batch
 it is `{ref, status: "not_held"}`. A group or region the membership policy holds opens with or
 without a graph node, since the membership authority vouches for it until the graph carries it,
-as the members route and resolve hold it.
+as the members route and resolve hold it. A code row the code index holds opens the same way:
+a parent code DFO declares (`code_index.declarations.DeclaredParent`) is a row with no graph
+node until the graph enumerates one, and its envelope takes the row's name as the label and
+its definition as the description. A graph that holds the node serves its own name and
+description.
 
 Labels skip names equal to the target dcid. A Provenance's label prefers its parent Dataset's
 name. A group, and a region the membership policy holds, take the membership authority's
@@ -211,17 +215,22 @@ class _Tables:
             return None
         return self.membership.get(dcid)
 
+    def holds_code(self, dcid: str) -> bool:
+        return self.code_index.code_by_dcid(dcid) is not None
+
 
 @dataclass(frozen=True, slots=True)
 class _Read:
     """The arcs of every node the read holds, its kind, the names of its label targets, and
     each variable's definition. A group or region the membership policy holds without a graph
-    node has empty arcs."""
+    node has empty arcs, and a code row the graph holds no node of has empty arcs and is listed
+    in `from_index`."""
 
     arcs: dict[str, Arcs]
     kinds: dict[str, Kind]
     labels: NodeArcsByDcid
     definitions: dict[str, CardDefinition]
+    from_index: frozenset[str] = frozenset()
 
     @property
     def stat_vars(self) -> list[str]:
@@ -253,11 +262,14 @@ def _read_nodes_sync(
     confirmed = graph.node_arcs_many(dcids, properties=_ALLOWLIST, deadline=deadline)
     arcs: dict[str, Arcs] = {}
     kinds: dict[str, Kind] = {}
+    from_index: set[str] = set()
     for dcid in dcids:
         node_arcs = confirmed.get(dcid)
         if node_arcs is None:
             if tables.held_membership(dcid) is None:
-                continue
+                if not tables.holds_code(dcid):
+                    continue
+                from_index.add(dcid)
             node_arcs = {}
         arcs[dcid] = node_arcs
         kinds[dcid] = classify(
@@ -288,7 +300,13 @@ def _read_nodes_sync(
         if variables
         else {}
     )
-    return _Read(arcs=arcs, kinds=kinds, labels=labels, definitions=definitions)
+    return _Read(
+        arcs=arcs,
+        kinds=kinds,
+        labels=labels,
+        definitions=definitions,
+        from_index=frozenset(from_index),
+    )
 
 
 @dataclass(slots=True)
@@ -341,6 +359,11 @@ class _NodeBuilder:
         kind = self._read.kinds[dcid]
         built = _Built(built_from={"code_index": self._tables.code_index.stamp.content_hash})
         label = _label(arcs, dcid)
+        description = first_value(arcs, "description")
+        if dcid in self._read.from_index:
+            row = self._tables.code_index.code_by_dcid(dcid)
+            assert row is not None, "from_index names a code row only"
+            label, description = row.label, row.definition
         block: BaseModel | None
         match kind:
             case "stat_var":
@@ -378,7 +401,7 @@ class _NodeBuilder:
             "label": label,
             "kind": kind,
             "types": list(arcs.get("typeOf", ())),
-            "description": first_value(arcs, "description"),
+            "description": description,
             "links": built.links,
             "gaps": built.gaps,
             "built_from": built.built_from,
@@ -624,11 +647,14 @@ async def _read_held(deps: GraphDeps, dcids: list[str], tables: _Tables) -> tupl
 
 async def holds_node(request: Request, deps: GraphDeps, dcid: str) -> bool:
     """Whether the deployment holds `dcid`: a node the graph holds, or a group or region the
-    membership policy holds with or without a graph node."""
+    membership policy holds with or without a graph node, or a code row the code index holds."""
     membership = published_membership(request)
     if membership is not None and dcid in membership:
         return True
-    read, _ = await _read_held(deps, [dcid], _tables(request))
+    tables = _tables(request)
+    if tables.holds_code(dcid):
+        return True
+    read, _ = await _read_held(deps, [dcid], tables)
     return dcid in read.kinds
 
 

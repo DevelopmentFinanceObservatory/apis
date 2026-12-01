@@ -51,6 +51,7 @@ def _chunks(
 _PIVOT_CLASSIFICATION = ColumnClassification(
     facet_axis_columns=frozenset({"unit", "measurementMethod", "provenance"}),
     non_droppable_columns=frozenset({"stat_var", "recipient", "time_period", "unit", "provenance"}),
+    attribute_columns=frozenset(),
 )
 
 

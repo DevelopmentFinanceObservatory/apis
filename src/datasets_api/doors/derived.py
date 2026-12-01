@@ -67,6 +67,7 @@ from starlette.types import Message, Receive, Scope, Send
 from artifact_store import ArtifactSigningError, Tier
 from artifact_store.inventory import InventoryBatch
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
+from code_index.query import CodeIndex
 from dataset_store.snapshot import (
     ArtifactNotFound,
     ServableVersion,
@@ -82,7 +83,7 @@ from datasets_api import (
     routing,  # noqa: F401
 )
 from datasets_api.admission import bounded_materialise_slot
-from datasets_api.analysis import derived_facts_stamp
+from datasets_api.analysis import derived_facts_stamp, overlapping_reporters
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_snapshot import ArtifactExpired, SnapshotSigningFailed
@@ -121,6 +122,7 @@ from datasets_api.manifest_models import (
     MoveFactsWire,
     PartyTotalsLeftOutModel,
     RetentionModel,
+    WarningModel,
 )
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
@@ -235,6 +237,19 @@ class DerivedManifest(BaseModel):
         "run's result stated none, when the stored record is one this build cannot read, and "
         "when the pair serves no frame file"
     )
+    warnings: list[WarningModel] = Field(
+        default_factory=list,
+        description=(
+            "the warnings Analysis runs of the recipe raised (`reporters_summed`) under an "
+            "overlap policy this request serves: the store keeps a run's warnings beside the "
+            "recipe, which is written once, under the reporters the run's code index declared "
+            "overlapping, and a stored row is read when those reporters are all among the ones "
+            "this request's code index declares. Empty when no such run warned, for a frame "
+            "stored without a recipe, and for a frame a client published before any run warned. "
+            "The stored Analysis answer of the same request reads the same rule, so the two "
+            "agree"
+        ),
+    )
 
 
 def derived_reads(current: Deps) -> DerivedReads:
@@ -251,11 +266,17 @@ def derived_reads(current: Deps) -> DerivedReads:
 
 
 def derived_manifest_model(
-    *, id: str, content_version: str, current: Deps, read_facts: bool = True
+    *,
+    id: str,
+    content_version: str,
+    current: Deps,
+    code_index: CodeIndex,
+    read_facts: bool = True,
 ) -> DerivedManifest:
     """The `DerivedManifest` `GET /api/datasets/derived/{id}/{content_version}` answers, read
-    now, validated once, for a caller that dumps it inside its own body. With `read_facts`
-    false its `move_facts` is left unread, null, for a caller that states a record it read.
+    now under the overlap policy of `code_index`, the request's code index, validated once, for
+    a caller that dumps it inside its own body. With `read_facts` false its `move_facts` is
+    left unread, null, for a caller that states a record it read.
 
     Raises:
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
@@ -265,6 +286,7 @@ def derived_manifest_model(
         content_version=content_version,
         reads=derived_reads(current),
         site=current.settings.site,
+        serving_policy=overlapping_reporters(code_index),
         read_facts=read_facts,
     )
     return DerivedManifest.model_validate(manifest_body(facts))
@@ -277,7 +299,7 @@ def derived_manifest(*, id: str, content_version: str, current: Deps) -> dict[st
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
     """
     return derived_manifest_model(
-        id=id, content_version=content_version, current=current
+        id=id, content_version=content_version, current=current, code_index=current.code_index
     ).model_dump(mode="json")
 
 

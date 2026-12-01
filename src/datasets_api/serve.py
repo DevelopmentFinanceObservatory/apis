@@ -81,7 +81,7 @@ from code_index.composites import (
     composite_ref,
     population_check,
 )
-from code_index.members import absent_member_reads_zero
+from code_index.members import absent_reads_zero_in
 from code_index.query import CodeIndex
 from code_index.types import CompositeDeclaration, PartyRow
 from dataset_store.clock import utc_now
@@ -754,7 +754,13 @@ def _materialise_scoped(
                     precomputed_probe=precomputed_probe,
                     deadline=deadline,
                     progress=progress,
-                    absent_reads_zero=partial(absent_member_reads_zero, code_index),
+                    absent_reads_zero=partial(
+                        absent_reads_zero_in,
+                        code_index,
+                        held_years=None
+                        if coverage_index is None
+                        else coverage_index.provenance_years,
+                    ),
                 )
         except DefaultFacetUndefinedError as exc:
             if exc.request is not None:
@@ -861,7 +867,7 @@ def _materialise_components(
         part = [request for request in requests if request.component == component.role]
         if not part:
             continue
-        with pinned_provenance_scope(component.identity):
+        with pinned_provenance_scope(component.identity, code_index=code_index):
             result, un_blocked = materialise(part, ceiling=remaining, precomputed_probe=None)
         runs.append(
             _ComponentRun(
@@ -899,14 +905,18 @@ def _materialise_components(
 
 
 def _component_findings(
-    runs: Sequence[_ComponentRun], *, graph: GraphReader, deadline: float | None
+    runs: Sequence[_ComponentRun],
+    *,
+    graph: GraphReader,
+    code_index: CodeIndex,
+    deadline: float | None,
 ) -> _OriginFindings:
     """The origin findings of a composite's component runs, each read under its component
     identity's pinned provenances, its warnings once each and its gaps in run order."""
     warnings: list[WarningModel] = []
     gaps: list[OriginGap] = []
     for run in runs:
-        with pinned_provenance_scope(run.identity):
+        with pinned_provenance_scope(run.identity, code_index=code_index):
             findings = _origin_findings(
                 run.requests,
                 probe_empty=run.probe_empty,
@@ -981,7 +991,7 @@ def build_version(
     un_blocked: UnBlockedPlaces | None = None
     runs: tuple[_ComponentRun, ...] | None = None
     if components is None:
-        with pinned_provenance_scope(stored.identity):
+        with pinned_provenance_scope(stored.identity, code_index=deps.code_index):
             result, un_blocked = materialise(
                 requests, ceiling=ceiling, precomputed_probe=precomputed_probe
             )
@@ -1099,7 +1109,7 @@ def describe_version(
         built, subject_id=stored.spec_id, enrichment=deps.enrichment, deadline=deps.deadline
     )
     with (
-        pinned_provenance_scope(stored.identity)
+        pinned_provenance_scope(stored.identity, code_index=deps.code_index)
         if labelled.component_runs is None
         else nullcontext()
     ):
@@ -1123,7 +1133,10 @@ def describe_version(
             origin = _NO_ORIGIN_FINDINGS
         elif labelled.component_runs is not None:
             origin = _component_findings(
-                labelled.component_runs, graph=deps.graph, deadline=deps.deadline
+                labelled.component_runs,
+                graph=deps.graph,
+                code_index=deps.code_index,
+                deadline=deps.deadline,
             )
         else:
             assert labelled.un_blocked is not None

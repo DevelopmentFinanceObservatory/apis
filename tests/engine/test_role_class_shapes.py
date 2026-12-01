@@ -73,6 +73,7 @@ from search.engine.retrieval.bound_values import (
     measure_family_cache_key,
     measure_family_partitions,
     query_phrases_read,
+    role_classes_tie,
     shape_five_tuple,
     shape_member_facts,
     shape_population_arcs,
@@ -607,6 +608,105 @@ def test_a_tie_only_the_walk_sees_is_not_answered_from_the_sample(nodes: dict):
             walks=RoleClassWalks(_walk_reader(nodes)),
             arcs_graph=FakeGraph(nodes=nodes, obs={}, detect={}, resolve={}),
         )
+
+
+_IDS_BILATERAL = "Amount_FinancialFlow_Disbursement_IDSCreditorTypeBLAT_Nominal"
+_IDS_IMF_CREDIT = "Amount_FinancialFlow_Disbursement_DebtInstrument_Nominal"
+# The recalled sample of "external debt disbursements to Kenya": a World Bank IDS recipient
+# total by creditor type and a lender's series keyed on the financing resource. The fixture
+# index lists every IDS row of the five-tuple, the total's by-creditor twin included, so the
+# walk elects over them (`code_index.members.listed_group`).
+_IDS_TWINNED_NODES = {
+    _IDS_BILATERAL: _node(
+        "Disbursements on external debt, bilateral creditors",
+        _RECIPIENT,
+        population_type="FinancialFlow",
+        financialFlowType="Disbursement",
+        idsCreditorType="IDSCreditorTypeBLAT",
+    ),
+    _IDS_IMF_CREDIT: _node(
+        "Disbursements on external debt (debt instrument)",
+        _PAIR,
+        population_type="FinancialFlow",
+        financialFlowType="Disbursement",
+        financingResource="DebtInstrument",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("role_keys", "roles", "imf_credit", "label"),
+    [
+        (("destination",), _RECIPIENT, False, "FinancialFlow [financialFlowType=Disbursement]"),
+        (
+            ("origin", "destination"),
+            _PAIR,
+            True,
+            _IDS_TWINNED_NODES[_IDS_IMF_CREDIT]["label"],
+        ),
+    ],
+    ids=["external debt disbursements to Kenya", "from China to Kenya"],
+)
+def test_ids_disbursements_elect_the_twinned_totals_for_a_recipient_alone(
+    bind_catalogue, role_keys, roles, imf_credit, label
+):
+    """Every IDS recipient total of disbursements displaces its by-creditor twin, and the
+    lender's series has none. With the recipient alone bound, the walk elects the totals
+    in place of refusing on the tie. With the creditor bound too, the series by creditor
+    answer, the lender's among them. The sample is named by the lender's series. Where the
+    walk leaves it out, the label names what the elected series share; where the walk
+    elects it, the label keeps its name, the one recall read the query's words against, as
+    "concessional loans to Sri Lanka" keeps IDS's concessional debt disbursements. The catalogue
+    holds a family of the five-tuple, as the dev build's mixes CRS and IDS rows, and the
+    fake graph labels no property or value."""
+    nodes = _IDS_TWINNED_NODES
+    bind_catalogue(
+        restrictive_catalogue(
+            provenances=[provenance_row(_WDI, BASE)],
+            base_variables={dcid: ([_WDI], []) for dcid in nodes},
+            arcs=build_arc_tables(
+                dfo={},
+                base={dcid: node["arcs"] for dcid, node in nodes.items()},
+                schema={},
+            ),
+        )
+    )
+    # Recall scores the lender's series first, so the sample takes its name.
+    (shape,) = derive_shapes(
+        confirmed_svs=list(nodes),
+        graph=FakeGraph(nodes=nodes, obs={}, detect={}, resolve={}),
+        sv_scores={_IDS_IMF_CREDIT: 0.9, _IDS_BILATERAL: 0.8},
+    )
+    disbursement = SlotBindingDraft(
+        axis="how",
+        property_dcid="financialFlowType",
+        kind="value",
+        value_dcids=["Disbursement"],
+        evidence="mentioned",
+    )
+
+    listed = {
+        row.dcid: _index_row_node(row)
+        for row in get_index().listed_statvars
+        if row.population_type == "FinancialFlow"
+        and row.constraint_properties.get("financialFlowType") == "Disbursement"
+    }
+
+    resolution = _resolved(
+        shape,
+        *role_keys,
+        bindings=[disbursement],
+        walks=RoleClassWalks(_walk_reader(nodes)),
+        arcs_graph=FakeGraph(nodes={**listed, **nodes}, obs={}, detect={}, resolve={}),
+    )
+
+    members = resolution.value.sv_arc_facts or {}
+    assert resolution.authority in {MembershipAuthority.AUTHORITATIVE, MembershipAuthority.PROVEN}
+    assert set(resolution.value.declared_roles or ()) == set(roles)
+    assert (_IDS_IMF_CREDIT in members) is imf_credit
+    assert (_IDS_BILATERAL in members) is not imf_credit
+    assert shape.label == nodes[_IDS_IMF_CREDIT]["label"]
+    assert resolution.value.label == label
 
 
 def test_the_walk_runs_once_for_a_query_asked_twice():
@@ -1269,7 +1369,7 @@ def _debt_index(*dcids: str) -> CodeIndex:
                     n["dcid"] for n in _DEBT_NODES[dcid]["arcs"]["observationProperties"]["nodes"]
                 ),
                 constraint_properties={"positionType": "AmountOutstanding"},
-                provenances=(FIXTURE_PROVENANCE,),
+                datasets=(FIXTURE_PROVENANCE,),
             )
             for dcid in dcids
         ],
@@ -2170,6 +2270,85 @@ def test_shapes_of_other_five_tuples_and_role_classes_are_not_rivals():
     assert [shape.pop_type_dcid for shape in kept] == ["FinancialPosition", "FinancialFlow"]
 
 
+# World Bank IDS disbursements: a series by creditor and recipient keyed on the financing
+# resource, and a recipient total keyed on the creditor type. Neither role set's
+# constraint keys hold the other's, so a question binding only the recipient ties.
+_IDS_DISBURSEMENT_NODES = {
+    "Ids_Disbursement_DebtInstrument": _node(
+        "Disbursements on external debt (debt instrument)",
+        _PAIR,
+        population_type="FinancialFlow",
+        financialFlowType="Disbursement",
+        financingResource="DebtInstrument",
+    ),
+    "Ids_Disbursement_Bilateral": _node(
+        "Disbursements on external debt, bilateral creditors",
+        _RECIPIENT,
+        population_type="FinancialFlow",
+        financialFlowType="Disbursement",
+        idsCreditorType="IDSCreditorTypeBLAT",
+    ),
+}
+_DAC2A_ODA_GROSS = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+
+
+def _disbursement_shapes() -> tuple[ShapeDraft, ShapeDraft]:
+    """The IDS disbursements shape, recalled at 0.9, and DAC2a's gross ODA, at 0.7."""
+    nodes = {**_IDS_DISBURSEMENT_NODES, _DAC2A_ODA_GROSS: _index_row_node(_DAC2A_ODA_GROSS)}
+    scores = dict.fromkeys(_IDS_DISBURSEMENT_NODES, 0.9) | {_DAC2A_ODA_GROSS: 0.7}
+    ids, dac2a = sorted(
+        derive_shapes(
+            confirmed_svs=list(nodes),
+            graph=FakeGraph(nodes=nodes, obs={}, detect={}, resolve={}),
+            sv_scores=scores,
+        ),
+        key=index_carries_shape,
+    )
+    return ids, dac2a
+
+
+def _ties(*role_keys: str) -> Callable[[ShapeDraft], bool]:
+    return lambda shape: role_classes_tie(shape, shape_query(shape, [], role_keys))
+
+
+@pytest.mark.parametrize(
+    ("role_keys", "tied"), [(("destination",), True), (("origin", "destination"), False)]
+)
+def test_role_classes_tie_where_no_role_set_answers_the_bound_roles(role_keys, tied):
+    ids, dac2a = _disbursement_shapes()
+
+    assert _ties(*role_keys)(ids) is tied
+    assert _ties(*role_keys)(dac2a) is False
+
+
+@pytest.mark.parametrize(
+    ("role_keys", "kept"),
+    [
+        pytest.param(("destination",), "dac2a", id="disbursements to Kenya"),
+        pytest.param(("origin", "destination"), "ids", id="disbursements from China to Kenya"),
+    ],
+)
+def test_a_family_whose_role_classes_tie_leaves_for_one_that_answers(role_keys, kept):
+    """ "Disbursements to Kenya" reads alike on IDS and DAC2a, and IDS scores higher. With the
+    recipient alone bound, the IDS members tie and the walk would refuse, so IDS leaves for
+    DAC2a. With the creditor bound too, the by-creditor series answer and the score keeps
+    IDS."""
+    ids, dac2a = _disbursement_shapes()
+
+    elected = elect_five_tuple_family([ids, dac2a], _reads(), ties=_ties(*role_keys))
+
+    assert elected == [{"ids": ids, "dac2a": dac2a}[kept]]
+
+
+def test_a_family_whose_role_classes_tie_stays_with_no_rival_that_answers():
+    """ "External debt disbursements to Kenya" recalls IDS alone, and "IDS disbursements"
+    reads under a scope DAC2a is outside of, so the tied family stays and its walk
+    decides."""
+    ids, _dac2a = _disbursement_shapes()
+
+    assert elect_five_tuple_family([ids], _reads(), ties=_ties("destination")) == [ids]
+
+
 _DAC2A_IMPUTED = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
 _SECTORS_PRIMARY = (
     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_"
@@ -2893,11 +3072,11 @@ def test_bound_values_no_unbinding_can_admit_a_member_under_refuse_binding_misma
     assert not result.unbound_qualifiers
 
 
-def test_an_alternate_whose_values_no_member_holds_together_unbinds_a_minimal_set():
-    """An alternate's values come from its representative, none from the request, so the
-    candidate read weighs no class: the smallest conflict goes, the first member's on a
-    tie, and the alternate answers from that member with its value still bound. A property
-    it bound as the query reads it stays text-recognised only while it holds a value."""
+def test_an_alternate_whose_values_no_member_holds_together_is_dropped():
+    """An alternate binds what a question electing it binds (`phase_election.settle_shape`),
+    and no member holds its guarantee, instrument and maturity together. An election would
+    unbind some and state the departure; an alternate states none, so it is dropped and
+    offers no candidate."""
     graph = FakeGraph(nodes={**_PLACES, **_RELAX_NODES}, obs=_RELAX_OBS, detect={}, resolve={})
     (shape,) = derive_shapes(confirmed_svs=list(_RELAX_NODES), graph=graph)
     bindings = [
@@ -2923,12 +3102,7 @@ def test_an_alternate_whose_values_no_member_holds_together_unbinds_a_minimal_se
         operations=(),
     )
 
-    (candidate,) = read.candidates
-    assert candidate.mat.sv_dcids == [_RELAX_BONDS]
-    assert {
-        b.property_dcid: b.value_dcids for b in candidate.bindings if b.property_dcid is not None
-    } == {"guarantee": [], "instrument": ["Bond"], "maturity": []}
-    assert candidate.text_recognized == {"instrument"}
+    assert (read.candidates, read.blocking) == ([], None)
 
 
 def test_a_resubmit_posting_values_no_member_holds_together_refuses_and_unbinds_nothing():

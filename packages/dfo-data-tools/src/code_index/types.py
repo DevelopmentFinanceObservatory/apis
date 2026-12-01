@@ -23,7 +23,9 @@ class CodeRow:
     `code_system` is the constraint-property key. The graph enum dcid is separate.
     `code` is the graph `classificationCode` arc, the publisher's code, or `None` in a
     system whose enum publishes none (`CodeSystemConfig.classification_codes`), such as
-    `climatePolicyObjective`. `label` comes from `name` without its parenthetical system suffix.
+    `climatePolicyObjective`, and for a code the publisher left uncoded in a coded system
+    (`CodeSystemConfig.uncoded`), such as `CRSPurposeCodeNotReported`. `label` comes from
+    `name` without its parenthetical system suffix.
     `synonyms` comes from `alternateName` without the label. `parent` is the
     same-system `specializationOf` dcid, or `None` for roots and flat systems.
     `short_name` is the graph `shortName` arc when the code has one, else the
@@ -54,7 +56,7 @@ class StatVarRow:
     outside that mapping. `observation_properties` holds declared roles.
     CRS StatVars carry no `unit` arc, so this row has no unit field.
 
-    `provenances` holds the provenance of every dataset that publishes
+    `datasets` holds the id of every dataset that publishes
     observations of this StatVar, sorted. The export joins it from every series
     of the release, whatever roles the StatVar declares. A StatVar no series
     measures carries `()` and belongs to no dataset.
@@ -68,7 +70,7 @@ class StatVarRow:
     measurement_denominator: str | None
     observation_properties: tuple[str, ...]
     constraint_properties: Mapping[str, str]
-    provenances: tuple[str, ...] = ()
+    datasets: tuple[str, ...] = ()
 
 
 AbsentReading = Literal["not_declared", "aggregate"]
@@ -97,10 +99,13 @@ class DeclaredDefault:
     `code` names a code in this system. `when_bound_under` lists dcids in
     other systems whose subtrees trigger the default. `when_named` lists
     lowercase whole words that trigger it case-insensitively. `when_open` fires it on every
-    open slot, with no other trigger. A default fires only for an open slot, and the
+    open slot, with no other trigger. A default fires on an open slot or on a reply value
+    above it that the question does not name. On a system whose bound code names the measure
+    (`CodeSystemDeclaration.bound_code_names_measure`), a default that a `when_named` word
+    fires also replaces the reply's one value beside it that the question does not name. The
     scoping code must belong to a different system than `code`. All other
-    `apply_declared_defaults` conditions apply. Both trigger lists default to empty
-    tuples where unspecified.
+    `apply_declared_defaults` conditions apply. Both trigger lists default to empty tuples
+    where unspecified.
 
     `note` is the sentence an answer states whenever the default fires. A default that
     fires on an open slot carries one, since the query holds no word that names the slot;
@@ -131,6 +136,18 @@ def invalid_when_named_entry(when_named: Sequence[str]) -> int | None:
     )
 
 
+def misplaced_when_open(defaults: Sequence[DeclaredDefault]) -> int | None:
+    """Return the index of the first default that fires on every open slot
+    (`DeclaredDefault.when_open`) but is not the last of `defaults`, whose later entries
+    could then never fire. Return `None` when there is none.
+    The loader and exporter share this check.
+    """
+    return next(
+        (index for index, default in enumerate(defaults[:-1]) if default.when_open),
+        None,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class CodeSystemDeclaration:
     """Rules declared by one code system.
@@ -139,8 +156,10 @@ class CodeSystemDeclaration:
     says parent-coded records differ from child-coded records. CRS assigns
     one code per transaction per axis, so those populations are disjoint.
     `summable` says sibling values can reconstruct a parent total. `absent_reading`
-    defines how missing constraints read, `plain_name` supplies the axis
-    noun, and `default` defines an open-slot default or is `None`.
+    defines how missing constraints read, and `plain_name` supplies the axis
+    noun. `defaults` lists the system's open-slot defaults in the order they are tried; the
+    first that fires on a slot binds it, and a default that fires on every open slot
+    (`DeclaredDefault.when_open`) comes last.
 
     `enum_dcid` is the system's graph id, the enumeration its codes are `typeOf`
     (`CRSPurposeCodeEnum` for `crsPurpose`). Every exported declaration carries
@@ -153,6 +172,11 @@ class CodeSystemDeclaration:
     `house_case` is the kind of question (`HouseDefaultCase`) a part is when one of the
     system's codes is admitted on a shape of its pool: `sector` for the CRS purpose codes.
     `None` for a system whose codes say nothing of the kind.
+
+    `bound_code_names_measure` says a code of the system bound alone names the measure
+    better than the measure partition's label does. IATI's transaction types share one gross
+    disbursement partition, and an answer binding expenditure (type 4) is expenditure. The
+    answer's measure label is then the code's short name (`CodeRow.short_name`).
     """
 
     code_system: str
@@ -161,17 +185,18 @@ class CodeSystemDeclaration:
     summable: bool
     absent_reading: AbsentReading
     plain_name: str
-    default: DeclaredDefault | None = None
+    defaults: tuple[DeclaredDefault, ...] = ()
     enum_dcid: str | None = None
     no_vocabulary_terms: tuple[str, ...] = ()
     house_case: HouseDefaultCase | None = None
+    bound_code_names_measure: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class ShapeSlotDefault:
     """The value an open constraint slot takes on every shape of one `populationType`.
 
-    A code system declares defaults for its own slots (`CodeSystemDeclaration.default`).
+    A code system declares defaults for its own slots (`CodeSystemDeclaration.defaults`).
     This declares one for a graph property no code system of the index carries.
     """
 
@@ -367,7 +392,11 @@ no flow axis (`recipient`), or only donors (`donor`). Each kind has one house de
 
 @dataclass(frozen=True, slots=True)
 class DatasetDeclaration:
-    """One published table, keyed by the provenance its observations carry.
+    """One published table, keyed by `id`, which is the provenance its observations carry or a
+    graph `Dataset` whose member provenances carry them. The export resolves the members from
+    the provenances whose `isPartOf` names the Dataset
+    (`code_index.export.resolve_dataset_members`), and `CodeIndex.provenances_of` and
+    `CodeIndex.dataset_of` read them. A plain table is its own sole member.
 
     `label` is the name a sentence uses for the dataset. Its words must describe
     every row the table serves: a phrase the bind model leaves unplaced reads as
@@ -393,8 +422,8 @@ class DatasetDeclaration:
     (`dfo_platform.roles.FlowAccount`). It names the two parties of a
     role-bearing series and says which one leads a heading.
 
-    A StatVar row belongs to the dataset when `StatVarRow.provenances` names
-    its `provenance`.
+    A StatVar row belongs to the dataset when `StatVarRow.datasets` names
+    its `id`.
 
     `invariants` maps a constraint property to the code every row the dataset
     publishes carries explicitly. The loader refuses an index with a row of the
@@ -437,9 +466,34 @@ class DatasetDeclaration:
     divides by: DAC1 states ODA as a share of the donor's GNI (`origin`), DAC2a as a share
     of the recipient's GNI (`destination`). `None` declares nothing, as in a
     release exported without the field.
+
+    `members_report_overlapping_accounts` says the dataset's member provenances are
+    reporting organisations that each file their own account of the flows they report, so
+    money one disburses to another can appear in both accounts. A figure folding rows of two
+    or more such members carries the `reporters_summed` warning, and an absent observation
+    reads zero only in the years the row's member provenance holds any observation
+    (`code_index.members.absent_reads_zero_in`). False, the default, declares a table whose
+    rows count each flow once.
+
+    `default_after_others` marks an opt-in table that answers a question naming no dataset
+    in the years the default tables have yet to publish: IATI's publishers report the
+    current year while the CRS lags behind. When a part's pass ends with no observations on
+    a default shape, its window starts after the last year that shape's family holds at any
+    place, and a family of the same five-tuple published only by tables declaring the field
+    and holding that family's measure values holds a year of the window, a second pass
+    resolves the part as a part naming those tables does. Its answer stands when it is
+    definite and its elected members share the measure values of the first pass's, such as
+    flow type and netting basis, and it then states `dataset_defaulted`
+    (`search.engine.region.pipeline._default_after_others`). So "gross disbursements to
+    Kenya in 2026" answers from IATI, while a window touching a year the default holds, a
+    request for the latest year, a part excluding the table, and a default reading of
+    another measure keep the default tables' answer or no data. A reading of another
+    measure, such as DAC2a's net ODA line for "aid to Kenya in 2026", keeps its no data
+    with one option asking the part again within the table. Only an opt-in table may
+    declare it.
     """
 
-    provenance: str
+    id: str
     label: str
     description: str
     opt_in: bool
@@ -452,6 +506,8 @@ class DatasetDeclaration:
     noted_words: tuple[NotedWord, ...] = ()
     house_default_for: tuple[HouseDefaultCase, ...] = ()
     ratio_base_axis: RoleAxis | None = None
+    members_report_overlapping_accounts: bool = False
+    default_after_others: bool = False
 
 
 ComponentRole = Literal["bilateral", "imputed", "headline_net", "headline_ge"]
@@ -687,6 +743,12 @@ class PartyRow:
     `types` holds the party's graph types (`typeOf`), sorted and each once, as the export read
     them. It is empty for a party whose `PARTY_KIND_OVERRIDES` row sets its kind everywhere and
     whose node carries no type.
+
+    `parent` is the party's nearest ancestor through the graph's `parentEntity` arcs (an
+    entity's closest controlling country or organisation) that the index also holds as a party,
+    `None` for a party with none: Global Affairs Canada's is `country/CAN`. The export skips an
+    ancestor no dataset publishes, so the chain through the index reaches every published
+    ancestor (`CodeIndex.party_ancestors`, `CodeIndex.party_descendants`).
     """
 
     dcid: str
@@ -700,6 +762,7 @@ class PartyRow:
     whole: tuple[WholeMarker, ...] = ()
     dataset_kinds: tuple[tuple[str, PartyKind], ...] = ()
     types: tuple[str, ...] = ()
+    parent: str | None = None
 
     def publishes(self, axis: RoleAxis, datasets: Collection[str] | AnyDataset) -> bool:
         """Whether one of `datasets` publishes the party on `axis`, or any dataset does for
@@ -789,6 +852,19 @@ class PartyRow:
         its own `kind`, and for another kind the class that kind gives a row with no whole
         marker (`KIND_CLASSES`)."""
         return self.party_class if kind == self.kind else KIND_CLASSES[kind]
+
+
+def party_ancestors(dcid: str, *, parties: Mapping[str, PartyRow]) -> tuple[str, ...]:
+    """The `parties` rows above `dcid` through `PartyRow.parent`, nearest first: `country/CAN`
+    for Global Affairs Canada. Empty for a party with no parent and for a dcid `parties` does
+    not hold. The index refuses a parent chain that cycles or leaves `parties`
+    (`code_index.query.CodeIndex`), so the walk ends."""
+    ancestors: list[str] = []
+    row = parties.get(dcid)
+    while row is not None and row.parent is not None:
+        ancestors.append(row.parent)
+        row = parties.get(row.parent)
+    return tuple(ancestors)
 
 
 def _component_datasets(datasets: Collection[str]) -> frozenset[str]:
@@ -966,7 +1042,7 @@ class IndexStamp:
     gives the same stamp for identical exported rows.
 
     `coverage_build` is the build id of the release whose series the export
-    joined `StatVarRow.provenances` from, whatever roles a StatVar declares, and
+    joined `StatVarRow.datasets` from, whatever roles a StatVar declares, and
     `statvars_without_coverage` counts the rows no series of that release
     measures. An index built in memory names no build.
     """

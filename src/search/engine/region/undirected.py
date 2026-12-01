@@ -35,10 +35,14 @@ def settle_undirected_axis(
     decides:
 
     1. `operation`: an operation over one flow axis beside a single place, with no place
-       named with a direction, where a role-bearing shape declares both axes, takes the
-       other axis, with no data needed: "Korea's top donors" ranks the donors, so Korea is
-       the recipient of their aid whatever the coverage holds. A group can scope the ranked
-       axis ("top recipients of aid in Africa"), so an operation takes no axis beside one.
+       named with a direction, where a shape is role-bearing, takes the other axis, with
+       no data and no shape declaring it needed: "Korea's top donors" ranks the donors, so
+       Korea is the recipient of their aid whatever the coverage holds, and whatever the
+       eligible shapes declare. DAC1's donor totals, the only flow shapes recall finds for
+       "donors", declare the donor axis alone; the house policies read Korea as the
+       recipient and move the election to DAC2a, which reads Korea there. A group can scope
+       the ranked axis ("top recipients of aid in Africa"), so an operation takes no axis
+       beside one.
     2. `complement`: the part's places named with a direction stand on one flow axis, a
        role-bearing shape declares both, and the coverage read finds a series with the
        undirected place on the other axis (`availability.undirected_series`), so the place
@@ -59,10 +63,10 @@ def settle_undirected_axis(
        as the donor though Korea also receives aid, and "Turkey total aid", whose group's
        total declares no providers (`TotalGroup.declares_providers`), stays open.
 
-    Every rule chooses among the open axes alone (`_open_axes`): those some role-bearing
-    shape declares a role on, less any axis a place named with a direction holds and, for
-    a single place, any axis an operation runs over, which the operation leaves open for
-    the values it works across. "Aid from Germany and France", read with France
+    Every rule after the first chooses among the open axes alone (`_open_axes`): those some
+    role-bearing shape declares a role on, less any axis a place named with a direction
+    holds and, for a single place, any axis an operation runs over, which the operation
+    leaves open for the values it works across. "Aid from Germany and France", read with France
     undirected, never seats France beside Germany on the donor side, though DAC2a declares
     France a provider.
 
@@ -73,10 +77,10 @@ def settle_undirected_axis(
         return None
     open_axes = _open_axes(state, place_set, shapes)
     complement = _complement_axis(state, place_set, shapes)
-    if complement is not None and complement[0] not in open_axes:
-        complement = None
     if complement is not None and complement[1] == "operation":
         return UndirectedReading(*complement)
+    if complement is not None and complement[0] not in open_axes:
+        complement = None
     reads = undirected_series(state, shapes)
     if complement is not None and True in reads.get(complement[0], frozenset()):
         return UndirectedReading(*complement)
@@ -106,18 +110,19 @@ def _complement_axis(
 ) -> tuple[RoleAxis, UndirectedRule] | None:
     """The flow axis the part leaves `place_set` free, with what took the other: the other
     axis when the part's directed places, and its operations over a flow axis where
-    `place_set` is a single place, all take one, and some role-bearing shape of `shapes`
-    declares a role on each. `complement` where a directed place takes it, `operation`
-    where an operation alone does."""
+    `place_set` is a single place, all take one. `operation` where an operation alone takes
+    it and some shape of `shapes` is role-bearing; `complement` where a directed place takes
+    it and some role-bearing shape declares a role on each axis."""
     directed = directed_axes(state)
     taken = directed | (operation_axes(state) if not place_set.members else frozenset())
     if len(taken) != 1:
         return None
+    other: RoleAxis = "destination" if "origin" in taken else "origin"
+    if not directed:
+        return (other, "operation") if any(is_role_bearing(shape) for shape in shapes) else None
     if not any(is_role_bearing(shape) and len(role_names_by_axis(shape)) == 2 for shape in shapes):
         return None
-    return ("destination" if "origin" in taken else "origin"), (
-        "complement" if directed else "operation"
-    )
+    return other, "complement"
 
 
 def declaring_datasets(place_set: PlaceSet, shapes: Sequence[ShapeDraft]) -> tuple[str, ...]:

@@ -24,6 +24,8 @@ and the house rule's table lacks, whether the query asks the measure split by P 
 that table cannot give (``split|P``) and whether it limits the measure to a value of P that
 table cannot state (``narrow|P``), quoting the table and its reading of the query in the
 question (`move_questions`, `phase_rank_bind._judge_move`). P is the slot's property dcid.
+The ``split|P`` questions go out only where the query holds a breakdown phrase that names
+no flow party and no slot that table keys by (`phase_rank_bind._asks_unplaced_split`).
 """
 
 from __future__ import annotations
@@ -284,7 +286,11 @@ def _bind_questions(menu: JevMenu, *, query: bool) -> dict[str, JevQuestion]:
 
 
 def move_questions(
-    slots: Sequence[tuple[str, str]], *, field: str, context: Mapping[str, str]
+    slots: Sequence[tuple[str, str]],
+    *,
+    field: str,
+    context: Mapping[str, str],
+    splits: bool = True,
 ) -> dict[str, JevQuestion]:
     """The ``split|P`` and ``narrow|P`` nouls on each slot of `slots`, a property dcid P and
     the noun naming it, over the state field `field`. ``split|P`` asks whether the text
@@ -292,14 +298,17 @@ def move_questions(
     the most") that the house rule's table cannot give (`split_question`), and
     ``narrow|P`` whether it limits the measure to a value or kind of P that table cannot
     state (`narrow_question`). Both quote the table and its reading of the query from
-    `context` (`phase_rank_bind._house_move_context`)."""
+    `context` (`phase_rank_bind._house_move_context`). With `splits` false, where the
+    query asks no breakdown that table lacks (`phase_rank_bind._asks_unplaced_split`),
+    only the ``narrow|P`` nouls are asked."""
     questions: dict[str, JevQuestion] = {}
     for prop, label in slots:
         house_table = context.get("house_table", "the house rule's table")
         house_reading = context.get("house_reading", "no value")
-        questions[f"{SPLIT_PREFIX}{prop}"] = split_question(
-            label, field=field, house_table=house_table, house_reading=house_reading
-        )
+        if splits:
+            questions[f"{SPLIT_PREFIX}{prop}"] = split_question(
+                label, field=field, house_table=house_table, house_reading=house_reading
+            )
         questions[f"{NARROW_PREFIX}{prop}"] = narrow_question(
             label, field=field, house_table=house_table, house_reading=house_reading
         )

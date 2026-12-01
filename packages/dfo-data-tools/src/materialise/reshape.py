@@ -19,7 +19,7 @@ from typing import Protocol, TypeGuard
 from code_index.types import PartyRow
 from dfo_analysis_engine.sums import summed_total
 from dfo_platform.codes import CodeCatalogue
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
 from dfo_platform.problem import Alternative, ProblemIssue
 from materialise.codes import MaterialisationWarning
 from materialise.enrichment import (
@@ -103,30 +103,39 @@ class ColumnClassification:
     `facet_axis_columns` contains present `unit`, `measurementMethod`, and
     `provenance` fields; groupby refuses these axes. `non_droppable_columns`
     contains grain, unit, and provenance, while `measurementMethod` can be
-    dropped after homogeneity checks. `apply_reshapes` derives this before
-    decoding, so decoded annotations stay droppable.
+    dropped after homogeneity checks. `attribute_columns` contains a present
+    `reporting_organisation`, an attribute of each observation: it is out of the
+    grain and droppable, a sum keeps its cell on a total whose rows share one and
+    nulls it on any other, and a pivot drops it unchecked. `apply_reshapes`
+    derives this before decoding, so decoded annotations stay droppable.
     """
 
     facet_axis_columns: frozenset[str]
     non_droppable_columns: frozenset[str]
+    attribute_columns: frozenset[str]
 
 
 def classify_columns(columns: Sequence[str]) -> ColumnClassification:
     """Classify the table's present names, even after earlier column selection.
-    Every nonfixed, nonfacet column belongs to the grain.
+    Every nonfixed, nonfacet, nonattribute column belongs to the grain.
     """
     present = set(columns)
     facet_axis_columns = frozenset(
         name for name in (_UNIT_COLUMN, *_FACET_IDENTITY_COLUMNS) if name in present
     )
+    attribute_columns = frozenset(present & {REPORTING_ORGANISATION_COLUMN})
     grain_columns = frozenset(
         name
         for name in columns
-        if name not in facet_axis_columns and name not in (_VALUE_COLUMN, _STATUS_COLUMN)
+        if name not in facet_axis_columns
+        and name not in attribute_columns
+        and name not in (_VALUE_COLUMN, _STATUS_COLUMN)
     )
     non_droppable_columns = grain_columns | (present & {_UNIT_COLUMN, PROVENANCE_COLUMN})
     return ColumnClassification(
-        facet_axis_columns=facet_axis_columns, non_droppable_columns=non_droppable_columns
+        facet_axis_columns=facet_axis_columns,
+        non_droppable_columns=non_droppable_columns,
+        attribute_columns=attribute_columns,
     )
 
 
@@ -563,7 +572,7 @@ def non_finite_violation(*, axis: str, total: float) -> RollupNotSummableError:
     )
 
 
-SUM_FOLD_VERSION = 4
+SUM_FOLD_VERSION = 5
 """The version of the rules by which a groupby sum refuses `rollup_not_summable`: `groupby_sum`
 here, its fold over codes (`groupby_codes`), and the checks `datasets_api.groupby` and
 `datasets_api.render` make around them. A record of a refused sum keys on it
@@ -589,7 +598,9 @@ def groupby_sum(
     `summed_total` of its values. Facet columns and `status` pass through and must be
     homogeneous within each output group, except that a group mixing one estimated
     `measurementMethod` with other methods sums to a total carrying the estimated one
-    (`_estimated_total`).
+    (`_estimated_total`). An attribute column (`ColumnClassification.attribute_columns`) is
+    no group key: a total keeps its cell when every row it sums shares it, and holds null
+    otherwise.
     Parent-child overlap in `hierarchy` refuses a group that would double-count
     an ancestor.
 
@@ -628,7 +639,12 @@ def groupby_sum(
     value_pos = columns.index(value_column)
     hierarchy = hierarchy or {}
 
-    full_grain_positions = [i for i in range(len(columns)) if i != value_pos]
+    attribute_positions = [
+        i for i, c in enumerate(columns) if c in classification.attribute_columns
+    ]
+    full_grain_positions = [
+        i for i in range(len(columns)) if i != value_pos and i not in attribute_positions
+    ]
     seen_full_grain: set[tuple] = set()
     for row in table.rows:
         key = tuple(row[i] for i in full_grain_positions)
@@ -644,7 +660,10 @@ def groupby_sum(
     grouping_positions = [
         i
         for i in range(len(columns))
-        if i != axis_pos and i != value_pos and i not in passthrough_positions
+        if i != axis_pos
+        and i != value_pos
+        and i not in passthrough_positions
+        and i not in attribute_positions
     ]
 
     population_other_key_positions: tuple[int, ...] = ()
@@ -759,6 +778,9 @@ def groupby_sum(
         representative[value_pos_in_remaining] = total
         for pos, method in estimated_totals.get(key, {}).items():
             representative[remaining_positions.index(pos)] = method
+        for pos in attribute_positions:
+            if len({row[pos] for row in rows_in_group}) > 1:
+                representative[remaining_positions.index(pos)] = None
         output_rows.append(tuple(representative))
     output_rows.sort(key=lambda r: tuple(_cell_sort_key(c) for c in r))
 
@@ -817,6 +839,9 @@ def _plan_groupby_sum_fold(
     axis_pos = columns.index(axis)
     value_pos = columns.index(value_column)
 
+    attribute_positions = tuple(
+        i for i, c in enumerate(columns) if c in classification.attribute_columns
+    )
     passthrough_positions = {
         i
         for i, c in enumerate(columns)
@@ -825,7 +850,10 @@ def _plan_groupby_sum_fold(
     grouping_positions = tuple(
         i
         for i in range(len(columns))
-        if i != axis_pos and i != value_pos and i not in passthrough_positions
+        if i != axis_pos
+        and i != value_pos
+        and i not in passthrough_positions
+        and i not in attribute_positions
     )
     output_columns = tuple(column for i, column in enumerate(columns) if i != axis_pos)
 

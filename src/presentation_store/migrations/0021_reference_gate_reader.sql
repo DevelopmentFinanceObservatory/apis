@@ -3,7 +3,7 @@
 -- that role in every tier, grants it CONNECT on the datasets and presentation databases, and
 -- makes the gate Job's IAM user a member of it, so the Job reads with these grants alone. The
 -- role must exist before this migration runs: a missing role fails the GRANT, and the migration
--- runs again once it exists. dataset_store's 0053_reference_gate_reader.sql grants the Dataset
+-- runs again once it exists. dataset_store's 0054_reference_gate_reader.sql grants the Dataset
 -- Store tables the gate reads.
 --
 -- The tables are exactly the ones the gate's reads of this database name:

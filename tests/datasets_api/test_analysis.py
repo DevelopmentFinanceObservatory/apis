@@ -1845,7 +1845,9 @@ def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> Non
     )
 
     def key(resolved: list[analysis.ResolvedRoot]) -> str:
-        return analysis.request_key(summed.working, resolved, latest=summed.latest)
+        return analysis.request_key(
+            summed.working, resolved, latest=summed.latest, overlapping=frozenset()
+        )
 
     assert key([dataclasses.replace(r, carried=stated) for r in summed.resolved]) == summed.key
     assert key([dataclasses.replace(r, carried=None) for r in summed.resolved]) == summed.key

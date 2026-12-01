@@ -65,7 +65,7 @@ from search.engine.region.observations.dispatch import (
     _attach_observations,
 )
 from search.engine.region.phase_answer import component_reads, failed_closed, finished_scope
-from search.engine.region.phase_election import judge_answer_coverage
+from search.engine.region.phase_election import judge_answer_coverage, require_narrowed_out
 from search.engine.region.phase_place_materialise import (
     note_denominator_unverified,
     refuse_unserved_quantity,
@@ -106,8 +106,9 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.un_system import member_labels
-from search.engine.region.value_labels import draft_value_labels, model_only_values
-from search.engine.retrieval.read_plan import ReadPlan, plan_coverage, serves_nothing
+from search.engine.region.value_labels import draft_value_labels, named_values
+from search.engine.retrieval.coverage import served_rows
+from search.engine.retrieval.read_plan import BulkPlan, ReadPlan, plan_coverage, serves_nothing
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.retrieval.standard import Narrow
 from search.engine.shape import ShapeDraft
@@ -287,6 +288,76 @@ def _handle_sparse_survivors(
         gate=ONLY_ALTERNATE_HAS_DATA,
         llm_usage=state.var_usage,
     )
+
+
+def _served_series(plan: ReadPlan | None) -> tuple[frozenset[object], object, object] | None:
+    """What `plan` serves: each served series at its places with the facets its group
+    dispatches (in bulk, each served member's dispatched facets, `coverage.served_rows`),
+    the years read and the roles bound. None for a plan unknown or serving nothing, which
+    states no series to compare."""
+    if plan is None or serves_nothing(plan):
+        return None
+    if isinstance(plan, BulkPlan):
+        rows: frozenset[object] = frozenset(served_rows(plan))
+    else:
+        rows = frozenset((s.key, s.group_ids) for s in plan.served)
+    return rows, plan.years, plan.roles
+
+
+def _one_reading_per_series(specs: list[Spec], grounded: _GroundedCandidates) -> list[Spec]:
+    """`specs` without each breakdown copy whose served series (`_served_series`) another
+    copy also serves: the same StatVars at the same places, under the same facets, in the
+    same years, or a subset of them.
+
+    The copies are those of one shape a family with no total offers per breakdown
+    signature (`phase_place_materialise._settle_breakdown`). They are the elected reading
+    and its `breakdown` rivals, which differ only by the signature they leave open. The series a
+    copy serves are its answer: its rows, sources and dates all come from them. A family
+    whose breakdowns share a narrower group of members, by age and sex and by age and
+    wealth over by-age members, has a copy per wider breakdown, and each copy with its
+    extra slot open serves the by-age members, the totals over that slot. Where the
+    age-and-wealth members hold no data at the places read, that copy serves the by-age
+    series alone, which the age-and-sex copy serves too, so it offers nothing the other
+    does not. Which members hold data depends on the places read, so the breakdown
+    decision cannot fold the copies before the read. A copy serving a strict subset of
+    another's series is dropped, and among copies serving the same series the first-ranked
+    stays with its Spec; the elected one ranks first. A lone survivor then answers as any
+    lone breakdown does (`_note_lone_breakdown`).
+
+    Readings of different shapes, or of one StatVar under different unit requests, measure
+    partitions or denominators, so they stay apart whatever they serve."""
+    if not any(grounded[spec.spec_id].candidate.basis == "breakdown" for spec in specs):
+        return specs
+    copies = [
+        (i, served)
+        for i, spec in enumerate(specs)
+        if (
+            spec.spec_id == grounded.elected_spec_id
+            or grounded[spec.spec_id].candidate.basis == "breakdown"
+        )
+        and (served := _served_series(grounded[spec.spec_id].plan)) is not None
+    ]
+    dropped = {
+        i
+        for i, served in copies
+        if any(
+            _serves_within(served, other) and (served != other or j < i)
+            for j, other in copies
+            if j != i
+        )
+    }
+    return [spec for i, spec in enumerate(specs) if i not in dropped]
+
+
+def _serves_within(
+    served: tuple[frozenset[object], object, object],
+    other: tuple[frozenset[object], object, object],
+) -> bool:
+    """Whether every series `served` names (`_served_series`) is one `other` names, in the
+    same years under the same roles."""
+    rows, years, roles = served
+    other_rows, other_years, other_roles = other
+    return years == other_years and roles == other_roles and rows <= other_rows
 
 
 def _note_lone_breakdown(state: ResolveState, grounded: _GroundedCandidates, spec: Spec) -> None:
@@ -710,24 +781,37 @@ async def _assemble_definite(
     )
 
 
+def _record_narrowed_out(
+    state: ResolveState, answers: Sequence[tuple[ShapeDraft, Sequence[SlotBindingDraft]]]
+) -> None:
+    """Record each value one of `answers`, the shapes the part serves with their own
+    bindings, narrowed out of a set the reply drafted (`SlotBindingDraft.narrowed_out`) as
+    a requirement that does not refuse (`phase_election.require_narrowed_out`), as the
+    elected shape records the values grounding or its walk narrowed out. An alternate whose
+    walk narrowed its set (`phase_place_materialise._alternate_on_walked`) so states the
+    value it leaves out, as the same question electing it states it."""
+    for shape, bindings in answers:
+        for binding in bindings:
+            if binding.property_dcid is not None and binding.narrowed_out:
+                require_narrowed_out(state, binding.property_dcid, binding.narrowed_out, shape)
+
+
 async def _record_unheld_values(
     state: ResolveState, answers: Sequence[tuple[ShapeDraft, Sequence[SlotBindingDraft]]]
 ) -> None:
     """Record in the part's ledger each value the request's words name, drafted on the
-    elected shape (`election.mentioned_drafts`), that one of `answers`, the candidate set's
-    shapes with their own bindings, leaves unmet: one requirement per (property, value),
-    however many answers leave it unmet, judged as a value the request names (`ValueRule`,
-    origin ``unheld``) by the rule that settles it on each answer
-    (`phase_rank_bind.judge_value_requirements`), a value drafted in a set judged with
-    that set (`ValueRule.drafted_set`), and named by the value's label
-    (`value_labels.draft_value_labels`). Labels are read only for the values the value rules
-    leave unmet on some answer (`judge_value_requirements` with `read_words` false), so a set
-    whose every answer binds or holds each drafted value reads no labels. The words rule then
-    judges those values by their labels. A value no recorded term supports is the bind
-    model's reading of the measure the phrase names, not a value the user typed (`value_labels.model_only_values`), as LiveBirth is of
-    "birth rate", and records nothing. The requirement refuses nothing, so the set offers
-    each candidate and departs the value once unless every candidate applies it
-    (`requirements.settle_candidate_set`)."""
+    elected shape (`election.mentioned_drafts`), that one of `answers`, the candidate set's shapes
+    with their own bindings, leaves unmet: one requirement per (property, value), however many
+    answers leave it unmet, judged as a value the request names (`ValueRule`, origin ``unheld``) by
+    the rule that settles it on each answer (`phase_rank_bind.judge_value_requirements`), a value
+    drafted in a set judged with that set (`ValueRule.drafted_set`), and named by the value's label
+    (`value_labels.draft_value_labels`). Labels are read only for the values the value rules leave
+    unmet on some answer (`judge_value_requirements` with `read_words` false), so a set whose every
+    answer binds or holds each drafted value reads no labels. The words rule then judges those
+    values by their labels. A value the question does not name (`value_labels.named_values`) is the
+    bind model's reading of the measure the phrase names, as LiveBirth is of "birth rate", and
+    records nothing. The requirement refuses nothing, so the set offers each candidate and departs
+    the value once unless every candidate applies it (`requirements.settle_candidate_set`)."""
     drafted_sets: dict[tuple[str, str], frozenset[tuple[str, str]]] = {}
     for draft in mentioned_drafts(state.bindings):
         if (prop := draft.property_dcid) is None:
@@ -764,7 +848,8 @@ async def _record_unheld_values(
     requirements: list[Requirement] = []
     for prop in dict.fromkeys(prop for prop, _value in pending):
         values = [value for on, value in pending if on == prop]
-        model = model_only_values(state, prop, values, labels)
+        named = named_values(state, prop, values, labels, settled=state)
+        model = tuple(value for value in values if value not in named)
         requirements += [
             _unheld_requirement(prop, value, labels[value], drafted_sets[prop, value])
             for value in values
@@ -848,16 +933,12 @@ async def _assemble_candidate_set(
     if not state.elected_has_data:
         elected_no_data = _elected_no_data_warning(state, unique_specs)
         state.warnings.append(elected_no_data)
-    await _record_unheld_values(
-        state,
-        [
-            (
-                grounded[spec.spec_id].candidate.shape,
-                grounded[spec.spec_id].candidate.bindings,
-            )
-            for spec in unique_specs
-        ],
-    )
+    answers = [
+        (grounded[spec.spec_id].candidate.shape, grounded[spec.spec_id].candidate.bindings)
+        for spec in unique_specs
+    ]
+    _record_narrowed_out(state, answers)
+    await _record_unheld_values(state, answers)
     # Each survivor is judged on its own shape and bindings, the unit request its Spec is
     # served under and its own coverage records, and a requirement departs unless every
     # survivor meets it (`requirements.settle_candidate_set`).
@@ -1051,6 +1132,7 @@ async def assemble_candidates(
         {spec_id: entry.candidate.shape for spec_id, entry in grounded.entries.items()},
         {spec_id: entry.measure_partition for spec_id, entry in grounded.entries.items()},
     )
+    unique_specs = _one_reading_per_series(unique_specs, grounded)
 
     if (
         not unique_specs
@@ -1106,6 +1188,7 @@ async def assemble_candidates(
         # and an installed stand-in bind their own drafts, records nothing and reads no
         # labels.
         lone = grounded[unique_specs[0].spec_id].candidate
+        _record_narrowed_out(state, [(lone.shape, lone.bindings)])
         await _record_unheld_values(state, [(lone.shape, lone.bindings)])
         return await _assemble_definite(state, unique_specs, grounded, rate_cache, mark=mark)
     return await _assemble_candidate_set(

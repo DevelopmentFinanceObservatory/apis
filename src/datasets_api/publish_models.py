@@ -72,6 +72,7 @@ from typing import Annotated, Any, Literal, Self
 from dfo_descriptions import MAX_STEPS_BYTES, StepsError, StepsErrorReason, check_steps
 from dfo_frame_grammar import (
     FACET_IDENTITY_COLUMNS,
+    REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -91,7 +92,6 @@ from pydantic import (
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
-from datasets_api.manifest_models import WarningModel
 from datasets_api.models import _require_schema_version_int
 from description.steps import CONTINUE_SERIES_OP, MAX_COMPUTED_STEPS, Step, VersionRef
 
@@ -121,7 +121,14 @@ _REPLAY_KEY_PATTERN = r"^rpk_[0-9a-f]{32}$"
 # Columns that name no series. A left-out series' coordinates must hold `stat_var` or a column
 # outside these, the columns `assembler.bind.series_label` labels a series by.
 _UNNAMING_COLUMNS = frozenset(
-    {TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN, STATUS_COLUMN, *FACET_IDENTITY_COLUMNS}
+    {
+        TIME_PERIOD_COLUMN,
+        VALUE_COLUMN,
+        UNIT_COLUMN,
+        STATUS_COLUMN,
+        REPORTING_ORGANISATION_COLUMN,
+        *FACET_IDENTITY_COLUMNS,
+    }
 )
 
 OpsSpecId = Annotated[str, Field(pattern=_OPS_SPEC_ID_PATTERN)]
@@ -465,6 +472,11 @@ class RecipeLeftOut(BaseModel):
     complete: bool = Field(description="false when the steps dropped more series than listed")
 
 
+def recipe_body_bytes(body: Mapping[str, Any]) -> int:
+    """The bytes of `body` as compact UTF-8 JSON, the size `MAX_RECIPE_BYTES` bounds."""
+    return len(json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
 class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -518,13 +530,6 @@ class Recipe(BaseModel):
             "computed them; null for a recipe stored without them"
         ),
     )
-    warnings: list[WarningModel] = Field(
-        default_factory=list,
-        description=(
-            "the Datasets warnings of the frame the recipe computes, as the run that stored it "
-            "raised them; empty when it raised none"
-        ),
-    )
     # `recipe_store.FROZEN_MARK`.
     frozen: str | None = Field(
         default=None,
@@ -537,14 +542,13 @@ class Recipe(BaseModel):
     )
 
     def stored_body(self) -> dict[str, Any]:
-        """The recipe as the store keeps it: its JSON, without `left_out` when it has none,
-        without `warnings` when it has none, and without `frozen` when it holds no mark, so a
-        recipe a client publishes is stored as posted."""
+        """The recipe as the store keeps it: its JSON, without `left_out` when it has none and
+        without `frozen` when it holds no mark, so a recipe a client publishes is stored as
+        posted."""
         exclude = {
             name
             for name, empty in (
                 ("left_out", self.left_out is None),
-                ("warnings", not self.warnings),
                 ("frozen", self.frozen is None),
             )
             if empty
@@ -553,8 +557,7 @@ class Recipe(BaseModel):
 
     @model_validator(mode="after")
     def _bound_size(self) -> Self:
-        compact = json.dumps(self.stored_body(), separators=(",", ":"), ensure_ascii=False)
-        size = len(compact.encode("utf-8"))
+        size = recipe_body_bytes(self.stored_body())
         if size > MAX_RECIPE_BYTES:
             raise ValueError(
                 f"recipe is {size} bytes of compact JSON, exceeding "
@@ -565,18 +568,19 @@ class Recipe(BaseModel):
 
 class PostedRecipe(Recipe):
     """A recipe a client posts, with its frame (`PublishFrameRequest.recipe`) or alone (`PUT
-    /api/datasets/frames/{spec_id}/{content_version}/recipe`). Its `warnings` are the output of
-    the run that computes the frame, and the seams that take a posted recipe hold the frame,
-    not that run, so they cannot derive them: a posted recipe states none, and one that states
-    any is refused at `warnings`. Only `maintenance normalise-recipes --accept` writes `frozen`,
-    so a posted recipe stating it is refused there."""
+    /api/datasets/frames/{spec_id}/{content_version}/recipe`). `left_out` is the output of the
+    run that computes the frame (`analysis.left_out_of`). The seams that take a posted recipe
+    hold the frame and its recipe, which is all they can judge, so a posted recipe that states
+    `left_out` is refused at `left_out`. A recipe holds no `warnings`: the store keeps a run's
+    warnings apart from the recipe (`recipe_store.RunWarnings`), and `extra="forbid"` refuses a
+    posted `warnings` at `warnings`. Only `maintenance normalise-recipes --accept` writes
+    `frozen`, so a posted recipe stating it is refused there."""
 
-    warnings: list[WarningModel] = Field(
-        default_factory=list,
-        max_length=0,
+    left_out: None = Field(
+        default=None,
         description=(
-            "empty: the Datasets warnings of a frame are derived by the run that computes it, "
-            "and a posted recipe that states any is refused"
+            "null: the series a frame's steps dropped for a data gap are derived by the run "
+            "that computes it, and a posted recipe that states them is refused"
         ),
     )
     frozen: None = Field(

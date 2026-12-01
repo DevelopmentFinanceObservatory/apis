@@ -356,7 +356,8 @@ It brings each row of `datasets.frame_recipe` whose recipe states `schema_versio
 or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
 `normal_form_hash` and `replay_key` as the analysis route does, and writes the row with
 `schema_version` 2, all in one Datasets transaction. A row already at 2 is not read. A row it
-cannot bring to that form stays at 1, whole. The row's columns hold a derived frame's identity:
+cannot bring to that form stays at 1, whole, as does one whose rewritten body would pass
+`publish_models.MAX_RECIPE_BYTES`, the bound every other recipe write keeps (`over_size`). The row's columns hold a derived frame's identity:
 the render door compares them (`presentation_api.doors.render`), card revisions record no
 derived frame's hash, and a cached analysis answer naming other hashes is a miss that the next
 request computes again (`analysis.stored_answer`). The run writes nothing in the Presentation
@@ -808,6 +809,7 @@ from datasets_api.operation_store import (
 from datasets_api.operations.worker_app import _live_deps_factory
 from datasets_api.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
 from datasets_api.party_totals import PartyTotalsCut, cut_frame
+from datasets_api.publish_models import MAX_RECIPE_BYTES, recipe_body_bytes
 from datasets_api.recipe_golden import DEFAULT_MAX_BYTES, CaseOutcome, record_case
 from datasets_api.recipe_replay import (
     ReplayOutcome,
@@ -847,6 +849,7 @@ from datasets_api.render import (
     groupby_collapse_sha256,
     is_canonical_frame_rendering,
     is_statistics_rendering,
+    member_coverage,
     refuse_past_fold_ceiling,
     render_and_store_canonical_frame,
     stored_frame_location,
@@ -3194,6 +3197,13 @@ def _matched_frame_summed(
                     cast("list[Mapping[str, object]]", trace.get("facets", []))
                 ),
                 subject_id=version.subject_id,
+                member_coverage=member_coverage(
+                    get_coverage_service().current,
+                    identity=cast(
+                        "Mapping[str, object]", version.facts.definition.get("identity", {})
+                    ),
+                    code_index=code_index,
+                ),
             )
         except RollupNotSummableError:
             # Under `code_index` the groupby does not sum this frame.
@@ -3763,6 +3773,9 @@ class RecipeSkip(StrEnum):
     # The rewritten recipe still falls short of the canonical form (`recipe_store.form_faults`),
     # or the stored recipe is no recipe the rewrite reads (`root_options.UNREADABLE_BODY`).
     FORM_UNREACHED = "form_unreached"
+    # The rewritten body passes `publish_models.MAX_RECIPE_BYTES`, as a body at the bound does
+    # once a pin gains its basis.
+    OVER_SIZE = "over_size"
     # Another frame's live recipe holds the replay key the rewritten recipe computes, and is
     # neither a schema version 2 row of the same recipe nor a row the run moves off the key.
     REPLAY_KEY_HELD = "replay_key_held"
@@ -3791,6 +3804,7 @@ _SETTLES: Mapping[RecipeSkip, str] = {
         "candidate_bases, or SPEC_ID@CONTENT_VERSION=BASIS when one basis fits every pin"
     ),
     RecipeSkip.FORM_UNREACHED: "bring the recipe to the canonical form by hand",
+    RecipeSkip.OVER_SIZE: "shorten the recipe by hand to fit MAX_RECIPE_BYTES once rewritten",
     RecipeSkip.REPLAY_KEY_HELD: "release the key from this row or the holder, then run again",
 }
 
@@ -4783,6 +4797,9 @@ def _planned(
             # The stored hashes reproduce and the form test passed, so the hashes read the body.
             normal_hash, key = recipe_hashes(body)
             upgraded = {**body, "normal_form_hash": normal_hash, "replay_key": key}
+            if recipe_body_bytes(upgraded) > MAX_RECIPE_BYTES:
+                reasons.append(RecipeSkip.OVER_SIZE)
+                upgraded = None
     return _Plan(
         spec_id=str(row["subject_id"]),
         content_version=str(row["content_version"]),

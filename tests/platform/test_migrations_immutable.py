@@ -128,19 +128,22 @@ _DATASET_STORE = {
     "0051_operation_submission_attempts.sql": (
         "1ed11e731b38dcb53ea578b2140b2024d70a2040a8d06ced4170b3dea0decdaf"
     ),
-    "0052_frame_recipe_preimage.sql": (
+    "0052_frame_run_warning.sql": (
+        "50467aad4e6317024b6309fdc5add62ea2ea0edffe11f6105c043407ccd3304e"
+    ),
+    "0053_frame_recipe_preimage.sql": (
         "7cfd6b07d8179d6185c55be2ef0118e41fd1dd099a37bee628d8830149a93b78"
     ),
-    "0053_reference_gate_reader.sql": (
+    "0054_reference_gate_reader.sql": (
         "cad7432cfe4bab7864b4cf0d5dce7a100dd6548e632c1f221d51e00188a3e0aa"
     ),
-    "0054_version_artifact_move_facts.sql": (
+    "0055_version_artifact_move_facts.sql": (
         "1340c0bfcc556c8035734db5d1c0973547cb4351b9ab2c0a3f3a7158240d4fec"
     ),
-    "0055_analysis_answer_facts_basis.sql": (
+    "0056_analysis_answer_facts_basis.sql": (
         "e225777e7ce8f757e1bdc42ae72829b6992ae952ac9ab6a05d9fdc0e5e913197"
     ),
-    "0056_version_root_reads.sql": (
+    "0057_version_root_reads.sql": (
         "164ec39a08b20c6daf35a83524507655b2fb4cc823b30aefaeb02fb24347921b"
     ),
     "0058_version_record_labels_incomplete.sql": (
@@ -195,7 +198,7 @@ _PRESENTATION_STORE = {
         "f227e140bf703911fe1ec9bee13a22f500039445a33057a29a82a0be6f376bdc"
     ),
     "0021_reference_gate_reader.sql": (
-        "c9ac1352442432bdb8236d46ee69519dd9d650a0aac05d94cf7c7f81c2ab36e6"
+        "c6d72c8a20d25769e10b9d02fcb3661cb871550c535760eb72e344c0f0fc0549"
     ),
 }
 

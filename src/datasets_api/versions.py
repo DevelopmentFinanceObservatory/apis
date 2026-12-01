@@ -83,13 +83,15 @@ def party_role_names() -> tuple[str, ...]:
     return tuple(sorted(roles.ROLE_AXES))
 
 
-RENDER_FORMAT = "axis_dcid_party_kind"
+RENDER_FORMAT = "axis_dcid_party_kind_series_filer"
 """The cells a render writes into a frame-layout file and a derived version's frame for unchanged
-data and options. Under `axis_dcid_party_kind` each decoded `stat_var_<code_system>` cell holds
-its code's dcid (`datasets_api.decode`), and a party's kind and class cells on a declared
+data and options. Under `axis_dcid_party_kind_series_filer` each decoded `stat_var_<code_system>`
+cell holds its code's dcid (`datasets_api.decode`), a party's kind and class cells on a declared
 composite's rows read the composite's component tables (`code_index.types.PartyRow.kinds_over`),
-as a party-totals cut does. It salts the link key of a frame-layout file
-(`version_store.rendering_key`) and joins the stamp a derived version's links record
+as a party-totals cut does, and a sum over a dataset declaring
+`members_report_overlapping_accounts` reads an absent member by the member provenance the
+release's coverage records filing its series (`groupby.ReporterCheck`). It salts the link key of
+a frame-layout file (`version_store.rendering_key`) and joins the stamp a derived version's links record
 (`rendering_stamp`), so a file or version rendered under another format matches no request and
 the next request renders it again. It also names an analysis root read from a frame-layout file
 (`analysis_roots.frame_ref_for`), so an analysis over such a root after a change is a new output
@@ -131,7 +133,12 @@ def link_stamp(stamp: str, rendering: Mapping[str, object]) -> str:
     return f"{stamp}+{SUM_RULE}" if sums(rendering) else stamp
 
 
-EARLIER_RENDER_FORMATS: tuple[str | None, ...] = (None, "axis_label", "axis_dcid")
+EARLIER_RENDER_FORMATS: tuple[str | None, ...] = (
+    None,
+    "axis_label",
+    "axis_dcid",
+    "axis_dcid_party_kind",
+)
 """Every format frame-layout files were written in before `RENDER_FORMAT`, oldest first: `None`
 for a key written before keys carried a format, then each value `RENDER_FORMAT` has held. A file
 linked under a key of one of them was written in an earlier format
