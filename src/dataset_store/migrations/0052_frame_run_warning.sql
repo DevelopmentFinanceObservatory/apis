@@ -9,8 +9,12 @@
 -- (`datasets_api.analysis.overlap_policy_key`), the reporting organisations the code index
 -- declares overlapping and the engine counts when one value adds them. The same function keys
 -- the run's stored answer, so an answer and its warning row name one policy.
--- `overlapping_reporters` stores the set itself, so a reader serving another policy can tell
--- whether this row's policy is a subset of its own.
+-- `overlapping_reporters` stores the set itself. `summed_reporters` holds the evidence the
+-- warning rests on: two of those reporters one value of the frame adds together, or none when
+-- only a root version's own stored warning raised it, which reads no policy
+-- (`datasets_api.analysis.summed_evidence`). A reader serving another policy keeps the row
+-- while that policy names every reporter in `summed_reporters` (`datasets_api.derived.frame_warnings`),
+-- so a release dropping a reporter the frame never summed leaves the warning in place.
 --
 -- The warnings live here, outside `datasets.frame_recipe.recipe`, so the recipe body is the
 -- first writer's for good and its size is the size checked when it was written
@@ -32,6 +36,7 @@ CREATE TABLE IF NOT EXISTS datasets.frame_run_warning (
     content_version text NOT NULL,
     policy_key text NOT NULL,
     overlapping_reporters jsonb NOT NULL,
+    summed_reporters jsonb NOT NULL,
     warnings jsonb NOT NULL,
     recorded_at timestamptz NOT NULL,
     PRIMARY KEY (subject_id, content_version, policy_key),

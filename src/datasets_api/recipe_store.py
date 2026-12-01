@@ -108,10 +108,13 @@ class RunWarnings:
     """The warnings one Analysis run of a frame raised, under the overlap policy it evaluated
     with: `overlapping_reporters`, the reporting organisations the code index declared
     overlapping, and `policy_key`, their key (`analysis.overlap_policy_key`). `warnings` are
-    the run's Datasets warnings as JSON, at least one."""
+    the run's Datasets warnings as JSON, at least one. `summed_reporters` is the evidence they
+    rest on (`analysis.summed_evidence`): two of `overlapping_reporters` one value of the frame
+    adds together, or none when a root version's own warning raised them."""
 
     policy_key: str
     overlapping_reporters: frozenset[str]
+    summed_reporters: frozenset[str]
     warnings: tuple[Mapping[str, object], ...]
 
 
@@ -306,16 +309,18 @@ def _write_recipe(
     if run_warnings is not None:
         tx.execute(
             "INSERT INTO datasets.frame_run_warning "
-            "(subject_id, content_version, policy_key, overlapping_reporters, warnings, "
-            "recorded_at) VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s) "
+            "(subject_id, content_version, policy_key, overlapping_reporters, summed_reporters, "
+            "warnings, recorded_at) VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s) "
             "ON CONFLICT (subject_id, content_version, policy_key) DO UPDATE SET "
             "warnings = EXCLUDED.warnings, "
             "overlapping_reporters = EXCLUDED.overlapping_reporters, "
+            "summed_reporters = EXCLUDED.summed_reporters, "
             "recorded_at = EXCLUDED.recorded_at",
             (
                 *pair,
                 run_warnings.policy_key,
                 json.dumps(sorted(run_warnings.overlapping_reporters)),
+                json.dumps(sorted(run_warnings.summed_reporters)),
                 _warnings_json(run_warnings.warnings),
                 recorded_at,
             ),
@@ -448,7 +453,7 @@ class LiveRecipeStore:
                 recipe = tx.fetch_one(_READ_RECIPE, (spec_id, content_version))
                 if recipe is not None:
                     rows = tx.fetch_all(
-                        "SELECT policy_key, overlapping_reporters, warnings "
+                        "SELECT policy_key, overlapping_reporters, summed_reporters, warnings "
                         "FROM datasets.frame_run_warning "
                         "WHERE subject_id = %s AND content_version = %s "
                         "ORDER BY recorded_at, policy_key",
@@ -468,6 +473,7 @@ class LiveRecipeStore:
             RunWarnings(
                 policy_key=cast(str, row["policy_key"]),
                 overlapping_reporters=frozenset(cast(list[str], row["overlapping_reporters"])),
+                summed_reporters=frozenset(cast(list[str], row["summed_reporters"])),
                 warnings=tuple(cast(list[Mapping[str, object]], row["warnings"])),
             )
             for row in rows

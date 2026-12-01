@@ -110,8 +110,8 @@ answer, and records an engine refusal or a cap the computation meets as its outc
 
 A run is prepared (`prepare_analysis`) before any frame is read: its roots resolved and its
 request key (`request_key`) taken, a hash of the working tree as sent, each resolved root's
-record and version (with the base version a sum read), `latest`, the key of the code index's
-overlapping reporters (`overlap_policy_key`), the engine's execution identity and the answer format
+record and version (with the base version a sum read), `latest`, the key of the overlapping
+reporters of the datasets its roots read (`request_policy`, `overlap_policy_key`), the engine's execution identity and the answer format
 (`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200
 body under that key (`RecipeStore.write_answer`) once its frame is stored, so a later request
 with the same key answers the stored body (`stored_answer`) while the frame file it names is
@@ -756,6 +756,9 @@ class ResolvedRoot:
     summed_count: int = 0
     reporters_summed: bool = False
     base_content_version: str | None = None
+    # The datasets the root's version reads rows from (`analysis_roots.trace_datasets`), or
+    # `None` where its source does not know them. Keys the overlap policy (`request_policy`).
+    datasets: tuple[str, ...] | None = None
     # Whether the steps over the root named `stat_var`, which left it unsummed (`_resolve`).
     stat_var_named: bool = False
     # The stored head the root resolved to under `latest: "stored"`, else `None`. Not part of
@@ -992,6 +995,26 @@ def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
     )
 
 
+def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) -> frozenset[str]:
+    """The overlapping reporters a request over `resolved` can add: those of the datasets
+    declaring overlapping accounts (`overlapping_reporters`) that some root reads rows from
+    (`ResolvedRoot.datasets`), and all of them when a root does not name its datasets. A
+    value adds only reporters whose rows a root holds, so a request reading no declared
+    dataset keys no reporter, and a release changing another dataset's declaration keeps its
+    key (`request_key`)."""
+    if codes is None:
+        return frozenset()
+    if any(root.datasets is None for root in resolved):
+        return overlapping_reporters(codes)
+    read = {dataset for root in resolved for dataset in root.datasets or ()}
+    return frozenset(
+        provenance
+        for dataset in codes.datasets
+        if dataset in read and reports_overlapping_accounts(codes, dataset)
+        for provenance in codes.provenances_of(dataset)
+    )
+
+
 def overlap_policy_key(reporters: Iterable[str]) -> str:
     """The key of an overlap policy: the sha256 of the canonical JSON of `reporters` sorted, the
     `overlapping_reporters` a run evaluates under. A run's answer (`request_key`) and its
@@ -1014,6 +1037,20 @@ def analysis_warnings(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> 
     return [
         WarningModel(code=REPORTERS_SUMMED, severity=severity, message=reporters_summed_message())
     ]
+
+
+def summed_evidence(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> frozenset[str]:
+    """The overlapping reporters the `reporters_summed` warning of `analysis_warnings` rests
+    on: none when a root version's own sum raises it, since that stored warning reads no
+    policy, else two reporters one value of the first summing step adds together
+    (`EvaluatedStep.summed_reporters`). Any policy naming both warns of that value, so a
+    stored warning row holds under it (`derived.frame_warnings`)."""
+    if any(root.reporters_summed for root in roots):
+        return frozenset()
+    return next(
+        (step.summed_reporters for step in evaluation.steps if step.reporters_summed >= 2),
+        frozenset(),
+    )
 
 
 # --- The plan ------------------------------------------------------------------------------------
@@ -2332,6 +2369,7 @@ def _run_warnings(computed: Computed) -> RunWarnings | None:
     return RunWarnings(
         policy_key=overlap_policy_key(computed.overlapping),
         overlapping_reporters=computed.overlapping,
+        summed_reporters=summed_evidence(computed.evaluation, computed.roots),
         warnings=dumped,
     )
 
@@ -2830,12 +2868,13 @@ def request_key(
 ) -> str:
     """The key a run's answer is stored under: the sha256 of the canonical JSON of the working
     tree, each resolved root's record and the version it reads (`ResolvedRoot.version`, with
-    the base version a sum read), `latest`, the key of the code index's overlapping reporters
-    (`overlap_policy_key` of `overlapping`, the `overlapping_reporters` the engine's policy
-    reads), the execution identity and `ANSWER_FORMAT`. Two requests under one key compute one
+    the base version a sum read), `latest`, the key of the overlapping reporters the request
+    can add (`overlap_policy_key` of `overlapping`, the code index's `request_policy` over the
+    roots), the execution identity and `ANSWER_FORMAT`. Two requests under one key compute one
     frame and answer one body, so a body's `derived_roots` names the base each root was read
-    through. A release whose code index changes the overlap declaration keys the same tree
-    anew, so its request runs again and stores the run's warnings under its own policy. A `latest: "stored"`
+    through. A release whose code index changes the overlap declaration of a dataset the roots
+    read keys the same tree anew, so its request runs again and stores the run's warnings under
+    its own policy; a change to another dataset's declaration keeps the key. A `latest: "stored"`
     request is keyed with `latest` false, over the versions its roots resolved to, so it shares
     its key with a pinned request naming them (`prepare_analysis`)."""
     preimage = {
@@ -2887,7 +2926,7 @@ def prepare_analysis(
             working,
             resolved,
             latest=latest,
-            overlapping=overlapping_reporters(source.code_index),
+            overlapping=request_policy(source.code_index, resolved),
         )
     return PreparedAnalysis(working=working, resolved=tuple(resolved), latest=latest, key=key)
 

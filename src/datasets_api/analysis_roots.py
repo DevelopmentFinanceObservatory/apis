@@ -143,6 +143,7 @@ from datasets_api.doors.definition import serve_spec, served_spec
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.doors.snapshot import servable_snapshot_manifest
 from datasets_api.groupby import adds_stat_vars, selected_contributors
+from datasets_api.manifest import provenance_refs_of, source_refs_of
 from datasets_api.manifest_models import (
     ArtifactEntryModel,
     CoverageModel,
@@ -614,12 +615,14 @@ def _root(
     base_content_version: str | None = None,
     stamp: str | None = None,
     reporters_summed: bool = False,
+    trace: Mapping[str, Any] | None = None,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
     (`LiveRootSource._deferred`), read through `source`, rendered from the dataset version
     `base_content_version`, `reporters_summed` when its version warns that its sum added
-    the rows of several reporting organisations (`root_reporters_summed`)."""
+    the rows of several reporting organisations (`root_reporters_summed`), its rows from the
+    datasets the version's `trace` names (`trace_datasets`)."""
     columns = tuple(options.get("columns") or ())
     if artifact is not None:
         stamp = artifact.enrichment_stamp
@@ -650,7 +653,16 @@ def _root(
         source=source,
         base_content_version=base_content_version,
         reporters_summed=reporters_summed,
+        datasets=None if trace is None else trace_datasets(trace),
     )
+
+
+def trace_datasets(trace: Mapping[str, Any]) -> tuple[str, ...]:
+    """The datasets a version with `trace` reads rows from: the provenance refs its rows carry
+    (`manifest.provenance_refs_of`) and those of its components (`manifest.source_refs_of`),
+    each once, in first-seen order."""
+    facets = cast("Sequence[Mapping[str, object]]", trace.get("facets") or ())
+    return tuple(dict.fromkeys((*provenance_refs_of(facets), *source_refs_of(trace))))
 
 
 class LiveRootSource:
@@ -1570,6 +1582,7 @@ class LiveRootSource:
             source=None if artifact is None else _FrameLayoutFile(artifact),
             stamp=stamp,
             reporters_summed=root_reporters_summed(manifest.warnings),
+            trace=manifest.trace,
         )
         if "groupby" not in options:
             return root
@@ -1661,6 +1674,7 @@ class LiveRootSource:
             source=source,
             base_content_version=_listed_base(options, content_version),
             reporters_summed=root_reporters_summed(unstored.warnings),
+            trace=stored.trace,
         )
         if "groupby" not in options or unstored.content_version == content_version:
             return root
