@@ -217,6 +217,11 @@ def hand_over_held(owner: object) -> Callable[[], object]:
     return reservation.hand_over(owner)
 
 
+def holding() -> bool:
+    """Whether the context holds a ledger reservation."""
+    return _held.get() is not None
+
+
 class ByteLedger:
     """The process's budget of resident bytes for frame holders (see the module docstring).
 
@@ -593,5 +598,6 @@ __all__ = [
     "admitting_as",
     "caller_class",
     "hand_over_held",
+    "holding",
     "rss_bytes",
 ]

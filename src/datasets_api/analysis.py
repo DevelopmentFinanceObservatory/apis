@@ -733,7 +733,10 @@ class RenderNeeded(Exception):
     (`verify_analysis`). `rows` is the most rows the render leaves the root holding: the rows
     the version it renders from records. `options` are the mint options it renders from
     `{spec_id, content_version}`, so two roots needing one rendering are known to read one
-    frame. A door keys such a request on its analysis thread."""
+    frame. `charge` is, from a verification's source, the ledger bytes the rendering holds when
+    made in memory (`current.plan_unstored`), which the verification reserves
+    (`_verification_ask`), and 0 from any other source. A door keys such a request on its
+    analysis thread."""
 
     def __init__(
         self,
@@ -743,12 +746,14 @@ class RenderNeeded(Exception):
         rows: int,
         options: Mapping[str, Any],
         read: Callable[[], ResolvedRoot] | None = None,
+        charge: int = 0,
     ) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
         self.rows = rows
         self.options = dict(options)
         self.read = read
+        self.charge = charge
         super().__init__(
             f"the rendering of {spec_id} {content_version} the root reads is not recorded"
         )
@@ -763,7 +768,11 @@ class StatVarsNeeded(RenderNeeded):
     else those its version records. From any other source, which bounds nothing by them, they
     are those its version records. `read` reads the column, under the caller's reservation,
     and resolves the root again with renders still deferred, so it returns the root or raises
-    the `RenderNeeded` that renders it (`_located_again`)."""
+    the `RenderNeeded` that renders it (`_located_again`). Which rendering it needs, if any, is
+    known only then, so a verification's source sets `charge` to the most any rendering of its
+    version holds: a render that folds the rows the version records
+    (`render.stored_render_charge`). `_located_again` checks the exact charges against the
+    reservation once the column is read, before anything renders."""
 
 
 ROOT_UNAVAILABLE = (FrameUnavailable, SnapshotRevoked)
@@ -3246,6 +3255,51 @@ def _bounded(staged: Sequence[_Staged], *, cap: int) -> None:
         raise AnalysisTooLarge(ceiling_kind="analysis_root_rows", count=recorded, cap=cap)
 
 
+@dataclass(frozen=True, kw_only=True)
+class VerificationCharge:
+    """How a verification prices its one reservation (`verify_analysis`). `base` is the bytes
+    its computed output and every root read from a file hold, priced as a run's are
+    (`doors.analysis.analysis_permit`), and it also prices a stored frame read with no
+    computed frame held. A stored frame read beside the computed frame adds what it holds to
+    the reservation (`admission.stored_read_reserver`). `cap` is the most its caller's class
+    may hold, `None` where no ledger bounds it. `reserve` takes a reservation of the bytes it
+    is given."""
+
+    base: int
+    cap: int | None
+    reserve: Callable[[int], AbstractContextManager[object]]
+
+
+UNPRICED = VerificationCharge(base=0, cap=None, reserve=lambda _ask: nullcontext())
+"""A verification charge for a caller with no ledger: it reserves nothing."""
+
+
+def _verification_ask(staged: Sequence[_Staged], *, charge: VerificationCharge) -> int:
+    """The bytes a verification over `staged` reserves: `charge.base`, and each in-memory
+    rendering's charge (`RenderNeeded.charge`) once per rendering (`_needed_key`), the most
+    when two roots share one, since every root is alive while the tree computes.
+
+    Raises:
+        OverCeilingError: `bytes`, when the bytes pass `charge.cap`.
+    """
+    renders: dict[tuple[object, ...], int] = {}
+    for planned, held in staged:
+        if isinstance(held, RenderNeeded):
+            key = _needed_key(held, planned)
+            renders[key] = max(renders.get(key, 0), held.charge)
+    ask = charge.base + sum(renders.values())
+    if charge.cap is not None and ask > charge.cap:
+        raise OverCeilingError(
+            f"the roots this verification renders in memory, with its output, hold {ask} "
+            f"bytes, more than the {charge.cap} it may hold on this instance. Verify a tree "
+            "over fewer or smaller roots.",
+            ceiling_kind="bytes",
+            count=ask,
+            cap=charge.cap,
+        )
+    return ask
+
+
 def _staged_roots(
     roots: Sequence[PlannedRoot],
     *,
@@ -3283,18 +3337,29 @@ def _staged_roots(
 
 
 def _located_again(
-    staged: Sequence[_Staged], *, source: RootSource, unavailable: _Unavailable, cap: int
+    staged: Sequence[_Staged],
+    *,
+    source: RootSource,
+    unavailable: _Unavailable,
+    cap: int,
+    charge: VerificationCharge,
+    reserved: int,
 ) -> list[tuple[PlannedRoot, LocatedRoot]]:
     """`staged` with each root a column read or render resolves resolved now and located,
     under the verification's reservation, each beside the root it was planned as, in two
     passes. The first reads the `stat_var` column of each root waiting on it
     (`StatVarsNeeded.read`), which resolves the root or names the render it needs, and the
-    roots are bounded again with exact keys (`_bounded`) before the second pass renders any.
-    A root that cannot be read is added to `unavailable`.
+    roots are bounded again with exact keys (`_bounded`) and priced again with the exact
+    charge of each rendering (`_verification_ask`) before the second pass renders any.
+    `reserved` is the bytes the caller reserved, with each root waiting on its StatVars priced
+    at the most a rendering of its version holds. A root that cannot be read is added to
+    `unavailable`.
 
     Raises:
         AnalysisTooLarge: The roots will hold more than `cap` rows once their StatVars are
             read.
+        OverCeilingError: `bytes`, when the renderings the StatVars name hold more than
+            `reserved`, as one made from another version than the root's (`_cut_base`) can.
         AssertionError: A root the second pass rendered still needs a render, which a source
             rendering in memory never asks for.
     """
@@ -3307,6 +3372,15 @@ def _located_again(
         else:
             counted.append((planned, held))
     _bounded(counted, cap=cap)
+    exact = _verification_ask(counted, charge=charge)
+    if exact > reserved:
+        raise OverCeilingError(
+            f"the renderings the roots' StatVars name hold {exact} bytes with the output, more "
+            f"than the {reserved} this verification reserved from records.",
+            ceiling_kind="bytes",
+            count=exact,
+            cap=reserved,
+        )
     located: list[tuple[PlannedRoot, LocatedRoot]] = []
     for planned, held in counted:
         if isinstance(held, RenderNeeded):
@@ -3476,7 +3550,7 @@ def verify_analysis(
     source: RootSource,
     stores: AnalysisStores,
     bounds: AnalysisBounds = _DEFAULT_BOUNDS,
-    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
+    charge: VerificationCharge = UNPRICED,
     trace_id: str | None = None,
 ) -> Verification:
     """Compute `request`'s tree again at the versions its roots name, past any stored answer,
@@ -3488,17 +3562,22 @@ def verify_analysis(
     located from records (`_staged_roots`), so every refusal the records decide comes first: a
     rendering's stored render plan, a frame1 document past its decode bound, and the rows the
     roots record past `bounds.max_root_rows`, a root whose options wait on its version's
-    StatVars counted once per request root and version. Then one `permit` is taken if any root
-    will be read, and held to the end: inside it the `stat_var` column of each such version is
-    read and the roots bounded again with exact keys, then each rendering is made in memory
+    StatVars counted once per request root and version. Then one reservation is taken if any
+    root will be read (`charge.reserve`), and held to the end. It reserves what the frames
+    alive together hold, priced from records before any frame is read (`_verification_ask`):
+    `charge.base` for the output and the roots read from files, and each rendering made in
+    memory at its own charge (`current.plan_unstored`), a root waiting on its StatVars at the
+    most a rendering of its version holds. Bytes past `charge.cap` refuse `over_ceiling`
+    (`bytes`) before any read. Inside it the `stat_var` column of each such version is read
+    and the roots bounded again with exact keys, then each rendering is made in memory
     (`_located_again`), the roots are read, the tree is computed and the stored frame it is
     compared with is read. The roots are dropped before the stored frame is read, so the
     reservation holds the roots, or the computed frame and the stored one, and the computed
     frame is dropped before the reservation is given back. A stored frame read beside the
     computed frame adds what it holds to the reservation without waiting
     (`admission.stored_read_reserver`), and one read with no computed frame held is priced by
-    the reservation's own charge. A verification that reads no root takes a reservation only
-    to read a stored frame recording no hash. A `permit` that cannot be taken raises as it
+    `charge.base`. A verification that reads no root takes a reservation only to read a stored
+    frame recording no hash, of `charge.base`. A reservation that cannot be taken raises as it
     does, so a verification answers no outcome without the reservation its reads need.
 
     The outcome is:
@@ -3535,6 +3614,7 @@ def verify_analysis(
     staged: list[_Staged] = []
     working: dict[str, Any] = {}
     roots: list[PlannedRoot] = []
+    ask = charge.base
     try:
         # Planning resolves filter values, so a label naming several codes refuses here
         # (`breakdown_label_ambiguous`).
@@ -3550,16 +3630,20 @@ def verify_analysis(
                 unavailable=unavailable,
                 cap=bounds.max_root_rows,
             )
+            ask = _verification_ask(staged, charge=charge)
         except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
             refusal = _refusal_of(refused)
+            staged = []
     if not staged:
         stored_cv, stored_identity = (
             (None, None)
             if named is None
-            else _stored_frame(stores, named, reserve=None, permit=permit)
+            else _stored_frame(
+                stores, named, reserve=None, permit=lambda: charge.reserve(charge.base)
+            )
         )
     else:
-        with permit():
+        with charge.reserve(ask):
             try:
                 computed = _computed_again(
                     working,
@@ -3567,6 +3651,8 @@ def verify_analysis(
                     source=source,
                     bounds=bounds,
                     unavailable=unavailable,
+                    charge=charge,
+                    reserved=ask,
                 )
             except (AnalysisRefused, AnalysisTooLarge, OverCeilingError) as refused:
                 refusal = _refusal_of(refused)
@@ -3607,6 +3693,8 @@ def _computed_again(
     source: RootSource,
     bounds: AnalysisBounds,
     unavailable: _Unavailable,
+    charge: VerificationCharge,
+    reserved: int,
 ) -> Computed | None:
     """The tree `working` computed again over its roots, staged from records
     (`_staged_roots`), or `None` when a root cannot be read. The caller holds the
@@ -3619,7 +3707,12 @@ def _computed_again(
         As `_located_again`, `_read_every_root` and `_evaluated_frames`.
     """
     located = _located_again(
-        staged, source=source, unavailable=unavailable, cap=bounds.max_root_rows
+        staged,
+        source=source,
+        unavailable=unavailable,
+        cap=bounds.max_root_rows,
+        charge=charge,
+        reserved=reserved,
     )
     if unavailable:
         # Nothing is computed, so the roots are read only to name every one that cannot be,
@@ -3792,6 +3885,7 @@ __all__ = [
     "ROOT_MINT_OPTIONS",
     "ROOT_UNAVAILABLE",
     "STORED",
+    "UNPRICED",
     "AnalysisBounds",
     "AnalysisPending",
     "AnalysisRequest",
@@ -3826,6 +3920,7 @@ __all__ = [
     "StoredHead",
     "UnavailableRoot",
     "Verification",
+    "VerificationCharge",
     "answer_prepared",
     "column_for",
     "compute_analysis",
