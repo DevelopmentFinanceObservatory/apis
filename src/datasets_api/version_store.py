@@ -422,9 +422,9 @@ def _refresh_judged_record(tx: Transaction, record: VersionRecord) -> None:
     )
     if row is None:
         return
-    stored_built_at = cast("datetime | None", row["incomplete_after_built_at"])
-    if stored_built_at is not None and (built_at is None or built_at < stored_built_at):
+    if _judged_by_older_build(built_at, stored=row["incomplete_after_built_at"]):
         return
+    stored_built_at = cast("datetime | None", row["incomplete_after_built_at"])
     judged = [dict(entry) for entry in facts.incomplete_after]
     if row["incomplete_after"] != judged or stored_built_at != built_at:
         tx.execute(
@@ -451,6 +451,15 @@ def _refresh_judged_record(tx: Transaction, record: VersionRecord) -> None:
     )
 
 
+def _judged_by_older_build(built_at: datetime | None, *, stored: object) -> bool:
+    """Whether a write judged by the catalogue build of `built_at` is older than the stored
+    judgement's build (`stored`), or judged by no known build while the stored one is known,
+    so the write leaves what that judgement goes with standing. An instance still bound to the
+    previous build during a rollout writes such judgements."""
+    stored_built_at = cast("datetime | None", stored)
+    return stored_built_at is not None and (built_at is None or built_at < stored_built_at)
+
+
 def _refresh_rebuilt_reads(tx: Transaction, record: VersionRecord) -> None:
     """Store on `record`'s version, already on record, the reads of the frame that a rebuild
     makes again: the members its trace resolved (`resolved_stat_vars`) and the rows its
@@ -461,6 +470,13 @@ def _refresh_rebuilt_reads(tx: Transaction, record: VersionRecord) -> None:
     `coverage` columns and the same keys of `immutable_body` take the refreshed values, and
     every other key is kept as it stands, under the version's link lock, as
     `_fill_year_coverage` writes them.
+
+    Writers are ordered as `_refresh_judged_record` orders them, by the catalogue build that
+    judged each write (`ManifestFacts.incomplete_after_built_at`): a write judged by an older
+    build than the stored judgement's, or by no known build, leaves the stored reads standing,
+    so an instance still bound to the previous build during a rollout cannot write its reads
+    back over a newer image's. It runs after `_refresh_judged_record`, which leaves the stored
+    build as it was for such a write and moves it to the write's own for any other.
     """
     facts = record.facts
     if not isinstance(facts, ManifestFacts):
@@ -468,11 +484,15 @@ def _refresh_rebuilt_reads(tx: Transaction, record: VersionRecord) -> None:
     key = (record.subject_id, record.content_version)
     lock_version_links(tx, subject_id=record.subject_id, content_version=record.content_version)
     row = tx.fetch_one(
-        "SELECT trace, coverage FROM datasets.version_record "
+        "SELECT trace, coverage, incomplete_after_built_at FROM datasets.version_record "
         "WHERE subject_id = %s AND content_version = %s",
         key,
     )
     if row is None:
+        return
+    if _judged_by_older_build(
+        facts.incomplete_after_built_at, stored=row["incomplete_after_built_at"]
+    ):
         return
     for column, member, rebuilt in (
         ("trace", "resolved_stat_vars", facts.trace),

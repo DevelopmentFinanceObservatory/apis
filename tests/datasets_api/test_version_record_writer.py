@@ -587,6 +587,45 @@ def test_a_rebuild_written_over_its_version_stores_the_reads_it_made_again(
     )
 
 
+def test_a_rebuild_judged_by_an_older_build_leaves_the_stored_reads(version_store):
+    """An instance still bound to the previous catalogue build during a rollout writes a row
+    count over a version a newer build judged. The stored rows stand, as the stored judgement
+    does (`version_store._refresh_rebuilt_reads`), so renders keep the price the newer build's
+    count sets."""
+    case = golden_cases()["definition"]
+    facts = facts_from_body(case["body"])
+    assert isinstance(facts, ManifestFacts)
+    judged = facts.incomplete_after if facts.incomplete_after is not None else ()
+    newer = replace(
+        facts,
+        incomplete_after=judged,
+        incomplete_after_built_at=datetime(2026, 11, 2, tzinfo=UTC),
+    )
+    older = replace(
+        _misstating_rows(facts),
+        incomplete_after=judged,
+        incomplete_after_built_at=datetime(2026, 11, 1, tzinfo=UTC),
+    )
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def record(facts: ManifestFacts) -> VersionRecord:
+        return VersionRecord(
+            subject_id=case["subject_id"],
+            subject_kind="spec",
+            content_version=case["content_version"],
+            schema_version=1,
+            facts=facts,
+        )
+
+    writer.record_version(record(newer))
+    written = writer.write_version(VersionWrite(record=record(older)))
+
+    assert written.created is False
+    stored = written.state.version.facts
+    assert isinstance(stored, ManifestFacts)
+    assert (stored.trace, stored.coverage) == (newer.trace, newer.coverage)
+
+
 def test_live_writer_defaults_its_clock_to_the_real_utc_now(version_store):
     before = datetime.now(UTC)
     writer = LiveVersionRecordWriter(store=version_store)
