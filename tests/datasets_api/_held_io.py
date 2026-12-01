@@ -1,16 +1,16 @@
 """A guard that refuses a database transaction opened while the context holds a ledger
 reservation (`pricing`, rules 2 and 3), or bytes a reservation handed over to a send that are
-not yet given back, in the context that handed them or on the event loop the send runs on
-(rule 7): every record read and write of the stores the tests build goes
-through `FakeVersionRecordDatasetStore.transaction`, an inventory write included, so an artifact
-write under a reservation that is not deferred to the slot's end refuses too. The artifact
+not yet given back, in the context that handed them or in the task sending them
+(`doors.derived._HeldFileResponse.stream_response`, rule 7): every record read and write of
+the stores the tests build goes through `FakeVersionRecordDatasetStore.transaction`, an
+inventory write included, so an artifact write under a reservation that is not deferred to the
+slot's end refuses too. The artifact
 store's own lookup of where an object's bytes sit (`LiveArtifactInventory.get_location`) is part
 of the store read of those bytes, which rule 2 allows, and opens its transaction unrefused.
 `conftest.refused_held_transactions` installs it for every test in `tests/datasets_api`."""
 
 from __future__ import annotations
 
-import asyncio
 import traceback
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -18,7 +18,9 @@ from contextvars import ContextVar
 from pathlib import Path
 
 import pytest
+from starlette.types import Send
 
+from datasets_api.doors.derived import _HeldFileResponse
 from datasets_api.ledger import HandedBytes, Reservation, holding
 
 from ._version_record_store import FakeVersionRecordDatasetStore, _VersionRecordFakeTransaction
@@ -34,9 +36,12 @@ class HeldTransactionRefused(AssertionError):
 _STORE_READ = ("inventory.py", "get_location")
 
 # The bytes the context's reservation handed over (`Reservation.hand_over`), as the code that
-# handed them goes on in that context. Read only beside the test's own record of hand-overs,
-# so a value a context keeps from an earlier test counts for nothing.
+# handed them goes on in that context, until it gives them back. Read only beside the test's
+# own record of hand-overs, so a value a context keeps from an earlier test counts for nothing.
 _handed_here: ContextVar[HandedBytes | None] = ContextVar("held_io_handed", default=None)
+
+# The bytes the task's send holds (`_HeldFileResponse.stream_response`) while it runs.
+_sending: ContextVar[HandedBytes | None] = ContextVar("held_io_sending", default=None)
 
 
 def _live(handed: HandedBytes) -> bool:
@@ -44,24 +49,14 @@ def _live(handed: HandedBytes) -> bool:
     return bool(getattr(handed._give_back, "alive", False))
 
 
-def _on_event_loop() -> bool:
-    """Whether the caller runs on a thread running an asyncio event loop, where a send of
-    handed bytes runs (`doors.derived._HeldFileResponse`)."""
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return False
-    return True
-
-
 def _holding_handed(handed: list[HandedBytes]) -> bool:
-    """Whether the caller may hold bytes of `handed`, the test's hand-overs, not yet given
-    back: the context handed them over, or the caller runs on the event loop while any is
-    live. A request handled on a worker thread meanwhile holds none of them."""
-    here = _handed_here.get()
-    if here is not None and any(here is bytes_ for bytes_ in handed) and _live(here):
-        return True
-    return _on_event_loop() and any(_live(bytes_) for bytes_ in handed)
+    """Whether the caller holds bytes of `handed`, the test's hand-overs, not yet given back:
+    the context handed them over, or the caller is the task sending them. Other work, on a
+    worker thread or on any event loop, holds none of them."""
+    return any(
+        held is not None and any(held is bytes_ for bytes_ in handed) and _live(held)
+        for held in (_handed_here.get(), _sending.get())
+    )
 
 
 def _service_frames() -> list[traceback.FrameSummary]:
@@ -90,12 +85,26 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     refused: list[str] = []
     handed: list[HandedBytes] = []
     hand_over = Reservation.hand_over
+    give_back = HandedBytes.__call__
+    stream_response = _HeldFileResponse.stream_response
 
     def handing_over(self: Reservation, owner: object, *, keep: int) -> HandedBytes:
         bytes_ = hand_over(self, owner, keep=keep)
         handed.append(bytes_)
         _handed_here.set(bytes_)
         return bytes_
+
+    def giving_back(self: HandedBytes) -> None:
+        give_back(self)
+        if _handed_here.get() is self:
+            _handed_here.set(None)
+
+    async def sending(self: _HeldFileResponse, send: Send) -> None:
+        token = _sending.set(self._release)
+        try:
+            await stream_response(self, send)
+        finally:
+            _sending.reset(token)
 
     @contextmanager
     def refusing(
@@ -116,4 +125,6 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     refusing.__dict__["refused"] = refused
     monkeypatch.setattr(FakeVersionRecordDatasetStore, "transaction", refusing)
     monkeypatch.setattr(Reservation, "hand_over", handing_over)
+    monkeypatch.setattr(HandedBytes, "__call__", giving_back)
+    monkeypatch.setattr(_HeldFileResponse, "stream_response", sending)
     return refused

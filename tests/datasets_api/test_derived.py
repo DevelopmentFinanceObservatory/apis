@@ -19,6 +19,7 @@ import pyarrow.parquet as pq
 import pytest
 import rfc8785
 from fastapi.testclient import TestClient
+from starlette.types import Message
 
 import datasets_api.doors.analysis as analysis_door
 import datasets_api.render as render_module
@@ -31,9 +32,9 @@ from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import build_ledger
-from datasets_api.derived import root_reads, roots_citation
-from datasets_api.doors.derived import DerivedManifestRoot, link_cache_control
-from datasets_api.ledger import hand_over_held, holding
+from datasets_api.derived import DerivedFile, root_reads, roots_citation
+from datasets_api.doors.derived import DerivedManifestRoot, _HeldFileResponse, link_cache_control
+from datasets_api.ledger import HandedBytes, hand_over_held, holding
 from datasets_api.render import frame_file_location, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
@@ -386,30 +387,57 @@ async def _on_the_loop(open_: Callable[[], None]) -> None:
     open_()
 
 
+async def _in_the_send(open_: Callable[[], None], handed: HandedBytes) -> None:
+    """Send a one-row file under `handed`, opening a transaction as each message leaves. The
+    response gives `handed` back as it ends."""
+    file = DerivedFile(data=b"a\n1\n", media_type="text/csv", file_name="f.csv", rows=1, columns=1)
+    response = _HeldFileResponse(
+        file, release=handed, headers={}, accept_encoding="", stall_seconds=5.0
+    )
+
+    async def receive() -> Message:
+        return {"type": "http.disconnect"}
+
+    async def send(_message: Message) -> None:
+        open_()
+
+    await response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send)
+
+
 @pytest.mark.parametrize(
     ("opened_in", "refused"),
     [
-        pytest.param(lambda open_: open_(), True, id="handing-context"),
+        pytest.param(lambda open_, _handed: open_(), True, id="handing-context"),
         # The send runs on the event loop, in a context of its own.
         pytest.param(
-            lambda open_: contextvars.Context().run(asyncio.run, _on_the_loop(open_)),
+            lambda open_, handed: contextvars.Context().run(
+                asyncio.run, _in_the_send(open_, handed)
+            ),
             True,
-            id="event-loop",
+            id="the-send",
         ),
         # Another request's work, on a worker thread in a context of its own, holds none.
-        pytest.param(lambda open_: contextvars.Context().run(open_), False, id="another-request"),
+        pytest.param(
+            lambda open_, _handed: contextvars.Context().run(open_), False, id="another-request"
+        ),
+        # Async work on another event loop, which sends none of them, holds none either.
+        pytest.param(
+            lambda open_, _handed: contextvars.Context().run(asyncio.run, _on_the_loop(open_)),
+            False,
+            id="another-loop",
+        ),
     ],
 )
 def test_no_transaction_runs_while_handed_bytes_are_held(
     refused_held_transactions: list[str],
-    opened_in: Callable[[Callable[[], None]], None],
+    opened_in: Callable[[Callable[[], None], HandedBytes], None],
     refused: bool,
 ) -> None:
     """The guard every test runs under (`_held_io`) refuses a transaction opened while bytes a
     reservation handed over to a send are held past the slot's end, in the context that handed
-    them over or on the event loop the send runs on, and admits one once they are given back:
-    the code holding them writes no record (`pricing`, rule 7). Another request's work holds
-    none of them, and opens one."""
+    them over or in the send of them (`doors.derived._HeldFileResponse`), and admits one once
+    they are given back: the code holding them writes no record (`pricing`, rule 7). Another
+    request's work and async work on another event loop hold none of them, and open one."""
     settings = DatasetsBuildSettings.from_env()
     ledger = build_ledger(settings)
     store = FakeVersionRecordDatasetStore()
@@ -430,11 +458,11 @@ def test_no_transaction_runs_while_handed_bytes_are_held(
 
         if refused:
             with pytest.raises(HeldTransactionRefused):
-                opened_in(open_transaction)
+                opened_in(open_transaction, handed)
         else:
-            opened_in(open_transaction)
+            opened_in(open_transaction, handed)
         handed()
-        opened_in(open_transaction)
+        opened_in(open_transaction, handed)
     finally:
         store.close()
     assert len(refused_held_transactions) == int(refused)
