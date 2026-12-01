@@ -1054,7 +1054,7 @@ def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_sto
     """`store_derived_facts` replaces what the frame file's link stores, a record of none
     included, returns what the link holds after the write, and records each root version the
     run read, which `derived_readers` lists newest first under Postgres, up to its limit. A
-    record whose run began reading later than the writing run's is kept."""
+    record whose run read every root fact the writing run read is kept."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-derived-record-{suffix}"
     pairs = [(f"ops_{suffix}_{n}", "ocv1") for n in range(2)]
@@ -1106,7 +1106,9 @@ def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_sto
     assert writer.derived_readers(spec_id=root[0], content_version=root[1], limit=1) == pairs[1:]
     assert writer.derived_readers(spec_id=root[0], content_version="cv0", limit=3) == []
 
-    newer = {**record, "read_from": 2}
+    known = {"additive_across_entities": True, "dimensionless": None, "complete_through": None}
+    unknown = dict.fromkeys(known)
+    newer = {**record, "roots_read": [[*root, known]]}
     subject_id, content_version = pairs[0]
     stored = writer.store_derived_facts(
         subject_id=subject_id,
@@ -1120,7 +1122,7 @@ def test_a_derived_record_replaces_the_link_and_names_the_roots_it_read(live_sto
         subject_id=subject_id,
         content_version=content_version,
         artifact_digest=digest,
-        move_facts={**record, "read_from": 1, "facts": {"rows": 2}},
+        move_facts={**record, "roots_read": [[*root, unknown]]},
         roots=[root],
     )
     assert kept == newer

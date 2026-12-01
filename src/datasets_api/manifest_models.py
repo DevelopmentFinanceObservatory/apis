@@ -1005,10 +1005,10 @@ class RecordRead:
     facts: Mapping[str, object] | None
 
 
-READ_FROM = "read_from"
-"""The member of a derived frame's record holding the read marker of the run that wrote it
-(`analysis.read_marker`), by which `VersionRecordWriter.store_derived_facts` keeps the record of
-the run that began reading its roots last."""
+ROOTS_READ = "roots_read"
+"""The member of a derived frame's record holding what the run that wrote it read of its roots'
+facts (`analysis.roots_read`), by which `VersionRecordWriter.store_derived_facts` keeps a record
+read from facts no older than the writing run's (`record_reads_cover`)."""
 
 
 def derived_frame_facts(
@@ -1035,6 +1035,55 @@ def derived_frame_facts(
     if read is None:
         return None
     return RecordRead(facts=cast("Mapping[str, object]", facts))
+
+
+def record_reads_cover(
+    held: object, incoming: Mapping[str, object], *, subject_id: str, artifact_digest: str
+) -> bool:
+    """Whether `held`, the record a derived frame's link of `artifact_digest` stores, is one
+    this build reads under `incoming`'s stamp (`derived_frame_facts`) whose run read every root
+    fact `incoming`'s run read (`ROOTS_READ`): the same roots in the same order, and each fact
+    `incoming`'s run read stated the same in `held`'s. A root's facts under one stamp move only
+    from unknown to known, so such a record was read from facts no older than `incoming`'s, and
+    states what a run of `incoming`'s reads computes, or a run that read more."""
+    stamp = incoming.get("stamp")
+    if (
+        not isinstance(held, Mapping)
+        or not isinstance(stamp, str)
+        or derived_frame_facts(
+            cast("Mapping[str, object]", held),
+            subject_id=subject_id,
+            artifact_digest=artifact_digest,
+            stamp=stamp,
+        )
+        is None
+    ):
+        return False
+    held_reads = held.get(ROOTS_READ)
+    reads = incoming.get(ROOTS_READ)
+    if (
+        not isinstance(held_reads, list)
+        or not isinstance(reads, list)
+        or len(held_reads) != len(reads)
+    ):
+        return False
+    for held_read, read in zip(held_reads, reads, strict=True):
+        if not (
+            isinstance(held_read, list)
+            and isinstance(read, list)
+            and len(held_read) == len(read) == 3
+            and held_read[:2] == read[:2]
+            and isinstance(held_read[2], Mapping)
+            and isinstance(read[2], Mapping)
+        ):
+            return False
+        held_facts = cast("Mapping[str, object]", held_read[2])
+        facts = cast("Mapping[str, object]", read[2])
+        if any(
+            value is not None and held_facts.get(name) != value for name, value in facts.items()
+        ):
+            return False
+    return True
 
 
 class ColumnOptionModel(BaseModel):

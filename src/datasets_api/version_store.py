@@ -101,9 +101,9 @@ from datasets_api.description_store import (
 )
 from datasets_api.manifest import version_body, with_held_back
 from datasets_api.manifest_models import (
-    READ_FROM,
     move_facts_deferral,
     move_facts_read,
+    record_reads_cover,
     year_coverage_counted,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
@@ -672,19 +672,6 @@ _DERIVED_RECORD_SQL = (
 )
 
 
-def _read_later(held: object, incoming: Mapping[str, object]) -> bool:
-    """Whether `held`, the record a derived frame's link stores, was written by a run that began
-    reading its roots after the run writing `incoming` did (`analysis.READ_FROM`). A record
-    holding no marker is older than any."""
-    if not isinstance(held, Mapping):
-        return False
-    held_from = held.get(READ_FROM)
-    incoming_from = incoming.get(READ_FROM)
-    return (
-        isinstance(held_from, int) and isinstance(incoming_from, int) and held_from > incoming_from
-    )
-
-
 class LiveVersionRecordWriter:
     def __init__(self, *, store: DatasetStore, now: Clock = utc_now) -> None:
         self._store = store
@@ -867,7 +854,12 @@ class LiveVersionRecordWriter:
             with self._store.transaction() as tx:
                 lock_version_links(tx, subject_id=subject_id, content_version=content_version)
                 held = tx.fetch_one(_DERIVED_RECORD_SQL, key)
-                superseded = held is not None and _read_later(held["move_facts"], move_facts)
+                superseded = held is not None and record_reads_cover(
+                    held["move_facts"],
+                    move_facts,
+                    subject_id=subject_id,
+                    artifact_digest=artifact_digest,
+                )
                 if not superseded:
                     tx.execute(
                         "UPDATE datasets.version_artifact SET move_facts = %s "

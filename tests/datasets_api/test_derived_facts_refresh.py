@@ -27,6 +27,7 @@ from datasets_api.operations.move_facts_refill import (
 )
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.recipe_store import FROZEN_MARK, LiveRecipeStore
+from datasets_api.version_store import LiveVersionRecordWriter
 
 from .test_analysis_cut_sums import _code_index
 from .test_analysis_stored_roots import (
@@ -372,7 +373,7 @@ def test_a_record_read_earlier_never_replaces_one_read_later(
 ) -> None:
     """Two runs of the pair write in the reverse order of their reads: the first reads the
     root's deferred facts, the root gains them, and the second reads and writes them before the
-    first writes. The first run's write finds the record of a run that began reading later,
+    first writes. The first run's write finds a record whose run read every root fact it read,
     leaves it, and logs `superseded`, so the record states the facts the root carries."""
     caplog.set_level(logging.INFO, logger="datasets_api.version_store")
     rig, deps, root, member = _deferred_pair(monkeypatch)
@@ -396,6 +397,54 @@ def test_a_record_read_earlier_never_replaces_one_read_later(
 
     assert later == [refresh.RefreshOutcome.REFRESHED]
     assert _derived(rig, member).json()["move_facts"]["dimensionless"] is False
+    assert [
+        record.getMessage().split()[1]
+        for record in caplog.records
+        if record.getMessage().startswith("datasets_derived_facts_record")
+    ] == ["outcome=superseded"]
+
+
+def test_the_record_of_the_run_that_read_newer_facts_wins_whichever_run_began_first(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The first run to begin waits while a second begins, reads the root's deferred facts and
+    holds its write. The root gains its facts, and the first run reads them and writes. The
+    second run's write, last to land, finds a record read from newer facts and leaves it."""
+    caplog.set_level(logging.INFO, logger="datasets_api.version_store")
+    rig, deps, root, member = _deferred_pair(monkeypatch)
+    pair = {"subject_id": member["spec"]["spec_id"], "content_version": member["content_version"]}
+    stamp = derived_facts_stamp(deps.code_index)
+    write = LiveVersionRecordWriter.store_derived_facts
+    held: list[dict[str, Any]] = []
+
+    def holding_the_first_write(self: LiveVersionRecordWriter, **kwargs: Any) -> Any:
+        if not held:
+            held.append(kwargs)
+            return None
+        return write(self, **kwargs)
+
+    compute = refresh.compute_analysis
+
+    def overtaken_before_reading(*args: Any, **kwargs: Any) -> Any:
+        monkeypatch.setattr(refresh, "compute_analysis", compute)
+        assert refresh.refresh_derived_facts(**pair, stamp=stamp, deps=deps) is (
+            refresh.RefreshOutcome.REFRESHED
+        )
+        assert _refill(rig, deps, root) is RefillOutcome.STORED
+        return compute(*args, **kwargs)
+
+    monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", holding_the_first_write)
+    monkeypatch.setattr(refresh, "compute_analysis", overtaken_before_reading)
+
+    refresh.refresh_derived_facts(**pair, stamp=stamp, deps=deps)
+
+    (late,) = held
+    assert late["move_facts"]["facts"]["dimensionless"] is None
+    newer = _derived(rig, member).json()["move_facts"]
+    assert newer["dimensionless"] is False
+    stored = write(deps.version_writer, **late)
+    assert stored is not None and stored["facts"] == newer
+    assert _derived(rig, member).json()["move_facts"] == newer
     assert [
         record.getMessage().split()[1]
         for record in caplog.records

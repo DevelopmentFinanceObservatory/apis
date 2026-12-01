@@ -28,9 +28,10 @@ with no members, `HEAD_CHECK_OPTIONS` as its rendering and a zero estimate, as a
 any later read and the queue adds nothing. A running slot may have read a root before the read
 that queues, so the queue resets the other slot, which waits behind it: a run that finds the
 other slot running under a live lease hands its row back for a later delivery (`waits_behind`).
-So at most one run of a pair waits behind the one that runs. Whatever order runs write in, the
-record keeps the run that began reading its roots last (`analysis.read_marker`), which began after
-the last read that queued. Each pair logs one `datasets_derived_facts_refresh`
+So at most one run of a pair waits behind the one that runs. Whatever order runs write in, a
+run's write leaves a record read from facts no older than its own
+(`manifest_models.record_reads_cover`), and the run queued last read every fact written before
+it. Each pair logs one `datasets_derived_facts_refresh`
 line with its `outcome`: `queued`, `live` (a pending slot answers it), or `failed` (a full
 backlog or a store error), and a cap that left pairs logs one `over_cap` line, so the rate is
 read from the logs.
@@ -44,7 +45,8 @@ while it resolves), under a ledger reservation of the flat charge taken as the b
 would wait (`admission.bounded_materialise_slot`). A computed frame that is the pair's own, under
 its own ids and of the frame hash its version records, writes its record and its root reads
 through the one writer every run takes (`VersionRecordWriter.store_derived_facts`), which keeps
-a record a run that began reading its roots later wrote (`analysis.read_marker`). It logs one
+a record whose run read every root fact this one read (`manifest_models.record_reads_cover`). It
+logs one
 `datasets_derived_facts_refresh` line with its outcome (`RefreshOutcome`), or `transient` for a
 failure a later delivery may clear, which it raises.
 """
@@ -72,12 +74,12 @@ from datasets_api.analysis import (
     RootRenderingUnreadable,
     compute_analysis,
     derived_facts_stamp,
-    read_marker,
+    roots_read,
     settings_bounds,
 )
 from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
 from datasets_api.ledger import CallerClass, Charge, admitting_as
-from datasets_api.manifest_models import READ_FROM
+from datasets_api.manifest_models import ROOTS_READ
 from datasets_api.operation_store import (
     Operation,
     OperationBacklogFull,
@@ -390,7 +392,6 @@ def _refreshed(
         deadline=deps.deadline,
     )
     request = AnalysisRequest(tree=DerivedRoot(spec_id=subject_id, content_version=content_version))
-    read_from = read_marker()
     try:
         with admitting_as(CallerClass.background):
             computed = compute_analysis(
@@ -429,7 +430,7 @@ def _refreshed(
             "artifact_digest": location.artifact_digest,
             "stamp": stamp,
             "facts": evaluation.summary.get("move_facts"),
-            READ_FROM: read_from,
+            ROOTS_READ: roots_read(computed.roots),
         },
         roots=[(root.dataset.spec_id, root.dataset.content_version) for root in computed.roots],
     )

@@ -38,7 +38,6 @@ from datasets_api.deps import DepsCell
 from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.doors.publish import PublishRecordMissing
 from datasets_api.ledger import CallerClass, Charge, Reservation
-from datasets_api.manifest_models import READ_FROM
 from datasets_api.render import stored_frame_read_bytes
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine import calls as engine_calls
@@ -1726,7 +1725,8 @@ def test_a_stored_answer_whose_record_lacks_a_member_is_a_miss(
 ) -> None:
     """A record on the frame file's link whose facts lack `sum_all`, which a default would read
     as a passing check, is unread, so the run computes the answer again, rewrites the record and
-    states whole facts, under the later run's read marker."""
+    states whole facts. The unreadable record keeps nothing over the rewrite, though its run
+    read the same roots' facts."""
     stores = Stores()
     roots = _carrying(stores)
     with _client(stores, roots, monkeypatch) as client:
@@ -1750,9 +1750,7 @@ def test_a_stored_answer_whose_record_lacks_a_member_is_a_miss(
 
     assert again.status_code == 200, again.text
     assert roots.reads > reads
-    rewritten = _frame_link(stores)["move_facts"]
-    assert rewritten[READ_FROM] > record[READ_FROM]
-    assert {**rewritten, READ_FROM: record[READ_FROM]} == record
+    assert _frame_link(stores)["move_facts"] == record
     if include:
         assert "sum_all" in again.json()["summary"]["move_facts"]
 
