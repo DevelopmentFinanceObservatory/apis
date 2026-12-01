@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 import httpx
@@ -21,7 +22,7 @@ from artifact_store.errors import ArtifactNotFoundError
 from code_index import CodeIndex, CodeRow
 from dataset_store import snapshot
 from dataset_store.snapshot import LiveSnapshotReader
-from datasets_api import analysis, analysis_roots, current, ledger, store_errors
+from datasets_api import analysis, analysis_roots, current, ledger, maintenance, store_errors
 from datasets_api import render as render_module
 from datasets_api import version_store as version_store_module
 from datasets_api import versions as versions_module
@@ -711,6 +712,78 @@ def test_a_repeat_after_a_first_read_counted_or_refused_a_sum_keys_from_records(
         assert work == Counter()
     else:
         assert again.json()["fix"] == first.json()["fix"]
+
+
+@pytest.mark.parametrize(
+    ("max_rows", "recorded"),
+    [pytest.param(None, True, id="within"), pytest.param(1, False, id="past")],
+)
+def test_the_frame1_backfill_records_an_old_trace_s_stat_vars_so_no_read_counts_them(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    max_rows: int | None,
+    recorded: bool,
+) -> None:
+    """A version whose trace counts no observations, with no StatVars recorded and a stored
+    frame a read could serve, is planned by `backfill-frame1 --dry-run` and fails `--verify`,
+    naming it. The run records its StatVars from the frame's `stat_var` column, after which the
+    verify passes, and a request summing the version reads its StatVars from records, counting
+    none from the frame. A version recording more rows than the run reads is counted apart,
+    fails no verify, and is left for the read to count."""
+    _old_trace(monkeypatch)
+    stores: list[_InventoryRecordingArtifactStore] = []
+    init = _InventoryRecordingArtifactStore.__init__
+
+    def kept(self: _InventoryRecordingArtifactStore, **kwargs: Any) -> None:
+        init(self, **kwargs)
+        stores.append(self)
+
+    monkeypatch.setattr(_InventoryRecordingArtifactStore, "__init__", kept)
+    client, store, root = _rig()
+    (artifact_store,) = stores
+    backfill = partial(
+        maintenance.run_backfill_frame1,
+        store=store,
+        artifact_store=artifact_store,
+        max_rows=max_rows,
+    )
+    capsys.readouterr()
+
+    before = backfill(verify=True)
+    backfill(dry_run=True)
+    failed = backfill()
+    after = backfill(verify=True)
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    counts: list[str] = []
+    count = analysis_roots.LiveRootSource._stored_stat_vars
+
+    def counted(self: analysis_roots.LiveRootSource, spec_id: str, *args: Any) -> list[str]:
+        counts.append(spec_id)
+        return count(self, spec_id, *args)
+
+    monkeypatch.setattr(analysis_roots.LiveRootSource, "_stored_stat_vars", counted)
+
+    response = _post(client, _aggregate(root, group_by=["recipient"]))
+
+    # (stat_vars_unrecorded, stat_vars_past_bound) before the run.
+    pending = (1, 0) if recorded else (0, 1)
+    assert (before, failed, after) == (pending[0], 0, 0)
+    assert [
+        line["content_version"]
+        for line in lines
+        if line["event"] == "datasets_frame1_backfill_stat_vars_unrecorded"
+    ] == [root["content_version"]] * pending[0]
+    assert [
+        (line["stat_vars_unrecorded"], line["stat_vars_past_bound"])
+        for line in lines
+        if line["event"]
+        in {"datasets_frame1_backfill_verified", "datasets_frame1_backfill_planned"}
+    ] == [pending, pending, (0, pending[1])]
+    (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
+    assert run["stat_vars_recorded"] == pending[0]
+    assert response.status_code == 200, response.text
+    assert [summed["count"] for summed in response.json()["stat_vars_summed"]] == [2]
+    assert counts == ([] if recorded else [root["spec_id"]])
 
 
 def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(

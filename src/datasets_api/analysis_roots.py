@@ -97,6 +97,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
+from datetime import datetime
 from functools import partial
 from typing import Any, Literal, cast
 
@@ -775,6 +776,39 @@ def _distinct_stat_vars(
         digest=location.artifact_digest,
         column=STAT_VAR_COLUMN,
     )
+
+
+def _bare_stat_vars(cells: Sequence[object]) -> list[str]:
+    """The distinct StatVars of `stat_var` cells, as sorted bare dcids, the form a version's
+    StatVars are recorded in (`VersionLister.record_frame_stat_vars`)."""
+    return sorted({str(cell).removeprefix(_DCID) for cell in cells if cell is not None})
+
+
+def stat_vars_frame(
+    trace: Mapping[str, Any], locations: Sequence[StoredArtifactLocation], *, now: datetime
+) -> StoredArtifactLocation | None:
+    """The stored frame an analysis read counts a version's StatVars from when no read has
+    recorded them (`LiveRootSource._contributing`): its servable stored frame
+    (`render.servable_frame_location` of its `locations`) when its `trace` counts no
+    observations, else `None`, as it then counts nothing from a frame."""
+    if _counts_recorded(trace):
+        return None
+    return servable_frame_location(locations, now=now)
+
+
+def frame_stat_vars(
+    location: StoredArtifactLocation, *, artifact_store: ArtifactStore, max_rows: int
+) -> list[str] | None:
+    """The StatVars with rows in the stored frame at `location`, as an analysis read records
+    them (`LiveRootSource._stored_stat_vars`): its distinct `stat_var` cells as sorted bare
+    dcids, a canonical frame read for that column alone. `None` when its bytes are gone.
+
+    Raises:
+        OverCeilingError: `rows`, for a canonical frame of more rows than `max_rows`, on its
+            Parquet row count before any cell is decoded.
+    """
+    cells = _distinct_stat_vars(location, artifact_store=artifact_store, fold_max_rows=max_rows)
+    return None if cells is None else _bare_stat_vars(cells)
 
 
 class LiveRootSource:
@@ -1605,7 +1639,7 @@ class LiveRootSource:
             )
         if cells is None:
             return resolved
-        stat_vars = sorted({str(cell).removeprefix(_DCID) for cell in cells if cell is not None})
+        stat_vars = _bare_stat_vars(cells)
         lister = deps.version_lister
         if lister is not None and self._render:
             try:
@@ -2330,9 +2364,11 @@ __all__ = [
     "LiveRootSource",
     "frame_from_frame_layout",
     "frame_ref_for",
+    "frame_stat_vars",
     "mint_options",
     "newest_spec_version",
     "record_options",
     "requests_kinds",
     "settle_heads",
+    "stat_vars_frame",
 ]
