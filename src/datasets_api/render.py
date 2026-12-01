@@ -110,6 +110,8 @@ from datasets_api.artifact_delivery import (
 from datasets_api.capabilities import ENABLED_ENRICHMENTS
 from datasets_api.codes_materialise import CapabilityUnavailable
 from datasets_api.config import (
+    FRAME1_DECODE_BYTES_PER_BYTE,
+    STORED_RENDER_BASE_BYTES,
     DatasetsBuildSettings,
     Frame1DecodeSettings,
     stored_render_bytes,
@@ -169,7 +171,11 @@ from datasets_api.party_totals import (
     open_party_roles,
 )
 from datasets_api.query_options import QueryOptionsInvalid
-from datasets_api.store_errors import StoredFrameUnreadable, read_stored_frame
+from datasets_api.store_errors import (
+    StoredFrameUnreadable,
+    read_stored_frame,
+    stored_frame_row_count,
+)
 from datasets_api.timings import phase
 from datasets_api.unit_labels import unit_currency, unit_label
 from datasets_api.version_store import (
@@ -656,6 +662,21 @@ def stored_render_charge(
     if location.media_type == FRAME1_MEDIA_TYPE:
         return max(charge, flat_charge)
     return charge
+
+
+def stored_frame_read_bytes(location: StoredArtifactLocation, *, rows: int | None) -> int:
+    """The bytes a read of the stored frame at `location` into a `Frame` holds, priced before
+    the part of it that `rows` leaves unknown is read. A frame1 document's decode, the document
+    included, is priced on its recorded size, as `config.frame1_decode_fitting` prices it: a
+    render's `STORED_RENDER_BASE_BYTES` and `FRAME1_DECODE_BYTES_PER_BYTE` a byte. A canonical
+    frame is priced in two steps: before its object is requested, with `rows` `None`, its
+    recorded size, then once its Parquet footer gives its `rows`, a render of that many
+    (`config.stored_render_bytes`), the object included."""
+    if location.media_type == FRAME1_MEDIA_TYPE:
+        return STORED_RENDER_BASE_BYTES + FRAME1_DECODE_BYTES_PER_BYTE * location.size_bytes
+    if rows is None:
+        return location.size_bytes
+    return stored_render_bytes(rows, folds=False, fold_max_rows=0)
 
 
 def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_bytes: int) -> None:
@@ -4405,6 +4426,7 @@ def linked_stored_frame(
     *,
     artifact_store: ArtifactStore,
     now: datetime,
+    reserve: Callable[[int], None] | None,
     frame1_max_bytes: int | None = None,
 ) -> Frame | None:
     """The version's stored frame read from `artifact_store` at the first of its links
@@ -4419,6 +4441,12 @@ def linked_stored_frame(
     `Frame1DecodeSettings.frame1_decode_max_bytes` unless given, is passed over before its
     object is requested, so a later canonical copy still reads. When no other copy reads, the
     read refuses.
+
+    `reserve` is handed the bytes each copy's read holds before they are allocated
+    (`stored_frame_read_bytes`): before its object is requested, and for a canonical frame
+    again once its Parquet footer gives its rows, before any cell is decoded. Each call adds to
+    the earlier ones, so a copy passed over stays priced. Whatever it raises ends the read. It
+    is required, so every caller states how the read is priced; `None` prices nothing.
 
     Raises:
         OverCeilingError: `bytes`, when a frame1 copy past the cap was passed over and no other
@@ -4446,6 +4474,8 @@ def linked_stored_frame(
             except OverCeilingError as exc:
                 past_cap = exc
                 continue
+            if reserve is not None:
+                reserve(stored_frame_read_bytes(link, rows=None))
             try:
                 data = artifact_store.get(
                     artifact_digest=link.artifact_digest, tier=Tier(link.tier)
@@ -4456,6 +4486,11 @@ def linked_stored_frame(
                 _log_passed_over(link, reason="integrity", computed_digest=exc.computed_digest)
                 continue
             try:
+                if reserve is not None and link.media_type != FRAME1_MEDIA_TYPE:
+                    rows = stored_frame_row_count(
+                        data, media_type=link.media_type, digest=link.artifact_digest
+                    )
+                    reserve(stored_frame_read_bytes(link, rows=rows))
                 return read_stored_frame(
                     data, media_type=link.media_type, digest=link.artifact_digest
                 )
