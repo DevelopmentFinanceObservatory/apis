@@ -37,6 +37,7 @@ _ROLE_TEXT_TO_AXIS: dict[str, RoleAxis] = {
     "lender": "origin",
     "exporter": "origin",
     "financingprovider": "origin",
+    "financingextender": "origin",
     "to": "destination",
     "recipient": "destination",
     "beneficiary": "destination",

@@ -25,6 +25,7 @@ from artifact_store.inventory import InventoryEntry
 from dataset_store.snapshot import StoredVersion, VersionFacts, VersionState
 from description.facts import Basis, DescriptionRecord
 from description.stored import FieldPath
+from dfo_platform import roles
 from materialise.enrichment import PARTY_FIELDS, is_party_role
 from materialise.trace import RecordedFamily, StatedFamily
 from spec_registry.reader import StoredDefinition
@@ -68,7 +69,19 @@ def carries_party_kind(rendering: Mapping[str, object]) -> bool:
 NO_PARTY_ROLE = "no_party_role"
 """The salt in place of a digest of a file whose rendering `carries_party_kind` and whose frame
 holds no party role. It holds no party-kind cell, so its bytes are the same under every code
-index and its key is the same under every digest. No digest, a hex SHA-256, equals it."""
+index and its key is the same under every digest. No digest, a hex SHA-256, equals it. Its key
+also carries the party roles it was judged against (`party_role_names`)."""
+
+
+def party_role_names() -> tuple[str, ...]:
+    """The graph role names `is_party_role` places on a flow axis (`dfo_platform.roles.ROLE_AXES`),
+    sorted. A file linked under `NO_PARTY_ROLE` holds none of them, so its key carries them
+    (`version_store.rendering_key_under`): a role the set gains, as spec-kit 8a3b452 placed
+    `financingExtender` on the origin axis, leaves the link matching no request, and the frame
+    renders again with its kind cells. A key salted with a code index digest needs no such salt,
+    since its frame's party roles were judged parties then too."""
+    return tuple(sorted(roles.ROLE_AXES))
+
 
 RENDER_FORMAT = "axis_dcid_party_kind"
 """The cells a render writes into a frame-layout file and a derived version's frame for unchanged

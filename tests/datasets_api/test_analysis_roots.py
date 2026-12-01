@@ -1651,8 +1651,12 @@ def test_a_frame_file_linked_under_a_current_key_is_not_an_earlier_format() -> N
     rendering = {**_PARTY_FRAME, "columns": ["party_kind"]}
     keys = current_rendering_keys(rendering, _DIGEST)
     assert len(keys) == 2
-    stale = rendering_key_under(rendering, "e" * 64, render_format=RENDER_FORMAT, sum_rule=SUM_RULE)
-    earlier = rendering_key_under(rendering, _DIGEST, render_format="axis_label", sum_rule=None)
+    stale = rendering_key_under(
+        rendering, "e" * 64, render_format=RENDER_FORMAT, sum_rule=SUM_RULE, party_roles=None
+    )
+    earlier = rendering_key_under(
+        rendering, _DIGEST, render_format="axis_label", sum_rule=None, party_roles=None
+    )
 
     held = [
         analysis_roots._holds_earlier_format(

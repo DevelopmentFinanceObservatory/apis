@@ -586,7 +586,9 @@ def _link_key(rendering: dict[str, object], *, render_format: str | None) -> str
         return hashlib.sha256(json.dumps(rendering, sort_keys=True).encode()).hexdigest()
     if render_format == RENDER_FORMAT:
         return rendering_key(rendering)
-    return rendering_key_under(rendering, None, render_format=render_format, sum_rule=None)
+    return rendering_key_under(
+        rendering, None, render_format=render_format, sum_rule=None, party_roles=None
+    )
 
 
 _EARLIER_FORMAT = "axis_dcid"
@@ -826,7 +828,7 @@ def test_a_summed_root_reads_the_file_of_the_sum_rule_its_frame_names(
         return StoredArtifactLocation(
             artifact_digest=digest,
             rendering_key=rendering_key_under(
-                rendering, None, render_format=RENDER_FORMAT, sum_rule=rule
+                rendering, None, render_format=RENDER_FORMAT, sum_rule=rule, party_roles=None
             ),
             rendering=rendering,
             media_type="application/vnd.apache.parquet",

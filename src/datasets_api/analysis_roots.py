@@ -215,6 +215,7 @@ from datasets_api.versions import (
     HeadVersion,
     enrichment_stamp,
     holds_frame_cells,
+    party_role_names,
     rendering_stamp,
     sums,
 )
@@ -628,11 +629,16 @@ def _holds_earlier_format(
         in {
             # A key of an earlier render format is one whatever sum rule it states.
             rendering_key_under(
-                location.rendering, digest, render_format=render_format, sum_rule=sum_rule
+                location.rendering,
+                digest,
+                render_format=render_format,
+                sum_rule=sum_rule,
+                party_roles=party_roles,
             )
             for render_format in EARLIER_RENDER_FORMATS
             for digest in (None, NO_PARTY_ROLE, enrichment_digest)
             for sum_rule in (None, SUM_RULE)
+            for party_roles in (None, party_role_names())
         }
         for location in locations
     )
