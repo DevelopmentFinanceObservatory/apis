@@ -284,7 +284,7 @@ def test_a_sum_over_two_overlapping_members_counts_both() -> None:
 
     assert result.frame.table.column("value").to_pylist() == [180.0]
     assert result.reporters_summed == 2
-    assert result.summed_reporters == _OVERLAPPING
+    assert result.summed_reporters == {_OVERLAPPING}
 
 
 @pytest.mark.parametrize(
@@ -334,7 +334,7 @@ def test_sum_of_across_two_roots_of_different_members_counts_both() -> None:
 
     assert [entry.value for entry in result.period_sums] == [200.0]
     assert result.reporters_summed == 2
-    assert result.summed_reporters == _OVERLAPPING
+    assert result.summed_reporters == {_OVERLAPPING}
     same = run_sum_of(
         north,
         north,
@@ -387,10 +387,10 @@ _ADDING: dict[str, Callable[[Frame, frozenset[str]], Any]] = {
 
 @pytest.mark.parametrize("verb", list(_ADDING))
 def test_every_adding_verb_counts_the_overlapping_members_it_adds(verb: str) -> None:
-    """Each counts North and South on the value adding both, and names them as the pair the
+    """Each counts North and South on the value adding both, and names them as the set the
     count rests on."""
     run = _ADDING[verb]
     declared, undeclared = run(_overlap_root(), _OVERLAPPING), run(_overlap_root(), frozenset())
 
     assert (declared.reporters_summed, undeclared.reporters_summed) == (2, 0)
-    assert (declared.summed_reporters, undeclared.summed_reporters) == (_OVERLAPPING, frozenset())
+    assert (declared.summed_reporters, undeclared.summed_reporters) == ({_OVERLAPPING}, set())

@@ -1217,8 +1217,15 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
     )
     warned = RunWarnings(
         policy_key="a" * 64,
-        overlapping_reporters=frozenset({"provenance/North", "provenance/South"}),
-        summed_reporters=frozenset({"provenance/North", "provenance/South"}),
+        overlapping_reporters=frozenset(
+            {"provenance/East", "provenance/North", "provenance/South"}
+        ),
+        summed_reporters=frozenset(
+            {
+                frozenset({"provenance/North", "provenance/South"}),
+                frozenset({"provenance/East", "provenance/North"}),
+            }
+        ),
         warnings=(_SUMMED_WARNING,),
     )
 

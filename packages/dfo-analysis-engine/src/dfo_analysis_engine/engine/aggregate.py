@@ -73,8 +73,9 @@ from dfo_analysis_engine.engine.columnar import (
     group_members,
     group_rows,
     repeated,
+    reported,
     reporters_of,
-    summed_pair_of,
+    summed_sets_of,
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
@@ -118,7 +119,7 @@ AGGREGATIONS: tuple[str, ...] = ("sum", "mean", "max", "min")
 # non-null strings by construction -- see `Frame.build`'s own normalisation).
 # `reporting_organisation` names the member that reported a row, an attribute
 # outside the grain, so it keys no group either: a group's row keeps the
-# member its rows share (`columnar.shared_cells`).
+# member its rows share (`columnar.group_cells`).
 _DISALLOWED_GROUP_BY_COLUMNS = frozenset(
     {
         VALUE_COLUMN,
@@ -282,8 +283,11 @@ class AggregateResult:
     (`run_aggregate`'s `overlapping_reporters`) whose rows one total adds
     together (`columnar.reporters_summed`), and 0 under any other aggregation:
     a mean, maximum or minimum of two accounts of one flow counts it once.
-    `summed_reporters` names two of them that one value adds together
-    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
+    `summed_reporters` holds, for each total adding two or more of them, the
+    ones it adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` names, per row of `frame`, every reporter whose rows its
+    value reads (`columnar.reported`), which a next verb reads; None when
+    `frame` carries no `reporting_organisation` column.
     """
 
     frame: Frame
@@ -303,7 +307,10 @@ class AggregateResult:
     pooled_parties: tuple[PooledParties, ...] = ()
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
+    summed_reporters: frozenset[frozenset[str]] = field(
+        default=frozenset(), metadata={NOT_A_FACT: True}
+    )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
@@ -437,7 +444,9 @@ def run_aggregate(
     # A grouped stat_var, time_period or role is the group's own key.
     for column in key_columns:
         columns[column] = groups.keys.column(column)
-    output_frame = frame_keeping_role_types(columns, role_keys=role_in_group_by, source=frame)
+    output_frame, reporter_cells = reported(
+        frame_keeping_role_types(columns, role_keys=role_in_group_by, source=frame)
+    )
 
     # `expected_cell_count`'s own cartesian product is computed over the
     # rows before `exclude_unitless` drops any, not `table` above, which
@@ -496,5 +505,6 @@ def run_aggregate(
         pooled_parties=summed_parties,
         floor_grid=relaxed,
         reporters_summed=reporters_of(cells),
-        summed_reporters=summed_pair_of(cells),
+        summed_reporters=summed_sets_of(cells),
+        reporter_cells=reporter_cells,
     )

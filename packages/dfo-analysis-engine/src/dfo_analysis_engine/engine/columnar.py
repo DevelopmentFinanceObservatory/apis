@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from typing import cast
 
 import pyarrow as pa
-import pyarrow.compute as pc
 from dfo_frame_grammar import (
     Frame,
     UnitCodes,
@@ -178,97 +177,157 @@ def unit_column(table: pa.Table, *, count: int) -> pa.ChunkedArray:
     return table.column(UNIT_COLUMN).take(pa.array([0] * count, type=pa.int64()))
 
 
+# Within the engine a `reporting_organisation` cell names a set of reporters: the reporters whose
+# rows a value reads, sorted and joined by this separator, with an empty name standing for rows
+# that name no reporter. A root's cell names its row's one reporter, or is null, the set of the
+# empty name alone. `reported` turns the cells of a verb's output into the visible column.
+REPORTER_SEPARATOR = "\x1f"
+
+
 @dataclass(frozen=True, slots=True)
 class GroupCells:
-    """Each group's `reporting_organisation` cell (`shared_cells`), and how many
-    reporters it folds.
+    """Each value's reporter cell, the set of reporters whose rows it reads, and how many of
+    the overlapping reporters it adds together.
 
     Attributes:
-        cells: each group's shared cell, null where its rows hold several.
-        reporters: per group, how many distinct non-null cells of the
-            overlapping reporters (`group_cells`) its rows hold, as `int64`.
-        names: per group, those cells, as a list of strings, or None when no
-            reporters overlap.
+        cells: per value, its reporter cell (`REPORTER_SEPARATOR`).
+        reporters: per value, how many members of `overlapping` its cell names, as `int64`.
+        overlapping: the overlapping reporters (`group_cells`) the counts read.
     """
 
     cells: pa.Array
     reporters: pa.Array
-    names: pa.Array | None = None
+    overlapping: frozenset[str] = frozenset()
 
     def take(self, rows: pa.Array) -> GroupCells:
-        """The groups at `rows`, in that order."""
+        """The values at `rows`, in that order."""
         return GroupCells(
             cells=self.cells.take(rows),
             reporters=self.reporters.take(rows),
-            names=None if self.names is None else self.names.take(rows),
+            overlapping=self.overlapping,
         )
 
 
 def group_cells(
     table: pa.Table, groups: Groups, *, overlapping: frozenset[str] = frozenset()
 ) -> GroupCells | None:
-    """Each group's shared `reporting_organisation` cell (`shared_cells`) and, read in the same
-    Arrow group-by, how many distinct cells of `overlapping` its rows hold, which are the
-    reporters whose accounts a sum over the group adds together. The count is 0 on every
-    group when `overlapping` is empty. None when `table` carries no such column."""
+    """Each group's reporter cell, the union of its rows' cells, and how many members of
+    `overlapping` it names, the reporters whose accounts a sum over the group adds together.
+    The count is 0 on every group when `overlapping` is empty. None when `table` carries no
+    `reporting_organisation` column."""
     if REPORTING_ORGANISATION_COLUMN not in table.column_names:
         return None
-    if not groups.count:
-        return GroupCells(
-            cells=pa.array([], type=pa.string()), reporters=pa.array([], type=pa.int64())
-        )
     cells = table.column(REPORTING_ORGANISATION_COLUMN).combine_chunks().take(groups.indices)
     # Every group holds a row, so its offsets rise strictly and number each sorted row's group.
-    group_of_row = array_kernel(
-        "run_end_decode",
-        pa.RunEndEncodedArray.from_arrays(
-            pa.array(groups.offsets[1:], type=pa.int64()),
-            pa.array(range(groups.count), type=pa.int64()),
-        ),
-    )
-    columns = {"group": group_of_row, "cell": cells}
-    aggregations = [("cell", "count_distinct", pc.CountOptions(mode="all"))]
-    if overlapping:
-        columns["overlapping"] = array_kernel(
-            "if_else", _in_set(cells, overlapping), cells, pa.scalar(None, pa.string())
+    group_of_row = (
+        array_kernel(
+            "run_end_decode",
+            pa.RunEndEncodedArray.from_arrays(
+                pa.array(groups.offsets[1:], type=pa.int64()),
+                pa.array(range(groups.count), type=pa.int64()),
+            ),
         )
-        aggregations.append(("overlapping", "count_distinct", pc.CountOptions(mode="only_valid")))
-        aggregations.append(("overlapping", "distinct", pc.CountOptions(mode="only_valid")))
+        if groups.count
+        else pa.array([], type=pa.int64())
+    )
+    return _counted(_union(group_of_row, cells, count=groups.count), overlapping)
+
+
+def row_members(*sides: pa.Array | None, overlapping: frozenset[str]) -> GroupCells | None:
+    """Per output row of a verb combining `sides` row by row, each one reporter cell per row
+    (`row_cells`), the union of its sides' cells and how many members of `overlapping` it
+    names. A side that is None, one whose rows carry no `reporting_organisation` column,
+    adds the empty name on every row. None when every side is None."""
+    present = [side for side in sides if side is not None]
+    if not present:
+        return None
+    count = len(present[0])
+    filled = [repeated(None, count) if side is None else side for side in sides]
+    owners = pa.concat_arrays([pa.array(range(count), type=pa.int64())] * len(filled))
+    return _counted(_union(owners, pa.concat_arrays(filled), count=count), overlapping)
+
+
+def agreed_cells(*sides: pa.Array | None) -> pa.Array | None:
+    """Per output row of a verb combining `sides` row by row, the union of its sides' reporter
+    cells (`row_members`). None when every side is None."""
+    return cells_of(row_members(*sides, overlapping=frozenset()))
+
+
+def _union(owners: pa.Array, cells: pa.Array, *, count: int) -> pa.Array:
+    """The reporter cell of each of `count` values, the union of the `cells` it owns: `owners`
+    gives each cell's value, and every value owns at least one cell."""
+    if not count:
+        return pa.array([], type=pa.string())
+    names = array_kernel(
+        "split_pattern",
+        array_kernel("fill_null", cells, pa.scalar("", pa.string())),
+        pattern=REPORTER_SEPARATOR,
+    )
+    pairs = (
+        pa.table(
+            {
+                "owner": owners.take(array_kernel("list_parent_indices", names)),
+                "name": array_kernel("list_flatten", names),
+            }
+        )
+        .group_by(["owner", "name"], use_threads=False)
+        .aggregate([])
+        .sort_by([("owner", "ascending"), ("name", "ascending")])
+    )
+    run_ends = array_kernel("run_end_encode", pairs.column("owner").combine_chunks())
+    assert isinstance(run_ends, pa.RunEndEncodedArray)
+    sets = pa.ListArray.from_arrays(
+        pa.array([0, *run_ends.run_ends.to_pylist()], type=pa.int32()),  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        pairs.column("name").combine_chunks(),
+    )
+    joined = array_kernel("binary_join", sets, REPORTER_SEPARATOR)
+    return array_kernel(
+        "if_else",
+        array_kernel("equal", joined, pa.scalar("", pa.string())),
+        pa.scalar(None, pa.string()),
+        joined,
+    )
+
+
+def _counted(cells: pa.Array, overlapping: frozenset[str]) -> GroupCells:
+    """`cells` with how many members of `overlapping` each names."""
+    if not overlapping or not len(cells):
+        return GroupCells(
+            cells=cells,
+            reporters=pa.repeat(pa.scalar(0, pa.int64()), len(cells)),
+            overlapping=overlapping,
+        )
+    names = array_kernel(
+        "split_pattern",
+        array_kernel("fill_null", cells, pa.scalar("", pa.string())),
+        pattern=REPORTER_SEPARATOR,
+    )
     counted = (
-        pa.table(columns)
-        .group_by("group", use_threads=False)
-        .aggregate(aggregations)  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
-        .sort_by("group")
+        pa.table(
+            {
+                "value": array_kernel("list_parent_indices", names),
+                "named": array_kernel(
+                    "cast",
+                    _in_set(array_kernel("list_flatten", names), overlapping),
+                    target_type=pa.int64(),
+                ),
+            }
+        )
+        .group_by("value", use_threads=False)
+        .aggregate([("named", "sum")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        .sort_by("value")
     )
-    distinct_count = counted.column("cell_count_distinct").combine_chunks()
-    first = cells.take(pa.array(groups.offsets[:-1], type=pa.int64()))
     return GroupCells(
-        cells=array_kernel(
-            "if_else",
-            array_kernel("equal", distinct_count, pa.scalar(1, pa.int64())),
-            first,
-            pa.scalar(None, pa.string()),
-        ),
-        reporters=counted.column("overlapping_count_distinct").combine_chunks()
-        if overlapping
-        else pa.repeat(pa.scalar(0, pa.int64()), groups.count),
-        names=counted.column("overlapping_distinct").combine_chunks() if overlapping else None,
+        cells=cells,
+        reporters=counted.column("named_sum").combine_chunks(),
+        overlapping=overlapping,
     )
-
-
-def shared_cells(table: pa.Table, groups: Groups) -> pa.Array | None:
-    """Each group's `reporting_organisation` cell, the member that reported its rows: the one
-    cell every row of the group holds, and null where they hold several, a null counting as
-    one. None when `table` carries no such column, so an output built from these cells carries
-    none either."""
-    found = group_cells(table, groups)
-    return None if found is None else found.cells
 
 
 def reporters_summed(counts: pa.Array | None) -> int:
     """The most reporters `counts`, a per-value count of the overlapping reporters a sum
-    folds (`GroupCells.reporters`, `paired_reporters`), names on one value when it is two or
-    more, else 0, since a value one reporter supplies adds no accounts together."""
+    folds (`GroupCells.reporters`), names on one value when it is two or more, else 0, since a
+    value one reporter supplies adds no accounts together."""
     if counts is None or not len(counts):
         return 0
     most = cast("int | None", scalar_kernel("max", counts).as_py()) or 0
@@ -285,61 +344,28 @@ def reporters_of(*found: GroupCells | None) -> int:
     return max((reporters_summed(each.reporters) for each in found if each is not None), default=0)
 
 
-def summed_pair_of(*found: GroupCells | None) -> frozenset[str]:
-    """Two overlapping reporters one value of `found` adds together, the first two by name of
-    the first value of the first of `found` that adds two or more, else none. A policy naming
-    both still warns of that value (`reporters_summed`), whichever other reporters it drops."""
+def summed_sets_of(*found: GroupCells | None) -> frozenset[frozenset[str]]:
+    """The overlapping reporters each value of `found` adding two or more of them adds
+    together, as distinct sets, keeping only the largest (`maximal_sets`). A policy naming two
+    members of one of them still warns of that value (`reporters_summed`), whichever other
+    reporters it drops. Empty when no value adds two."""
+    sets: set[frozenset[str]] = set()
     for each in found:
-        if each is None or each.names is None:
+        if each is None or not each.overlapping or not len(each.reporters):
             continue
-        if (first := _first_summing(each.reporters)) is not None:
-            return _pair(cast("list[str | None]", each.names[first].as_py()))
-    return frozenset()
+        summing = each.cells.filter(
+            array_kernel("greater_equal", each.reporters, pa.scalar(2, pa.int64()))
+        )
+        for cell in cast("list[str]", array_kernel("unique", summing).to_pylist()):
+            sets.add(frozenset(cell.split(REPORTER_SEPARATOR)) & each.overlapping)
+    return maximal_sets(sets)
 
 
-def paired_summed_pair(*sides: pa.Array | None, overlapping: frozenset[str]) -> frozenset[str]:
-    """`summed_pair_of` for a verb adding `sides` row by row (`paired_reporters`): two
-    overlapping reporters the first row adding two or more holds."""
-    first = _first_summing(paired_reporters(*sides, overlapping=overlapping))
-    if first is None:
-        return frozenset()
-    cells = [cast("str | None", side[first].as_py()) for side in sides if side is not None]
-    return _pair([cell for cell in cells if cell in overlapping])
-
-
-def _first_summing(counts: pa.Array | None) -> int | None:
-    """The first index of `counts` holding 2 or more, or None."""
-    if counts is None or not len(counts):
-        return None
-    found = cast(
-        "int",
-        scalar_kernel(
-            "index", array_kernel("greater_equal", counts, pa.scalar(2, pa.int64())), value=True
-        ).as_py(),
-    )
-    return None if found < 0 else found
-
-
-def _pair(names: Sequence[str | None]) -> frozenset[str]:
-    return frozenset(sorted({name for name in names if name is not None})[:2])
-
-
-def paired_reporters(*sides: pa.Array | None, overlapping: frozenset[str]) -> pa.Array | None:
-    """Per output row of a verb adding `sides`, each one `reporting_organisation` cell per row
-    (`row_cells`), how many distinct cells of `overlapping` the row adds together, as
-    `int64`. A side that is None, one whose rows carry no such column, adds none. None when
-    `overlapping` is empty or every side is None."""
-    present = [side for side in sides if side is not None]
-    if not overlapping or not present:
-        return None
-    count = pa.repeat(pa.scalar(0, pa.int64()), len(present[0]))
-    for index, side in enumerate(present):
-        new = _in_set(side, overlapping)
-        for earlier in present[:index]:
-            same = array_kernel("fill_null", array_kernel("equal", side, earlier), False)
-            new = array_kernel("and_", new, array_kernel("invert", same))
-        count = array_kernel("add", count, array_kernel("cast", new, target_type=pa.int64()))
-    return count
+def maximal_sets(sets: Iterable[frozenset[str]]) -> frozenset[frozenset[str]]:
+    """`sets` without any set another of them holds, since a policy warning of a set warns
+    of every set holding it."""
+    distinct = set(sets)
+    return frozenset(each for each in distinct if not any(each < other for other in distinct))
 
 
 def _in_set(cells: pa.Array, members: frozenset[str]) -> pa.Array:
@@ -360,31 +386,47 @@ def row_cells(table: pa.Table, rows: pa.Array | None = None) -> pa.Array | None:
     return (cells if rows is None else cells.take(rows)).combine_chunks()
 
 
-def agreed_cells(*sides: pa.Array | None, count: int) -> pa.Array | None:
-    """Each of `count` output rows' `reporting_organisation` cell where each of `sides`
-    holds one cell per row, read off the rows it combines: the cell every side holds, and
-    null where they differ or one is null. A side that is None, one whose rows carry no
-    such column, holds null on every row. None when every side is None."""
-    present = [side for side in sides if side is not None]
-    if not present:
-        return None
-    if len(present) < len(sides):
-        return repeated(None, count)
-    agreed = present[0]
-    for side in present[1:]:
-        agreed = array_kernel(
-            "if_else",
-            array_kernel("fill_null", array_kernel("equal", agreed, side), False),
-            agreed,
-            pa.scalar(None, pa.string()),
-        )
-    return agreed
-
-
 def attribute_column(cells: pa.Array | None) -> dict[str, pa.Array]:
     """`cells` as the output's `reporting_organisation` column, or no column when `cells` is
     None."""
     return {} if cells is None else {REPORTING_ORGANISATION_COLUMN: cells}
+
+
+def visible_cells(cells: pa.Array) -> pa.Array:
+    """The `reporting_organisation` column a frame shows for reporter `cells`: the one
+    reporter a cell names, null where it names several or rows naming none."""
+    return array_kernel(
+        "if_else",
+        array_kernel(
+            "fill_null",
+            array_kernel("match_substring", cells, pattern=REPORTER_SEPARATOR),
+            True,
+        ),
+        pa.scalar(None, pa.string()),
+        cells,
+    )
+
+
+def reported(frame: Frame) -> tuple[Frame, pa.Array | None]:
+    """A verb's output `frame`, built with reporter cells, as the frame it shows
+    (`visible_cells`), with those cells in its row order. No cells when `frame` carries no
+    `reporting_organisation` column."""
+    if REPORTING_ORGANISATION_COLUMN not in frame.columns:
+        return frame, None
+    cells = frame.table.column(REPORTING_ORGANISATION_COLUMN).combine_chunks()
+    return with_reporter_cells(frame, visible_cells(cells)), cells
+
+
+def with_reporter_cells(frame: Frame, cells: pa.Array | None) -> Frame:
+    """`frame` with `cells` in its `reporting_organisation` column, row for row, or `frame`
+    itself when `cells` is None. A verb reading the result reads each row's reporter set."""
+    if cells is None:
+        return frame
+    position = frame.columns.index(REPORTING_ORGANISATION_COLUMN)
+    return Frame.from_table(
+        columns=frame.columns,
+        table=frame.table.set_column(position, frame.table.schema.field(position), cells),
+    )
 
 
 def frame_from_columns(

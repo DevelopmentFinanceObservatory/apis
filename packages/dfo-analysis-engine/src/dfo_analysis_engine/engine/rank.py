@@ -111,8 +111,9 @@ from dfo_analysis_engine.engine.columnar import (
     group_rows,
     in_periods,
     repeated,
+    reported,
     reporters_of,
-    summed_pair_of,
+    summed_sets_of,
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
@@ -211,8 +212,11 @@ class RankResult:
     `reporters_summed` is, under `sum`, the most overlapping reporters
     (`run_rank`'s `overlapping_reporters`) whose rows one kept entity's value
     adds together (`columnar.reporters_summed`), and 0 otherwise.
-    `summed_reporters` names two of them that one value adds together
-    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
+    `summed_reporters` holds, for each value adding two or more of them, the
+    ones it adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` names, per row of `frame`, every reporter whose rows its
+    value reads (`columnar.reported`), which a next verb reads; None when
+    `frame` carries no `reporting_organisation` column.
     """
 
     frame: Frame
@@ -234,7 +238,10 @@ class RankResult:
     private_parties: tuple[tuple[str, str], ...] = ()
     floor_grid: FloorGrid | None = field(default=None, metadata={NOT_A_FACT: True})
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
+    summed_reporters: frozenset[frozenset[str]] = field(
+        default=frozenset(), metadata={NOT_A_FACT: True}
+    )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def kept_ranks(self) -> tuple[EntityRank, ...]:
@@ -813,7 +820,9 @@ def run_rank(
         overlapping=overlapping_reporters if aggregation == "sum" else frozenset(),
     )
     columns |= attribute_column(cells_of(kept_cells))
-    output_frame = frame_keeping_role_types(columns, role_keys=entity_columns, source=frame)
+    output_frame, reporter_cells = reported(
+        frame_keeping_role_types(columns, role_keys=entity_columns, source=frame)
+    )
 
     return RankResult(
         frame=output_frame,
@@ -835,5 +844,6 @@ def run_rank(
         private_parties=private_parties(table, entity_columns),
         floor_grid=relaxed,
         reporters_summed=reporters_of(kept_cells),
-        summed_reporters=summed_pair_of(kept_cells),
+        summed_reporters=summed_sets_of(kept_cells),
+        reporter_cells=reporter_cells,
     )

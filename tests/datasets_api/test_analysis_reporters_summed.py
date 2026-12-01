@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import json
 from dataclasses import replace
+from itertools import pairwise
 from typing import Any
 
 import pyarrow as pa
@@ -45,7 +46,12 @@ from datasets_api.description_store import read_description
 from datasets_api.doors.analysis import AnalysisReady
 from datasets_api.manifest_models import WarningModel
 from datasets_api.publish_models import MAX_RECIPE_BYTES
-from datasets_api.recipe_store import LiveRecipeStore, RunWarnings, RunWarningsRefused
+from datasets_api.recipe_store import (
+    LiveRecipeStore,
+    RunWarnings,
+    RunWarningsRefused,
+    stored_summed_reporters,
+)
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_summed_message
 from description.facts import CaveatFact
@@ -167,7 +173,7 @@ def test_a_sum_of_two_publishers_rows_warns_on_the_body_and_the_run_warning_row(
         RunWarnings(
             policy_key=overlap_policy_key(policy),
             overlapping_reporters=policy,
-            summed_reporters=frozenset({NORTH, SOUTH}),
+            summed_reporters=frozenset({frozenset({NORTH, SOUTH})}),
             warnings=tuple(_WARNED),
         )
     ]
@@ -731,30 +737,74 @@ def test_a_run_whose_warnings_pass_a_store_check_fails_and_stores_no_answer(
 _A, _B, _C = "provenance/A", "provenance/B", "provenance/C"
 
 
+_D = "provenance/D"
+
+
 @pytest.mark.parametrize(
     ("summed", "serving", "warned"),
     [
-        pytest.param({_A, _B}, frozenset({_A, _B, _C}), True, id="superset"),
-        pytest.param({_A, _B}, frozenset({_A, _B}), True, id="unsummed-reporter-dropped"),
-        pytest.param({_A, _B}, frozenset({_A, _C}), False, id="summed-reporter-dropped"),
-        pytest.param({_A, _B}, frozenset(), False, id="empty"),
-        pytest.param(set(), frozenset(), True, id="root-raised"),
+        pytest.param([{_A, _B}], frozenset({_A, _B, _C}), True, id="superset"),
+        pytest.param([{_A, _B}], frozenset({_A, _B}), True, id="unsummed-reporter-dropped"),
+        pytest.param([{_A, _B}], frozenset({_A, _C}), False, id="summed-reporter-dropped"),
+        pytest.param([{_A, _B}], frozenset(), False, id="empty"),
+        pytest.param([], frozenset(), True, id="root-raised"),
+        pytest.param([{_A, _B, _C}], frozenset({_B, _C}), True, id="one-of-three-dropped"),
+        pytest.param([{_A, _B, _C}], frozenset({_C, _D}), False, id="two-of-three-dropped"),
+        pytest.param([{_A, _B}, {_C, _D}], frozenset({_C, _D}), True, id="second-value-kept"),
     ],
 )
 def test_a_run_warning_row_warns_under_a_serving_policy_holding_its_summed_reporters(
-    summed: set[str], serving: frozenset[str], warned: bool
+    summed: list[set[str]], serving: frozenset[str], warned: bool
 ) -> None:
-    """A row stored under a policy of A, B and C whose frame adds A's and B's accounts warns
-    under any policy naming A and B, and a row a root version's own warning raised warns under
-    every policy."""
+    """A row stored under a policy of A, B, C and D warns under any policy naming two
+    reporters one of its values adds together, and a row a root version's own warning raised
+    warns under every policy."""
     row = RunWarnings(
-        policy_key=overlap_policy_key({_A, _B, _C}),
-        overlapping_reporters=frozenset({_A, _B, _C}),
-        summed_reporters=frozenset(summed),
+        policy_key=overlap_policy_key({_A, _B, _C, _D}),
+        overlapping_reporters=frozenset({_A, _B, _C, _D}),
+        summed_reporters=frozenset(frozenset(each) for each in summed),
         warnings=tuple(_WARNED),
     )
 
     assert frame_warnings([row], serving_policy=serving) == (_WARNED if warned else [])
+
+
+# A chain of 4,000 reporters, each value adding one to the next: about 160 KiB of sets.
+_CHAIN = [f"provenance/Chain{index:04d}" for index in range(4_000)]
+
+
+@pytest.mark.parametrize(
+    ("summed", "stored"),
+    [
+        pytest.param(
+            [{_A, _B}, {_B, _C}, {_C, _D}],
+            [{_A, _B}, {_B, _C}, {_C, _D}],
+            id="exact-under-budget",
+        ),
+        pytest.param(
+            [set(pair) for pair in pairwise(_CHAIN)],
+            [set(_CHAIN)],
+            id="union-over-budget",
+        ),
+    ],
+)
+def test_a_run_warning_row_stores_its_sets_exactly_within_the_budget(
+    summed: list[set[str]], stored: list[set[str]]
+) -> None:
+    """A run's sets are stored as they are while their JSON fits the budget, and as their
+    union past it. Either row still warns once the policy drops the first reporter, since the
+    second and third remain in one stored set."""
+    held = stored_summed_reporters(frozenset(frozenset(each) for each in summed))
+    first = min(set().union(*summed))
+    row = RunWarnings(
+        policy_key=overlap_policy_key(set().union(*summed)),
+        overlapping_reporters=frozenset(set().union(*summed)),
+        summed_reporters=held,
+        warnings=tuple(_WARNED),
+    )
+
+    assert held == {frozenset(each) for each in stored}
+    assert frame_warnings([row], serving_policy=row.overlapping_reporters - {first}) == _WARNED
 
 
 @pytest.mark.parametrize(
@@ -767,13 +817,13 @@ def test_a_manifest_lists_a_code_once_from_the_row_of_its_own_policy(own_first: 
     older = RunWarnings(
         policy_key=overlap_policy_key({_A, _B}),
         overlapping_reporters=frozenset({_A, _B}),
-        summed_reporters=frozenset({_A, _B}),
+        summed_reporters=frozenset({frozenset({_A, _B})}),
         warnings=({**_WARNED[0], "message": "An earlier wording."},),
     )
     own = RunWarnings(
         policy_key=overlap_policy_key({_A, _B, _C}),
         overlapping_reporters=frozenset({_A, _B, _C}),
-        summed_reporters=frozenset({_A, _B}),
+        summed_reporters=frozenset({frozenset({_A, _B})}),
         warnings=tuple(_WARNED),
     )
     rows = [own, older] if own_first else [older, own]
@@ -786,7 +836,7 @@ def test_a_manifest_under_no_row_of_its_own_policy_reads_the_newest_qualifying_r
         return RunWarnings(
             policy_key=overlap_policy_key(reporters),
             overlapping_reporters=frozenset(reporters),
-            summed_reporters=frozenset(reporters),
+            summed_reporters=frozenset({frozenset(reporters)}),
             warnings=({**_WARNED[0], "message": message},),
         )
 

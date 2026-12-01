@@ -51,6 +51,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, assert_never, cast
 
+import pyarrow as pa
 import rfc8785
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
@@ -66,6 +67,7 @@ from pydantic import ValidationError
 from dfo_analysis_engine.artifact import Exclusion, Interval, Observation, Time
 from dfo_analysis_engine.call_steps import call_step
 from dfo_analysis_engine.engine.aggregate import run_aggregate
+from dfo_analysis_engine.engine.columnar import with_reporter_cells
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
     NOT_A_FACT,
@@ -211,7 +213,10 @@ class Input:
     `content_version` is the frame-grammar `cv_` the reading verb's `ocv_` is
     minted over. `span` is the one span its periods carry, `None` for points.
     `time` is its time kind, `marker` its derived marker, and `components` the
-    composite components of the root it descends from."""
+    composite components of the root it descends from. A derived input's `frame` holds its
+    reporter cells in the `reporting_organisation` column (`VerbCall.as_input`), each naming
+    every reporter whose rows the row's value reads (`engine.columnar.REPORTER_SEPARATOR`);
+    a root's cells name its rows' one reporter each."""
 
     frame: Frame
     content_version: str
@@ -521,7 +526,7 @@ class _Outcome:
     ranked_before_limit: int | None = None
     sides: Mapping[str, str] | None = None
     reporters_summed: int = 0
-    summed_reporters: frozenset[str] = frozenset()
+    summed_reporters: frozenset[frozenset[str]] = frozenset()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -551,8 +556,14 @@ class VerbCall:
     value of the result adds together, and 0 where no value adds two or more: a sum under
     `aggregate` or `rank`, a `sum_of`, and either side's sums of a `share_of` or `quotient_of`
     count, and a mean, maximum, minimum, difference or growth rate counts none.
-    `summed_reporters` names two of them that one value adds together, the evidence the
-    count rests on, and none when `reporters_summed` is 0."""
+    `summed_reporters` holds, for each value adding two or more of them, the ones it adds,
+    keeping only the largest sets (`engine.columnar.summed_sets_of`): the evidence the count
+    rests on, and none when `reporters_summed` is 0. `reporter_cells` names, per row of
+    `frame`, every reporter whose rows its value reads, in any step before it
+    (`engine.columnar.reported`), None when `frame` carries no `reporting_organisation`
+    column. A next call reads them in place of the column (`as_input`), so a sum over an
+    earlier sum counts the reporters that earlier sum added; `frame` shows the one reporter a
+    value reads, or null."""
 
     ref: FrameRef
     frame: Frame
@@ -567,16 +578,18 @@ class VerbCall:
     dropped: tuple[DroppedSeries, ...] = field(default=(), repr=False)
     step: Step | None = field(repr=False)
     reporters_summed: int = 0
-    summed_reporters: frozenset[str] = frozenset()
+    summed_reporters: frozenset[frozenset[str]] = frozenset()
+    reporter_cells: pa.Array | None = field(default=None, repr=False)
 
     def as_input(self) -> Input:
-        """This result, admitted as the input of a next call.
+        """This result, admitted as the input of a next call, its `reporting_organisation`
+        column holding `reporter_cells`.
 
         Raises:
             AnalysisRefused: `mixed_time_grain`.
         """
         return admit(
-            self.frame,
+            with_reporter_cells(self.frame, self.reporter_cells),
             content_version=self.frame_content_version,
             time=self.time,
             marker=self.marker,
@@ -718,6 +731,7 @@ def _finished(
         dropped=_dropped(outcome.result.exclusions),
         reporters_summed=outcome.reporters_summed,
         summed_reporters=outcome.summed_reporters,
+        reporter_cells=outcome.result.reporter_cells,
         step=_step(
             op_spec,
             outcome,

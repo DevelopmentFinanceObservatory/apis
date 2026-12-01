@@ -69,9 +69,11 @@ from dfo_analysis_engine.engine.columnar import (
     in_periods,
     keys_unique,
     repeated,
+    reported,
     row_cells,
 )
 from dfo_analysis_engine.engine.common import (
+    NOT_A_FACT,
     Exclusions,
     FacetSelection,
     available_entity_columns,
@@ -214,7 +216,9 @@ class CompareResult:
     `frame.rows`. `stat_var` labels every result row; `left_stat_vars` and
     `right_stat_vars` keep what each side measured, and `left_entities` and
     `right_entities` the entities each side holds (`held_entities`), for the
-    step's `sides` and the digest's label.
+    step's `sides` and the digest's label. `reporter_cells` names, per row of `frame`, every reporter whose rows its
+    value reads (`columnar.reported`), which a next verb reads; None when
+    `frame` carries no `reporting_organisation` column.
     """
 
     frame: Frame
@@ -235,6 +239,7 @@ class CompareResult:
     right_coverage_fraction: float
     period_comparisons: tuple[PeriodComparison, ...]
     exclusions: Exclusions = field(default_factory=Exclusions)
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
 def _differing_facet_warning(axis: str, left_ref: str, right_ref: str) -> str:
@@ -586,20 +591,20 @@ def run_compare(
     # digest to record in full. Every row of the left slice carries its
     # resolved unit, so its `unit` column is the output's.
     count = len(period_comparisons)
-    output_frame = frame_from_columns(
-        {
-            STAT_VAR_COLUMN: repeated(stat_var, count),
-            TIME_PERIOD_COLUMN: left_matched.column(TIME_PERIOD_COLUMN),
-            VALUE_COLUMN: pa.array(
-                [comparison.delta for comparison in period_comparisons], type=pa.float64()
-            ),
-            UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
-            **facet_columns(output_facets, count=count),
-            **attribute_column(
-                agreed_cells(row_cells(left_matched), row_cells(right_matched), count=count)
-            ),
-        },
-        role_keys=(),
+    output_frame, reporter_cells = reported(
+        frame_from_columns(
+            {
+                STAT_VAR_COLUMN: repeated(stat_var, count),
+                TIME_PERIOD_COLUMN: left_matched.column(TIME_PERIOD_COLUMN),
+                VALUE_COLUMN: pa.array(
+                    [comparison.delta for comparison in period_comparisons], type=pa.float64()
+                ),
+                UNIT_COLUMN: left_matched.column(UNIT_COLUMN),
+                **facet_columns(output_facets, count=count),
+                **attribute_column(agreed_cells(row_cells(left_matched), row_cells(right_matched))),
+            },
+            role_keys=(),
+        )
     )
 
     return CompareResult(
@@ -623,4 +628,5 @@ def run_compare(
         right_coverage_fraction=alignment.right_coverage_fraction,
         period_comparisons=period_comparisons,
         exclusions=alignment.exclusions,
+        reporter_cells=reporter_cells,
     )

@@ -92,6 +92,29 @@ def _warnings_json(warnings: Sequence[Mapping[str, object]]) -> str:
     return json.dumps([dict(warning) for warning in warnings], ensure_ascii=False)
 
 
+MAX_SUMMED_REPORTER_BYTES = 65_536
+"""The most bytes a run warning row's `summed_reporters` take while they hold each set exactly,
+measured as the UTF-8 bytes of the JSON text the row is written with (`stored_summed_reporters`).
+"""
+
+
+def stored_summed_reporters(summed: frozenset[frozenset[str]]) -> frozenset[frozenset[str]]:
+    """The `summed_reporters` a run warning row stores for the sets `summed`
+    (`analysis.summed_evidence`): the sets themselves while their JSON text takes at most
+    `MAX_SUMMED_REPORTER_BYTES`, else one set, their union. A policy naming two members of a
+    set names two of the union, so the union warns wherever the sets do
+    (`derived.frame_warnings`), and also where two members come from different sets. The union
+    holds only overlapping reporters, so it is no larger than the row's
+    `overlapping_reporters`."""
+    if len(_summed_json(summed).encode()) <= MAX_SUMMED_REPORTER_BYTES:
+        return summed
+    return frozenset({frozenset().union(*summed)})
+
+
+def _summed_json(summed: frozenset[frozenset[str]]) -> str:
+    return json.dumps(sorted(sorted(each) for each in summed), ensure_ascii=False)
+
+
 @dataclass(frozen=True)
 class RecipeRecord:
     """One frame's stored recipe. `body` is the whole recipe as it was written."""
@@ -109,12 +132,14 @@ class RunWarnings:
     with: `overlapping_reporters`, the reporting organisations the code index declared
     overlapping, and `policy_key`, their key (`analysis.overlap_policy_key`). `warnings` are
     the run's Datasets warnings as JSON, at least one. `summed_reporters` is the evidence they
-    rest on (`analysis.summed_evidence`): two of `overlapping_reporters` one value of the frame
-    adds together, or none when a root version's own warning raised them."""
+    rest on (`analysis.summed_evidence`): for each value of the frame adding two or more of
+    `overlapping_reporters`, the ones it adds, keeping only the largest sets, or none when a
+    root version's own warning raised them. Past `MAX_SUMMED_REPORTER_BYTES` of JSON the sets
+    give way to their union, one set (`stored_summed_reporters`)."""
 
     policy_key: str
     overlapping_reporters: frozenset[str]
-    summed_reporters: frozenset[str]
+    summed_reporters: frozenset[frozenset[str]]
     warnings: tuple[Mapping[str, object], ...]
 
 
@@ -320,7 +345,7 @@ def _write_recipe(
                 *pair,
                 run_warnings.policy_key,
                 json.dumps(sorted(run_warnings.overlapping_reporters)),
-                json.dumps(sorted(run_warnings.summed_reporters)),
+                _summed_json(run_warnings.summed_reporters),
                 _warnings_json(run_warnings.warnings),
                 recorded_at,
             ),
@@ -473,7 +498,9 @@ class LiveRecipeStore:
             RunWarnings(
                 policy_key=cast(str, row["policy_key"]),
                 overlapping_reporters=frozenset(cast(list[str], row["overlapping_reporters"])),
-                summed_reporters=frozenset(cast(list[str], row["summed_reporters"])),
+                summed_reporters=frozenset(
+                    frozenset(each) for each in cast(list[list[str]], row["summed_reporters"])
+                ),
                 warnings=tuple(cast(list[Mapping[str, object]], row["warnings"])),
             )
             for row in rows

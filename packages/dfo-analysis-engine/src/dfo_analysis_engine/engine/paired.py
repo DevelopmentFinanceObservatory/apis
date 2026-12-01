@@ -51,14 +51,15 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
 from dfo_analysis_engine.engine.columnar import (
-    agreed_cells,
     attribute_column,
+    cells_of,
     distinct,
-    paired_reporters,
-    paired_summed_pair,
     repeated,
-    reporters_summed,
+    reported,
+    reporters_of,
     row_cells,
+    row_members,
+    summed_sets_of,
 )
 from dfo_analysis_engine.engine.common import (
     FACT_WHEN_SET,
@@ -172,8 +173,11 @@ class PairedResult:
     row, the periods it holds on that side alone. `reporters_summed` is, for a
     `sum_of`, 2 where some cell adds rows of two different overlapping reporters
     (`run_paired_sum_of`'s `overlapping_reporters`), else 0.
-    `summed_reporters` names two of them that one value adds together
-    (`columnar.summed_pair_of`), none when `reporters_summed` is 0.
+    `summed_reporters` holds, for each cell adding two or more of them, the
+    ones it adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` names, per row of `frame`, every reporter whose rows its
+    value reads (`columnar.reported`), which a next verb reads; None when
+    `frame` carries no `reporting_organisation` column.
     """
 
     frame: Frame
@@ -203,7 +207,10 @@ class PairedResult:
     right_only_periods: tuple[KeyPeriods, ...] = ()
     exclusions: Exclusions = field(default_factory=Exclusions)
     reporters_summed: int = field(default=0, metadata={FACT_WHEN_SET: True})
-    summed_reporters: frozenset[str] = field(default=frozenset(), metadata={NOT_A_FACT: True})
+    summed_reporters: frozenset[frozenset[str]] = field(
+        default=frozenset(), metadata={NOT_A_FACT: True}
+    )
+    reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
     @property
     def left_dropped_key_count(self) -> int:
@@ -439,19 +446,25 @@ def _run_paired(
     data = left if data_side == "left" else right
     data_rows = data.taken(kept)
     count = len(cells)
-    left_cells, right_cells = row_cells(left.taken(kept)), row_cells(right.taken(kept))
-    output_frame = frame_keeping_role_types(
-        {
-            STAT_VAR_COLUMN: repeated(stat_var, count),
-            TIME_PERIOD_COLUMN: pa.array([cell.time_period for cell in cells], type=pa.string()),
-            VALUE_COLUMN: pa.array([cell.value for cell in cells], type=pa.float64()),
-            UNIT_COLUMN: data_rows.column(UNIT_COLUMN),
-            **facet_columns(facets, count=count),
-            **{column: data_rows.column(column) for column in data_columns},
-            **attribute_column(agreed_cells(left_cells, right_cells, count=count)),
-        },
-        role_keys=data_columns,
-        source=data.frame,
+    members = row_members(
+        row_cells(left.taken(kept)), row_cells(right.taken(kept)), overlapping=overlapping
+    )
+    output_frame, reporter_cells = reported(
+        frame_keeping_role_types(
+            {
+                STAT_VAR_COLUMN: repeated(stat_var, count),
+                TIME_PERIOD_COLUMN: pa.array(
+                    [cell.time_period for cell in cells], type=pa.string()
+                ),
+                VALUE_COLUMN: pa.array([cell.value for cell in cells], type=pa.float64()),
+                UNIT_COLUMN: data_rows.column(UNIT_COLUMN),
+                **facet_columns(facets, count=count),
+                **{column: data_rows.column(column) for column in data_columns},
+                **attribute_column(cells_of(members)),
+            },
+            role_keys=data_columns,
+            source=data.frame,
+        )
     )
 
     return PairedResult(
@@ -483,8 +496,7 @@ def _run_paired(
         left_only_periods=pairing.numerator_only_periods,
         right_only_periods=pairing.denominator_only_periods,
         exclusions=exclusions,
-        summed_reporters=paired_summed_pair(left_cells, right_cells, overlapping=overlapping),
-        reporters_summed=reporters_summed(
-            paired_reporters(left_cells, right_cells, overlapping=overlapping)
-        ),
+        summed_reporters=summed_sets_of(members),
+        reporters_summed=reporters_of(members),
+        reporter_cells=reporter_cells,
     )

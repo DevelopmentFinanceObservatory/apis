@@ -260,8 +260,8 @@ class DerivedManifestFacts:
 def frame_warnings(
     rows: Iterable[RunWarnings], *, serving_policy: frozenset[str]
 ) -> list[dict[str, Any]]:
-    """One warning per code from the stored run warning rows whose `summed_reporters` are a
-    subset of `serving_policy`: the warning of the row stored under `serving_policy` itself
+    """One warning per code from the stored run warning rows that warn under `serving_policy`
+    (`_warns_under`): the warning of the row stored under `serving_policy` itself
     when it holds that code, else that of the newest qualifying row holding it. `rows` come
     oldest first, as `RecipeReader.read_recipe_with_warnings` reads them, and the codes keep
     the order they first appear in. Empty when no row qualifies.
@@ -270,19 +270,21 @@ def frame_warnings(
     serving policy holds what a run under it last answered, and a row of a smaller policy
     written under an older warning catalogue adds no second entry of the code.
 
-    A row warns under every policy naming its `summed_reporters`: those are two reporters one
-    value of the frame adds together, so a run under such a policy counts two on that value,
-    and a row raised by a root version's own stored warning names none, since that warning
-    reads no policy (`analysis.summed_evidence`). A release dropping a reporter the frame never
-    summed leaves the row standing. So a stored answer under `serving_policy` and the manifest
-    read under it agree: a run under that policy that warned stored a row the rule reads, and
-    when it did not warn, no value adds two reporters it names, so no stored row qualifies."""
+    A row warns under every policy naming two members of one of its `summed_reporters`: each
+    set holds the reporters one value of the frame adds together, so a run under such a
+    policy counts two on that value. A row raised by a root version's own stored warning
+    holds no set and warns under every policy, since that warning reads no policy
+    (`analysis.summed_evidence`). A release dropping one reporter of a value adding three
+    leaves the row standing while two remain. So a stored answer under `serving_policy` and
+    the manifest read under it agree: a run under that policy that warned stored a row the
+    rule reads, and when it did not warn, no value adds two reporters it names, so no stored
+    row qualifies."""
     serving_key = overlap_policy_key(serving_policy)
     codes: dict[str, None] = {}
     own: dict[str, dict[str, Any]] = {}
     newest: dict[str, dict[str, Any]] = {}
     for row in rows:
-        if not row.summed_reporters <= serving_policy:
+        if not _warns_under(row, serving_policy):
             continue
         held = own if row.policy_key == serving_key else newest
         for warning in row.warnings:
@@ -290,6 +292,13 @@ def frame_warnings(
             codes.setdefault(code)
             held[code] = dict(warning)
     return [own[code] if code in own else newest[code] for code in codes]
+
+
+def _warns_under(row: RunWarnings, serving_policy: frozenset[str]) -> bool:
+    """Whether `row` warns under `serving_policy` (`frame_warnings`)."""
+    return not row.summed_reporters or any(
+        len(summed & serving_policy) >= 2 for summed in row.summed_reporters
+    )
 
 
 def read_derived_manifest(
