@@ -23,6 +23,7 @@ from artifact_store import (
     StoredArtifact,
     Tier,
 )
+from artifact_store.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
 from artifact_store.inventory import InventoryBatch, InventoryEntry
 from dataset_store.clock import utc_now
 from dataset_store.snapshot import LiveSnapshotReader, working_tier_expired
@@ -242,7 +243,8 @@ class _InventoryRecordingArtifactStore(FakeArtifactStore):
     its batch, as `LiveArtifactStore.deferred` does, and shares this store's objects and
     counters. A write of bytes whose working location is past retention renews it, as
     `LiveArtifactStore` does: the location moves to `<digest>#r<n>` with a fresh `stored_at`.
-    A `renewing` view judges retention that far ahead, as `LiveArtifactStore.renewing` does."""
+    A `renewing` view judges retention that far ahead, as `LiveArtifactStore.renewing` does,
+    and `renew` renews a location with no read, as `LiveArtifactStore.renew` does."""
 
     def __init__(self, *, inventory: LiveArtifactInventory) -> None:
         super().__init__()
@@ -293,6 +295,30 @@ class _InventoryRecordingArtifactStore(FakeArtifactStore):
 
     def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
         return self._record(super().put(data, tier=tier))
+
+    def renew(
+        self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
+    ) -> StoredArtifact:
+        """Renew the working location of `digest` with no read, as `LiveArtifactStore.renew`
+        copies it server-side: `gets` records nothing, and the location moves to
+        `<digest>#r<n>` when it ends retention within `within`. Bytes that are gone, or other
+        than `size_bytes` long, refuse."""
+        data = self._objects.get((digest, Tier.working.value))
+        if data is None or self._inventory.get_location(digest, tier=Tier.working) is None:
+            raise ArtifactNotFoundError(digest=digest, tier=Tier.working)
+        if len(data) != size_bytes:
+            raise ArtifactCopyMismatchError(digest=digest, tier=Tier.working, object_name=digest)
+        view = self.renewing(within=self._ahead + within)
+        return view._record(
+            StoredArtifact(
+                digest=digest,
+                tier=Tier.working,
+                bucket="fake-bucket",
+                object_name=digest,
+                size_bytes=size_bytes,
+                deduplicated=True,
+            )
+        )
 
     def copy(
         self,

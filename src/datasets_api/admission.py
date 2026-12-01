@@ -1,9 +1,8 @@
 """Admission checks run before materialisation or network calls.
 
 `bounded_materialise_slot` reserves the bytes a whole frame holds on the process's
-`ledger.ByteLedger` before a mint, a rebuild, a head render, a file renewal, an observations read
-or an analysis run touches frame bytes, and caps waiting at both the configured wait and client
-deadline. Every ask is a `pricing.Price`, computed from records before the holder reads a frame
+`ledger.ByteLedger` before a mint, a rebuild, a head render, an observations read or an analysis
+run touches frame bytes, and caps waiting at both the configured wait and client deadline. Every ask is a `pricing.Price`, computed from records before the holder reads a frame
 byte. A request reads the code index and coverage of the graph release it bound at
 entry. `ByteLedger.exclusive` holds the whole ledger, and a release swap runs under it, so a
 swap never overlaps a frame holder. A slot entered while the context holds a reservation opens a

@@ -744,7 +744,7 @@ def test_the_frame1_backfill_records_an_old_trace_s_stat_vars_so_no_read_counts_
 ) -> None:
     """A version whose trace counts no observations, with no StatVars recorded and a stored
     frame a read could serve, is planned by `backfill-frame1 --dry-run` and fails `--verify`,
-    naming it. The run records its StatVars from the frame's `stat_var` column, after which the
+    naming it, and the dry run counts each case as the verify does. The run records its StatVars from the frame's `stat_var` column, after which the
     verify passes, and a request summing the version reads its StatVars from records, counting
     none from the frame. A version recording more rows than the run reads, or whose frame has
     no object in its bucket, is named unreadable with its reason by the verify and the run, and
@@ -803,7 +803,10 @@ def test_the_frame1_backfill_records_an_old_trace_s_stat_vars_so_no_read_counts_
         if line["event"] == "datasets_frame1_backfill_verified"
     ] == [(int(readable), int(not readable)), (0, int(not readable))]
     (planned,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_planned"]
-    assert planned["stat_vars_unrecorded"] == int(case != "past_decode_bound")
+    assert (planned["stat_vars_unrecorded"], planned["stat_vars_unreadable"]) == (
+        int(readable),
+        int(not readable),
+    )
     (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
     assert (run["stat_vars_recorded"], run["stat_vars_unreadable"]) == (
         int(readable),

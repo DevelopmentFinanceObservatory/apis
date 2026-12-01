@@ -23,8 +23,8 @@ reservation, since a foreground caller could run it.
   an engine term of its root rows times its operator class's bytes a row, and a join term for
   each join over the most rows it writes (`join_output_rows`) (`analysis`). A verification prices the same, each rendering it makes in memory at
   its own render price.
-- A renewal reserves `RENEWAL_BASE_BYTES` and `RENEWAL_OBJECT_COPIES` times the object it
-  reads and writes again (`renewal`).
+- A renewal reserves nothing: it copies its object server-side
+  (`artifact_store.RenewingArtifactStore.renew`), so no frame byte enters the process.
 - An export's read of its file's shape reserves a per-format multiple of the file
   (`export_shape`), and a derived file render a per-format share a row at the most rows a
   derived frame holds (`derived_render`).
@@ -66,7 +66,6 @@ class PriceKind(StrEnum):
     stat_var_read = "stat_var_read"
     analysis = "analysis"
     verification = "verification"
-    renewal = "renewal"
     export_shape = "export_shape"
     derived_render = "derived_render"
     observations = "observations"
@@ -398,32 +397,7 @@ def analysis_rows_fitting(
     return max(0, (cap - fixed - joined * max_join_rows) // per_row)
 
 
-# --- Renewals and exports ------------------------------------------------------------------------
-
-# What a renewal holds beside the copies of its object: the 16 MiB chunk a resumable upload
-# (`artifact_store.store.SPILL_THRESHOLD_BYTES`) sends at a time.
-RENEWAL_BASE_BYTES = 16 * 2**20
-# A renewal holds the object read, the upload sink's buffer of it and the bytes it spills
-# from that buffer. Its peak growth, measured on Linux arm64 against a fake GCS server at 10,
-# 17, 30, 100 and 400 MB, was 3.0 times the object plus at most 16,586,112 bytes, which the
-# base covers; 3.0 times 1.25 is 3.75, rounded up to 4.
-RENEWAL_OBJECT_COPIES = 4
-
-
-def renewal(size_bytes: int, *, ledger: ByteLedger | None) -> Price:
-    """A renewal of an object of `size_bytes` recorded bytes, read whole and written again
-    (`doors.files._renew`, `operations.renewal.renew_location`): `RENEWAL_BASE_BYTES` and
-    `RENEWAL_OBJECT_COPIES` times the object.
-
-    Raises:
-        OverCeilingError: `bytes`, past the cap of the caller's class (`class_cap`).
-    """
-    held = RENEWAL_BASE_BYTES + RENEWAL_OBJECT_COPIES * size_bytes
-    cap = class_cap(ledger)
-    if cap is not None and held > cap:
-        raise _over_cap(what=f"renewing an object of {size_bytes} bytes", held=held, cap=cap)
-    return Price(held, PriceKind.renewal)
-
+# --- Exports -------------------------------------------------------------------------------------
 
 # Peak bytes `exports.file_shape` holds per byte of the file it reads, the file included, by
 # format and whether it is a zip bundle: the most measured over files of 50,000, 100,000 and
@@ -631,7 +605,6 @@ __all__ = [
     "publish",
     "publish_charge",
     "render",
-    "renewal",
     "serial",
     "stat_var_read",
     "stored_read",

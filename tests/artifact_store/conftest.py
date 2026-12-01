@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import re
 import sqlite3
+import zlib
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -242,6 +244,11 @@ class FakeGCSBlob:
         self.name = name
         # A landed upload stores this value; new blobs read the stored value back.
         self.cache_control: str | None = bucket.cache_control.get(name)
+        self._content_type: str | None = bucket.content_types.get(name)
+        self.metadata: dict[str, str] | None = bucket.metadata.get(name)
+        # The generation this handle read, which a rewrite from it requires, as the client
+        # sends `sourceGeneration`.
+        self._read_generation = bucket.generations.get(name)
 
     def upload_from_string(
         self,
@@ -258,15 +265,75 @@ class FakeGCSBlob:
         exists = self.name in self._bucket.objects
         if if_generation_match == 0 and exists:
             raise PreconditionFailed(f"object {self.name!r} already exists")
-        self._bucket.objects[self.name] = data
-        self._bucket.time_created[self.name] = datetime.now(UTC)
-        self._bucket.upload_log.append(self.name)
+        self._bucket._land(self.name, data)
         self._bucket.cache_control[self.name] = self.cache_control
+        self._bucket.content_types[self.name] = content_type
 
     @property
     def time_created(self) -> datetime | None:
         """Return when the object landed, or `None` when it is absent."""
         return self._bucket.time_created.get(self.name)
+
+    @property
+    def generation(self) -> int | None:
+        """The stored object's generation, or `None` when it is absent."""
+        return self._bucket.generations.get(self.name)
+
+    @property
+    def crc32c(self) -> str | None:
+        """A stand-in for the stored object's CRC32C (zlib's CRC-32, base64), or `None`."""
+        data = self._bucket.objects.get(self.name)
+        if data is None:
+            return None
+        return base64.b64encode(zlib.crc32(data).to_bytes(4, "big")).decode()
+
+    @property
+    def md5_hash(self) -> str | None:
+        """The stored object's MD5 (base64), or `None` when it is absent or composite."""
+        data = self._bucket.objects.get(self.name)
+        if data is None or self.name in self._bucket.composite:
+            return None
+        return base64.b64encode(hashlib.md5(data).digest()).decode()
+
+    @property
+    def content_type(self) -> str | None:
+        return self._content_type
+
+    @content_type.setter
+    def content_type(self, value: str | None) -> None:
+        self._content_type = value
+
+    def rewrite(
+        self,
+        source: FakeGCSBlob,
+        token: str | None = None,
+        if_generation_match: int | None = None,
+        **options: object,
+    ) -> tuple[str | None, int, int]:
+        """Rewrite `source`'s bytes into this object, one token round per call until
+        `rewrite_rounds` are done, as GCS does for a large object. The source generation
+        `source` read must still stand. `corrupt_next_rewrite` lands other bytes."""
+        from google.api_core.exceptions import NotFound, PreconditionFailed
+
+        bucket = self._bucket
+        source_bucket = source._bucket
+        bucket.rewrites.append((source.name, self.name, token))
+        data = source_bucket.objects.get(source.name)
+        if data is None or source_bucket.generations.get(source.name) != source._read_generation:
+            raise NotFound(f"source object {source.name!r} not found")
+        if if_generation_match == 0 and self.name in bucket.objects:
+            raise PreconditionFailed(f"object {self.name!r} already exists")
+        round_ = 1 if token is None else int(token) + 1
+        if round_ < bucket.rewrite_rounds:
+            return str(round_), 0, len(data)
+        if bucket.corrupt_next_rewrite:
+            bucket.corrupt_next_rewrite = False
+            data = data[:-1] + bytes([data[-1] ^ 1])
+        bucket._land(self.name, data)
+        bucket.cache_control[self.name] = self.cache_control
+        bucket.content_types[self.name] = self.content_type
+        bucket.metadata[self.name] = self.metadata
+        return None, len(data), len(data)
 
     @property
     def size(self) -> int | None:
@@ -277,6 +344,7 @@ class FakeGCSBlob:
     def download_as_bytes(self) -> bytes:
         from google.api_core.exceptions import NotFound
 
+        self._bucket.downloads.append(self.name)
         data = self._bucket.objects.get(self.name)
         if data is None:
             raise NotFound(f"object {self.name!r} not found in bucket {self._bucket.name!r}")
@@ -336,9 +404,7 @@ class FakeGCSBlobWriter:
         exists = self._blob.name in bucket.objects
         if self._if_generation_match == 0 and exists:
             raise PreconditionFailed(f"object {self._blob.name!r} already exists")
-        bucket.objects[self._blob.name] = bytes(self._buffer)
-        bucket.time_created[self._blob.name] = datetime.now(UTC)
-        bucket.upload_log.append(self._blob.name)
+        bucket._land(self._blob.name, bytes(self._buffer))
         bucket.cache_control[self._blob.name] = self._blob.cache_control
 
     def terminate(self) -> None:
@@ -401,9 +467,7 @@ class DiscardingFakeGCSBlobWriter(FakeGCSBlobWriter):
         exists = self._blob.name in bucket.objects
         if self._if_generation_match == 0 and exists:
             raise PreconditionFailed(f"object {self._blob.name!r} already exists")
-        bucket.objects[self._blob.name] = bytes(self.landed)
-        bucket.time_created[self._blob.name] = datetime.now(UTC)
-        bucket.upload_log.append(self._blob.name)
+        bucket._land(self._blob.name, bytes(self.landed))
         bucket.cache_control[self._blob.name] = self._blob.cache_control
 
     def tell(self) -> int:
@@ -427,6 +491,28 @@ class FakeGCSBucket:
         self.last_writer: FakeGCSBlobWriter | None = None
         # GCS answers 404 to a copy into a bucket that does not exist.
         self.missing = False
+        # Each landed object's generation, content type and custom metadata.
+        self.generations: dict[str, int] = {}
+        self.content_types: dict[str, str | None] = {}
+        self.metadata: dict[str, dict[str, str] | None] = {}
+        # Objects GCS keeps no MD5 for, as for a composed object.
+        self.composite: set[str] = set()
+        # Every `rewrite` call: source name, target name, token sent.
+        self.rewrites: list[tuple[str, str, str | None]] = []
+        # How many token rounds a rewrite takes, and whether the next one lands other bytes.
+        self.rewrite_rounds = 1
+        self.corrupt_next_rewrite = False
+        # Every `download_as_bytes` of an object in this bucket.
+        self.downloads: list[str] = []
+        self._next_generation = 1
+
+    def _land(self, name: str, data: bytes) -> None:
+        """Store `data` under `name` as a new generation."""
+        self.objects[name] = data
+        self.time_created[name] = datetime.now(UTC)
+        self.upload_log.append(name)
+        self.generations[name] = self._next_generation
+        self._next_generation += 1
 
     def blob(self, name: str) -> FakeGCSBlob:
         return FakeGCSBlob(self, name)
@@ -459,9 +545,7 @@ class FakeGCSBucket:
             raise PreconditionFailed(
                 f"object {dest_name!r} already exists in bucket {destination_bucket.name!r}"
             )
-        destination_bucket.objects[dest_name] = self.objects[blob.name]
-        destination_bucket.time_created[dest_name] = datetime.now(UTC)
-        destination_bucket.upload_log.append(dest_name)
+        destination_bucket._land(dest_name, self.objects[blob.name])
         return FakeGCSBlob(destination_bucket, dest_name)
 
 

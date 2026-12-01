@@ -21,12 +21,13 @@ it, and `artifact_not_found` otherwise. A servable location is signed in hand fo
 `DOWNLOAD_SIGNED_URL_TTL` and answered 302, which carries `x-dfo-artifact-tier` (`pinned` or
 `working`) for the website gateway to choose a cache lifetime.
 
-A digest whose working location is past retention renews on the work executor under a
-ledger reservation and the request deadline. When the digest's object is still present, `get`
-verifies it and `put` renews it under a new object name (`artifact_store`), whatever its
-rendering, statistics included. When the object is gone and the rendering is one this build
-renders, the stored frame renews the same way and the rendering re-renders from its bytes,
-which renews the rendering when the bytes match. An incomplete rendering
+A digest whose working location is past retention renews on the work executor under the
+request deadline. When the digest's object is still present, a server-side copy renews it
+under a new object name (`artifact_store.RenewingArtifactStore.renew`), whatever its
+rendering, statistics included, with no byte of it read and no ledger reservation. When the
+object is gone and the rendering is one this build renders, the stored frame renews the same
+way and the rendering re-renders from its bytes, read under a ledger reservation, which
+renews the rendering when the bytes match. An incomplete rendering
 (`render.incomplete_rendering`) re-renders as the complete rendering its request named. The
 read then runs again, and a digest still unservable, because the frame's object is gone too,
 the rendering is not one this build renders, or the render produced other bytes, refuses
@@ -42,8 +43,8 @@ are the requested ones laid over the version's own minting options
 version whose files record none refuses `artifact_expired`. A file the version's snapshot lists
 under that rendering, linked under a key current for the serving code index's
 `enrichment_digest` (`version_store.current_rendering_keys`), is signed in hand. Otherwise,
-on the work executor under a ledger reservation and the request deadline, a file of that
-rendering past working retention whose bytes survive renews as its link's renewal does, and failing that the version renders from its stored
+on the work executor under the request deadline, a file of that rendering past working
+retention whose bytes survive renews as its link's renewal does, and failing that the version renders from its stored
 frame (`render_version_from_frame`, which a link's renewal also calls) and the redirect names
 the file the render returned. A frame past working retention renews first, and the selector
 refuses `artifact_expired` only when neither the file's bytes nor the frame's survive. The
@@ -64,8 +65,12 @@ from typing import NamedTuple
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 
-from artifact_store import ArtifactSigningError, ArtifactStore, Tier
-from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from artifact_store import ArtifactSigningError, ArtifactStore, RenewingArtifactStore, Tier
+from artifact_store.errors import (
+    ArtifactCopyMismatchError,
+    ArtifactIntegrityError,
+    ArtifactNotFoundError,
+)
 from dataset_store.snapshot import (
     ArtifactNotFound,
     ServableVersion,
@@ -76,10 +81,7 @@ from dataset_store.snapshot import (
 )
 
 # Register the route converter before building routes.
-from datasets_api import (
-    pricing,
-    routing,  # noqa: F401
-)
+from datasets_api import routing  # noqa: F401
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.backpressure import Backpressure
@@ -295,39 +297,34 @@ def resolve_link(*, id: str, content_version: str, digest: str, deps: Deps) -> R
     return _resolved_link(location, stored=stored, artifact_store=deps.artifact_store)
 
 
-def _reupload(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bytes | None:
-    """Renew `location`, past working retention, under a new object name, and return its bytes,
-    or `None` when its object is missing or corrupt. The caller holds a ledger reservation
-    from before this call until it has dropped the bytes, since they are held whole.
-
-    The lifecycle rule deletes aged objects at no fixed time, so the object may still be
-    present. `get` verifies the bytes against the digest, and `put` of the same bytes renews
-    them.
-    """
-    tier = Tier(location.tier)
+def _renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
+    """Renew `location`, past working retention, under a new object name by a server-side copy
+    of its object (`artifact_store.RenewingArtifactStore.renew`), and return whether it
+    renewed. No byte of the object enters the process, so the renewal holds no ledger
+    reservation. The lifecycle rule deletes aged objects at no fixed time, so the object may
+    still be present. An object that is gone or disagrees with its record, and a store that
+    cannot copy server-side, renew nothing."""
+    store = deps.artifact_store
+    if not isinstance(store, RenewingArtifactStore):
+        return False
     try:
-        data = deps.artifact_store.get(artifact_digest=location.artifact_digest, tier=tier)
+        store.renew(location.artifact_digest, size_bytes=location.size_bytes)
+    except (ArtifactNotFoundError, ArtifactCopyMismatchError):
+        return False
+    return True
+
+
+def _renewed_bytes(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bytes | None:
+    """Renew `location` (`_renew`) and read its bytes from the renewed object, or `None` when
+    it renewed nothing or its bytes are gone or corrupt. `get` verifies the bytes against the
+    digest. The caller holds a ledger reservation priced for the read from before this call
+    until it has dropped the bytes, since they are held whole."""
+    if not _renew(location, deps=deps):
+        return None
+    try:
+        return deps.artifact_store.get(artifact_digest=location.artifact_digest, tier=Tier.working)
     except (ArtifactNotFoundError, ArtifactIntegrityError):
         return None
-    deps.artifact_store.put(data, tier=tier)
-    return data
-
-
-def _renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
-    """Renew `location`'s object (`_reupload`) inside one ledger reservation priced from its
-    recorded size (`pricing.renewal`), and return whether it renewed. The bytes stay inside the
-    slot.
-
-    Raises:
-        OverCeilingError: `bytes`, when the object's renewal passes the caller's class cap.
-    """
-    with bounded_materialise_slot(
-        deps.materialise_ledger,
-        charge=pricing.renewal(location.size_bytes, ledger=deps.materialise_ledger),
-        wait_seconds=deps.settings.materialise_wait_seconds,
-        deadline=deps.deadline,
-    ):
-        return _reupload(location, deps=deps) is not None
 
 
 def _render_renewed(
@@ -336,12 +333,15 @@ def _render_renewed(
     render: Callable[..., Manifest | None],
     deps: DefinitionDeps,
 ) -> Manifest | None:
-    """Renew `aged_frame`'s object (`_reupload`) and render the frame its renewed bytes read as
-    (`current.read_located_frame`, which drops the bytes once decoded) with `render`, on a
-    coverage snapshot taken here, returning what `render` returns. Bytes that are gone render
-    nothing and return `None`. The caller holds a ledger reservation and binds no frame
-    itself, so the frame is freed when this returns, before the reservation is given back."""
-    frame = read_located_frame(aged_frame, read=functools.partial(_reupload, aged_frame, deps=deps))
+    """Renew `aged_frame`'s object and render the frame its renewed bytes read as
+    (`_renewed_bytes`, `current.read_located_frame`, which drops the bytes once decoded) with
+    `render`, on a coverage snapshot taken here, returning what `render` returns. Bytes that
+    are gone, or a renewal that renews nothing, render nothing and return `None`. The caller
+    holds a ledger reservation and binds no frame itself, so the frame is freed when this
+    returns, before the reservation is given back."""
+    frame = read_located_frame(
+        aged_frame, read=functools.partial(_renewed_bytes, aged_frame, deps=deps)
+    )
     if frame is None:
         return None
     return render(coverage_snapshot=deps.coverage.snapshot(), frame=frame)
@@ -362,13 +362,13 @@ def _render_from_stored_frame(
 
     A servable frame renders first, read by the head path under its own slot. Only when the
     version lists none, or it renders nothing (its object gone, or a frame1 document a
-    party-totals cut cannot read), does a frame past retention renew (`_reupload`) and the
+    party-totals cut cannot read), does a frame past retention renew (`_renewed_bytes`) and the
     render take the renewed bytes, reading the frame once. One ledger reservation holds from
     before the read to the end of the render, and the coverage snapshot is taken inside it.
     Before an aged frame renews, `plan_stored_render` decides from the version's record the
     refusals it alone decides, and `refuse_located_frame_past_decode_bound` refuses a frame1
     document past the decode bound on its recorded size, so each raises with no frame
-    re-uploaded or rendered and no slot taken. Whether the aged frame's bytes are still in the
+    renewed or rendered and no slot taken. Whether the aged frame's bytes are still in the
     store is known only by fetching them, so that refusal also answers a version whose frame
     bytes are gone."""
     render = functools.partial(
@@ -884,7 +884,7 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
             ArtifactNotFound,
             ArtifactExpired,
             DownloadBackpressure,
-            # A renewal renders under a ledger reservation.
+            # A renewal's render from the stored frame runs under a ledger reservation.
             MintBackpressure,
             SnapshotSigningFailed,
             # Wrapped before classification, but signing can raise it.

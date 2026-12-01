@@ -66,8 +66,9 @@ settings `sweep` reads.
 `--dry-run` changes nothing and writes one `datasets_frame1_backfill_planned` line with the count
 of the versions it would convert, in all and per exposure (`pinned`, `working`, `aged`), the
 total, median, 90th-percentile and largest size of their frame1 copies, the count of the
-others it would hash (`hashless`), and of the versions whose StatVars it would read and
-record (`stat_vars_unrecorded`). `--verify` changes nothing, writes one `ERROR`
+others it would hash (`hashless`) and would leave unread as unhashable (`unhashable`), and of
+the versions whose StatVars it would read and record (`stat_vars_unrecorded`) and would leave
+unread (`stat_vars_unreadable`), each as the verify counts it. `--verify` changes nothing, writes one `ERROR`
 `datasets_frame1_backfill_unconverted`, `datasets_frame1_backfill_hashless` or
 `datasets_frame1_backfill_stat_vars_unrecorded` line per version still selected that a run can
 convert, hash or record, one `WARNING` `datasets_frame1_backfill_unhashable` or
@@ -879,7 +880,7 @@ class Frame1Exposure(StrEnum):
     """A working copy within retention."""
     aged = "aged"
     """A working copy past retention whose object is still in the bucket, which a read renews
-    (`doors.files._reupload`) and then serves for another retention period."""
+    (`doors.files._renew`) and then serves for another retention period."""
 
 
 def _outlives(canonical: StoredArtifactLocation, frame1: StoredArtifactLocation) -> bool:
@@ -941,21 +942,27 @@ def _could_serve(
 ) -> bool:
     """Whether a read could still serve the copy at `location`: a pinned copy, a working copy
     within retention, or one past it whose object `working_objects`, the working bucket's
-    object names, still holds, which a read renews (`doors.files._reupload`)."""
+    object names, still holds, which a read renews (`doors.files._renew`)."""
     if location.tier == Tier.pinned or not working_tier_expired(location.stored_at, now=now):
         return True
     return location.object_name in working_objects()
 
 
+def _bucket_listings(artifact_store: ArtifactStore) -> Callable[[Tier], frozenset[str]]:
+    """Each tier's object names (`ArtifactStore.list`), listed once, on first ask."""
+    listed = {tier: cache(partial(artifact_store.list, tier=tier)) for tier in Tier}
+    return lambda tier: listed[tier]()
+
+
 def _frame1_exposures(
-    store: DatasetStore, *, artifact_store: ArtifactStore, now: datetime
+    store: DatasetStore, *, now: datetime, objects: Callable[[Tier], frozenset[str]]
 ) -> Iterator[tuple[str, str, Frame1Exposure, StoredArtifactLocation]]:
     """`(subject_id, content_version, exposure, location)` of every version with a frame1 copy
-    no canonical copy outlives (`_exposed_frame1`), in order. The working bucket is listed once,
-    and only when a version's sole exposed copies are past retention. A version a run has
-    converted is left out, so a rerun selects nothing for it."""
+    no canonical copy outlives (`_exposed_frame1`), in order. The working bucket's listing
+    (`objects`) is read only when a version's sole exposed copies are past retention. A version
+    a run has converted is left out, so a rerun selects nothing for it."""
     reader = LiveSnapshotReader(store=store)
-    working_objects = cache(partial(artifact_store.list, tier=Tier.working))
+    working_objects = partial(objects, Tier.working)
     for subject_id, content_version in _frame1_only_versions(store):
         exposed = _exposed_frame1(
             reader.read_artifact_locations(subject_id, content_version),
@@ -987,18 +994,18 @@ def _hashless_versions(store: DatasetStore) -> list[tuple[str, str]]:
 def _hashless_frames(
     store: DatasetStore,
     *,
-    artifact_store: ArtifactStore,
     now: datetime,
+    objects: Callable[[Tier], frozenset[str]],
     leaving: frozenset[tuple[str, str]] = frozenset(),
 ) -> Iterator[tuple[str, str, list[StoredArtifactLocation]]]:
     """`(subject_id, content_version, copies)` of every version recording no `frame_sha256`
     with a canonical copy a read could still serve (`_could_serve`), in order, but those in
     `leaving`. `copies` are those canonical copies, pinned first, then the newest working copy
     first. A version whose canonical copies are all gone holds no frame a read decodes, so it
-    is left out. The working bucket is listed once, and only when a version's copies are all
-    past retention."""
+    is left out. The working bucket's listing (`objects`) is read only when a version's copies
+    are all past retention."""
     reader = LiveSnapshotReader(store=store)
-    working_objects = cache(partial(artifact_store.list, tier=Tier.working))
+    working_objects = partial(objects, Tier.working)
     for subject_id, content_version in _hashless_versions(store):
         if (subject_id, content_version) in leaving:
             continue
@@ -1131,19 +1138,24 @@ def _emit_frame1_plan(
     planned: list[tuple[Frame1Exposure, int]],
     *,
     hashless: int,
+    unhashable: int,
     stat_vars_unrecorded: int,
+    stat_vars_unreadable: int,
 ) -> None:
     """Emit the count, the count per `Frame1Exposure` and the size distribution of the frame1
     copies a run would convert, `planned` holding each one's exposure and recorded size, the
-    count of `hashless` versions it would hash and not convert, and the count of versions whose
-    StatVars it would read and record (`stat_vars_unrecorded`)."""
+    count of `hashless` versions it would hash and not convert and of `unhashable` ones it would
+    leave unread, and the count of versions whose StatVars it would read and record
+    (`stat_vars_unrecorded`) and would leave unread (`stat_vars_unreadable`)."""
     sizes = sorted(size for _, size in planned)
     emit(
         "datasets_frame1_backfill_planned",
         versions=len(sizes),
         **_exposure_counts(exposure for exposure, _ in planned),
         hashless=hashless,
+        unhashable=unhashable,
         stat_vars_unrecorded=stat_vars_unrecorded,
+        stat_vars_unreadable=stat_vars_unreadable,
         total_bytes=sum(sizes),
         p50_bytes=_nearest_rank(sizes, 50) if sizes else None,
         p90_bytes=_nearest_rank(sizes, 90) if sizes else None,
@@ -1229,8 +1241,9 @@ def _verify_frame1(
     verify."""
     exposures: list[Frame1Exposure] = []
     exposed: set[tuple[str, str]] = set()
+    objects = _bucket_listings(artifact_store)
     for subject_id, content_version, exposure, location in _frame1_exposures(
-        store, artifact_store=artifact_store, now=now
+        store, now=now, objects=objects
     ):
         exposures.append(exposure)
         exposed.add((subject_id, content_version))
@@ -1244,15 +1257,12 @@ def _verify_frame1(
             size_bytes=location.size_bytes,
         )
     reader = LiveSnapshotReader(store=store)
-    listed = {tier: cache(partial(artifact_store.list, tier=tier)) for tier in Tier}
     hashless = unhashable = 0
     for subject_id, content_version, copies in _hashless_frames(
-        store, artifact_store=artifact_store, now=now, leaving=frozenset(exposed)
+        store, now=now, objects=objects, leaving=frozenset(exposed)
     ):
         rows = _recorded_rows(reader, subject_id, content_version)
-        reason = _unhashable(
-            copies, rows=rows, max_rows=max_rows, objects=lambda tier: listed[tier]()
-        )
+        reason = _unhashable(copies, rows=rows, max_rows=max_rows, objects=objects)
         if reason is not None:
             unhashable += 1
             _warn_unreadable(
@@ -1273,9 +1283,7 @@ def _verify_frame1(
             content_version=content_version,
             artifact_digest=copies[0].artifact_digest,
         )
-    unrecorded, unreadable = _verify_stat_vars(
-        store, now=now, max_rows=max_rows, objects=lambda tier: listed[tier]()
-    )
+    unrecorded, unreadable = _verify_stat_vars(store, now=now, max_rows=max_rows, objects=objects)
     remaining = len(exposures) + hashless + unrecorded
     emit(
         "datasets_frame1_backfill_verified",
@@ -1374,6 +1382,44 @@ def _stored_canonical_frame(
     return record
 
 
+def _plan_frame1(
+    store: DatasetStore, *, artifact_store: ArtifactStore, now: datetime, max_rows: int
+) -> None:
+    """Emit what a run would do (`_emit_frame1_plan`), counting the versions a run would hash
+    or leave unhashable (`_unhashable`), and record StatVars for or leave unreadable
+    (`_stat_vars_unreadable`), as the verify does, on one listing of each bucket."""
+    objects = _bucket_listings(artifact_store)
+    planned = list(_frame1_exposures(store, now=now, objects=objects))
+    reader = LiveSnapshotReader(store=store)
+    hashless = unhashable = 0
+    for subject_id, content_version, copies in _hashless_frames(
+        store,
+        now=now,
+        objects=objects,
+        leaving=frozenset(
+            (subject_id, content_version) for subject_id, content_version, *_ in planned
+        ),
+    ):
+        rows = _recorded_rows(reader, subject_id, content_version)
+        if _unhashable(copies, rows=rows, max_rows=max_rows, objects=objects) is None:
+            hashless += 1
+        else:
+            unhashable += 1
+    unrecorded = unreadable = 0
+    for *_, location, rows in _stat_vars_unrecorded(store, now=now):
+        if _stat_vars_unreadable(location, rows=rows, max_rows=max_rows, objects=objects) is None:
+            unrecorded += 1
+        else:
+            unreadable += 1
+    _emit_frame1_plan(
+        [(exposure, location.size_bytes) for _, _, exposure, location in planned],
+        hashless=hashless,
+        unhashable=unhashable,
+        stat_vars_unrecorded=unrecorded,
+        stat_vars_unreadable=unreadable,
+    )
+
+
 def _working_writer(
     artifact_store: ArtifactStore, *, frame1: StoredArtifactLocation, now: datetime
 ) -> ArtifactStore:
@@ -1432,41 +1478,25 @@ def run_backfill_frame1(
     `datasets_frame1_backfilled` counts the `stat_vars_recorded` and `stat_vars_unreadable`.
     So a run exits 0 whenever its verify would.
 
-    With `dry_run` it writes nothing and emits `datasets_frame1_backfill_planned`: the count of
-    the versions it would convert, in all and per `Frame1Exposure`, the total, median,
-    90th-percentile and largest recorded size of their frame1 copies, the count of the other
-    versions it would hash (`hashless`), and of the versions whose StatVars it would read and
-    record (`stat_vars_unrecorded`). With `verify` it writes nothing and returns the count of
+    With `dry_run` it writes nothing and emits `datasets_frame1_backfill_planned`
+    (`_plan_frame1`): the count of the versions it would convert, in all and per
+    `Frame1Exposure`, the total, median, 90th-percentile and largest recorded size of their
+    frame1 copies, the count of the other versions it would hash (`hashless`) and would leave
+    unhashable (`unhashable`), and of the versions whose StatVars it would read and record
+    (`stat_vars_unrecorded`) and would leave unreadable (`stat_vars_unreadable`), so its counts
+    are the verify's. With `verify` it writes nothing and returns the count of
     the versions a run can still convert, hash or record StatVars for (`_verify_frame1`),
     within `max_rows` as the run reads, so the job fails while any remain."""
     rows = _flat_decode_rows() if max_rows is None else max_rows
     if verify:
         return _verify_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows)
     if dry_run:
-        planned = list(_frame1_exposures(store, artifact_store=artifact_store, now=now()))
-        hashless = _hashless_frames(
-            store,
-            artifact_store=artifact_store,
-            now=now(),
-            leaving=frozenset(
-                (subject_id, content_version) for subject_id, content_version, *_ in planned
-            ),
-        )
-        hashless_count = sum(1 for _ in hashless)
-        _emit_frame1_plan(
-            [(exposure, location.size_bytes) for _, _, exposure, location in planned],
-            hashless=hashless_count,
-            stat_vars_unrecorded=sum(
-                1
-                for *_, version_rows in _stat_vars_unrecorded(store, now=now())
-                if version_rows is None or version_rows <= rows
-            ),
-        )
+        _plan_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows)
         return 0
     writer = LiveVersionRecordWriter(store=store)
     converted = failed = 0
     for subject_id, content_version, exposure, location in _frame1_exposures(
-        store, artifact_store=artifact_store, now=now()
+        store, now=now(), objects=_bucket_listings(artifact_store)
     ):
         digest = location.artifact_digest
         try:
@@ -1519,15 +1549,10 @@ def run_backfill_frame1(
             continue
         converted += 1
     reader = LiveSnapshotReader(store=store)
-    listed = {tier: cache(partial(artifact_store.list, tier=tier)) for tier in Tier}
-
-    def objects(tier: Tier) -> frozenset[str]:
-        return listed[tier]()
-
+    # Listed after the conversions, so the canonical copies they stored are in the listing.
+    objects = _bucket_listings(artifact_store)
     hashed = unhashable = 0
-    for subject_id, content_version, copies in _hashless_frames(
-        store, artifact_store=artifact_store, now=now()
-    ):
+    for subject_id, content_version, copies in _hashless_frames(store, now=now(), objects=objects):
         version_rows = _recorded_rows(reader, subject_id, content_version)
         reason = _unhashable(copies, rows=version_rows, max_rows=rows, objects=objects)
         if reason is not None:

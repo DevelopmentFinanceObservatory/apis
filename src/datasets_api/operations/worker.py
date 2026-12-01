@@ -468,7 +468,7 @@ def _run_renewal(
     logger.info(
         "Datasets operation %r: %s %r",
         operation.id,
-        "uploaded a renewal of" if renewed else "uploaded nothing for",
+        "copied a renewal of" if renewed else "copied nothing for",
         digest,
     )
     store.complete(

@@ -29,14 +29,15 @@ end of retention, one already past it (whose read renders or renews it in the re
 margin of 0, and a store with no operation store queue nothing. A full backlog, a store error
 or a failed create is logged and never fails the read.
 
-The worker renews the location (`renew_location`, `operations.worker.run_operation`): under its
-one ledger reservation it reads the bytes and writes them through a renewing view of the
-artifact store (`artifact_store.RenewingArtifactStore.renewing`) shifted just past the end of the
-location's retention, so it renews whatever the worker's own margin or clock, which uploads
-them again under
-the next renewal name (`<digest>#r<n>`), a new object whose lifecycle age starts then, and moves
-the location there with a fresh `stored_at`, so its `held_until` moves 30 days on. A location
-whose `stored_at` is no longer the one the read saw (renewed since), and bytes already gone, renew nothing, and the row completes.
+The worker renews the location (`renew_location`, `operations.worker.run_operation`) by a
+server-side copy of its object (`artifact_store.RenewingArtifactStore.renew`), judged just past
+the end of the location's retention, so it renews whatever the worker's own margin or clock. The
+copy lands under the next renewal name (`<digest>#r<n>`), a new object whose lifecycle age starts
+then, and moves the location there with a fresh `stored_at`, so its `held_until` moves 30 days
+on. No byte of the object enters the worker, so the renewal holds no ledger reservation. A
+location whose `stored_at` is no longer the one the read saw (renewed since), bytes already gone
+or disagreeing with their record, and a store that cannot copy server-side renew nothing, and the
+row completes.
 The inventory row is the digest's, so every version linking the bytes keeps them.
 """
 
@@ -48,11 +49,9 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Protocol
 
 from artifact_store import RenewingArtifactStore, Tier
-from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from artifact_store.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
 from dataset_store.clock import Clock
 from dataset_store.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
-from datasets_api import pricing
-from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import (
     NullOperationStore,
@@ -80,9 +79,9 @@ RENEW_MARKER = "renew_artifact"
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
 _RECOVERY = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
-# How far past a location's end of retention the worker's renewing view judges it, so the write
-# renews it however the worker's clock stands against the reader's. A renewal name a concurrent
-# renewer uploaded within the last retention is still adopted.
+# How far past a location's end of retention the worker's renewal judges it, so the copy renews
+# it however the worker's clock stands against the reader's. A renewal name a concurrent renewer
+# wrote within the last retention is still adopted.
 _PAST_RETENTION = timedelta(minutes=1)
 
 
@@ -219,19 +218,20 @@ def renew_location(
     deps: DefinitionDeps,
 ) -> bool:
     """Renew the working-tier location of `digest` linked under `{subject_id,
-    content_version}` while its `stored_at` is still the `queued_stored_at` its read saw, under
-    one ledger reservation, and return whether the renewal uploaded the bytes.
+    content_version}` while its `stored_at` is still the `queued_stored_at` its read saw, and
+    return whether the renewal copied the object.
 
-    The bytes are written through a renewing view of the artifact store shifted just past the
-    end of that location's retention, so the write renews it whatever this worker's own margin
-    or clock: it uploads under the next renewal name, or adopts one a concurrent renewer just
-    uploaded (no upload). A location whose `stored_at` has moved (renewed since), one no
-    longer linked, bytes already gone, and a store with no renewing view renew nothing.
+    The object is copied server-side (`RenewingArtifactStore.renew`), judged just past the end
+    of that location's retention, so the copy renews it whatever this worker's own margin or
+    clock: it lands under the next renewal name, or adopts one a concurrent renewer just wrote
+    (no copy). No byte of the object enters the worker, so no ledger reservation is held. A
+    location whose `stored_at` has moved (renewed since), one no longer linked, bytes already
+    gone or disagreeing with their record, and a store that cannot copy server-side renew
+    nothing.
 
     Raises:
         DatasetsStoreUnavailable: The location read failed.
-        MintBackpressure: The ledger granted no bytes in time.
-        ArtifactWriteError, ArtifactInventoryError: The write failed.
+        ArtifactWriteError, ArtifactInventoryError: The copy or its record failed.
     """
     store = deps.artifact_store
     if not isinstance(store, RenewingArtifactStore):
@@ -248,27 +248,11 @@ def renew_location(
         return False
     held_until = location.stored_at + WORKING_TIER_RETENTION
     within = max(held_until - deps.now(), timedelta(0)) + _PAST_RETENTION
-    with bounded_materialise_slot(
-        deps.materialise_ledger,
-        charge=pricing.renewal(location.size_bytes, ledger=deps.materialise_ledger),
-        wait_seconds=deps.settings.materialise_wait_seconds,
-        deadline=deps.deadline,
-    ):
-        return _uploaded_again(store, deps=deps, digest=digest, within=within)
-
-
-def _uploaded_again(
-    store: RenewingArtifactStore, *, deps: DefinitionDeps, digest: str, within: timedelta
-) -> bool:
-    """Read the working-tier bytes of `digest` and write them through `store`'s renewing view
-    shifted by `within`, returning whether the write uploaded them; `False` when the bytes
-    are gone. The caller holds the ledger reservation the bytes are priced under, and the
-    bytes live only in this call, so they are freed before it is given back."""
     try:
-        data = deps.artifact_store.get(artifact_digest=digest, tier=Tier.working)
-    except (ArtifactNotFoundError, ArtifactIntegrityError):
+        renewed = store.renew(digest, size_bytes=location.size_bytes, within=within)
+    except (ArtifactNotFoundError, ArtifactCopyMismatchError):
         return False
-    return not store.renewing(within=within).put(data, tier=Tier.working).deduplicated
+    return not renewed.deduplicated
 
 
 __all__ = [

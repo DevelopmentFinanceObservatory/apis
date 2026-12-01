@@ -8,7 +8,9 @@ import pytest
 from google.api_core.exceptions import ServiceUnavailable
 
 from artifact_store.errors import (
+    ArtifactCopyMismatchError,
     ArtifactInventoryError,
+    ArtifactNotFoundError,
     ArtifactRecordConflictError,
     ArtifactWriteError,
 )
@@ -19,7 +21,7 @@ from artifact_store.inventory import (
     LiveArtifactInventory,
     write_entry,
 )
-from artifact_store.store import LiveArtifactStore, Tier
+from artifact_store.store import LiveArtifactStore, StoredArtifact, Tier
 from dataset_store.snapshot import WORKING_TIER_RETENTION
 
 from .conftest import FakeArtifactInventoryDatasetStore, FakeGCSClient
@@ -565,7 +567,24 @@ def test_deferred_renewals_whose_batch_was_never_written_are_adopted_at_their_cr
     assert _location(dataset_store, digest) == (f"{digest}#r1", created_at, 1)
 
 
-def test_a_taken_renewal_name_past_retention_is_skipped_and_the_next_one_adopted(dataset_store):
+def _renewed(
+    store: LiveArtifactStore, how: str, digest: str, *, within: timedelta = timedelta(0)
+) -> StoredArtifact:
+    """Renew `digest`'s bytes `how`: a `put` of them, through a renewing view when `within` is
+    set, or a server-side `renew`."""
+    if how == "renew":
+        return store.renew(digest, size_bytes=len(_RENEWING), within=within)
+    view = store.renewing(within=within) if within else store
+    return view.put(_RENEWING, tier=Tier.working)
+
+
+@pytest.mark.parametrize("how", ["put", "renew"])
+def test_a_taken_renewal_name_past_retention_is_skipped_and_the_next_one_adopted(
+    dataset_store, how: str
+):
+    """A renewal name another write took fails the write's generation precondition, and the
+    name is skipped or adopted by its creation time, whether the bytes are put again or copied
+    server-side."""
     client = FakeGCSClient()
     minting, renewing, _, minted_at, _ = _renewal_stores(dataset_store, client)
     digest = minting.put(_RENEWING, tier=Tier.working).digest
@@ -575,7 +594,7 @@ def test_a_taken_renewal_name_past_retention_is_skipped_and_the_next_one_adopted
         bucket.objects[name] = _RENEWING
         bucket.time_created[name] = created
 
-    renewed = renewing.put(_RENEWING, tier=Tier.working)
+    renewed = _renewed(renewing, how, digest)
 
     assert (renewed.object_name, renewed.deduplicated) == (f"{digest}#r2", True)
     assert f"{digest}#r3" not in bucket.objects
@@ -643,13 +662,14 @@ def test_concurrent_renewers_converge_on_the_uploaded_renewal_name(
     [(WORKING_TIER_RETENTION - timedelta(days=5), True), (timedelta(days=10), False)],
     ids=["inside_the_margin", "outside_the_margin"],
 )
+@pytest.mark.parametrize("how", ["put", "renew"])
 def test_a_renewing_view_renews_bytes_whose_retention_ends_within_its_margin(
-    dataset_store, age: timedelta, renews: bool
+    dataset_store, age: timedelta, renews: bool, how: str
 ):
     """`renewing(within=...)` uploads bytes whose location ends retention within the margin
     again under the next renewal name, a new object whose creation time is now, and moves the
     location there with a fresh `stored_at`; the store itself and bytes further from the end of
-    retention deduplicate."""
+    retention deduplicate. `renew(within=...)` judges retention the same way."""
     client = FakeGCSClient()
     now = datetime.now(UTC)
     minted_at = now - age
@@ -669,7 +689,7 @@ def test_a_renewing_view_renews_bytes_whose_retention_ends_within_its_margin(
     bucket = client.buckets[_BUCKETS[Tier.working]]
 
     plain = store.put(_RENEWING, tier=Tier.working)
-    renewed = store.renewing(within=timedelta(days=7)).put(_RENEWING, tier=Tier.working)
+    renewed = _renewed(store, how, digest, within=timedelta(days=7))
 
     assert (plain.object_name, plain.deduplicated) == (digest, True)
     if renews:
@@ -679,3 +699,68 @@ def test_a_renewing_view_renews_bytes_whose_retention_ends_within_its_margin(
     else:
         assert (renewed.object_name, renewed.deduplicated) == (digest, True)
         assert _location(dataset_store, digest) == (digest, minted_at, 0)
+
+
+@pytest.mark.parametrize("rounds", [1, 3])
+def test_a_renewal_copies_the_object_server_side_with_its_metadata_and_never_reads_it(
+    dataset_store, rounds: int
+):
+    """`renew` rewrites the location's object under the next renewal name, looping on the
+    rewrite token, with the source's content type, cache control and checksums, moves the
+    location there with a fresh `stored_at`, and downloads nothing."""
+    client = FakeGCSClient()
+    minting, renewing, _, _, renewing_at = _renewal_stores(dataset_store, client)
+    digest = minting.put(_RENEWING, tier=Tier.working).digest
+    bucket = client.buckets[_BUCKETS[Tier.working]]
+    bucket.rewrite_rounds = rounds
+
+    renewed = renewing.renew(digest, size_bytes=len(_RENEWING))
+
+    renewal = f"{digest}#r1"
+    assert (renewed.object_name, renewed.deduplicated) == (renewal, False)
+    assert bucket.objects[renewal] == _RENEWING
+    assert bucket.downloads == []
+    # The bare digest is taken, then the renewal name lands over `rounds` token rounds.
+    assert [target for _source, target, _token in bucket.rewrites] == [digest] + [renewal] * rounds
+    source, copy = bucket.get_blob(digest), bucket.get_blob(renewal)
+    assert source is not None and copy is not None
+    assert (copy.content_type, copy.cache_control, copy.md5_hash, copy.crc32c) == (
+        source.content_type,
+        source.cache_control,
+        source.md5_hash,
+        source.crc32c,
+    )
+    assert copy.content_type == "application/octet-stream"
+    assert _location(dataset_store, digest) == (renewal, renewing_at, 1)
+
+
+@pytest.mark.parametrize(
+    ("fault", "refusal"),
+    [
+        ("copy_checksums", ArtifactCopyMismatchError),
+        ("source_size", ArtifactCopyMismatchError),
+        ("source_gone", ArtifactNotFoundError),
+    ],
+)
+def test_a_renewal_whose_copy_or_source_disagrees_refuses_with_the_location_unmoved(
+    dataset_store, fault: str, refusal: type[Exception]
+):
+    """A copy whose checksums differ from its source's, a source unlike its recorded size and a
+    source the lifecycle rule deleted each refuse, and the location stays where it was."""
+    client = FakeGCSClient()
+    minting, renewing, _, minted_at, _ = _renewal_stores(dataset_store, client)
+    digest = minting.put(_RENEWING, tier=Tier.working).digest
+    bucket = client.buckets[_BUCKETS[Tier.working]]
+    size_bytes = len(_RENEWING)
+    if fault == "copy_checksums":
+        bucket.corrupt_next_rewrite = True
+    elif fault == "source_size":
+        size_bytes += 1
+    else:
+        del bucket.objects[digest]
+
+    with pytest.raises(refusal):
+        renewing.renew(digest, size_bytes=size_bytes)
+
+    assert bucket.downloads == []
+    assert _location(dataset_store, digest) == (digest, minted_at, 0)

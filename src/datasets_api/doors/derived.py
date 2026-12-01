@@ -12,9 +12,9 @@ and `ocv_` content version, as a format 2 ref's member names it.
   `x-dfo-artifact-tier`, `snapshot_not_found` for an unknown pair, `snapshot_revoked` for one
   taken down, `artifact_not_found` for a digest the pair never linked, and `artifact_expired`
   for one a re-render replaced or whose bytes and stored frame are both gone. A location past
-  working retention renews on the work executor under a ledger reservation: its object again
-  when it survives, else the frame file rendered again from the stored frame, the same bytes
-  (`derived.restore_frame_file`). The digest names the bytes, so the 302 is cacheable:
+  working retention renews on the work executor: its object by a server-side copy when it
+  survives, else the frame file rendered again from the stored frame under a ledger
+  reservation, the same bytes (`derived.restore_frame_file`). The digest names the bytes, so the 302 is cacheable:
   `Cache-Control: public, max-age=<n>`, `n` the whole seconds until the signed URL expires
   less 60 (`_LINK_CACHE_MARGIN`), and for a frame in the working tier no more than the seconds
   until its `held_until`; `no-store` when `n` would be under 60, as on every refusal. A pair

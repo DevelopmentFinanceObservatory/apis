@@ -1041,8 +1041,9 @@ def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(cap
     """A hashless version whose canonical object is gone from its bucket, or whose record
     states more rows than the decode holds (2 here), cannot be hashed by any run, so the
     verify names it `unhashable` in a `WARNING` line and counts it apart, and it never fails
-    the verify. The run skips it with the same line and exits 0. A version a run can hash
-    still fails the verify until the run hashes it."""
+    the verify. The dry run counts it apart the same way, and the run skips it with the same
+    line and exits 0. A version a run can hash still fails the verify until the run hashes it.
+    The dry run and the verify each list a bucket at most once."""
     store = FakeVersionRecordDatasetStore()
     client = FakeGCSClient()
     try:
@@ -1101,17 +1102,29 @@ def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(cap
                 ("2026-01-01T00:00:00+00:00", json.dumps({"rows": 3, "dimensions": []})),
             )
         capsys.readouterr()
+        listings: list[Tier] = []
+        list_bucket = artifact_store.list
 
-        def verify() -> int:
-            return maintenance.run_backfill_frame1(
-                store=store, artifact_store=artifact_store, verify=True, max_rows=2
+        def listing(*, tier: Tier) -> frozenset[str]:
+            listings.append(tier)
+            return list_bucket(tier=tier)
+
+        artifact_store.list = listing  # ty: ignore[invalid-assignment]
+
+        def listed_once(**options: Any) -> int:
+            listings.clear()
+            code = maintenance.run_backfill_frame1(
+                store=store, artifact_store=artifact_store, max_rows=2, **options
             )
+            assert sorted(listings) == sorted(set(listings))
+            return code
 
-        before = verify()
+        before = listed_once(verify=True)
+        listed_once(dry_run=True)
         failed = maintenance.run_backfill_frame1(
             store=store, artifact_store=artifact_store, max_rows=2
         )
-        after = verify()
+        after = listed_once(verify=True)
     finally:
         store.close()
 
@@ -1127,8 +1140,10 @@ def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(cap
         if line["event"] == "datasets_frame1_backfill_unhashable"
     ]
     (run,) = [line for line in lines if line["event"] == "datasets_frame1_backfilled"]
+    (planned,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_planned"]
     assert (before, failed, after) == (1, 0, 0)
     assert verified == [(1, 2), (0, 2)]
+    assert (planned["hashless"], planned["unhashable"]) == verified[0]
     assert (run["hashed"], run["unhashable"], run["failed"]) == (1, 2, 0)
     assert (
         unhashable

@@ -259,8 +259,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     definition_timeout_seconds: float = Field(default=120, gt=0)
 
     # The byte ledger (`datasets_api.ledger.ByteLedger`): resident bytes above the idle process
-    # that the frames alive at once across mints, rebuilds, head-hit renders, file renewals,
-    # observation reads, analysis runs and publishes may hold. Every holder reserves a price
+    # that the frames alive at once across mints, rebuilds, head-hit renders, observation
+    # reads, analysis runs and publishes may hold. Every holder reserves a price
     # computed from records before it reads a frame byte (`datasets_api.pricing`): a serve the
     # build charge from its first SDMX request to its last artifact write, a render from a
     # stored frame a charge priced from the frame's recorded rows, an analysis run its roots'

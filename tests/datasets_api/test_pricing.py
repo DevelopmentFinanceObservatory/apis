@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import ast
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -211,11 +211,6 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
     [
         pytest.param(lambda: pricing.build(480 * _MIB), (480 * _MIB, PriceKind.build), id="build"),
         pytest.param(
-            lambda: pricing.renewal(10 * _MIB, ledger=None),
-            (16 * _MIB + 40 * _MIB, PriceKind.renewal),
-            id="renewal",
-        ),
-        pytest.param(
             lambda: pricing.export_shape(100 * _MIB, format="xlsx", bundle=True, ledger=None),
             (16 * _MIB + math.ceil(2.47 * 100 * _MIB), PriceKind.export_shape),
             id="export-shape",
@@ -331,7 +326,6 @@ def test_the_root_rows_a_class_fits(
             ),
             id="analysis",
         ),
-        pytest.param(lambda ledger: pricing.renewal(2**30, ledger=ledger), id="renewal"),
         pytest.param(
             lambda ledger: pricing.export_shape(
                 2**30, format="parquet", bundle=False, ledger=ledger
@@ -375,32 +369,66 @@ def test_a_price_past_its_class_cap_refuses_before_any_reservation(priced, calle
 
 
 class _Unread:
-    """An artifact store that fails any read."""
+    """An artifact store that fails any read, and copies an object server-side for a renewal."""
+
+    def __init__(self) -> None:
+        self.renewed: list[tuple[str, int]] = []
 
     def get(self, **_: object) -> bytes:
         pytest.fail("a refused read reached the artifact store")
 
+    def renewing(self, *, within: timedelta) -> _Unread:
+        return self
 
-@pytest.mark.parametrize("path", ["export-shape", "renewal"])
-def test_a_read_past_its_class_cap_refuses_before_the_store_is_read(path: str) -> None:
-    """An export's shape read and a file renewal of a 1 GiB object price it past the outside
-    cap and refuse `over_ceiling` (`bytes`) with the store unread and nothing held."""
-    ledger = _ledger()
-    location = _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=2**30)
+    def renew(self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)) -> object:
+        self.renewed.append((digest, size_bytes))
+        return SimpleNamespace(deduplicated=False)
+
+
+def _unread_deps(ledger: object, store: _Unread) -> SimpleNamespace:
     settings = SimpleNamespace(materialise_wait_seconds=0)
-    deps = SimpleNamespace(
-        materialise_ledger=ledger, artifact_store=_Unread(), settings=settings, deadline=None
+    return SimpleNamespace(
+        materialise_ledger=ledger, artifact_store=store, settings=settings, deadline=None
     )
 
+
+def test_an_export_shape_read_past_its_class_cap_refuses_before_the_store_is_read() -> None:
+    """An export's shape read of a 1 GiB file prices it past the outside cap and refuses
+    `over_ceiling` (`bytes`) with the store unread and nothing held."""
+    ledger = _ledger()
+    location = _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=2**30)
+    deps = _unread_deps(ledger, _Unread())
+    request = SimpleNamespace(format="parquet", bundle=False)
+
     with pytest.raises(OverCeilingError) as refused:
-        if path == "export-shape":
-            request = SimpleNamespace(format="parquet", bundle=False)
-            exports._stored_file_shape(location, request=request, current=deps, deps=deps)  # ty: ignore[invalid-argument-type]
-        else:
-            files_door._renew(location, deps=deps)  # ty: ignore[invalid-argument-type]
+        exports._stored_file_shape(location, request=request, current=deps, deps=deps)  # ty: ignore[invalid-argument-type]
 
     assert refused.value.ceiling_kind == "bytes"
     assert sum(ledger.held_by_class().values()) == 0
+
+
+class _Untouched:
+    """A ledger that fails when anything asks it for bytes or reads what it holds."""
+
+    def __getattr__(self, name: str) -> object:
+        pytest.fail(f"a renewal touched the ledger: {name}")
+
+
+@pytest.mark.parametrize("size_bytes", [1_000, 2**30, 16 * 2**30])
+@pytest.mark.parametrize("caller", [CallerClass.outside, CallerClass.background])
+def test_a_file_renewal_of_any_size_copies_its_object_unread_and_reserves_nothing(
+    size_bytes: int, caller: CallerClass
+) -> None:
+    """A file renewal copies its object server-side whatever its size, past every class's cap
+    included: the store is never read and the ledger is never touched."""
+    store = _Unread()
+    location = _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=size_bytes)
+
+    with admitting_as(caller):
+        renewed = files_door._renew(location, deps=_unread_deps(_Untouched(), store))  # ty: ignore[invalid-argument-type]
+
+    assert renewed is True
+    assert store.renewed == [(location.artifact_digest, size_bytes)]
 
 
 # --- Every ask from pricing ----------------------------------------------------------------------

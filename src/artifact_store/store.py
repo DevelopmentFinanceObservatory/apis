@@ -37,9 +37,11 @@ from google.cloud.storage import fileio
 from google.cloud.storage.retry import DEFAULT_RETRY
 
 from artifact_store.errors import (
+    ArtifactCopyMismatchError,
     ArtifactIntegrityError,
     ArtifactLocationDriftError,
     ArtifactNotFoundError,
+    ArtifactStoreError,
     ArtifactWriteError,
 )
 from artifact_store.inventory import ArtifactLocation, InventoryBatch, InventoryEntry
@@ -299,7 +301,30 @@ class ArtifactStore(Protocol):
 
 @runtime_checkable
 class RenewingArtifactStore(Protocol):
-    """A store that can renew a working-tier object before its retention ends."""
+    """A store that can renew a working-tier object, past or near the end of its retention,
+    without reading its bytes. A store that cannot copy an object server-side is not one, so a
+    caller renews nothing through it."""
+
+    def renew(
+        self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
+    ) -> StoredArtifact:
+        """Renew the working-tier location of `digest` by a server-side copy of the object it
+        names, so no byte of the object passes through this process. The copy lands as `put`
+        of the same bytes would, judging retention `within` ahead of the store's clock: under
+        the next renewal name `<digest>#r<n>` with a fresh `stored_at` when the location ends
+        retention within that time, else as a deduplication that moves nothing.
+
+        `size_bytes` is the object's recorded size. The source object must hold that many
+        bytes, and the copy must carry the source's GCS checksums, or the renewal refuses with
+        the location unmoved.
+
+        Raises:
+            ArtifactNotFoundError: The location or its object is gone.
+            ArtifactLocationDriftError: The location's bucket is not the working tier's.
+            ArtifactCopyMismatchError: The source's size or the copy's checksums disagree.
+            ArtifactWriteError, ArtifactInventoryError: The copy or its record failed.
+        """
+        ...
 
     def renewing(self, *, within: timedelta) -> ArtifactStore:
         """A view of this store whose working-tier writes treat bytes as past retention
@@ -317,7 +342,7 @@ class _HashingSink(io.RawIOBase):
     target tier's object name. Staging stays in working storage to avoid
     the pinned tier's 90-day soft delete. The working bucket's 1-day lifecycle
     rule removes staged objects. Runtime grants omit delete access.
-    `_land()` chooses the object name and decides between deduplication and
+    `_Landing.land()` chooses the object name and decides between deduplication and
     renewal, and owes each landing's inventory row to `inventory` or, when set, to
     `batch`. `_abort()` cancels an open upload when the caller's block raises.
     """
@@ -430,7 +455,7 @@ class _HashingSink(io.RawIOBase):
                 data, content_type="application/octet-stream", if_generation_match=0
             )
 
-        return self._land(digest, upload)
+        return self._landing().land(digest, upload)
 
     def _commit_staged(self, digest: str) -> StoredArtifact:
         assert self._staging_writer is not None
@@ -452,9 +477,35 @@ class _HashingSink(io.RawIOBase):
                 staging_blob, target_bucket, new_name=object_name, if_generation_match=0
             )
 
-        return self._land(digest, copy)
+        return self._landing().land(digest, copy)
 
-    def _land(self, digest: str, write: Callable[[str], None]) -> StoredArtifact:
+    def _landing(self) -> _Landing:
+        return _Landing(
+            client=self._client,
+            bucket_name=self._target_bucket_name,
+            tier=self._tier,
+            inventory=self._inventory,
+            batch=self._batch,
+            now=self._now,
+            size_bytes=self._bytes_written,
+        )
+
+
+@dataclass(frozen=True)
+class _Landing:
+    """The landing of `size_bytes` bytes of one digest in `tier`'s bucket and the inventory row
+    it owes, to `inventory` or, when set, to `batch`. `_HashingSink` lands an upload through it
+    and `LiveArtifactStore.renew` a server-side copy, so both follow one rule (`land`)."""
+
+    client: storage.Client
+    bucket_name: str
+    tier: Tier
+    inventory: ArtifactInventory
+    batch: InventoryBatch | None
+    now: Clock
+    size_bytes: int
+
+    def land(self, digest: str, write: Callable[[str], None]) -> StoredArtifact:
         """Write under the bare digest, or, when that name is taken, under the location's object
         name, and record the landing.
 
@@ -469,17 +520,18 @@ class _HashingSink(io.RawIOBase):
         is already taken is adopted by the same creation-time rule: within retention, the
         location moves to it with that time as `stored_at` and the write deduplicates; past
         retention, the write tries the next name. Only this store writes `<digest>#r<n>`, after
-        hashing the bytes, so a taken renewal name holds this digest's bytes, and `get()`
-        rehashes them on read. A deduplication against expired bytes is never recorded, so it
+        hashing the bytes or as a server-side copy of an object of the digest
+        (`LiveArtifactStore.renew`), so a taken renewal name holds this digest's bytes, and
+        `get()` rehashes them on read. A deduplication against expired bytes is never recorded, so it
         never becomes servable.
         """
         if self._write(write, digest, digest=digest):
             return self._record(digest, digest, uploaded=True)
-        location = self._inventory.get_location(digest, tier=self._tier)
+        location = self.inventory.get_location(digest, tier=self.tier)
         object_name = digest if location is None else location.object_name
         if object_name != digest and self._write(write, object_name, digest=digest):
             return self._record(digest, object_name, uploaded=True)
-        if location is None and self._tier != Tier.working:
+        if location is None and self.tier != Tier.working:
             return self._record(digest, object_name, uploaded=False)
         if location is None:
             stored_at, renewed = self._created_at(object_name, digest=digest), 0
@@ -503,7 +555,7 @@ class _HashingSink(io.RawIOBase):
         """
         created: datetime | None = None
         try:
-            blob = self._client.bucket(self._target_bucket_name).get_blob(object_name)
+            blob = self.client.bucket(self.bucket_name).get_blob(object_name)
             created = None if blob is None else blob.time_created
         except Exception:
             created = None
@@ -512,7 +564,7 @@ class _HashingSink(io.RawIOBase):
         return created
 
     def _past_retention(self, stored_at: datetime) -> bool:
-        return self._tier == Tier.working and working_tier_expired(stored_at, now=self._now())
+        return self.tier == Tier.working and working_tier_expired(stored_at, now=self.now())
 
     @staticmethod
     def _write(write: Callable[[str], None], object_name: str, *, digest: str) -> bool:
@@ -524,6 +576,8 @@ class _HashingSink(io.RawIOBase):
             landed = True
         except PreconditionFailed:
             pass
+        except ArtifactStoreError:
+            raise
         except Exception:
             write_failed = True
         if write_failed:
@@ -541,10 +595,10 @@ class _HashingSink(io.RawIOBase):
         self._owe(
             InventoryEntry(
                 digest=digest,
-                tier=self._tier,
-                bucket=self._target_bucket_name,
+                tier=self.tier,
+                bucket=self.bucket_name,
                 object_name=object_name,
-                size_bytes=self._bytes_written,
+                size_bytes=self.size_bytes,
                 uploaded=uploaded,
                 stored_at=stored_at,
             )
@@ -559,10 +613,10 @@ class _HashingSink(io.RawIOBase):
         self._owe(
             InventoryEntry(
                 digest=digest,
-                tier=self._tier,
-                bucket=self._target_bucket_name,
+                tier=self.tier,
+                bucket=self.bucket_name,
                 object_name=object_name,
-                size_bytes=self._bytes_written,
+                size_bytes=self.size_bytes,
                 uploaded=stored_at is None,
                 stored_at=stored_at,
                 renewal=renewal,
@@ -572,10 +626,10 @@ class _HashingSink(io.RawIOBase):
 
     def _owe(self, entry: InventoryEntry) -> None:
         """Record `entry` now, or add it to the batch the caller writes."""
-        if self._batch is not None:
-            self._batch.add(entry)
+        if self.batch is not None:
+            self.batch.add(entry)
         elif entry.renewal is not None:
-            self._inventory.renew(
+            self.inventory.renew(
                 digest=entry.digest,
                 tier=entry.tier,
                 bucket=entry.bucket,
@@ -585,7 +639,7 @@ class _HashingSink(io.RawIOBase):
                 stored_at=entry.stored_at,
             )
         else:
-            self._inventory.record(
+            self.inventory.record(
                 digest=entry.digest,
                 tier=entry.tier,
                 bucket=entry.bucket,
@@ -598,10 +652,10 @@ class _HashingSink(io.RawIOBase):
     def _stored(self, object_name: str, *, digest: str, deduplicated: bool) -> StoredArtifact:
         return StoredArtifact(
             digest=digest,
-            tier=self._tier,
-            bucket=self._target_bucket_name,
+            tier=self.tier,
+            bucket=self.bucket_name,
             object_name=object_name,
-            size_bytes=self._bytes_written,
+            size_bytes=self.size_bytes,
             deduplicated=deduplicated,
         )
 
@@ -668,6 +722,103 @@ class LiveArtifactStore:
         now = self._now
         view._now = lambda: now() + within
         return view
+
+    def renew(
+        self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
+    ) -> StoredArtifact:
+        """Renew the working location of `digest` by rewriting its object server-side
+        (`Blob.rewrite`, looping on the rewrite token), through the landing rule `put` follows
+        (`_Landing.land`), so the bytes never enter this process. One metadata read gives the
+        source's generation, size, checksums, content type, cache control and custom metadata.
+        Every rewrite reads that generation alone (the client sends it as `sourceGeneration`,
+        so a source deleted since answers 404), writes under `if_generation_match=0` and
+        sets the same content type, cache control and metadata on the new object, and the new
+        object's CRC32C, and MD5 where both have one, must equal the source's.
+
+        `get` rehashes the bytes it reads, and a renewal reads none. It trusts the source as a
+        signed link to it does, which serves the object unread: only this store writes a
+        digest's names, each once under `if_generation_match=0`, after hashing the bytes or as
+        a copy checked here, so the object a name holds is the digest's bytes, and the recorded
+        size and the checksums GCS keeps check that it is whole. Equal checksums hold the copy
+        to that source."""
+        if within:
+            return self.renewing(within=within).renew(digest, size_bytes=size_bytes)
+        tier = Tier.working
+        location = self._inventory.get_location(digest, tier=tier)
+        if location is None:
+            raise ArtifactNotFoundError(digest=digest, tier=tier)
+        self._check_bucket(
+            location.bucket, object_name=location.object_name, digest=digest, tier=tier
+        )
+        bucket = self._client.bucket(location.bucket)
+        source: storage.Blob | None = None
+        read_failed = False
+        try:
+            source = bucket.get_blob(
+                location.object_name, timeout=self._copy_timeout, retry=self._copy_retry
+            )
+        except Exception:
+            read_failed = True
+        if read_failed:
+            raise ArtifactWriteError(object_name=location.object_name, digest=digest)
+        if source is None:
+            raise ArtifactNotFoundError(digest=digest, tier=tier)
+        if source.size != size_bytes:
+            raise ArtifactCopyMismatchError(
+                digest=digest, tier=tier, object_name=location.object_name
+            )
+
+        def rewrite(object_name: str) -> None:
+            self._rewrite(source, bucket.blob(object_name), digest=digest, object_name=object_name)
+
+        landing = _Landing(
+            client=self._client,
+            bucket_name=location.bucket,
+            tier=tier,
+            inventory=self._inventory,
+            batch=self._batch,
+            now=self._now,
+            size_bytes=size_bytes,
+        )
+        return landing.land(digest, rewrite)
+
+    def _rewrite(
+        self, source: storage.Blob, target: storage.Blob, *, digest: str, object_name: str
+    ) -> None:
+        """Rewrite `source` into the new object `target`, named `object_name`, carrying its
+        content type, cache control and custom metadata, and check that `target` has its
+        checksums.
+
+        Raises:
+            PreconditionFailed: `target` already exists.
+            ArtifactNotFoundError: The source generation is gone.
+            ArtifactCopyMismatchError: `target`'s checksums differ from `source`'s.
+        """
+        target.content_type = source.content_type
+        target.cache_control = source.cache_control
+        if source.metadata:
+            target.metadata = source.metadata
+        token: str | None = None
+        gone = False
+        try:
+            while True:
+                token, _rewritten, _total = target.rewrite(
+                    source,
+                    token=token,
+                    if_generation_match=0,
+                    timeout=self._copy_timeout,
+                    retry=self._copy_retry,
+                )
+                if token is None:
+                    break
+        except NotFound:
+            gone = True
+        if gone:
+            raise ArtifactNotFoundError(digest=digest, tier=Tier.working)
+        if not _same_checksums(source, target):
+            raise ArtifactCopyMismatchError(
+                digest=digest, tier=Tier.working, object_name=object_name
+            )
 
     def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
         """Write under the content digest. Data below `SPILL_THRESHOLD_BYTES` uses one request.
@@ -907,6 +1058,14 @@ class _CachedUrl:
 
 # Tier, digest, bucket, object name, TTL seconds, response type, response disposition.
 type _UrlCacheKey = tuple[Tier, str, str, str, float, str, str]
+
+
+def _same_checksums(source: storage.Blob, copy: storage.Blob) -> bool:
+    """Whether `copy` carries `source`'s CRC32C, and its MD5 where both have one. A composite
+    object has no MD5, so CRC32C alone decides for it."""
+    if source.crc32c is None or copy.crc32c != source.crc32c:
+        return False
+    return source.md5_hash is None or copy.md5_hash is None or copy.md5_hash == source.md5_hash
 
 
 def _digest_of(data: bytes) -> str:

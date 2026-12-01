@@ -1941,7 +1941,7 @@ def settled_version(
     """The record of the version `content_version` of the served definition `subject_id`
     when a newest analysis root can read it from its stored frame: the frame servable now, or
     aged out of the working tier with its object still present, which renews in place
-    (`operations.renewal.renew_location`, under one ledger reservation) so the root reads it
+    (`operations.renewal.renew_location`, a server-side copy) so the root reads it
     servable. An aged frame of a head whose year coverage was never counted
     (`_year_coverage_uncounted`) stays aged, since the serve rebuilds that head. `None` when no
     linked frame survives, for which a serve rebuilds the head (`doors.definition.settle_head`).
@@ -1976,7 +1976,7 @@ def settled_version(
         queued_stored_at=aged.stored_at,
         deps=deps,
     )
-    # The renewal reports whether it uploaded, and a concurrent renewal it adopted uploads
+    # The renewal reports whether it copied, and a concurrent renewal it adopted copies
     # nothing, so the frame is judged by its links as they stand now.
     locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
     if servable_frame_location(locations, now=deps.now()) is None:

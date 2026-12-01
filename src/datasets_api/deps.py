@@ -121,8 +121,8 @@ class Deps:
     # on each facet's places across the whole variable (`datasets_api.profile_breadth`). None
     # with an injected graph, which leaves the tie to the unit's name.
     variable_breadth: VariableBreadthReader | None
-    # Bounds the bytes of the frames alive at once across mints, rebuilds, head renders, file
-    # renewals, observation reads, analysis runs and publishes. Each reserves its charge for as
+    # Bounds the bytes of the frames alive at once across mints, rebuilds, head renders,
+    # observation reads, analysis runs and publishes. Each reserves its charge for as
     # long as its frame's work runs (`admission.bounded_materialise_slot`), and a release swap
     # holds the whole ledger. An error's traceback can keep a frame until the door has answered
     # the error.
