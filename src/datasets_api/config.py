@@ -249,11 +249,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # at a time, so no ledger class cap bounds it.
     worker_groupby_fold_max_rows: int = Field(default=DEFAULT_WORKER_GROUPBY_FOLD_MAX_ROWS, ge=1)
 
-    # Groupby folds the process runs at once. A fold at the default 700,000-row ceiling holds
-    # 700,000 x 1,083 bytes, 723 MiB, above the frame it reads, so two would take 1,446 MiB,
-    # past the 1,440 MiB ledger budget. A further collapse waits.
-    groupby_fold_max_concurrency: int = Field(default=1, ge=1)
-
     # The deadline of a definition GET, `/options` call, or frame refresh, taken as a mint's is.
     # On a head hit it also covers on-demand rendering and storage.
     definition_timeout_seconds: float = Field(default=120, gt=0)
