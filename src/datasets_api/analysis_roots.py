@@ -68,7 +68,13 @@ refuses as the refresh door refuses it (`RefreshRebuildFailed`). A source given
 `HeadsUnsettled`, so the door settles every such head in one job and keys the request again.
 Any other source settles a head on its own thread. `newest_spec_version` names the dataset
 version a Spec root reads. A newest root whose version links a servable stored frame whose
-bytes are gone refuses `HeadFrameUnreadable` naming it, for a door that settles the head again.
+bytes are gone cannot be read or rendered until the head rebuilds. A source that settles heads
+settles that head once more itself, the frame named unusable, when a render meets the gone
+bytes while the root resolves or is located, and reads the version again once the rebuild
+stores its frame; a rebuild that names another version answers pending, so a retry keys the
+request on it (`LiveRootSource._settle_unreadable_head`). A source given `settled`, and a read
+inside a run's reservation, where a rebuild would reserve inside it, refuse
+`HeadFrameUnreadable` naming the frame, for a door that settles the head again.
 
 Under `latest: "stored"` a Spec or dataset root reads the version its dataset's stored head
 names, judged by the rules of the head GET from records alone (`current.stored_head_version`), and
@@ -777,6 +783,13 @@ def _distinct_stat_vars(
     )
 
 
+class _HeadSettledAgain(Exception):
+    """A source that settles heads settled a newest dataset's head once more, a stored frame of
+    its version named unusable, and the rebuild named the same version and stored its frame
+    again (`LiveRootSource._settle_unreadable_head`), so what failed on that frame is read
+    again. It never leaves the source."""
+
+
 class LiveRootSource:
     """`analysis.RootSource` over the Datasets surface's stores, for one request.
 
@@ -804,8 +817,9 @@ class LiveRootSource:
     (`settle_heads`). A source given it settles no head: a newest root of a dataset it does not
     name reads the version its head's records serve (`current.fresh_head_version`), else
     raises `HeadsUnsettled`. A source given none settles each newest dataset's head on its own
-    thread (`settle_head`). Either way a request reads one version of a dataset, recorded in
-    `versions`.
+    thread (`settle_head`), and settles it once more when a render finds the head version's
+    stored frame gone (`_settle_unreadable_head`). Either way a request reads one version of a
+    dataset, recorded in `versions`.
 
     `reserved` says the caller holds the ledger reservation every frame this source reads is
     charged to (`analysis.verify_analysis`): the read of a stored frame for its StatVars then
@@ -835,6 +849,9 @@ class LiveRootSource:
         # reads, by its served id, written once per dataset.
         self._settles = settled is None
         self._versions: dict[str, str] = dict(settled or {})
+        # The newest datasets whose head this source settled once more, by served id, so a
+        # head is settled again at most once a request.
+        self._settled_again: set[str] = set()
         # The StatVars with rows in each old-trace dataset version, by (spec id, version).
         self._stat_vars: dict[tuple[str, str], list[str]] = {}
         # Each refused sum this source met or read, by (spec id, version, and what
@@ -916,9 +933,12 @@ class LiveRootSource:
                 resolution = self._resolution(
                     root, latest=latest, trace_id=trace_id, path_words=path_words, codes=codes
                 )
-                resolved = self._carried_out(
-                    resolution, trace_id=trace_id, defer=defer, count=count
-                )
+                try:
+                    resolved = self._carried_out(
+                        resolution, trace_id=trace_id, defer=defer, count=count
+                    )
+                except _HeadSettledAgain:
+                    continue
                 if resolved is not None:
                     return resolved
         except StatVarsNeeded as needed:
@@ -1050,13 +1070,16 @@ class LiveRootSource:
         unserved: bool = False,
     ) -> _Resolution:
         """The version `named` names, read in the rendering it names, from records: its
-        manifest (`load_stored`, revocations judged under `revoked_under`), its StatVars when
-        a groupby is stated or `path_words` may imply one (`_contributing`), the groupby the
+        manifest (`load_stored`, revocations judged under `revoked_under`), its StatVars where
+        the root's version or record depends on them (`_contributing`), the groupby the
         planner implies from them (`implied_groupby`), and the rendering looked up
-        (`_read_of`). An implied sum no record serves is checked for a refusal an earlier read
-        recorded (`_recorded_refusal`), which leaves the read unsummed, before anything renders
-        or folds; a recorded sum never refused, so it costs no such read. A version whose
-        StatVars only its stored frame names resolves `count`.
+        (`_read_of`). `path_words` may imply a sum, so they always need the StatVars. A stated
+        groupby needs them only to count what it summed (`_resolved`), so one whose stored
+        rendering states that count in its `stat_vars_summed` warning reads none. An implied
+        sum no record serves is checked for a refusal an earlier read recorded
+        (`_recorded_refusal`), which leaves the read unsummed, before anything renders or
+        folds; a recorded sum never refused, so it costs no such read. A version whose StatVars
+        only its stored frame names resolves `count`.
 
         A sum, implied or stated, over a version a party-totals cut minted reads the cut's
         base version with the cut and the sum in one rendering (`_cut_base`), the rendering
@@ -1076,6 +1099,8 @@ class LiveRootSource:
         )
         if path_words is None and "groupby" not in options:
             return self._read_of(resolution, unserved=unserved)
+        if path_words is None:
+            return self._stated(resolution, unserved=unserved)
         stat_vars = self._contributing(spec_id, content_version, stored.trace)
         if stat_vars is None:
             return replace(resolution, render="count")
@@ -1112,6 +1137,34 @@ class LiveRootSource:
         if refused is None:
             return summed
         return self._read_of(replace(resolution, sum_refused=refused), unserved=unserved)
+
+    def _stated(self, resolution: _Resolution, *, unserved: bool) -> _Resolution:
+        """`resolution`, a root stated with a groupby and no path words, read as `_at_version`
+        reads it: over the base of a party-totals cut (`_cut_base`), then the rendering looked
+        up (`_read_of`), with the version's StatVars (`_contributing`) unless a stored
+        rendering serves it whose `stat_vars_summed` warning counts what it summed."""
+        named = resolution.named
+        spec_id, content_version = named.spec_id, named.content_version
+        if (base := self._cut_base(spec_id, content_version)) is not None:
+            rendering = named.rendering.model_copy(update={"without_party_totals": True})
+            return self._at_version(
+                DatasetRoot(spec_id=spec_id, content_version=base, rendering=rendering),
+                path_words=None,
+                codes=None,
+                revoked_under=resolution.revoked_under,
+                unserved=unserved,
+            )
+        stated = self._read_of(resolution, unserved=unserved)
+        if (
+            stated.render == "none"
+            and stated.served is not None
+            and _rendered_count(stated.served) is not None
+        ):
+            return stated
+        stat_vars = self._contributing(spec_id, content_version, resolution.stored.trace)
+        if stat_vars is None:
+            return replace(resolution, render="count")
+        return replace(stated, stat_vars=tuple(stat_vars))
 
     def _read_of(self, resolution: _Resolution, *, unserved: bool) -> _Resolution:
         """`resolution` with what its records serve for its options: the stored frame for the
@@ -1343,8 +1396,9 @@ class LiveRootSource:
         minting of them recorded since is read in its place (`_recorded_rendering`).
 
         Raises:
-            HeadFrameUnreadable: The version is the newest of its dataset this source read, and
-                its servable stored frame's bytes are missing or corrupt.
+            HeadFrameUnreadable: As `_settle_unreadable_head`, when the render finds the
+                servable stored frame's bytes missing or corrupt.
+            _HeadSettledAgain: As `_settle_unreadable_head`.
             RootExpired: The version's stored frame cannot make the rendering.
             RollupNotSummableError: The door refuses the sum.
         """
@@ -1373,11 +1427,12 @@ class LiveRootSource:
             )
             self._mark_read(spec_id, content_version, rendered)
         if rendered is None and unreadable:
-            self._refuse_unreadable_head(
+            self._settle_unreadable_head(
                 spec_id,
                 content_version,
                 unreadable[0],
                 reason="its stored frame is gone, so its rendering cannot be made",
+                trace_id=trace_id,
             )
         if rendered is None or _data_artifact(rendered) is None:
             raise RootExpired(
@@ -2075,11 +2130,14 @@ class LiveRootSource:
         """`root`, resolved from records (`_deferred`), with its rendering made now and read
         through it, as a pinned root naming the same version renders it. A render that names
         another frame than `root` was keyed on has recorded the version it made, so the
-        request is keyed again on a retry: it answers pending with no operation.
+        request is keyed again on a retry: it answers pending with no operation. A render that
+        finds the head version's stored frame gone settles the head once more and renders again
+        (`_settle_unreadable_head`).
 
         Raises:
             AnalysisPending: The render names another frame than `root`, with no operation
-                and `_RENDERED_ANEW_RETRY_AFTER_S`.
+                and `_RENDERED_ANEW_RETRY_AFTER_S`, or as `_settle_unreadable_head`.
+            HeadFrameUnreadable: As `_settle_unreadable_head`.
             RootExpired: The version's stored frame cannot make the rendering.
         """
         named = deferred.root
@@ -2090,7 +2148,8 @@ class LiveRootSource:
             include_artifacts=False,
             revoked_under=deferred.revoked_under,
         )
-        rendered = self._made(
+        made = partial(
+            self._made,
             named,
             stored,
             options=deferred.options,
@@ -2099,6 +2158,10 @@ class LiveRootSource:
             trace_id=None,
             recheck=True,
         )
+        try:
+            rendered = made()
+        except _HeadSettledAgain:
+            rendered = made()
         if rendered.frame != root.frame:
             _log_rendered_anew(root, rendered)
             raise AnalysisPending(operations=(), retry_after_s=_RENDERED_ANEW_RETRY_AFTER_S)
@@ -2122,6 +2185,49 @@ class LiveRootSource:
             location, max_bytes=self._deps.settings.frame1_decode_max_bytes
         )
         return LocatedRoot.of(replace(root, source=_LocatedFrame(location)))
+
+    def _settle_unreadable_head(
+        self,
+        spec_id: str,
+        content_version: str,
+        location: StoredArtifactLocation,
+        *,
+        reason: str,
+        trace_id: str | None,
+    ) -> None:
+        """Settle `spec_id`'s head once more with `location`'s frame named unusable
+        (`settle_head`), so the head rebuilds and stores its frame again, when
+        `content_version` is the version this source read for `spec_id`'s newest roots and
+        the source settles heads, the first time this request meets it. A rebuild that names
+        the same version has stored its frame again, so the caller reads it again. One that
+        names another version answers pending, as a render that names another frame does
+        (`_rendered`), since roots resolved before may have read the earlier version and a
+        request reads one version of a dataset: a retry keys it on the new one. A source given
+        `settled`, or one that settled the head again already, refuses as
+        `_refuse_unreadable_head`. Any other version returns, for the caller's own refusal.
+
+        Raises:
+            _HeadSettledAgain: The head was settled again at the same version.
+            AnalysisPending: The head settled again names another version, with no operation
+                and `_RENDERED_ANEW_RETRY_AFTER_S`; or as `_settled`.
+            HeadFrameUnreadable: As `_refuse_unreadable_head`.
+            RefreshRebuildFailed: As `_settled`.
+        """
+        if (
+            self._versions.get(spec_id) != content_version
+            or not self._settles
+            or spec_id in self._settled_again
+        ):
+            self._refuse_unreadable_head(spec_id, content_version, location, reason=reason)
+            return
+        self._settled_again.add(spec_id)
+        served = served_spec(spec_id=spec_id, deps=self._deps, trace_id=trace_id)
+        settled = _settled(
+            served, deps=self._deps, trace_id=trace_id, unusable=location.artifact_digest
+        )
+        if settled != content_version:
+            raise AnalysisPending(operations=(), retry_after_s=_RENDERED_ANEW_RETRY_AFTER_S)
+        raise _HeadSettledAgain(spec_id)
 
     def _refuse_unreadable_head(
         self,
@@ -2149,6 +2255,9 @@ class LiveRootSource:
 
     def read(self, root: LocatedRoot) -> Frame:
         """The frame of `root` as `locate` returned it.
+
+        A read runs inside the run's reservation, where a rebuild would reserve inside it, so
+        a gone frame of a head version refuses here whether or not the source settles heads.
 
         Raises:
             HeadFrameUnreadable: As `_refuse_unreadable_head`, for a stored frame that is gone.
@@ -2263,8 +2372,9 @@ def settle_heads(
     maps each served id to an id a root posted it under. The posted id is resolved again here,
     and each version is filed under the served id that resolution names, the definition it
     settled, so a registry change since keying files no version under a definition it was
-    not read from. `unusable` maps a served id to the digest of a stored frame of its head's
-    version a read found missing or corrupt, so that head rebuilds (`HeadFrameUnreadable`).
+    not read from, and two posted ids that now name one definition settle it once. `unusable`
+    maps a served id to the digest of a stored frame of its head's version a read found missing
+    or corrupt, so that head rebuilds (`HeadFrameUnreadable`).
 
     Every head is judged first, a kept head's frame renewed when aged and nothing rebuilt
     (`doors.definition.judge_head`). The first `analysis_settle_inline_rebuilds` heads that
@@ -2281,9 +2391,12 @@ def settle_heads(
     """
     settled: dict[str, str] = {}
     pending: list[AnalysisPending] = []
-    served = [
-        served_spec(spec_id=posted, deps=deps, trace_id=trace_id) for posted in heads.values()
-    ]
+    # Two posted ids a registry change has moved to one served definition settle it once.
+    distinct: dict[str, StoredDefinition] = {}
+    for posted in heads.values():
+        stored = served_spec(spec_id=posted, deps=deps, trace_id=trace_id)
+        distinct.setdefault(stored.spec_id, stored)
+    served = list(distinct.values())
     judged = [
         judge_head(
             stored=stored,

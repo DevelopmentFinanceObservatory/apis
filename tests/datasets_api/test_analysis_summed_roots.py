@@ -17,7 +17,9 @@ from typing import Any
 import httpx
 import pytest
 
+from artifact_store import LiveArtifactInventory
 from artifact_store.errors import ArtifactNotFoundError
+from assembler.ports import FrameRef
 from code_index import CodeIndex, CodeRow
 from dataset_store import snapshot
 from dataset_store.snapshot import LiveSnapshotReader
@@ -34,8 +36,10 @@ from datasets_api.analysis import (
     plan_roots,
 )
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.deps import DepsCell
 from datasets_api.doors import analysis as analysis_door
 from datasets_api.doors import definition as definition_door
+from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.submit import OperationSubmitted
 from datasets_api.operations.task_client import FakeTaskClient
@@ -44,12 +48,20 @@ from datasets_api.version_store import LiveVersionLister
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise import method_status
 from materialise.trace import ResolvedStatVar
+from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
 from spec_registry.identity import recompute_identity
 
+from . import test_definition_door as definition_tests
 from . import test_serve_party_totals as party_totals
 from ._analysis_doubles import FakeRootSource
 from ._deps_doubles import settings_with
 from ._description_doubles import _FakeHeadStore, read_record
+from ._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    record_frame1_size,
+    spy_on_requests,
+)
 from ._graph_doubles import FakeMintGraphReader
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_definition_door import _client
@@ -139,12 +151,13 @@ def _rig(
     settings=None,
     operation_store=None,
     task_client=None,
+    artifact_store=None,
 ):
     """A client over a minted dataset of two StatVars (one with `sole`), each 2020 value of one
     recipient, its version store, and the root naming that version with no enrichment. With
     `two_axes` its StatVars decode a second summable axis (`_two_axis_code_index`, unless
-    `code_index` is given). `operation_store` builds the client's operation store over the version
-    store, and `task_client` is its task client."""
+    `code_index` is given). `operation_store` and `artifact_store` build the client's operation
+    and artifact stores over the version store, and `task_client` is its task client."""
     store = FakeVersionRecordDatasetStore()
     if two_axes and code_index is None:
         code_index = _two_axis_code_index()
@@ -161,6 +174,7 @@ def _rig(
         settings=settings,
         operation_store=operation_store(store) if operation_store is not None else None,
         task_client=task_client,
+        artifact_store=artifact_store(store) if artifact_store is not None else None,
     )
     if two_axes:
         spec_id, sidecar = _two_axis_spec_id_and_sidecar()
@@ -1084,6 +1098,64 @@ def test_a_fresh_head_whose_frame_object_is_gone_rebuilds_and_answers(
 
     assert response.status_code == 200, response.text
     assert materialised == [root["content_version"]]
+
+
+@pytest.mark.parametrize("rebuilt", ["same_version", "another_version"])
+def test_a_live_check_over_a_head_whose_frame_object_is_gone_rebuilds_it_and_answers(
+    monkeypatch: pytest.MonkeyPatch, rebuilt: str
+) -> None:
+    """A live share slot's check of a derived frame (`DatasetsNewestFrames.newest`) runs its
+    recipe on a source that settles heads itself. Over a fresh head whose stored frame is
+    linked and servable but whose object is gone, read in a sum whose files have aged out, the
+    source settles the head once more with that frame known unusable: the head rebuilds,
+    storing the frame again, and the check answers a frame. A rebuild naming another version
+    answers pending, so the retry reads every root of the dataset at that one version."""
+    cell, running = DepsCell(), RunningAnalyses()
+    make = definition_tests.make_client
+    monkeypatch.setattr(
+        definition_tests,
+        "make_client",
+        lambda **kwargs: make(**kwargs, deps_cell=cell, running_analyses=running),
+    )
+    client, store, root = _rig()
+    spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
+    stored = _post(client, _aggregate(spec_root, group_by=["recipient"]))
+    assert stored.status_code == 200, stored.text
+    member = stored.json()["ref"]["members"][0]
+    frame = FrameRef(spec_id=member["spec"]["spec_id"], content_version=member["content_version"])
+    summed = _derived_version(store)["content_version"]
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_location SET stored_at = %s WHERE artifact_digest IN ("
+            "SELECT artifact_digest FROM datasets.version_artifact WHERE content_version = %s)",
+            ("2000-01-01T00:00:00+00:00", summed),
+        )
+    _lose_frame_object(monkeypatch, store, root)
+    materialised: list[str] = []
+    serve = definition_door.serve_spec
+
+    def serving(**kwargs: Any) -> Any:
+        kwargs["on_materialised"] = materialised.append
+        return serve(**kwargs)
+
+    monkeypatch.setattr(definition_door, "serve_spec", serving)
+    if rebuilt == "another_version":
+        settle = analysis_roots._settled
+        monkeypatch.setattr(
+            analysis_roots,
+            "_settled",
+            lambda *args, **kwargs: settle(*args, **kwargs) and "cv_" + "f" * 32,
+        )
+
+    newest = DatasetsNewestFrames(cell, running=running, budget_seconds=30).newest(
+        frame, rendering=None
+    )
+
+    assert materialised == [root["content_version"]]
+    if rebuilt == "same_version":
+        assert newest == frame
+    else:
+        assert isinstance(newest, NewestPending), newest
 
 
 @pytest.mark.parametrize(
@@ -2135,20 +2207,23 @@ def _old_trace(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.parametrize("shape", ["two_sums", "one_stat_var"])
+@pytest.mark.parametrize("shape", ["two_sums", "two_sums_within_bound", "one_stat_var"])
 def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_each_reads(
     monkeypatch: pytest.MonkeyPatch, shape: str
 ) -> None:
     """A root of a version whose trace counts no observations, reached under two word sets,
     is bounded by the reads its StatVars decide once its `stat_var` column is read, before
     anything renders: two sums of it count twice and refuse past the bound with nothing
-    rendered, and a version of one StatVar, read unsummed under both, counts once."""
+    rendered, and a version of one StatVar, read unsummed under both, counts once. Within the
+    bound, the two sums are priced once each before the reservation, so the verification
+    renders both under it and refuses nothing."""
     _old_trace(monkeypatch)
+    two_sums = shape.startswith("two_sums")
     client, _, root, taken = _verifying(
-        monkeypatch, two_axes=shape == "two_sums", sole=shape == "one_stat_var"
+        monkeypatch, two_axes=two_sums, sole=shape == "one_stat_var"
     )
     rows = _rows(client, root)
-    other = ["recipient", "testAxis"] if shape == "two_sums" else ["recipient", "time_period"]
+    other = ["recipient", "testAxis"] if two_sums else ["recipient", "time_period"]
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},
@@ -2159,7 +2234,7 @@ def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_e
     }
     work = _count_work(monkeypatch)
 
-    cap = 2 * rows - 1 if shape == "two_sums" else rows
+    cap = {"two_sums": 2 * rows - 1, "two_sums_within_bound": 2 * rows}.get(shape, rows)
     verified = _verify_capped(monkeypatch, client, tree, max_root_rows=cap)
 
     assert verified.status_code == 200, verified.text
@@ -2197,6 +2272,53 @@ def test_a_verification_over_an_old_trace_root_counts_its_recorded_sum_before_it
     body = verified.json()
     assert body["refusal_code"] is None, body
     assert taken == [1]
+
+
+def test_a_stated_sum_whose_stored_rendering_counts_what_it_summed_reads_no_stat_vars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root stated with a groupby needs its version's StatVars only to count what it summed,
+    so one served by a stored rendering whose `stat_vars_summed` warning states that count
+    reads none: over a version whose trace counts no observations, whose StatVars no read
+    recorded and whose stored frame is a frame1 document past the decode bound, it answers
+    from its stored sum, and the document is never requested."""
+    _old_trace(monkeypatch)
+    artifacts: list[Any] = []
+
+    def artifact_store(store: FakeVersionRecordDatasetStore) -> Any:
+        artifacts.append(
+            _InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=store))
+        )
+        return artifacts[0]
+
+    client, store, root = _rig(artifact_store=artifact_store)
+    tree = _filter({**root, "rendering": {"columns": [], "groupby": _SUMMED}})
+    first = _post(client, tree)
+    assert first.status_code == 200, first.text
+    derived = _derived_version(store)["content_version"]
+    digest = link_frame1_only(
+        store, artifacts[0], subject_id=root["spec_id"], content_version=root["content_version"]
+    )
+    record_frame1_size(store, digest=digest, size_bytes=FRAME1_PAST_DECODE_CAP)
+    summed = {
+        "code": "stat_vars_summed",
+        "severity": "info",
+        "message": "The series sums observations from more than one StatVar.",
+        "contributing_member_count": 2,
+    }
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.version_stat_vars")
+        tx.execute(
+            "UPDATE datasets.version_record SET warnings = %s WHERE content_version = %s",
+            (json.dumps([summed]), derived),
+        )
+    requested = spy_on_requests(monkeypatch, artifacts[0], digest=digest)
+
+    again = _post(client, tree)
+
+    assert again.status_code == 200, again.text
+    assert again.json()["frame_content_version"] == first.json()["frame_content_version"]
+    assert requested == []
 
 
 def _expire_stored_frame(store: FakeVersionRecordDatasetStore, content_version: str) -> None:

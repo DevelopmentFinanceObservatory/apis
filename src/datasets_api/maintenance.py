@@ -30,8 +30,10 @@ lands on the UTC day that spent the unit.
 `operation_retention_days`, then the refused sums analysis roots recorded
 (`datasets.version_sum_refusal`) more than that window ago, which a later read folds again
 (`version_store.delete_aged_sum_refusals`), and writes one `datasets_operations_aged` line with
-the three counts. It reads the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is
-the API's own.
+the three counts. When deleting the refusals fails it writes the line with
+`deleted_sum_refusals` null, writes a `datasets_maintenance_failed` line and exits 1. It reads
+the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the
+API's own.
 
 `backfill-frame1 [--dry-run | --verify]` runs once per environment, before the serving frame1
 decode cap (`DATASETS_FRAME1_DECODE_MAX_BYTES`) takes effect there. It selects every version with
@@ -59,8 +61,11 @@ of the versions it would convert, in all and per exposure (`pinned`, `working`, 
 total, median, 90th-percentile and largest size of their frame1 copies, and the count of the
 others it would hash (`hashless`). `--verify` changes nothing, writes one `ERROR`
 `datasets_frame1_backfill_unconverted` or `datasets_frame1_backfill_hashless` line per version
-still selected and one `datasets_frame1_backfill_verified` line with the same counts, and exits 1
-when any version remains.
+still selected that a run can convert or hash, one `WARNING` `datasets_frame1_backfill_unhashable`
+line per version a run cannot hash, because no canonical copy has its object in its bucket
+(`object_missing`) or its record states more rows than the decode holds (`past_decode_bound`),
+and one `datasets_frame1_backfill_verified` line with the same counts and `unhashable`, and exits
+1 when any version a run can convert or hash remains.
 
 `settle` runs on every deploy, after the services move to the new image. Between the migration
 job and the service move the previous image can still write a pin reference holding the raw
@@ -283,8 +288,11 @@ the analysis runner (`recipe_replay.replay_recipe`) and compares the result fram
 output digest with the stored frame's. It writes nothing to any store: roots are read only where
 their version already holds the frame or file (`recipe_replay.StoredRootSource`), nothing renders,
 and nothing is published, pinned or recorded. Each recipe's stored frame, roots and computed
-frame are held under one reservation of `DATASETS_MATERIALISE_FLAT_CHARGE_BYTES`, the charge
-the analysis door reserves for a run, and `record-recipe-golden` reads each case under one too.
+frame are read inside one reservation of `DATASETS_MATERIALISE_FLAT_CHARGE_BYTES`
+(`_frame_permit`), and `record-recipe-golden` reads each case inside one too. That ledger is
+the task's own and admits one holder, and the task replays one recipe at a time, so the
+reservation never waits and bounds nothing: the task holds one recipe's frames at a time
+because it is serial, and each frame1 read stays within the decode bound.
 It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 stored, computed, detail}`, and one `datasets_recipes_diffed` line holding the count of each
@@ -656,18 +664,30 @@ class OperationAgeingSettings(BaseSettings):
     operation_deadline_seconds: int = Field(default=DEFAULT_OPERATION_DEADLINE_SECONDS, ge=1)
 
 
-def run_age_operations(*, store: DatasetStore, deadline: timedelta, now: Clock = utc_now) -> None:
+def run_age_operations(*, store: DatasetStore, deadline: timedelta, now: Clock = utc_now) -> int:
     """Fail abandoned operations, delete terminal ones and recorded sum refusals past the
-    published retention, and emit the three counts."""
+    published retention, and emit the three counts. A failed refusal delete is logged, its
+    count emitted as `None` beside the other two, and returned as one failure."""
     failed = fail_abandoned_operations(store=store, deadline=deadline, now=now)
     deleted = delete_terminal_operations(store=store, older_than=WORKING_TIER_RETENTION, now=now)
-    refusals = delete_aged_sum_refusals(store=store, older_than=WORKING_TIER_RETENTION, now=now)
+    refusals: int | None = None
+    try:
+        refusals = delete_aged_sum_refusals(store=store, older_than=WORKING_TIER_RETENTION, now=now)
+    except DatasetsStoreUnavailable as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="age-operations",
+            step="delete_aged_sum_refusals",
+            error=str(exc),
+        )
     emit(
         "datasets_operations_aged",
         failed_abandoned_operations=failed,
         deleted_operations=deleted,
         deleted_sum_refusals=refusals,
     )
+    return 0 if refusals is not None else 1
 
 
 def _age_operations() -> int:
@@ -677,13 +697,12 @@ def _age_operations() -> int:
         emit("datasets_maintenance_failed", severity="ERROR", task="age-operations", error=str(exc))
         return 1
     try:
-        run_age_operations(
+        return run_age_operations(
             store=LiveDatasetStore(connections=shared_pool()),
             deadline=timedelta(seconds=settings.operation_deadline_seconds),
         )
     finally:
         close_shared_pool()
-    return 0
 
 
 _LABELLED = "'^({})$'".format(
@@ -1068,12 +1087,54 @@ def _emit_frame1_plan(planned: list[tuple[Frame1Exposure, int]], *, hashless: in
     )
 
 
-def _verify_frame1(store: DatasetStore, *, artifact_store: ArtifactStore, now: datetime) -> int:
+class Unhashable(StrEnum):
+    """Why a run cannot hash a version recording no frame hash (`_unhashable`)."""
+
+    object_missing = "object_missing"
+    """No canonical copy a read could serve has its object in its bucket."""
+    past_decode_bound = "past_decode_bound"
+    """The version records more rows than a decode within the flat charge holds."""
+
+
+def _unhashable(
+    copies: Sequence[StoredArtifactLocation],
+    *,
+    rows: int | None,
+    max_rows: int,
+    objects: Callable[[Tier], frozenset[str]],
+) -> Unhashable | None:
+    """Why a run cannot hash the version whose canonical `copies` `_hashless_frames` lists,
+    from records and bucket listings alone, or `None` when it can: no copy has its object in
+    its tier's listing (`objects`), or the `rows` the version records pass `max_rows`, which
+    the run refuses before it decodes (`_canonical_frame_sha256`). A version recording no rows
+    is left to the run."""
+    if not any(copy.object_name in objects(Tier(copy.tier)) for copy in copies):
+        return Unhashable.object_missing
+    if rows is not None and rows > max_rows:
+        return Unhashable.past_decode_bound
+    return None
+
+
+def _recorded_rows(reader: LiveSnapshotReader, subject_id: str, content_version: str) -> int | None:
+    """The rows the version's record states its frame holds, `None` when it states none."""
+    version = reader.read_version(subject_id, content_version)
+    if version is None or not isinstance(version.facts, ManifestFacts):
+        return None
+    rows = version.facts.coverage.get("rows")
+    return rows if isinstance(rows, int) else None
+
+
+def _verify_frame1(
+    store: DatasetStore, *, artifact_store: ArtifactStore, now: datetime, max_rows: int
+) -> int:
     """Emit one `datasets_frame1_backfill_unconverted` `ERROR` line per version with a frame1
     copy no canonical copy outlives, one `datasets_frame1_backfill_hashless` `ERROR` line per
-    other version a run would hash (`_hashless_frames`), and one
-    `datasets_frame1_backfill_verified` line with the count of the first in all and per
-    `Frame1Exposure` and of the second as `hashless`, and return the sum."""
+    other version a run would hash (`_hashless_frames`) and can, one
+    `datasets_frame1_backfill_unhashable` `WARNING` line per such version it cannot, naming why
+    (`_unhashable`), and one `datasets_frame1_backfill_verified` line with the count of the
+    first in all and per `Frame1Exposure`, of the second as `hashless` and of the third as
+    `unhashable`. Return the count of the first two: no run changes the third, so it never
+    fails the verify."""
     exposures: list[Frame1Exposure] = []
     exposed: set[tuple[str, str]] = set()
     for subject_id, content_version, exposure, location in _frame1_exposures(
@@ -1090,10 +1151,29 @@ def _verify_frame1(store: DatasetStore, *, artifact_store: ArtifactStore, now: d
             artifact_digest=location.artifact_digest,
             size_bytes=location.size_bytes,
         )
-    hashless = 0
+    reader = LiveSnapshotReader(store=store)
+    listed = {tier: cache(partial(artifact_store.list, tier=tier)) for tier in Tier}
+    hashless = unhashable = 0
     for subject_id, content_version, copies in _hashless_frames(
         store, artifact_store=artifact_store, now=now, leaving=frozenset(exposed)
     ):
+        rows = _recorded_rows(reader, subject_id, content_version)
+        reason = _unhashable(
+            copies, rows=rows, max_rows=max_rows, objects=lambda tier: listed[tier]()
+        )
+        if reason is not None:
+            unhashable += 1
+            emit(
+                "datasets_frame1_backfill_unhashable",
+                severity="WARNING",
+                subject_id=subject_id,
+                content_version=content_version,
+                artifact_digest=copies[0].artifact_digest,
+                reason=reason.value,
+                rows=rows,
+                max_rows=max_rows,
+            )
+            continue
         hashless += 1
         emit(
             "datasets_frame1_backfill_hashless",
@@ -1109,6 +1189,7 @@ def _verify_frame1(store: DatasetStore, *, artifact_store: ArtifactStore, now: d
         versions=len(exposures),
         **_exposure_counts(exposures),
         hashless=hashless,
+        unhashable=unhashable,
     )
     return remaining
 
@@ -1186,9 +1267,11 @@ def run_backfill_frame1(
     the versions it would convert, in all and per `Frame1Exposure`, the total, median,
     90th-percentile and largest recorded size of their frame1 copies, and the count of the
     other versions it would hash (`hashless`). With `verify` it writes nothing and returns the
-    count of both (`_verify_frame1`), so the job fails while any remain."""
+    count of both that a run can still convert or hash (`_verify_frame1`), within `max_rows`
+    as the run reads, so the job fails while any remain."""
+    rows = _flat_decode_rows() if max_rows is None else max_rows
     if verify:
-        return _verify_frame1(store, artifact_store=artifact_store, now=now())
+        return _verify_frame1(store, artifact_store=artifact_store, now=now(), max_rows=rows)
     if dry_run:
         planned = list(_frame1_exposures(store, artifact_store=artifact_store, now=now()))
         hashless = _hashless_frames(
@@ -1259,7 +1342,6 @@ def run_backfill_frame1(
             )
             continue
         converted += 1
-    rows = _flat_decode_rows() if max_rows is None else max_rows
     hashed = 0
     for subject_id, content_version, copies in _hashless_frames(
         store, artifact_store=artifact_store, now=now()
@@ -2502,9 +2584,9 @@ def _replay_source(
 
 def _frame_permit(settings: Frame1DecodeSettings) -> Callable[[], Reservation]:
     """The reservation a maintenance run holds while it reads and computes one recipe's
-    frames: the flat charge, which the analysis door reserves for a run and a verification
-    (`doors.analysis.analysis_permit`), on a ledger that admits one holder, as the run holds
-    one recipe's frames at a time."""
+    frames: the flat charge, on a ledger of the task's own that admits one holder. The task
+    replays one recipe at a time, so the reservation never waits and bounds no memory: the
+    task holds one recipe's frames at a time because it is serial."""
     ledger = ByteLedger.single(settings.materialise_flat_charge_bytes)
 
     def permit() -> Reservation:
@@ -2519,7 +2601,7 @@ def _frame_permit(settings: Frame1DecodeSettings) -> Callable[[], Reservation]:
 def run_diff_recipes(
     *, store: DatasetStore, artifact_store: ArtifactStore, report: TextIO, now: Clock = utc_now
 ) -> int:
-    """Replay every stored recipe, each under the flat charge (`_frame_permit`), write each one
+    """Replay every stored recipe, one at a time, each inside `_frame_permit`, write each one
     that is not equal to `report` and emit the counts. Return how many differ."""
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
     settings = Frame1DecodeSettings.from_env()
@@ -2572,7 +2654,7 @@ def run_record_recipe_golden(
     now: Clock = utc_now,
 ) -> None:
     """Write up to `limit` readable recipes with their frames under `out`, one case each,
-    labelled `origin`, each under the flat charge (`_frame_permit`)."""
+    labelled `origin`, one at a time, each inside `_frame_permit`."""
     outcomes = dict.fromkeys(CaseOutcome, 0)
     settings = Frame1DecodeSettings.from_env()
     frame1_max_bytes = settings.frame1_decode_max_bytes

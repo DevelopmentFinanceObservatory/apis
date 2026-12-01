@@ -45,6 +45,7 @@ from datasets_api.render import (
     render_and_store_canonical_frame,
 )
 from datasets_api.retention_admission import sweep_budget, sweep_copy_claims
+from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
 from dfo_platform.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES, CallerKind
@@ -433,6 +434,43 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
         if line["event"] == "datasets_operations_aged"
     ] == [(0, 0)]
     assert closed == [True]
+
+
+@pytest.mark.usefixtures("job_env")
+def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fails(
+    monkeypatch, capsys
+):
+    """A refusal delete that fails leaves the operation counts on the aged line, with the
+    refusal count null, logs the failure and fails the job."""
+    fake = FakeOperationDatasetStore()
+
+    def failing(**_: object) -> int:
+        raise DatasetsStoreUnavailable("the delete lost its connection")
+
+    monkeypatch.setattr(maintenance, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(maintenance, "shared_pool", lambda: object())
+    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(maintenance, "delete_aged_sum_refusals", failing)
+    try:
+        assert maintenance.main(["age-operations"]) == 1
+    finally:
+        fake.close()
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [
+        (
+            line["failed_abandoned_operations"],
+            line["deleted_operations"],
+            line["deleted_sum_refusals"],
+        )
+        for line in lines
+        if line["event"] == "datasets_operations_aged"
+    ] == [(0, 0, None)]
+    assert [
+        (line["task"], line["step"])
+        for line in lines
+        if line["event"] == "datasets_maintenance_failed"
+    ] == [("age-operations", "delete_aged_sum_refusals")]
 
 
 @pytest.mark.usefixtures("job_env")
@@ -997,6 +1035,111 @@ def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_has
         (refused,) = [line for line in lines if line["event"] == "datasets_frame1_backfill_failed"]
         assert (refused["step"], refused["error"].split(":")[0]) == ("hash", "OverCeilingError")
         assert recorded is None
+
+
+def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(capsys):
+    """A hashless version whose canonical object is gone from its bucket, or whose record
+    states more rows than the decode holds (2 here), fails every run, so the verify names it
+    `unhashable` in a `WARNING` line and counts it apart, and it never fails the verify. A
+    version a run can hash still fails the verify until the run hashes it."""
+    store = FakeVersionRecordDatasetStore()
+    client = FakeGCSClient()
+    try:
+        artifact_store = LiveArtifactStore(
+            buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
+            inventory=LiveArtifactInventory(store=store),
+            client=client,
+        )
+        for value, content_version in enumerate(("cv_hashable", "cv_missing")):
+            _record_frame1_version(
+                store,
+                artifact_store,
+                content_version=content_version,
+                value=float(value),
+                pinned=False,
+            )
+        # Three rows, one past the bound below, where the others hold two.
+        large = build_frame(
+            role_keys=("recipient",),
+            rows=[
+                {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": recipient,
+                    "time_period": "2020",
+                    "value": 2.0,
+                    "unit": {"currency": "EUR", "prices": "constant", "base_year": 2024},
+                }
+                for recipient in ("country/KEN", "country/TGO", "country/UGA")
+            ],
+        )
+        _record_frame1_version(
+            store,
+            artifact_store,
+            content_version="cv_large",
+            value=2.0,
+            pinned=False,
+            data=_frame1_bytes(large),
+        )
+        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        reader = LiveSnapshotReader(store=store)
+        _delete_working_objects(
+            client,
+            [
+                location
+                for location in reader.read_artifact_locations("spec_backfill", "cv_missing")
+                if location.rendering == CANONICAL_FRAME_RENDERING
+            ],
+        )
+        with store.transaction() as tx:
+            tx.execute("UPDATE datasets.version_record SET frame_sha256 = NULL")
+            # The facts of a minted version, whose coverage states its frame's three rows.
+            tx.execute(
+                "UPDATE datasets.version_record SET prepared_at = %s, definition = '{}', "
+                "coverage = %s, citation = '{}', trace = '{}', input_content_versions = NULL "
+                "WHERE content_version = 'cv_large'",
+                ("2026-01-01T00:00:00+00:00", json.dumps({"rows": 3, "dimensions": []})),
+            )
+        capsys.readouterr()
+
+        def verify() -> int:
+            return maintenance.run_backfill_frame1(
+                store=store, artifact_store=artifact_store, verify=True, max_rows=2
+            )
+
+        before = verify()
+        failed = maintenance.run_backfill_frame1(
+            store=store, artifact_store=artifact_store, max_rows=2
+        )
+        after = verify()
+    finally:
+        store.close()
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    verified = [
+        (line["hashless"], line["unhashable"])
+        for line in lines
+        if line["event"] == "datasets_frame1_backfill_verified"
+    ]
+    unhashable = [
+        (line["content_version"], line["reason"], line["severity"])
+        for line in lines
+        if line["event"] == "datasets_frame1_backfill_unhashable"
+    ]
+    assert (before, failed, after) == (1, 2, 0)
+    assert verified == [(1, 2), (0, 2)]
+    assert (
+        unhashable
+        == [
+            ("cv_large", "past_decode_bound", "WARNING"),
+            ("cv_missing", "object_missing", "WARNING"),
+        ]
+        * 2
+    )
+    assert [
+        line["content_version"]
+        for line in lines
+        if line["event"] == "datasets_frame1_backfill_hashless"
+    ] == ["cv_hashable"]
 
 
 @pytest.mark.usefixtures("job_env")

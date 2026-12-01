@@ -617,9 +617,13 @@ class RootExpired(FrameUnavailable):
 class HeadFrameUnreadable(RootExpired):
     """A newest root's version, the one its dataset's head named, links a servable stored frame
     whose bytes are missing or corrupt, so the root can neither read nor render it. Only a
-    rebuild of the head stores the bytes again, so the door settles that head once more with
-    `artifact_digest` named unusable (`analysis_roots.settle_heads`) and runs the request again.
-    A caller that settles no head again refuses it as `RootExpired`."""
+    rebuild of the head stores the bytes again. A source that settles heads settles that head
+    once more itself when a render meets the gone bytes before the run reserves
+    (`analysis_roots.LiveRootSource`), so this reaches its caller only from a source given
+    `settled`, from a read inside the run's reservation, or once the head was settled again.
+    The analysis door then settles that head once more with `artifact_digest` named unusable
+    (`analysis_roots.settle_heads`) and runs the request again. A caller that settles no head
+    again refuses it as `RootExpired`."""
 
     def __init__(
         self, *, spec_id: str, content_version: str, artifact_digest: str, reason: str
@@ -3258,6 +3262,23 @@ def _needed_key(needed: RenderNeeded, planned: PlannedRoot) -> tuple[object, ...
     )
 
 
+def _priced_key(needed: RenderNeeded, planned: PlannedRoot) -> tuple[object, ...]:
+    """What makes two roots a render resolves one term of a verification's price
+    (`_verification_ask`): `_needed_key`, and for a root waiting on its version's StatVars
+    (`StatVarsNeeded`) its options and the path words and codes it was planned under too,
+    since each set of words can imply a sum of its own once the column is read, and each such
+    sum is a rendering held beside the others."""
+    if not isinstance(needed, StatVarsNeeded):
+        return _needed_key(needed, planned)
+    codes = {axis: sorted(kept) for axis, kept in (planned.codes or {}).items()}
+    words = None if planned.path_words is None else sorted(planned.path_words)
+    return (
+        *_needed_key(needed, planned),
+        rfc8785.dumps(needed.options),
+        rfc8785.dumps({"path_words": words, "codes": codes}),
+    )
+
+
 def _bounded(staged: Sequence[_Staged], *, cap: int) -> None:
     """Refuse `staged` when the rows its roots will hold pass `cap`: a located root's recorded
     rows, once for the roots `merged_roots` makes one (`_merge_key`), and a root a column read
@@ -3299,7 +3320,7 @@ UNPRICED = VerificationCharge(base=0, cap=None, reserve=lambda _ask: nullcontext
 
 def _verification_ask(staged: Sequence[_Staged], *, charge: VerificationCharge) -> int:
     """The bytes a verification over `staged` reserves: `charge.base`, and each in-memory
-    rendering's charge (`RenderNeeded.charge`) once per rendering (`_needed_key`), the most
+    rendering's charge (`RenderNeeded.charge`) once per rendering (`_priced_key`), the most
     when two roots share one, since every root is alive while the tree computes.
 
     Raises:
@@ -3308,7 +3329,7 @@ def _verification_ask(staged: Sequence[_Staged], *, charge: VerificationCharge) 
     renders: dict[tuple[object, ...], int] = {}
     for planned, held in staged:
         if isinstance(held, RenderNeeded):
-            key = _needed_key(held, planned)
+            key = _priced_key(held, planned)
             renders[key] = max(renders.get(key, 0), held.charge)
     ask = charge.base + sum(renders.values())
     if charge.cap is not None and ask > charge.cap:
