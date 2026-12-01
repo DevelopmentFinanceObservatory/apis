@@ -51,7 +51,7 @@ from datasets_api.doors.publish import (
     publish_decoded_cap,
 )
 from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, Reservation
-from datasets_api.pricing import Price, PriceKind, stored_frame_read_bytes
+from datasets_api.pricing import Price, PriceKind, stored_frame_compare
 from datasets_api.publish_models import PublishFrameRequest, PublishFrameResponse
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
@@ -499,7 +499,7 @@ def _second_publish_while_first_holds_the_permit(
         )
 
     if first_holds_permit_in == "build":
-        monkeypatch.setattr(publish, "publish_built_frame", stalled_publish_frame)
+        _stub_publish(monkeypatch, store=stalled_publish_frame)
 
     async def scenario() -> tuple[int, int, dict[str, object], int]:
         first_reading = asyncio.Event()
@@ -682,6 +682,18 @@ def _stub_publish_frame(**kwargs: object) -> PublishResult:
     )
 
 
+def _stub_publish(
+    monkeypatch: pytest.MonkeyPatch, *, store: Callable[..., object] = _stub_publish_frame
+) -> None:
+    """Run `store` in place of the publish's store, inside its reservation
+    (`publish.store_published_frame`), and record nothing after it, answering
+    `_stub_publish_frame()` (`publish.record_published_frame`)."""
+    monkeypatch.setattr(publish, "store_published_frame", store)
+    monkeypatch.setattr(
+        publish, "record_published_frame", lambda stored, **kwargs: _stub_publish_frame()
+    )
+
+
 @pytest.mark.parametrize("trailer", ["true", "overstated"])
 def test_a_gzip_publish_reserves_its_charge_per_measured_byte(
     trailer: str, monkeypatch: pytest.MonkeyPatch
@@ -692,7 +704,7 @@ def test_a_gzip_publish_reserves_its_charge_per_measured_byte(
     outside cap admits, refuses as invalid gzip with no ask made, so no outside ask waits behind
     it."""
     log = _ReserveLog(monkeypatch)
-    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    _stub_publish(monkeypatch)
     client, deps = _client_and_deps()
     decoded = _rows_body(9_500)
     honest = gzip.compress(decoded)
@@ -780,7 +792,7 @@ def test_a_small_publish_is_admitted_at_once_while_builds_hold_the_outside_cap(
     within a wait of a tenth of a second while the outside class holds all but a few MiB of
     its cap, with no build charge free beside the holders."""
     log = _ReserveLog(monkeypatch)
-    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    _stub_publish(monkeypatch)
     client, deps = _client_and_deps(materialise_wait_seconds=0.1, **settings_update)
     ledger = deps.materialise_ledger
     held = [
@@ -845,7 +857,7 @@ def test_a_publish_past_its_class_cap_refuses_over_ceiling_before_it_asks(
     past it. No refusal asks for bytes, and an admitted publish charges its caller's class."""
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _CALLER_PRINCIPAL)
     log = _ReserveLog(monkeypatch)
-    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    _stub_publish(monkeypatch)
     reserve = publish_charge(11_650) - publish_charge(0)
     client, deps = _client_and_deps(
         materialise_budget_bytes=publish_charge(35_000),
@@ -950,7 +962,7 @@ def test_a_publish_is_charged_the_bytes_its_decoded_text_takes(
     if its text took one byte a character and no more, such a body refuses `over_ceiling`
     before it asks, and the rest publish."""
     log = _ReserveLog(monkeypatch)
-    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    _stub_publish(monkeypatch)
     decoded = _body_bytes().replace(b"country/KEN", f"country/K{character}N".encode(), 1)
     sent = _encoded(decoded, encoding)
     headers = {**(_GZIP if encoding == "gzip" else _JSON), **_AUTH_HEADERS}
@@ -1037,18 +1049,18 @@ def _record_hashless_pair(deps: Deps, *, media: str) -> str:
 
 @pytest.mark.parametrize("media", ["frame1", "canonical"])
 @pytest.mark.parametrize("outcome", ["priced", "past-the-cap", "not-free"])
-def test_a_hashless_republish_reserves_the_stored_frame_it_reads_beside_its_own(
+def test_a_hashless_republish_reads_the_stored_frame_under_a_reservation_of_its_own(
     media: str, outcome: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A republish of a pair recording no frame hash reads the stored frame while its own frame
-    is held, in a scope beside its reservation priced before the read allocates
-    (`pricing.stored_frame_read_bytes`): a frame1 document's decode before its object is
-    requested, a canonical frame's object, then its render once its footer gives its rows, the
-    object included and so priced once. When the two pass the class's cap it refuses
-    `over_ceiling` (`bytes`), and when the bytes are not free retryable `service_unavailable`,
-    before the read allocates either. Every byte goes back when the publish ends."""
+    """A republish of a pair recording no frame hash reads the stored frame once the publish's
+    own reservation has ended, under a reservation of its own priced on the pair's links
+    before any is read (`pricing.stored_frame_compare`), and never beside another. When the
+    price passes the class's cap it refuses `over_ceiling` (`bytes`), and when the bytes do not
+    come free within the wait retryable `service_unavailable`, before any stored frame is
+    requested. Every byte goes back when the publish ends."""
     sent = _body_bytes()
     charge = publish_charge(len(sent))
+    wait = {"materialise_wait_seconds": 0.2}
     if outcome == "past-the-cap":
         reserve = 64 * _MIB
         client, deps = _client_and_deps(
@@ -1057,17 +1069,16 @@ def test_a_hashless_republish_reserves_the_stored_frame_it_reads_beside_its_own(
             materialise_flat_charge_bytes=reserve,
             materialise_studio_reserve_bytes=reserve,
             materialise_background_cap_bytes=reserve,
+            **wait,
         )
     else:
-        client, deps = _client_and_deps()
+        client, deps = _client_and_deps(**wait)
     ledger = deps.materialise_ledger
     cap = ledger.cap(CallerClass.outside)
     digest = _record_hashless_pair(deps, media=media)
-    [location] = deps.snapshot_reader.read_artifact_locations("ops_abc123", "ocv_abc123")
-    before_read = charge + stored_frame_read_bytes(location, rows=None)
-    before_decode = charge + max(
-        stored_frame_read_bytes(location, rows=None), stored_frame_read_bytes(location, rows=50)
-    )
+    links = deps.snapshot_reader.read_artifact_locations("ops_abc123", "ocv_abc123")
+    compare = stored_frame_compare(links, rows=publish.PUBLISH_MAX_ROWS, ledger=None).bytes
+    log = _ReserveLog(monkeypatch)
     held_at: dict[str, int] = {}
     get, read = LiveArtifactStore.get, render.read_stored_frame
 
@@ -1080,12 +1091,17 @@ def test_a_hashless_republish_reserves_the_stored_frame_it_reads_beside_its_own(
         held_at["decode"] = ledger.held_by_class()[CallerClass.outside]
         return read(data, media_type=media_type, digest=digest)
 
+    def no_beside(self: Reservation, extra: int) -> None:
+        raise AssertionError(f"a scope of {extra} bytes opened beside a reservation")
+
     monkeypatch.setattr(LiveArtifactStore, "get", watched_get)
     monkeypatch.setattr(render, "read_stored_frame", watched_read)
+    monkeypatch.setattr(Reservation, "beside", no_beside)
     held = None
     if outcome == "not-free":
         held = ledger.try_reserve(cap - charge - 32 * _MIB, caller=CallerClass.outside)
         assert held is not None
+        log.asks.clear()
     try:
         response = client.post(_PUBLISH_ROUTE, content=sent, headers={**_JSON, **_AUTH_HEADERS})
     finally:
@@ -1096,28 +1112,28 @@ def test_a_hashless_republish_reserves_the_stored_frame_it_reads_beside_its_own(
     if outcome == "priced":
         assert response.status_code == 200, response.text
         assert problem["published"]["created"] is False
-        assert held_at == {
-            "get": before_read,
-            "decode": before_read if media == "frame1" else before_decode,
-        }
+        assert held_at == {"get": compare, "decode": compare}
+        assert log.asks == [(charge, CallerClass.outside), (compare, CallerClass.outside)]
+    elif outcome == "past-the-cap":
+        assert compare > cap
+        assert (response.status_code, problem["code"], problem["ceiling_kind"]) == (
+            422,
+            "over_ceiling",
+            "bytes",
+        ), response.text
+        assert (problem["count"], problem["cap"]) == (compare, cap)
+        assert log.asks == [(charge, CallerClass.outside)]
     else:
-        refused_before = before_read if media == "frame1" else before_decode
-        assert refused_before > cap or outcome == "not-free"
-        if outcome == "past-the-cap":
-            assert (response.status_code, problem["code"], problem["ceiling_kind"]) == (
-                422,
-                "over_ceiling",
-                "bytes",
-            ), response.text
-            assert (problem["count"], problem["cap"]) == (refused_before, cap)
-        else:
-            assert (response.status_code, problem["code"], problem["retryable"]) == (
-                503,
-                "service_unavailable",
-                True,
-            ), response.text
-        assert "decode" not in held_at
-        assert ("get" in held_at) is (media == "canonical")
+        assert (response.status_code, problem["code"], problem["retryable"]) == (
+            503,
+            "service_unavailable",
+            True,
+        ), response.text
+        assert log.asks == [(charge, CallerClass.outside), (compare, CallerClass.outside)]
+    if outcome != "priced":
+        assert held_at == {}
+        # The pair keeps the one link it was recorded with.
+        assert len(deps.snapshot_reader.read_artifact_locations("ops_abc123", "ocv_abc123")) == 1
     assert ledger.queued() == 0
     assert sum(ledger.held_by_class().values()) == 0
 
@@ -1150,7 +1166,7 @@ def test_three_sparse_ceiling_publishes_and_a_studio_mint_fit_the_budget(
         assert release.wait(30)
         return _stub_publish_frame()
 
-    monkeypatch.setattr(publish, "publish_built_frame", held_publish)
+    _stub_publish(monkeypatch, store=held_publish)
     client, deps = _client_and_deps()
     ledger = deps.materialise_ledger
     sent = _sparse_ceiling_body()
@@ -1341,7 +1357,7 @@ def test_a_failed_publish_frees_its_body_before_its_bytes_go_back(
 
     monkeypatch.setattr(publish_body, "_walk_body", tracking_walk)
     monkeypatch.setattr(publish, "decode_publish_body", tracking_decode)
-    monkeypatch.setattr(publish, "publish_built_frame", failing_publish)
+    _stub_publish(monkeypatch, store=failing_publish)
     monkeypatch.setattr(Reservation, "__exit__", checking_exit)
 
     response = _client().post(
@@ -1511,7 +1527,7 @@ def test_a_cancelled_publish_keeps_its_bytes_until_its_job_returns(
         return inflate(body, limit=limit, keep=keep, see=see)
 
     monkeypatch.setattr(publish, "_inflate_gzip", stalled_inflate)
-    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    _stub_publish(monkeypatch)
 
     async def scenario() -> dict[CallerClass, int]:
         delivered = False
@@ -1607,7 +1623,7 @@ def test_the_event_loop_serves_other_requests_while_a_publish_parses(
         return decode(texts, **kwargs)
 
     monkeypatch.setattr(publish, "decode_publish_body", held_decode)
-    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    _stub_publish(monkeypatch)
     body = _body_bytes()
 
     async def scenario() -> int:
@@ -1636,7 +1652,7 @@ def test_the_event_loop_answers_other_requests_while_a_ceiling_sized_publish_par
     build). If the parse ran on the event loop, the requests sent during it would wait for all
     of it. The publish after the build is stubbed, so the publish's time is its inflation,
     parse and build."""
-    monkeypatch.setattr(publish, "publish_built_frame", _stub_publish_frame)
+    _stub_publish(monkeypatch)
     client = _client()
     sent = gzip.compress(_sparse_ceiling_body(), compresslevel=1)
 
@@ -1713,7 +1729,7 @@ def test_a_publish_build_marks_its_reservation_held(monkeypatch: pytest.MonkeyPa
             outcomes.append((held, ledger.held_by_class()[CallerClass.outside] - held))
         raise RuntimeError("stop after the nested slot")
 
-    monkeypatch.setattr(publish, "publish_built_frame", nested_publish)
+    _stub_publish(monkeypatch, store=nested_publish)
     client = _client(ledger=ledger)
 
     client.post(

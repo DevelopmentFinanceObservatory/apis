@@ -34,16 +34,9 @@ Rule 3 has these exceptions, and no others:
   the fetch, so they cannot move.
 - Enrichment label reads inside `render.render_and_store`. The refs come from the frame being
   rendered, and every priced byte is live.
-- The publish label read (`version_descriptions.publish_describer`) and the observations
-  preview's assembly, whose graph reads run under the series it keeps
-  (`observations_retained_bytes`). Each shrinks to bytes that stay live, and nothing grows
+- The observations preview's assembly, whose graph reads run under the series it keeps
+  (`observations_retained_bytes`). It shrinks to bytes that stay live, and nothing grows
   afterwards.
-- The publish door's comparison of a pair recorded without a frame hash (`doors.publish`). Its
-  stored read grows a scope beside the publish's reservation after `publish_describer` shrank
-  it, so the holder grows after it shrinks. Reading the pair before the shrink would split the
-  version row and its description into two transactions, which breaks the rollback of a
-  failed description insert. The exception ends when the hashless comparison is deleted, once
-  `datasets-maintenance backfill-frame1 --verify` reads zero on prod.
 
 The prices:
 
@@ -56,6 +49,9 @@ The prices:
   fold, and a frame1 document at least its decode (`render`).
 - A stored frame read beside a held frame is priced on its recorded size, then on the rows its
   Parquet footer gives (`stored_read`).
+- The publish door's comparison of a pair recorded without a frame hash reads the pair's stored
+  frame under a reservation of its own, once the publish's has ended, priced on its links
+  before it reads any (`stored_frame_compare`).
 - An analysis run reserves `ANALYSIS_BASE_BYTES`, the read of each root (`root_read_bytes`),
   an engine term of its root rows times its operator class's bytes a row, and a join term for
   each join over the most rows it writes (`join_output_rows`) (`analysis`). A verification prices the same, each rendering it makes in memory at
@@ -216,6 +212,30 @@ def stored_read(location: StoredArtifactLocation, *, rows: int | None, undecoded
     the bytes earlier copies that did not decode may still hold (`render.linked_stored_frame`).
     Its scope never waits and refuses past the held class's cap (`ledger.Reservation.beside`)."""
     return Price(undecoded + stored_frame_read_bytes(location, rows=rows), PriceKind.stored_read)
+
+
+def stored_frame_compare(
+    copies: Sequence[StoredArtifactLocation], *, rows: int, ledger: ByteLedger | None
+) -> Price:
+    """A read of a pair's stored frame to hash it, as the publish door compares a pair recorded
+    without a frame hash (`render.linked_stored_frame`), where `copies` are the links the read
+    may request: the pair's canonical frames and its frame1 documents within the decode bound.
+    It holds `STORED_RENDER_BASE_BYTES`, and at most the read of one copy
+    (`stored_frame_read_bytes`) at the pair's recorded `rows` beside the recorded size of each
+    other copy, which a copy that does not decode may leave held while the next is read.
+
+    Raises:
+        CapacityOverCeiling: `bytes`, past the cap of the caller's class (`class_cap`).
+    """
+    sizes = sum(copy.size_bytes for copy in copies)
+    held = STORED_RENDER_BASE_BYTES + max(
+        (sizes - copy.size_bytes + stored_frame_read_bytes(copy, rows=rows) for copy in copies),
+        default=0,
+    )
+    cap = class_cap(ledger)
+    if cap is not None and held > cap:
+        raise _over_cap(what="reading a stored frame to compare it", held=held, cap=cap)
+    return Price(held, PriceKind.stored_read)
 
 
 def stat_var_read(
@@ -653,5 +673,6 @@ __all__ = [
     "render",
     "serial",
     "stat_var_read",
+    "stored_frame_compare",
     "stored_read",
 ]

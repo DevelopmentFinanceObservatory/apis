@@ -23,8 +23,8 @@ outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every 
 any later grant would take from the bytes it waits on. An ask above its class's cap raises
 `AskAboveCap`: no holder may hold more than its class may, so a caller prices its work
 (`pricing`) and refuses it past the cap before it asks. A holder holds the bytes live now. It adds bytes only inside
-a scope that gives them back when it ends and never waits for them (`Reservation.beside`), as a
-publish does for a stored frame it reads beside its own (`doors.publish.publish_built_frame`),
+a scope that gives them back when it ends and never waits for them (`Reservation.beside`), as an
+analysis run does for a stored frame it reads beside its own (`analysis._store`),
 and it hands back bytes it no longer keeps (`Reservation.shrink_to`). The settings keep every configured charge within each
 class cap (`config.DatasetsBuildSettings`), and the publish door bounds each publish's ask by its class's cap
 (`doors.publish.publish_decoded_cap`). The settings keep a render that folds a frame within the
@@ -418,39 +418,6 @@ def hand_over_held(owner: object, *, keep: int) -> HandedBytes:
     if reservation is None:
         return HandedBytes()
     return reservation.hand_over(owner, keep=keep)
-
-
-def shrink_held(kept: int) -> int:
-    """`Reservation.shrink_to` of the reservation the context holds, to `kept` bytes when it
-    holds more outside any scope, for a holder about to wait on what it does not price, a
-    graph read or a client, keeping only the bytes that outlive the wait. Return the bytes it
-    gave back, which a holder that must compute again after the wait holds beside the
-    reservation for that work (`Reservation.beside`).
-
-    It gives back nothing where the context holds no reservation, as on a process with no
-    ledger, holds no more than `kept`, or holds a scope open beside the reservation
-    (`Reservation.beside`): code inside a scope is a nested holder, which knows the bytes it
-    keeps of its own work and none of the outer holder's.
-
-    Raises:
-        ValueError: `kept` is negative.
-    """
-    if kept < 0:
-        raise ValueError("a reservation shrinks to a count of bytes")
-    reservation = _held.get()
-    if reservation is None:
-        return 0
-    with reservation.ledger._section():
-        if (
-            reservation.exclusive
-            or reservation._released
-            or reservation.beside_bytes
-            or kept >= reservation.ask
-        ):
-            return 0
-        given_back = reservation.ask - kept
-        reservation.ledger._shrink(reservation, kept)
-        return given_back
 
 
 def holding() -> bool:
@@ -1060,5 +1027,4 @@ __all__ = [
     "hand_over_held",
     "holding",
     "rss_bytes",
-    "shrink_held",
 ]

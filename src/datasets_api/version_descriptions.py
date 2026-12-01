@@ -34,7 +34,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 
-from dfo_frame_grammar import Frame
 from pydantic import BaseModel, JsonValue
 from pydantic.experimental.missing_sentinel import MISSING
 
@@ -43,14 +42,14 @@ from code_index.shared import get_measure_index
 from dataset_store.clock import utc_now
 from dataset_store.snapshot import FrameLineage
 from datasets_api.description_record import (
+    PublishedFrameFacts,
     collapsed_record,
     mint_record,
     named_refs,
-    publish_record,
+    publish_record_of,
     selected_summed_refs,
     with_labels,
 )
-from datasets_api.ledger import shrink_held
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.versions import (
     DescriptionDiverges,
@@ -315,7 +314,8 @@ def collapse_describer(
 
 @dataclass(frozen=True)
 class PublishDescriber:
-    """An `ops_` version's record, built from this publish's frame and posted steps.
+    """An `ops_` version's record, built from what this publish read of its frame (`facts`)
+    and its posted steps.
 
     It describes and settles only a stored version holding this publish's frame and lineage,
     which the door verifies apart. A version without a record gets one, unless `describes` is
@@ -332,8 +332,7 @@ class PublishDescriber:
     """
 
     steps: tuple[Step, ...] | None
-    frame: Frame
-    frame_sha256: str
+    facts: PublishedFrameFacts
     input_content_versions: tuple[str, ...]
     computed_at: datetime.datetime
     labels: Mapping[str, str]
@@ -349,8 +348,8 @@ class PublishDescriber:
         if self.built is not None and self.built[0] == version.facts:
             record = self.built[1]
         else:
-            record = publish_record(
-                version, steps=self.steps, frame=self.frame, computed_at=self.computed_at
+            record = publish_record_of(
+                version, steps=self.steps, facts=self.facts, computed_at=self.computed_at
             )
         return with_labels(record, self.labels, read=self.computed_at.date())
 
@@ -381,7 +380,7 @@ class PublishDescriber:
         return (
             isinstance(lineage, FrameLineage)
             and tuple(lineage.input_content_versions) == self.input_content_versions
-            and version.frame_sha256 == self.frame_sha256
+            and version.frame_sha256 == self.facts.frame_sha256
         )
 
 
@@ -389,18 +388,15 @@ def publish_describer(
     version: VersionRecord,
     *,
     steps: Sequence[Step] | None,
-    frame: Frame,
+    facts: PublishedFrameFacts,
     enrichment: EnrichmentLookup | None,
 ) -> PublishDescriber:
-    """The describer of a publish of `version`, computed now, with the labels its record
-    names, read within `_PUBLISH_LABEL_READ_SECONDS`. `version` holds this publish's lineage
-    and frame hash. `enrichment` `None` reads no label. When building the record fails, the
-    describer describes nothing and still settles a stored record.
-
-    The label read waits on the graph, and the refs it reads come from `frame`, so a caller
-    holding a ledger reservation cannot read them first. The reservation shrinks to the bytes
-    `frame` holds before the read (`ledger.shrink_held`): the publish has rendered and stored
-    the frame's files, and the describer keeps the frame alone past the read."""
+    """The describer of a publish of `version`, computed now from `facts`, what the publish
+    read of its frame, with the labels its record names, read within
+    `_PUBLISH_LABEL_READ_SECONDS`. `version` holds this publish's lineage and frame hash.
+    `enrichment` `None` reads no label. When building the record fails, the describer
+    describes nothing and still settles a stored record. The describer holds no frame, so the
+    publish door reads the labels holding no ledger reservation (`doors.publish`)."""
     assert version.frame_sha256 is not None
     lineage = version.facts
     assert isinstance(lineage, FrameLineage)
@@ -408,8 +404,7 @@ def publish_describer(
     posted = None if steps is None else tuple(steps)
     describer = PublishDescriber(
         steps=posted,
-        frame=frame,
-        frame_sha256=version.frame_sha256,
+        facts=facts,
         input_content_versions=tuple(lineage.input_content_versions),
         computed_at=computed_at,
         labels={},
@@ -419,9 +414,8 @@ def publish_describer(
         return describer
 
     def labelled() -> PublishDescriber:
-        record = publish_record(version, steps=posted, frame=frame, computed_at=computed_at)
+        record = publish_record_of(version, steps=posted, facts=facts, computed_at=computed_at)
         refs = named_refs(record)
-        shrink_held(frame.table.get_total_buffer_size())
         deadline = time.monotonic() + _PUBLISH_LABEL_READ_SECONDS
         labels = read_labels(enrichment, refs, deadline=deadline)
         return replace(describer, labels=labels, built=(lineage, record))

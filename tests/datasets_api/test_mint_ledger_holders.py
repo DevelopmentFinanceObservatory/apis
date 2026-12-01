@@ -11,6 +11,7 @@ check what a build hands on once its slot exits.
 from __future__ import annotations
 
 import ast
+import collections.abc
 import contextvars
 import dataclasses
 import gc
@@ -27,19 +28,36 @@ from dfo_frame_grammar import Frame
 from pydantic import BaseModel
 
 from artifact_store import LiveArtifactInventory, StoredArtifact, Tier
-from datasets_api import current, serve
+from artifact_store.inventory import InventoryBatch
+from dataset_store.snapshot import LiveSnapshotReader
+from datasets_api import current, render, serve
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.description_record import PublishedFrameFacts
+from datasets_api.doors import publish as publish_door
 from datasets_api.ledger import holding
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import ParquetFrameChunks
 from materialise.pipeline import ConcatenatedFrameChunks, MaterialisationResult
 
+from . import _analysis_doubles as analysis_doubles
 from . import test_serve_groupby_collapse as groupby_fixture
+from ._app_factories import RunningClient
 from ._deps_doubles import settings_with
+from ._description_doubles import (
+    OCV,
+    OPS_ID,
+    datasets_client,
+    publish,
+    publish_body,
+    store_as_frame1_era,
+)
 from ._graph_doubles import FakeMintGraphReader
 from ._held_io import refuse_held_transactions
+from ._version_record_store import FakeVersionRecordDatasetStore
+from .test_analysis_door import _client as analysis_door_client
 from .test_definition_door import _client as definition_door_client
+from .test_description_record_writers import _summing_steps
 from .test_remint_returns_persisted_version import (
     _FACET,
     _RECIPIENT,
@@ -499,3 +517,208 @@ def test_serve_imports_nothing_from_the_ledger_at_run_time():
 
     assert ledger_imports, "serve names the ledger's type for its deps"
     assert run_time == []
+
+
+def _publish_scenario(
+    reads: list[_Read], store: FakeVersionRecordDatasetStore
+) -> tuple[RunningClient, _DeferringStore]:
+    """A Datasets surface over `store` publishing through a `_DeferringStore`, whose label
+    reads go to a `_RecordingGraph` that records into `reads`."""
+    artifacts = _DeferringStore(inventory=LiveArtifactInventory(store=store))
+    graph = _RecordingGraph(reads, labels={"Count_Person": "People"})
+    return datasets_client(store, artifact_store=artifacts, graph_reader=graph), artifacts
+
+
+def test_a_publish_reads_and_writes_no_record_and_reads_no_graph_under_its_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A first publish, a republish of a recorded pair, a republish that settles late steps, a
+    republish of a pair recorded without a frame hash, a first publish that loses to a
+    concurrent one and a publish of another frame at a recorded pair each open no database
+    transaction (`refuse_held_transactions`) and read the graph for no label under a ledger
+    reservation, store every artifact under one through a `deferred` view (`_DeferringStore`),
+    and read the graph holding nothing to label the record. The hashless republish reads the
+    stored frame under a reservation of its own after the publish's has ended."""
+    _record_lookups(monkeypatch)
+    held = refuse_held_transactions(monkeypatch)
+    reads: dict[str, list[_Read]] = {}
+    stores: list[_DeferringStore] = []
+    outcomes: dict[str, tuple[int, bool | None]] = {}
+
+    def scenario(name: str) -> tuple[RunningClient, FakeVersionRecordDatasetStore]:
+        store = FakeVersionRecordDatasetStore()
+        client, artifacts = _publish_scenario(reads.setdefault(name, []), store)
+        stores.append(artifacts)
+        return client, store
+
+    def answered(name: str, response) -> None:
+        body = response.json()
+        created = body["published"]["created"] if response.status_code == 200 else None
+        outcomes[name] = (response.status_code, created)
+
+    steps = _summing_steps()
+    client, _ = scenario("first_publish")
+    answered("first_publish", publish(client, publish_body(steps=steps)))
+
+    client, _ = scenario("republish_recorded")
+    assert publish(client, publish_body(steps=steps)).status_code == 200
+    answered("republish_recorded", publish(client, publish_body(steps=steps)))
+
+    client, _ = scenario("republish_settling_late_steps")
+    assert publish(client, publish_body()).status_code == 200
+    answered("republish_settling_late_steps", publish(client, publish_body(steps=steps)))
+
+    client, store = scenario("republish_hashless")
+    assert publish(client, publish_body(steps=steps)).status_code == 200
+    store_as_frame1_era(store, stores[-1], subject_id=OPS_ID, content_version=OCV)
+    compared: list[bool] = []
+    hashed = render.stored_frame_sha256
+
+    def watched_hash(*args, **kwargs):
+        compared.append(holding())
+        return hashed(*args, **kwargs)
+
+    monkeypatch.setattr(publish_door, "stored_frame_sha256", watched_hash)
+    answered("republish_hashless", publish(client, publish_body(steps=steps)))
+    monkeypatch.setattr(publish_door, "stored_frame_sha256", hashed)
+
+    client, _ = scenario("lost_concurrent_first_publish")
+    assert publish(client, publish_body(steps=steps)).status_code == 200
+    read_version = LiveSnapshotReader.read_version
+    blind = [True]
+
+    def blind_once(self, spec_id: str, content_version: str):
+        if blind.pop() if blind else False:
+            return None
+        return read_version(self, spec_id, content_version)
+
+    monkeypatch.setattr(LiveSnapshotReader, "read_version", blind_once)
+    answered("lost_concurrent_first_publish", publish(client, publish_body(steps=steps)))
+    monkeypatch.setattr(LiveSnapshotReader, "read_version", read_version)
+
+    client, _ = scenario("diverging_frame")
+    assert publish(client, publish_body(steps=steps)).status_code == 200
+    answered("diverging_frame", publish(client, publish_body(steps=steps, value=2.0)))
+
+    assert outcomes == {
+        "first_publish": (200, True),
+        "republish_recorded": (200, False),
+        "republish_settling_late_steps": (200, False),
+        "republish_hashless": (200, False),
+        "lost_concurrent_first_publish": (200, False),
+        "diverging_frame": (409, None),
+    }
+    assert compared == [True]
+    assert held == []
+    assert [artifacts.refused for artifacts in stores] == [[]] * len(stores)
+    assert all(artifacts.deferred_while_held > 0 for artifacts in stores)
+    assert {name: [read for read in made if read.held] for name, made in reads.items()} == {
+        name: [] for name in reads
+    }
+    # Every publish that records a description reads its labels, holding nothing.
+    assert all(
+        any(read.method == "lookup" for read in made)
+        for name, made in reads.items()
+        if name != "diverging_frame"
+    ), reads
+
+
+def test_an_analysis_run_stores_every_artifact_under_its_reservation_through_a_deferred_view(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An analysis run that publishes its frame writes no inventory row while it holds its
+    reservation: every store write under it adds its row to a batch that is written once the
+    stores end (`artifact_store.ArtifactStore.deferred`)."""
+    refused: list[str] = []
+    deferred: list[str] = []
+    record, renew, add = (
+        LiveArtifactInventory.record,
+        LiveArtifactInventory.renew,
+        InventoryBatch.add,
+    )
+
+    def refusing_record(self, *args, **kwargs):
+        if holding():
+            refused.append("record")
+            raise _HeldWriteRefused("record")
+        return record(self, *args, **kwargs)
+
+    def refusing_renew(self, *args, **kwargs):
+        if holding():
+            refused.append("renew")
+            raise _HeldWriteRefused("renew")
+        return renew(self, *args, **kwargs)
+
+    def counted_add(self, entry):
+        if holding():
+            deferred.append(entry.digest)
+        return add(self, entry)
+
+    monkeypatch.setattr(LiveArtifactInventory, "record", refusing_record)
+    monkeypatch.setattr(LiveArtifactInventory, "renew", refusing_renew)
+    monkeypatch.setattr(InventoryBatch, "add", counted_add)
+    stores = analysis_doubles.Stores()
+    roots = analysis_doubles.source(stores)
+    with analysis_door_client(stores, roots, monkeypatch) as client:
+        response = client.post("/api/datasets/analysis", json={"tree": _ANALYSIS_TREE})
+
+    assert response.status_code == 200, response.text
+    assert refused == []
+    # The canonical frame and the frame file the run published.
+    assert len(deferred) >= 2
+
+
+_ANALYSIS_TREE = analysis_doubles.step(
+    "quotient_of",
+    analysis_doubles.dataset(analysis_doubles.AID, analysis_doubles.AID_V1),
+    analysis_doubles.dataset(analysis_doubles.POPULATION, analysis_doubles.POPULATION_V1),
+    on={"destination": "place"},
+)
+
+
+def test_a_published_frame_is_freed_when_the_publish_slot_exits(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The frame a publish builds is alive while it is stored and unreferenced once the
+    publish's slot exits, before the record reads anything."""
+    tables: list[weakref.ref[object]] = []
+    stored_alive: list[bool] = []
+    freed: list[bool] = []
+    store_frame, slot = publish_door.store_published_frame, publish_door.bounded_materialise_slot
+
+    def watched_store(*, frame: Frame, **kwargs):
+        tables.append(weakref.ref(frame.table))
+        stored = store_frame(frame=frame, **kwargs)
+        stored_alive.append(all(table() is not None for table in tables))
+        return stored
+
+    @contextmanager
+    def watched_slot(*args, **kwargs) -> Iterator[object]:
+        with slot(*args, **kwargs) as reservation:
+            yield reservation
+        gc.collect()
+        freed.append(all(table() is None for table in tables))
+
+    monkeypatch.setattr(publish_door, "store_published_frame", watched_store)
+    monkeypatch.setattr(publish_door, "bounded_materialise_slot", watched_slot)
+
+    response = publish(
+        datasets_client(FakeVersionRecordDatasetStore()), publish_body(steps=_summing_steps())
+    )
+
+    assert response.status_code == 200, response.text
+    assert len(tables) == 1
+    assert stored_alive == [True]
+    assert freed == [True]
+
+
+def test_a_stored_frame_holds_no_frame():
+    """`doors.publish.StoredFrame`, which a publish's store hands its record, names no type
+    that holds a frame's rows, no bytes and no callable, in any field or any field of the
+    dataclasses its fields name."""
+    held = _held_types(publish_door.StoredFrame, seen=set()) - {publish_door.StoredFrame}
+
+    assert set(_FRAME_HOLDERS) & held == set()
+    assert {bytes, bytearray, memoryview} & held == set()
+    assert not any(issubclass(kind, collections.abc.Callable) for kind in held), held
+    assert PublishedFrameFacts in held

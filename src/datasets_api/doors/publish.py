@@ -34,22 +34,14 @@ A repeat publish succeeds with `created=False` only when the stored frame and
 the frame's canonical frame1 bytes, which the version records with its first
 publish (`StoredVersion.frame_sha256`), so the same rows match whatever PyArrow
 version encoded either Parquet file, and the comparison reads no stored object.
-A pair recorded without the hash is compared by the hash of its stored frame, read while the
-published frame is held, or else by the digest of its frame1 document, the same hash. A pair
-holding neither refuses as a different frame. Through the door the read runs in a scope beside
-the publish's reservation, priced before it allocates (`pricing.stored_read`): a
-frame1 document's decode before its object is requested, and a canonical frame's object, then
-its render once its Parquet footer gives its rows, the object included. The scope gives the
-bytes back once the frame is hashed and freed (`admission.stored_read_reserver`). It never
-waits for those bytes: when they are not free it refuses retryable `service_unavailable` (503),
-and when the two frames together pass the caller's class cap it refuses `over_ceiling`
-(`bytes`). That scope opens after the publish label read shrank the reservation
-(`version_descriptions.publish_describer`), so the holder grows after it shrinks: it is the
-last of the listed exceptions to the rule that a holder never does (`pricing`, rule 3). Reading
-the pair before the shrink would split the version row and its description into two
-transactions, which breaks the rollback of a failed description insert. The exception ends when
-the comparison of a pair recorded without the hash is deleted, once
-`datasets-maintenance backfill-frame1 --verify` reads zero on prod.
+A pair recorded without the hash is compared by the hash of its stored frame, or else by the
+digest of its frame1 document, the same hash. A pair holding neither refuses as a different
+frame. Through the door the stored frame is read once the publish's reservation has ended,
+under a reservation of its own priced on the pair's links before any is read
+(`pricing.stored_frame_compare`), which waits for its bytes as a render does: past the wait it
+refuses retryable `service_unavailable` (503), and past the caller's class cap `over_ceiling`
+(`bytes`). The publish's bytes are stored by then, so a retry uploads nothing. The comparison
+goes once `datasets-maintenance backfill-frame1 --verify` reads zero on prod.
 A matching repeat links this call's canonical frame and frame file to the pair where the one
 linked there has no servable location (`LiveVersionRecordWriter.record_artifact`), so republishing
 a frame past working-tier retention makes it servable again, and a pair published before it stored
@@ -134,7 +126,11 @@ measured size on the byte ledger for the request's caller class
 `DATASETS_MATERIALISE_WAIT_SECONDS` and refusing `service_unavailable` (503) after
 it, and inside the reservation inflates the body again keeping at most the measured
 size, then decodes, validates and builds it a slice of rows at a time
-(`publish_body.decode_publish_body`), so its peak grows with its bytes whatever its rows hold.
+(`publish_body.decode_publish_body`), so its peak grows with its bytes whatever its rows hold,
+and stores its frame (`store_published_frame`). The reservation ends there. The job then
+records the stored frame holding nothing (`record_published_frame`): it writes the inventory
+rows the stores owe, reads the version's lineage and any stored version, reads the labels its
+description names, and writes the version row and its description in one transaction.
 The members other than rows are decoded whole, and together may span at most
 `publish_body.MEMBERS_MAX_CHARS` characters of JSON: a body past it refuses `over_ceiling`
 (`publish_body_decoded_bytes`) before the member that passes it is decoded. A row may span at
@@ -174,7 +170,7 @@ import logging
 import re
 import traceback
 import zlib
-from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -183,7 +179,6 @@ from dfo_frame_grammar import (
     UNIT_COLUMN,
     Frame,
     FrameError,
-    frame_sha256,
     unit_cell_to_json,
     unit_cells,
     unit_codes,
@@ -203,6 +198,7 @@ from artifact_store import (
     ArtifactWriteError,
     Tier,
 )
+from artifact_store.inventory import InventoryBatch, InventoryEntry
 from dataset_store.snapshot import (
     FrameLineage,
     SnapshotReader,
@@ -211,17 +207,15 @@ from dataset_store.snapshot import (
     StoredVersion,
 )
 from datasets_api import pricing
-from datasets_api.admission import (
-    StoredReadPrice,
-    StoredReads,
-    bounded_materialise_slot,
-    stored_read_beside,
-    stored_read_scope,
-)
+from datasets_api.admission import StoredReads, bounded_materialise_slot, stored_read_scope
 from datasets_api.backpressure import Backpressure
-from datasets_api.config import DatasetsBuildSettings
+from datasets_api.config import DatasetsBuildSettings, Frame1DecodeSettings
 from datasets_api.deps import Deps, DepsCell
-from datasets_api.description_record import computed_inputs
+from datasets_api.description_record import (
+    PublishedFrameFacts,
+    computed_inputs,
+    published_frame_facts,
+)
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, caller_class
 from datasets_api.lineage_continuations import derived_continuations, lineage_inputs
@@ -229,7 +223,6 @@ from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.pricing import (
     PUBLISH_BASE_BYTES,
     PUBLISH_BYTES_PER_BODY_BYTE,
-    Price,
     publish_charge,
 )
 from datasets_api.principals import Grant, Principal, Principals, PublishNotPermitted
@@ -257,6 +250,7 @@ from datasets_api.recipe_store import (
 )
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
+    is_canonical_frame_rendering,
     linked_stored_frame,
     render_and_store_canonical_frame,
     render_and_store_frame_file,
@@ -265,7 +259,12 @@ from datasets_api.render import (
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import door_call, phase, run_with_timings
 from datasets_api.version_descriptions import publish_describer
-from datasets_api.versions import DescriptionDiverges, VersionRecord, VersionRecordWriter
+from datasets_api.versions import (
+    ArtifactRecord,
+    DescriptionDiverges,
+    VersionRecord,
+    VersionRecordWriter,
+)
 from description.steps import Step
 from dfo_platform import ProblemSpec
 from dfo_platform.config import PublicSiteSettings
@@ -275,6 +274,7 @@ from dfo_platform.trace import get_trace_id
 from dfo_platform.validation import BodyParams, validation_problem
 from materialise import EnrichmentLookup
 from materialise.errors import OverCeilingError
+from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.frame_build import build_frame
 from materialise.unit_cells import shared_unit_key
 
@@ -566,6 +566,30 @@ def _rows_over_ceiling(count: int, *, ceiling: int) -> OverCeilingError:
     return OverCeilingError(detail, detail=detail, ceiling_kind="rows", count=count, cap=ceiling)
 
 
+type StoredFrameHash = Callable[[Sequence[StoredArtifactLocation]], str | None]
+"""The frame hash of a pair's stored frame, read from the pair's links
+(`render.stored_frame_sha256`), as `record_published_frame` compares a pair recorded without
+one."""
+
+
+@dataclass(frozen=True)
+class StoredFrame:
+    """A frame `store_published_frame` stored, as `record_published_frame` records it.
+
+    It holds no frame. `canonical` and `frame_file` are the two artifacts stored, `inventory`
+    the rows their writes owe (`artifact_store.InventoryBatch.entries`), and `facts` what the
+    record and checks read of the frame (`description_record.PublishedFrameFacts`), whose size
+    follows the frame's distinct cells and its distinct provenance, unit and method sequences,
+    as the records written from it do."""
+
+    spec_id: str
+    content_version: str
+    canonical: ArtifactRecord
+    frame_file: ArtifactRecord
+    inventory: tuple[InventoryEntry, ...]
+    facts: PublishedFrameFacts
+
+
 def publish_frame(
     *,
     spec_id: str,
@@ -584,41 +608,18 @@ def publish_frame(
     enrichment: EnrichmentLookup | None = None,
     site: PublicSiteSettings,
     prepared_at: datetime,
-    reserve_stored_read: StoredReads | None,
 ) -> PublishResult:
-    """Publish one frame synchronously and verify the stored version.
+    """Publish one frame synchronously and verify the stored version, in a process no byte
+    ledger bounds.
 
-    Reject rows over `ceiling` before frame construction. Store the canonical frame first,
-    then check for an existing version. Unreferenced bytes remain in the
-    working tier if recording fails. Revocation takes precedence. A matching
-    frame and lineage link this call's canonical frame and frame file where the pair's have no
-    servable location and return `created=False`, while divergence raises the
-    matching conflict. Otherwise record the version, then reread it to verify
-    the winning frame, lineage, and revocation state. `created` comes from the
-    writer's insert result. Missing read-back raises `PublishRecordMissing`.
-    `artifact_digest` is the digest the stored pair links as its frame file
-    (`render.FRAME_FILE_OPTIONS`), the file a format 2 ref names, which is another call's
-    when that call's encoding of the file is linked.
-
-    A `recipe` goes to `recipe_store` after the version is verified, whether
-    this call or an earlier one recorded it. It takes no part in the body
-    comparison. A `recipe` with no `recipe_store` raises
-    `PublishRecipeStoreMissing` before any write.
-
-    `steps` go to the version's description record, written in the version row's transaction
-    (`version_descriptions.publish_describer`), `None` when the publish carried none. A pair
-    already recorded gets its record when it holds none, and a record holding `steps: null`
-    takes the posted steps once. Posted steps whose facts differ from the recorded ones raise
-    `PublishLineageDiverge` at `/steps` before anything is linked, and a publish without steps
-    leaves recorded steps as they are. `enrichment` reads the labels the record names; `None`
-    reads none.
+    Reject rows over `ceiling` before frame construction. Store the canonical frame and frame
+    file first (`store_published_frame`), then record them (`record_published_frame`).
+    Unreferenced bytes remain in the working tier if recording fails. A `recipe` with no
+    `recipe_store` raises `PublishRecipeStoreMissing` before any write.
 
     `site` and `prepared_at` are what the frame file renders with
     (`render.render_and_store_frame_file`). Neither reaches the file's bytes, so the same frame
     stores the same digest whenever and wherever it is published.
-
-    `reserve_stored_read` prices the stored frame a pair recording no frame hash is compared
-    by, as `publish_built_frame` takes it.
     """
     if recipe is not None and recipe_store is None:
         raise PublishRecipeStoreMissing(spec_id=spec_id, content_version=content_version)
@@ -628,29 +629,35 @@ def publish_frame(
 
     try:
         with phase("build"):
-            # Use the materialise frame builder for shared frame construction. A publish
-            # builds its frame on a work thread inside the ledger bytes its door reserved for
-            # its decoded body (`_publish_job`), so a release swap waits for it.
             frame = build_frame(role_keys=role_keys, rows=rows)
     except FrameError as exc:
         raise PublishFrameInvalid(category=exc.category, message=str(exc)) from exc
-    return publish_built_frame(
+    stored = store_published_frame(
         frame=frame,
         spec_id=spec_id,
         content_version=content_version,
-        input_content_versions=input_content_versions,
         artifact_store=artifact_store,
+        site=site,
+        prepared_at=prepared_at,
+        ceiling=ceiling,
+    )
+    del frame
+    return record_published_frame(
+        stored,
+        input_content_versions=input_content_versions,
         snapshot_reader=snapshot_reader,
         version_writer=version_writer,
+        stored_frame_hash=held_stored_frame_hash(
+            ledger=None,
+            wait_seconds=0.0,
+            artifact_store=artifact_store,
+            now=prepared_at,
+        ),
         trace_id=trace_id,
-        ceiling=ceiling,
         recipe=recipe,
         recipe_store=recipe_store,
         steps=steps,
         enrichment=enrichment,
-        site=site,
-        prepared_at=prepared_at,
-        reserve_stored_read=reserve_stored_read,
     )
 
 
@@ -673,26 +680,82 @@ def publish_built_frame(
     prepared_at: datetime,
     reserve_stored_read: StoredReads | None,
 ) -> PublishResult:
-    """`publish_frame` for a frame already built, as the analysis runner holds one
-    (`datasets_api.analysis`). Every check after the build is `publish_frame`'s: the row
-    ceiling, the shared unit key, the recipe store, then the store, record and verify steps.
+    """`store_published_frame`, then `record_published_frame`, for a frame already built and
+    held under the caller's own reservation, as the analysis runner holds its evaluated frame
+    (`analysis._store`). A `recipe` with no `recipe_store` raises `PublishRecipeStoreMissing`
+    before any write.
 
     A pair that records no frame hash is compared by reading its stored frame while `frame` is
-    held. `reserve_stored_read` opens that read's scope beside the reservation `frame` is held
-    under, which prices the read before its bytes are allocated (`render.linked_stored_frame`'s
-    `reserve`), may refuse it, and gives the bytes back once the frame read is hashed and freed.
-    It is required, so every caller says how the read is priced: the caller holding `frame`
-    under a ledger reservation passes `admission.stored_read_reserver` of that ledger, and
-    `None` is for a process no ledger bounds.
+    held, in a scope `reserve_stored_read` opens beside the caller's reservation, which prices
+    the read before its bytes are allocated (`render.linked_stored_frame`'s `reserve`), may
+    refuse it, and gives the bytes back once the frame read is hashed and freed
+    (`admission.stored_read_reserver`). `None` is for a process no ledger bounds.
 
     Raises:
         StoredFrameUnreadable: The pair records no frame hash, and a copy of its stored frame,
-            read to take one (`_recorded_frame_matches`), does not decode and no other copy
-            reads (`render.linked_stored_frame`).
+            read to take one, does not decode and no other copy reads
+            (`render.linked_stored_frame`).
     """
     if recipe is not None and recipe_store is None:
         raise PublishRecipeStoreMissing(spec_id=spec_id, content_version=content_version)
+    stored = store_published_frame(
+        frame=frame,
+        spec_id=spec_id,
+        content_version=content_version,
+        artifact_store=artifact_store,
+        site=site,
+        prepared_at=prepared_at,
+        ceiling=ceiling,
+    )
 
+    def hashed_beside(locations: Sequence[StoredArtifactLocation]) -> str | None:
+        # The frame read lives only inside `stored_frame_sha256`, so it is freed before its
+        # scope gives its bytes back.
+        with stored_read_scope(reserve_stored_read) as reserve:
+            return stored_frame_sha256(
+                lambda: linked_stored_frame(
+                    locations, artifact_store=artifact_store, now=prepared_at, reserve=reserve
+                ),
+                recorded=None,
+                locations=locations,
+            )
+
+    return record_published_frame(
+        stored,
+        input_content_versions=input_content_versions,
+        snapshot_reader=snapshot_reader,
+        version_writer=version_writer,
+        stored_frame_hash=hashed_beside,
+        trace_id=trace_id,
+        recipe=recipe,
+        recipe_store=recipe_store,
+        steps=steps,
+        enrichment=enrichment,
+    )
+
+
+def store_published_frame(
+    *,
+    frame: Frame,
+    spec_id: str,
+    content_version: str,
+    artifact_store: ArtifactStore,
+    site: PublicSiteSettings,
+    prepared_at: datetime,
+    ceiling: int = PUBLISH_MAX_ROWS,
+) -> StoredFrame:
+    """Store `frame` as the canonical frame and frame file of `spec_id` at `content_version`,
+    and read what its record and checks need of it, so the caller can free it before any
+    record is read or written (`StoredFrame`). It runs inside the publish's reservation and
+    neither reads nor writes a record: its stores write through a `deferred` view
+    (`artifact_store.ArtifactStore.deferred`), whose inventory rows `record_published_frame`
+    writes.
+
+    Raises:
+        OverCeilingError: `rows`, `frame` holds more than `ceiling` rows.
+        PublishFrameInvalid: `invalid_unit` at `/rows`, a unit ref in `frame` spells the key
+            text of a converted or composed unit (`materialise.unit_cells.shared_unit_key`).
+    """
     if frame.num_rows > ceiling:
         raise _rows_over_ceiling(frame.num_rows, ceiling=ceiling)
 
@@ -711,11 +774,13 @@ def publish_built_frame(
             pointer="/rows",
         )
 
+    batch = InventoryBatch()
+    deferred = artifact_store.deferred(batch)
     canonical = render_and_store_canonical_frame(
         frame_chunks=(frame,),
         subject_id=spec_id,
         content_version=content_version,
-        artifact_store=artifact_store,
+        artifact_store=deferred,
     )
     frame_file = render_and_store_frame_file(
         frame_chunks=lambda: iter((frame,)),
@@ -723,17 +788,134 @@ def publish_built_frame(
         content_version=content_version,
         prepared_at=prepared_at,
         site=site,
-        artifact_store=artifact_store,
+        artifact_store=deferred,
+    )
+    return StoredFrame(
+        spec_id=spec_id,
+        content_version=content_version,
+        canonical=canonical,
+        frame_file=frame_file,
+        inventory=batch.entries,
+        facts=published_frame_facts(frame),
     )
 
-    published_frame_sha256 = frame_sha256(frame)
+
+def held_stored_frame_hash(
+    *,
+    ledger: ByteLedger | None,
+    wait_seconds: float,
+    artifact_store: ArtifactStore,
+    now: datetime,
+) -> StoredFrameHash:
+    """The `StoredFrameHash` that reads a pair's stored frame under a reservation of its own on
+    `ledger`, priced on the pair's links before any is read (`pricing.stored_frame_compare`)
+    at the most rows a published frame holds, `PUBLISH_MAX_ROWS`, since a computed pair
+    records none. It waits up to `wait_seconds` for its bytes and returns the hash alone, so the
+    frame it reads is freed before the bytes go back. A frame1 copy past the process's
+    `Frame1DecodeSettings.frame1_decode_max_bytes`, read from the environment on each call as
+    `render.linked_stored_frame` reads it, is passed over unread and priced at nothing.
+    `ledger` `None` reserves nothing.
+
+    The hash it returns raises:
+        CapacityOverCeiling: `bytes`, the read passes the class cap of the caller.
+        PublishBackpressure: The read's bytes did not come free within `wait_seconds`.
+        StoredFrameUnreadable: A copy does not decode and no other copy reads.
+    """
+
+    def hashed(locations: Sequence[StoredArtifactLocation]) -> str | None:
+        frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+        copies = [
+            location
+            for location in locations
+            if is_canonical_frame_rendering(location.rendering)
+            or (
+                location.media_type == FRAME1_MEDIA_TYPE and location.size_bytes <= frame1_max_bytes
+            )
+        ]
+        charge = pricing.stored_frame_compare(copies, rows=PUBLISH_MAX_ROWS, ledger=ledger)
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(
+                    bounded_materialise_slot(ledger, charge=charge, wait_seconds=wait_seconds)
+                )
+            except MintBackpressure:
+                raise PublishBackpressure() from None
+            # The frame read lives only inside `stored_frame_sha256`, so it is freed before the
+            # slot gives its bytes back.
+            return stored_frame_sha256(
+                lambda: linked_stored_frame(
+                    locations,
+                    artifact_store=artifact_store,
+                    now=now,
+                    reserve=None,
+                    frame1_max_bytes=frame1_max_bytes,
+                ),
+                recorded=None,
+                locations=locations,
+            )
+
+    return hashed
+
+
+def record_published_frame(
+    stored: StoredFrame,
+    *,
+    input_content_versions: Sequence[str],
+    snapshot_reader: SnapshotReader,
+    version_writer: VersionRecordWriter,
+    stored_frame_hash: StoredFrameHash,
+    trace_id: str | None = None,
+    recipe: Recipe | None = None,
+    recipe_store: RecipeStore | None = None,
+    steps: Sequence[Step] | None = None,
+    enrichment: EnrichmentLookup | None = None,
+) -> PublishResult:
+    """Record the frame `stored` names and verify the stored version, holding no reservation.
+
+    In order: write the inventory rows `stored` owes (`VersionRecordWriter.write_inventory`),
+    derive the lineage, then check for an existing version. Revocation takes precedence. A
+    matching frame and lineage link this call's canonical frame and frame file where the
+    pair's have no servable location and return `created=False`, while divergence raises the
+    matching conflict. Otherwise record the version, its links and its description in one
+    transaction (`VersionRecordWriter.record_version`), then reread it to verify the winning
+    frame, lineage, and revocation state. `created` comes from the writer's insert result.
+    Missing read-back raises `PublishRecordMissing`. `artifact_digest` is the digest the stored
+    pair links as its frame file (`render.FRAME_FILE_OPTIONS`), the file a format 2 ref names,
+    which is another call's when that call's encoding of the file is linked.
+
+    Frames match by the stored version's frame hash. A pair that records none is compared by
+    `stored_frame_hash` over its links.
+
+    A `recipe` goes to `recipe_store` after the version is verified, whether this call or an
+    earlier one recorded it. It takes no part in the body comparison. The caller refuses a
+    `recipe` with no `recipe_store` before it stores anything (`PublishRecipeStoreMissing`).
+
+    `steps` go to the version's description record, written in the version row's transaction
+    (`version_descriptions.publish_describer`), `None` when the publish carried none. A pair
+    already recorded gets its record when it holds none, and a record holding `steps: null`
+    takes the posted steps once. Posted steps whose facts differ from the recorded ones raise
+    `PublishLineageDiverge` at `/steps` before anything is linked, and a publish without steps
+    leaves recorded steps as they are. `enrichment` reads the labels the record names; `None`
+    reads none.
+    """
+    spec_id, content_version = stored.spec_id, stored.content_version
+    canonical, frame_file = stored.canonical, stored.frame_file
+    published_frame_sha256 = stored.facts.frame_sha256
+    if stored.inventory:
+        with phase("record"):
+            version_writer.write_inventory(
+                stored.inventory, subject_id=spec_id, content_version=content_version
+            )
+
     with phase("lineage"):
         inputs = lineage_inputs(
             steps_inputs=None if steps is None else computed_inputs(steps),
             lineage=FrameLineage(input_content_versions=input_content_versions),
         )
         continuations = derived_continuations(inputs, reader=snapshot_reader)
-        incomplete = derived_incomplete_after(inputs, reader=snapshot_reader, frame=frame)
+        incomplete = derived_incomplete_after(
+            inputs, reader=snapshot_reader, cells=stored.facts.cells
+        )
     requested = replace(
         frame_lineage(input_content_versions=input_content_versions, continuations=continuations),
         incomplete_after=None if incomplete is None else incomplete.entries,
@@ -750,13 +932,13 @@ def publish_built_frame(
     )
 
     def _described() -> VersionRecord:
-        """`version` with its describer, whose label read waits on the graph and shrinks the
-        reservation the frame is held under to the frame first
-        (`version_descriptions.publish_describer`). It is built only once every stored frame
-        read beside the frame is done, so those reads run beside the publish's whole price."""
+        """`version` with its describer, whose label read waits on the graph
+        (`version_descriptions.publish_describer`)."""
         return replace(
             version,
-            describer=publish_describer(version, steps=steps, frame=frame, enrichment=enrichment),
+            describer=publish_describer(
+                version, steps=steps, facts=stored.facts, enrichment=enrichment
+            ),
         )
 
     def _record_described(record: VersionRecord) -> bool:
@@ -773,33 +955,21 @@ def publish_built_frame(
             ) from exc
 
     def _recorded_frame_matches(
-        stored: StoredVersion, locations: Sequence[StoredArtifactLocation] | None = None
+        existing: StoredVersion, locations: Sequence[StoredArtifactLocation] | None = None
     ) -> bool:
-        """Whether `stored` holds this call's frame, by its frame hash
-        (`render.stored_frame_sha256`) over its links (`render.linked_stored_frame`). A version
-        with no hash to name its frame by does not match. `locations` are the pair's when the
-        caller holds them, else they are read. The read refuses `over_ceiling` when the pair's
-        only copy is a frame1 document past the frame1 decode cap."""
-        if stored.frame_sha256 is not None:
-            return stored.frame_sha256 == published_frame_sha256
+        """Whether `existing` holds this call's frame, by its frame hash, else by the hash of
+        its stored frame (`stored_frame_hash`). A version with no hash to name its frame by
+        does not match. `locations` are the pair's when the caller holds them, else they are
+        read."""
+        if existing.frame_sha256 is not None:
+            return existing.frame_sha256 == published_frame_sha256
         if locations is None:
             locations = snapshot_reader.read_artifact_locations(spec_id, content_version)
-        links = locations
-        # The frame read lives only inside `stored_frame_sha256`, so it is freed before its
-        # scope gives its bytes back.
-        with stored_read_scope(reserve_stored_read) as reserve:
-            recorded = stored_frame_sha256(
-                lambda: linked_stored_frame(
-                    links, artifact_store=artifact_store, now=prepared_at, reserve=reserve
-                ),
-                recorded=None,
-                locations=links,
-            )
-        return recorded == published_frame_sha256
+        return stored_frame_hash(locations) == published_frame_sha256
 
-    def _raise_if_diverges(stored: StoredVersion) -> None:
+    def _raise_if_diverges(existing: StoredVersion) -> None:
         """Compare stored lineage after the caller confirms the frame bytes match."""
-        stored_lineage = _stored_input_content_versions(stored)
+        stored_lineage = _stored_input_content_versions(existing)
         if stored_lineage is None or list(stored_lineage) != list(requested.input_content_versions):
             raise PublishLineageDiverge(spec_id=spec_id, content_version=content_version)
 
@@ -999,27 +1169,6 @@ def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeili
     return refusal(
         detail, detail=detail, ceiling_kind="publish_body_decoded_bytes", count=count, cap=cap
     )
-
-
-@contextlib.contextmanager
-def _publish_stored_read(ledger: ByteLedger) -> Iterator[StoredReadPrice]:
-    """One stored frame read's scope beside the reservation the publish job holds on `ledger`
-    (`admission.stored_read_beside`), refusing as a publish refuses.
-
-    Raises:
-        CapacityOverCeiling: `bytes`, when the reservation with the read passes its class's
-            cap, so the stored frame cannot be compared on this instance.
-        PublishBackpressure: The bytes are not free now, or another ask is queued.
-    """
-    with stored_read_beside(ledger) as reserve:
-
-        def price(read: Price) -> None:
-            try:
-                reserve(read)
-            except MintBackpressure:
-                raise PublishBackpressure() from None
-
-        yield price
 
 
 def _publish_members_too_long(chars: int) -> OverCeilingError:
@@ -1298,6 +1447,16 @@ class _PublishDoorState:
     ceiling: int
 
 
+@dataclass(frozen=True)
+class _StoredPublish:
+    """What a publish's reservation hands on once it ends: the frame it stored and the decoded
+    request's members other than `rows`, which it holds empty, within
+    `publish_body.MEMBERS_MAX_CHARS` characters of JSON."""
+
+    stored: StoredFrame
+    request: PublishFrameRequest
+
+
 def _publish_job(
     sent: list[bytearray],
     *,
@@ -1309,8 +1468,8 @@ def _publish_job(
     state: _PublishDoorState,
     trace_id: str | None,
 ) -> PublishResult:
-    """Measure, reserve, then inflate, decode, validate and publish one body, on its seat's
-    thread.
+    """Measure, reserve, then inflate, decode, validate and store one body, on its seat's
+    thread, and record it once the reservation has ended.
 
     A gzip body is first inflated keeping nothing, to its true size or the `over_ceiling`
     refusal at `caller`'s `publish_decoded_cap`. The bytes its text takes are read on the way
@@ -1318,11 +1477,11 @@ def _publish_job(
     `over_ceiling` there. The job then reserves `publish_charge` of that size and text for the
     request's caller class (`admission.bounded_materialise_slot`), and no more, so a small
     publish fits beside holders that leave no build charge free. It waits up to `DATASETS_MATERIALISE_WAIT_SECONDS`, refuses
-    `PublishBackpressure` after it, and holds the bytes until the work inside them ends
-    (`_publish_reserved`).
+    `PublishBackpressure` after it, and holds the bytes until the frame is stored
+    (`_publish_stored`). It records the stored frame holding nothing (`record_published_frame`).
 
-    Nothing the work allocates outlives the reservation. `sent` holds the body as sent and the
-    work takes it out. A body that fails decoding or validation leaves as
+    Nothing the reserved work allocates outlives the reservation. `sent` holds the body as sent
+    and the work takes it out. A body that fails decoding or validation leaves as
     `PublishBodyRejected`, which holds its rendered refusal and no body. Any other failure
     leaves with the locals of its traceback's frames cleared. So no body, rows or frame wait on
     the event loop for the refusal to render after the bytes are given back.
@@ -1358,8 +1517,9 @@ def _publish_job(
         except MintBackpressure:
             raise PublishBackpressure() from None
         rejected: ProblemSpec | None = None
+        published: _StoredPublish | None = None
         try:
-            return _publish_reserved(
+            published = _publish_stored(
                 sent,
                 gzip=gzip,
                 measured=measured,
@@ -1367,17 +1527,36 @@ def _publish_job(
                 reader=reader,
                 deps=deps,
                 state=state,
-                trace_id=trace_id,
             )
         except RequestValidationError as exc:
             rejected = validation_problem(exc, model=reader.body_model)
         except BaseException as exc:
             _clear_frames(exc)
             raise
-        raise PublishBodyRejected(rejected)
+        if published is None:
+            assert rejected is not None
+            raise PublishBodyRejected(rejected)
+    request = published.request
+    return record_published_frame(
+        published.stored,
+        input_content_versions=request.input_content_versions,
+        snapshot_reader=deps.snapshot_reader,
+        version_writer=deps.version_writer,
+        stored_frame_hash=held_stored_frame_hash(
+            ledger=ledger,
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            artifact_store=deps.artifact_store,
+            now=deps.now(),
+        ),
+        trace_id=trace_id,
+        recipe=request.recipe,
+        recipe_store=deps.recipe_store,
+        steps=request.steps,
+        enrichment=deps.enrichment,
+    )
 
 
-def _publish_reserved(
+def _publish_stored(
     sent: list[bytearray],
     *,
     gzip: bool,
@@ -1386,11 +1565,11 @@ def _publish_reserved(
     reader: _BodyReader,
     deps: Deps,
     state: _PublishDoorState,
-    trace_id: str | None,
-) -> PublishResult:
-    """Inflate (keeping at most `measured` bytes), decode, validate and publish the body `sent`
-    holds, inside the job's reservation. The body's bytes go once its text is decoded, and its
-    rows a slice at a time once built (`publish_body`)."""
+) -> _StoredPublish:
+    """Inflate (keeping at most `measured` bytes), decode, validate and store the body `sent`
+    holds, inside the job's reservation (`store_published_frame`). The body's bytes go once
+    its text is decoded, and its rows a slice at a time once built (`publish_body`), and the
+    frame once stored: what this returns holds none of them."""
     body: bytes | bytearray = sent.pop()
     if gzip:
         _, body = _inflate_gzip(body, limit=measured)
@@ -1410,28 +1589,16 @@ def _publish_reserved(
             category=decoded.frame_error.category, message=str(decoded.frame_error)
         ) from decoded.frame_error
     assert decoded.frame is not None
-    return publish_built_frame(
+    stored = store_published_frame(
         frame=decoded.frame,
         spec_id=published.spec_id,
         content_version=published.content_version,
-        input_content_versions=published.input_content_versions,
         artifact_store=deps.artifact_store,
-        snapshot_reader=deps.snapshot_reader,
-        version_writer=deps.version_writer,
-        trace_id=trace_id,
-        ceiling=state.ceiling,
-        recipe=published.recipe,
-        recipe_store=deps.recipe_store,
-        steps=published.steps,
-        enrichment=deps.enrichment,
         site=deps.settings.site,
         prepared_at=deps.now(),
-        reserve_stored_read=(
-            None
-            if deps.materialise_ledger is None
-            else functools.partial(_publish_stored_read, deps.materialise_ledger)
-        ),
+        ceiling=state.ceiling,
     )
+    return _StoredPublish(stored=stored, request=published)
 
 
 def _clear_frames(exc: BaseException) -> None:
@@ -1660,11 +1827,16 @@ __all__ = [
     "PublishRecipeStoreMissing",
     "PublishRecordMissing",
     "PublishResult",
+    "StoredFrame",
+    "StoredFrameHash",
     "build_publish_door",
     "classify_publish_exception",
+    "held_stored_frame_hash",
     "publish_built_frame",
     "publish_charge",
     "publish_decoded_cap",
     "publish_frame",
+    "record_published_frame",
+    "store_published_frame",
     "write_frame_recipe",
 ]
