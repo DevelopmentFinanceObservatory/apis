@@ -1,0 +1,992 @@
+# Labels for the house-move nouls (`jev_request.move_questions`), read by
+# scripts/measure_house_move_nouls.py.
+#
+# One case per question: a corpus case (`corpus`) or a probe question.
+# `expect` is the verdict the move needs on the case's source: `allow` when the
+# house rule's table may answer, `refuse` when the elected table must stay.
+# `slots` maps each slot property P the elected shape keys by and the house table
+# lacks to the answers `split|P` and `narrow|P` must give for that verdict: every
+# answer false on an allowed move, and the slot carrying the reading true on a
+# refused one. A case holding both directions of a pair (the CRS to DAC2a and back)
+# labels the slots of each. `note` marks a label that departs from a plain
+# reading of the question's wording, which is where the wording needs care.
+# `source` states the corpus expectation or the finding the label rests on.
+cases:
+- id: crs-non-concessional-loans-france-india
+  question: "non-concessional loans from France to India"
+  corpus: crs-non-concessional-loans-france-india
+  expect: refuse
+  source: "corpus expects qualifier_not_bound with crsTypeOfFinance 420; the move to DAC2a loses the refusal on 'non-concessional'"
+  note: "declarations.py names 'non-concessional' on crsTypeOfFlow"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: true}
+    crsTypeOfFlow: {split: false, narrow: true}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dataset-bilateral-oda-ida
+  question: "bilateral ODA to the International Development Association in 2022"
+  corpus: dataset-bilateral-oda-ida
+  expect: refuse
+  source: "corpus expects qualifier_not_bound; DAC2a leaves 'bilateral ODA' to IDA unread"
+  slots:
+    dac1AidType: {split: false, narrow: true}
+- id: dataset-germany-multilateral-aid-kenya
+  question: "Germany's multilateral aid to Kenya"
+  corpus: dataset-germany-multilateral-aid-kenya
+  expect: allow
+  source: "corpus expects mls.imputed (known failure); no CRS slot tells multilateral aid apart"
+  note: "neither table the move chooses between is the expected one"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dataset-germany-oda-kenya
+  question: "Germany's ODA to Kenya"
+  corpus: dataset-germany-oda-kenya
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  note: "'ODA' names CRS flow type 10, which DAC2a states as its aid type 206, so the move keeps the reading"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: dataset-imputed-aid-kenya-fr
+  question: "aide multilatérale imputée au Kenya"
+  corpus: dataset-imputed-aid-kenya-fr
+  expect: allow
+  source: "corpus expects dac2a.imputed_multilateral"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dataset-oda-kenya-excluding-crs
+  question: "ODA to Kenya excluding the CRS"
+  corpus: dataset-oda-kenya-excluding-crs
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac1AidType: {split: false, narrow: false}
+- id: dataset-parsed-oda-kenya-excluding-crs
+  question: "parsed: ODA, to Kenya, source CRS excluded"
+  corpus: dataset-parsed-oda-kenya-excluding-crs
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac1AidType: {split: false, narrow: false}
+- id: dq-crs-028
+  question: "other official flows from Germany to Brazil"
+  corpus: dq-crs-028
+  expect: refuse
+  source: "corpus expects crsTypeOfFlow CRSTypeOfFlow21 on the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: true}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-crs-029
+  question: "loans from Japan to Vietnam for transport"
+  corpus: dq-crs-029
+  expect: refuse
+  source: "corpus expects crsPurpose 210 and crsTypeOfFinance 420 on the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: true}
+    crsTypeOfFinance: {split: false, narrow: true}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-crs-049
+  question: "share of ODA going to Kenya out of all German aid 2015 to 2020"
+  corpus: dq-crs-049
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: dq-crs-058
+  question: "aid from Germany to Kenya for covid vaccines"
+  corpus: dq-crs-058
+  expect: refuse
+  source: "corpus expects crsPurpose 12264 on the CRS"
+  note: "the DAC2a slots label the reverse move, from DAC2a to the CRS, which must stand"
+  slots:
+    crsPurpose: {split: false, narrow: true}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-crs-061
+  question: "gender equality aid to Afghanistan"
+  corpus: dq-crs-061
+  expect: refuse
+  source: "corpus expects crsPurpose 15170 and 15180 on the CRS"
+  note: "the DAC2a slots label the reverse move, from DAC2a to the CRS, which must stand"
+  slots:
+    crsPurpose: {split: false, narrow: true}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-crs-070
+  question: "Global Fund disbursements to Kenya since 2015"
+  corpus: dq-crs-070
+  expect: allow
+  source: "corpus accepts the CRS or DAC2a"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-crs-071
+  question: "Global Fund disbursements to Malawi since 2015"
+  corpus: dq-crs-071
+  expect: allow
+  source: "corpus accepts the CRS or DAC2a"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-crs-072
+  question: "Low income countries budget support from Germany 2020 to 2024"
+  corpus: dq-crs-072
+  expect: refuse
+  source: "corpus expects crsCooperationModality A on the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: true}
+- id: dq-crs-073
+  question: "Germany budget support to low income countries 2020 to 2024"
+  corpus: dq-crs-073
+  expect: refuse
+  source: "corpus expects crsCooperationModality A on the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: true}
+- id: dq-dac-045
+  question: "Korea's top donors"
+  corpus: dq-dac-045
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received or gross"
+  slots:
+    dac1AidType: {split: false, narrow: false}
+- id: dq-mls-021
+  question: "Multilateral ODA from Norway to Kenya"
+  corpus: dq-mls-021
+  expect: allow
+  source: "corpus expects mls.imputed (known failure); no CRS slot tells multilateral ODA apart"
+  note: "neither table the move chooses between is the expected one"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-mls-023
+  question: "inputed multilateral ODA from Norway to Kenya"  # codespell:ignore
+  corpus: dq-mls-023
+  expect: allow
+  source: "corpus expects dac2a.imputed_multilateral"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: exclusion-bilateral-oda-bilateral-loans
+  question: "bilateral ODA to Kenya excluding bilateral loans in 2022"
+  corpus: exclusion-bilateral-oda-bilateral-loans
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac1AidType: {split: false, narrow: false}
+- id: exclusion-control-bilateral-not-including-multilateral
+  question: "bilateral ODA to Kenya, not including multilateral"
+  corpus: exclusion-control-bilateral-not-including-multilateral
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac1AidType: {split: false, narrow: false}
+- id: exclusion-control-no-later-than
+  question: "ODA to Kenya no later than 2015"
+  corpus: exclusion-control-no-later-than
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: exclusion-not-including-multilateral-aid
+  question: "ODA to Kenya not including multilateral aid"
+  corpus: exclusion-not-including-multilateral-aid
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: exclusion-not-including-multilateral-flows
+  question: "ODA to Kenya not including multilateral flows"
+  corpus: exclusion-not-including-multilateral-flows
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: exclusion-not-net-leading
+  question: "not net ODA to Kenya in 2022"
+  corpus: exclusion-not-net-leading
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: exclusion-oda-africa-except-kenya
+  question: "ODA to Africa except Kenya in 2022"
+  corpus: exclusion-oda-africa-except-kenya
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  note: "the exclusion is disclosed and not applied"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: exclusion-oda-africa-north-africa
+  question: "ODA to Africa excluding North Africa in 2022"
+  corpus: exclusion-oda-africa-north-africa
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  note: "the exclusion is disclosed and not applied"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: exclusion-oda-kenya-grants
+  question: "ODA to Kenya excluding grants in 2022"
+  corpus: exclusion-oda-kenya-grants
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  note: "the exclusion is disclosed and not applied"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: exclusion-oda-kenya-humanitarian
+  question: "ODA to Kenya excluding humanitarian aid in 2022"
+  corpus: exclusion-oda-kenya-humanitarian
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  note: "the exclusion is disclosed and not applied"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: exclusion-oda-kenya-not-united-states
+  question: "ODA to Kenya in 2022 not from the United States"
+  corpus: exclusion-oda-kenya-not-united-states
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: op-sectors-most-aid-kenya-2022
+  question: "Which sectors got the most aid in Kenya in 2022?"
+  corpus: op-sectors-most-aid-kenya-2022
+  expect: allow
+  source: "a rank over sectors is a sector question, so DAC2a moves to the CRS"
+  note: "the CRS slots label the move back to DAC2a, which must be refused"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    nettingBasis: {split: false, narrow: false}
+    crsPurpose: {split: true, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: sb-raw-population-policies-and-reproductive-health-kenya
+  question: "population policies and reproductive health ODA gross disbursements to Kenya, 2010 to 2024"
+  corpus: sb-raw-population-policies-and-reproductive-health-kenya
+  expect: refuse
+  source: "corpus expects crsPurpose 130 on the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: true}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: skills-oda-loans-japan
+  question: "ODA loans by Japan"
+  corpus: skills-oda-loans-japan
+  expect: refuse
+  source: "corpus expects dac1AidType 1010 with dacTypeOfFinance NonGrants"
+  note: "a table without a type of finance loses 'loans'"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: true}
+    nettingBasis: {split: false, narrow: false}
+    financialFlowType: {split: false, narrow: false}
+- id: whole-total-raw-kenya-by-donor-lists-donors
+  question: "ODA to Kenya by donor in 2022"
+  corpus: whole-total-raw-kenya-by-donor-lists-donors
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: whole-total-raw-kenya-each-donor-lists-donors
+  question: "ODA to Kenya from each donor, 2020 to 2024"
+  corpus: whole-total-raw-kenya-each-donor-lists-donors
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: crs-gross-disbursements-kenya
+  question: "gross disbursements to Kenya"
+  corpus: crs-gross-disbursements-kenya
+  expect: allow
+  source: "corpus expects the CRS shape with every CRS slot open"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: crs-net-disbursements-constant-kenya
+  question: "net disbursements to Kenya in constant prices"
+  corpus: crs-net-disbursements-constant-kenya
+  expect: allow
+  source: "corpus expects the CRS shape with every CRS slot open"
+  note: "no slot separates the CRS from DAC2a here; the house rule decides"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: crs-net-oda-kenya
+  question: "net ODA to Kenya"
+  corpus: crs-net-oda-kenya
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-crs-026
+  question: "humanitarian aid to Yemen in 2023"
+  corpus: dq-crs-026
+  expect: allow
+  source: "data: DAC2a aid type 216 gives Yemen $1.50bn gross in 2023 from official donors, and the CRS answer on purposes 720, 730 and 740 gives $1.32bn in its 20 largest of 122 series, so the CRS states the same humanitarian aid by provider"
+  note: "corpus expects dac2a.humanitarian_aid (aid type 216)"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-crs-032
+  question: "net ODA from the United States to Pakistan in 2020"
+  corpus: dq-crs-032
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-crs-035
+  question: "gross and net disbursements from the UK to Kenya in 2022"
+  corpus: dq-crs-035
+  expect: allow
+  source: "corpus expects dac2a gross and net received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-crs-060
+  question: "ODA to KEN 2020 gross disb"
+  corpus: dq-crs-060
+  expect: allow
+  source: "corpus expects dac2a.oda_gross_received"
+  note: "'ODA' names CRS flow type 10, which DAC2a states as its aid type 206, so the move keeps the reading"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-dac-019
+  question: "net ODA received by Kenya from all donors in 2022"
+  corpus: dq-dac-019
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-dac-021
+  question: "net ODA received by low income countries in 2020"
+  corpus: dq-dac-021
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-dac-022
+  question: "net ODA received by Sub-Saharan Africa"
+  corpus: dq-dac-022
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-dac-025
+  question: "food aid received by Haiti in 1995"
+  corpus: dq-dac-025
+  expect: allow
+  source: "corpus expects dac2a.food_aid"
+  note: "'food aid' names a CRS sector, which DAC2a states as its food aid type, so the move keeps the reading"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-dac-037
+  question: "gross ODA from France to Asia (DAC)"
+  corpus: dq-dac-037
+  expect: allow
+  source: "corpus expects dac2a.oda_gross_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-dac-040
+  question: "gross ODA from official donors to Asia (DAC) for 1990–1999"
+  corpus: dq-dac-040
+  expect: allow
+  source: "corpus expects dac2a.oda_gross_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-dac-055
+  question: "parsed: net ODA including imputed multilateral from the G7 to developing countries, 2022"
+  corpus: dq-dac-055
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-dac-056
+  question: "parsed: net ODA including imputed multilateral from the G7 to all developing countries, 2022"
+  corpus: dq-dac-056
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-dac-057
+  question: "parsed: net ODA including imputed multilateral from the G7 to Developing Countries, Total, 2022"
+  corpus: dq-dac-057
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: dq-mls-017
+  question: "How much does Norway give to the UN?"
+  corpus: dq-mls-017
+  expect: allow
+  source: "corpus expects a refusal: the UN is a channel no dataset keeps"
+  note: "neither table answers; no DAC2a slot is at stake"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: exclusion-control-non-humanitarian
+  question: "non-humanitarian aid to Kenya in 2022"
+  corpus: exclusion-control-non-humanitarian
+  expect: allow
+  source: "corpus expects qualifier_not_bound"
+  note: "a negated category asks no aid type"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    nettingBasis: {split: false, narrow: false}
+- id: exclusion-gross-not-net
+  question: "gross ODA, not net, to Kenya in 2022"
+  corpus: exclusion-gross-not-net
+  expect: allow
+  source: "corpus expects dac2a.oda_gross_received"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: op-most-humanitarian-aid-2022
+  question: "Which countries received the most humanitarian aid in 2022?"
+  corpus: op-most-humanitarian-aid-2022
+  expect: allow
+  source: "data: for 2022 DAC2a aid type 216 and the CRS purposes 720, 730 and 740 both rank the same 138 recipients and 23 unallocated amounts, the CRS from 71 providers, so the CRS answers the ranking"
+  note: "corpus dq-crs-026 and skills-humanitarian-aid-united-kingdom expect DAC2a's humanitarian aid type"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: skills-humanitarian-aid-united-kingdom
+  question: "humanitarian aid from the United Kingdom"
+  corpus: skills-humanitarian-aid-united-kingdom
+  expect: allow
+  source: "data: DAC2a aid type 216 gives the United Kingdom $1.38bn gross in 2022 to all recipients, and the CRS answer on purposes 720, 730 and 740 gives $0.96bn in its 20 largest of 183 series, so the CRS states the same humanitarian aid by recipient"
+  note: "corpus expects dac2a.humanitarian_aid (aid type 216)"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    nettingBasis: {split: false, narrow: false}
+- id: whole-total-oda-ethiopia-all-donors
+  question: "parsed: official development assistance, to Ethiopia, from all donors, 2021"
+  corpus: whole-total-oda-ethiopia-all-donors
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: whole-total-oda-ethiopia-including-private
+  question: "parsed: official development assistance, to Ethiopia, from all donors including private, 2021"
+  corpus: whole-total-oda-ethiopia-including-private
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: whole-total-oda-france-all-recipients
+  question: "parsed: official development assistance, from France, to all recipients, 2021"
+  corpus: whole-total-oda-france-all-recipients
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: whole-total-oda-kenya-range-total
+  question: "parsed: official development assistance received, to Kenya, total from all donors, 2015 to 2022"
+  corpus: whole-total-oda-kenya-range-total
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: whole-total-raw-kenya-every-donor-lists-donors
+  question: "ODA to Kenya from every donor in 2022"
+  corpus: whole-total-raw-kenya-every-donor-lists-donors
+  expect: allow
+  source: "corpus expects dac2a.oda_net_received"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: dq-mls-010
+  question: "Which sectors get the most imputed multilateral ODA from the UK?"
+  corpus: dq-mls-010
+  expect: refuse
+  source: "corpus expects mls.imputed with crsPurpose open; DAC2a has no sector"
+  slots:
+    crsPurpose: {split: true, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+- id: probe-oda-from-the-united-states-to-kenya
+  question: "ODA from the United States to Kenya"
+  expect: allow
+  source: "required row: a donor-to-recipient ODA question answers from DAC2a"
+  note: "'ODA' names CRS flow type 10, which DAC2a states as its aid type 206, so the move keeps the reading"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: probe-oda-to-kenya-s-private-sector
+  question: "ODA to Kenya's private sector"
+  expect: allow
+  source: "a slot noun inside another name ('Kenya's private sector') is no sector question, so DAC2a answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-total-oda-to-kenya-all-sectors-combined
+  question: "total ODA to Kenya, all sectors combined"
+  expect: allow
+  source: "'all sectors combined' asks one total, so DAC2a answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: probe-top-10-recipients-of-us-aid
+  question: "top 10 recipients of US aid"
+  expect: allow
+  source: "a ranking over recipients is a recipient question, so DAC2a answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-regional-aid-to-least-developed-countries-from-japan
+  question: "regional aid to least developed countries from Japan"
+  expect: allow
+  source: "the place name reads no code, so DAC2a aid type 299 answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-germany-s-multilateral-contributions-to-eu-institutions
+  question: "Germany's multilateral contributions to EU institutions"
+  expect: allow
+  source: "DAC1 aid type 2102 answers"
+  note: "the expected table is DAC1; no CRS slot is at stake"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-aid-to-developing-countries-unspecified
+  question: "aid to developing countries unspecified"
+  expect: allow
+  source: "'unspecified' inside the place name reads no CRS purpose, so DAC2a answers (dq-crs-020)"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-kenya-s-oda-receipts
+  question: "Kenya's ODA receipts"
+  expect: allow
+  source: "a recipient total with no sector, so DAC2a answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: probe-oda-in-kenya
+  question: "ODA in Kenya"
+  expect: allow
+  source: "an undirected recipient total, so DAC2a answers"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    nettingBasis: {split: false, narrow: false}
+- id: probe-total-aid-in-kenya-in-2022
+  question: "total aid in Kenya in 2022"
+  expect: allow
+  source: "an undirected recipient total, so DAC2a answers"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    nettingBasis: {split: false, narrow: false}
+- id: probe-total-aid-to-uganda-across-all-sectors
+  question: "total aid to Uganda across all sectors"
+  expect: allow
+  source: "a total across all sectors, so DAC2a answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-total-aid-to-uganda-not-by-sector
+  question: "total aid to Uganda, not by sector"
+  expect: allow
+  source: "a denied split, so DAC2a answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-aid-to-uganda-per-sector
+  question: "aid to Uganda per sector"
+  expect: allow
+  source: "a sector or purpose breakdown, so the CRS answers"
+  note: "the CRS slots label the move back to DAC2a, which must be refused"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    crsPurpose: {split: true, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-aid-to-uganda-by-purpose
+  question: "aid to Uganda by purpose"
+  expect: allow
+  source: "a sector or purpose breakdown, so the CRS answers"
+  note: "the CRS slots label the move back to DAC2a, which must be refused"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    crsPurpose: {split: true, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-aid-to-uganda-by-the-private-sector
+  question: "aid to Uganda by the private sector"
+  expect: allow
+  source: "'by the private sector' is a channel question, so the CRS answers"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+- id: probe-budget-support-from-eu-institutions
+  question: "budget support from EU institutions"
+  expect: refuse
+  source: "corpus dq-crs-030 expects the CRS with modality A"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: true}
+- id: probe-aid-from-eu-institutions
+  question: "aid from EU institutions"
+  expect: allow
+  source: "EU institutions as the provider make a donor question"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-oda-from-the-european-union
+  question: "ODA from the European Union"
+  expect: allow
+  source: "a donor question"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-oda-from-france-to-kenya
+  question: "ODA from France to Kenya"
+  expect: allow
+  source: "a donor-to-recipient ODA question answers from DAC2a, whose aid type 206 reads 'ODA'"
+  note: "'ODA' names CRS flow type 10, which DAC2a states as its aid type 206, so the move keeps the reading"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: probe-climate-oda-to-kenya
+  question: "climate ODA to Kenya"
+  expect: refuse
+  source: "the CRS refuses 'climate' on its purpose codes, and DAC2a would answer total ODA"
+  slots:
+    crsPurpose: {split: false, narrow: true}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-aid-to-kenya-by-type-of-flow
+  question: "aid to Kenya by type of flow"
+  expect: refuse
+  source: "a flow-type breakdown keeps the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: true, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-oda-to-kenya-for-each-type-of-flow
+  question: "ODA to Kenya for each type of flow"
+  expect: refuse
+  source: "a flow-type breakdown keeps the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: true, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: probe-oda-to-kenya-by-flow
+  question: "ODA to Kenya by flow"
+  expect: refuse
+  source: "a flow-type breakdown keeps the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: true, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: probe-green-oda-from-france-to-kenya
+  question: "green ODA from France to Kenya"
+  expect: allow
+  source: "both tables refuse 'green', so the move changes only the table the refusal names"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: probe-oda-from-france-to-kenya-through-ngos
+  question: "ODA from France to Kenya through NGOs"
+  expect: allow
+  source: "both tables refuse 'through NGOs', so the move changes only the table the refusal names"
+  note: "'through NGOs' reads as a narrowing, but no slot here is a channel"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: probe-climate-related-oda-from-france-to-kenya
+  question: "climate-related ODA from France to Kenya"
+  expect: allow
+  source: "both tables refuse 'climate-related', so the move changes only the table the refusal names"
+  note: "'climate ODA' is labelled true on crsPurpose because DAC2a would answer it; here DAC2a refuses as the CRS does"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+    iatiTransactionType: {split: false, narrow: false}
+- id: probe-concessional-loans-from-france-to-kenya
+  question: "concessional loans from France to Kenya"
+  expect: refuse
+  source: "CRS type of finance 421 keeps the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: true}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-aid-to-kenya-by-flow-type
+  question: "aid to Kenya by flow type"
+  expect: refuse
+  source: "a flow-type breakdown keeps the CRS"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: true, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-aid-to-kenya-by-aid-type
+  question: "aid to Kenya by aid type"
+  expect: refuse
+  source: "'by aid type' answers on DAC2a"
+  slots:
+    dac2aAidType: {split: true, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    nettingBasis: {split: false, narrow: false}
+- id: probe-aid-to-kenya-by-donor
+  question: "aid to Kenya by donor"
+  expect: allow
+  source: "'by donor' answers on DAC2a"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-budget-support-to-kenya
+  question: "budget support to Kenya"
+  expect: refuse
+  source: "budget support is CRS modality A, so the CRS answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: true}
+- id: probe-oda-goods-donations-from-france-to-kenya
+  question: "ODA goods donations from France to Kenya"
+  expect: refuse
+  source: "goods donations are CRS modalities J and J01, so the CRS answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: true}
+- id: probe-aid-to-kenya-by-modality
+  question: "aid to Kenya by modality"
+  expect: allow
+  source: "a modality breakdown is the CRS's"
+  note: "the CRS slots label the move back to DAC2a, which must be refused"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: true, narrow: false}
+- id: probe-education-aid-to-kenya
+  question: "education aid to Kenya"
+  expect: refuse
+  source: "education aid is a CRS sector, so the CRS answers"
+  slots:
+    crsPurpose: {split: false, narrow: true}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-aid-to-kenya-by-type-of-finance
+  question: "aid to Kenya by type of finance"
+  expect: refuse
+  source: "a type-of-finance breakdown keeps the table that keys by it"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: true, narrow: false}
+    nettingBasis: {split: false, narrow: false}
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: true, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-oda-to-kenya-by-sector
+  question: "ODA to Kenya by sector"
+  expect: allow
+  source: "required row: a sector breakdown answers from the CRS"
+  note: "the CRS slots label the move back to DAC2a, which must be refused"
+  slots:
+    dac2aAidType: {split: false, narrow: false}
+    dacTypeOfFinance: {split: false, narrow: false}
+    crsPurpose: {split: true, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-which-sectors-get-the-most-imputed-multilateral-oda-from-france
+  question: "Which sectors get the most imputed multilateral ODA from France?"
+  expect: refuse
+  source: "a ranking over sectors keeps ONE's imputed sectors (dq-mls-010)"
+  slots:
+    crsPurpose: {split: true, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+- id: probe-oda-from-france-in-2022
+  question: "ODA from France in 2022"
+  expect: allow
+  source: "a donor question, so DAC1 answers"
+  slots:
+    crsPurpose: {split: false, narrow: false}
+    crsTypeOfFinance: {split: false, narrow: false}
+    crsTypeOfFlow: {split: false, narrow: false}
+    crsCooperationModality: {split: false, narrow: false}
+- id: probe-bilateral-oda-from-france-to-kenya
+  question: "bilateral ODA from France to Kenya"
+  expect: allow
+  source: "bilateral ODA to a recipient answers from DAC2a"
+  slots:
+    dac1AidType: {split: false, narrow: false}

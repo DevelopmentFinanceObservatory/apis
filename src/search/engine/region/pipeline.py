@@ -39,7 +39,12 @@ from search.engine.degraded_reads import (
     note_degraded_read,
     recording_degraded_reads,
 )
-from search.engine.departures import dataset_defaulted, spec_departure_facts, warning_key
+from search.engine.departures import (
+    dataset_defaulted,
+    measure_shown_instead,
+    spec_departure_facts,
+    warning_key,
+)
 from search.engine.envelope import now_ms
 from search.engine.errors import (
     RATE_TABLE_REFUSALS,
@@ -99,7 +104,6 @@ from search.engine.region.requirements import (
     with_requirement_departures,
 )
 from search.engine.region.result import (
-    LaterDataset,
     RegionResult,
     every_member_phrases,
     unserved_scope_refusal,
@@ -294,9 +298,10 @@ async def resolve_variable(
     `no_observations`, for years after the last year our elected shape's datasets publish,
     a further pass resolves the part again within the datasets that declare
     `default_after_others` and publish those years, on the time left before the deadline,
-    and its answer stands when it is definite, undoubted, reads the same measure, applies
-    what the question named in our pass's reading and departs from the question in no way
-    that answers another (`_default_after_others`). The pass reads the part as the reading
+    and its answer stands when it is definite, undoubted, reads known measure values,
+    applies what the question named in our pass's reading and departs from the question in
+    no way that answers another (`_default_after_others`); one on another measure states
+    it. The pass reads the part as the reading
     that starts it does, and it runs once per part: a party reading's pass can bind the
     party within that dataset, and the reading without party words after a party reading
     that started it or was withdrawn runs none. A part whose UN leg failed or was late and that
@@ -918,19 +923,19 @@ async def _default_after_others(
     `_UN_PASS_RESERVE_S` before `deadline`, and a pass with none left does not start. Its
     answer stands when it is `definite`, its binder did not rate "none of the shapes" above
     its pick (`BindResult.none_first`), its elected shape names its datasets, and the
-    members its bindings elect share the measure values of those our pass's bindings
-    elect, such as flow type and netting basis (`coverage_series.elected_measure_values`);
-    either side's values being unknown keeps `result`. It also binds every property the
-    question named in our pass's bindings and its shape declares to the same codes, and carries no departure
-    in `REFUSING_DEPARTURES` (`_defaulted_fact`). A standing answer carries
+    members its bindings elect and those our pass's bindings elect each share known
+    measure values, such as flow type and netting basis
+    (`coverage_series.elected_measure_values`); either side's values being unknown keeps
+    `result`. It also binds every property the question named in our pass's bindings and
+    its shape declares to the same codes, and carries no departure in
+    `REFUSING_DEPARTURES` (`_defaulted_facts`). A standing answer carries
     `dataset_defaulted` (`departures.dataset_defaulted`) among its unwarned departures
     (`RegionResult.inferred_facts`), naming both datasets by their index labels and the
     last year of ours, and the `un_system_unavailable` warnings `result` carries, since the
-    UN pass that could have changed the answer did not complete either way. An answer
-    dropped only because it reads another measure (`kept:measure_differs`), as IATI's
-    gross disbursements beside DAC2a's net ODA, leaves `result` standing with
-    `RegionResult.later_dataset` naming its datasets and measure (`_later_dataset`), so
-    the refusal offers one option asking the part again within those datasets.
+    UN pass that could have changed the answer did not complete either way. An answer on
+    other measure values also carries `measure_not_applied` naming both measures
+    (`departures.measure_shown_instead`): "ODA to Kenya in 2026" reads DAC2a's net ODA, and
+    IATI answers with its gross disbursements.
 
     The pass records its reads apart. A standing answer hands them all on (`carry`); a
     dropped one hands on its lost and cut reads as cut alone, so no cache stores the part
@@ -966,7 +971,7 @@ async def _default_after_others(
     state = scoped_state(plan.scope, bound)
     reads = DegradedReads()
     second: RegionResult | None = None
-    fact: DepartureFact | None = None
+    facts: tuple[DepartureFact, ...] = ()
     t0 = now_ms()
     try:
         with recording_degraded_reads(into=reads):
@@ -974,8 +979,7 @@ async def _default_after_others(
                 with scoped_reads(plan.scope.provenances):
                     await _phase_recall(state)
                     second = await _run_phases(state)
-        fact, outcome = _defaulted_fact(second, first=first, state=state, plan=plan)
-        later = _later_dataset(state) if outcome == "kept:measure_differs" else None
+        facts, outcome = _defaulted_facts(second, first=first, state=state, plan=plan)
     except Exception as exc:
         withdrawn = isinstance(exc, PartyReadingWithdrawn)
         outcome = "kept:party_reading_withdrawn" if withdrawn else f"error:{type(exc).__name__}"
@@ -994,12 +998,10 @@ async def _default_after_others(
         if state.un_leg is not None:
             state.un_leg.task.cancel()
     _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
-    if fact is None:
+    if not facts:
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
         await _cancel_trailing_tasks([second])
-        chosen, facts, warnings = result, result.inferred_facts, result.warnings
-        if later is not None:
-            chosen = dataclasses.replace(result, later_dataset=later)
+        chosen, inferred, warnings = result, result.inferred_facts, result.warnings
     else:
         carry(reads)
         await _cancel_trailing_tasks([result])
@@ -1008,73 +1010,66 @@ async def _default_after_others(
             for warning in result.warnings
             if warning.code == UN_SYSTEM_UNAVAILABLE and warning not in second.warnings
         )
-        chosen, facts = second, (*second.inferred_facts, fact)
+        chosen, inferred = second, (*second.inferred_facts, *facts)
         warnings = (*second.warnings, *unavailable)
     timing = dict(result.timing_by_step)
     for step, ms in second.timing_by_step.items():
         timing[step] = timing.get(step, 0) + ms
     return dataclasses.replace(
         chosen,
-        inferred_facts=facts,
+        inferred_facts=inferred,
         warnings=warnings,
         timing_by_step=timing,
         llm_usage=sum_usage(result.llm_usage, second.llm_usage),
     )
 
 
-def _defaulted_fact(
+def _defaulted_facts(
     second: RegionResult,
     *,
     first: ResolveState,
     state: ResolveState,
     plan: _DefaultAfterOthers,
-) -> tuple[DepartureFact | None, str]:
-    """The `dataset_defaulted` departure of `second`, the answer of the pass resolving
-    `state`, when it stands in place of our pass's (`first`), or `None`, and the outcome
-    the pass's log line names.
+) -> tuple[tuple[DepartureFact, ...], str]:
+    """The departures `second`, the answer of the pass resolving `state`, carries when it
+    stands in place of our pass's (`first`), or none, and the outcome the pass's log line
+    names.
 
-    `second` stands when it is `definite`, undoubted, shares our pass's measure values,
-    applies every binding the question named in our pass's reading on a property its own
-    shape declares (`_applies_bindings`), and carries no departure that answers another question
-    (`REFUSING_DEPARTURES`, read by `_refusing_departures`)."""
+    `second` stands when it is `definite`, undoubted, its members and our pass's share
+    known measure values, it applies every binding the question named in our pass's
+    reading on a property its own shape declares (`_applies_bindings`), and it carries no
+    departure that answers another question (`REFUSING_DEPARTURES`, read by
+    `_refusing_departures`). It carries `dataset_defaulted`, and where its measure values
+    differ from ours, `measure_shown_instead` naming both measures: "ODA to Kenya in 2026"
+    reads DAC2a's net ODA, and IATI answers with its gross disbursements."""
     if second.status != "definite":
-        return None, f"kept:{second.status}/{second.no_data_reason}"
+        return (), f"kept:{second.status}/{second.no_data_reason}"
     if state.bind_decision is not None and state.bind_decision.none_first:
-        return None, "kept:doubted"
+        return (), "kept:doubted"
     ours = elected_measure_values(first.shape_draft, first.bindings)
     theirs = elected_measure_values(state.shape_draft, state.bindings)
-    if ours is None or theirs is None or ours.values != theirs.values:
-        return None, "kept:measure_differs"
+    if ours is None or theirs is None:
+        return (), "kept:measure_unknown"
     elected = state.shape_draft
     if elected is None or not _applies_bindings(first, state.bindings, elected):
-        return None, "kept:binding_dropped"
+        return (), "kept:binding_dropped"
     if departed := _refusing_departures(second):
-        return None, f"kept:departed:{','.join(departed)}"
+        return (), f"kept:departed:{','.join(departed)}"
     shown = join_labels([source_label(dataset) for dataset in elected.datasets or ()])
     if not shown:
-        return None, "kept:no_dataset"
-    fact = dataset_defaulted(
+        return (), "kept:no_dataset"
+    defaulted = dataset_defaulted(
         shown=shown,
         defaulted_from=[source_label(dataset) for dataset in plan.defaults],
         last_year=plan.last_year,
     )
-    return fact, "answered"
-
-
-def _later_dataset(state: ResolveState) -> LaterDataset | None:
-    """The datasets of the definite answer of the pass resolving `state` and the measure
-    its bindings elect, for the option a refusal standing on another measure offers
-    (`RegionResult.later_dataset`), or `None` when its elected shape names no dataset or
-    its measure has no label. The label reads as "International Aid Transparency
-    Initiative: gross disbursements"."""
-    elected = state.shape_draft
-    if elected is None or not elected.datasets:
-        return None
-    measure = measure_label_for_partition(elected_measure_values(elected, state.bindings)).text
-    shown = join_labels([source_label(dataset) for dataset in elected.datasets])
-    if measure is None or not shown:
-        return None
-    return LaterDataset(refs=tuple(elected.datasets), label=f"{shown}: {measure}")
+    if ours.values == theirs.values:
+        return (defaulted,), "answered"
+    asked = measure_label_for_partition(ours).text
+    answered = measure_label_for_partition(theirs).text
+    if asked is None or answered is None:
+        return (), "kept:measure_unlabelled"
+    return (measure_shown_instead(read=asked, shown=answered), defaulted), "answered:measure"
 
 
 def _applies_bindings(

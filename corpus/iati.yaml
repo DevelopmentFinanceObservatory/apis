@@ -94,9 +94,26 @@
       window: {kind: range, start: 2026, end: 2026}
       operations: []
 
-- id: iati-aid-kenya-2026-offers-iati
+- id: iati-aid-kenya-2026-answers-iati-gross
   query: aid to Kenya in 2026
-  why: Aid to a recipient reads DAC2a net ODA, which ends in 2024; IATI's gross disbursements are another measure, so the part finds no data and offers IATI as an option.
+  why: Aid to a recipient reads DAC2a net ODA, which ends before 2026, so IATI answers 2026 in gross disbursements, stating the gross measure and dataset_defaulted.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: none}
   expect:
-    no_data: {reason: no_observations}
+    definite:
+      measure:
+        family: iati.disbursement_gross
+      entities: [{dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2026, end: 2026}
+      operations: []
+
+- id: iati-oda-kenya-2026-answers-iati-gross
+  query: ODA to Kenya in 2026
+  why: ODA to a recipient reads DAC2a net ODA, which ends before 2026, so IATI answers 2026 in gross disbursements, stating the gross measure and dataset_defaulted.
+  tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: none}
+  expect:
+    definite:
+      measure:
+        family: iati.disbursement_gross
+      entities: [{dcid: country/KEN, role: destination}]
+      window: {kind: range, start: 2026, end: 2026}
+      operations: []

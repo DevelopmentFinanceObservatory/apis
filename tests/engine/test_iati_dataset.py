@@ -611,6 +611,7 @@ def _recalls(monkeypatch: pytest.MonkeyPatch) -> list[SourceScope | None]:
 
 
 _DEFAULTED = "OECD Creditor Reporting System (CRS) publishes data up to 2025, so this shows IATI."
+_DAC2A_DEFAULTED = "OECD DAC2a publishes data up to 2025, so this shows IATI."
 _IN_2025 = ExtractedDate(kind="point", start="2025")
 _IN_2027 = ExtractedDate(kind="point", start="2027")
 
@@ -837,14 +838,6 @@ _NO_PLACE: tuple[ExtractedEntity, ...] = ()
             _NO_PLACE,
             id="tobacco-no-place",
         ),
-        # DAC2a's bindings elect its net ODA line at Kenya, on the five-tuple of IATI's
-        # gross disbursements.
-        pytest.param(
-            "disbursements",
-            (_DAC2A_NET_ODA, _IATI_DISBURSEMENTS),
-            (_TO_KENYA,),
-            id="disbursements-beside-net-oda",
-        ),
         *(
             pytest.param("net ODA", members, entities, id=f"net-oda-{first}-{place}")
             for members, first in (
@@ -863,8 +856,7 @@ def test_a_second_pass_on_another_reading_leaves_the_default_no_data_standing(
 ):
     """The second pass runs for each of these 2026 parts, and its answer gives way: IATI
     reads no tobacco use control and no net ODA, so its pass ends without a definite
-    answer, and its gross disbursements are another measure than DAC2a's net line, so they
-    do not stand in for it. The default no-data answer stands."""
+    answer. The default no-data answer stands."""
     recalls = _recalls(monkeypatch)
     llm = _DefaultSeatLLM(variable, date=_IN_2026, entities=entities)
     place = " to Kenya" if entities else ""
@@ -886,15 +878,13 @@ def test_a_second_pass_on_another_reading_leaves_the_default_no_data_standing(
     ],
     ids=["dac2a-first", "iati-first", "dac2a-alone"],
 )
-def test_oda_to_kenya_after_the_default_years_keeps_dac2a_and_offers_iati(
+def test_oda_to_kenya_after_the_default_years_answers_iatis_gross_disbursements(
     monkeypatch: pytest.MonkeyPatch, members: tuple[str, ...], recalled: int | None
 ):
-    """DAC2a's net ODA line reads "ODA", and IATI's gross disbursements are another
-    measure, so "ODA to Kenya in 2026" offers DAC2a's line, finds no data after DAC2a's
-    last year, and the second pass's IATI answer does not stand in for it. The refusal
-    offers it as one option, the part naming IATI, labelled with the measure it shows,
-    whether or not recall found an IATI shape. Posted back, the option answers from
-    IATI."""
+    """DAC2a's net ODA line reads "ODA", so "ODA to Kenya in 2026" offers DAC2a's line and
+    finds no data after DAC2a's last year. The second pass answers from IATI's gross
+    disbursements, whether or not recall found an IATI shape, and the part states both the
+    dataset and the measure it shows in place of DAC2a's."""
     broadest = _iati_broadest_disbursements()
     _patch_coverage(monkeypatch, iati=[(broadest, "fcdo", _FCDO_PARTY, _KEN, _IATI_YEARS)])
     llm = _DefaultSeatLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,))
@@ -903,22 +893,18 @@ def test_oda_to_kenya_after_the_default_years_keeps_dac2a_and_offers_iati(
     response = _resolve("ODA to Kenya in 2026", llm, graph)
 
     assert _offered(llm.bind_prompts[0]) == ["FinancialFlow disbursements, OECD DAC2a"]
-    _no_defaulted(response)
     (part,) = response.parts
-    (option,) = part.no_data.options
-    assert option.label == "IATI: gross disbursements"
-    assert option.mentions == ["ODA"]
-    (posted,) = option.data_query.parts
-    assert [(source.ref, source.polarity) for source in posted.sources] == [(_IATI, "include")]
-    answered = offline_resolve(
-        ResolveRequest(input=option.data_query),
-        graph=graph,
-        llm=_DefaultSeatLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,)),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
-    (answer,) = answered.parts
-    assert isinstance(answer, DefinitePart), answer
-    assert _sources(answer.spec) == [_IATI]
+    assert isinstance(part, DefinitePart), part
+    assert _sources(part.spec) == [_IATI]
+    assert [(d.code, d.binding_ref, d.shown, d.text) for d in part.departures] == [
+        (
+            "measure_not_applied",
+            None,
+            "gross disbursements",
+            "This shows gross disbursements, not net disbursements.",
+        ),
+        ("dataset_defaulted", "source:", "IATI", _DAC2A_DEFAULTED),
+    ]
 
 
 @pytest.mark.usefixtures("listing")
@@ -1544,19 +1530,23 @@ def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
     """Recall returns IATI's disbursements alone, and IATI holds Uganda through 2026 while
     the default tables stop at 2024. A part naming no source answers from a default table:
     the CRS family joins recall, and IATI leaves the bind because the index's default
-    families publish gross disbursements, whatever recall returned. "latest" answers 2024
-    from a default table, and 2025 finds no data, in place of answering from IATI."""
+    families publish gross disbursements, whatever recall returned. The step after the
+    election moves the part to DAC2a, the house rule's recipient table
+    (`phase_rank_bind._house_dataset_step`). "latest" answers 2024 from it, and 2025,
+    which neither default table holds, finds no data, in place of answering from IATI."""
     members = _recalled_alone(_IATI_DISBURSEMENTS)
     patch_coverage(
         monkeypatch,
         [
             (_IATI_DISBURSEMENTS, "fcdo", _FCDO_PARTY, _UGA, [*_YEARS, 2025, 2026]),
             *((dcid, "crs", _GBR, _UGA, _YEARS) for dcid in members[1:]),
+            (_DAC2A_NET_ODA, "dac2a", _GBR, _UGA, _YEARS),
         ],
-        role_names=_role_names(members),
+        role_names=_role_names((*members, _DAC2A_NET_ODA)),
         facet_metadata={
             "fcdo": FacetMetadata(provenance_id=_FCDO, unit="USD"),
             "crs": FacetMetadata(provenance_id=_CRS, unit="USD"),
+            "dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD"),
         },
     )
     llm = _DatedLLM("disbursements", date=date, entities=(_TO_UGANDA,))
@@ -1566,14 +1556,14 @@ def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
         else ("disbursements to Uganda in 2025")
     )
 
-    response = _resolve(query, llm, _graph("disbursements", *members, recalled=1))
+    response = _resolve(query, llm, _graph("disbursements", *members, _DAC2A_NET_ODA, recalled=1))
 
     assert llm.bind_prompts
     assert not any(", IATI\n" in prompt for prompt in llm.bind_prompts)
     (part,) = response.parts
     if date.kind == "latest":
         assert isinstance(part, DefinitePart), part
-        assert _sources(part.spec) == [_CRS]
+        assert _sources(part.spec) == [_DAC2A]
     else:
         assert isinstance(part, NoDataPart), part
         assert part.no_data.reason == "no_observations"
@@ -1635,10 +1625,14 @@ def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
     assert all(not codes for codes in frame_codes), frame_codes
 
 
-def test_oda_to_kenya_recalling_iati_beside_dac1_answers_the_crs(monkeypatch: pytest.MonkeyPatch):
+def test_oda_to_kenya_recalling_iati_beside_dac1_answers_the_recipient_default(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """ "ODA to Kenya" whose recall returns IATI's disbursements beside DAC1's donor totals
     gains the CRS family IATI's rows bring in. IATI leaves the unnamed part and DAC1 is
-    refused for want of a recipient, so the part answers from the CRS."""
+    refused for want of a recipient, so the election takes the CRS, and the step after it
+    moves the part to DAC2a, the house rule's recipient table
+    (`phase_rank_bind._house_dataset_step`)."""
     hits = [
         DetectedSV(dcid=dcid, score=0.9, type_of="StatisticalVariable", sentence=None)
         for dcid in (_IATI_DISBURSEMENTS, _DAC1_GROSS_ODA)
@@ -1651,11 +1645,53 @@ def test_oda_to_kenya_recalling_iati_beside_dac1_answers_the_crs(monkeypatch: py
     _patch_coverage(monkeypatch, crs=[(dcid, "crs", _GBR, _KEN, _CRS_YEARS) for dcid in crs])
     llm = _ScriptedLLM("ODA", entities=(_TO_KENYA,))
 
-    response = _resolve("ODA to Kenya", llm, _graph("ODA", *members, recalled=2))
+    response = _resolve("ODA to Kenya", llm, _graph("ODA", *members, _DAC2A_NET_ODA, recalled=2))
 
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
-    assert _sources(part.spec) == [_CRS]
+    assert _sources(part.spec) == [_DAC2A]
+
+
+def test_oda_to_kenya_in_a_year_no_default_table_holds_moves_to_dac2a(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """ "ODA to Kenya in 2026" elects the CRS as "ODA to Kenya" does, and neither the CRS
+    nor DAC2a holds a 2026 series there, so the coverage cannot set DAC2a below the CRS
+    (`phase_rank_bind._beside_the_seat`) and the step after the election moves the part to
+    DAC2a, the house rule's recipient table. The part finds no data in 2026, as "aid to
+    Kenya in 2026" does, where the CRS would have fallen back to IATI's 2026 rows."""
+    hits = [
+        DetectedSV(dcid=dcid, score=0.9, type_of="StatisticalVariable", sentence=None)
+        for dcid in (_IATI_DISBURSEMENTS, _DAC1_GROSS_ODA)
+    ]
+    index = get_index()
+    members = tuple(
+        h.dcid for h in with_rival_families(hits, catalogue=current_catalogue(), index=index)
+    )
+    crs = [dcid for dcid in members if index.family_by_dcid[dcid].datasets == (_CRS,)]
+    broadest = _iati_broadest_disbursements()
+    _patch_coverage(
+        monkeypatch,
+        crs=[(dcid, "crs", _GBR, _KEN, _CRS_YEARS) for dcid in crs],
+        iati=[(broadest, "fcdo", _FCDO_PARTY, _KEN, _IATI_YEARS)],
+    )
+    llm = _DatedLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,))
+    graph = _graph("ODA", *members, _DAC2A_NET_ODA, broadest, recalled=2)
+    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+
+    response = _resolve("ODA to Kenya in 2026", llm, graph)
+
+    seats = [
+        json.loads(message.removeprefix("house_dataset_seat "))
+        for r in caplog.records
+        if (message := r.getMessage()).startswith("house_dataset_seat ")
+    ]
+    assert [seat["moved"] for seat in seats] == [True]
+
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart), part
+    assert part.no_data.reason == "no_observations"
+    assert [d.code for d in part.departures] == ["year_unavailable"]
 
 
 def test_purchase_of_equity_with_iati_recalled_alone_keeps_iati(

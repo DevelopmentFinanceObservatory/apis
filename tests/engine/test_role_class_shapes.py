@@ -610,6 +610,105 @@ def test_a_tie_only_the_walk_sees_is_not_answered_from_the_sample(nodes: dict):
         )
 
 
+_IDS_BILATERAL = "Amount_FinancialFlow_Disbursement_IDSCreditorTypeBLAT_Nominal"
+_IDS_IMF_CREDIT = "Amount_FinancialFlow_Disbursement_DebtInstrument_Nominal"
+# The recalled sample of "external debt disbursements to Kenya": a World Bank IDS recipient
+# total by creditor type and a lender's series keyed on the financing resource. The fixture
+# index lists every IDS row of the five-tuple, the total's by-creditor twin included, so the
+# walk elects over them (`code_index.members.listed_group`).
+_IDS_TWINNED_NODES = {
+    _IDS_BILATERAL: _node(
+        "Disbursements on external debt, bilateral creditors",
+        _RECIPIENT,
+        population_type="FinancialFlow",
+        financialFlowType="Disbursement",
+        idsCreditorType="IDSCreditorTypeBLAT",
+    ),
+    _IDS_IMF_CREDIT: _node(
+        "Disbursements on external debt (debt instrument)",
+        _PAIR,
+        population_type="FinancialFlow",
+        financialFlowType="Disbursement",
+        financingResource="DebtInstrument",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("role_keys", "roles", "imf_credit", "label"),
+    [
+        (("destination",), _RECIPIENT, False, "FinancialFlow [financialFlowType=Disbursement]"),
+        (
+            ("origin", "destination"),
+            _PAIR,
+            True,
+            _IDS_TWINNED_NODES[_IDS_IMF_CREDIT]["label"],
+        ),
+    ],
+    ids=["external debt disbursements to Kenya", "from China to Kenya"],
+)
+def test_ids_disbursements_elect_the_twinned_totals_for_a_recipient_alone(
+    bind_catalogue, role_keys, roles, imf_credit, label
+):
+    """Every IDS recipient total of disbursements displaces its by-creditor twin, and the
+    lender's series has none. With the recipient alone bound, the walk elects the totals
+    in place of refusing on the tie. With the creditor bound too, the series by creditor
+    answer, the lender's among them. The sample is named by the lender's series. Where the
+    walk leaves it out, the label names what the elected series share; where the walk
+    elects it, the label keeps its name, the one recall read the query's words against, as
+    "concessional loans to Sri Lanka" keeps IDS's concessional debt disbursements. The catalogue
+    holds a family of the five-tuple, as the dev build's mixes CRS and IDS rows, and the
+    fake graph labels no property or value."""
+    nodes = _IDS_TWINNED_NODES
+    bind_catalogue(
+        restrictive_catalogue(
+            provenances=[provenance_row(_WDI, BASE)],
+            base_variables={dcid: ([_WDI], []) for dcid in nodes},
+            arcs=build_arc_tables(
+                dfo={},
+                base={dcid: node["arcs"] for dcid, node in nodes.items()},
+                schema={},
+            ),
+        )
+    )
+    # Recall scores the lender's series first, so the sample takes its name.
+    (shape,) = derive_shapes(
+        confirmed_svs=list(nodes),
+        graph=FakeGraph(nodes=nodes, obs={}, detect={}, resolve={}),
+        sv_scores={_IDS_IMF_CREDIT: 0.9, _IDS_BILATERAL: 0.8},
+    )
+    disbursement = SlotBindingDraft(
+        axis="how",
+        property_dcid="financialFlowType",
+        kind="value",
+        value_dcids=["Disbursement"],
+        evidence="mentioned",
+    )
+
+    listed = {
+        row.dcid: _index_row_node(row)
+        for row in get_index().listed_statvars
+        if row.population_type == "FinancialFlow"
+        and row.constraint_properties.get("financialFlowType") == "Disbursement"
+    }
+
+    resolution = _resolved(
+        shape,
+        *role_keys,
+        bindings=[disbursement],
+        walks=RoleClassWalks(_walk_reader(nodes)),
+        arcs_graph=FakeGraph(nodes={**listed, **nodes}, obs={}, detect={}, resolve={}),
+    )
+
+    members = resolution.value.sv_arc_facts or {}
+    assert resolution.authority in {MembershipAuthority.AUTHORITATIVE, MembershipAuthority.PROVEN}
+    assert set(resolution.value.declared_roles or ()) == set(roles)
+    assert (_IDS_IMF_CREDIT in members) is imf_credit
+    assert (_IDS_BILATERAL in members) is not imf_credit
+    assert shape.label == nodes[_IDS_IMF_CREDIT]["label"]
+    assert resolution.value.label == label
+
+
 def test_the_walk_runs_once_for_a_query_asked_twice():
     shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
     reader = _walk_reader(_DEBT_NODES)

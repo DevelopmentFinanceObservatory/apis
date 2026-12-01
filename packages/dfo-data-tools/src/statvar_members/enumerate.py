@@ -2161,7 +2161,11 @@ def elect_role_class(
     of the family alone, since an id of a role set the election does not read dominates
     nothing. Role sets none of which sits inside all the others all survive, as do nested
     role sets whose ids hold other constraint keys: a series with fewer roles is the
-    total of none that breaks down by another property. `tied` reports both."""
+    total of none that breaks down by another property. `tied` reports both. Nested role
+    sets on other keys elect the smallest when twins prove it the totals
+    (`_twin_proven_totals`): each id left that declares it displaced its twin, and no
+    other id left has one. Recipient-only IDS disbursements elect so, where the walk and
+    the Datasets mint refused them with `MemberRoleDisagreement`."""
     return elect_role_class_of(
         role_class_facts(
             {dcid: constraints_by_id[dcid] for dcid in order},
@@ -2239,8 +2243,9 @@ def _elect_under(
     survivor_classes = {class_of[dcid] for dcid in survivors} if displaced else minimal
     role_sets = {role_class.role_set for role_class in survivor_classes}
     smallest = min(role_sets, key=len, default=frozenset())
-    if not all(smallest <= role_set for role_set in role_sets) or not _keys_inside(
-        survivor_classes, smallest
+    if not all(smallest <= role_set for role_set in role_sets) or not (
+        _keys_inside(survivor_classes, smallest)
+        or _twin_proven_totals(facts, survivors, displaced, smallest)
     ):
         return RoleClassElection(family=covered, members=survivors, tied=True, role_keys=role_keys)
     family_classes = {role_class for role_class in candidates if role_class.role_set == smallest}
@@ -2262,6 +2267,39 @@ def _elect_under(
     }
     members = tuple(dcid for dcid in family if class_of[dcid] in family_minimal)
     return RoleClassElection(family=family, members=members, tied=False, role_keys=role_keys)
+
+
+def _twin_proven_totals(
+    facts: RoleClassFacts,
+    survivors: Sequence[str],
+    displaced: Collection[str],
+    role_set: frozenset[str],
+) -> bool:
+    """Whether the survivors declaring `role_set` are totals their dataset publishes over
+    the roles the other survivors add, and those others are series it publishes only by
+    those roles.
+
+    Each survivor declaring `role_set` displaced a role twin among the ids elected over
+    (`_displaced`), so the dataset publishes its constraint map both ways. No other survivor
+    has a role twin among those ids, so none is a breakdown of a total the election reads.
+    World Bank IDS publishes its recipient totals of disbursements by creditor type, debtor
+    type, maturity, guarantee and netting, each beside its by-creditor twin, and two
+    by-creditor series keyed on the financing resource that hold one lender each, the
+    International Monetary Fund and the International Development Association. A question
+    binding the recipient alone elects the totals. One binding the creditor too elects the
+    lender's series, which alone place it. A recipient-only series with no twin proves no
+    total, so a guaranteed debt total beside debt by creditor still ties."""
+    displaced_maps = {facts.twin_of[dcid][0] for dcid in displaced}
+    totals = False
+    for dcid in survivors:
+        if facts.class_of[dcid].role_set == role_set:
+            twin = facts.twin_of.get(dcid)
+            if twin is None or twin[0] not in displaced_maps:
+                return False
+            totals = True
+        elif dcid in facts.twin_of:
+            return False
+    return totals
 
 
 def _keys_inside(classes: Collection[RoleClass], role_set: frozenset[str]) -> bool:

@@ -138,7 +138,9 @@ class Diagnostics(StrictModel):
         default=None,
         description=(
             "per-request LLM token counts {input_tokens, output_tokens, cached_tokens}, "
-            "plus {jev_input_tokens, jev_output_tokens} when Jev answered a call, and "
+            "plus {jev_input_tokens, jev_output_tokens} when Jev answered a call, "
+            "{decision_input_tokens, decision_output_tokens} when the decision model "
+            "answered the house move's questions, and "
             "uncounted_calls, the calls sent whose tokens no response reported"
         ),
     )

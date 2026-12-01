@@ -5,7 +5,8 @@ includes request options, the engine fingerprint, day, graph generation,
 coverage stamp, and conversion catalogue revision; token changes invalidate
 both layers.
 Layer 1 adds the normalised query; layer 2 adds the effective extraction
-and raw-text signals, or a parsed request's whole input. The part memo keys a
+and raw-text signals, or a parsed request's input with the scope each part states in
+place of the user's message and carried entries (`parsed_key`). The part memo keys a
 resubmitted identity on its whole payload, the engine options and the same stamps.
 The `l1_`, `l2_` and `m_` prefixes separate keys.
 Entry encoding and storability checks also live here.
@@ -125,6 +126,7 @@ def scope_document(
     binder: str,
     model: str,
     engine_model: str,
+    move_decision_model: str,
     seed: int | None,
     today: str,
     graph_generation: str,
@@ -141,7 +143,10 @@ def scope_document(
     place-as-constraint default, qualifier coverage mode and the bar its rated words are
     held to, build commit, the binder the
     request resolved to and the model it answers with, the engine's Gemini model, which
-    runs extraction and every other model call whichever binder answers, seed, day, graph
+    runs extraction and every other model call whichever binder answers, the decision
+    model the Gemini route asks the house move's questions
+    (`SearchSettings.move_decision_model`), whose answers decide where a part answers,
+    seed, day, graph
     and coverage
     stamps, the revision of the conversion catalogue the request
     bound (None when it bound none), and the build of the origin catalogue it bound with
@@ -167,6 +172,7 @@ def scope_document(
         "binder": binder,
         "model": model,
         "engine_model": engine_model,
+        "move_decision_model": move_decision_model,
         "seed": seed,
         "today": today,
         "graph_generation": graph_generation,

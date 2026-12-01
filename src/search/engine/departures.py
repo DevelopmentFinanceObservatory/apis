@@ -26,8 +26,9 @@ no-data answer for years its series holds no point in carries `year_unavailable`
 recipient carries `core_contribution_read` (`_core_contribution_facts`). An answer the pass
 for a dataset declaring `default_after_others` gives in place of the default datasets'
 no-data answer carries `dataset_defaulted` (`dataset_defaulted`,
-`region.pipeline._default_after_others`), beside the answer's other unwarned departures
-(`RegionResult.inferred_facts`).
+`region.pipeline._default_after_others`), and `measure_not_applied` when it shows another
+measure than the default datasets read (`measure_shown_instead`), beside the answer's other
+unwarned departures (`RegionResult.inferred_facts`).
 
 A part states one `entity_unavailable` per role whichever reads raised it
 (`merged_entity_facts`), and only the facts that tell its reader something its heading and
@@ -200,8 +201,11 @@ def stated_facts(
 
 
 def _qualifier_stated(fact: DepartureFact, stated: Sequence[frozenset[str]]) -> bool:
-    """Whether `fact` is a measure qualifier one of `stated` already holds."""
+    """Whether `fact` is a measure qualifier one of `stated` already holds. A measure
+    shown in place of the default's (`measure_shown_instead`) is no qualifier."""
     if fact.code != "measure_not_applied" or fact.binding_ref == UNIT_REF or fact.left_out:
+        return False
+    if fact.shown is not None:
         return False
     asked = content_words(fact.asked or "")
     return any(asked <= words for words in stated)
@@ -223,6 +227,14 @@ def measure_not_applied(*, asked: str, property_dcid: str | None) -> DepartureFa
         binding_ref=f"how:{property_dcid}" if property_dcid else None,
         asked=asked,
     )
+
+
+def measure_shown_instead(*, read: str, shown: str) -> DepartureFact:
+    """An answer showing the measure labelled `shown` where the part's default datasets
+    read the measure labelled `read` ("net ODA"), from a dataset that publishes the years
+    asked on `shown` alone (`region.pipeline._default_after_others`). It names no request
+    words, so it reads the same on every door, and no slot edit clears it."""
+    return DepartureFact(code="measure_not_applied", binding_ref=None, shown=shown, values=(read,))
 
 
 def exclusion_not_applied(*, asked: str) -> DepartureFact:

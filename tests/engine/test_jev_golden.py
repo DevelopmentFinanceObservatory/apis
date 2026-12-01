@@ -13,11 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from search.engine.binders.jev_assemble import JevAnswers
+from search.engine.binders.jev_assemble import JevAnswers, assemble_quantity, bind_result
+from search.engine.binders.jev_menu import jev_menu
 from tests.engine._jev_golden import (
     GOLDEN,
     asked_ids,
     golden_paths,
+    ground,
     load_item,
     replay,
     store_expected,
@@ -29,7 +31,7 @@ _PATHS = golden_paths()
 
 
 def test_the_golden_set_is_present():
-    assert len(_PATHS) == 36
+    assert len(_PATHS) == 37
 
 
 @pytest.mark.parametrize("path", _PATHS, ids=lambda p: p.stem)
@@ -67,13 +69,36 @@ def test_the_house_policies_run_once_on_an_election_and_never_on_an_ask(path: Pa
     assert item.policies.calls == (0 if out["bind"]["ask"] else 1)
 
 
-def test_a_house_policy_moves_the_loan_to_the_taxonomy_that_states_it():
+@pytest.mark.parametrize("path", _PATHS, ids=lambda p: p.stem)
+def test_a_redraft_of_the_elected_shape_gives_the_election_s_drafts(path: Path):
+    """The step after the election drafts the house rule's dataset's shape the menu holds
+    from the bind's own answers (`BindResult.redraft`), so drafting the elected shape so
+    gives the drafts the election gave it."""
+    item = load_item(path)
+    shapes = item.request.shapes
+    quantity = ground(
+        assemble_quantity(item.answers, item.denominators), item.quantity_variable, shapes
+    )
+    result, _conf = bind_result(
+        jev_menu(item.request), item.answers, stated_form=quantity.stated_form
+    )
+
+    if result.output.ask is None:
+        assert result.redraft is not None
+        assert list(result.redraft(result.output.chosen_shape_index)) == list(
+            result.output.bindings
+        )
+
+
+def test_the_loan_stands_beside_the_pick_on_the_taxonomy_that_states_it():
     """ "World Bank loans" to Tanzania, with Jev's support for the CRS purpose "action
     relating to debt" at 0.01 in place of the stored 0.67, and no ``none`` share in
     ``electq`` in place of the stored 0.95, under which the part asks (the golden item):
-    the loan is then the one constraint Jev recognised on its CRS pick, DAC2a, the
-    recipient default, states it as non-grant finance in its own taxonomy, and the policy
-    moves the part there."""
+    the loan is then the one constraint Jev recognised on its CRS pick, and DAC2a, the
+    recipient default, states it as non-grant finance in its own taxonomy. The bind's own
+    step chooses no dataset, so the CRS pick stands with DAC2a left standing beside it,
+    and Jev's own answers draft the loan onto DAC2a (`BindResult.redraft`), as the step
+    after the election drafts the shape it moves to (`phase_rank_bind._take_seat`)."""
     item = load_item(GOLDEN / "synthetic-74b382efc5_p0.json")
     stored = item.answers
     electq = {k: p for k, p in stored.choices["electq"].items() if k != "none"}
@@ -81,11 +106,18 @@ def test_a_house_policy_moves_the_loan_to_the_taxonomy_that_states_it():
         nouls={**stored.nouls, "n|how:crsPurpose|8": 0.01},
         choices={**stored.choices, "electq": electq},
     )
+    shapes = item.request.shapes
+    quantity = ground(assemble_quantity(answers, item.denominators), item.quantity_variable, shapes)
 
     out, _conf = replay(item, answers=answers)
+    result, _conf = bind_result(jev_menu(item.request), answers, stated_form=quantity.stated_form)
 
-    assert out["bind"]["shape"] == 1
-    assert out["rules"] == ["house: default_dataset"]
-    assert ["how", "dacTypeOfFinance", "value", ["DACTypeOfFinanceNonGrants"], "mentioned"] in out[
-        "bind"
-    ]["bindings"]
+    assert out["bind"]["shape"] == 0
+    assert out["rules"] == []
+    assert result.policy_pool is not None and result.policy_choice is not None
+    assert 1 in set(result.policy_pool.measuring) - result.policy_choice.dropped
+    assert result.redraft is not None
+    loan = ("how", "dacTypeOfFinance", "value", ["DACTypeOfFinanceNonGrants"], "mentioned")
+    assert loan in [
+        (d.axis, d.property_dcid, d.kind, d.value_dcids, d.evidence) for d in result.redraft(1)
+    ]

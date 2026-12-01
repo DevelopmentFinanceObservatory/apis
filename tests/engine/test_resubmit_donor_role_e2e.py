@@ -1038,7 +1038,7 @@ def test_bound_recipient_open_donor_resubmit_warns_about_the_open_origin_axis(mo
     assert region.status == "definite", region.no_data_reason
     defaulted = [w for w in region.warnings if w.code == "role_scope_defaulted"]
     assert [w.message for w in defaulted] == [
-        "No provider was named, so the answer covers every provider with data."
+        "No creditor was named, so the answer covers every creditor with data."
     ]
     facts = region.specs[0].resolved.role_axis_facts
     assert facts is not None

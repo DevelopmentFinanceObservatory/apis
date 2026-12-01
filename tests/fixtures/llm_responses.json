@@ -26617,5 +26617,69 @@
         "end": "2022"
       }
     ]
+  },
+  "ExclusionRead@3c024839b279:e211eb2a8f87798413ad0c77a4bfabd091fff55d": {
+    "exclusions": []
+  },
+  "Extraction@840d8db0c01a:b0a5b4447a4fca337986ce5d30398d7c038ed83f": {
+    "kind": "resolution",
+    "variables": [
+      "ODA"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [
+      {
+        "verb": "forecast",
+        "variable": 0,
+        "phrase": "in 2026",
+        "over": null
+      }
+    ],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "_UniversalBindOutput@7105c7d81a38:6464c49d979204294022783d5b7d9afcfe4d4054": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "dac2aAidType",
+        "kind": "value",
+        "value_dcids": [
+          "DAC2aAidType206"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "dacTypeOfFinance",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
   }
 }

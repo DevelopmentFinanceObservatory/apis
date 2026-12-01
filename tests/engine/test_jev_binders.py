@@ -44,7 +44,12 @@ from search.engine.binders.jev_assemble import (
 )
 from search.engine.binders.jev_client import JevError
 from search.engine.binders.jev_menu import jev_menu
-from search.engine.binders.jev_request import bind_request, quantity_request, restated_request
+from search.engine.binders.jev_request import (
+    bind_request,
+    move_questions,
+    quantity_request,
+    restated_request,
+)
 from search.engine.binders.jev_split import RequestTooLarge
 from search.engine.clients import llm as llm_client
 from search.engine.clients.llm import sum_usage
@@ -280,6 +285,81 @@ def test_the_bind_rates_each_nominated_word_in_its_own_request():
     assert plain_questions.keys() <= questions.keys()
     assert not [qid for qid in plain_questions if qid.startswith("unread|")]
     assert result.stated_words == {(0, "official"): 0.2, (1, "development assistance"): 0.7}
+
+
+# A golden menu of two DAC1 shapes, with no shape of another house default dataset, and
+# its bind request as the builder wrote it before the move questions existed.
+_FIRST_REQUEST_ITEM = GOLDEN / "corpus-106c737765_p0.json"
+_FIRST_REQUEST_BASE = GOLDEN.parent / "first_request_corpus-106c737765_p0.json"
+
+
+def test_a_bind_sends_the_request_it_sent_before_the_house_move_questions():
+    """The house move asks its questions in a request of their own after the election
+    (`phase_rank_bind._judge_move`), so a bind's request, here over two DAC1 shapes, is
+    byte for byte the one the builder wrote before the move questions."""
+    state, questions = bind_request(jev_menu(load_item(_FIRST_REQUEST_ITEM).request))
+
+    sent = json.dumps({"state": state, "questions": questions}, indent=1) + "\n"
+    assert sent == _FIRST_REQUEST_BASE.read_text()
+
+
+_GEMINI_FIRST_REQUEST_BASE = GOLDEN.parent / "gemini_first_request_corpus-106c737765_p0.json"
+
+
+class _StopAtPrompt(Exception):
+    pass
+
+
+class _PromptRecordingLLM:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def generate_structured(self, *, prompt, system, schema):
+        self.calls.append(
+            {"prompt": prompt, "system": system, "schema": schema.model_json_schema()}
+        )
+        raise _StopAtPrompt
+
+
+def test_the_gemini_bind_sends_the_request_it_sent_before_the_move_questions():
+    """The Gemini binder's bind call, over the two DAC1 shapes the Jev check reads, sends
+    byte for byte the prompt, system instruction and schema it sent before the move
+    questions: the Gemini route asks them of the decision model in a call of its own
+    (`gemini_decision`)."""
+    request = load_item(_FIRST_REQUEST_ITEM).request
+    llm = _PromptRecordingLLM()
+
+    with pytest.raises(_StopAtPrompt):
+        asyncio.run(GeminiBinder().bind(request, llm=llm))
+
+    sent = json.dumps(llm.calls[0], indent=1) + "\n"
+    assert sent == _GEMINI_FIRST_REQUEST_BASE.read_text()
+
+
+def test_the_move_questions_ask_a_split_and_a_narrow_noul_on_each_slot():
+    """Each slot the elected shape keys by and the house rule's table lacks takes a
+    ``split|P`` and a ``narrow|P`` noul over the state field named, both quoting the house
+    rule's table and its reading (`jev_request.move_questions`)."""
+    context = {
+        "house_table": "'Financial flow disbursements, OECD DAC2a'",
+        "house_reading": "aid type 'official development assistance'",
+    }
+
+    questions = move_questions(
+        (("crsPurpose", "sector"), ("crsTypeOfFlow", "flow")), field="query", context=context
+    )
+
+    assert sorted(questions) == [
+        "narrow|crsPurpose",
+        "narrow|crsTypeOfFlow",
+        "split|crsPurpose",
+        "split|crsTypeOfFlow",
+    ]
+    assert all(question["type"] == "noul" for question in questions.values())
+    assert "`query`" in questions["split|crsPurpose"]["instructions"]
+    for qid in ("split|crsPurpose", "narrow|crsPurpose"):
+        assert context["house_table"] in questions[qid]["instructions"]
+        assert context["house_reading"] in questions[qid]["instructions"]
 
 
 # "lower secondary completion rate for girls in rural Nigeria" on a completion rate the
