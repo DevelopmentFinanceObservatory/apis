@@ -438,7 +438,7 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
 
         return recorded
 
-    related = slow_related_reads(monkeypatch)
+    related, _release = slow_related_reads(monkeypatch)
     for name in (
         "start_answer_related_read",
         "note_denominator_unverified",

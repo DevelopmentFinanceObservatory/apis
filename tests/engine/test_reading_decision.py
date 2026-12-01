@@ -470,12 +470,13 @@ def test_a_finished_answer_decided_again_chooses_no_composite(
         return decide_spec_scope(spec, **kwargs)
 
     monkeypatch.setattr(scope_decision, "decide_spec_scope", deciding)
-    related = slow_related_reads(monkeypatch)
+    related, release = slow_related_reads(monkeypatch)
     awaited: list[Any] = []
     with_related = phase_answer.with_related
 
     async def awaiting(spec: Any, read: Any) -> Any:
         awaited.append(read)
+        release.set()
         return await with_related(spec, read)
 
     monkeypatch.setattr(phase_answer, "with_related", awaiting)
