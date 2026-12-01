@@ -377,10 +377,11 @@ def test_a_re_render_from_an_aged_frame_holds_one_permit_from_the_frame_read_to_
     version_store, monkeypatch: pytest.MonkeyPatch
 ):
     """With one materialise permit, the re-render of a link whose frame aged out takes it
-    once: the frame's renewal and read, its decode, the coverage snapshot and the render all
-    happen while it is held, and the call does not wait on itself. The clicked object's own
-    renewal, a server-side copy that finds the object gone, reads nothing and takes no permit
-    before that."""
+    once: the frame's read, its decode and the render happen while it is held, and the call
+    does not wait on itself. The frame's renewal, a server-side copy that reads nothing, and
+    the coverage snapshot come before it, as the clicked object's own renewal, a copy that
+    finds the object gone, does, so the permit waits only on the read of the bytes it
+    prices."""
     log = _PermitLog()
     monkeypatch.setattr(
         deps_module, "build_ledger", lambda _settings: ledger_of(1, _CountedLedger, log=log)
@@ -429,25 +430,23 @@ def test_a_re_render_from_an_aged_frame_holds_one_permit_from_the_frame_read_to_
 
     assert resp.status_code == 302, resp.text
     kinds = log.kinds()
-    # The clicked object's own renewal, a copy that finds the object gone, reads nothing and
-    # takes no permit.
-    assert kinds[:1] == ["renew"]
-    re_render = kinds[1:]
+    # The clicked object's own renewal, a copy that finds the object gone, and the frame's
+    # renewal, a copy that reads nothing, take no permit.
+    assert kinds[:3] == ["renew", "frame_renew", "snapshot"]
+    re_render = kinds[3:]
     assert re_render[0] == "acquire" and re_render[-1] == "release"
     assert re_render.count("acquire") == re_render.count("release") == 1
     assert [kind for kind in re_render if kind != "write"][1:-1] == [
-        "frame_renew",
         "frame_read",
         "decode",
-        "snapshot",
         "render",
     ]
     # No frame bytes are read, decoded or rendered outside the permit.
     assert log.held_at("frame_read") == log.held_at("decode") == log.held_at("render") == {1}
-    assert log.held_at("renew") == {0}
+    assert log.held_at("renew") == log.held_at("frame_renew") == {0}
     assert log.held_at("write") == {1}
-    # The render's coverage snapshot is taken under the permit, where no reload replaces it.
-    assert log.held_at("snapshot") == {1}
+    # The coverage snapshot is the request's bound release's, whenever it is taken.
+    assert log.held_at("snapshot") == {0}
 
 
 def test_a_re_render_frees_the_aged_frame_before_its_permit_is_released(

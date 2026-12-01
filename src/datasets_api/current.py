@@ -127,7 +127,12 @@ from datasets_api.manifest import (
     stored_manifest_facts,
     stored_output_profile,
 )
-from datasets_api.manifest_models import ArtifactEntryModel, Manifest, year_coverage_counted
+from datasets_api.manifest_models import (
+    ArtifactEntryModel,
+    CitationSource,
+    Manifest,
+    year_coverage_counted,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import (
     NullOperationStore,
@@ -798,6 +803,37 @@ def _stored_xlsx_splits_totals(
     )
 
 
+type RenderCitations = tuple[dict[str, CitationSource], bool]
+"""The sources a render from a stored frame cites by ref, and whether the graph reads behind
+them answered (`render_citations`)."""
+
+
+def render_citations(
+    manifest: Manifest,
+    *,
+    options: MintOptions,
+    deps: DefinitionDeps,
+    coverage_index: CoverageIndex,
+) -> RenderCitations:
+    """The sources a head-hit render of `options` from the stored version `manifest` cites,
+    and whether the graph reads behind them answered (`serve.bundle_citations`): a bundle's
+    stored citation with its empty fields filled by a live graph read within the request
+    deadline, and the stored citation unread for any other rendering. It reads records alone,
+    so a render reads it before it takes a ledger reservation, and the holder waits on no
+    graph read."""
+    return bundle_citations(
+        manifest.citation,
+        options=options,
+        on_record=True,
+        # A head hit renders only when no artifact is linked under the request's key.
+        linked=False,
+        documentation_complete=True,
+        graph=deps.graph,
+        deadline=deps.deadline,
+        coverage_index=coverage_index,
+    )
+
+
 def _rendered_from_frame(
     *,
     subject_id: str,
@@ -810,10 +846,12 @@ def _rendered_from_frame(
     plan: StoredRenderPlan,
     artifact_store: ArtifactStore,
     recorded_cut: PartyTotalsCut | None,
+    citations: RenderCitations,
 ) -> tuple[RenderedDefinition, bool]:
     """The rendering `options` names, rendered from the stored frame `frame` of the version
-    `manifest` and written to `artifact_store`, and whether its bundle documentation is
-    complete. `_render_frame` describes the render."""
+    `manifest` and written to `artifact_store` citing `citations`, read before the frame
+    (`render_citations`), and whether its bundle documentation is complete. `_render_frame`
+    describes the render."""
     # The callers read no frame of a version its own frame does not serve.
     assert plan.frame_mode is not None
     table = frame.frame
@@ -830,17 +868,7 @@ def _rendered_from_frame(
         "spec_id": manifest.definition.spec_id,
         "identity": manifest.definition.identity,
     }
-    citations, documentation_complete = bundle_citations(
-        manifest.citation,
-        options=options,
-        on_record=True,
-        # A head hit renders only when no artifact is linked under the request's key.
-        linked=False,
-        documentation_complete=True,
-        graph=deps.graph,
-        deadline=deps.deadline,
-        coverage_index=coverage_index,
-    )
+    sources, documentation_complete = citations
     rendered = render_and_store(
         frame_chunks=lambda: iter((table,)),
         frame_rows=table.table.num_rows,
@@ -848,7 +876,7 @@ def _rendered_from_frame(
         spec=spec_dict,
         provenance_refs=provenance_refs,
         citation_refs=source_refs_of(manifest.trace),
-        citations=citations,
+        citations=sources,
         reproducing_call=(
             ReproducingCall(
                 path=f"/api/datasets/{subject_id}",
@@ -895,10 +923,12 @@ def _render_frame(
     coverage_index: CoverageIndex,
     frame: StoredFrame,
     plan: StoredRenderPlan,
+    citations: RenderCitations,
     recorded_cut: PartyTotalsCut | None = None,
 ) -> Manifest | None:
     """Render a missing request format from the stored frame `frame` on a head hit. The caller
-    holds a ledger reservation from before it read `frame` to after this returns.
+    holds a ledger reservation from before it read `frame` to after this returns, and read
+    `citations` before it (`render_citations`).
 
     Use the same provenance, definition, resolved-member population, and `ReproducingCall` as
     fresh rendering. The full population keeps `groupby` completeness checks consistent,
@@ -921,7 +951,7 @@ def _render_frame(
     shared classifier.
 
     A bundle cites the stored citation with its empty fields filled by a live read
-    (`bundle_citations`). A render whose graph metadata reads failed is linked as incomplete
+    (`render_citations`). A render whose graph metadata reads failed is linked as incomplete
     (`incomplete_artifact`). The response lists the artifact linked under the request's
     rendering key when a concurrent call linked one first (`with_linked_artifacts`).
     """
@@ -938,6 +968,7 @@ def _render_frame(
         plan=plan,
         artifact_store=deps.artifact_store,
         recorded_cut=recorded_cut,
+        citations=citations,
     )
     artifact, reshape_warnings, derived = (
         rendered.artifact,
@@ -1019,11 +1050,12 @@ def _render_located_frame(
     trace_id: str | None,
     coverage_index: CoverageIndex,
     plan: StoredRenderPlan,
+    citations: RenderCitations,
     recorded_cut: PartyTotalsCut | None = None,
     on_unreadable: Callable[[StoredArtifactLocation], None] | None = None,
 ) -> Manifest | None:
     """Read the stored frame at `location`, one of the version's links (`read_located_frame`),
-    and render it (`_render_frame`, with `recorded_cut`), or return `None` for missing or
+    and render it citing `citations` (`_render_frame`, with `recorded_cut`), or return `None` for missing or
     corrupt frame bytes, which `on_unreadable` is told of with `location`. The caller holds a
     ledger reservation and binds no frame itself, so the frame is freed when this returns,
     before the reservation is given back."""
@@ -1051,6 +1083,7 @@ def _render_located_frame(
         coverage_index=coverage_index,
         frame=stored_frame,
         plan=plan,
+        citations=citations,
         recorded_cut=recorded_cut,
     )
 
@@ -1066,12 +1099,14 @@ def _render_stored_rendering(
     coverage_snapshot: CoverageSnapshot,
     frame: StoredFrame | None = None,
     plan: StoredRenderPlan | None = None,
+    citations: RenderCitations | None = None,
     recorded_cut: PartyTotalsCut | None = None,
     on_unreadable: Callable[[StoredArtifactLocation], None] | None = None,
 ) -> Manifest | None:
     """Render a missing request format from the version's stored frame (`_render_frame`, with
     `recorded_cut`), under exactly one ledger reservation from the frame read to the end of the
-    render.
+    render. A bundle's citations are read before the reservation (`render_citations`), so the
+    holder waits on no graph read.
 
     With `frame` `None` this takes the reservation: it reads the servable stored frame
     (`servable_frame_location`) inside a `bounded_materialise_slot`, and returns `None` for a
@@ -1081,8 +1116,12 @@ def _render_stored_rendering(
     request's bound release (`bounded_materialise_slot`).
 
     A `frame` argument is the stored frame the caller read and verified under a reservation it
-    still holds. The render then runs under that reservation and takes none, since its charge
-    is already priced there, and the caller took `coverage_snapshot` under it.
+    still holds, with `citations`, which the caller read before it took that reservation. The
+    render then runs under that reservation and takes none, since its charge is already priced
+    there.
+
+    Raises:
+        ValueError: `frame` is given without `citations`.
 
     Once a servable frame location exists, and before the reservation and the frame read,
     `plan_stored_render` makes every refusal the stored version decides, and
@@ -1113,6 +1152,8 @@ def _render_stored_rendering(
         )
 
     if frame is not None:
+        if citations is None:
+            raise ValueError("a frame read under the caller's reservation needs its citations")
         decided = planned(
             functools.partial(
                 deps.snapshot_reader.read_artifact_locations, subject_id, content_version
@@ -1130,6 +1171,7 @@ def _render_stored_rendering(
             coverage_index=coverage_snapshot.index,
             frame=frame,
             plan=decided,
+            citations=citations,
             recorded_cut=recorded_cut,
         )
     locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
@@ -1140,6 +1182,9 @@ def _render_stored_rendering(
     if decided.frame_mode is None:
         return None
     refuse_located_frame_past_decode_bound(location, deps=deps)
+    cited = render_citations(
+        manifest, options=options, deps=deps, coverage_index=coverage_snapshot.index
+    )
     # The frame loads whole, so the load and the render share the ledger that bounds a
     # mint's materialisation, priced by the frame's recorded rows.
     with bounded_materialise_slot(
@@ -1160,6 +1205,7 @@ def _render_stored_rendering(
             trace_id=trace_id,
             coverage_index=coverage_snapshot.index,
             plan=decided,
+            citations=cited,
             recorded_cut=recorded_cut,
             on_unreadable=on_unreadable,
         )
@@ -1347,6 +1393,11 @@ def render_unstored(
         plan=plan,
         artifact_store=memory,
         recorded_cut=None,
+        # The caller's reservation is held here. Its renderings are unbundled analysis roots,
+        # whose citations read no graph.
+        citations=render_citations(
+            manifest, options=options, deps=deps, coverage_index=coverage_snapshot.index
+        ),
     )
     derived = rendered.derived
     if derived is None:
@@ -1385,6 +1436,7 @@ def head_rendering(
     render: bool = True,
     frame: StoredFrame | None = None,
     plan: StoredRenderPlan | None = None,
+    citations: RenderCitations | None = None,
     revoked_under: Sequence[str] = (),
     recorded_cut: PartyTotalsCut | None = None,
     on_unreadable: Callable[[StoredArtifactLocation], None] | None = None,
@@ -1403,8 +1455,8 @@ def head_rendering(
 
     The render takes one ledger reservation. A `frame` argument is the stored
     frame the caller read and verified under a ledger reservation it still holds: the render
-    takes those bytes in place of the read, takes no permit, and trusts `coverage_snapshot`
-    as taken under that reservation. A `plan` argument is the `plan_stored_render` decision the
+    takes those bytes in place of the read, takes no permit, and cites `citations`, which the
+    caller read before that reservation (`render_citations`). A `plan` argument is the `plan_stored_render` decision the
     caller made from this version, so the render does not make it again. A `recorded_cut`
     argument is the party-totals cut a derived version's trace records, which a render of that
     version from this, its base version's frame, replays (`render.render_and_store`).
@@ -1442,6 +1494,7 @@ def head_rendering(
         coverage_snapshot=coverage_snapshot,
         frame=frame,
         plan=plan,
+        citations=citations,
         recorded_cut=recorded_cut,
         on_unreadable=on_unreadable,
     )
@@ -2456,6 +2509,7 @@ __all__ = [
     "load_stored",
     "plan_stored_render",
     "plan_unstored",
+    "render_citations",
     "render_unstored",
     "serve_current",
     "serve_current_head",

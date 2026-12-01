@@ -96,6 +96,7 @@ from datasets_api.current import (
     plan_stored_render,
     read_located_frame,
     refuse_located_frame_past_decode_bound,
+    render_citations,
 )
 from datasets_api.delivery import record_file
 from datasets_api.deps import Deps, DepsCell
@@ -315,12 +316,10 @@ def _renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
 
 
 def _renewed_bytes(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bytes | None:
-    """Renew `location` (`_renew`) and read its bytes from the renewed object, or `None` when
-    it renewed nothing or its bytes are gone or corrupt. `get` verifies the bytes against the
-    digest. The caller holds a ledger reservation priced for the read from before this call
-    until it has dropped the bytes, since they are held whole."""
-    if not _renew(location, deps=deps):
-        return None
+    """The bytes of `location`'s renewed object (`_renew`), or `None` when they are gone or
+    corrupt. `get` verifies the bytes against the digest. The caller holds a ledger reservation
+    priced for the read from before this call until it has dropped the bytes, since they are
+    held whole."""
     try:
         return deps.artifact_store.get(artifact_digest=location.artifact_digest, tier=Tier.working)
     except (ArtifactNotFoundError, ArtifactIntegrityError):
@@ -333,18 +332,18 @@ def _render_renewed(
     render: Callable[..., Manifest | None],
     deps: DefinitionDeps,
 ) -> Manifest | None:
-    """Renew `aged_frame`'s object and render the frame its renewed bytes read as
-    (`_renewed_bytes`, `current.read_located_frame`, which drops the bytes once decoded) with
-    `render`, on a coverage snapshot taken here, returning what `render` returns. Bytes that
-    are gone, or a renewal that renews nothing, render nothing and return `None`. The caller
-    holds a ledger reservation and binds no frame itself, so the frame is freed when this
-    returns, before the reservation is given back."""
+    """Render with `render` the frame the bytes of `aged_frame`'s renewed object read as
+    (`_renewed_bytes`, `current.read_located_frame`, which drops the bytes once decoded),
+    returning what `render` returns. Bytes that are gone render nothing and return `None`. The
+    caller renewed the object before it took its ledger reservation and holds it here, and
+    binds no frame itself, so the frame is freed when this returns, before the reservation is
+    given back."""
     frame = read_located_frame(
         aged_frame, read=functools.partial(_renewed_bytes, aged_frame, deps=deps)
     )
     if frame is None:
         return None
-    return render(coverage_snapshot=deps.coverage.snapshot(), frame=frame)
+    return render(frame=frame)
 
 
 def _render_from_stored_frame(
@@ -362,9 +361,11 @@ def _render_from_stored_frame(
 
     A servable frame renders first, read by the head path under its own slot. Only when the
     version lists none, or it renders nothing (its object gone, or a frame1 document a
-    party-totals cut cannot read), does a frame past retention renew (`_renewed_bytes`) and the
-    render take the renewed bytes, reading the frame once. One ledger reservation holds from
-    before the read to the end of the render, and the coverage snapshot is taken inside it.
+    party-totals cut cannot read), does a frame past retention renew (`_renew`) and the
+    render take the renewed bytes, reading the frame once. The renewal, the coverage snapshot
+    and the bundle's citations (`current.render_citations`) come before the ledger
+    reservation, which holds from before the read to the end of the render, so the holder
+    waits only on the read of the bytes it prices.
     Before an aged frame renews, `plan_stored_render` decides from the version's record the
     refusals it alone decides, and `refuse_located_frame_past_decode_bound` refuses a frame1
     document past the decode bound on its recorded size, so each raises with no frame
@@ -401,15 +402,28 @@ def _render_from_stored_frame(
     if plan.frame_mode is None:
         return None
     refuse_located_frame_past_decode_bound(aged_frame, deps=deps)
+    charge = located_frame_charge(
+        aged_frame, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
+    )
+    if not _renew(aged_frame, deps=deps):
+        return None
+    coverage_snapshot = deps.coverage.snapshot()
+    citations = render_citations(
+        manifest, options=options, deps=deps, coverage_index=coverage_snapshot.index
+    )
     with bounded_materialise_slot(
         deps.materialise_ledger,
-        charge=located_frame_charge(
-            aged_frame, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
-        ),
+        charge=charge,
         wait_seconds=deps.settings.materialise_wait_seconds,
         deadline=deps.deadline,
     ):
-        return _render_renewed(aged_frame, render=functools.partial(render, plan=plan), deps=deps)
+        return _render_renewed(
+            aged_frame,
+            render=functools.partial(
+                render, plan=plan, coverage_snapshot=coverage_snapshot, citations=citations
+            ),
+            deps=deps,
+        )
 
 
 def render_version_from_frame(
