@@ -1,0 +1,441 @@
+"""A mint holds a ledger reservation only while it builds or renders, and waits on the graph
+holding nothing else.
+
+`serve.serve_definition` builds under the build charge (`serve.build_version`), then describes
+and records the version holding nothing, and the rendering a call asks for renders from the
+stored frame under a reservation of its own (`current.head_rendering`). These tests read the
+ledger at every graph read across the mints that take each path, and check what a build hands
+on once its slot exits.
+"""
+
+from __future__ import annotations
+
+import ast
+import contextvars
+import dataclasses
+import gc
+import types
+import typing
+import weakref
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pyarrow as pa
+import pytest
+from dfo_frame_grammar import Frame
+from pydantic import BaseModel
+
+from artifact_store import Tier
+from datasets_api import current, serve
+from datasets_api.config import DatasetsBuildSettings
+from datasets_api.ledger import holding
+from datasets_api.render import distinct_buffer_bytes
+from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
+from materialise.frame_build import ParquetFrameChunks
+from materialise.pipeline import ConcatenatedFrameChunks, MaterialisationResult
+
+from . import test_serve_groupby_collapse as groupby_fixture
+from ._deps_doubles import settings_with
+from ._graph_doubles import FakeMintGraphReader
+from .test_definition_door import _client as definition_door_client
+from .test_remint_returns_persisted_version import (
+    _FACET,
+    _RECIPIENT,
+    _arcs,
+    _bundled,
+    _client,
+    _mint_body,
+    _RaceObservingWriter,
+)
+
+_SERVE = Path(serve.__file__)
+
+# Every `FakeMintGraphReader` method that reads the graph. Materialisation's probes and fetch
+# planning, the describe stage's citation and origin reads, and every label read go through one
+# of them, an enrichment lookup's included.
+_GRAPH_READS = (
+    "node_label",
+    "node_labels_batch",
+    "variable_facets_batch",
+    "observation_facets_batch_many",
+    "child_places_batch",
+    "entities_with_data_by_variable",
+    "default_facet_policy",
+    "node_arc_values",
+    "node_subjects",
+    "node_arcs_many",
+    "node_arc_targets_many",
+    "node_names_many",
+)
+
+# The holder a read runs inside, set by the wrapped holders below.
+_INSIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("inside", default=None)
+
+# The holders a graph read may run inside while a reservation is held (`pricing`, rule 3):
+# materialisation's own reads and the enrichment label reads of a render.
+_HELD_READERS = {"materialise", "render"}
+
+
+@dataclasses.dataclass(frozen=True)
+class _Read:
+    method: str
+    held: bool
+    inside: str | None
+
+
+class _RecordingGraph(FakeMintGraphReader):
+    """A `FakeMintGraphReader` that records, at each read, whether the context holds a ledger
+    reservation (`ledger.holding`) and which holder the read runs inside."""
+
+    def __init__(self, reads: list[_Read], **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.reads = reads
+
+
+def _recorded(name: str) -> Callable[..., object]:
+    read = getattr(FakeMintGraphReader, name)
+
+    def recorded(self: _RecordingGraph, *args, **kwargs):
+        self.reads.append(_Read(name, holding(), _INSIDE.get()))
+        return read(self, *args, **kwargs)
+
+    return recorded
+
+
+for _name in _GRAPH_READS:
+    setattr(_RecordingGraph, _name, _recorded(_name))
+
+
+def _inside(monkeypatch: pytest.MonkeyPatch, module: object, name: str, holder: str) -> None:
+    """Run `module.name` with `holder` as the holder its graph reads run inside."""
+    call = getattr(module, name)
+
+    def wrapped(*args, **kwargs):
+        token = _INSIDE.set(holder)
+        try:
+            return call(*args, **kwargs)
+        finally:
+            _INSIDE.reset(token)
+
+    monkeypatch.setattr(module, name, wrapped)
+
+
+def _graph(reads: list[_Read], stat_vars: list[str], arcs) -> _RecordingGraph:
+    return _RecordingGraph(
+        reads,
+        arcs=arcs,
+        facets={(stat_var.removeprefix("dcid:"), _RECIPIENT): [_FACET] for stat_var in stat_vars},
+        labels={_RECIPIENT: "Kenya"},
+    )
+
+
+def _recording_client(version_store, reads: list[_Read], stat_vars: list[str], **kwargs):
+    arcs = _arcs(stat_vars)
+    return _client(
+        version_store=version_store,
+        stat_vars=stat_vars,
+        arcs=arcs,
+        graph=_graph(reads, stat_vars, arcs),
+        **kwargs,
+    )
+
+
+def _pivot_capped_client(version_store, reads: list[_Read], stat_vars: list[str]):
+    """A client writing heads whose pivots refuse past one output cell."""
+    return _recording_client(
+        version_store,
+        reads,
+        stat_vars,
+        head_writer=LiveHeadStore(store=version_store),
+        settings=settings_with(DatasetsBuildSettings(), update={"pivot_max_output_cells": 1}),
+    )
+
+
+def _pivoted(stat_vars: list[str]) -> dict:
+    """Two years of one recipient, pivoted to two cells."""
+    return {
+        **_mint_body(statvars=stat_vars),
+        "options": {"bundle": False, "pivot": {"index": "recipient", "columns": "time_period"}},
+    }
+
+
+def _server_timing_count(response, name: str) -> int:
+    for metric in response.headers["server-timing"].split(", "):
+        metric_name, _, value = metric.partition(";desc=")
+        if metric_name == name:
+            return int(value)
+    return 0
+
+
+def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enrichment(
+    version_store, monkeypatch: pytest.MonkeyPatch
+):
+    """A bundle first mint, a re-mint of a version on record, a write that loses a concurrent
+    first mint, a render refusal and a first-mint groupby collapse each read the graph while
+    they hold a reservation only inside materialisation (`serve._materialise_scoped`) or a
+    render's enrichment (`render.render_and_store`). Each also reads the graph holding nothing,
+    to describe the version or to read its labels."""
+    _inside(monkeypatch, serve, "_materialise_scoped", "materialise")
+    _inside(monkeypatch, current, "render_and_store", "render")
+    reads: dict[str, list[_Read]] = {}
+
+    def scenario(name: str) -> list[_Read]:
+        return reads.setdefault(name, [])
+
+    bundle = ["dcid:HeldBundle"]
+    client, _ = _recording_client(version_store, scenario("bundle_first_mint"), bundle)
+    first = client.post("/api/datasets", json=_bundled(bundle))
+    assert first.status_code == 200, first.text
+
+    # The client writes no head, so the re-mint builds again and finds the version on record.
+    client, _ = _recording_client(version_store, scenario("remint_on_record"), bundle)
+    again = client.post("/api/datasets", json=_bundled(bundle))
+    assert again.status_code == 200, again.text
+    assert again.json()["content_version"] == first.json()["content_version"]
+
+    race = ["dcid:HeldRace"]
+    winner, artifact_store = _recording_client(version_store, [], race)
+    assert winner.post("/api/datasets", json=_mint_body(statvars=race)).status_code == 200
+    writer = _RaceObservingWriter(LiveVersionRecordWriter(store=version_store))
+    loser, _ = _recording_client(
+        version_store,
+        scenario("lost_concurrent_write"),
+        race,
+        artifact_store=artifact_store,
+        version_writer=writer,
+    )
+    lost = loser.post("/api/datasets", json=_bundled(race))
+    assert lost.status_code == 200, lost.text
+    assert [written.created for written in writer.written] == [False]
+
+    pivoted = ["dcid:HeldPivot"]
+    client, _ = _pivot_capped_client(version_store, scenario("render_refusal"), pivoted)
+    refused = client.post("/api/datasets", json=_pivoted(pivoted))
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "pivot_over_cell_cap"
+
+    fixture = groupby_fixture._graph()
+    spec_id, sidecar = groupby_fixture._spec_id_and_sidecar()
+    groupby_fixture._mint(
+        definition_door_client(
+            graph=_RecordingGraph(
+                scenario("groupby_collapse"), arcs=fixture._arcs, labels=fixture._labels
+            ),
+            sdmx_transport=groupby_fixture._sdmx_transport(),
+            version_store=version_store,
+            code_index=groupby_fixture._code_index(),
+            coverage=groupby_fixture._coverage_service(),
+        ),
+        spec_id=spec_id,
+        sidecar=sidecar,
+        options={"bundle": True, "groupby": {"by": ["recipient"], "op": "sum"}},
+    )
+    with version_store.transaction() as tx:
+        recorded = tx.fetch_all(
+            "SELECT content_version FROM datasets.version_record WHERE subject_id = %s",
+            (spec_id,),
+        )
+    # The base and the collapsed version.
+    assert len(recorded) == 2
+
+    unexpected = {
+        name: [read for read in made if read.held and read.inside not in _HELD_READERS]
+        for name, made in reads.items()
+    }
+    assert unexpected == {name: [] for name in reads}
+    # Each mint read the graph holding nothing, and materialisation read it under the build.
+    assert all(any(not read.held for read in made) for made in reads.values()), reads
+    assert any(
+        read.held and read.inside == "materialise" for made in reads.values() for read in made
+    ), reads
+
+
+def test_a_render_refusal_on_a_first_mint_leaves_the_version_and_the_head_it_built(
+    version_store,
+):
+    """The version is recorded and the head advanced before the rendering is planned, so a
+    rendering refused from the stored facts leaves both, and the next call for another
+    rendering renders it from the stored frame with no SDMX request."""
+    stat_vars = ["dcid:RefusedPivot"]
+    client, _ = _pivot_capped_client(version_store, [], stat_vars)
+
+    refused = client.post("/api/datasets", json=_pivoted(stat_vars))
+    served = client.post("/api/datasets", json=_mint_body(statvars=stat_vars))
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "pivot_over_cell_cap"
+    assert served.status_code == 200, served.text
+    assert served.json()["trace"]["served_from"] == "head"
+    assert _server_timing_count(served, "sdmx_requests") == 0
+    spec_id, content_version = (
+        served.json()["definition"]["spec_id"],
+        served.json()["content_version"],
+    )
+    with version_store.transaction() as tx:
+        versions = tx.fetch_all(
+            "SELECT content_version FROM datasets.version_record WHERE subject_id = %s",
+            (spec_id,),
+        )
+        heads = tx.fetch_all(
+            "SELECT content_version FROM datasets.subject_head WHERE subject_id = %s",
+            (spec_id,),
+        )
+    assert [row["content_version"] for row in versions] == [content_version]
+    assert [row["content_version"] for row in heads] == [content_version]
+
+
+def test_a_build_s_frame_is_freed_when_its_slot_exits(
+    version_store, monkeypatch: pytest.MonkeyPatch
+):
+    """The materialised frame, the Parquet bytes the build's chunks read, is alive while the
+    build stores it and unreferenced once the build's slot exits, before the stages after it
+    run."""
+    frames: list[weakref.ref[object]] = []
+    stored_alive: list[bool] = []
+    freed: list[bool] = []
+    materialise, store_frame, slot = (
+        serve.materialise_group,
+        serve._store_canonical_frame,
+        serve.bounded_materialise_slot,
+    )
+
+    def watched_materialise(*args, **kwargs):
+        result = materialise(*args, **kwargs)
+        frames.append(weakref.ref(result.frame_chunks))
+        return result
+
+    def watched_store(result, **kwargs):
+        record = store_frame(result, **kwargs)
+        stored_alive.append(all(frame() is not None for frame in frames))
+        return record
+
+    @contextmanager
+    def watched_slot(*args, **kwargs) -> Iterator[object]:
+        with slot(*args, **kwargs) as reservation:
+            yield reservation
+        gc.collect()
+        freed.append(all(frame() is None for frame in frames))
+
+    monkeypatch.setattr(serve, "materialise_group", watched_materialise)
+    monkeypatch.setattr(serve, "_store_canonical_frame", watched_store)
+    monkeypatch.setattr(serve, "bounded_materialise_slot", watched_slot)
+    stat_vars = ["dcid:FreedFrame"]
+    client, _ = _client(version_store=version_store, stat_vars=stat_vars, arcs=_arcs(stat_vars))
+
+    minted = client.post("/api/datasets", json=_mint_body(statvars=stat_vars))
+
+    assert minted.status_code == 200, minted.text
+    assert len(frames) == 1
+    assert stored_alive == [True]
+    assert freed == [True]
+
+
+# What holds a frame's rows: a frame, its table or batches, a result that holds its chunks, and
+# the chunk sources themselves.
+_FRAME_HOLDERS = (
+    Frame,
+    pa.Table,
+    pa.RecordBatch,
+    MaterialisationResult,
+    ParquetFrameChunks,
+    ConcatenatedFrameChunks,
+)
+
+
+# Names a dataclass's module imports for type checking alone (`artifact_store.inventory`).
+_TYPE_CHECKING_NAMES = {"Tier": Tier}
+
+
+def _held_types(annotation: object, *, seen: set[object]) -> set[type]:
+    """Every class `annotation` names, through generic arguments and the fields of the
+    dataclasses it names."""
+    if isinstance(annotation, list):
+        # A `Callable`'s parameter list.
+        return set().union(*(_held_types(arg, seen=seen) for arg in annotation))
+    if annotation in seen:
+        return set()
+    seen.add(annotation)
+    found: set[type] = set()
+    for arg in typing.get_args(annotation):
+        found |= _held_types(arg, seen=seen)
+    origin = typing.get_origin(annotation)
+    if origin is not None and origin is not types.UnionType and origin is not typing.Union:
+        found |= _held_types(origin, seen=seen)
+    if isinstance(annotation, type):
+        found.add(annotation)
+        if dataclasses.is_dataclass(annotation):
+            hints = typing.get_type_hints(annotation, localns=_TYPE_CHECKING_NAMES)
+            for field in dataclasses.fields(annotation):
+                found |= _held_types(hints[field.name], seen=seen)
+        elif issubclass(annotation, BaseModel):
+            for model_field in annotation.model_fields.values():
+                found |= _held_types(model_field.annotation, seen=seen)
+    return found
+
+
+def test_a_built_version_holds_no_frame():
+    """`serve.BuiltVersion` names no type that holds a frame's rows, in any field or any field
+    of the dataclasses its fields name, while `MaterialisationResult`, which it replaces after
+    the build, does."""
+    built = _held_types(serve.BuiltVersion, seen=set())
+    result = _held_types(MaterialisationResult, seen=set())
+
+    assert Frame in result
+    assert set(_FRAME_HOLDERS) & (built - {serve.BuiltVersion}) == set()
+
+
+def test_serve_imports_nothing_from_the_ledger_at_run_time():
+    """`serve` reaches the ledger only through `admission.bounded_materialise_slot`: it names
+    `ledger.ByteLedger` for type checking alone, and never calls into the ledger."""
+    module = ast.parse(_SERVE.read_text())
+    type_checking = [
+        node
+        for node in ast.walk(module)
+        if isinstance(node, ast.If)
+        and isinstance(node.test, ast.Name)
+        and node.test.id == "TYPE_CHECKING"
+    ]
+    for_types = {
+        id(child) for block in type_checking for stmt in block.body for child in ast.walk(stmt)
+    }
+    ledger_imports = [
+        node
+        for node in ast.walk(module)
+        if (
+            isinstance(node, ast.ImportFrom)
+            and (
+                node.module == "datasets_api.ledger"
+                or (node.module == "datasets_api" and any(a.name == "ledger" for a in node.names))
+            )
+        )
+        or (
+            isinstance(node, ast.Import)
+            and any(alias.name == "datasets_api.ledger" for alias in node.names)
+        )
+    ]
+    run_time = [node.lineno for node in ledger_imports if id(node) not in for_types]
+
+    assert ledger_imports, "serve names the ledger's type for its deps"
+    assert run_time == []
+
+
+def test_buffers_two_tables_share_count_once_and_a_dictionary_counts_its_values():
+    """A collapse can hold columns of the frame it was rendered from, so the bytes the two hold
+    together count each shared buffer once (`render.distinct_buffer_bytes`), where adding each
+    table's own size counts them twice. A dictionary column's values are bytes it holds too."""
+    values = pa.array([1.0, 2.0, 3.0])
+    names = pa.array(["a", "b", "a"]).dictionary_encode()
+    frame = pa.table({"value": values, "name": names})
+    derived = pa.table({"value": values, "total": pa.array([6.0, 6.0, 6.0])})
+
+    together = distinct_buffer_bytes(frame, derived)
+
+    assert distinct_buffer_bytes(frame) == frame.get_total_buffer_size()
+    assert (
+        together
+        == frame.get_total_buffer_size()
+        + pa.table({"total": derived["total"]}).get_total_buffer_size()
+    )
+    assert together < frame.get_total_buffer_size() + derived.get_total_buffer_size()
+    assert distinct_buffer_bytes(pa.table({"name": names})) > names.indices.get_total_buffer_size()
