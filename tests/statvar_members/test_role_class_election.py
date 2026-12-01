@@ -303,6 +303,67 @@ def test_a_total_ties_with_a_two_role_member_of_other_constraint_keys():
     assert _elect(members, "origin", "destination").members == ("by_creditor_by_guarantee",)
 
 
+# IDS disbursements: recipient totals by creditor type, each beside its by-creditor twin,
+# and a lender's series keyed on the financing resource, published by creditor alone.
+_BY_CREDITOR_TYPE = {"flowType": "Disbursement", "creditorType": "Bilateral"}
+_IMF_CREDIT = {"flowType": "Disbursement", "resource": "DebtInstrument"}
+_IDS_DISBURSEMENTS = {
+    "total_bilateral": (_BY_CREDITOR_TYPE, _RECIPIENT),
+    "by_creditor_bilateral": (_BY_CREDITOR_TYPE, _PAIR),
+    "imf_credit": (_IMF_CREDIT, _PAIR),
+}
+
+
+@pytest.mark.parametrize(
+    ("members", "role_keys", "elected"),
+    [
+        pytest.param(
+            _IDS_DISBURSEMENTS, ("destination",), ("total_bilateral",), id="twin-proven total"
+        ),
+        pytest.param(
+            _IDS_DISBURSEMENTS,
+            ("origin", "destination"),
+            ("by_creditor_bilateral", "imf_credit"),
+            id="a named creditor reads the lender's series",
+        ),
+        pytest.param(
+            {
+                **_IDS_DISBURSEMENTS,
+                "imf_credit_total": (_IMF_CREDIT, _RECIPIENT),
+            },
+            ("destination",),
+            ("total_bilateral", "imf_credit_total"),
+            id="every by-creditor member has its total",
+        ),
+        pytest.param(
+            {**_IDS_DISBURSEMENTS, "lone_total": ({"guarantee": "Public"}, _RECIPIENT)},
+            ("destination",),
+            None,
+            id="a total with no twin proves nothing",
+        ),
+        pytest.param(
+            {
+                **_IDS_DISBURSEMENTS,
+                "imf_credit_by_channel": (_IMF_CREDIT, (*_PAIR, "channel")),
+            },
+            ("destination",),
+            None,
+            id="a lender's series that is itself a total",
+        ),
+    ],
+)
+def test_twins_prove_the_recipient_only_members_the_totals(members, role_keys, elected):
+    """The recipient-only members hold another constraint key than the lender's series,
+    which `_keys_inside` alone ties. Each displaced its by-creditor twin, and the lender's
+    series has none, so the recipient-only members are the totals a question binding the
+    recipient alone reads. `None` ties."""
+    election = _elect(members, *role_keys)
+
+    assert election.tied is (elected is None)
+    if elected is not None:
+        assert election.members == elected
+
+
 @pytest.mark.parametrize(
     ("by_creditor", "tied"),
     [
@@ -1043,14 +1104,12 @@ def test_the_walk_keeps_every_candidate_when_none_declares_the_bound_role():
 
 
 @pytest.mark.parametrize("role_keys", [(), ("destination",)])
-def test_the_total_ties_with_a_lender_named_variable_of_other_keys(role_keys):
+def test_the_twinned_total_answers_beside_a_lender_named_variable_of_other_keys(role_keys):
     """A lender-named two-role variable has its own constraint keys and no twin, so the
-    collapse leaves it beside the total. The total breaks down by a property the variable
-    does not hold, so the walk reads it as the total of no creditor series and refuses."""
-    with pytest.raises(MemberRoleDisagreement) as exc_info:
-        _ids_members(*role_keys, lender=True)
-
-    assert set(exc_info.value.roles_by_stat_var) == {_TOTAL, _LENDER}
+    collapse leaves it beside the total. The total displaced its by-creditor twin, so the
+    dataset publishes it as the total over creditors, and the walk elects it
+    (`_twin_proven_totals`)."""
+    assert _ids_members(*role_keys, lender=True) == (_TOTAL,)
 
 
 def test_the_total_answers_beside_a_lender_named_variable_once_its_slots_are_bound():
