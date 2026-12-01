@@ -33,7 +33,7 @@ from code_index.composites import (
 )
 from code_index.declarations import CRS_INCLUSIVE, DAC2A_INCLUSIVE
 from code_index.shared import get_index
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import serve
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.config import DatasetsBuildSettings
@@ -851,7 +851,7 @@ def test_a_composite_records_only_the_component_its_source_marks_partial():
 
     assert minted.status_code == 200, minted.text
     body = minted.json()
-    stored = LiveSnapshotReader(store=store).read_version(
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(
         body["definition"]["spec_id"], body["content_version"]
     )
     assert stored is not None

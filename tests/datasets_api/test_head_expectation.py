@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import HeadFence, SubjectHead
@@ -513,7 +513,7 @@ def test_a_pinned_definition_materialises_and_refreshes_inside_its_provenance_sc
             inventory=LiveArtifactInventory(store=version_store)
         ),
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         head_writer=head_store,
         reference_writer=FakeArtifactReferenceWriter(),
         coverage=_MutableCoverageService(_coverage_index()),

@@ -19,6 +19,7 @@ import pytest
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, StoredArtifact, Tier
 from artifact_store.inventory import InventoryEntry
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     ArtifactNotFound,
     LiveSnapshotReader,
     Revocation,
@@ -239,7 +240,7 @@ def _surface_client(version_store, artifact_store, *, coverage=None):
         sdmx=SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport()),
         artifact_store=artifact_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         reference_writer=FakeArtifactReferenceWriter(),
         coverage=coverage if coverage is not None else _coverage_service(),
     )

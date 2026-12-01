@@ -33,7 +33,7 @@ import pytest
 
 from artifact_store import LiveArtifactInventory
 from code_index.shared import get_index
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.current import (
     DefinitionDeps,
     StoredHeadAnswer,
@@ -167,7 +167,7 @@ class _Rig:
             rate_cache=RateTableCache(),
             coverage=_coverage_service(),
             version_writer=LiveVersionRecordWriter(store=version_store),
-            snapshot_reader=LiveSnapshotReader(store=version_store),
+            snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
             head_store=LiveHeadStore(store=version_store, now=self.clock),
             head_recheck_interval=_RECHECK,
             head_max_age=_MAX_AGE,

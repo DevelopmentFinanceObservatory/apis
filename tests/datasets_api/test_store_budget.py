@@ -26,7 +26,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dataset_store.store import DatasetStore, Transaction
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
@@ -171,7 +171,7 @@ def _built_surface(
         artifact_store=artifact_store,
         version_writer=LiveVersionRecordWriter(store=store),
         head_writer=LiveHeadStore(store=store),
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         reference_writer=FakeArtifactReferenceWriter(),
         coverage=coverage,
         operation_store=LiveOperationStore(store=store, now=now),

@@ -15,7 +15,7 @@ import pytest
 from artifact_store.errors import ArtifactNotFoundError
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import PartyRow, StatVarRow
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from series_coverage.schema import FacetMetadata, RoleNames
@@ -197,9 +197,9 @@ def test_a_sum_over_a_cut_version_whose_file_is_gone_renders_from_its_base(
     assert cut["content_version"] != raw["content_version"]
     gone = {
         location.artifact_digest
-        for location in LiveSnapshotReader(store=store).read_artifact_locations(
-            spec_id, cut["content_version"]
-        )
+        for location in LiveSnapshotReader(
+            store=store, facts_stamp=EVERY_FACTS_ROW
+        ).read_artifact_locations(spec_id, cut["content_version"])
     }
     get = _InventoryRecordingArtifactStore.get
 

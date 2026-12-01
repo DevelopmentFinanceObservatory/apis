@@ -20,7 +20,7 @@ import pytest
 from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex, parse_index
 from code_index.shared import get_index
-from dataset_store.snapshot import LiveSnapshotReader, StoredArtifactLocation
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import current_enrichment_locations
 from datasets_api.version_store import (
@@ -153,7 +153,9 @@ class _Rig:
             ),
             artifact_store=self.artifact_store,
             version_writer=self.version_writer,
-            snapshot_reader=LiveSnapshotReader(store=self.version_store),
+            snapshot_reader=LiveSnapshotReader(
+                store=self.version_store, facts_stamp=EVERY_FACTS_ROW
+            ),
             reference_writer=FakeArtifactReferenceWriter(),
             coverage=coverage,
             code_index=code_index,
@@ -171,7 +173,9 @@ class _Rig:
             ),
             artifact_store=self.artifact_store,
             version_writer=self.version_writer,
-            snapshot_reader=LiveSnapshotReader(store=self.version_store),
+            snapshot_reader=LiveSnapshotReader(
+                store=self.version_store, facts_stamp=EVERY_FACTS_ROW
+            ),
             reference_writer=FakeArtifactReferenceWriter(),
             code_index=code_index,
             head_writer=LiveHeadStore(store=self.version_store),
@@ -209,7 +213,9 @@ class _Rig:
         client = make_client(
             registry=LiveSpecRegistry(store=self.dataset_store),
             spec_reader=LiveSpecReader(store=self.dataset_store),
-            snapshot_reader=LiveSnapshotReader(store=self.version_store),
+            snapshot_reader=LiveSnapshotReader(
+                store=self.version_store, facts_stamp=EVERY_FACTS_ROW
+            ),
             recipe_store=LiveRecipeStore(store=self.version_store),
             version_lister=LiveVersionLister(store=self.version_store),
             code_index=code_index,
@@ -225,9 +231,9 @@ class _Rig:
         }
 
     def locations(self, manifest: dict) -> list[StoredArtifactLocation]:
-        return LiveSnapshotReader(store=self.version_store).read_artifact_locations(
-            manifest["definition"]["spec_id"], manifest["content_version"]
-        )
+        return LiveSnapshotReader(
+            store=self.version_store, facts_stamp=EVERY_FACTS_ROW
+        ).read_artifact_locations(manifest["definition"]["spec_id"], manifest["content_version"])
 
 
 def _requested(manifest: dict) -> list[dict]:

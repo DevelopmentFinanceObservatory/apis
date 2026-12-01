@@ -90,7 +90,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dataset_store import DatasetStore, Transaction
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import NO_FACTS, LiveSnapshotReader
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.root_options import (
     UNREADABLE_BODY,
@@ -1111,7 +1111,7 @@ class LiveRecipeStore:
         normalised = normalised_record(
             record,
             # The rewrite reads versions and links, no move facts row.
-            snapshots=LiveSnapshotReader(store=self._store, move_facts=False),
+            snapshots=LiveSnapshotReader(store=self._store, facts_stamp=NO_FACTS),
             specs=LiveSpecReader(store=self._store),
         )
         if self.write_fence and normalised.skipped:

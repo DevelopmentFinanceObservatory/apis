@@ -17,7 +17,7 @@ from artifact_store import LiveArtifactInventory
 from assembler.mint.provenance import _partial_period
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
-from dataset_store.snapshot import FrameLineage, LiveSnapshotReader, SnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader, SnapshotReader
 from datasets_api.description_record import published_frame_facts
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.manifest import version_document
@@ -126,7 +126,7 @@ def _publish(
         },
     )
     assert response.status_code == 200, response.text
-    stored = LiveSnapshotReader(store=store).read_version(*version)
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
     assert stored is not None and isinstance(stored.facts, FrameLineage)
     frame = build_resolved_frame(
         frame_ref=FrameRef(spec_id=version[0], content_version=version[1]),

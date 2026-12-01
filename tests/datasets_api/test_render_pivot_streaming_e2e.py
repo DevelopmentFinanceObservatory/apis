@@ -355,3 +355,35 @@ def test_a_pivot_whose_index_is_not_the_outermost_sort_column_matches_across_chu
     body = one_bytes.decode("utf-8")
     assert "2020" in body
     assert "2021" in body
+
+
+def test_a_render_given_a_code_index_and_no_facts_stamp_refuses_at_entry() -> None:
+    """A render that decodes under a code index keys the move facts it may read by the caller's
+    facts stamp, so a call naming an index and no stamp raises before it reads a frame."""
+    read: list[object] = []
+
+    def chunks() -> Iterator[Frame]:
+        read.append(None)
+        return iter(())
+
+    with pytest.raises(ValueError, match="facts_stamp"):
+        render_and_store(
+            facts_stamp=None,
+            frame_chunks=chunks,
+            options=MintOptions(format="csv", bundle=False),
+            spec={"spec_id": "no-stamp"},
+            provenance_refs=[],
+            citations={},
+            reproducing_call=None,
+            content_version="cv",
+            prepared_at=PREPARED_AT,
+            site=SITE,
+            artifact_store=FakeArtifactStore(),
+            entity_columns=(),
+            enrichment=None,
+            pivot_max_output_cells=0,
+            groupby_fold_max_rows=0,
+            code_index=_INDEX,
+            resolved_stat_var_refs=(),
+        )
+    assert read == []

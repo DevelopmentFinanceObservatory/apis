@@ -17,7 +17,13 @@ from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from code_index.shared import get_index
-from dataset_store.snapshot import FrameLineage, LiveSnapshotReader, ManifestFacts, VersionFacts
+from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
+    FrameLineage,
+    LiveSnapshotReader,
+    ManifestFacts,
+    VersionFacts,
+)
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.doors.versions import VERSIONS_PAGE_MAX
 from datasets_api.recipe_store import LiveRecipeStore
@@ -82,7 +88,7 @@ class _Rig:
         return make_client(
             registry=LiveSpecRegistry(store=FakeDatasetStore()),
             spec_reader=spec_reader or FakeSpecReader(spec_ids=["spec_a", "spec_b"]),
-            snapshot_reader=LiveSnapshotReader(store=self.store),
+            snapshot_reader=LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW),
             artifact_store=self.artifact_store,
             version_writer=self.version_writer,
             version_lister=LiveVersionLister(store=self.store),

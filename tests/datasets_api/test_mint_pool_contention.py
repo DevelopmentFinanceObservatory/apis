@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from dataset_store import ConnectionPool, LiveDatasetStore
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dc_sdmx import SdmxClient
@@ -360,7 +360,7 @@ def test_concurrent_mints_never_oversubscribe_the_shared_pool(
             # Two threads past the mints, which Studio keeps, so every outside mint is seated.
             work_max_concurrency=_CONCURRENT_MINTS + 2,
             materialise_builds=_CONCURRENT_MINTS,
-            snapshot_reader=LiveSnapshotReader(store=store),
+            snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
             version_writer=LiveVersionRecordWriter(store=store),
             head_writer=LiveHeadStore(store=store),
             reference_writer=FakeArtifactReferenceWriter(),

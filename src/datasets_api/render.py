@@ -3692,7 +3692,12 @@ def render_and_store(
     trace states for its StatVars (`materialise.trace.stated_five_tuples`), which its
     additivity reads beside the code index. `move_facts` false reads no move facts, for a
     rendering no link keeps (`current.render_unstored`).
+
+    Raises:
+        ValueError: `code_index` is given with no `facts_stamp`.
     """
+    if code_index is not None and facts_stamp is None:
+        raise ValueError("a render under a code index needs the facts_stamp its caller serves")
     check_options_supported(options, code_index=code_index)
     _refuse_composite_without_index(provenance_refs, code_index=code_index)
     parties = code_index.parties if code_index is not None else {}
@@ -3974,7 +3979,7 @@ def render_and_store(
         content_version=effective_content_version,
     )
     if tap is not None:
-        assert code_index is not None and facts_stamp is not None
+        assert code_index is not None
         with phase("move_facts"):
             facts_deadline = move_facts_deadline(deadline, subject_id=subject_id)
             if facts_deadline is not None:

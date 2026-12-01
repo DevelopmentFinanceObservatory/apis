@@ -16,7 +16,7 @@ from typing import Any, cast
 import pytest
 
 from dataset_store import LiveDatasetStore
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import maintenance, recipe_store
 from datasets_api.maintenance import run_restore_recipes, run_survey_recipes
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
@@ -93,7 +93,7 @@ class _LiveStores:
     def __init__(self, store: LiveDatasetStore) -> None:
         self.store = store
         self.now = _NOW
-        self.snapshot_reader = LiveSnapshotReader(store=store)
+        self.snapshot_reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
 
 
 @pytest.fixture

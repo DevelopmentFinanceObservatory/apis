@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import FrameLineage, LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
 from datasets_api.doors.publish import PublishRecipeStoreMissing, publish_frame
 from datasets_api.publish_models import MAX_RECIPE_BYTES, Recipe
 from datasets_api.recipe_store import LiveRecipeStore, ReplayedFrame, recipe_hashes
@@ -112,7 +112,7 @@ class _Deps:
             inventory=LiveArtifactInventory(store=self.store),
             client=FakeGCSClient(),
         )
-        self.snapshot_reader = LiveSnapshotReader(store=self.store)
+        self.snapshot_reader = LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW)
         self.now = datetime(2026, 6, 1, tzinfo=UTC)
         self.version_writer = LiveVersionRecordWriter(store=self.store, now=lambda: self.now)
         self.recipe_store = LiveRecipeStore(store=self.store, write_fence=write_fence)

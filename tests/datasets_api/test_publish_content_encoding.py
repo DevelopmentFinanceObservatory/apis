@@ -34,7 +34,7 @@ from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Message
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import FrameLineage, LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
 from datasets_api import admission, publish_body, render
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
@@ -73,6 +73,9 @@ from ._deps_doubles import fake_deps_cell, settings_with
 from ._snapshot_doubles import make_client_for_door
 from ._version_record_store import FakeVersionRecordDatasetStore
 
+# The admission checks run before the request scope binds a release, so the tests bind none of their own.
+pytestmark = pytest.mark.usefixtures("release_from_request_scope")
+
 _PUBLISH_ROUTE = "/api/datasets/frames/publish"
 _PRINCIPAL = "publisher-principal"
 _AUTH_HEADERS = {"x-dfo-principal": _PRINCIPAL}
@@ -108,14 +111,14 @@ def _client_and_deps(
     cell = fake_deps_cell(
         settings=settings,
         artifact_store=artifact_store,
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         version_writer=LiveVersionRecordWriter(store=store),
         **({} if ledger is None else {"materialise_ledger": ledger}),
     )
     door = build_publish_door(
         deps=cell, settings=settings, allowed_principals=frozenset({_PRINCIPAL})
     )
-    return make_client_for_door(door), cell.get()
+    return make_client_for_door(door), cell.bundle()
 
 
 def _body_bytes() -> bytes:

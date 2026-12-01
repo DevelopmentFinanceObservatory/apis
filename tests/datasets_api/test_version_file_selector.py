@@ -21,7 +21,7 @@ import pytest
 from artifact_store import LiveArtifactInventory, Tier
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration
 from code_index.types import WholeMarker
-from dataset_store.snapshot import LiveSnapshotReader, Revocation
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Revocation
 from datasets_api import current
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import files as files_module
@@ -289,7 +289,7 @@ def test_only_a_download_of_the_frame_moves_held_until(
     manifest, frame_digest = _mint_and_age_every_location(client, version_store)
     [csv] = [a for a in manifest["artifacts"] if a["media_type"] == "text/csv"]
     spec_id, content_version = manifest["definition"]["spec_id"], manifest["content_version"]
-    reader = LiveSnapshotReader(store=version_store)
+    reader = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW)
 
     def held_until():
         retention = version_retention(

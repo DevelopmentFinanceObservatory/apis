@@ -25,6 +25,7 @@ from artifact_store import LiveArtifactInventory, Tier
 from code_index import CodeIndex, DatasetDeclaration
 from code_index.shared import get_index
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     LiveSnapshotReader,
 )
@@ -108,9 +109,9 @@ class _Rig:
 
     def frame_servable(self, *, spec_id: str, content_version: str) -> bool:
         """Whether the version links a servable canonical frame, the one Presentation loads."""
-        locations = LiveSnapshotReader(store=self.version_store).read_artifact_locations(
-            spec_id, content_version
-        )
+        locations = LiveSnapshotReader(
+            store=self.version_store, facts_stamp=EVERY_FACTS_ROW
+        ).read_artifact_locations(spec_id, content_version)
         return servable_frame_location(locations, now=datetime.now(UTC)) is not None
 
     def expire_frame(self, *, spec_id: str, content_version: str) -> None:
@@ -193,7 +194,7 @@ def _rig(
         sdmx=SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler)),
         artifact_store=artifact_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         head_writer=head_store,
         reference_writer=reference_writer,
         recipe_store=LiveRecipeStore(store=version_store),
@@ -344,9 +345,9 @@ def test_a_moved_source_date_rebuilds_and_answers_moved_then_and_on_later_calls(
     assert plain.rig.head_store.head_for(plain.spec_id).content_version == moved_to
     assert len(plain.rig.sdmx_requests) == sdmx_requests + 1
     # The rebuilt version holds the canonical frame Presentation reads.
-    locations = LiveSnapshotReader(store=plain.rig.version_store).read_artifact_locations(
-        plain.spec_id, moved_to
-    )
+    locations = LiveSnapshotReader(
+        store=plain.rig.version_store, facts_stamp=EVERY_FACTS_ROW
+    ).read_artifact_locations(plain.spec_id, moved_to)
     assert CANONICAL_FRAME_RENDERING in [location.rendering for location in locations]
 
     # The old frame is still moved on a call that rebuilds nothing.
@@ -496,9 +497,9 @@ class _CollapseRig:
         return {row["content_version"]: row["base_content_version"] for row in rows}
 
     def recorded_groupby(self, content_version: str) -> list[object]:
-        locations = LiveSnapshotReader(store=self.rig.version_store).read_artifact_locations(
-            self.spec_id, content_version
-        )
+        locations = LiveSnapshotReader(
+            store=self.rig.version_store, facts_stamp=EVERY_FACTS_ROW
+        ).read_artifact_locations(self.spec_id, content_version)
         return [
             location.rendering["groupby"]
             for location in locations
@@ -747,7 +748,7 @@ def test_a_rebuild_moves_a_cut_frame_to_the_cut_of_the_new_head():
     moved_to = moved.json()["frame"]["content_version"]
     new_head = rig.head_store.head_for(spec_id).content_version
     assert new_head != base
-    reader = LiveSnapshotReader(store=rig.version_store)
+    reader = LiveSnapshotReader(store=rig.version_store, facts_stamp=EVERY_FACTS_ROW)
     version = reader.read_version(spec_id, moved_to)
     assert version is not None and version.base_content_version == new_head
     assert recorded_mintings(
@@ -928,7 +929,7 @@ _CUT_SUMMED_MINT = {**_CUT_MINT, "groupby": _GROUPBY}
 def _draws_on(rig: _Rig, *, spec_id: str, stored: str, target: str) -> bool:
     """Whether the render routes draw a card made on `stored`, recording its rendering as a
     card revision does, on `target` (`refresh_can_answer`)."""
-    reader = LiveSnapshotReader(store=rig.version_store)
+    reader = LiveSnapshotReader(store=rig.version_store, facts_stamp=EVERY_FACTS_ROW)
     recorded = refresh_module.stored_rendering(
         spec_id=spec_id, content_version=stored, snapshot_reader=reader
     )
@@ -1268,7 +1269,7 @@ def test_a_derived_version_recorded_under_two_renderings_refreshes_until_they_di
     assert one_frame.status_code == 200, one_frame.text
     assert one_frame.json()["status"] == "moved"
     moved_to = one_frame.json()["frame"]["content_version"]
-    reader = LiveSnapshotReader(store=minting.version_store)
+    reader = LiveSnapshotReader(store=minting.version_store, facts_stamp=EVERY_FACTS_ROW)
     version = reader.read_version(spec_id, moved_to)
     assert version is not None
     assert version.base_content_version == minting.head_store.head_for(spec_id).content_version
@@ -1370,7 +1371,9 @@ def test_a_rebuild_checks_the_renderings_again_at_the_version_it_materialised(
     assert resp.json()["code"] == "rendering_not_recorded"
     # The rebuild materialised new data and served the version the head read agreed on.
     assert rig.head_store.head_for(spec_id).content_version != agreed_head
-    agreed_on = LiveSnapshotReader(store=rig.version_store).read_version(spec_id, served[0])
+    agreed_on = LiveSnapshotReader(
+        store=rig.version_store, facts_stamp=EVERY_FACTS_ROW
+    ).read_version(spec_id, served[0])
     assert agreed_on is not None
     assert agreed_on.base_content_version == agreed_head
 
@@ -2048,7 +2051,7 @@ def test_a_frame_of_two_renderings_at_a_fresh_head_that_made_it_answers_with_no_
     assert refresh_module.stored_rendering(
         spec_id=spec_id,
         content_version=made[0],
-        snapshot_reader=LiveSnapshotReader(store=rig.version_store),
+        snapshot_reader=LiveSnapshotReader(store=rig.version_store, facts_stamp=EVERY_FACTS_ROW),
     ).ambiguous
     renders = _counted_renders(monkeypatch)
 
@@ -2224,7 +2227,7 @@ def test_a_rebuild_is_checked_against_the_head_it_wrote():
         "status": "moved",
         "frame": {"spec_id": relinked.spec_id, "content_version": relinked.relinked},
     }
-    reader = LiveSnapshotReader(store=relinked.rig.version_store)
+    reader = LiveSnapshotReader(store=relinked.rig.version_store, facts_stamp=EVERY_FACTS_ROW)
     version = reader.read_version(relinked.spec_id, relinked.relinked)
     assert version is not None and version.base_content_version == relinked.relinked_base
     assert relinked.rig.head_store.head_for(relinked.spec_id).content_version != (
@@ -2472,7 +2475,7 @@ def test_a_refresh_under_the_recorded_rendering_ignores_a_file_linked_later(
     differ a refresh from the records refuses, and one under the recorded rendering moves to the
     sum of the new data."""
     shared = _one_contributor_rig(_SUMMED_MINT)
-    reader = LiveSnapshotReader(store=shared.rig.version_store)
+    reader = LiveSnapshotReader(store=shared.rig.version_store, facts_stamp=EVERY_FACTS_ROW)
     recorded = refresh_module.stored_rendering(
         spec_id=shared.spec_id,
         content_version=shared.base_content_version,
@@ -2544,7 +2547,7 @@ def _worker_deps(plain: _PlainRig) -> DefinitionDeps:
         rate_cache=RateTableCache(),
         coverage=plain.coverage,
         version_writer=LiveVersionRecordWriter(store=rig.version_store),
-        snapshot_reader=LiveSnapshotReader(store=rig.version_store),
+        snapshot_reader=LiveSnapshotReader(store=rig.version_store, facts_stamp=EVERY_FACTS_ROW),
         head_store=rig.head_store,
         head_recheck_interval=timedelta(seconds=settings.head_recheck_seconds),
         head_max_age=timedelta(seconds=settings.head_max_age_seconds),

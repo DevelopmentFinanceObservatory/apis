@@ -38,6 +38,7 @@ from code_index.shared import get_index
 from dataset_store import LiveDatasetStore, close_shared_pool, shared_pool
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     ArtifactReferenceWriter,
     LiveSnapshotReader,
     SnapshotReader,
@@ -180,24 +181,42 @@ _SERVING: ContextVar[tuple[Deps, Release, CodeIndex, Deps] | None] = ContextVar(
 """The `Deps.serving` view the running request built, with what it was built of."""
 
 
+class DepsNotStarted(Exception):
+    """The Datasets surface's `Deps` are read before its lifespan has set them."""
+
+
 class DepsCell:
     """The surface's `Deps`, set when its lifespan starts.
 
     Doors are built before the lifespan opens their dependencies, so each route reads the bundle
-    from the cell when it serves a request, as that request serves it (`Deps.serving`): no door
-    reaches a snapshot reader that reads every move facts row.
+    from the cell when it serves a request, as that request serves it (`get`, `Deps.serving`):
+    no route reaches a snapshot reader that reads every move facts row. Surface middleware runs
+    before the request scope binds a release and reads the bundle as it stands (`bundle`).
     """
 
     def __init__(self, deps: Deps | None = None) -> None:
         self._deps = deps
 
-    def get(self) -> Deps:
-        """The bundle as the request serves it (`Deps.serving`). Raises `RuntimeError` before
-        the surface's lifespan has started, and `ReleaseNotBound` outside a request's release.
+    def bundle(self) -> Deps:
+        """The bundle as the lifespan built it, unserved, for surface middleware, which runs
+        before the request scope binds a release. Its `snapshot_reader` reads every move facts
+        row, so read through `get` where a release is bound.
+
+        Raises:
+            DepsNotStarted: The surface's lifespan has not started.
         """
         if self._deps is None:
-            raise RuntimeError("the Datasets surface's dependencies are read before its lifespan")
-        return self._deps.serving()
+            raise DepsNotStarted("the Datasets surface's dependencies are read before its lifespan")
+        return self._deps
+
+    def get(self) -> Deps:
+        """The bundle as the request serves it (`Deps.serving`).
+
+        Raises:
+            DepsNotStarted: The surface's lifespan has not started.
+            graph_release.context.ReleaseNotBound: No release is bound.
+        """
+        return self.bundle().serving()
 
     def set(self, deps: Deps) -> None:
         self._deps = deps
@@ -442,7 +461,8 @@ async def open_deps(
             registry=_given_or(overrides.registry, lambda: LiveSpecRegistry(store=_store())),
             spec_reader=_given_or(overrides.spec_reader, lambda: LiveSpecReader(store=_store())),
             snapshot_reader=_given_or(
-                overrides.snapshot_reader, lambda: LiveSnapshotReader(store=_store())
+                overrides.snapshot_reader,
+                lambda: LiveSnapshotReader(store=_store(), facts_stamp=EVERY_FACTS_ROW),
             ),
             version_writer=_given_or(
                 overrides.version_writer, lambda: LiveVersionRecordWriter(store=_store())

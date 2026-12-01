@@ -26,7 +26,7 @@ from artifact_store import (
 from artifact_store.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
 from artifact_store.inventory import InventoryBatch, InventoryEntry
 from dataset_store.clock import utc_now
-from dataset_store.snapshot import LiveSnapshotReader, working_tier_expired
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, working_tier_expired
 from datasets_api import door_executor
 from datasets_api import serve as serve_module
 from datasets_api.config import DatasetsBuildSettings
@@ -215,7 +215,7 @@ def test_snapshot_door_serves_a_manifest_written_by_the_real_writer(
     door = build_snapshot_door(
         deps=fake_deps_cell(
             spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
-            snapshot_reader=LiveSnapshotReader(store=version_store),
+            snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
             artifact_store=artifact_store,
             now=lambda: _NOW,
         )
@@ -424,7 +424,7 @@ def test_a_describe_that_raises_leaves_the_stored_frame_and_statistics_inventori
         sdmx=SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport()),
         artifact_store=artifact_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         reference_writer=FakeArtifactReferenceWriter(),
         coverage=_coverage_service(),
     )
@@ -489,7 +489,7 @@ def test_a_mint_through_the_real_mint_door_serves_a_snapshot_listing_the_canonic
         sdmx=SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport()),
         artifact_store=artifact_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         reference_writer=FakeArtifactReferenceWriter(),
         coverage=_coverage_service(),
     )

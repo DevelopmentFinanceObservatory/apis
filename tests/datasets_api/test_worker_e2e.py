@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from artifact_store import LiveArtifactInventory
 from code_index.shared import get_index
 from dataset_store.clock import Clock, utc_now
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import current as current_module
 from datasets_api import kinds
 from datasets_api.config import DatasetsBuildSettings
@@ -113,7 +113,7 @@ def api_and_worker(
         # The worker probes role-bearing facets from this index.
         coverage=FakeCoverageService(coverage().current()),
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         head_store=head_store,
         # One build, as the worker's lifespan builds it, so a nested ask refuses the run.
         materialise_ledger=(worker_permits if worker_permits is not None else ledger_of(1)),
@@ -156,7 +156,7 @@ def api_and_worker(
         graph=graph,
         sdmx=sdmx(),
         artifact_store=artifact_store,
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         version_writer=LiveVersionRecordWriter(store=version_store),
         head_writer=head_store,
         reference_writer=FakeArtifactReferenceWriter(),

@@ -4,18 +4,21 @@ admission runs before the door reads and decodes the body.
 
 from __future__ import annotations
 
+import contextvars
 from collections.abc import Iterator
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import build_ledger
 from datasets_api.doors.publish import (
     PublishContentLengthRequired,
+    _admit_publish_body_size,
     _publish_body_over_cap,
     build_publish_door,
     classify_publish_exception,
@@ -33,6 +36,9 @@ from ._artifact_doubles import FakeArtifactStore
 from ._deps_doubles import fake_deps_cell
 from ._snapshot_doubles import FakeSnapshotReader, make_client_for_door
 from ._version_record_store import FakeVersionRecordDatasetStore
+
+# The admission check runs before the request scope binds a release, so the tests bind none of their own.
+pytestmark = pytest.mark.usefixtures("release_from_request_scope")
 
 _PUBLISH_ROUTE = "/api/datasets/frames/publish"
 _PRINCIPAL = "publisher-principal"
@@ -73,7 +79,7 @@ def _real_publish_client() -> TestClient:
     door = build_publish_door(
         deps=fake_deps_cell(
             artifact_store=artifact_store,
-            snapshot_reader=LiveSnapshotReader(store=store),
+            snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
             version_writer=LiveVersionRecordWriter(store=store),
         ),
         settings=DatasetsBuildSettings.from_env(),
@@ -315,3 +321,24 @@ def test_normal_request_with_valid_content_length_under_the_limit_still_publishe
     body = response.json()
     assert body["published"]["created"] is True
     assert body["published"]["spec_id"] == "ops_abc123"
+
+
+def test_the_size_check_refuses_with_no_release_bound() -> None:
+    """Surface middleware runs before the request scope binds a release, so the size check
+    reads the bundle as it stands and refuses an oversized length in a context holding no
+    release."""
+    admit = _admit_publish_body_size(fake_deps_cell())
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": _PUBLISH_ROUTE,
+            "headers": [(b"content-length", str(_OVER_LIMIT_CONTENT_LENGTH).encode())],
+        }
+    )
+
+    refusal = contextvars.Context().run(admit, request)
+
+    assert refusal == classify_publish_exception(
+        _publish_body_over_cap(count=_OVER_LIMIT_CONTENT_LENGTH, cap=_CAP, measured=False)
+    )

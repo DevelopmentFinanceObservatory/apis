@@ -13,7 +13,7 @@ from dfo_frame_grammar import Frame
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from code_index import CodeIndex
 from code_index.shared import get_index
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.analysis import (
     STORED,
     AnalysisPending,
@@ -262,7 +262,7 @@ class Stores:
             client=self.gcs,
             now=lambda: self.now,
         )
-        self.snapshot_reader = LiveSnapshotReader(store=self.store)
+        self.snapshot_reader = LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW)
         self.version_writer = LiveVersionRecordWriter(store=self.store, now=lambda: self.now)
         self.recipe_store = LiveRecipeStore(store=self.store, now=lambda: self.now)
 

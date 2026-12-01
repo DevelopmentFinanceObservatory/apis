@@ -16,7 +16,7 @@ from io import BytesIO
 import pytest
 
 from artifact_store import ArtifactWriteError, LiveArtifactInventory, Tier
-from dataset_store.snapshot import WORKING_TIER_RETENTION, LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, WORKING_TIER_RETENTION, LiveSnapshotReader
 from datasets_api import admission, current, serve
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.ledger import ByteLedger, Reservation
@@ -162,7 +162,8 @@ def _client(
         sdmx=sdmx,
         artifact_store=artifact_store,
         version_writer=version_writer or LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=snapshot_reader or LiveSnapshotReader(store=version_store),
+        snapshot_reader=snapshot_reader
+        or LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         reference_writer=FakeArtifactReferenceWriter(),
         coverage=_coverage_service([(stat_var, _RECIPIENT) for stat_var in stat_vars]),
         settings=settings,

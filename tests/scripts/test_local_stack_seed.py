@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.version_store import LiveVersionRecordWriter
 from materialise.rate_tables import RateTableCache
 from spec_registry import LiveSpecRegistry
@@ -54,7 +54,7 @@ def client():
     return make_client(
         registry=LiveSpecRegistry(store=spec_store),
         spec_reader=LiveSpecReader(store=spec_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         version_writer=LiveVersionRecordWriter(store=version_store),
         artifact_store=_InventoryRecordingArtifactStore(
             inventory=LiveArtifactInventory(store=version_store)

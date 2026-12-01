@@ -4,13 +4,14 @@ a database transaction under a ledger reservation in every test. Other datasets 
 live in sibling modules.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import pytest
 from dfo_client_contract.analysis_summary import check_wire_summary
 
 from datasets_api import analysis
+from graph_release import context as release_context
 from tests.spec_registry.conftest import (  # noqa: F401 -- re-exported for datasets_api tests
     FakeDatasetStore,
     FakeRegistryState,
@@ -58,3 +59,15 @@ def served_summaries_are_checked(monkeypatch: pytest.MonkeyPatch) -> None:
         return fitted
 
     monkeypatch.setattr(analysis, "wire_summary", checked)
+
+
+@pytest.fixture
+def release_from_request_scope() -> Iterator[None]:
+    """Bind no release in the test's context, which a test client's app thread copies, so a
+    request sees only the release its surface's request scope binds, as in production, and
+    surface middleware, which runs before that scope, sees none."""
+    token = release_context._BOUND.set(None)
+    try:
+        yield
+    finally:
+        release_context._BOUND.reset(token)

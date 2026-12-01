@@ -73,7 +73,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
 from code_index.shared import get_index
 from dataset_store import DatasetStore, LiveDatasetStore, close_shared_pool, shared_pool
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.admission import RebuildFlights
 from datasets_api.config import (
     DatasetsBuildSettings,
@@ -199,7 +199,7 @@ def _live_deps_factory(
         coverage=coverage,
         version_writer=LiveVersionRecordWriter(store=store),
         head_store=LiveHeadStore(store=store),
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         version_lister=LiveVersionLister(store=store),
         materialise_ledger=materialise_ledger,
         rebuilds=RebuildFlights(),

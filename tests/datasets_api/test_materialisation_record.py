@@ -20,7 +20,7 @@ import pytest
 from artifact_store import LiveArtifactInventory
 from code_index.shared import get_index
 from dataset_store import DatasetStore
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.adapter import build_identity_document, to_materialisation_request
 from datasets_api.current import DefinitionDeps, Trigger, serve_current
 from datasets_api.mint_models import MintOptions, Scope
@@ -100,7 +100,7 @@ def _deps(version_store: FakeVersionRecordDatasetStore) -> DefinitionDeps:
         rate_cache=RateTableCache(),
         coverage=_coverage_service(),
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         head_store=LiveHeadStore(store=version_store),
         # Every call probes and rebuilds, so each trigger materialises once.
         head_recheck_interval=timedelta(0),

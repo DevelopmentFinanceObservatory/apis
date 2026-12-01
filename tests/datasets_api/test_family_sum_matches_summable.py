@@ -25,7 +25,7 @@ from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import COMPOSITES, DAC2A_BILATERAL
 from code_index.shared import get_index
 from code_index.types import StatVarRow
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import render
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.config import DatasetsBuildSettings
@@ -609,7 +609,7 @@ def _time_sum_description(identity: dict, populated: download._Populated) -> dic
     client = make_client(
         registry=LiveSpecRegistry(store=registry),
         spec_reader=LiveSpecReader(store=registry),
-        snapshot_reader=LiveSnapshotReader(store=store),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         graph=FakeMintGraphReader(labels={_PROVIDER: "France", _RECIPIENT: "Kenya"}),
         sdmx=SdmxClient(
             base_url=definition_fixture._BASE_URL,

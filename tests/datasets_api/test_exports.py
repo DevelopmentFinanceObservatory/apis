@@ -44,7 +44,7 @@ from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, Tier
 from artifact_store.errors import ArtifactInventoryError, ArtifactWriteError
 from code_index import CodeIndex, IndexStamp
 from code_index.types import PartyRow, StatVarRow
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import (
     BUDGET_KEY,
     SWEEP_INTERVAL_SECONDS,
@@ -387,7 +387,7 @@ class _Rig:
         self.client = make_client(
             registry=LiveSpecRegistry(store=spec_store),
             spec_reader=LiveSpecReader(store=spec_store),
-            snapshot_reader=LiveSnapshotReader(store=self.store),
+            snapshot_reader=LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW),
             version_writer=LiveVersionRecordWriter(store=self.store),
             head_writer=_FakeHeadStore(),
             artifact_store=self.artifact_store,

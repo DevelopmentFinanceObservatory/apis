@@ -19,6 +19,7 @@ import rfc8785
 
 from code_index.shared import get_index
 from dataset_store.errors import PoolTimeoutError
+from dataset_store.snapshot import EVERY_FACTS_ROW
 from datasets_api import maintenance, recipe_store
 from datasets_api.analysis import (
     AnalysisBounds,
@@ -2553,7 +2554,7 @@ def test_every_recipe_the_route_writes_is_at_version_2_and_a_fixed_point_of_the_
     result = run_analysis(
         AnalysisRequest.model_validate(request), source=source(stores), stores=stores.analysis()
     )
-    snapshots = maintenance.LiveSnapshotReader(store=stores.store)
+    snapshots = maintenance.LiveSnapshotReader(store=stores.store, facts_stamp=EVERY_FACTS_ROW)
 
     rows = _stored(stores)
 

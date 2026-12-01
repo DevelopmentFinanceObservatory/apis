@@ -22,7 +22,7 @@ import datasets_api.deps as deps_module
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, StoredArtifact, Tier
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import stored_render_bytes
 from datasets_api.ledger import ByteLedger
 from datasets_api.pricing import frame1_decode_bytes, stored_render_charge
@@ -854,7 +854,7 @@ def test_definition_and_options_head_hits_sign_no_artifacts():
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )
@@ -951,7 +951,7 @@ def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )
@@ -979,9 +979,9 @@ def test_head_hit_renders_a_missing_rendering_on_demand_and_reuses_it(
     assert first.status_code == 200, first.text
     first_body = first.json()
     located = servable_frame_location(
-        LiveSnapshotReader(store=version_store).read_artifact_locations(
-            spec_id, first_body["content_version"]
-        ),
+        LiveSnapshotReader(
+            store=version_store, facts_stamp=EVERY_FACTS_ROW
+        ).read_artifact_locations(spec_id, first_body["content_version"]),
         now=datetime.now(UTC),
     )
     assert located is not None
@@ -1067,7 +1067,7 @@ def test_head_hit_reads_and_renders_the_stored_frame_inside_a_materialise_slot(
         sdmx_transport=transport,
         head_writer=_FakeHeadStore(),
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=_SlotObservingArtifactStore(
             inventory=LiveArtifactInventory(store=version_store)
         ),
@@ -1123,7 +1123,7 @@ def test_a_head_hit_render_frees_the_stored_frame_before_its_permit_is_released(
         sdmx_transport=transport,
         head_writer=_FakeHeadStore(),
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=_TrackingArtifactStore(inventory=LiveArtifactInventory(store=version_store)),
         coverage=_CoverageFromFacets(facets),
     )
@@ -1151,7 +1151,7 @@ def test_head_hit_serves_an_already_stored_rendering_without_rendering_on_demand
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )
@@ -1184,7 +1184,7 @@ def test_head_hit_with_no_stored_frame_re_materialises_instead_of_rendering_on_d
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )
@@ -1347,7 +1347,7 @@ def test_a_head_hit_lists_only_the_matching_rendering_among_several_stored():
         sdmx_transport=transport,
         head_writer=head_store,
         version_writer=LiveVersionRecordWriter(store=version_store),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         artifact_store=artifact_store,
         coverage=_CoverageFromFacets(facets),
     )

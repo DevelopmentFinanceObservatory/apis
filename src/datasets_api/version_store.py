@@ -89,6 +89,7 @@ from artifact_store.errors import ArtifactRecordConflictError
 from artifact_store.inventory import InventoryEntry, write_entry
 from dataset_store import DatasetStore, Transaction
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     VERSION_FACT_COLUMNS,
     WORKING_TIER_RETENTION,
     ManifestFacts,
@@ -757,7 +758,10 @@ def _settled(
 
 def _state(tx: Transaction, record: VersionRecord) -> VersionState:
     state = version_state_in(
-        tx, subject_id=record.subject_id, content_version=record.content_version
+        tx,
+        subject_id=record.subject_id,
+        content_version=record.content_version,
+        facts_stamp=EVERY_FACTS_ROW,
     )
     assert state is not None, "version record missing inside the transaction that wrote it"
     return state

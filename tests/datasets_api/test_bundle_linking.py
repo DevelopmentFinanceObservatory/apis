@@ -16,7 +16,7 @@ import pytest
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, Tier
 from code_index.shared import get_index
 from dataset_store.clock import utc_now
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import current
 from datasets_api import deps as deps_module
 from datasets_api.config import DatasetsBuildSettings
@@ -210,7 +210,7 @@ def test_a_bundle_whose_documentation_read_failed_is_linked_incomplete_until_a_r
             site=settings.site,
             enrichment_digest=get_index().enrichment_digest,
         ),
-        snapshot_reader=LiveSnapshotReader(store=version_store),
+        snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
         now=utc_now,
         settings=settings,
     )

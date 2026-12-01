@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     FrameLineage,
     LiveSnapshotReader,
     ManifestFacts,
@@ -382,7 +383,9 @@ def test_live_writer_round_trips_base_content_version_and_frame_sha256_off_their
     assert record_row["frame_sha256"] == "a" * 64
     assert "frame_sha256" not in record_row["immutable_body"]
 
-    stored = LiveSnapshotReader(store=version_store).read_version("spec_a", "cv_collapsed")
+    stored = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW).read_version(
+        "spec_a", "cv_collapsed"
+    )
     assert stored is not None
     assert stored.base_content_version == "cv_base"
     assert stored.frame_sha256 == "a" * 64
@@ -436,7 +439,7 @@ def test_live_writer_stores_facts_as_columns_and_the_body_they_encode(version_st
         )
     body = {key: value for key, value in case["body"].items() if key != "series_conversions"}
     assert record_row == {"immutable_body": body}
-    stored = LiveSnapshotReader(store=version_store).read_version(
+    stored = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW).read_version(
         case["subject_id"], case["content_version"]
     )
     assert stored is not None
@@ -455,7 +458,9 @@ def test_a_version_row_holding_no_facts_refuses_to_read(version_store):
         )
 
     with pytest.raises(VersionFactsMissing) as refused:
-        LiveSnapshotReader(store=version_store).read_version("spec_a", "cv1")
+        LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW).read_version(
+            "spec_a", "cv1"
+        )
     assert (refused.value.subject_id, refused.value.content_version) == ("spec_a", "cv1")
 
 

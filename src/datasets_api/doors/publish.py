@@ -220,7 +220,7 @@ from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.backpressure import Backpressure
 from datasets_api.config import DatasetsBuildSettings, Frame1DecodeSettings
-from datasets_api.deps import Deps, DepsCell
+from datasets_api.deps import Deps, DepsCell, DepsNotStarted
 from datasets_api.description_record import (
     PublishedFrameFacts,
     computed_inputs,
@@ -1230,9 +1230,10 @@ def _admit_publish_body_size(
     decoded size, and a gzip body longer than the cap decodes to more than it. It classifies
     the exceptions it builds itself, since a raise in middleware would pass through
     `ServerErrorMiddleware`. The cap is the request's caller class's (`ledger.caller_class`,
-    which reads the delivery identity the platform bound before any admission check). A request
-    before the surface's lifespan has no ledger to bound it and goes on to the route, which
-    refuses it as every door does.
+    which reads the delivery identity the platform bound before any admission check). It runs
+    before the request scope binds a release, so it reads the bundle unserved
+    (`DepsCell.bundle`). A request before the surface's lifespan has no ledger to bound it and
+    goes on to the route, which refuses it as every door does.
     """
 
     def admit(request: Request) -> ProblemSpec | None:
@@ -1251,8 +1252,8 @@ def _admit_publish_body_size(
             )
         content_length = int(content_length_header)
         try:
-            cap = publish_decoded_cap(deps.get().materialise_ledger, caller=caller_class())
-        except RuntimeError:
+            cap = publish_decoded_cap(deps.bundle().materialise_ledger, caller=caller_class())
+        except DepsNotStarted:
             return None
         except OverCeilingError as exc:
             return classify_publish_exception(exc)

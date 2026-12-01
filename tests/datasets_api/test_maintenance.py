@@ -23,6 +23,7 @@ from artifact_store import ExistsRead, LiveArtifactInventory, LiveArtifactStore,
 from artifact_store.errors import ArtifactWriteError
 from dataset_store.migrate import MIGRATIONS_DIR
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     FrameLineage,
     LiveSnapshotReader,
@@ -737,7 +738,7 @@ def test_backfill_links_each_frame1_only_version_as_a_canonical_frame_in_its_tie
         maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
         maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
 
         def canonical(content_version: str) -> list[StoredArtifactLocation]:
             return [
@@ -839,7 +840,7 @@ def test_backfill_selects_frame1_only_versions_and_skips_those_a_canonical_frame
 
         maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store, dry_run=True)
         dry = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         unconverted = [
             content_version
             for content_version in ("cv_pinned", "cv_working")
@@ -917,7 +918,7 @@ def test_backfill_pins_a_canonical_frame_for_a_pinned_frame1_beside_a_working_ca
         maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store, dry_run=True)
         maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         locations = reader.read_artifact_locations("spec_backfill", "cv_pinned")
         _set_working_stored_at(store, locations, at=_past_retention())
         _delete_working_objects(client, locations)
@@ -952,7 +953,7 @@ def test_backfill_converts_an_aged_working_frame1_whose_object_survives(capsys):
             inventory=LiveArtifactInventory(store=store),
             client=client,
         )
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         for content_version, value in (("cv_aged", 1.0), ("cv_gone", 2.0)):
             _record_frame1_version(
                 store, artifact_store, content_version=content_version, value=value, pinned=False
@@ -1035,7 +1036,7 @@ def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_has
                     "input_content_versions = NULL WHERE content_version = 'cv_earlier'",
                     ("2026-01-01T00:00:00+00:00", json.dumps({"rows": rows, "dimensions": []})),
                 )
-            reader = LiveSnapshotReader(store=store)
+            reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
             assert maintenance._recorded_rows(reader, "spec_backfill", "cv_earlier") == rows
         capsys.readouterr()
 
@@ -1051,7 +1052,9 @@ def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_has
         )
         after = verify()
         recorded = (
-            LiveSnapshotReader(store=store).read_version("spec_backfill", "cv_earlier").frame_sha256
+            LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+            .read_version("spec_backfill", "cv_earlier")
+            .frame_sha256
         )
     finally:
         store.close()
@@ -1122,7 +1125,7 @@ def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(cap
             data=_frame1_bytes(large),
         )
         maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         _delete_working_objects(
             client,
             [
@@ -1219,7 +1222,7 @@ def test_backfill_verify_fails_while_a_frame1_copy_outlives_its_canonical_copies
     monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
     monkeypatch.setattr(maintenance, "LiveArtifactStore", lambda **_: artifact_store)
     try:
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         _record_frame1_version(
             store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
         )
@@ -1291,7 +1294,7 @@ def test_backfill_gives_each_canonical_frame_the_references_of_the_frame1_it_rep
         _record_frame1_version(
             store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
         )
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         (frame1,) = {
             location.artifact_digest
             for location in reader.read_artifact_locations("spec_backfill", "cv_pinned")
@@ -1408,7 +1411,7 @@ def test_backfill_counts_an_unreadable_frame1_as_failed_and_converts_the_rest(ca
 
         failed = maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         converted = [
             content_version
             for content_version in ("cv_a", "cv_b", "cv_c")
@@ -1470,7 +1473,7 @@ def test_backfill_skips_a_frame1_whose_decode_passes_the_job_budget_and_blocks_t
                 pinned=True,
                 data=data,
             )
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         decodes = {
             content_version: pricing.frame1_decode_bytes(location)
             for content_version in ("cv_a", "cv_large", "cv_c")
@@ -1540,7 +1543,7 @@ def test_backfill_converts_a_frame1_past_the_serving_cap_within_the_job_budget(c
             pinned=True,
             data=document + b" " * (60_000_000 - len(document)),
         )
-        reader = LiveSnapshotReader(store=store)
+        reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         (location,) = [
             location
             for location in reader.read_artifact_locations("spec_backfill", "cv_large")
@@ -1620,9 +1623,9 @@ def test_backfill_converts_a_frame1_whose_own_frame1_differs(older, capsys):
 
         (frame,) = {
             location.artifact_digest
-            for location in LiveSnapshotReader(store=store).read_artifact_locations(
-                "spec_backfill", "cv_older"
-            )
+            for location in LiveSnapshotReader(
+                store=store, facts_stamp=EVERY_FACTS_ROW
+            ).read_artifact_locations("spec_backfill", "cv_older")
             if location.rendering == CANONICAL_FRAME_RENDERING
         }
         converted = read_canonical_frame(

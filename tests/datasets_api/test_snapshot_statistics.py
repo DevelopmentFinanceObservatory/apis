@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 from artifact_store import Tier
 from code_index.shared import get_index
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.snapshot import build_snapshot_door, read_snapshot_manifest
 from datasets_api.manifest import assemble_manifest, definition_version_record
@@ -297,7 +297,7 @@ def test_minted_series_count_and_statistics_artifact_survive_a_store_and_read_ro
     door = build_snapshot_door(
         deps=fake_deps_cell(
             spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
-            snapshot_reader=LiveSnapshotReader(store=version_store),
+            snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
             artifact_store=artifact_store,
             now=lambda: _NOW,
         )
@@ -408,7 +408,7 @@ def test_snapshot_lists_the_data_artifact_before_the_statistics_artifact_regardl
     door = build_snapshot_door(
         deps=fake_deps_cell(
             spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
-            snapshot_reader=LiveSnapshotReader(store=version_store),
+            snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
             artifact_store=artifact_store,
             now=lambda: _NOW,
         )
@@ -495,7 +495,7 @@ def test_a_freshly_minted_definitions_snapshot_lists_only_listable_renderings(ve
     door = build_snapshot_door(
         deps=fake_deps_cell(
             spec_reader=FakeSpecReader(spec_ids=["spec_a"]),
-            snapshot_reader=LiveSnapshotReader(store=version_store),
+            snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
             artifact_store=artifact_store,
             now=lambda: _NOW,
         )

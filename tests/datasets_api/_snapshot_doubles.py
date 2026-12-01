@@ -37,6 +37,8 @@ from datasets_api.versions import (
 )
 from dfo_platform.app import Surface, create_app
 from dfo_platform.doors import DoorContribution, endpoint_exemplars
+from graph_release.context import bound_served_release
+from graph_release.service import get_release_service
 from spec_registry.reader import StoredDefinition
 
 from ._artifact_doubles import FakeArtifactStore
@@ -391,7 +393,8 @@ def _store_and_locate(
 def make_client_for_door(door: DoorContribution) -> TestClient:
     """Mount one door on a bare platform app and preserve its middleware and exception handlers.
 
-    Use this when the full datasets surface is unnecessary.
+    Use this when the full datasets surface is unnecessary. Its request scope binds the release
+    the process's release service serves, as the Datasets surface's does.
     """
     surface = Surface(
         name="datasets",
@@ -403,5 +406,6 @@ def make_client_for_door(door: DoorContribution) -> TestClient:
         exception_types=door.exception_types,
         exception_exemplars=endpoint_exemplars((door,)),
         middleware=door.middleware,
+        request_scope=lambda: bound_served_release(get_release_service()),
     )
     return TestClient(create_app([surface]), raise_server_exceptions=False)

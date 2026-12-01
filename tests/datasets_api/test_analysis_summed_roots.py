@@ -23,7 +23,7 @@ from artifact_store.errors import ArtifactNotFoundError
 from assembler.ports import FrameRef
 from code_index import CodeIndex, CodeRow
 from dataset_store import snapshot
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import (
     analysis,
     analysis_roots,
@@ -770,7 +770,7 @@ def test_the_frame1_backfill_records_an_old_trace_s_stat_vars_so_no_read_counts_
     (artifact_store,) = stores
     if case == "object_missing":
         frame = render_module.servable_frame_location(
-            LiveSnapshotReader(store=store).read_artifact_locations(
+            LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_artifact_locations(
                 root["spec_id"], root["content_version"]
             ),
             now=datetime.now(UTC),
@@ -1116,9 +1116,9 @@ def test_a_head_whose_stored_frame_aged_out_renews_it_and_builds_nothing(
 
     assert response.status_code == 200, response.text
     assert materialised == []
-    locations = LiveSnapshotReader(store=store).read_artifact_locations(
-        root["spec_id"], root["content_version"]
-    )
+    locations = LiveSnapshotReader(
+        store=store, facts_stamp=EVERY_FACTS_ROW
+    ).read_artifact_locations(root["spec_id"], root["content_version"])
     assert render_module.servable_frame_location(locations, now=datetime.now(UTC)) is not None
 
 
@@ -1165,9 +1165,9 @@ def test_an_aged_head_whose_year_coverage_was_never_counted_rebuilds_without_ren
 def _lose_frame_object(monkeypatch: pytest.MonkeyPatch, store: Any, root: dict) -> str:
     """Make the stored frame object of `root`'s version unreadable while its link stays
     servable, until a write of the same bytes stores it again. Returns its digest."""
-    locations = LiveSnapshotReader(store=store).read_artifact_locations(
-        root["spec_id"], root["content_version"]
-    )
+    locations = LiveSnapshotReader(
+        store=store, facts_stamp=EVERY_FACTS_ROW
+    ).read_artifact_locations(root["spec_id"], root["content_version"])
     frame = render_module.servable_frame_location(locations, now=datetime.now(UTC))
     assert frame is not None
     digest = frame.artifact_digest

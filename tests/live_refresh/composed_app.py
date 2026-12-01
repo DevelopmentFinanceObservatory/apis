@@ -84,7 +84,7 @@ from assembler.fakes import FakeRevisionStore
 from assembler.ports import ReleaseRegistry
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
 from code_index.types import StatVarRow
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import LiveAllowanceLedger, allowance_limits
 from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
@@ -918,7 +918,7 @@ def compose(
     spec_store = FakeDatasetStore()
     inventory = LiveArtifactInventory(store=version_store)
     artifact_store = _SelfServedArtifactStore(inventory=inventory, base_url=base_url)
-    snapshot_reader = LiveSnapshotReader(store=version_store)
+    snapshot_reader = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW)
     version_writer = LiveVersionRecordWriter(store=version_store)
     head_store = LiveHeadStore(store=version_store)
     recipe_store = LiveRecipeStore(store=version_store)

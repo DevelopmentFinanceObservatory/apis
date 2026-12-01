@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from artifact_store.inventory import InventoryBatch
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
     FrameLineage,
     LiveSnapshotReader,
     SnapshotRevoked,
@@ -151,7 +152,7 @@ class _Deps:
             inventory=LiveArtifactInventory(store=self.store),
             client=FakeGCSClient(),
         )
-        self.snapshot_reader = LiveSnapshotReader(store=self.store)
+        self.snapshot_reader = LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW)
         self.version_writer = LiveVersionRecordWriter(store=self.store)
 
     def publish(

@@ -15,7 +15,7 @@ from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from dataset_store import LiveDatasetStore
 from dataset_store import close_shared_pool as close_dataset_pool
 from dataset_store import shared_pool as dataset_shared_pool
-from dataset_store.snapshot import LiveSnapshotReader, SnapshotReader
+from dataset_store.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
 from datasets_api.allowance import SharedAllowanceLedger
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.recipe_store import LiveRecipeStore, RecipeReader
@@ -64,7 +64,7 @@ def build_live_frame_store(
             un_base_url=settings.datasets.un_graph_base_url,
         )
         # Presentation states no move facts, so its version reads load no facts row.
-        snapshot_reader = LiveSnapshotReader(store=store, move_facts=False)
+        snapshot_reader = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS)
         recipe_reader = LiveRecipeStore(store=store)
         description_reader: DescriptionReader = LiveDescriptionStore(store=store)
         artifacts = LiveArtifactStore(

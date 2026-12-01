@@ -33,6 +33,8 @@ from code_index.shared import get_index
 from dataset_store import ConnectionPool, LiveDatasetStore
 from dataset_store.migrate import MIGRATIONS_DIR, apply_pending
 from dataset_store.snapshot import (
+    EVERY_FACTS_ROW,
+    NO_FACTS,
     VERSION_FACT_COLUMNS,
     ArtifactNotFound,
     FrameLineage,
@@ -623,7 +625,7 @@ def test_a_pin_refuses_when_a_rerender_replaces_its_link_during_the_copy(live_st
             artifact_digest=old,
             principal="first-party",
             spec_reader=FakeSpecReader(spec_ids=[subject_id]),
-            snapshot_reader=LiveSnapshotReader(store=live_store),
+            snapshot_reader=LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW),
             artifact_store=_RerenderDuringCopy(),
             reference_writer=LiveArtifactReferenceWriter(store=live_store),
             allowances=offline_allowances(),
@@ -836,7 +838,7 @@ def test_read_version_state_reads_the_base_revocation_and_links_in_one_transacti
                 "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, %s, now())",
                 (other_id if revoked_under_other else subject_id, revoked, "takedown"),
             )
-    reader = LiveSnapshotReader(store=live_store)
+    reader = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW)
 
     state = reader.read_version_state(subject_id, "cv_collapsed", revoked_under=[other_id])
 
@@ -1227,8 +1229,12 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
         move_facts=row("stamp-a", "judged-b", {"rows": 3}),
     )
 
-    locations = LiveSnapshotReader(store=live_store).read_artifact_locations(subject_id, "cv1")
-    state = LiveSnapshotReader(store=live_store).read_version_state(subject_id, "cv1")
+    locations = LiveSnapshotReader(
+        store=live_store, facts_stamp=EVERY_FACTS_ROW
+    ).read_artifact_locations(subject_id, "cv1")
+    state = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW).read_version_state(
+        subject_id, "cv1"
+    )
 
     expected = (
         first,
@@ -1261,7 +1267,7 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
     assert served_state is not None
     assert [location.move_facts for location in served_state.locations] == [served, served]
     # A reader of no move facts, as Presentation's, loads no row.
-    unfacted = LiveSnapshotReader(store=live_store, move_facts=False)
+    unfacted = LiveSnapshotReader(store=live_store, facts_stamp=NO_FACTS)
     assert [loc.move_facts for loc in unfacted.read_artifact_locations(subject_id, "cv1")] == [
         (),
         (),
@@ -1317,7 +1323,7 @@ def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(
         with gate.transaction() as tx:
             role = tx.fetch_one("SELECT current_user AS role", ())
         servable = read_servable_version(
-            LiveSnapshotReader(store=gate),
+            LiveSnapshotReader(store=gate, facts_stamp=EVERY_FACTS_ROW),
             subject_id=subject_id,
             content_version="cv1",
             now=datetime.now(UTC),
@@ -1630,7 +1636,7 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
         [other],
     )
     reads = DerivedReads(
-        snapshot_reader=LiveSnapshotReader(store=live_store),
+        snapshot_reader=LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW),
         version_writer=LiveVersionRecordWriter(store=live_store),
         artifact_store=cast(ArtifactStore, None),
         recipe_reader=recipes,
@@ -4960,7 +4966,7 @@ def test_a_version_revocation_wins_over_a_base_revocation_under_another_id(
                 (revoked_under, content_version, reason),
             )
 
-    state = LiveSnapshotReader(store=live_store).read_version_state(
+    state = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW).read_version_state(
         subject_id, "cv1", revoked_under=[other_id]
     )
     with pytest.raises(SnapshotRevoked) as refused:
@@ -5128,7 +5134,9 @@ def test_a_rewrite_judged_by_an_older_catalogue_build_keeps_the_newer_judgement(
         )
 
     def stored() -> tuple[object, object]:
-        version = LiveSnapshotReader(store=live_store).read_version(subject_id, content_version)
+        version = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW).read_version(
+            subject_id, content_version
+        )
         assert version is not None and type(version.facts) is type(facts)
         return version.facts.incomplete_after, version.facts.incomplete_after_built_at
 
@@ -5200,7 +5208,7 @@ def test_0031_backfills_frame_grammar_version_from_the_stored_trace(live_store):
             )
         )
         assert _columns()[written] == ("cv_fedcba9876543210fedcba9876543210", "1.1.0")
-        stored = LiveSnapshotReader(store=live_store).read_version(
+        stored = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW).read_version(
             written, "cv_fedcba9876543210fedcba9876543210"
         )
         assert stored is not None and stored.frame_sha256 == "f" * 64
@@ -5221,7 +5229,7 @@ def test_0031_backfills_each_fact_from_the_stored_body(live_store):
     cases = golden_cases()
     subjects = {name: f"{case['subject_id']}_{suffix}" for name, case in cases.items()}
     written = f"spec_written_{suffix}"
-    reader = LiveSnapshotReader(store=live_store)
+    reader = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW)
 
     def _read(name: str):
         stored = reader.read_version(subjects[name], cast(str, cases[name]["content_version"]))
@@ -5347,7 +5355,7 @@ def test_a_row_the_previous_image_inserts_stores_the_facts_of_its_body(live_stor
     suffix = uuid4().hex
     cases = golden_cases()
     subjects = {name: f"{case['subject_id']}_{suffix}" for name, case in cases.items()}
-    reader = LiveSnapshotReader(store=live_store)
+    reader = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW)
     try:
         for name, case in cases.items():
             _insert_as_the_previous_image(

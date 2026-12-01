@@ -110,6 +110,7 @@ from datasets_api.config import (
 )
 from datasets_api.ledger import ByteLedger, CallerClass, rss_bytes
 from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import facts_stamp
 from datasets_api.store_errors import read_stored_frame
 from dfo_platform.config import PublicSiteSettings
 from graph_release.context import bind_release
@@ -476,6 +477,9 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=shape.frame_rows,
         code_index=code_index,
+        # A CSV file states no move facts; the stamp names no release, which the script binds
+        # none of.
+        facts_stamp=facts_stamp(code_index, "measure-fold-rss"),
         resolved_stat_var_refs=_stat_var_refs(shape),
     )
 

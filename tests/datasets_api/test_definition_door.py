@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import datasets_api.doors.definition as definition_module
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dc_sdmx import SdmxClient
@@ -235,7 +235,7 @@ def _client(
         if version_writer is None:
             version_writer = LiveVersionRecordWriter(store=version_store)
         if snapshot_reader is None:
-            snapshot_reader = LiveSnapshotReader(store=version_store)
+            snapshot_reader = LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW)
         if artifact_store is None:
             artifact_store = _InventoryRecordingArtifactStore(
                 inventory=LiveArtifactInventory(store=version_store)

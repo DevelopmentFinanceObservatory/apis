@@ -24,11 +24,13 @@ import pyarrow.parquet as pq
 import pytest
 
 from artifact_store import Tier
+from code_index.shared import get_index
 from dataset_store import snapshot as snapshot_module
-from dataset_store.snapshot import StoredArtifactLocation
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
 from datasets_api.manifest_models import FactsKey, facts_row
 from datasets_api.mint_models import MintOptions
+from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
 from datasets_api.operations import move_facts_refill
 from datasets_api.operations.move_facts_refill import (
@@ -56,6 +58,7 @@ from graph_release.service import Release
 from materialise import formats
 from tests.engine._fake_coverage import build_coverage_index
 
+from ._deps_doubles import fake_deps
 from ._release_doubles import IndexServingRelease
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_analysis_summed_roots import _aggregate, _post, _rig
@@ -1552,3 +1555,23 @@ def test_a_door_reads_only_the_serving_stamp_s_rows_of_a_file(
     assert snapshot.status_code == analysed.status_code == 200, snapshot.text
     assert asked
     assert set(asked) == {current_read["stamp"]}
+
+
+@pytest.mark.parametrize("helper", ["analysis_stores", "derived_reads"])
+def test_the_analysis_and_derived_stores_read_the_serving_stamp_of_a_raw_bundle(
+    helper: str,
+) -> None:
+    """The stores an analysis run and a derived read take stamp their snapshot reader with the
+    serving stamp themselves, so a bundle read unserved (`DepsCell.bundle`) reads no row of
+    another stamp through them."""
+    from datasets_api.doors import analysis as analysis_door
+    from datasets_api.doors import derived as derived_door
+
+    store = FakeVersionRecordDatasetStore()
+    bundle = fake_deps(snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW))
+    build = getattr(analysis_door if helper == "analysis_stores" else derived_door, helper)
+
+    reader = build(bundle).snapshot_reader
+
+    assert isinstance(reader, LiveSnapshotReader)
+    assert reader.facts_stamp == serving_facts_stamp(get_index())

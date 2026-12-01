@@ -30,7 +30,7 @@ import datasets_api.doors.analysis as analysis_door
 import datasets_api.doors.derived as derived_door
 import datasets_api.manifest_models as manifest_models
 from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
 from datasets_api.move_facts import serving_facts_stamp
@@ -188,7 +188,7 @@ class _Rig:
                 "WHERE subject_id = %s AND content_version != %s",
                 (self.spec_id, self.raw),
             )
-        reader = LiveSnapshotReader(store=self.store)
+        reader = LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW)
         files = [
             location.artifact_digest
             for row in rows
@@ -668,7 +668,7 @@ def test_a_recorded_rendering_whose_file_is_gone_renews_its_served_frame(
     the stored frame a later render of the cut reads."""
     rig = _Rig(monkeypatch)
     assert rig.pinned(_UNSUMMED).status_code == 200
-    reader = LiveSnapshotReader(store=rig.store)
+    reader = LiveSnapshotReader(store=rig.store, facts_stamp=EVERY_FACTS_ROW)
     by_rendering = {
         tuple(sorted(location.rendering.items())): location.artifact_digest
         for location in reader.read_artifact_locations(rig.spec_id, rig.cut)
@@ -877,7 +877,7 @@ def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.Monk
     _plant(rig, _pair_link(rig, member), first.json()["summary"]["move_facts"])
     row = _pair_link(rig, member)
     index = _code_index()
-    reader = LiveSnapshotReader(store=rig.store)
+    reader = LiveSnapshotReader(store=rig.store, facts_stamp=EVERY_FACTS_ROW)
     location = next(
         location
         for location in reader.read_artifact_locations(*pair)

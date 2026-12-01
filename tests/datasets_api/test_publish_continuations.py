@@ -18,7 +18,7 @@ from assembler.frame_view import (
     frame_continuation,
 )
 from assembler.testing import build_frame_doc
-from dataset_store.snapshot import FrameLineage, LiveSnapshotReader
+from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
 from datasets_api.maintenance import run_backfill_descriptions
 from datasets_api.manifest import version_document
 from materialise.continued_series import ContinuedSeries
@@ -127,21 +127,21 @@ def _published_chain(
 
 
 def _stored(store: FakeVersionRecordDatasetStore, version: tuple[str, str]) -> FrameLineage:
-    stored = LiveSnapshotReader(store=store).read_version(*version)
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
     assert stored is not None
     assert isinstance(stored.facts, FrameLineage)
     return stored.facts
 
 
 def _document(store: FakeVersionRecordDatasetStore, version: tuple[str, str]) -> dict[str, object]:
-    stored = LiveSnapshotReader(store=store).read_version(*version)
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
     assert stored is not None
     return version_document(stored)
 
 
 def _presentation_series(store: FakeVersionRecordDatasetStore, version: tuple[str, str]) -> int:
     """The series Presentation groups the version's rows into, from its stored manifest."""
-    stored = LiveSnapshotReader(store=store).read_version(*version)
+    stored = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW).read_version(*version)
     assert stored is not None
     doc = build_frame_doc(role_keys=("recipient",), rows=_rows("dcid:ops_growth_twice"))
     continuation = frame_continuation(manifest=version_document(stored))
