@@ -10,7 +10,7 @@ callers use `asyncio.to_thread()`.
 
 A store records each write's inventory row in its own transaction. A view from
 `deferred(batch)` adds the row to an `InventoryBatch` instead, for the caller to
-write in the transaction that links the artifact. A signing that misses the URL
+write in a transaction of its own before it links the artifact. A signing that misses the URL
 cache adds one to the call's `sign_blob_calls` count (`dfo_platform.timings`).
 """
 

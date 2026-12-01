@@ -40,7 +40,7 @@ stored = store.put(data=b"col1,col2\n1,2\n", tier=Tier.working)
 2. The blob is uploaded to the tier bucket under the digest with `if_generation_match=0`, so new bytes land with no inventory read.
 3. If that name is taken, GCS returns HTTP 412 `PreconditionFailed`, and the store reads the tier's inventory location. When the location names a renewed object, the store uploads under that name the same way.
 4. A 412 under the location's name is a deduplication hit, and the store sets `StoredArtifact.deduplicated = True`, unless the working location is past retention (see renewal below).
-5. After the object exists in GCS, the store commits a record to the inventory repository, or, for a view from `deferred(batch)`, adds the record to the `InventoryBatch` for the caller to write in its own transaction (`inventory.write_entry`). The Datasets serve path writes every artifact's record in the transaction that links it to its version.
+5. After the object exists in GCS, the store commits a record to the inventory repository, or, for a view from `deferred(batch)`, adds the record to the `InventoryBatch` for the caller to write in its own transaction (`inventory.write_entry`). The Datasets serve and render paths store through such a view while they hold a ledger reservation, then write the batch's records in a transaction of their own once the reservation ends (`VersionRecordWriter.write_inventory`), before the transaction that links the artifacts to their version.
 6. Server-side promotion via `copy()` uses the same `if_generation_match=0` precondition when copying an artifact between tiers (e.g. from `Tier.working` to `Tier.pinned`).
 
 ### Streaming writes: `open_put`
