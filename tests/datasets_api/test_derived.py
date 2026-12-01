@@ -418,6 +418,73 @@ def test_a_frame1_file_past_the_decode_bound_refuses_with_every_permit_held(
     assert requested == []
 
 
+def _rewrite_answers(stores: Stores, member: dict[str, Any], answer: str) -> None:
+    """Leave the pair's stored answers as `answer` names: as the run stored them, cut to the
+    minimal envelope whose basis keeps the facts, stating facts of an earlier shape, or gone."""
+    pair = (member["spec"]["spec_id"], member["content_version"])
+    with stores.store.transaction() as tx:
+        if answer == "gone":
+            tx.execute(
+                "DELETE FROM datasets.analysis_answer "
+                "WHERE subject_id = %s AND content_version = %s",
+                pair,
+            )
+            return
+        if answer == "stated":
+            return
+        row = tx.fetch_one(
+            "SELECT request_key, body, facts_basis FROM datasets.analysis_answer "
+            "WHERE subject_id = %s AND content_version = %s",
+            pair,
+        )
+        assert row is not None
+        body = cast("dict[str, Any]", row["body"])
+        basis = cast("dict[str, Any]", row["facts_basis"])
+        facts = body["summary"].pop("move_facts")
+        if answer == "minimal":
+            basis = {**basis, "facts": facts}
+        else:
+            body["summary"]["move_facts"] = {**facts, "version": 1}
+        tx.execute(
+            "UPDATE datasets.analysis_answer SET body = %s, facts_basis = %s "
+            "WHERE request_key = %s",
+            (body, basis, row["request_key"]),
+        )
+
+
+@pytest.mark.parametrize(
+    ("answer", "states_facts"),
+    [("stated", True), ("minimal", True), ("earlier-shape", False), ("gone", False)],
+)
+def test_the_manifest_states_the_facts_the_analysis_summary_stated_reading_no_frame(
+    monkeypatch: pytest.MonkeyPatch, answer: str, states_facts: bool
+) -> None:
+    """The derived manifest states the move facts the analysis answer's summary stated over
+    the frame, read from the stored answer, a minimal envelope's from its basis, and reads
+    no stored file to learn them. A pair whose answer states none, or none this build reads,
+    answers 200 with the member null."""
+    stores = Stores()
+    result = run_analysis(
+        AnalysisRequest.model_validate({"tree": _CHAIN}),
+        source=_roots(stores),
+        stores=stores.analysis(),
+    )
+    summary_facts = result.body()["summary"]["move_facts"]
+    assert summary_facts["rows"] > 0
+    member = result.ref()["members"][0]
+    _rewrite_answers(stores, member, answer)
+
+    def no_frame_read(**_: object) -> bytes:
+        raise AssertionError("the derived manifest read a stored file")
+
+    with _client(stores, monkeypatch) as client:
+        monkeypatch.setattr(stores.artifact_store, "get", no_frame_read)
+        response = client.get(_path(member))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["move_facts"] == (summary_facts if states_facts else None)
+
+
 def test_an_unknown_frame_refuses_snapshot_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
     stores = Stores()
     with _client(stores, monkeypatch) as client:

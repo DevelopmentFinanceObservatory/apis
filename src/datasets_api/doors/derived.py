@@ -5,8 +5,9 @@ and `ocv_` content version, as a format 2 ref's member names it.
   the frame's retention, its recipe, with the owner's `frozen` mark on a version 1 recipe
   accepted as never computed again, its roots with their renderings and the group totals
   each root's read left out (`party_totals_left_out`, absent when none), the citation of their
-  sources, the periods its rolling steps resolved to, and `left_out`, every series a step of
-  the recipe dropped for a data gap.
+  sources, the periods its rolling steps resolved to, `left_out`, every series a step of
+  the recipe dropped for a data gap, and `move_facts`, the facts the analysis route stated
+  over the frame, read from its stored answer, null when it stated none.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/files/{digest}` serves the file a format 2 ref's
   derived member names by its `artifact.digest`, as the dataset link
   (`doors.files`) serves a dataset version's: 302 to a signed storage URL with
@@ -101,7 +102,12 @@ from datasets_api.doors.files import (
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
 from datasets_api.ledger import Charge, hand_over_held
-from datasets_api.manifest_models import CitationModel, PartyTotalsLeftOutModel, RetentionModel
+from datasets_api.manifest_models import (
+    CitationModel,
+    MoveFactsWire,
+    PartyTotalsLeftOutModel,
+    RetentionModel,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
 from datasets_api.query_options import QueryOptionsInvalid
@@ -205,6 +211,13 @@ class DerivedManifest(BaseModel):
     left_out_complete: bool | None = Field(
         description="false when the steps dropped more series than `left_out` lists"
     )
+    move_facts: MoveFactsWire | None = Field(
+        description="the facts that guard analysis calls over this frame "
+        "(`manifest_models.MoveFactsModel`), as the `summary.move_facts` of the analysis answer "
+        "that computed it stated them, read from the newest answer stored naming this pair "
+        "with no frame read. Null when no stored answer names the pair, as for a frame a "
+        "client published, and when that answer states none"
+    )
 
 
 def derived_reads(current: Deps) -> DerivedReads:
@@ -213,6 +226,7 @@ def derived_reads(current: Deps) -> DerivedReads:
         snapshot_reader=current.snapshot_reader,
         artifact_store=current.artifact_store,
         recipe_reader=current.recipe_store,
+        answer_reader=current.recipe_store,
         enrichment=current.enrichment,
         version_writer=current.version_writer,
         now=current.now,

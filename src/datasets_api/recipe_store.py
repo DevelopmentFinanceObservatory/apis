@@ -45,6 +45,8 @@ beside the frame pair it names and its facts basis (`datasets_api.analysis.facts
 `write_answer` replaces the key's row, so a recomputed answer stands in for one whose frame
 file is no longer served. `read_answer` with `summary` false reads the body without its
 `summary`, removed by the query, and no facts basis, for a request that does not ask for it.
+`read_answer_facts` reads the move facts the newest answer naming a pair states, by the pair
+alone, so a reader of the frame learns them from the record and reads no frame.
 
 Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 """
@@ -264,7 +266,18 @@ class RecipeReader(Protocol):
         ...
 
 
-class RecipeStore(RecipeReader, Protocol):
+class AnswerFactsReader(Protocol):
+    def read_answer_facts(
+        self, *, spec_id: str, content_version: str
+    ) -> Mapping[str, object] | None:
+        """The move facts the newest analysis answer naming the pair states as stored: its
+        `summary.move_facts`, or the facts its basis keeps for a summary served as its minimal
+        envelope (`datasets_api.analysis.answer_basis`). `None` when no answer names the pair,
+        as for a frame a client published, and when the newest one states none."""
+        ...
+
+
+class RecipeStore(RecipeReader, AnswerFactsReader, Protocol):
     def normalised(self, record: RecipeRecord) -> NormalisedRecipe:
         """`record` as `write_recipe` stores it: a body stating `RECIPE_FORM` as it is, and any
         other brought to that form as `maintenance normalise-recipes` brings a stored row
@@ -974,6 +987,22 @@ class LiveRecipeStore:
                 "replay_key": cast(str, row["recipe_replay_key"]),
             },
         )
+
+    def read_answer_facts(
+        self, *, spec_id: str, content_version: str
+    ) -> Mapping[str, object] | None:
+        # Only the facts leave the database: a summary runs to megabytes, and the facts of
+        # a minimal envelope sit in the basis (`analysis_answer_by_pair` serves the order).
+        row = self._fetch_one(
+            "SELECT COALESCE(body -> 'summary' -> 'move_facts', facts_basis -> 'facts') "
+            "AS move_facts FROM datasets.analysis_answer "
+            "WHERE subject_id = %s AND content_version = %s "
+            "ORDER BY recorded_at DESC LIMIT 1",
+            (spec_id, content_version),
+            reading=f"analysis answer facts of {spec_id!r} {content_version!r}",
+        )
+        facts = None if row is None else row["move_facts"]
+        return cast("Mapping[str, object]", facts) if isinstance(facts, Mapping) else None
 
     def write_answer(self, record: AnswerRecord) -> None:
         failure: str | None = None

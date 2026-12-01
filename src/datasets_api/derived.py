@@ -18,7 +18,11 @@ stored under an `ops_` id and an `ocv_` content version.
   `left_out_complete`. Both are null for a recipe stored without them, as one a client
   published, and `recipe` is null, with no roots, for a frame published without a recipe;
 - `citation`: the sources of every root, the root versions' own citations merged, each source
-  once.
+  once;
+- `move_facts`: the move facts of the frame the analysis route stated in the `summary` of the
+  newest answer it stored naming the pair (`recipe_store.AnswerFactsReader`), read from that
+  record with no frame read. Null for a frame no stored answer names, as one a client
+  published, and for one whose answer states none.
 
 A version with no record refuses `snapshot_not_found`, a revoked one `snapshot_revoked`, and a
 frame past retention `artifact_expired`.
@@ -52,6 +56,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from dfo_frame_grammar import Frame
+from pydantic import ValidationError
 
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
@@ -66,11 +71,16 @@ from dataset_store.snapshot import (
 )
 from datasets_api.analysis import resolved_periods
 from datasets_api.codes_snapshot import ArtifactExpired
-from datasets_api.manifest_models import CitationModel, CitationSource, RetentionModel
+from datasets_api.manifest_models import (
+    CitationModel,
+    CitationSource,
+    MoveFactsModel,
+    RetentionModel,
+)
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import TRACE_KEY
 from datasets_api.publish_models import Recipe
-from datasets_api.recipe_store import RecipeReader, RecipeRecord
+from datasets_api.recipe_store import AnswerFactsReader, RecipeReader, RecipeRecord
 from datasets_api.render import (
     frame_file_location,
     refuse_frame1_past_decode_bound,
@@ -122,6 +132,8 @@ class DerivedReads:
     version_writer: VersionRecordWriter
     artifact_store: ArtifactStore
     recipe_reader: RecipeReader
+    answer_reader: AnswerFactsReader
+    """Reads the move facts the analysis route stored for a pair (`read_derived_manifest`)."""
     enrichment: EnrichmentLookup
     now: Clock
     frame1_max_bytes: int
@@ -252,6 +264,28 @@ class DerivedManifestFacts:
     recipe: Recipe | None
     roots: list[dict[str, Any]]
     citation: CitationModel
+    move_facts: MoveFactsModel | None
+
+
+def _stated_facts(
+    reader: AnswerFactsReader, *, spec_id: str, content_version: str
+) -> MoveFactsModel | None:
+    """The move facts the newest stored analysis answer naming the pair states, `None` when
+    it states none. Facts of a shape this build does not read, as an answer stored under an
+    earlier facts version states, are none, logged with the pair."""
+    stored = reader.read_answer_facts(spec_id=spec_id, content_version=content_version)
+    if stored is None:
+        return None
+    try:
+        return MoveFactsModel.model_validate(stored)
+    except ValidationError:
+        logger.warning(
+            "stored answer move facts unreadable spec_id=%s content_version=%s",
+            spec_id,
+            content_version,
+            exc_info=True,
+        )
+        return None
 
 
 def _stored_recipe(reads: DerivedReads, *, spec_id: str, content_version: str) -> Recipe | None:
@@ -289,6 +323,9 @@ def read_derived_manifest(
         recipe=recipe,
         roots=roots,
         citation=citation,
+        move_facts=_stated_facts(
+            reads.answer_reader, spec_id=spec_id, content_version=content_version
+        ),
     )
 
 
@@ -305,6 +342,9 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
         "anchor": None,
         "left_out": None,
         "left_out_complete": None,
+        "move_facts": None
+        if facts.move_facts is None
+        else facts.move_facts.model_dump(mode="json"),
     }
     recipe = facts.recipe
     if recipe is None:
