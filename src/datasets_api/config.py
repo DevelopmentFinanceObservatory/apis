@@ -52,8 +52,11 @@ _BACKGROUND_WORK_SEATS = 2
 STORED_RENDER_BASE_BYTES = 96 * _MIB
 STORED_RENDER_BYTES_PER_ROW = 160
 # Bytes the Arrow fold of a groupby that sums a frame holds per frame row above the frame it
-# reads: 505 MiB over spec_09ff's 488,979 rows (`render._stream_first_axis_collapse`).
-ARROW_FOLD_BYTES_PER_ROW = 1_083
+# reads (`render._stream_first_axis_collapse`). `scripts/measure_fold_rss.py` on Linux with the
+# image's allocator settings, one group a row, measured up to 1,245, 1,272 and 1,354 bytes a row
+# at 488,979, 526,396 and 700,000 rows; the figure grows with the frame, so this sits above the
+# largest.
+ARROW_FOLD_BYTES_PER_ROW = 1_400
 # Peak bytes `materialise.formats.read_frame1` holds per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
 # row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.

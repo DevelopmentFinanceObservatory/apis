@@ -261,12 +261,12 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
             rf"(?<!less ){_RESERVE}\b.*{_FLAT}",
             id="studio-reserve-below-a-flat-holder",
         ),
-        pytest.param({_FOLD: "728857"}, None, id="fold-filling-the-outside-cap"),
+        pytest.param({_FOLD: "580749"}, None, id="fold-filling-the-outside-cap"),
         pytest.param(
-            {_FOLD: "728858"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
+            {_FOLD: "580750"}, rf"{_FOLD}\b.*{_BUDGET}\b.*{_RESERVE}", id="fold-past-outside-cap"
         ),
         pytest.param(
-            {_FOLD: "2000000", _BUDGET: str(3_000 * _MIB)},
+            {_FOLD: "1600000", _BUDGET: str(3_000 * _MIB)},
             None,
             id="fold-within-a-larger-outside-cap",
         ),
@@ -321,11 +321,11 @@ def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
 @pytest.mark.parametrize(
     ("env", "decode_cap", "fold_rows"),
     [
-        pytest.param({}, 40_265_318, 700_000, id="defaults"),
+        pytest.param({}, 40_265_318, 580_749, id="defaults"),
         pytest.param(
             {_FLAT: str(240 * _MIB), _BUDGET: str(960 * _MIB)},
             15_099_494,
-            323_936,
+            258_111,
             id="a-smaller-ledger",
         ),
     ],
