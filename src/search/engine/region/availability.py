@@ -29,7 +29,7 @@ stamps nothing on the shape, and a part naming no place makes none.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Protocol
 
 from search.engine.clients.graph import EngineGraphClient, Facet
@@ -47,7 +47,11 @@ from search.engine.region.place_roles import (
 )
 from search.engine.region.place_set import PlaceSet
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.bound_values import index_carries_shape
+from search.engine.retrieval.bound_values import (
+    index_carries_shape,
+    role_classes_tie,
+    shape_query,
+)
 from search.engine.retrieval.standard import _facet_reads
 from search.engine.shape import ShapeDraft, is_role_bearing
 from search.models import RoleAxis, TimeWindow
@@ -200,6 +204,24 @@ def series_at_places(state: ResolveState) -> SeriesReader:
         if isinstance(bound_roles, str) or bound_roles.binds_no_place:
             return None
         return holds_series(state, shape, bound_roles.sets)
+
+    return read
+
+
+def role_classes_tie_at(state: ResolveState) -> Callable[[ShapeDraft], bool]:
+    """Whether a role-bearing shape's members tie in the role-class election for the roles
+    `bind_place_roles` binds the part's places to, before any slot is bound
+    (`bound_values.role_classes_tie`). `False` for a subject-only shape and one that
+    refuses the places or binds none."""
+
+    def read(shape: ShapeDraft) -> bool:
+        if not is_role_bearing(shape):
+            return False
+        bound_roles = bind_place_roles(state, shape)
+        if isinstance(bound_roles, str) or bound_roles.binds_no_place:
+            return False
+        keys = bound_roles.role_keys
+        return role_classes_tie(shape, shape_query(shape, (), keys.bound, open_role_keys=keys.open))
 
     return read
 

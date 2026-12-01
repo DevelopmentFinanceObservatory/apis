@@ -750,6 +750,48 @@ def test_iati_answers_after_the_crs_years_when_the_crs_finds_no_data(
     assert theirs.allowed == {_IATI}
 
 
+def _iati_broadest_disbursements() -> str:
+    """IATI's disbursement row with the fewest constraint properties, the row recall gains
+    for IATI's family under a scope naming the dataset."""
+    return min(
+        (row for row in get_index().statvars if f"_{_DISBURSEMENT}_" in row.dcid),
+        key=lambda row: len(row.constraint_properties),
+    ).dcid
+
+
+@pytest.mark.usefixtures("listing")
+@pytest.mark.parametrize(
+    "variable", ["disbursements", "gross disbursements", "basic nutrition disbursements"]
+)
+def test_iati_answers_after_the_crs_years_when_recall_finds_no_iati_shape(
+    monkeypatch: pytest.MonkeyPatch, variable: str
+):
+    """The code index names the table the second pass reads: IATI's family holds the gross
+    disbursements of the CRS family the bind elects. So a part whose recall returns the
+    CRS's basic nutrition disbursements alone still answers 2026 from IATI. The second
+    pass's recall gains IATI's broadest disbursement row (`with_rival_families`), which the
+    FCDO publishes to Kenya."""
+    broadest = _iati_broadest_disbursements()
+    _patch_coverage(monkeypatch, iati=[(broadest, "fcdo", _FCDO_PARTY, _KEN, _IATI_YEARS)])
+    recalls = _recalls(monkeypatch)
+    llm = _DefaultSeatLLM(variable, date=_IN_2026, entities=(_TO_KENYA,))
+
+    response = _resolve(
+        f"{variable} to Kenya in 2026",
+        llm,
+        _graph(variable, _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS, broadest, recalled=1),
+    )
+
+    assert _offered(llm.bind_prompts[0]) == [_CRS]
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    assert _sources(part.spec) == [_IATI]
+    assert "dataset_defaulted" in [departure.code for departure in part.departures]
+    (_ours, theirs) = recalls
+    assert theirs is not None
+    assert theirs.allowed == {_IATI}
+
+
 @pytest.mark.usefixtures("listing")
 def test_the_defaulted_answer_is_the_answer_to_the_question_naming_iati():
     """The second pass resolves the part as a part naming IATI does, so "disbursements to
@@ -906,40 +948,72 @@ def test_a_second_pass_on_another_reading_leaves_the_default_no_data_standing(
 
 @pytest.mark.usefixtures("listing")
 @pytest.mark.parametrize(
-    "first", [_DAC2A_NET_ODA, _IATI_DISBURSEMENTS], ids=["dac2a-first", "iati-first"]
+    ("members", "recalled"),
+    [
+        ((_DAC2A_NET_ODA, _IATI_DISBURSEMENTS), None),
+        ((_IATI_DISBURSEMENTS, _DAC2A_NET_ODA), None),
+        ((_DAC2A_NET_ODA, _IATI_DISBURSEMENTS), 1),
+    ],
+    ids=["dac2a-first", "iati-first", "dac2a-alone"],
 )
-def test_oda_to_kenya_after_the_default_years_keeps_dac2a(first: str):
+def test_oda_to_kenya_after_the_default_years_keeps_dac2a_and_offers_iati(
+    monkeypatch: pytest.MonkeyPatch, members: tuple[str, ...], recalled: int | None
+):
     """DAC2a's net ODA line reads "ODA", and IATI's gross disbursements are another
     measure, so "ODA to Kenya in 2026" offers DAC2a's line, finds no data after DAC2a's
-    last year, and the second pass's IATI answer does not stand in for it."""
-    members = (first, *({_DAC2A_NET_ODA, _IATI_DISBURSEMENTS} - {first}))
+    last year, and the second pass's IATI answer does not stand in for it. The refusal
+    offers it as one option, the part naming IATI, labelled with the measure it shows,
+    whether or not recall found an IATI shape. Posted back, the option answers from
+    IATI."""
+    broadest = _iati_broadest_disbursements()
+    _patch_coverage(monkeypatch, iati=[(broadest, "fcdo", _FCDO_PARTY, _KEN, _IATI_YEARS)])
     llm = _DefaultSeatLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,))
+    graph = _graph("ODA", *members, broadest, recalled=recalled or len(members))
 
-    response = _resolve("ODA to Kenya in 2026", llm, _graph("ODA", *members))
+    response = _resolve("ODA to Kenya in 2026", llm, graph)
 
     assert _offered(llm.bind_prompts[0]) == ["FinancialFlow disbursements, OECD DAC2a"]
     _no_defaulted(response)
+    (part,) = response.parts
+    (option,) = part.no_data.options
+    assert option.label == "IATI: gross disbursements"
+    assert option.mentions == ["ODA"]
+    (posted,) = option.data_query.parts
+    assert [(source.ref, source.polarity) for source in posted.sources] == [(_IATI, "include")]
+    answered = offline_resolve(
+        ResolveRequest(input=option.data_query),
+        graph=graph,
+        llm=_DefaultSeatLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,)),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    (answer,) = answered.parts
+    assert isinstance(answer, DefinitePart), answer
+    assert _sources(answer.spec) == [_IATI]
 
 
 @pytest.mark.usefixtures("listing")
 def test_excluding_iati_after_the_crs_years_runs_no_second_pass(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
     """A part excluding IATI, here at the seam shape candidacy reads, compiles the second
     pass's scope with IATI included and excluded, which allows nothing, so "disbursements
-    to Kenya in 2026" keeps the CRS's no data and starts no second pass."""
+    to Kenya in 2026" keeps the CRS's no data and starts no second pass. The window starts
+    after the CRS's last year, so the skip logs at INFO."""
     _exclude_dataset(monkeypatch, _IATI)
     recalls = _recalls(monkeypatch)
     llm = _DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
-    response = _resolve(
-        "disbursements to Kenya in 2026",
-        llm,
-        _graph("disbursements", _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS),
-    )
+    with caplog.at_level(logging.INFO, logger=pipeline_module.__name__):
+        response = _resolve(
+            "disbursements to Kenya in 2026",
+            llm,
+            _graph("disbursements", _CRS_DISBURSEMENTS, _IATI_DISBURSEMENTS),
+        )
 
     assert recalls == [None]
     _no_defaulted(response)
+    (line,) = [m for m in caplog.messages if m.startswith("default_after_others ")]
+    assert " outcome=skipped:scope_empty " in line
 
 
 @pytest.mark.usefixtures("listing")
